@@ -1,0 +1,34 @@
+---
+title: "One named profile home and a long-lived writer"
+---
+stateDiagram-v2
+  direction LR
+  state "At the same time" as all {
+    state "Profile" as r0 {
+      s0: never created
+      s1: being created
+      s2: live
+      s3: being deleted
+      s4: deleted
+      [*] --> s0
+      s0 --> s1: create takes the profile lock
+      s1 --> s2: create publishes the staged home
+      s2 --> s3: delete writes the tombstone [unless writing]
+      s3 --> s4: delete records it finished
+      s4 --> s1: create takes the profile lock
+    }
+    --
+    state "Writer" as r1 {
+      s5: no home bound
+      s6: bound to the current life
+      s7: bound to an ended life
+      s8: writing
+      s9: refused as stale
+      [*] --> s5
+      s5 --> s6: a process binds the live home [when live]
+      s6 --> s7: delete writes the tombstone
+      s6 --> s8: writer opens a file through its handle
+      s8 --> s6: the write lands, lock released
+      s7 --> s9: the handle is refused as stale [when deleted or live]
+    }
+  }

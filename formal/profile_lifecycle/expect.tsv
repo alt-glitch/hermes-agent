@@ -1,0 +1,3 @@
+ProfileLifecycleOld.tla ProfileLifecycleOld.cfg fail:NoResurrection
+ProfileLifecycleOld.tla ProfileLifecycleOld_StaleWrite.cfg fail:NoStaleWrite
+ProfileLifecycleNew.tla ProfileLifecycleNew.cfg pass

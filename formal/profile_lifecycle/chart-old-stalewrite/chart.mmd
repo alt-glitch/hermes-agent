@@ -1,0 +1,56 @@
+---
+title: "One named profile home and a long-lived writer"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: Breaks NoStaleWrite
+    lg1: Breaks NoStaleWrite in some cases
+    lg2: Path to the NoStaleWrite bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  state "At the same time" as all {
+    state "Profile" as r0 {
+      s0: never created
+      s1: being created
+      s2: live
+      s3: being deleted
+      s4: deleted
+      s5: deleted, yet the home exists again
+      s6: live, holding a dead life's data
+      [*] --> s0
+      s0 --> s1: create clears the tombstone
+      s1 --> s2: create publishes the staged home
+      s2 --> s3: delete writes the tombstone
+      s3 --> s4: delete records it finished
+      s4 --> s1: create clears the tombstone
+      s1 --> s5: a raw writer mkdirs its subdir and writes [when bound to an ended life]
+      s2 --> s6: a guarded writer writes or a raw writer mkdirs its subdir and writes [when bound to an ended life]
+      s6 --> s3: delete writes the tombstone
+    }
+    --
+    state "Writer" as r1 {
+      s7: no home bound
+      s8: bound to the current life
+      s9: bound to an ended life
+      [*] --> s7
+      s7 --> s8: a process binds the live home [when live]
+      s8 --> s9: delete writes the tombstone
+    }
+  }
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 mayBreak
+  class s3 bugPath
+  class s4 bugPath
+  class s6 breaks
+  class s6 bugPath
+  class s7 bugPath
+  class s8 bugPath
+  class s9 mayBreak
+  class s9 bugPath
