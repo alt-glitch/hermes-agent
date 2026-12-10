@@ -143,11 +143,16 @@ class SessionLive:
     generation: int = 0
 
 
-def payload_of(entry: Entry) -> dict[str, Any]:
+def payload_of(text: str, attachments: tuple[str, ...]) -> dict[str, Any]:
     """What the ledger stores and digests for an input: a resend must carry the same content. The
     busy mode is how to deliver it, not what it is (a retry may come with another), so it lives in
-    the ledger's intent column instead."""
-    return {"text": entry.text, "attachments": [a.id for a in entry.attachments]}
+    the ledger's intent column instead. Attachments by id: a resend is recognised even if a file
+    was deleted since."""
+    return {"text": text, "attachments": list(attachments)}
+
+
+def _entry_payload(entry: Entry) -> dict[str, Any]:
+    return payload_of(entry.text, tuple(a.id for a in entry.attachments))
 
 
 _MODES: dict[str, BusyMode] = {"queue": "queue", "steer": "steer", "redirect": "interrupt"}
@@ -179,12 +184,12 @@ class Live:
         from hermes.store.admissions import Intent, Status
 
         live = self.session(params.session)
-        entry = Entry(request=params.request, text=params.text, mode=params.mode,
-                      attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create)
         with live.lock:
             duplicate = self._duplicate_locked(live, params)
             if duplicate is not None:
                 return duplicate
+            entry = Entry(request=params.request, text=params.text, mode=params.mode,
+                          attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             if live.claim is None and not live.inbox:
@@ -192,7 +197,7 @@ class Live:
                                                                                                  entry))
             if exists(params.session):
                 admission, _ = self.ledger.queue(params.session, params.request, Intent(_INTENT[params.mode]),
-                                                 payload_of(entry))
+                                                 _entry_payload(entry))
                 if admission.status is not Status.QUEUED:
                     return _receipt(params.request, admission, duplicate=True)
             if params.mode == "interrupt":
@@ -209,8 +214,7 @@ class Live:
         stored = self.ledger.find(params.session, params.request)
         if stored is None:
             return None
-        if stored.payload != payload_of(Entry(params.request, params.text, params.mode,
-                                              self.resolve_attachments(tuple(params.attachments)))):
+        if stored.payload != payload_of(params.text, tuple(params.attachments)):
             from hermes.store.admissions import Reused
 
             raise Reused(params.request)
@@ -268,9 +272,14 @@ class Live:
             key = SessionId(admission.session)
             live = self.session(key)
             with live.lock:
+                try:
+                    attachments = self.resolve_attachments(tuple(payload.get("attachments", ())))
+                except Exception:  # a file it named is gone: the input cannot run as sent
+                    log.warning("queued input %s of %s names a missing attachment", admission.request, key)
+                    self.ledger.finish(admission.id, "failed")
+                    continue
                 entry = Entry(request=RequestId(admission.request), text=payload.get("text", ""),
-                              mode=_MODES.get(admission.intent.value, "queue"),
-                              attachments=self.resolve_attachments(tuple(payload.get("attachments", ()))))
+                              mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments)
                 if live.claim is None and not live.inbox:
                     self._start_locked(key, live, entry)
                 else:
@@ -385,8 +394,9 @@ class TurnHost:
         from hermes.store.catalog import StoredMessage
 
         job, ledger = self.claim.job, self.live.ledger
-        admission, _ = ledger.begin(job.session, job.request, Intent(_INTENT[self.entry.mode]), payload_of(self.entry),
-                                    user, epoch=self.live.epoch, generation=self.claim.generation, create=create)
+        admission, _ = ledger.begin(job.session, job.request, Intent(_INTENT[self.entry.mode]),
+                                    _entry_payload(self.entry), user, epoch=self.live.epoch,
+                                    generation=self.claim.generation, create=create)
         self.claim.admission = admission.id
         message = message_of(StoredMessage(rowid=0, uid=job.request, session_id=job.session, role="user",
                                            content=user.content, images=(), tool_calls=(), tool_call_id=None,

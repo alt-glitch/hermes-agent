@@ -20,6 +20,7 @@ from hermes.rpc.types import Epoch
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.rpc._live import Live
+    from hermes.rpc.handlers._attachments import Attachments
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
 
@@ -32,6 +33,7 @@ class Services:
     state: Database
     catalog: Catalog
     live: Live
+    attachments: Attachments
     version: str
     started: float = field(default_factory=time.time)
 
@@ -52,6 +54,7 @@ def start(home: Home) -> App:
     from hermes.rpc._agent import AgentEngine
     from hermes.rpc._live import Live
     from hermes.rpc.handlers import table
+    from hermes.rpc.handlers._attachments import Attachments
     from hermes.store.admissions import Admissions
     from hermes.store.catalog import Catalog
     from hermes.store.sessions import SessionStore, open_state
@@ -60,9 +63,10 @@ def start(home: Home) -> App:
     state = open_state(home.path)
     streams, catalog = Streams(epoch), Catalog(state)
     engine = AgentEngine(home=home, store=SessionStore(state), catalog=catalog)
-    live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16))
+    attachments = Attachments(home)
+    live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16), attachments=attachments.resolve)
     services = Services(home=home, epoch=epoch, streams=streams, state=state, catalog=catalog, live=live,
-                        version=_version())
+                        attachments=attachments, version=_version())
     live.recover()
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
