@@ -139,6 +139,8 @@ def project(state: LiveState, event: ev.Event) -> LiveState:
             return replace(state, turn=None)
         case ev.TurnPhaseChanged() if turn is not None:
             return replace(state, turn=replace(turn, phase=event.phase))
+        case ev.TurnStopping() if turn is not None:
+            return replace(state, turn=replace(turn, stopping=True))
         case ev.MessageStarted() if turn is not None:
             return replace(state, turn=replace(turn, messages=(*turn.messages, LiveMessage(id=event.message))))
         case ev.TextDelta() | ev.ReasoningDelta() if turn is not None:

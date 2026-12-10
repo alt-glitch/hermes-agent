@@ -134,7 +134,6 @@ class Message:
     role: Role
     parts: tuple[Part, ...]
     created_at: float
-    turn: TurnId | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

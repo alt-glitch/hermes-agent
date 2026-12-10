@@ -1,5 +1,6 @@
 """Handlers for the method table, one module per area. `table()` builds the full set:
-`sessions` (stored sessions: list, search, read, rename, delete, branch, export)."""
+`sessions` (stored sessions: list, search, read, rename, delete, branch, export), `turns` (send,
+interrupt, unqueue, answer a prompt)."""
 
 from __future__ import annotations
 
@@ -13,9 +14,10 @@ __all__ = ["table"]
 
 
 def table() -> Handlers[Services]:
-    from hermes.rpc.handlers import sessions
+    from hermes.rpc.handlers import sessions, turns
     from hermes.rpc.server import Handlers
 
     handlers: Handlers[Services] = Handlers()
     sessions.register(handlers)
+    turns.register(handlers)
     return handlers

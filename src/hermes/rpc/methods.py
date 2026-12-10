@@ -344,7 +344,7 @@ TURN_SEND = Method(
     "Send the user's message. Idle: a turn starts. Busy: `mode` decides (queue, steer into the running turn, "
     "or interrupt it and run next).", Lane.WRITE, ev.TURN_EVENTS)
 TURN_INTERRUPT = Method("turn.interrupt", Interrupt, Interrupted, "Stop the running turn; queued inputs stay queued.",
-                        Lane.CONTROL, (ev.TurnFinished, ev.PromptClosed))
+                        Lane.CONTROL, (ev.TurnStopping, ev.TurnFinished, ev.PromptClosed))
 TURN_UNQUEUE = Method("turn.unqueue", Unqueue, Unqueued, "Take a queued input back before it runs.", Lane.CONTROL,
                       (ev.QueueChanged,))
 TURN_RESPOND = Method("turn.respond", Respond, Responded, "Answer an approval, clarify or secret prompt.",

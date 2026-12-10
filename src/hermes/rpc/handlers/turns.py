@@ -1,0 +1,63 @@
+"""Turns: send (start, queue, steer, or interrupt and run next), interrupt, unqueue, answer a prompt.
+
+All through `_live.Live`, the registry that holds each session's busy token and inbox.
+"""
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING
+
+from hermes.rpc import methods as m
+from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.types import SessionId
+
+if TYPE_CHECKING:
+    from hermes.rpc._app import Services
+
+# What a client may mint as a new session id: the server's own ids (`20261210_143000_ab12cd`) fit.
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+
+
+def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.TURN_SEND)(send)
+    handlers.add(m.TURN_INTERRUPT)(interrupt)
+    handlers.add(m.TURN_UNQUEUE)(unqueue)
+    handlers.add(m.TURN_RESPOND)(respond)
+
+
+def send(call: Call[Services], params: m.Send) -> m.Receipt:
+    from hermes.store.admissions import Reused
+
+    services = call.services
+    if params.create is not None and not SESSION_ID.fullmatch(params.session):
+        raise Fail("invalid_params", "a new session id is 1-128 letters, digits and _ . : -", path="$.session")
+    if not params.text.strip() and not params.attachments:
+        raise Fail("invalid_params", "nothing to send", path="$.text")
+    try:
+        return services.live.send(params, lambda session: services.catalog.get(session) is not None)
+    except KeyError:
+        raise Fail("not_found", f"no session {params.session}; pass `create` to start one") from None
+    except Reused:
+        raise Fail("conflict", "this request id was already used for different content", path="$.request") from None
+
+
+def interrupt(call: Call[Services], params: m.Interrupt) -> m.Interrupted:
+    return m.Interrupted(turn=call.services.live.interrupt(_conversation(call, params.session), params.turn))
+
+
+def unqueue(call: Call[Services], params: m.Unqueue) -> m.Unqueued:
+    return m.Unqueued(removed=call.services.live.unqueue(_conversation(call, params.session), params.request))
+
+
+def respond(call: Call[Services], params: m.Respond) -> m.Responded:
+    try:
+        accepted = call.services.live.respond(_conversation(call, params.session), params.prompt, params.answer)
+    except ValueError as error:
+        raise Fail("invalid_params", str(error), path="$.answer.kind") from None
+    return m.Responded(accepted=accepted)
+
+
+def _conversation(call: Call[Services], session: SessionId) -> SessionId:
+    """A client may hold any id of a conversation; the registry keys by its root."""
+    row = call.services.catalog.get(session)
+    return SessionId(row.id) if row is not None else session

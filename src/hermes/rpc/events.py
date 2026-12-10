@@ -127,6 +127,14 @@ class TurnPhaseChanged:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class TurnStopping:
+    """An interrupt was accepted; the turn is winding down and its `turn.finished` follows."""
+
+    kind: Literal["turn.stopping"] = "turn.stopping"
+    turn: TurnId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PromptOpened:
     kind: Literal["prompt.opened"] = "prompt.opened"
     prompt: Prompt
@@ -194,12 +202,12 @@ class ConfigChanged:
 
 type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
-    | ToolFinished | MessageCommitted | TurnPhaseChanged | PromptOpened | PromptClosed | TurnFinished
+    | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
     | QueueChanged | SessionUpdated | Notice | SessionsChanged | ConfigChanged
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,
-               MessageCommitted, TurnPhaseChanged, PromptOpened, PromptClosed, TurnFinished, QueueChanged,
+               MessageCommitted, TurnPhaseChanged, TurnStopping, PromptOpened, PromptClosed, TurnFinished, QueueChanged,
                SessionUpdated, Notice)
 
 

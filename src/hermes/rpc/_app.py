@@ -19,6 +19,7 @@ from hermes.rpc.types import Epoch
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.rpc._live import Live
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
 
@@ -30,6 +31,7 @@ class Services:
     streams: Streams
     state: Database
     catalog: Catalog
+    live: Live
     version: str
     started: float = field(default_factory=time.time)
 
@@ -40,19 +42,28 @@ class App:
     dispatcher: Dispatcher[Services]
 
     def close(self) -> None:
+        self.services.live.close()
+        self.services.live.join(timeout=10)
         self.dispatcher.shutdown()
         self.services.state.close()
 
 
 def start(home: Home) -> App:
+    from hermes.rpc._agent import AgentEngine
+    from hermes.rpc._live import Live
     from hermes.rpc.handlers import table
+    from hermes.store.admissions import Admissions
     from hermes.store.catalog import Catalog
-    from hermes.store.sessions import open_state
+    from hermes.store.sessions import SessionStore, open_state
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
-    services = Services(home=home, epoch=epoch, streams=Streams(epoch), state=state, catalog=Catalog(state),
+    streams, catalog = Streams(epoch), Catalog(state)
+    engine = AgentEngine(home=home, store=SessionStore(state), catalog=catalog)
+    live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16))
+    services = Services(home=home, epoch=epoch, streams=streams, state=state, catalog=catalog, live=live,
                         version=_version())
+    live.recover()
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
     dispatcher = Dispatcher(handlers, services, lambda connection, params: _hello(services, connection, params),
