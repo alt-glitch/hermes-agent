@@ -444,6 +444,8 @@ class Repl:
             self.app.renderer.clear()
 
     def _new_session(self, title: str, *, clear: bool) -> None:
+        """Start over (`/new`, `/clear`); the reply already said so, and *title* waits as the pending
+        title until the new conversation's first message."""
         from hermes.cli.repl.launch import Resolved, Target
 
         host = self.host
@@ -453,10 +455,10 @@ class Repl:
         host.session.close()
         self.conversation.target = Resolved(Target.NEW)
         self.host = Host(self.conversation.open(), clock=self._clock)
+        self.session_id = self.host.session.id
         self._meter = _Meter()
         if clear and self.app is not None:
             self.app.renderer.clear()
-        self.view.write(self.view.new_session_line(self.host.session.id, title))
 
     # -- events -----------------------------------------------------------------------------------
 
@@ -558,7 +560,7 @@ class Repl:
         if turn.anchor is None:
             turn.anchor = usage.prompt_tokens + usage.completion_tokens
             turn.rows = turn.rows[:1]   # the anchor prices the request: rows stored before it
-        meter.context, meter.estimated = turn.anchor, False
+        meter.context, meter.estimated = usage.prompt_tokens, False   # the turn's own count, until it ends
 
     def _turn_ended(self, event: TurnEnded) -> None:
         from hermes.agent import EndReason

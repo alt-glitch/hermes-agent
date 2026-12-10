@@ -249,9 +249,6 @@ class View:
             out.append("".join(parts))
         return "\n".join(out)
 
-    def new_session_line(self, session_id: str, title: str) -> str:
-        return self._style(DIM, f"  New session started: {session_id}" + (f" ({title})" if title else ""))
-
     def goodbye(self) -> str:
         return f"\n{self.skin.brand('goodbye', 'Goodbye! ☤')}"
 
