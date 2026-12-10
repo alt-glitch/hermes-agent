@@ -6,6 +6,10 @@ process serves a profile's chats (the token lock), so the in-memory map is the t
 runs; the table is written through when a route is made or moved. A route to a session that has
 ended (another surface closed it) is not followed: the chat starts a new one.
 
+Every route made or moved also rewrites `<home>/sessions/sessions.json`, the legacy mirror `main`
+still writes by default (`write_sessions_json: true`) and documents for users' own tools; it is
+never read back.
+
 A route is made when a chat's first message is admitted, before the agent stores the session's
 row: the next message of the chat, arriving while the first turn is still being set up, finds the
 same conversation. The row's peer columns (`session_key`, `chat_id`, `origin_json`, ...) are
@@ -15,16 +19,26 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 import secrets
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from hermes.gateway.keys import KeyPolicy, session_key
 from hermes.gateway.types import ChatRef, Sender
 from hermes.store.routes import Peer, Routes
 
+log = logging.getLogger("hermes.gateway")
+
 RESET_REASON = "session_reset"
+MIRROR_README = (
+    "LEGACY MIRROR of the gateway routing index (the primary copy lives in the gateway_routing table in "
+    "~/.hermes/state.db). Maps messaging session keys (agent:main:<platform>:...) to active session IDs. This is "
+    "NOT the session list. ALL sessions (CLI, TUI, and gateway) live in ~/.hermes/state.db and are shown by "
+    "`hermes sessions list` and `/sessions`. Disable this file with `gateway.write_sessions_json: false` in "
+    "config.yaml.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,11 +90,13 @@ def entry(key: str, session: str, chat: ChatRef, display: str | None, source: di
 
 
 class Router:
-    def __init__(self, routes: Routes, scope: str, profile: str, policy: KeyPolicy) -> None:
+    def __init__(self, routes: Routes, scope: str, profile: str, policy: KeyPolicy, *,
+                 mirror: Path | None = None) -> None:
         self.routes = routes
         self.scope = scope
         self.profile = profile
         self.policy = policy
+        self.mirror = mirror
         self._current: dict[str, str] = {}
         self._fresh: set[str] = set()   # made here, row not yet stamped
         self._lock = threading.Lock()
@@ -120,7 +136,21 @@ class Router:
                         datetime.datetime.now().timestamp())
         self._current[key] = session
         self._fresh.add(session)
+        self._write_mirror()
         return Route(key, session, True)
+
+    def _write_mirror(self) -> None:
+        """`main`'s bytes: indent 2, raw UTF-8, mode 0600, no trailing newline."""
+        if self.mirror is None:
+            return
+        from hermes.core.fs import atomic_write
+
+        document = {"_README": MIRROR_README, **self.routes.scope(self.scope)}
+        try:
+            self.mirror.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(self.mirror, json.dumps(document, indent=2, ensure_ascii=False), mode=0o600)
+        except OSError as error:
+            log.warning("could not write %s: %s", self.mirror, error)
 
     def stamp(self, session: str, key: str, chat: ChatRef, sender: Sender, message_id: str | None) -> None:
         """Fill the session row's peer columns once the agent has stored it."""

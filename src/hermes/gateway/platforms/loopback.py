@@ -6,16 +6,20 @@ vanish. Inbound messages come from `deliver` (in process) or, when the platform'
 from newline-delimited JSON on a loopback TCP socket, which is how an end-to-end test talks to a
 real `hermes gateway run`:
 
-    -> {"chat": "c1", "user": "u1", "id": "m1", "text": "hi", "chat_type": "dm", "thread": null}
+    -> {"chat": "c1", "user": "u1", "id": "m1", "text": "hi", "chat_type": "dm", "thread": null,
+        "files": [{"kind": "document", "name": "a.txt", "mime": "text/plain", "data": "<base64>"}],
+        "reply_to": "5", "reply_text": "quoted", "reply_own": false}
     <- {"op": "send", "chat": "c1", "thread": null, "message_id": "1", "text": "...", "reply_to": "m1"}
     <- {"op": "edit", "chat": "c1", "message_id": "1", "text": "..."}
     <- {"op": "typing", "chat": "c1"}
+    <- {"op": "send", ..., "file": {"path": "/abs/file", "kind": "document", "caption": null}}
 
 The port it listens on is written to `<home>/gateway/loopback.json`.
 """
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import itertools
 import json
@@ -33,9 +37,11 @@ from hermes.gateway.types import (
     Identity,
     Inbound,
     Length,
+    MediaKind,
     MediaRef,
     Outbound,
     Outcome,
+    ReplyTarget,
     Sender,
     SendResult,
 )
@@ -71,9 +77,11 @@ class Chat:
 
 class LoopbackAdapter:
     def __init__(self, *, max_len: int = 4096, edit: bool = True, fate: Fate | None = None,
-                 port: int | None = None, home: Home | None = None, bot: str = "loopback") -> None:
+                 port: int | None = None, home: Home | None = None, bot: str = "loopback",
+                 drafts: bool = False, inline_text_files: bool = False) -> None:
         self.caps = AdapterCaps(max_len=max_len, length=Length.CHARS, edit=edit, delete=True, typing=True,
-                                typing_every=2.0, reactions=False, threads=True)
+                                typing_every=2.0, reactions=False, threads=True, buttons=True, drafts=drafts,
+                                files=frozenset(MediaKind), inline_text_files=inline_text_files)
         self.chat = Chat()
         self.fate = fate
         self.port = port
@@ -83,6 +91,7 @@ class LoopbackAdapter:
         self._ids = itertools.count(1)
         self._inbox: asyncio.Queue[Inbound | None] = asyncio.Queue()
         self._clients: set[asyncio.StreamWriter] = set()
+        self.blobs: dict[str, bytes] = {}
         self._server: asyncio.Server | None = None
         self._closed = False
         self.in_flight = 0
@@ -125,9 +134,20 @@ class LoopbackAdapter:
         if decided.outcome is Outcome.UNKNOWN and decided.error != "landed":
             return decided
         self.chat.messages[message_id] = Shown(message_id, chat.chat_id, chat.thread_id, out.text, out.target.reply_to)
-        self._emit({"op": "send", "chat": chat.chat_id, "thread": chat.thread_id, "message_id": message_id,
-                    "text": out.text, "reply_to": out.target.reply_to})
+        frame: dict[str, Any] = {"op": "send", "chat": chat.chat_id, "thread": chat.thread_id,
+                                 "message_id": message_id, "text": out.text, "reply_to": out.target.reply_to}
+        if out.buttons:
+            frame["buttons"] = [[[b.label, b.data] for b in row] for row in out.buttons]
+        if out.file is not None:
+            frame["file"] = {"path": out.file.path, "kind": out.file.kind.value, "caption": out.file.caption}
+        self._emit(frame)
         return decided if decided.outcome is Outcome.UNKNOWN else SendResult.ok(message_id)
+
+    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
+        if not self.caps.drafts:
+            return SendResult.refused("drafts are off")
+        self._emit({"op": "draft", "chat": target.chat.chat_id, "draft": draft, "text": text})
+        return SendResult.ok(None)
 
     async def edit(self, message_id: str, out: Outbound) -> SendResult:
         shown = self.chat.messages.get(message_id)
@@ -151,7 +171,12 @@ class LoopbackAdapter:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
-        raise ValueError("the loopback platform carries no files")
+        data = self.blobs.get(media.ref)
+        if data is None:
+            raise ValueError(f"no file {media.ref}")
+        if len(data) > limit:
+            raise ValueError(f"{media.ref} is over {limit} bytes")
+        return data
 
     async def resolve(self, out: Outbound) -> SendResult:
         return SendResult.refused("the loopback platform cannot resolve writes")
@@ -189,21 +214,31 @@ class LoopbackAdapter:
         try:
             while line := await reader.readline():
                 with contextlib.suppress(ValueError, KeyError, TypeError):
-                    self.deliver(_inbound(json.loads(line)))
+                    self.deliver(_inbound(json.loads(line), self.blobs))
         finally:
             self._clients.discard(writer)
 
 
-def _inbound(data: dict[str, Any]) -> Inbound:
+def _inbound(data: dict[str, Any], blobs: dict[str, bytes]) -> Inbound:
     chat = ChatRef(platform="loopback", chat_id=str(data["chat"]), chat_type=ChatType(data.get("chat_type", "dm")),
                    thread_id=data.get("thread"), name=data.get("chat_name"))
     sender = Sender(id=str(data["user"]) if data.get("user") is not None else None, name=data.get("user_name"))
+    media = []
+    for index, item in enumerate(data.get("files", ())):
+        ref = f"{data['id']}/{index}"
+        blobs[ref] = base64.b64decode(item.get("data", ""))
+        media.append(MediaRef(MediaKind(item.get("kind", "document")), ref, item.get("mime"), item.get("name"),
+                              len(blobs[ref]), item.get("duration")))
     return Inbound(chat=chat, sender=sender, message_id=str(data["id"]), text=str(data.get("text", "")),
-                   at=float(data.get("at", time.time())), edit=int(data.get("edit", 0)))
+                   at=float(data.get("at", time.time())), edit=int(data.get("edit", 0)), media=tuple(media),
+                   reply_to=data.get("reply_to"), reply_text=data.get("reply_text"),
+                   reply_own=bool(data.get("reply_own", False)))
 
 
 def create(settings: PlatformSettings, home: Home) -> LoopbackAdapter:
     port = settings.extra.get("port")
     return LoopbackAdapter(max_len=int(settings.extra.get("max_len", 4096)),
                            edit=bool(settings.extra.get("edit", True)),
+                           drafts=bool(settings.extra.get("drafts", False)),
+                           inline_text_files=bool(settings.extra.get("inline_text_files", False)),
                            port=int(port) if port is not None else 0, home=home)

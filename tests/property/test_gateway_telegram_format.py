@@ -3,9 +3,11 @@ Telegram adapter's renderer (`platforms/telegram/_format.to_html`) and the gatew
 (`_egress.Lane.cut`) with Telegram's caps.
 
 Invariants: whatever the model writes, the HTML is valid for Telegram's parser: only the tags it
-accepts, each closed in order, attributes only `href` on `a` and `class` on `code`, no raw `<`, `>`
-or `&` in text; no letter or digit of the input is lost or repeated; every part the gateway cuts
-fits 4096 UTF-16 code units once rendered.
+accepts, each closed in order, attributes only `href` on `a`, `class` on `code` and `expandable` on
+`blockquote`, no raw `<`, `>` or `&` in text; no letter or digit is invented, repeated or moved, and
+none is lost except where `main` showed it gone too (a link's target, a fence's language word; tables,
+which `main` regroups per row, are left out of the soups); every part the gateway cuts fits 4096
+UTF-16 code units once rendered.
 
 Baseline counterexample (`notes/bugclasses/gateway-delivery.md` GD-02): `main`'s
 `to_markdown_v2("\\n> word\\n- item\\x00PH0\\x00")` duplicates content through a placeholder collision;
@@ -16,7 +18,7 @@ from __future__ import annotations
 import re
 from html.parser import HTMLParser
 
-from hypothesis import example, given, settings
+from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.text import utf16_len
@@ -25,11 +27,13 @@ from hermes.gateway.platforms.telegram import TelegramAdapter
 from hermes.gateway.platforms.telegram._bot import Bot
 from hermes.gateway.platforms.telegram._format import to_html, to_plain
 
-ALLOWED = {"b": set(), "i": set(), "s": set(), "code": {"class"}, "pre": set(), "a": {"href"}, "blockquote": set()}
+ALLOWED = {"b": set(), "i": set(), "s": set(), "code": {"class"}, "pre": set(), "a": {"href"},
+           "blockquote": {"expandable"}, "tg-spoiler": set()}
 TOKENS = st.sampled_from(["word", " ", "\n", "**", "__", "*", "_", "~~", "`", "```", "```py\n", "\n```\n", "> ",
                           "# ", "<", ">", "&", "&amp;", "😀", "\x00PH0\x00", "- ", "1. ", "|", "\\", "[", "]", "(",
                           ")", "x2"])
 SOUPS = st.lists(TOKENS, max_size=60).map("".join)
+TABLE_RULE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
 
 
 class Checker(HTMLParser):
@@ -60,20 +64,16 @@ def _alnum(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", text)
 
 
-def _visible(source: str) -> str:
-    """The source without fence info strings (`py` in a line ```` ```py ````), which CommonMark
-    makes the block's language, not its text."""
-    out, fence = [], None
-    for line in source.split("\n"):
-        opener = re.match(r"^\s*(`{3,}|~{3,})\s*[\w+#.-]*\s*$", line)
-        if fence is None and opener:
-            fence = opener[1]
-            continue
-        if fence is not None and line.strip() and set(line.strip()) == {fence[0]} and len(line.strip()) >= len(fence):
-            fence = None
-            continue
-        out.append(line)
-    return "\n".join(out)
+def _shown_at_least(source: str) -> str:
+    """The source without what `main` showed gone: link targets (`[a](b)` shows `a`) and the word
+    after a ``` (a fence's language, when the fence closes)."""
+    return re.sub(r"```[^\s`]*", "", re.sub(r"\]\([^()]*(?:\([^()]*\)[^()]*)*\)", "]", source))
+
+
+def _within(inner: str, outer: str) -> bool:
+    """`inner` is `outer` with some characters left out, the rest in order."""
+    rest = iter(outer)
+    return all(char in rest for char in inner)
 
 
 @settings(max_examples=1500, deadline=None)
@@ -86,7 +86,10 @@ def test_html_is_valid_and_keeps_the_text(source: str) -> None:
     checker.close()
     assert not checker.errors and not checker.stack, (rendered, checker.errors, checker.stack)
     assert re.search(r"&(?!(amp|lt|gt|quot);)", rendered) is None, rendered
-    assert _alnum(to_plain(source)) == _alnum(_visible(source))
+    assume(not any(TABLE_RULE.match(line) for line in source.split("\n")))
+    shown = _alnum(to_plain(source))
+    assert _within(shown, _alnum(source)), (shown, source)
+    assert _within(_alnum(_shown_at_least(source)), shown), (shown, source)
 
 
 @settings(max_examples=200, deadline=None)

@@ -50,7 +50,8 @@ def world(tmp_path: Path) -> Iterator[Callable[..., tuple[StandIn, Path, Path]]]
         (home / "config.yaml").write_text(
             f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
             f"telegram:\n  base_url: {standin.url}\n")
-        (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nTELEGRAM_BOT_TOKEN={token}\n{allow}\n")
+        (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nTELEGRAM_BOT_TOKEN={token}\n{allow}\n"
+                                   "TELEGRAM_HOME_CHANNEL=999\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_"))}
         env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
         procs.append(subprocess.Popen([HERMES, "gateway", "run", "-v"], env=env, cwd=home,

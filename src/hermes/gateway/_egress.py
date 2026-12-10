@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 from hermes.core.text import split_message
 from hermes.gateway.adapter import Adapter
-from hermes.gateway.types import ChatRef, Outbound, Outcome, ReplyTarget, SendResult
+from hermes.gateway.types import Buttons, ChatRef, Outbound, Outcome, ReplyTarget, SendResult
 
 log = logging.getLogger("hermes.gateway.egress")
 
@@ -58,12 +58,15 @@ class Lane:
         """*text* in parts that each fit one message after rendering, numbered ` (i/n)` when there
         are several. Rendering can only grow a part (escapes), so a part that overflows is cut
         again on its own with a proportionally smaller budget."""
-        room = self.caps.max_len - INDICATOR_ROOM
-        parts = self._fit(text, room, room, 0) if text else [""]
-        parts = parts[: self.caps.max_parts]
+        parts = self.pieces(text)[: self.caps.max_parts]
         if indicators and len(parts) > 1:
             parts = [f"{part} ({i}/{len(parts)})" for i, part in enumerate(parts, 1)]
         return parts
+
+    def pieces(self, text: str) -> list[str]:
+        """*text* cut to fit, before the `max_parts` cap and the indicators."""
+        room = self.caps.max_len - INDICATOR_ROOM
+        return self._fit(text, room, room, 0) if text else [""]
 
     def _fit(self, text: str, budget: int, room: int, depth: int) -> list[str]:
         measure = self.caps.length.measure
@@ -122,6 +125,9 @@ class Reply:
     parts: list[Part] = field(default_factory=list)
     uncertain: bool = False        # a send of this reply may have landed unseen: later parts are marked
     failed: bool = False
+    silent: bool = False           # no notification (progress lines, as `main`'s "important" mode)
+    buttons: Buttons = ()          # under the last part
+    wanted: int = 0
 
     async def show(self, text: str, *, final: bool) -> bool:
         """Make the chat show *text* as this reply. True when every part is known to be shown."""
@@ -129,6 +135,7 @@ class Reply:
         if not final and not caps.edit:
             return False
         wanted = self.lane.cut(text, indicators=final)
+        self.wanted = len(wanted)
         for index, want in enumerate(wanted):
             if not await self._part(index, want, final=final):
                 if final:
@@ -182,6 +189,10 @@ class Reply:
             self.uncertain = True
         return result.outcome is Outcome.OK
 
+    async def retract(self) -> None:
+        """Delete every part the chat shows (where the platform can)."""
+        await self._drop_extra(0)
+
     async def _drop_extra(self, keep: int) -> None:
         extra, self.parts = self.parts[keep:], self.parts[:keep]
         for part in extra:
@@ -191,4 +202,6 @@ class Reply:
 
     def _out(self, text: str, index: int) -> Outbound:
         reply_to = self.target.reply_to if index == 0 else None
-        return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}")
+        last = index == self.wanted - 1
+        return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}",
+                        silent=self.silent, buttons=self.buttons if last else ())

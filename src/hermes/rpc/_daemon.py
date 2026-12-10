@@ -124,9 +124,10 @@ def _failed(state: str, reason: str, detail: str) -> dict[str, Any]:
 def _spawn(home: Home) -> subprocess.Popen[bytes]:
     logs = home.mkdir("logs")
     environ = {**os.environ, "HERMES_HOME": str(home.path)}
-    # The profile's gateway: it serves this WebSocket beside the messaging platforms, so the
-    # desktop and a chat platform share one process, one busy owner and one queue per session.
-    argv = [sys.executable, "-m", "hermes.gateway"]
+    # The gateway that serves this profile: it serves this WebSocket beside the messaging
+    # platforms, so the desktop and a chat platform share one process, one busy owner and one
+    # queue per session. For a named profile that is the root's gateway, serving every profile.
+    argv = [sys.executable, "-m", "hermes.gateway", "--ensure"]
     with (logs / "rpc.log").open("ab") as log:
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=environ,
                                 cwd=str(home.path), start_new_session=True,

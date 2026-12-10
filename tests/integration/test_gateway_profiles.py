@@ -1,0 +1,205 @@
+"""One gateway for every profile, as `main` serves them (`_refs/tmp/gateway/spec/multiplex.md`):
+the real `hermes gateway run` from the default profile of a root with named profiles, the loopback
+platform in two of them, `tests/e2e/fake_provider.py` as the model.
+
+What a user with several profiles observes: one process (one service unit) answers every
+profile's chats, each in that profile's own conversation store and session-key namespace, with
+the routes in the root's `state.db` where `main` kept them; `gateway_state.json` names the served
+profiles; a named profile's `gateway run` attaches to the host (exit 0) or, with no host, is refused
+(exit 78) with `main`'s text; `-p <name> gateway stop/start` parks and unparks that profile inside
+the host; a profile created while the host runs is served without a restart; two profiles with
+one bot token: the second's adapter is refused.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("fake_provider_mux", REPO / "tests" / "e2e" / "fake_provider.py")
+assert _spec is not None and _spec.loader is not None
+fake_provider = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fake_provider)
+HERMES = str(Path(sys.executable).parent / "hermes")
+pytestmark = pytest.mark.platforms("posix")
+
+
+def _env(root: Path) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "NOTIFY_SOCKET", "WATCHDOG",
+                                                                      "INVOCATION_ID"))}
+    return env | {"HERMES_HOME": str(root), "HERMES_GATEWAY_LOCK_DIR": str(root.parent / "locks"), "TZ": "UTC",
+                  "NO_COLOR": "1", "XDG_CONFIG_HOME": str(root.parent / "xdg"), "HOME": str(root.parent)}
+
+
+def hermes(root: Path, *args: str, timeout: float = 60) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([HERMES, *args], env=_env(root), capture_output=True, text=True, timeout=timeout)
+
+
+def _configure(home: Path, model_port: int, *, loopback: bool) -> None:
+    home.mkdir(parents=True, exist_ok=True)
+    config = (f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{model_port}/v1\n")
+    if loopback:
+        config += "loopback:\n  port: 0\n  home_channel: home\n"
+    (home / "config.yaml").write_text(config)
+    (home / ".env").write_text("OPENAI_API_KEY=sk-fake\nLOOPBACK_ALLOW_ALL_USERS=true\n")
+
+
+class Chat:
+    def __init__(self, home: Path, timeout: float = 30) -> None:
+        record = home / "gateway" / "loopback.json"
+        deadline = time.monotonic() + timeout
+        while not record.exists():
+            assert time.monotonic() < deadline, f"no loopback platform in {home}"
+            time.sleep(0.05)
+        self.sock = socket.create_connection(("127.0.0.1", json.loads(record.read_text())["port"]))
+        self.buffer = b""
+        self.frames: list[dict[str, Any]] = []
+
+    def send(self, text: str, message: str) -> None:
+        self.sock.sendall(json.dumps({"chat": "c1", "user": "u1", "id": message, "text": text}).encode() + b"\n")
+
+    def answer(self, timeout: float = 30) -> str:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            sends = [f for f in self.frames if f["op"] == "send"]
+            if sends:
+                return sends[-1]["text"]
+            self.sock.settimeout(max(0.01, deadline - time.monotonic()))
+            try:
+                data = self.sock.recv(65536)
+            except TimeoutError:
+                break
+            self.buffer += data
+            *lines, self.buffer = self.buffer.split(b"\n")
+            self.frames += [json.loads(line) for line in lines if line]
+        raise AssertionError(f"no answer: {self.frames}")
+
+
+def _state(root: Path) -> dict[str, Any]:
+    return json.loads((root / "gateway_state.json").read_text())
+
+
+def _until(check: Callable[[], bool], timeout: float = 20) -> None:
+    deadline = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < deadline, "condition never held"
+        time.sleep(0.1)
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Iterator[tuple[Path, Callable[[], subprocess.Popen[str]]]]:
+    server = fake_provider.serve([{"text": "from default"}, {"text": "from work"}, {"text": "third"}],
+                                 tmp_path / "requests.jsonl")
+    model = server.server_address[1]
+    root = tmp_path / "hermes"
+    _configure(root, model, loopback=True)
+    for name, loopback in (("work", True), ("home", False)):
+        assert hermes(root, "profile", "create", name).returncode == 0
+        _configure(root / "profiles" / name, model, loopback=loopback)
+    procs: list[subprocess.Popen[str]] = []
+
+    def start() -> subprocess.Popen[str]:
+        proc = subprocess.Popen([HERMES, "gateway", "run"], env=_env(root), stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        procs.append(proc)
+        log = root / "logs" / "gateway.log"
+        _until(lambda: (log.exists() and "Press Ctrl+C to stop" in log.read_text()) or proc.poll() is not None, 40)
+        assert proc.poll() is None, proc.communicate()
+        return proc
+
+    yield root, start
+    for proc in procs:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=30)
+    server.shutdown()
+    server.server_close()
+
+
+def test_one_process_serves_every_profile_in_its_own_store(root) -> None:
+    path, start = root
+    host = start()
+    assert _state(path)["served_profiles"] == ["default", "home", "work"]
+    assert _state(path)["multiplex_standalone_reason"] is None
+    default_chat, work_chat = Chat(path), Chat(path / "profiles" / "work")
+    default_chat.send("hi", "m1")
+    assert default_chat.answer() == "from default"
+    work_chat.send("hi", "m1")
+    assert work_chat.answer() == "from work"
+    with sqlite3.connect(path / "profiles" / "work" / "state.db") as db:
+        assert db.execute("SELECT session_key FROM sessions").fetchall() == [("agent:work:loopback:dm:c1",)]
+    with sqlite3.connect(path / "state.db") as db:
+        assert db.execute("SELECT session_key FROM sessions").fetchall() == [("agent:main:loopback:dm:c1",)]
+        routes = db.execute("SELECT scope, session_key FROM gateway_routing ORDER BY session_key").fetchall()
+    scope = str((path / "sessions").resolve())
+    assert routes == [(scope, "agent:main:loopback:dm:c1"), (scope, "agent:work:loopback:dm:c1")]
+    assert "multiplex_profiles: true" in (path / "config.yaml").read_text()
+    status = hermes(path, "-p", "work", "gateway", "status").stdout
+    assert status.startswith("✓ Gateway is running via the default-profile multiplexer\n")
+    assert f"  ✓ default          — PID {host.pid}" in status
+    listed = hermes(path, "gateway", "list").stdout
+    assert all(f"— PID {host.pid}" in line for line in listed.splitlines()[1:]), listed
+
+
+def test_a_named_profile_attaches_parks_and_unparks(root) -> None:
+    path, start = root
+    host = start()
+    attached = hermes(path, "-p", "work", "gateway", "run")
+    assert attached.returncode == 0
+    assert attached.stdout.startswith("✓ The host gateway already serves profile 'work' — nothing to start.\n"
+                                      f"  PID {host.pid} (launched by profile 'default'; serves: default, home, work)")
+    parked = hermes(path, "-p", "work", "gateway", "stop")
+    assert parked.stdout == ("Profile 'work' parked; its bots and cron are stopped. Start again with: "
+                             "hermes -p work gateway start\n")
+    assert _state(path)["served_profiles"] == ["default", "home"]
+    assert hermes(path, "-p", "work", "gateway", "status").stdout == \
+        "Profile 'work': parked (hermes -p work gateway start)\n"
+    assert hermes(path, "-p", "work", "gateway", "start").stdout == "Profile 'work' served by the host gateway.\n"
+    assert _state(path)["served_profiles"] == ["default", "home", "work"]
+    chat = Chat(path / "profiles" / "work")
+    chat.send("hello", "m9")
+    assert chat.answer() in ("from default", "from work", "third")
+
+
+def test_without_the_host_a_named_profile_is_refused(root) -> None:
+    path, _start = root
+    refused = hermes(path, "-p", "work", "gateway", "run")
+    assert refused.returncode == 78
+    assert refused.stdout.startswith("✗ Profile 'work' does not get a gateway of its own.\n")
+    assert "hermes -p work gateway run --force" in refused.stdout
+    assert hermes(path, "-p", "work", "gateway", "install").returncode == 78
+
+
+def test_a_profile_created_while_running_is_served_without_a_restart(root) -> None:
+    path, start = root
+    host = start()
+    # `hermes profile create` refuses while a gateway runs until the cli serves that form; the
+    # profile store's own create is what it calls.
+    from hermes.core.home import Home, ProfileId
+
+    Home.at(path).store.create(ProfileId.parse("extra"), lambda staged: (staged / "config.yaml").write_text("{}\n"))
+    _until(lambda: "extra" in _state(path)["served_profiles"], 15)
+    assert host.poll() is None
+
+
+def test_one_bot_token_in_two_profiles_serves_it_once(root, tmp_path: Path) -> None:
+    path, start = root
+    for home in (path, path / "profiles" / "work"):
+        with (home / ".env").open("a") as env:
+            env.write("TELEGRAM_BOT_TOKEN=123:shared\nTELEGRAM_BASE_URL=http://127.0.0.1:9\n")
+    start()
+    log = (path / "logs" / "gateway.log").read_text() + (path / "logs" / "errors.log").read_text()
+    assert ("Profile 'default' and 'work' both configure telegram with the same credential — refusing to start the "
+            "duplicate") in log
+    assert _state(path)["platforms"]["work:telegram"]["state"] == "fatal"

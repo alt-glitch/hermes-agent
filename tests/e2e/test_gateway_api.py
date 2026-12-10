@@ -219,3 +219,37 @@ def test_over_the_cap_answers_429(api) -> None:
     assert json.loads(body)["error"] == {"message": "Too many concurrent runs (max 1)", "type": "rate_limit_error",
                                          "param": None, "code": "rate_limit_exceeded"}
     assert results == [200]
+
+
+def test_runs_start_stream_report_replay_and_stop(api) -> None:
+    """`/v1/runs` as `main` (captures 60-68): 202 with a run id, an event stream replayed from the
+    start and closed after `run.completed`, the run's record, an idempotent replay, and a stop."""
+    client, _log = api([{"text": "Run completed reply."}, {"text": "never", "delay": 5}])
+    status, _headers, body = client.call("POST", "/v1/runs", {"input": "go"}, headers={"Idempotency-Key": "k1"})
+    created = json.loads(body)
+    assert status == 202 and created["status"] == "started" and created["replayed"] is False
+    run = created["run_id"]
+    assert run.startswith("run_") and len(run) == 36
+    status, _headers, body = client.call("GET", f"/v1/runs/{run}/events")
+    text = body.decode()
+    assert text.startswith(": open\n\n") and text.endswith(": stream closed\n\n")
+    events = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+    assert "".join(e["delta"] for e in events if e["event"] == "message.delta") == "Run completed reply."
+    assert events[-1]["event"] == "run.completed" and events[-1]["output"] == "Run completed reply."
+    assert [e["seq"] for e in events] == list(range(len(events)))
+    record = json.loads(client.call("GET", f"/v1/runs/{run}")[2])
+    assert record["object"] == "hermes.run" and record["status"] == "completed" and record["session_id"] == run
+    status, headers, body = client.call("POST", "/v1/runs", {"input": "go"}, headers={"Idempotency-Key": "k1"})
+    assert status == 202 and headers["idempotency-replayed"] == "true" and json.loads(body)["run_id"] == run
+    assert client.call("POST", "/v1/runs", {"input": "other"}, headers={"Idempotency-Key": "k1"})[0] == 409
+    slow = json.loads(client.call("POST", "/v1/runs", {"input": "slow"})[2])["run_id"]
+    time.sleep(1.0)
+    stopping = json.loads(client.call("POST", f"/v1/runs/{slow}/stop")[2])
+    assert stopping["status"] == "stopping"
+    deadline = time.monotonic() + 20
+    while json.loads(client.call("GET", f"/v1/runs/{slow}")[2])["status"] != "cancelled":
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+    assert client.call("GET", "/health/detailed", auth=False)[0] == 401
+    detailed = json.loads(client.call("GET", "/health/detailed")[2])
+    assert detailed["status"] == "ok" and detailed["readiness"]["status"] == "ready"
