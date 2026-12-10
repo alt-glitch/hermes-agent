@@ -365,13 +365,20 @@ def capture(prefix: str, out: Path, only: set[str], jobs: int) -> None:
 
 def compare(golden: Path, actual: Path, only: set[str]) -> int:
     failures = 0
+    total = 0
     for section in sorted(only):
         want = {p.relative_to(golden / section): p for p in (golden / section).rglob("*") if p.is_file()}
+        # A deliberate difference from main lives in intended/<same path>, with its reason in
+        # intended/REASONS.md; the golden files themselves stay what main does.
+        intended = {p.relative_to(golden / "intended" / section): p
+                    for p in (golden / "intended" / section).rglob("*") if p.is_file()}
+        want.update(intended)
         got = {p.relative_to(actual / section): p for p in (actual / section).rglob("*") if p.is_file()}
         for rel, path in got.items():
             if rel.name == "prefix.txt" and "VIOLATION" in path.read_text():
                 print(f"PROMPT-CACHE VIOLATION  {section}/{rel}\n    {path.read_text().strip()}")
                 failures += 1
+        total += len(want.keys() | got.keys())
         for rel in sorted(want.keys() | got.keys()):
             if rel not in got:
                 print(f"MISSING  {section}/{rel}")
@@ -386,7 +393,9 @@ def compare(golden: Path, actual: Path, only: set[str]) -> int:
             else:
                 continue
             failures += 1
-        print(f"{section}: {len(want)} golden files, {len(got)} captured")
+        note = f", {len(intended)} compared to an intended difference" if intended else ""
+        print(f"{section}: {len(want)} golden files, {len(got)} captured{note}")
+    print(f"MATCH: {total - min(failures, total)} of {total} contract files")
     return failures
 
 
