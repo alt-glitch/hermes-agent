@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C, S
 
 NODES = (
     C(('skills',),
+      handler='hermes.cli.commands.skills:usage',
       help='Search, install, configure, and manage skills',
       description='Search, install, inspect, audit, configure, and manage skills from skills.sh, well-known agent skill endpoints, GitHub, ClawHub, and other registries.',
       arguments=(
@@ -87,12 +88,14 @@ NODES = (
         A('--yes', '-y', action='store_true', help='Skip confirmation prompt when using --restore'),
     )),
     C(('skills', 'list-modified'),
+      handler='hermes.cli.commands.skills:list_modified',
       help="List bundled skills you've edited (which `hermes update` keeps)",
       description='Show the bundled skills whose local copy differs from the version last synced, i.e. the ones `hermes update` reports as user-modified and skips. Use `hermes skills diff <name>` to see changes and `hermes skills reset <name>` to resume updates.',
       arguments=(
         A('--json', action='store_true', help='Output the list as JSON'),
     )),
     C(('skills', 'diff'),
+      handler='hermes.cli.commands.skills:diff',
       help='Show how your copy of a bundled skill differs from the stock version',
       description='Print a unified diff between your local copy of a bundled skill and the current bundled (stock) version, so you can confirm what changed before running `hermes skills reset`.',
       arguments=(
@@ -148,6 +151,7 @@ NODES = (
         S(dest='tap_action'),
     )),
     C(('skills', 'tap', 'list'),
+      handler='hermes.cli.commands.skills:tap_list',
       help='List configured taps'),
     C(('skills', 'tap', 'add'),
       help='Add a GitHub repo as skill source',

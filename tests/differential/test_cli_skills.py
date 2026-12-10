@@ -119,3 +119,69 @@ def test_skills_list_matches_original(seed: int, tmp_path: Path) -> None:
         trees.append(tree(case / "h" / "skills") if (case / "h" / "skills").exists() else {})
     assert outputs[0] == outputs[1]
     assert trees[0] == trees[1]
+
+
+STOCK = {"alpha": "dev/alpha", "beta": "beta", "gamma": "media/gamma", "plan": "productivity/plan"}
+EDITS = ["same", "same", "text", "added", "removed", "binary", "long-line", "gone"]
+
+
+def build_bundled(rng: random.Random, case: Path) -> None:
+    """A stock bundle and the home's copies of it, some edited, with the manifest a sync writes."""
+    from hermes.tools.skills.sync import dir_hash
+
+    bundled, skills = case / "bundled", case / "h" / "skills"
+    lines = []
+    for name, rel in STOCK.items():
+        stock = bundled / rel
+        write(stock / "SKILL.md", f"---\nname: {name}\ndescription: d\n---\n\nline one\nline two\n")
+        write(stock / "references" / "notes.md", "a note\n")
+        (stock / "assets").mkdir(parents=True, exist_ok=True)
+        (stock / "assets" / "blob.bin").write_bytes(b"\x00\x01")
+        lines.append(f"{name}:{dir_hash(stock)}\n")
+        edit = rng.choice(EDITS)
+        if edit == "gone":
+            continue
+        mine = skills / rel
+        for path in stock.rglob("*"):
+            if path.is_file():
+                (mine / path.relative_to(stock)).parent.mkdir(parents=True, exist_ok=True)
+                (mine / path.relative_to(stock)).write_bytes(path.read_bytes())
+        if edit == "text":
+            write(mine / "SKILL.md", f"---\nname: {name}\ndescription: mine\n---\n\nline one\nline 2\nmore\n")
+        elif edit == "added":
+            write(mine / "scripts" / "run.sh", "echo hi\n")
+        elif edit == "removed":
+            (mine / "references" / "notes.md").unlink()
+        elif edit == "binary":
+            (mine / "assets" / "blob.bin").write_bytes(b"\x00\x02")
+        elif edit == "long-line":
+            write(mine / "references" / "notes.md", "a note that runs on " + "and on " * 20 + "\n")
+    if rng.random() < 0.9:
+        write(skills / ".bundled_manifest", "".join(sorted(lines)))
+    taps = rng.choice([None, [], [{"repo": "owner/repo", "path": "skills/"}, {"name": "named"}, {"path": "x/"}]])
+    if taps is not None:
+        write(skills / ".hub" / "taps.json", json.dumps({"taps": taps}))
+
+
+def files(root: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+@pytest.mark.parametrize("seed", range(int(os.environ.get("SKILLS_DIFF_CASES", "40"))))
+def test_skills_read_forms_match_original(seed: int, tmp_path: Path) -> None:
+    outputs, trees = [], []
+    for new in (True, False):
+        rng = random.Random(50_000 + seed)
+        case = tmp_path / ("new" if new else "old")
+        (case / "u").mkdir(parents=True)
+        (case / "h").mkdir()
+        build_bundled(rng, case)
+        argv = rng.choice([["skills"], ["skills", "list-modified"], ["skills", "list-modified", "--json"],
+                           ["skills", "tap", "list"], ["skills", "diff", rng.choice([*STOCK, "nope"])],
+                           ["skills", "diff", rng.choice(list(STOCK))]])
+        env = dict(case_env(rng, case), HERMES_BUNDLED_SKILLS=str(case / "bundled"))
+        out, err, code = run(argv, env, new)
+        outputs.append((out.replace(str(case), "<case>"), err.replace(str(case), "<case>"), code))
+        trees.append(files(case / "h" / "skills") if (case / "h" / "skills").exists() else {})
+    assert outputs[0] == outputs[1]
+    assert trees[0] == trees[1]

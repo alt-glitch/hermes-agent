@@ -164,3 +164,121 @@ def _refuse_project_skills(settings: SkillSettings, config: Config) -> None:
     if any(isinstance(n, str) and Path(os.path.expanduser(n)).resolve() == root.resolve() for n in names) and any(
             (root / sub).is_dir() for sub in (".hermes/skills", ".agents/skills")):
         raise NotBuilt("hermes skills with a trusted project's skills")
+
+
+def usage(ctx: Context) -> int:
+    """Bare `hermes skills`. The action list is left out, as main prints it: its brackets read as markup."""
+    _say(ctx, "Usage: hermes skills \n")
+    _say(ctx, "Run 'hermes skills <command> --help' for details.\n")
+    return 0
+
+
+def list_modified(ctx: Context) -> int:
+    from hermes.tools.skills.sync import bundled_skills_dir, modified_bundled
+
+    modified = modified_bundled(ctx.home.path / "skills", bundled_skills_dir(ctx.environ))
+    if getattr(ctx.args, "json", False):
+        _say(ctx, json.dumps([name for name, _, _ in modified]))
+        return 0
+    if not modified:
+        _say(ctx, "No user-modified bundled skills — everything tracks upstream.\n")
+        return 0
+    _say(ctx, f"\n{len(modified)} user-modified bundled skill(s) (kept as-is by `hermes update`):")
+    for name, _, _ in modified:
+        _say(ctx, f"  ~ {name}")
+    _say(ctx, "")
+    _say(ctx, "See changes:   hermes skills diff <name>")
+    _say(ctx, "Resume updates: hermes skills reset <name>          (keep your copy, re-baseline)")
+    _say(ctx, "Revert to stock: hermes skills reset <name> --restore\n")
+    return 0
+
+
+def diff(ctx: Context) -> int:
+    from hermes.tools.skills.sync import bundled_by_name, bundled_skills_dir
+
+    name = ctx.args.name
+    bundled = bundled_skills_dir(ctx.environ)
+    stock = bundled_by_name(bundled).get(name)
+    if stock is None:
+        print(f"Error: '{name}' is not a tracked bundled skill (no stock version to diff against). "
+              "Hub-installed skills use `hermes skills inspect`.\n")
+        return 0
+    mine = ctx.home.path / "skills" / stock.relative_to(bundled)
+    if not mine.exists():
+        print(f"Error: No local copy of '{name}' found at {mine}.\n")
+        return 0
+    changes = _package_diff(mine, stock)
+    if not changes:
+        _say(ctx, f"'{name}' matches the stock version.\n")
+        return 0
+    _say(ctx, f"\n'{name}' differs from the stock version in {len(changes)} file(s).\n")
+    for line in (line for change in changes for line in change):
+        _say(ctx, line)
+    _say(ctx, "")
+    _say(ctx, f"Revert with: hermes skills reset {name} --restore\n")
+    return 0
+
+
+def _package_diff(mine: Path, stock: Path) -> list[list[str]]:
+    """The lines of each differing file of two skill packages: a unified diff per changed text file,
+    one line per file only one side has or per differing binary file."""
+    import difflib
+
+    from hermes.tools.skills.sync import package_files
+
+    ours, theirs = set(package_files(mine)), set(package_files(stock))
+    lines: list[list[str]] = []
+    for rel in sorted(ours | theirs):
+        if rel not in theirs:
+            lines.append([f"+ only in your copy: {rel}"])
+            continue
+        if rel not in ours:
+            lines.append([f"- only in stock: {rel}"])
+            continue
+        (mine_bytes, mine_text), (stock_bytes, stock_text) = _readable(mine / rel), _readable(stock / rel)
+        if mine_text is None or stock_text is None:
+            if mine_bytes != stock_bytes:
+                lines.append([f"~ {rel}: binary file differs"])
+        elif mine_text != stock_text:
+            hunks = difflib.unified_diff(stock_text.splitlines(keepends=True), mine_text.splitlines(keepends=True),
+                                         fromfile=f"stock/{rel}", tofile=f"yours/{rel}")
+            lines.append("".join(hunks).splitlines())
+    return lines
+
+
+def _readable(path: Path) -> tuple[bytes | None, str | None]:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None, None
+    try:
+        return data, None if b"\x00" in data else data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data, None
+
+
+def tap_list(ctx: Context) -> int:
+    from hermes.cli.commands._skills_table import console_width, table
+
+    try:
+        data = json.loads((ctx.home.path / "skills" / ".hub" / "taps.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        data = {}
+    taps = data.get("taps", []) if isinstance(data, dict) else []
+    if not taps:
+        _say(ctx, "No custom taps configured. Using default sources only.\n")
+        return 0
+    rows = [[str(t.get("repo") or t.get("name") or t.get("path", "unknown")), str(t.get("path", "skills/"))]
+            for t in taps if isinstance(t, dict)]
+    for line in table("Configured Taps", ("Repo", "Path"), rows, console_width(ctx.environ)):
+        print(line)
+    print()
+    return 0
+
+
+def _say(ctx: Context, text: str) -> None:
+    """One message, wrapped at the console width as main's console wraps it."""
+    from hermes.cli.commands._skills_table import console_width, wrap
+
+    for line in wrap(text, console_width(ctx.environ)):
+        print(line)
