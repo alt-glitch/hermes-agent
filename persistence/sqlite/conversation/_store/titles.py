@@ -13,9 +13,8 @@ from persistence.sqlite.conversation._store.compression import _compression_tip_
 from persistence.sqlite.conversation._store.core import CANONICAL_BOT_CHAT_TITLE, MAX_TITLE_LENGTH, _session_row_dict
 from persistence.sqlite.conversation._store.rules import _sanitize_surrogates
 from persistence.sqlite.conversation._store.sessions import _EMPTY_SESSION_WHERE, _LINEAGE_CTE_SQL, get_session
-from persistence.sqlite.conversation._store.sql_common import (
-    _RECOVERABLE_END_REASONS, _RECOVERABLE_END_REASONS_SQL, escape_like as _escape_like,
-)
+from persistence.sqlite.conversation._store.sql_common import _RECOVERABLE_END_REASONS, _RECOVERABLE_END_REASONS_SQL
+from persistence.sqlite._state.common import escape_like as _escape_like
 
 
 def bot_chat_title_released(archived: Any, auto_archived: Any, tip_end_reason: Optional[str]) -> bool:

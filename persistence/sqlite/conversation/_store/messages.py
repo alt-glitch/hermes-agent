@@ -18,7 +18,8 @@ from persistence.sqlite._holder import ReadHolder, StoreHolder
 from persistence.sqlite._schema_ddl import (
     _MERGE_DISPLAY_META, _RESET_END_REASONS, _RESET_END_REASONS_SQL, _legacy_reset_child_sql, _sql_json_extract,
 )
-from persistence.sqlite.conversation._store.sql_common import _COMPRESSION_LOCK_ROW_SQL, _ENDED_ROW_SQL, _in_one_read, _placeholders
+from persistence.sqlite.conversation._store.sql_common import _COMPRESSION_LOCK_ROW_SQL, _ENDED_ROW_SQL, _in_one_read
+from persistence.sqlite._state.common import _placeholders
 from functools import partial
 from persistence.sqlite.conversation._store.compaction_display import (
     display_copy_order_sql, later_tool_copy_ids, not_a_later_tool_copy_sql,

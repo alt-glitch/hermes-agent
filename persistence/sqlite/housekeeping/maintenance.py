@@ -30,6 +30,7 @@ from persistence.housekeeping.maintenance import (
 )
 
 from .._backend import SQLiteStore, register_repository, translated
+from .._state.common import _id_chunks, _placeholders, escape_like as _escape_like
 from .._schema_ddl import SESSIONS_LIST_REVISION_KEY, SESSIONS_LIST_REVISION_TRIGGERS
 from ..conversation._store.core import _delete_unreferenced_system_prompts
 from ..conversation._store.retirement import _local_conversations, retire_prunable
@@ -47,11 +48,6 @@ __all__ = ["SQLiteSessionMaintenance"]
 _LAST_ACTIVE_SQL = _sql_session_last_active("s")
 _TOKENS_SQL = "(COALESCE(s.input_tokens, 0) + COALESCE(s.output_tokens, 0))"
 _COST_SQL = "COALESCE(s.actual_cost_usd, s.estimated_cost_usd, 0)"
-
-# Ids per ``IN (?,...)`` list: SQLite caps bound parameters at SQLITE_MAX_VARIABLE_NUMBER (999 on builds
-# < 3.32, 32766 after), and a bulk prune of a cron-heavy store binds tens of thousands of ids.
-_SQL_IN_CHUNK = 900
-
 
 # Sessions deleted per write transaction during bulk prunes: keeps each writer-mutex hold brief
 # (tens of milliseconds instead of minutes on multi-GB stores) so turn-lease refreshes, heartbeats,
@@ -173,23 +169,6 @@ _GHOST_PREDICATE = (
     "source = 'tui' AND title IS NULL AND ended_at IS NOT NULL AND started_at < ? "
     "AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.session_id = sessions.id)"
 )
-
-
-def _id_chunks(ids, size: int = _SQL_IN_CHUNK):
-    """Yield *ids* (any iterable) as lists of at most *size* elements."""
-    ids = list(ids)
-    for start in range(0, len(ids), size):
-        yield ids[start:start + size]
-
-
-def _placeholders(items) -> str:
-    """``?,?,?`` for one bound parameter per element of *items* (a sequence or an int count)."""
-    return ",".join("?" for _ in range(items if isinstance(items, int) else len(items)))
-
-
-def _escape_like(text: str) -> str:
-    """Escape LIKE wildcards (``%``, ``_``) so derived text matches literally; pair with ``ESCAPE '\\'``."""
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _like(value: str) -> str:

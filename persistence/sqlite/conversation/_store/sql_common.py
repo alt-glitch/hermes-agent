@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from persistence.conversation.messages import QUEUED_PROMPT_METADATA_KEY
+from persistence.sqlite._state.common import _placeholders
 from persistence.sqlite._schema_ddl import (
     _BRANCH_CHILD_SQL, _RESET_CHILD_SQL, _SQL_IN_WINDOW, _non_continuation_child_sql, _sql_freshest_of, _sql_in_window,
     _sql_json_extract, _sql_literal, _sql_session_last_active, _sql_session_last_active_by_id, continuation_edge_sql,
@@ -22,12 +23,6 @@ _PREVIEW_HEAD_CHARS = 63
 
 
 _PREVIEW_SCAFFOLD_WINDOW = 400
-
-
-def escape_like(text: str) -> str:
-    """Escape LIKE wildcards (``%``, ``_``) so derived text matches literally; pair with ``ESCAPE '\\'``.
-    ``_`` is common in branch names/titles/paths and a substring match must not silently widen."""
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 _PREVIEW_CONTENT_SQL = "REPLACE(REPLACE(m.content, X'0A', ' '), X'0D', ' ')"
@@ -161,11 +156,6 @@ _ENDED_ROW_SQL = "SELECT ended_at, end_reason FROM sessions WHERE id = ?"
 _COMPRESSION_LOCK_ROW_SQL = "SELECT holder, expires_at FROM compression_locks WHERE session_id = ?"
 
 
-def _placeholders(items) -> str:
-    """``?,?,?`` for one bound parameter per element of *items* (a sequence or an int count)."""
-    return ",".join("?" for _ in range(items if isinstance(items, int) else len(items)))
-
-
 # A first prompt is durable in ``session_admissions`` from admission on, while its transcript row lands
 # only at turn start; a restart in between leaves the admission ``unknown`` and the session at 0
 # messages. Only a session with neither messages nor an admission is an empty launch stub.
@@ -200,19 +190,6 @@ def _source_match_clause(sources, local_created_sources=None) -> tuple[str, list
         f"(s.source IN ({_placeholders(non_local)}) OR {local_sql})",
         [*non_local, *surfaces],
     )
-
-
-# Ids per ``IN (?,...)`` list: SQLite caps bound parameters at SQLITE_MAX_VARIABLE_NUMBER (999 on builds
-# < 3.32, 32766 after); a bulk prune of a cron-heavy store bound tens of thousands of ids into one list and
-# died with "too many SQL variables". Every IN-list over session ids goes through ``_id_chunks``.
-_SQL_IN_CHUNK = 900
-
-
-def _id_chunks(ids, size: int = _SQL_IN_CHUNK):
-    """Yield *ids* (any iterable) as lists of at most *size* elements."""
-    ids = list(ids)
-    for start in range(0, len(ids), size):
-        yield ids[start:start + size]
 
 
 def _in_one_read(holder, read):

@@ -18,9 +18,9 @@ from persistence.sqlite._schema_ddl import (
 from persistence.sqlite.conversation._store.sql_common import (
     _LISTABLE_CHILD_SQL, _RECOVERABLE_END_REASONS, _RECOVERABLE_END_REASONS_SQL,
     _not_pinned_sql, _sql_preview_raw, QUEUED_PROMPT_METADATA_KEY, _sql_session_last_active,
-    _sql_session_last_active_by_id, escape_like as _escape_like, _SQL_IN_CHUNK, _id_chunks,
-    _placeholders as _session_ids_placeholders, _source_match_clause, launch_stub_filter_sql,
+    _sql_session_last_active_by_id, _source_match_clause, launch_stub_filter_sql,
 )
+from persistence.sqlite._state.common import escape_like as _escape_like, _SQL_IN_CHUNK, _id_chunks, _placeholders as _session_ids_placeholders
 from persistence.sqlite.conversation._store.compression import (
     _CHAIN_CAP, _UNSET_CREATED_SQL, get_compression_chain, get_compression_tip,
 )
@@ -1394,7 +1394,7 @@ def session_previews_batch(holder: StoreHolder, session_ids: Sequence[str]) -> d
     if not unique:
         return {}
     from persistence.sqlite._state.common import _shape_preview
-    from persistence.sqlite.conversation._store.sql_common import _id_chunks
+    from persistence.sqlite._state.common import _id_chunks
 
     out: dict[str, str] = {}
     for chunk in _id_chunks(unique):
