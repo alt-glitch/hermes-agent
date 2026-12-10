@@ -10,15 +10,17 @@ from tools.discord_tool import (
     _ACTIONS,
     _ADMIN_ACTIONS,
     _CORE_ACTIONS,
-    _available_actions,
     _fetch_capabilities,
     _discord_request,
+    discord_admin_handler,
+    discord_core,
+)
+from tools.specs.discord import (
+    _available_actions,
     _get_bot_token,
     _load_allowed_actions_config,
     _reset_capability_cache,
     check_discord_tool_requirements,
-    discord_admin_handler,
-    discord_core,
     get_dynamic_schema_admin,
     get_dynamic_schema_core,
 )
@@ -385,7 +387,7 @@ class TestNonBlockingCapabilityDetection:
         _reset_capability_cache()
 
     def test_memory_cache_hit_no_network(self):
-        from tools.discord_tool import _capability_cache, _detect_capabilities_nonblocking
+        from tools.specs.discord import _capability_cache, _detect_capabilities_nonblocking
         caps_in = {"has_members_intent": False, "has_message_content": True, "detected": True}
         _capability_cache["tok"] = caps_in
         with patch("tools.discord_tool._discord_request") as mock_req:
@@ -397,7 +399,7 @@ class TestNonBlockingCapabilityDetection:
     def test_disk_cache_expires(self, tmp_path, monkeypatch):
         import time as _time
 
-        import tools.discord_tool as dt
+        import tools.specs.discord as dt
         monkeypatch.setattr(
             dt, "_capability_disk_cache_path",
             lambda: tmp_path / "discord_capabilities.json",
@@ -420,7 +422,7 @@ class TestNonBlockingCapabilityDetection:
         later token, producing wrong schema gating for rotated or multi-token
         deployments. Both the memory cache and the disk cache are per-token.
         """
-        import tools.discord_tool as dt
+        import tools.specs.discord as dt
         monkeypatch.setattr(
             dt, "_capability_disk_cache_path",
             lambda: tmp_path / "discord_capabilities.json",
@@ -431,7 +433,7 @@ class TestNonBlockingCapabilityDetection:
             "tok_b", {"has_members_intent": False, "has_message_content": False, "detected": True})
 
         with patch("tools.discord_tool._discord_request") as mock_req, \
-             patch("tools.discord_tool.threading.Thread") as mock_thread:
+             patch("tools.specs.discord.threading.Thread") as mock_thread:
             caps_a = dt._detect_capabilities_nonblocking("tok_a")
             caps_b = dt._detect_capabilities_nonblocking("tok_b")
             assert caps_a["has_members_intent"] is True
@@ -453,8 +455,8 @@ class TestNonBlockingCapabilityDetection:
             "hermes_cli.config.load_config",
             lambda: {"discord": {"server_actions": ""}},
         )
-        with patch("tools.discord_tool._load_caps_from_disk", return_value=None), \
-             patch("tools.discord_tool.threading.Thread") as mock_thread, \
+        with patch("tools.specs.discord._load_caps_from_disk", return_value=None), \
+             patch("tools.specs.discord.threading.Thread") as mock_thread, \
              patch("tools.discord_tool._discord_request") as mock_req:
             schema = get_dynamic_schema_core()
         # No blocking HTTP call happened on the schema-build path
@@ -578,7 +580,7 @@ class TestDynamicSchema:
         # Warm the capability cache — schema builds are non-blocking and use
         # the permissive default until detection has completed (background
         # thread + disk cache); filtering applies once caps are known.
-        import tools.discord_tool as dt
+        import tools.specs.discord as dt
         dt._capability_cache["tok"] = _fetch_capabilities("tok")
         schema = get_dynamic_schema_core()
         actions = schema["parameters"]["properties"]["action"]["enum"]
