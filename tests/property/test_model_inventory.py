@@ -23,7 +23,6 @@ from hermes.model import RouteRequest, inventory, resolve
 from hermes.model.credentials import AuthStore
 from hermes.model.credentials.store import fingerprint
 
-NOW = time.time()
 PROVIDERS = ("deepseek", "openrouter", "openai-codex", "anthropic", "zai")
 KEYS = {"deepseek": "DEEPSEEK_API_KEY", "openrouter": "OPENROUTER_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
         "zai": "GLM_API_KEY"}
@@ -43,24 +42,24 @@ ROW = st.fixed_dictionaries({
 LOGIN = st.sampled_from(["none", "live", "expired", "expired-no-refresh", "interrupted"])
 
 
-def row(provider: str, n: int, spec: dict) -> dict:
+def row(provider: str, n: int, spec: dict, now: float) -> dict:
     raw = {"id": f"{provider[:4]}{n}", "label": f"key-{n}", "auth_type": "api_key", "priority": n, "source": "manual",
            "access_token": f"sk-{provider}-row-{n}-secret", "request_count": 0}
     if spec["elsewhere"]:
         raw["base_url"] = "https://proxy.example.net/v1"
     status = spec["status"]
     if status == "dead":
-        raw.update(last_status="dead", last_status_at=NOW - 10, last_error_code=401)
+        raw.update(last_status="dead", last_status_at=now - 10, last_error_code=401)
     elif status:
-        at = NOW - 10 if status == "fresh-bench" else NOW - 10 * 3600
+        at = now - 10 if status == "fresh-bench" else now - 10 * 3600
         raw.update(last_status="exhausted", last_status_at=at, last_error_code=429, cooldown_kind="quota")
     return raw
 
 
-def login(kind: str) -> dict | None:
+def login(kind: str, now: float) -> dict | None:
     if kind == "none":
         return None
-    exp = NOW + 3600 if kind == "live" else NOW - 60
+    exp = now + 3600 if kind == "live" else now - 60
     tokens = {"access_token": jwt(exp), "refresh_token": "" if kind == "expired-no-refresh" else "rt-codex-0001"}
     state = {"tokens": tokens, "auth_mode": "chatgpt"}
     if kind == "interrupted":
@@ -78,17 +77,18 @@ def login(kind: str) -> dict | None:
 def test_the_view_says_what_a_turn_would_send_and_writes_nothing(env: dict, rows: dict, codex: str,
                                                                  overridden: str | None) -> None:
     home = Path(tempfile.mkdtemp(prefix="inventory-"))
+    now = time.time()  # a turn reads the clock: benches and expiries are set against the same one
     environ = {KEYS[p]: f"sk-{p}-env-secret" for p, on in env.items() if on}
     if overridden:
         environ[OVERRIDES[overridden]] = "https://mirror.example.org/v1"
     document: dict = {"version": 1, "providers": {}, "credential_pool": {
-        p: [row(p, n, spec) for n, spec in enumerate(specs)] for p, specs in rows.items() if specs}}
-    if (state := login(codex)) is not None:
+        p: [row(p, n, spec, now) for n, spec in enumerate(specs)] for p, specs in rows.items() if specs}}
+    if (state := login(codex, now)) is not None:
         document["providers"]["openai-codex"] = state
     (home / "auth.json").write_text(json.dumps(document, indent=2))
     before = {path.name: path.read_bytes() for path in home.iterdir()}
 
-    view = inventory(home, {"model": {"provider": "deepseek", "default": "deepseek-chat"}}, environ, now=NOW)
+    view = inventory(home, {"model": {"provider": "deepseek", "default": "deepseek-chat"}}, environ)
 
     assert {path.name: path.read_bytes() for path in home.iterdir()} == before
     snapshot = AuthStore.at(home).read()
