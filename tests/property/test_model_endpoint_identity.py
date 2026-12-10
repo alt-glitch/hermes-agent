@@ -64,3 +64,21 @@ def test_scheme_and_path_case_are_identity(host, path):
 def test_parse_is_total(text):
     parsed = Endpoint.parse(text)
     assert parsed is None or Endpoint.parse(parsed.url) == parsed
+
+
+MANDATED = ["https://api.openai.com/v1", "https://eu.api.openai.com/v1", "https://api.anthropic.com", "https://api.x.ai/v1",
+            "https://api.meta.ai/v1", "https://api.router.com/v1", "https://api.actual.inc/v1", "https://api.kimi.com/coding/v1",
+            "https://bedrock-runtime.us-east-1.amazonaws.com", "https://api.minimax.io/anthropic"]
+
+
+@given(st.sampled_from(MANDATED), st.data())
+def test_host_api_mode_follows_endpoint_identity(url, data):
+    """The mandated wire protocol depends on the endpoint, not its spelling, and a lookalike host
+    or a path that merely contains the real host gets nothing from the table."""
+    from providers.table import host_api_mode
+
+    endpoint = Endpoint.parse(url)
+    spelled = _spell(endpoint.scheme, endpoint.host, endpoint.port, endpoint.path, data.draw)
+    assert host_api_mode(spelled) == host_api_mode(url) is not None
+    assert host_api_mode(f"{endpoint.scheme}://{endpoint.host}.attacker.test/v1") is None
+    assert host_api_mode(f"https://proxy.test/{endpoint.host}/v1") is None

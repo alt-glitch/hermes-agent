@@ -13,6 +13,8 @@ alias through it.
 
 from __future__ import annotations
 
+from providers.endpoint import Endpoint
+
 # Names whose meaning is fixed by Hermes rather than by any one plugin: legacy spellings, local
 # servers that share the generic OpenAI-compatible ``custom`` provider, and short names that two
 # plugins could both claim. They win over plugin-declared aliases.
@@ -69,3 +71,37 @@ def canonical_id(name: object) -> str:
     from providers import declared_name
 
     return declared_name(key) or key
+
+
+# Hosts that speak exactly one wire protocol. api.meta.ai and api.router.com cache and validate
+# reasoning only on Responses (their chat/completions is a shim); api.anthropic.com Pro/Max OAuth
+# bills only the native Messages route; api.actual.inc is chat-only.
+_HOST_API_MODES: dict[str, str] = {
+    "api.x.ai": "codex_responses", "cli-chat-proxy.grok.com": "codex_responses",
+    "api.meta.ai": "codex_responses", "api.router.com": "codex_responses",
+    "api.anthropic.com": "anthropic_messages", "api.actual.inc": "chat_completions",
+}
+
+
+def host_api_mode(base_url: str | None) -> str | None:
+    """The wire protocol an endpoint requires, or None when the host accepts more than one.
+
+    Exact hostnames only, so lookalike hosts (``api.anthropic.com.attacker.test``) and path
+    spoofs (``proxy.test/api.openai.com/v1``) are not the real endpoint. The official OpenAI host
+    family (with ``us.``/``eu.`` residency hosts) needs Responses for reasoning models with tools;
+    Anthropic-compatible gateways conventionally serve Messages under ``/anthropic``; Kimi Code's
+    ``/coding`` route takes the Messages shape; Bedrock runtime hosts speak Converse.
+    """
+    endpoint = Endpoint.parse(base_url or "")
+    if endpoint is None:
+        return None
+    host, path = endpoint.host, endpoint.path.lower()
+    if host in _HOST_API_MODES:
+        return _HOST_API_MODES[host]
+    if host == "api.openai.com" or host.endswith(".api.openai.com"):
+        return "codex_responses"
+    if path.endswith(("/anthropic", "/anthropic/v1")) or (host == "api.kimi.com" and "/coding" in path):
+        return "anthropic_messages"
+    if host.startswith("bedrock-runtime.") and host.endswith(".amazonaws.com"):
+        return "bedrock_converse"
+    return None

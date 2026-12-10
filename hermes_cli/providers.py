@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Tuple
 
+from providers.table import host_api_mode
 from utils import base_url_host_matches, base_url_hostname
 
 logger = logging.getLogger(__name__)
@@ -418,43 +419,11 @@ def is_official_openai_host(base_url: str) -> bool:
     return base_url_host_matches(base_url, "api.openai.com")
 
 
-# Exact hostnames that are Responses-API-native: api.meta.ai only achieves prompt-cache hits on
-# Responses with prompt_cache_retention (chat/completions stays cache-cold); api.router.com (Ramp
-# Router) keeps reasoning validation/summaries and prompt caching on /v1/responses and serves
-# /v1/chat/completions as a minimal shim.
-_RESPONSES_NATIVE_HOSTS: frozenset[str] = frozenset({"api.meta.ai", "api.router.com"})
-
-
 def host_mandated_api_mode(base_url: str = "") -> Optional[str]:
-    """Return the wire protocol a specific endpoint *requires*, or None. Some hosts accept exactly
-    one API mode (api.openai.com 400s chat/completions for reasoning models with tools); these are
-    *mandatory*: a session carrying a stale api_mode (a /model switch that kept the previous
-    provider's ``chat_completions``) must be overridden, not merely filled in when empty.
-    Exact-hostname matching only — never substring — so lookalike hosts and path-segment spoofs are
-    not treated as the real endpoint."""
-    if not base_url:
-        return None
-    url_lower = base_url.rstrip("/").lower()
-    hostname = base_url_hostname(base_url)
-    if hostname == "api.actual.inc":
-        return "chat_completions"
-    # Exact-hostname matching only — never bare substring — so lookalike hosts
-    # (api.openai.com.attacker.test) and path-segment spoofs (proxy.test/api.openai.com/v1) are NOT treated
-    # as the real endpoint. (#32243)
-    if hostname == "api.kimi.com" and "/coding" in url_lower:
-        return "anthropic_messages"
-    if hostname == "api.anthropic.com" or url_lower.endswith("/anthropic"):
-        return "anthropic_messages"
-    # Official OpenAI host family (canonical + us./eu. data-residency hosts) mandates Responses;
-    # the shared predicate keeps this in lockstep with catalog filtering and listing authority.
-    if is_official_openai_host(base_url) or hostname in _RESPONSES_NATIVE_HOSTS:
-        # Ramp Router (api.router.com) is Responses-native: reasoning-effort validation, reasoning
-        # summaries, and prompt caching live on /v1/responses, and /v1/chat/completions is only a minimal
-        # compatibility shim (docs.router.com/api/endpoint). Exact-hostname match per #32243.
-        return "codex_responses"
-    if hostname.startswith("bedrock-runtime.") and base_url_host_matches(base_url, "amazonaws.com"):
-        return "bedrock_converse"
-    return None
+    """The wire protocol an endpoint *requires* (``providers.table.host_api_mode``), or None. Some
+    hosts accept exactly one mode, so a session carrying a stale api_mode (a /model switch that kept
+    the previous provider's ``chat_completions``) must be overridden, not merely filled in."""
+    return host_api_mode(base_url)
 
 
 def nous_api_mode(model: str = "") -> str:
