@@ -1,0 +1,61 @@
+---
+title: "One session: gateway inbox and generation, TUI busy claim, event seq"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: turn
+    lg2: broken
+    lg3: Breaks OneBusyOwner
+    lg4: Path to the OneBusyOwner bug
+  }
+  class lg0 tan
+  class lg1 blue
+  class lg2 pink
+  class lg3 breaks
+  class lg4 bugPath
+  s0: No turn
+  s1: Auto-continue holds the claim, waiting for its slot
+  s2: prompt.submit saw the session idle
+  s3: Auto-continue turn running
+  s4: Your turn running
+  s5: Two turns on one agent
+  s6: Auto-continue waiting for its slot, claim cleared
+  s7: Auto-continue turn running, session marked idle
+  s8: Your turn running, session marked idle
+  [*] --> s0
+  s0 --> s1: auto-continue claims the session
+  s0 --> s2: you submit a prompt#59; the session reads idle
+  s1 --> s3: auto-continue gets its slot and starts the turn
+  s2 --> s4: prompt.submit claims and starts the turn
+  s2 --> s1: auto-continue claims the session
+  s3 --> s0: a turn ends
+  s4 --> s0: a turn ends
+  s1 --> s4: prompt.submit claims and starts the turn
+  s3 --> s5: prompt.submit claims and starts the turn
+  s3 --> s2: a turn ends
+  s4 --> s5: auto-continue gets its slot and starts the turn
+  s4 --> s6: a turn ends
+  s5 --> s7: a turn ends
+  s5 --> s8: a turn ends
+  s6 --> s7: auto-continue gets its slot and starts the turn
+  s7 --> s0: a turn ends
+  s8 --> s0: a turn ends
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 tan
+  class s0 bugPath
+  class s1 tan
+  class s1 bugPath
+  class s2 tan
+  class s2 bugPath
+  class s3 blue
+  class s3 bugPath
+  class s4 blue
+  class s5 pink
+  class s5 breaks
+  class s5 bugPath
+  class s6 tan
+  class s7 blue
+  class s7 breaks
+  class s8 blue
+  class s8 breaks

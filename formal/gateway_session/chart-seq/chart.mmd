@@ -1,0 +1,27 @@
+---
+title: "One session: gateway inbox and generation, TUI busy claim, event seq"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: up
+    lg1: down
+  }
+  class lg0 yellow
+  class lg1 orange
+  s0: Connected, nothing sent yet
+  s1: Connected, the client has every frame
+  s2: Socket dropped
+  s3: Reconnected, nothing sent yet
+  s4: Reconnected, the client has every frame
+  [*] --> s0
+  s0 --> s1: a frame gets its seq and is written, in one locked step
+  s0 --> s2: the socket drops
+  s1 --> s2: the socket drops
+  s2 --> s3: the client reconnects and replays from its last seq
+  s2 --> s4: the client reconnects and replays from its last seq
+  s3 --> s4: a frame gets its seq and is written, in one locked step
+  class s0 yellow
+  class s1 yellow
+  class s2 orange
+  class s3 yellow
+  class s4 yellow

@@ -1,0 +1,50 @@
+---
+title: "One session: gateway inbox and generation, TUI busy claim, event seq"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: turn
+    lg2: egress
+    lg3: Breaks FollowUpsDeliveredOnceInOrder
+    lg4: Path to the FollowUpsDeliveredOnceInOrder bug
+  }
+  class lg0 tan
+  class lg1 blue
+  class lg2 teal
+  class lg3 breaks
+  class lg4 bugPath
+  s0: Idle
+  s1: Idle, a message is queued
+  s2: Turn running
+  s3: Last model reply given, turn not yet released
+  s4: Turn over, its reply waits to be sent
+  s5: Sending the reply, then a follow-up turn
+  s6: Idle, a message never reached the model
+  [*] --> s0
+  s0 --> s1: a message arrives and joins the FIFO
+  s1 --> s2: the next queued message starts a turn
+  s2 --> s3: the model gives its last reply
+  s3 --> s4: the runner releases the session
+  s3 --> s3: a steer arrives, the agent buffers it
+  s4 --> s0: the reply is sent
+  s3 --> s5: the runner sends the reply first, keeping the leftover steer
+  s4 --> s6: the reply is sent
+  s4 --> s1: the reply is sent
+  s4 --> s2: the next queued message starts a turn
+  s5 --> s2: the leftover steer starts a follow-up turn
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 tan
+  class s0 bugPath
+  class s1 tan
+  class s1 bugPath
+  class s2 blue
+  class s2 bugPath
+  class s3 blue
+  class s3 bugPath
+  class s4 teal
+  class s4 bugPath
+  class s5 teal
+  class s6 tan
+  class s6 breaks
+  class s6 bugPath

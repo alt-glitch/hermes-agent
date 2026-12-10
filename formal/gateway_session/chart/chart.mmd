@@ -1,0 +1,40 @@
+---
+title: "One session: gateway inbox and generation, TUI busy claim, event seq"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: turn
+    lg2: egress
+  }
+  class lg0 tan
+  class lg1 blue
+  class lg2 teal
+  s0: Idle
+  s1: Idle, a message is queued
+  s2: Turn running
+  s3: Last model reply given, turn not yet released
+  s4: Turn stopped, winding down
+  s5: Turn over, its reply waits to be sent
+  s6: Turn over, a reply from before Stop waits
+  [*] --> s0
+  s0 --> s1: a message arrives and joins the inbox
+  s1 --> s2: the next queued message starts a turn
+  s2 --> s3: the model gives its last reply
+  s2 --> s4: you send Stop
+  s3 --> s4: you send Stop
+  s3 --> s5: the turn ends#59; its reply is stamped with its generation
+  s4 --> s6: the turn ends#59; its reply is stamped with its generation
+  s5 --> s0: the reply is sent
+  s6 --> s0: the send is refused: generation changed
+  s5 --> s1: the reply is sent
+  s5 --> s2: the next queued message starts a turn
+  s6 --> s1: the send is refused: generation changed
+  s6 --> s2: the next queued message starts a turn
+  class s0 tan
+  class s1 tan
+  class s2 blue
+  class s3 blue
+  class s4 blue
+  class s5 teal
+  class s6 teal

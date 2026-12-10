@@ -1,0 +1,31 @@
+---
+title: "One session: gateway inbox and generation, TUI busy claim, event seq"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: turn
+  }
+  class lg0 tan
+  class lg1 blue
+  s0: No turn
+  s1: Auto-continue holds the claim, waiting for its slot
+  s2: prompt.submit saw the session idle
+  s3: Auto-continue turn running
+  s4: Your turn running
+  [*] --> s0
+  s0 --> s1: auto-continue claims the session
+  s0 --> s2: you submit a prompt#59; the session reads idle
+  s1 --> s3: auto-continue gets its slot and starts the turn
+  s2 --> s4: prompt.submit claims and starts the turn
+  s2 --> s1: auto-continue claims the session
+  s1 --> s0: auto-continue sees the Stop and lets go
+  s3 --> s0: a turn ends
+  s4 --> s0: a turn ends
+  s1 --> s2: auto-continue sees the Stop and lets go
+  s3 --> s2: a turn ends
+  class s0 tan
+  class s1 tan
+  class s2 tan
+  class s3 blue
+  class s4 blue
