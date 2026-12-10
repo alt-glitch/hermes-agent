@@ -17,6 +17,7 @@ import time
 import pytest
 
 import hermes_cli.auth as auth_mod
+from providers.creds import store as creds_store
 from hermes_cli import auth_codex
 from tests.waiting import wait_until
 
@@ -218,14 +219,16 @@ def test_concurrent_429_rotations_onto_one_expired_login_neither_stall_nor_time_
         return {"access_token": _jwt("b", 7200), "refresh_token": refresh_token + "-next"}
 
     monkeypatch.setattr(auth_mod, "refresh_codex_oauth_pure", slow_refresh)
-    contended, real_contention = threading.Event(), auth_mod._is_lock_contention
+    contended, real_lock = threading.Event(), creds_store._kernel_lock
 
-    def noting_contention(exc):  # a rotation is polling for the store lock the refresh holds
-        if hit := real_contention(exc):
+    def noting_contention(handle, acquire):  # a rotation is polling for the store lock the refresh holds
+        try:
+            real_lock(handle, acquire)
+        except OSError:
             contended.set()
-        return hit
+            raise
 
-    monkeypatch.setattr(auth_mod, "_is_lock_contention", noting_contention)
+    monkeypatch.setattr(creds_store, "_kernel_lock", noting_contention)
     pool = load([_row(0, _jwt("a", 7200)), _row(1, _jwt("b", -60))])
     results, errors = [], []
 

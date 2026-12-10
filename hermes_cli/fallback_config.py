@@ -6,6 +6,9 @@ import hashlib
 import logging
 from typing import Any
 
+from providers.endpoint import canonical_url
+from providers.table import canonical_id
+
 logger = logging.getLogger(__name__)
 
 # Fingerprints (sha256 of the dropped-entry descriptions) of configs already warned
@@ -20,26 +23,10 @@ def _normalized_base_url(value: Any) -> str:
 
 
 def _normalize_provider_id(value: str) -> str:
-    """Collapse provider aliases to the canonical id (lazy to avoid import cycles).
-
-    ``opencode-zen`` is the legacy pre-rename id of ``opencode``; ``zen`` is a
-    short alias. Without normalization, two fallback entries naming the same
-    backend under different ids are kept as separate slots, shifting the chain
-    and letting an alias slip past the same-backend skip (#85235).
-    """
-    try:
-        from hermes_cli.providers import normalize_provider
-    except Exception:  # pragma: no cover - import resilience
-        # Silent degradation: alias collapse is disabled and we fall back to a
-        # bare lowercase. Log so a future import cycle/refactor can't regress
-        # the dedup invisibly.
-        logger.warning(
-            "fallback provider alias collapse degraded to lowercase: "
-            "could not import hermes_cli.providers.normalize_provider",
-            exc_info=True,
-        )
-        return value.lower()
-    return normalize_provider(value)
+    """The canonical provider id, so two fallback entries naming one backend by different
+    spellings (``opencode``, ``zen``, ``opencode-zen``) are one slot and the same-backend skip
+    sees through aliases."""
+    return canonical_id(value)
 
 
 def resolve_entry_api_key(entry: dict[str, Any] | None) -> str | None:
@@ -201,7 +188,7 @@ def _entry_identity(entry: dict[str, Any]) -> tuple[str, str, str]:
     return (
         _normalize_provider_id(str(entry.get("provider") or "").strip()),
         str(entry.get("model") or "").strip().lower(),
-        _normalized_base_url(entry.get("base_url")).lower(),
+        canonical_url(_normalized_base_url(entry.get("base_url"))),
     )
 
 

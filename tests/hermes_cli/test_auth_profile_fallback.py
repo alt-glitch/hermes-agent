@@ -299,6 +299,7 @@ def test_write_credential_pool_targets_profile_not_global(profile_env):
 def test_auth_lock_reentrancy_is_scoped_after_profile_context_switch(profile_env):
     """Changing profile context cannot inherit another store's lock depth."""
     from hermes_cli import auth
+    from providers.creds import store as creds_store
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 
     profile_b = profile_env["global"] / "profiles" / "reviewer"
@@ -306,12 +307,12 @@ def test_auth_lock_reentrancy_is_scoped_after_profile_context_switch(profile_env
     profile_b_lock = profile_b / "auth.lock"
 
     with auth._auth_store_lock():
-        holder_a = auth._auth_lock_holder_for(profile_env["profile"] / "auth.json")
+        holder_a = creds_store.holder_for(profile_env["profile"] / "auth.json")
         assert getattr(holder_a, "depth", 0) == 1
 
         token = set_hermes_home_override(profile_b)
         try:
-            holder_b = auth._auth_lock_holder_for(profile_b / "auth.json")
+            holder_b = creds_store.holder_for(profile_b / "auth.json")
             assert holder_b is not holder_a
             assert getattr(holder_b, "depth", 0) == 0
             assert not profile_b_lock.exists()
@@ -390,7 +391,7 @@ def test_auth_lock_stays_beside_the_link_when_the_shared_directory_is_read_only(
 
     # A lock that already exists in the shared directory is always the agreed one, even read-only:
     # falling back beside each link would let two homes replace the store at once.
-    from hermes_cli.auth_store_paths import store_lock_path
+    from providers.creds.store import lock_path_for as store_lock_path
 
     shared_lock = shared.parent / "auth.lock"
     shared_lock.write_text(" ", encoding="utf-8")

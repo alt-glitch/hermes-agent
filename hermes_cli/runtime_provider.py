@@ -36,6 +36,7 @@ from hermes_cli.auth_declared_providers import provider_env_base_url
 from hermes_cli import config as _config_mod
 from hermes_cli import models as _models  # attribute access keeps ``hermes_cli.models.<name>`` patches effective
 from hermes_constants import OPENROUTER_BASE_URL
+from providers.table import host_api_mode
 from hermes_cli.providers import determine_api_mode, get_provider, is_actual_route, is_official_openai_host, nous_api_mode
 from utils import base_url_host_matches, base_url_hostname, base_url_path, env_int, same_base_url_origin
 
@@ -124,48 +125,14 @@ def _config_base_url_trustworthy_for_bare_custom(cfg_base_url: str, cfg_provider
 
 # ── api_mode detection ─────────────────────────────────────────────────────────────────────
 
-# Hosts that only speak one wire protocol. Mirrors host_mandated_api_mode in hermes_cli/providers.py
-# so the runtime resolver stays in lockstep: api.meta.ai — prompt caching only on Responses;
-# api.router.com — /v1/chat/completions is a minimal shim; api.anthropic.com — native Messages.
-_HOST_MANDATED_API_MODES = {
-    "api.x.ai": "codex_responses", "cli-chat-proxy.grok.com": "codex_responses", "api.meta.ai": "codex_responses",
-    "api.actual.inc": "chat_completions", "api.router.com": "codex_responses", "api.anthropic.com": "anthropic_messages",
-}
-
 # codex_app_server is opt-in: hand the whole turn to a `codex app-server` subprocess (Codex's own
 # tool runtime), gated on `model.openai_runtime == "codex_app_server"` AND provider in {openai, openai-codex}.
 _VALID_API_MODES = {"chat_completions", "codex_responses", "anthropic_messages", "bedrock_converse", "codex_app_server"}
 
 
 def _detect_api_mode_for_url(base_url: str) -> Optional[str]:
-    """Auto-detect api_mode from the resolved base URL, or None. Exact-hostname matches reject
-    lookalike subdomains (api.anthropic.com.attacker.test) and path-segment spoofing
-    (proxy.test/api.anthropic.com/v1). Official OpenAI hosts (incl. us./eu. data-residency hosts)
-    need Responses for GPT-5.x tool calls with reasoning.
-
-    - Direct api.anthropic.com endpoints must use the native Messages API (``/v1/messages``). Anthropic also
-    exposes an OpenAI-compat ``/chat/completions`` shim on the same host, but Pro/Max OAuth subscriptions
-    are only billed against the native Messages route; hitting the shim accounts against a separate "extra
-    usage" pool that is empty by default and surfaces as HTTP 400 "You're out of extra usage."  See issue
-    #32243. - Third-party Anthropic-compatible gateways (MiniMax, Zhipu GLM, LiteLLM proxies, etc.)
-    conventionally expose the native Anthropic protocol under a ``/anthropic`` suffix — treat those as
-    ``anthropic_messages`` transport instead of the default ``chat_completions``. - Kimi Code's
-    ``api.kimi.com/coding`` endpoint also speaks the Anthropic Messages protocol (the /coding route accepts
-    Claude Code's native request shape).
-    """
-    normalized = (base_url or "").strip().lower().rstrip("/")
-    hostname = base_url_hostname(base_url)
-    mandated = _HOST_MANDATED_API_MODES.get(hostname) or ("codex_responses" if is_official_openai_host(base_url) else None)
-    if mandated:
-        return mandated
-    path = base_url_path(normalized)
-    if path.endswith(("/anthropic", "/anthropic/v1")) or (hostname == "api.kimi.com" and "/coding" in normalized):
-        # Direct native Anthropic host: realign with providers.determine_api_mode, which already maps this
-        # host to anthropic_messages. The exact-hostname match rejects lookalike subdomains
-        # (api.anthropic.com.attacker.test) and path-segment spoofing (proxy.test/api.anthropic.com/v1).
-        # (#32243)
-        return "anthropic_messages"
-    return None
+    """The api_mode the endpoint's host requires (``providers.table.host_api_mode``), or None."""
+    return host_api_mode(base_url)
 
 
 def _parse_api_mode(raw: Any) -> Optional[str]:

@@ -15,6 +15,8 @@ from contextlib import suppress
 from copy import copy as _shallow_copy
 from typing import Any, Dict, List, Optional
 
+from providers.base import ATTRIBUTION_HEADERS
+
 from utils import normalize_proxy_env_vars
 
 from agent.anthropic_credentials import _is_oauth_token, anthropic_route_is_oauth, is_native_anthropic_host
@@ -220,8 +222,8 @@ def _forbids_sampling_params(model: str) -> bool:
 
 def _supports_fast_mode(model: str) -> bool:
     """True for models accepting ``speed: "fast"`` (Opus 4.8 / Opus 5 / Opus 5.5, Claude API only).
-    The list lives in ``agent.model_metadata`` so the wire gate and the ``/fast`` toggle agree."""
-    from agent.model_metadata import is_anthropic_fast_mode_model
+    The list lives in ``providers.metadata`` so the wire gate and the ``/fast`` toggle agree."""
+    from providers.metadata import is_anthropic_fast_mode_model
 
     return is_anthropic_fast_mode_model(model)
 
@@ -407,7 +409,7 @@ def _beta_header(betas: list) -> dict[str, str]:
 def _attribution_headers() -> dict[str, str]:
     """Same client-attribution set sent to OpenRouter / Vercel AI Gateway / Fireworks."""
     return {
-        "HTTP-Referer": "https://hermes-agent.nousresearch.com", "X-Title": "Hermes Agent",
+        **ATTRIBUTION_HEADERS,
         "User-Agent": f"HermesAgent/{get_version_info().base_version}",
     }
 

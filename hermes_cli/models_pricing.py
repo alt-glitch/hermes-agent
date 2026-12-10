@@ -635,7 +635,7 @@ def resolve_pricing_provider(provider: str, *, base_url: str = "") -> str:
     if not base_url:
         return ""
     try:
-        from agent.model_metadata import _URL_TO_PROVIDER, _infer_provider_from_url
+        from providers.metadata import URL_TO_PROVIDER as _URL_TO_PROVIDER, infer_provider_from_url as _infer_provider_from_url
         from providers import get_provider_profile
         from utils import base_url_host_matches, base_url_hostname
 

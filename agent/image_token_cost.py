@@ -34,7 +34,7 @@ _LEARNED_BY_HOME: dict[str, dict[str, int]] = {}
 
 
 def _cache_path():
-    from agent.model_metadata import _cache_file
+    from providers.metadata.store import cache_file as _cache_file
 
     return _cache_file("image_token_costs.json")
 
@@ -46,7 +46,7 @@ def _key(model: Any, base_url: Any) -> str:
 
 
 def _read_cache() -> dict[str, int]:
-    from agent.model_metadata import _load_json_dict
+    from providers.metadata.store import load_json_dict as _load_json_dict
 
     return {k: v for k, v in _load_json_dict(_cache_path()).items()
             if isinstance(v, int) and _MIN_PLAUSIBLE <= v <= _MAX_PLAUSIBLE}
@@ -95,7 +95,7 @@ def bind_image_token_cost(agent: Any) -> None:
 
 
 def count_images(messages: list[dict[str, Any]]) -> int:
-    from agent.model_metadata import _count_image_tokens
+    from providers.metadata.tokens import _count_image_tokens
 
     return sum(_count_image_tokens(m, 1) for m in messages if isinstance(m, dict))
 

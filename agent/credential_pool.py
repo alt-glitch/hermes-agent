@@ -23,16 +23,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from hermes_constants import OPENROUTER_BASE_URL
+from providers.creds import store as creds_store
+from providers.endpoint import canonical_url
 from hermes_cli.config import load_env
 from agent.secret_scope import get_secret as _get_secret, get_secret_str
 from hermes_cli.auth_plugin_providers import plugin_refresh_hook
 from hermes_cli.auth_codex import _record_codex_quota_exhausted
 from agent.credential_pool_plugin import apply_plugin_refresh_result, plugin_row_is_expiring, recover_failed_plugin_refresh
-from agent.credential_persistence import (
-    fingerprint_secret_value,
-    is_borrowed_credential_source,
-    sanitize_borrowed_credential_payload,
-)
 import hermes_cli.auth as auth_mod
 from hermes_cli.auth_oauth_grants import owned_profile_reads_root_state, uses_single_use_refresh_grants
 from hermes_cli.auth import (
@@ -285,7 +282,7 @@ class PooledCredential:
         for k, v in self.extra.items():
             if v is not None:
                 result[k] = v
-        return sanitize_borrowed_credential_payload(result, self.provider)
+        return creds_store.sanitize_row(result, self.provider)
 
     @property
     def runtime_api_key(self) -> str:
@@ -436,7 +433,9 @@ def _normalize_custom_pool_name(name: str) -> str:
 
 
 def _norm_url(url: Any) -> str:
-    return str(url or "").strip().rstrip("/")
+    """The canonical spelling custom endpoints are matched by (``providers.endpoint``): a pool configured under
+    ``https://LAB.example.com/v1`` serves ``https://lab.example.com/v1/`` too."""
+    return canonical_url(str(url or ""))
 
 
 def _iter_custom_providers(config: Optional[dict] = None):
@@ -1223,7 +1222,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
         is_anthropic = self.provider == "anthropic"
         is_xai = self.provider == "xai-oauth"
         display = _POOL_ROW_SYNC_DISPLAY.get(self.provider, self.provider)
-        if is_anthropic and is_borrowed_credential_source(entry.source, self.provider):
+        if is_anthropic and creds_store.is_borrowed_source(entry.source, self.provider):
             return entry
         try:
             persisted = persisted_row(read_credential_pool(self.provider), entry.id)
@@ -1905,7 +1904,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
         and the model cooldowns it kept), else None. The two come as one: a marker adopted without them makes a
         later reconcile read the reset as already seen and keep the model cooldowns it cleared (#148937)."""
         try:
-            row = persisted_row(read_credential_pool(self.provider), entry.id)
+            row = persisted_row(self._stored_rows(), entry.id)
             cleared = _parse_absolute_timestamp(row.get("status_cleared_at"))
         except Exception as exc:
             logger.debug("Pool entry %s: could not read reset marker: %s", entry.id, exc)
@@ -1913,6 +1912,16 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
         if not cleared or cleared <= (entry.last_status_at or 0.0):
             return None
         return {"status_cleared_at": cleared, **{f: row.get(f) or None for f in ("model_cooldowns", "model_cooldown_kinds")}}
+
+    def _stored_rows(self) -> list[Any]:
+        """This pool's rows as auth.json holds them, re-read only when the file changed (a cooling row is
+        checked on every availability probe)."""
+        root = creds_store.root_auth_path() if self._store_seen is None else None  # borrowed rows live in root's file
+        signature = (creds_store.signature(), creds_store.signature(root) if root else None)
+        cached = getattr(self, "_rows_cache", None)
+        if cached is None or cached[0] != signature or signature[0] is None:
+            cached = self._rows_cache = (signature, read_credential_pool(self.provider))
+        return cached[1]
 
     def _resync_stale_entry(self, entry: PooledCredential) -> PooledCredential:
         """Re-read an exhausted/DEAD singleton-seeded entry from its token authority.
@@ -2261,7 +2270,7 @@ def _upsert_entry(entries: list[PooledCredential], provider: str, source: str, p
         # previous process had just persisted. Compare fingerprints instead.
         known_fingerprint = existing.extra.get("secret_fingerprint")
         if isinstance(known_fingerprint, str) and known_fingerprint:
-            token_changed = fingerprint_secret_value(incoming_token) != known_fingerprint
+            token_changed = creds_store.fingerprint(incoming_token) != known_fingerprint
     for key, value in payload.items():
         if key in {"id", "priority"} or value is None or (key == "label" and existing.label):
             continue
@@ -2717,7 +2726,7 @@ def _prune_stale_seeded_entries(
         if entry.source.startswith("env:"):
             return prune_env_sources
         # File-backed singletons and Hermes PKCE disappear when their backing file is gone.
-        return is_borrowed_credential_source(entry.source, entry.provider) or entry.source == "hermes_pkce"
+        return creds_store.is_borrowed_source(entry.source, entry.provider) or entry.source == "hermes_pkce"
 
     retained = [
         entry
@@ -2789,7 +2798,7 @@ def load_pool(provider: str) -> CredentialPool:
     # Ownership (auth.json read) after the heal above; re-read at the tail only if _persist() ran.
     owns_provider: Optional[bool] = None
     changed = any(
-        isinstance(payload, dict) and sanitize_borrowed_credential_payload(payload, provider) != payload
+        isinstance(payload, dict) and creds_store.sanitize_row(payload, provider) != payload
         for payload in raw_entries
     )
     entries = [PooledCredential.from_dict(provider, payload) for payload in raw_entries]
@@ -2840,6 +2849,7 @@ def load_pool(provider: str) -> CredentialPool:
     pool = CredentialPool(provider, entries)
     pool._persisted_token_pairs = auth_mod._token_pairs_by_id(raw_entries)
     pool._store_seen = seen_in_store(raw_entries) if _profile_owns_pool_provider(provider) else None  # rows it owns
+    pool._seen_signature = creds_store.signature()
     if changed:
         pool._persist(removed_ids=sorted(disk_ids - {entry.id for entry in entries}))
     # Remember the root's borrowed rows so a later ``add_entry`` in this

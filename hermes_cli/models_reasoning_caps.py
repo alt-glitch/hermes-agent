@@ -116,8 +116,6 @@ def _warm_reasoning_caps_async(refresh) -> None:
     """Run *refresh* in a daemon thread (fire-and-forget) so a cold/stale cache is warm for the
     next call or, via the disk mirror, the next process without this turn blocking on HTTP.
     Callers own the once-per-process guard; the fetch keeps its own failure TTL."""
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        return
     # copy_context: the Portal URL and disk mirror are the calling profile's, not the launch home's.
     threading.Thread(target=contextvars.copy_context().run, args=(refresh,), name="reasoning-caps-warm", daemon=True).start()
 

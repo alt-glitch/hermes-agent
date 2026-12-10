@@ -32,6 +32,7 @@ from agent.bedrock_service_tiers import BEDROCK_ULTRAFAST_ROUTES, bedrock_fast_m
 from hermes_cli.route_identity import normalize_route_base_url
 from hermes_cli.urllib_security import open_credentialed_url
 from hermes_cli.version_info import hermes_user_agent
+from providers.table import canonical_id
 from hermes_cli.models_catalog_static import (
     CuratedFallbackModels,
     CANONICAL_PROVIDERS,
@@ -122,7 +123,7 @@ def _merge_unique(primary: list[str], secondary: list[str], key=lambda m: str(m)
 
 def _custom_provider_ssl_context(base_url: str):
     """Use the same trust decision for urllib catalogs and HTTPX metadata/chat."""
-    from agent.model_metadata_http import resolve_verify
+    from providers.metadata import resolve_verify
 
     verify = resolve_verify(base_url)
     if verify is True:
@@ -1028,7 +1029,7 @@ def detect_static_provider_for_model(
 
     # Step 0: a bare provider name typed as the model (`/model nous`) is a provider switch to that
     # provider's default. Skip "custom" (no catalog) and "openrouter" (needs an explicit model).
-    resolved_provider = _PROVIDER_ALIASES.get(name_lower, name_lower)
+    resolved_provider = normalize_provider(name_lower)
     if resolved_provider not in {"custom", "openrouter"}:
         default_models = static_catalog(resolved_provider)
         if resolved_provider in _PROVIDER_LABELS and default_models and resolved_provider not in current_keys:
@@ -1098,7 +1099,7 @@ def _resolve_provider_prefix(model_name: str) -> Optional[tuple[str, str]]:
     configured = _configured_provider_ids()
     # An explicitly named provider block (``ollama:``) wins over the alias table, which may
     # canonicalize the same name elsewhere (``ollama`` → ``custom``).
-    for candidate in (vendor, _PROVIDER_ALIASES.get(vendor, vendor)):
+    for candidate in (vendor, normalize_provider(vendor)):
         if candidate in configured:
             return (candidate, model)
     return None
@@ -1139,7 +1140,7 @@ def detect_provider_for_model(
             return None  # the current catalog owns this name
         if candidate[0] == current_provider or provider_has_credentials(candidate[0]):
             return candidate
-        if _PROVIDER_ALIASES.get(name.lower(), name.lower()) == candidate[0]:
+        if normalize_provider(name) == candidate[0]:
             return candidate  # explicitly named provider: let the credential step report it
         first_guess = first_guess or candidate
         logger.debug("Skipping auto-switch of '%s' to %s: no credentials configured", name, candidate[0])
@@ -1192,11 +1193,17 @@ def _find_openrouter_slug(model_name: str) -> Optional[str]:
     )
 
 
+# The managed llama.cpp runtime is a picker identity of its own: the model validator dispatches on it
+# before the generic custom branch, and the runtime reaches it through ``custom`` with its base_url.
+_PICKER_IDENTITIES = frozenset({"llamacpp", "llama.cpp", "llama-cpp"})
+
+
 def normalize_provider(provider: Optional[str]) -> str:
-    """Normalize provider aliases to canonical ids. ``"auto"`` passes through — use
+    """The canonical provider id (``providers.table.canonical_id``), the same one the runtime sends
+    requests to. Empty means OpenRouter; ``"auto"`` passes through — use
     ``hermes_cli.auth.resolve_provider()`` to resolve it from credentials."""
     normalized = (provider or "openrouter").strip().lower()
-    return _PROVIDER_ALIASES.get(normalized, normalized)
+    return normalized if normalized in _PICKER_IDENTITIES else canonical_id(normalized)
 
 
 def provider_label(provider: Optional[str]) -> str:
@@ -1224,7 +1231,7 @@ def _strip_vendor_prefix(model_id: str) -> str:
 
 def model_supports_fast_mode(model_id: Optional[str], *, provider: Optional[str] = None, base_url: Optional[str] = None) -> bool:
     """Whether to expose /fast for this model; a Bedrock-only one only on the route its request builder tiers."""
-    from agent.model_metadata import is_grok_46_family
+    from providers.metadata import is_grok_46_family
     if model_id in BEDROCK_ULTRAFAST_ROUTES:
         return normalize_provider(provider) == "bedrock" and bedrock_fast_mode_overrides(model_id, base_url, "ultrafast") is not None
     return (
@@ -1235,8 +1242,8 @@ def model_supports_fast_mode(model_id: Optional[str], *, provider: Optional[str]
 
 def _is_anthropic_fast_model(model_id: Optional[str]) -> bool:
     """Accepts the Anthropic Fast Mode ``speed`` param (Opus 4.8 / Opus 5 / Opus 5.5 only) —
-    deliberately NOT a general "fast model" check. The list lives in ``agent.model_metadata``."""
-    from agent.model_metadata import is_anthropic_fast_mode_model
+    deliberately NOT a general "fast model" check. The list lives in ``providers.metadata``."""
+    from providers.metadata import is_anthropic_fast_mode_model
 
     return is_anthropic_fast_mode_model(model_id)
 
@@ -1246,7 +1253,7 @@ def _fast_mode_route_supported(
     """Only the first-party endpoint that bills for fast mode may receive its params."""
     from urllib.parse import urlparse
 
-    from agent.model_metadata import is_grok_46_family
+    from providers.metadata import is_grok_46_family
 
     if _is_anthropic_fast_model(model_id):
         allowed = {"anthropic": "api.anthropic.com"}
@@ -1265,7 +1272,7 @@ def _fast_mode_route_supported(
 
 def model_supports_ultrafast(model_id: Optional[str]) -> bool:
     """OpenAI Ultrafast (``service_tier: "ultrafast"``) is published per model, not per family."""
-    from agent.model_metadata import strip_codex_context_variant_suffix
+    from providers.metadata import strip_codex_context_variant_suffix
 
     base = _strip_vendor_prefix(strip_codex_context_variant_suffix(str(model_id or ""))).split(":")[0]
     return base in _OPENAI_ULTRAFAST_MODELS
@@ -2409,8 +2416,8 @@ def _deepinfra_catalog_url() -> tuple[str, str]:
     api-key fingerprint: the catalog is user-scoped (private fine-tunes), so two profiles with
     different keys must not share an entry."""
     base = (_provider_env("DEEPINFRA_BASE_URL") or _DEEPINFRA_DEFAULT_BASE_URL).rstrip("/")
-    from agent.credential_persistence import fingerprint_secret_value
-    fp = fingerprint_secret_value(_provider_env("DEEPINFRA_API_KEY")) or "anon"
+    from providers.creds.store import fingerprint
+    fp = fingerprint(_provider_env("DEEPINFRA_API_KEY")) or "anon"
     return f"{base}#{fp}", f"{base}/models?{_DEEPINFRA_MODELS_QUERY}"
 
 

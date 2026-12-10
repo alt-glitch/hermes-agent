@@ -735,7 +735,7 @@ _worker_overrides_cache: dict[str, Any] = {}
 
 def _load_model_overrides(*, config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """Load live overrides, or memoize a detached section for a bound frozen worker."""
-    from agent.model_metadata_http import offline_config
+    from providers.metadata import offline_config
     config = config if config is not None else offline_config()  # an offline read of a session's own config
     if config is not None:
         return _dict_or_empty(_cfg_get("model_overrides", default={}, config=config))
@@ -866,7 +866,7 @@ def _override_int(override: dict[str, Any], key: str) -> Optional[int]:
 
 def _override_context_window(provider: str, model: str) -> Optional[int]:
     """EXPLICITLY overridden context_window, or None. Explicit-only on purpose: this runs early in the
-    resolution chain (agent/model_metadata.py, before custom_providers and live probes) where a
+    resolution chain (providers/metadata/resolve.py, before custom_providers and live probes) where a
     ``_default`` must not preempt more specific sources; fill-gap defaults apply in ``lookup_models_dev_context``."""
     ov = _explicit_model_override(provider, model)
     return _override_int(ov, "context_window") if ov is not None else None

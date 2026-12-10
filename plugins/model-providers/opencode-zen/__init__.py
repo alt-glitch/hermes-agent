@@ -9,14 +9,13 @@ from typing import Any
 from agent import reasoning_effort as re_
 from hermes_cli.version_info import hermes_user_agent
 from providers import register_provider
-from providers.base import LazyHeaders, ProviderProfile
+from providers.base import ATTRIBUTION_HEADERS, LazyHeaders, ProviderProfile
 from datetime import UTC
 
 # Attribution headers (same values as OpenRouter / Vercel / Fireworks); via
 # default_headers so they survive model switches and credential rotation.
 _ATTRIBUTION_HEADERS = {
-    "HTTP-Referer": "https://hermes-agent.nousresearch.com",
-    "X-Title": "Hermes Agent",
+    **ATTRIBUTION_HEADERS,
     "User-Agent": lambda: hermes_user_agent("HermesAgent"),
 }
 

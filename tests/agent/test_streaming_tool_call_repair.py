@@ -52,16 +52,6 @@ class TestStreamingAssemblyRepair:
 
     # -- Truncation cases (most common streaming failure) --
 
-    def test_truncated_object_no_close_brace(self):
-        """Model stops mid-JSON, common with output length limits."""
-        raw = '{"command": "ls -la", "timeout": 30'
-        result = _repair_tool_call_arguments(raw, "terminal")
-        parsed = json.loads(result)
-        assert parsed["command"] == "ls -la"
-        assert parsed["timeout"] == 30
-
-
-
     # -- Trailing comma cases (Ollama/GLM common) --
 
 

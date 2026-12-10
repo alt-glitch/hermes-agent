@@ -158,7 +158,7 @@ def _isolated_registries():
 def test_post_discovery_registration_is_mirrored(_isolated_registries, monkeypatch, tmp_path):
     """A register_provider() call after discovery finished reaches the auth registry at once."""
     monkeypatch.setattr(providers, "_discover_entry_point_providers", lambda: None)
-    monkeypatch.setattr(providers, "_BUNDLED_PLUGINS_DIR", tmp_path)
+    monkeypatch.setattr(providers, "_bundled_plugin_dirs", lambda: [])
     monkeypatch.setattr(providers, "_user_plugins_dir", lambda: None)
     monkeypatch.setattr(providers, "_installed_plugins_dir", lambda: None)
     providers._discover_providers()
@@ -184,7 +184,7 @@ def test_user_plugin_alias_repoints_and_display_name_follows(_isolated_registrie
     and kept the bundled display name on a same-name replacement.
     """
     monkeypatch.setattr(providers, "_discover_entry_point_providers", lambda: None)
-    monkeypatch.setattr(providers, "_BUNDLED_PLUGINS_DIR", tmp_path)
+    monkeypatch.setattr(providers, "_bundled_plugin_dirs", lambda: [])
     monkeypatch.setattr(providers, "_user_plugins_dir", lambda: None)
     monkeypatch.setattr(providers, "_installed_plugins_dir", lambda: None)
     providers._discover_providers()

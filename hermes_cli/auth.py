@@ -12,17 +12,15 @@
 from __future__ import annotations
 
 from pm import install_hint
-import errno
 import json
 import logging
 import os
-import shutil
 import shlex
 import threading
 import time
 import webbrowser
 
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from datetime import datetime, timezone, UTC
@@ -32,9 +30,7 @@ from urllib.parse import urlparse
 
 from agent.auxiliary_unavailable import no_provider_message_for_profile
 from hermes_constants import OPENROUTER_BASE_URL, display_hermes_home, hermes_home_key, mkdir_under_hermes_home, secure_parent_dir
-from agent.credential_persistence import sanitize_borrowed_credential_payload
-from hermes_cli.auth_store_paths import _resolved_key, open_lock_file, store_lock_path
-from hermes_cli.auth_store_read import read_store_text
+from providers.creds import store as creds_store
 from utils import atomic_json_write, env_float, file_cache_version, is_truthy_value
 from hermes_cli.auth_zai_kimi import (
     ZAI_ENDPOINTS, detect_zai_endpoint)
@@ -110,14 +106,6 @@ from hermes_cli.auth_constants import (
 
 logger = logging.getLogger(__name__)
 
-try:
-    import fcntl
-except Exception:
-    fcntl = None
-try:
-    import msvcrt
-except Exception:
-    msvcrt = None
 
 def is_actual_local_base_url(base_url: str) -> bool:
     """Return True for Actual's loopback local API endpoint."""
@@ -476,36 +464,20 @@ def _nonempty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-# ── Auth Store — persistence layer for ~/.hermes/auth.json ──────────────────────────────────────────
+# ── Auth Store — persistence layer for ~/.hermes/auth.json (``providers.creds.store``) ─────────────
 
 def _auth_file_path() -> Path:
-    path = get_hermes_home() / "auth.json"
-    # Seat belt: under pytest, refuse to touch the real user's auth store (tests that forgot to
-    # monkeypatch HERMES_HOME or escaped the hermetic conftest). In production: one dict lookup.
-    if (os.environ.get("PYTEST_CURRENT_TEST")
-            and _same_path(path, Path.home() / ".hermes" / "auth.json")):
-        raise RuntimeError(
-            f"Refusing to touch real user auth store during test run: {path}. "
-            "Set HERMES_HOME to a tmp_path in your test fixture, or run "
-            "via scripts/run_tests.sh for hermetic CI-parity env.")
-    return path
+    return creds_store.auth_path()
 
 
 def _global_auth_file_path() -> Optional[Path]:
-    """Global-root auth.json in profile mode; None when profile and global root are the same dir.
-
-    Read-only fallback path, so no pytest seat belt here (it lives on ``_auth_file_path()``)."""
-    try:
-        from hermes_constants import get_default_hermes_root
-        global_root = get_default_hermes_root()
-    except Exception:
-        return None
-    return None if _same_path(get_hermes_home(), global_root) else global_root / "auth.json"
+    """Global-root auth.json in profile mode; None when profile and global root are the same dir."""
+    return creds_store.root_auth_path()
 
 
 def _load_global_auth_store() -> dict[str, Any]:
-    """Load the global-root auth store (read-only fallback, mtime-memoised); ``{}`` when absent or
-    unreadable — a malformed global store must never break profile reads."""
+    """The global-root auth store (read-only fallback, memoised on the file's version); ``{}`` when
+    absent or unreadable: a malformed global store must never break profile reads."""
     global _global_auth_store_cache
     global_path = _global_auth_file_path()
     if global_path is None or not global_path.exists():
@@ -519,14 +491,6 @@ def _load_global_auth_store() -> dict[str, Any]:
     cached = _global_auth_store_cache
     if cache_key is not None and cached is not None and cached[:2] == cache_key:
         return cached[2]
-    if os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("HOME"):
-        real_root = Path(os.environ["HOME"]) / ".hermes" / "auth.json"
-        try:
-            if os.path.normcase(os.path.abspath(global_path)) == os.path.normcase(os.path.abspath(real_root)):
-                _global_auth_store_cache = None
-                return {}
-        except Exception:
-            pass
     try:
         store = _load_auth_store(global_path)
     except Exception:
@@ -537,25 +501,12 @@ def _load_global_auth_store() -> dict[str, Any]:
     return store
 
 
-_auth_target_lock_holders: dict[str, threading.local] = {}
-_auth_target_lock_holders_guard = threading.Lock()
-
-
-def _same_path(left: Path, right: Path) -> bool:
-    try:
-        return left.resolve(strict=False) == right.resolve(strict=False)
-    except Exception:
-        return left == right
+_same_path = creds_store.same_path
 
 
 def _is_same_auth_store(left: Path, right: Path) -> bool:
-    """True when two auth paths name ONE store rather than two copies.
-    ``_same_path`` resolves symlinks and ``..``; ``samefile`` adds hardlinks and bind-mounts
-    (same inode under two resolved names). Used by the forked-grant heal: a shared store has
-    no "other side" to consolidate.
-
-    See #101356.
-    """
+    """True when two auth paths name ONE store (symlinks, ``..``, hardlinks, bind mounts) rather than
+    two copies. Used by the forked-grant heal: a shared store has no "other side" to consolidate."""
     if _same_path(left, right):
         return True
     try:
@@ -564,228 +515,41 @@ def _is_same_auth_store(left: Path, right: Path) -> bool:
         return False
 
 
-def _auth_lock_holder_for(target_path: Path) -> threading.local:
-    """Return a reentrancy tracker keyed to one canonical auth-store path."""
-    with _auth_target_lock_holders_guard:
-        return _auth_target_lock_holders.setdefault(_resolved_key(target_path), threading.local())
-
-
-def _kernel_lock(lock_file: Any, acquire: bool) -> None:
-    """Non-blocking exclusive flock (fcntl) or 1-byte msvcrt lock at offset 0; ``acquire=False`` releases."""
-    if fcntl:
-        fcntl.flock(lock_file.fileno(), (fcntl.LOCK_EX | fcntl.LOCK_NB) if acquire else fcntl.LOCK_UN)
-    else:
-        lock_file.seek(0)
-        msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK if acquire else msvcrt.LK_UNLCK, 1)
-
-
-# Errnos that mean the lock is held rather than broken. POSIX flock contention is a
-# ``BlockingIOError`` (EAGAIN); msvcrt reports contention as EACCES — which a real ACL denial
-# also uses, so EACCES stays retried rather than aborting every Windows lock. Anything else
-# (ENOSYS, EOPNOTSUPP, EIO, ...) cannot clear by retrying and must propagate immediately.
-_LOCK_CONTENTION_ERRNOS = frozenset(
-    code for code in (errno.EACCES, errno.EAGAIN, getattr(errno, "EDEADLK", None)) if code is not None)
-
-
-def _is_lock_contention(exc: OSError) -> bool:
-    if isinstance(exc, BlockingIOError):
-        return True
-    return exc.errno in _LOCK_CONTENTION_ERRNOS
-
-
-def _lock_holder_hint(lock_path: Path) -> str:
-    """Live-holder hint from the pid a holder stamps into the lock file; empty when there is none.
-
-    Holders stamp their pid on acquire and clear it on release, so a leftover pid from a dead
-    process is filtered by a liveness probe — stay silent instead of blaming a ghost."""
-    try:
-        first_token = lock_path.read_text(encoding="utf-8-sig", errors="replace").split()[0]
-        pid = int(first_token)
-    except (OSError, ValueError, IndexError):
-        return ""
-    if pid <= 0 or pid == os.getpid():
-        return ""
-    if os.name == "posix":
-        try:
-            os.kill(pid, 0)  # windows-footgun: ok — inside `if os.name == "posix"` gate
-        except ProcessLookupError:
-            return ""
-        except OSError:
-            pass  # exists but is not signalable (e.g. EPERM): still a live holder
-    # No example holder: many stores use this lock; the caller's timeout_message names which one.
-    return f"another hermes process (pid {pid}) probably still holds it"
-
-
-def _stamp_lock_holder_pid(lock_file: Any) -> None:
-    """Best-effort pid stamp so a timing-out waiter can name the holder (#124533)."""
-    try:
-        lock_file.truncate(0)
-        lock_file.write(f"{os.getpid()}\n")  # "a+" writes land at the (now empty) end
-        lock_file.flush()
-    except OSError:
-        pass
-
-
-def _clear_stamped_lock_holder_pid(lock_file: Any) -> None:
-    try:
-        lock_file.truncate(0)
-        if msvcrt:
-            lock_file.write(" ")  # msvcrt.locking needs a non-empty file
-        lock_file.flush()
-    except OSError:
-        pass
-
-
-@contextmanager
-def _file_lock(
-    lock_path: Path, holder: threading.local, timeout_seconds: float, timeout_message: str):
-    """Cross-process advisory flock helper, reentrant per-thread via ``holder.depth``.
-
-    Falls back to a depth-only guard when neither ``fcntl`` nor ``msvcrt`` is available. Callers
-    supply their own ``threading.local`` so independent locks (profile store vs global root vs the
-    shared Nous store) track reentrancy separately."""
-    if getattr(holder, "depth", 0) > 0:
-        holder.depth += 1
-        try:
-            yield
-        finally:
-            holder.depth -= 1
-        return
-
-    mkdir_under_hermes_home(lock_path.parent)  # a deleted/renamed profile home is never recreated
-    with ExitStack() as stack:
-        lock_file = None
-        if fcntl is not None or msvcrt is not None:
-            # msvcrt.locking needs a non-empty file with the pointer at 0. This convenience write can
-            # race another holder's byte-range lock and raise PermissionError (reproduced with 20
-            # concurrent processes on Windows); losing the race just means the file already has
-            # content, so swallow it.
-            if msvcrt and (not lock_path.exists() or lock_path.stat().st_size == 0):
-                try:
-                    lock_path.write_text(" ", encoding="utf-8")
-                except (OSError, PermissionError):
-                    pass
-            lock_file = stack.enter_context(open_lock_file(lock_path, "r+" if msvcrt else "a+"))
-            deadline = time.monotonic() + (0.0 if timeout_seconds <= 0 else max(1.0, timeout_seconds))
-            while True:
-                try:
-                    _kernel_lock(lock_file, True)
-                    break
-                except (BlockingIOError, OSError, PermissionError) as exc:
-                    if not _is_lock_contention(exc):
-                        # Permanent failure (flock-unsupported filesystem, bad fd, ...): retrying
-                        # to the deadline would burn the timeout blaming a holder that does not
-                        # exist. Let the original error through instead.
-                        raise
-                    if time.monotonic() >= deadline:
-                        hint = _lock_holder_hint(lock_path)
-                        raise TimeoutError(f"{timeout_message}; {hint}" if hint else timeout_message)
-                    time.sleep(0.05)
-
-        holder.depth = 1
-        try:
-            if lock_file is not None:
-                _stamp_lock_holder_pid(lock_file)
-            yield
-        finally:
-            holder.depth = 0
-            if lock_file is not None:
-                _clear_stamped_lock_holder_pid(lock_file)
-                try:
-                    _kernel_lock(lock_file, False)
-                except OSError:
-                    pass
+# Cross-process advisory flock, reentrant per thread through the caller's ``threading.local``.
+_file_lock = creds_store.file_lock
 
 
 @contextmanager
 def _auth_store_lock(
     timeout_seconds: float = AUTH_LOCK_TIMEOUT_SECONDS, *, target_path: Optional[Path] = None):
-    """Cross-process advisory lock for one auth.json read/write transaction.
-
-    ``target_path`` is required for profile-to-global write-throughs: each path has its own
-    reentrancy tracker and kernel lock. Lock ordering invariant: ``_auth_store_lock`` FIRST (outer),
-    ``_nous_shared_store_lock`` SECOND (inner), else deadlock against a concurrent shared import."""
-    auth_path = target_path if target_path is not None else _auth_file_path()
-    lock_path = store_lock_path(auth_path)
-    with _file_lock(
-        lock_path, _auth_lock_holder_for(auth_path), timeout_seconds,
-        f"Timed out waiting for auth store lock ({lock_path})"):
+    """Cross-process lock for one auth.json read/write transaction (``target_path`` for a profile-to-root
+    write-through). Lock order: ``_auth_store_lock`` outer, ``_nous_shared_store_lock`` inner."""
+    with creds_store.lock(target_path, timeout_seconds):
         yield
 
 
-def _empty_auth_store() -> dict[str, Any]:
-    return {"version": AUTH_STORE_VERSION, "providers": {}}
+_empty_auth_store = creds_store.empty
 
 
 def _load_auth_store(auth_file: Optional[Path] = None) -> dict[str, Any]:
-    auth_file = auth_file or _auth_file_path()
-    if not auth_file.exists():
-        return _empty_auth_store()
-    try:
-        raw = json.loads(read_store_text(auth_file))  # rides out a Windows reader colliding with a save
-    except OSError:
-        # Still unreadable (EMFILE, EACCES, EIO, stalled mount): contents are not bad, and this module
-        # read-modify-writes everywhere, so an empty store here would erase every credential. Fail loudly.
-        logger.warning(
-            "auth: could not read %s, leaving the store on disk untouched "
-            "rather than degrading to an empty one",
-            auth_file, exc_info=True)
-        raise
-    except Exception as exc:
-        # Genuine corruption: unparseable JSON or non-UTF-8 bytes. Preserve a copy, but never
-        # advertise a backup that was not written.
-        corrupt_path = auth_file.with_suffix(".json.corrupt")
-        try:
-            shutil.copy2(auth_file, corrupt_path)
-            preserved = True
-        except Exception:
-            preserved = False
-            logger.debug("auth: could not preserve a copy of the corrupt store at %s", corrupt_path,
-                         exc_info=True)
-        logger.warning(
-            "auth: failed to parse %s (%s), starting with empty store. %s %s",
-            auth_file, exc,
-            "Corrupt file preserved at" if preserved else "A copy could NOT be preserved at",
-            corrupt_path)
-        return _empty_auth_store()
-
-    if isinstance(raw, dict) and (
-        isinstance(raw.get("providers"), dict) or isinstance(raw.get("credential_pool"), dict)):
-        raw.setdefault("providers", {})
-        if isinstance(raw.get("providers"), dict):
-            _migrate_stale_nous_portal_url(raw["providers"])
-        return raw
-
-    if isinstance(raw, dict) and isinstance(raw.get("systems"), dict):  # legacy "systems" format
-        systems = raw["systems"]
-        providers = {"nous": systems["nous_portal"]} if "nous_portal" in systems else {}
-        return {**_empty_auth_store(), "providers": providers,
-                "active_provider": "nous" if providers else None}
-    return _empty_auth_store()
+    store = creds_store.load(auth_file)
+    _migrate_stale_nous_portal_url(store["providers"])
+    return store
 
 
 def _save_private_json(target: Path, data: Any, *, fsync_dir: bool = False, **dump_kwargs: Any) -> None:
-    """0600 credential JSON under a 0700 parent (``secure_parent_dir`` refuses ``/``, top-level dirs
-    and the install tree). ``atomic_json_write`` creates the temp file 0600 before any byte lands."""
-    from hermes_constants import mkdir_under_hermes_home
-    mkdir_under_hermes_home(target.parent)
-    secure_parent_dir(target)
-    atomic_json_write(target, data, mode=0o600, fsync_dir=fsync_dir, **dump_kwargs)
+    """0600 credential JSON under a 0700 parent (the temp file is 0600 before any byte lands)."""
+    creds_store.write_private_json(target, data, fsync_dir=fsync_dir, **dump_kwargs)
 
 
 def _save_auth_store(auth_store: dict[str, Any], target_path: Optional[Path] = None) -> Path:
-    """Atomically persist *auth_store* (0o600, parent tightened to 0o700) to the active store, or to
-    an explicit *target_path* (e.g. the global-root write-through for rotating xAI OAuth grants)."""
-    auth_file = target_path if target_path is not None else _auth_file_path()
-    auth_store["version"] = AUTH_STORE_VERSION
-    auth_store["updated_at"] = datetime.now(UTC).isoformat()
-    _save_private_json(auth_file, auth_store, fsync_dir=True)
+    """Atomically persist *auth_store* to the active store or an explicit *target_path*."""
+    written = creds_store.save(auth_store, target_path)
     if target_path is not None:
-        # A write-through to the global root must not be masked by the mtime memo: on coarse-mtime
-        # filesystems a read-after-write in the same tick would keep serving the pre-write store.
+        # A root write-through must not hide behind the version memo on coarse-mtime filesystems.
         global _global_auth_store_cache
         _global_auth_store_cache = None
-    return auth_file
+    return written
 
 
 def _store_section(auth_store: dict[str, Any], key: str) -> dict[str, Any]:
@@ -949,17 +713,7 @@ def read_credential_pool(provider_id: Optional[str] = None) -> dict[str, Any] | 
     return list(global_entries) if isinstance(global_entries, list) else []
 
 
-_POOL_STATUS_FIELDS = (
-    "last_status", "last_status_at", "last_error_code", "last_error_reason", "last_error_message",
-    "last_error_reset_at", "status_cleared_at")
-_POOL_TOKEN_GENERATION_FIELDS = (
-    "access_token", "refresh_token", "expires_at", "expires_at_ms", "expires_in", "obtained_at",
-    "last_refresh", "agent_key", "agent_key_expires_at", "agent_key_expires_in", "agent_key_id",
-    "agent_key_obtained_at", "agent_key_reused",
-    # Refresh-coupled metadata: a Nous refresh rewrites scope and the validated
-    # inference route together with the new pair, so they travel with it.
-    "scope", "inference_base_url",
-)
+_POOL_STATUS_FIELDS = (*creds_store.STATUS_FIELDS, "status_cleared_at")
 
 
 def _credential_token_pair(row: Any) -> tuple[Any, Any]:
@@ -969,11 +723,8 @@ def _credential_token_pair(row: Any) -> tuple[Any, Any]:
 
 
 def _token_pairs_by_id(rows: Iterable[Any]) -> dict[str, tuple[Any, Any]]:
-    """Token-generation base per row id, INCLUDING ``(None, None)`` for token-less rows.
-
-    A blank base is a known generation ("no pair when we last looked"), so a peer that
-    later lands a pair on that row is kept by ``_merge_pool_row_generation`` on every
-    flush alike; dropping blank bases would make the first and later flushes disagree."""
+    """Token generation per row id (``(None, None)`` for token-less rows: a known blank generation), plus
+    ``fingerprints`` for borrowed rows, which store no token."""
     from agent.credential_pool_selection import TokenBases
     by_id = _entry_ids(rows)
     return TokenBases({row_id: _credential_token_pair(row) for row_id, row in by_id.items()}, {
@@ -981,88 +732,32 @@ def _token_pairs_by_id(rows: Iterable[Any]) -> dict[str, tuple[Any, Any]]:
 
 
 def _merge_pool_row_generation(
-    entry: dict[str, Any],
-    disk_entry: Optional[dict[str, Any]],
-    provider_id: str,
-    *,
+    entry: dict[str, Any], disk_entry: Optional[dict[str, Any]], provider_id: str, *,
     base_pair: Optional[tuple[Any, Any]] = None, base_fingerprint: Optional[str] = None,
     status_cleared: bool = False,
 ) -> dict[str, Any]:
-    """Keep a newer on-disk token generation authoritative during stale writes.
-
-    Only a terminal auth verdict (``last_status == dead``) is scoped to the token pair
-    it was observed on; account-wide cooldowns (402 billing, 429 throttle) from the
-    stale writer still apply to the rotated pair and go through the ordinary recency
-    merge in ``_merge_disk_cooldown_state``."""
-    from agent.credential_pool import STATUS_DEAD
-
-    merge_disk = None if status_cleared else disk_entry
-    disk_pair = _credential_token_pair(disk_entry)
-    if disk_entry is None or base_pair is None or not any(disk_pair) or disk_pair == base_pair:
-        return _merge_disk_cooldown_state(entry, merge_disk, provider_id, base_fingerprint=base_fingerprint)
-
-    merged = dict(entry)
-
-    def _take_from_disk(fields: Iterable[str]) -> None:
-        # Absent-on-disk fields are popped, not set to None: a None would make the
-        # UPDATE-only root merge see a changed row and force a spurious save.
-        for name in fields:
-            if name in disk_entry:
-                merged[name] = disk_entry[name]
-            else:
-                merged.pop(name, None)
-
-    _take_from_disk(_POOL_TOKEN_GENERATION_FIELDS)
-    if not status_cleared and entry.get("last_status") == STATUS_DEAD:
-        _take_from_disk((*_POOL_STATUS_FIELDS, "failure_reason"))
-    return _merge_disk_cooldown_state(merged, merge_disk, provider_id, base_fingerprint=base_fingerprint)
+    """*entry* merged onto the stored *disk_entry* (``providers.creds.store.merge_row``); *base_pair* is the
+    token generation the writer last read. ``status_cleared`` is implied by the entry's own clear stamp."""
+    del provider_id, status_cleared
+    base: Optional[tuple[Any, ...]] = None
+    if base_pair is not None:
+        base = base_pair if any(base_pair) else (None, None, base_fingerprint)
+    return creds_store.merge_row(disk_entry, entry, base=base)
 
 
 def _merge_disk_cooldown_state(
     entry: dict[str, Any], disk_entry: Optional[dict[str, Any]], provider_id: str, *, base_fingerprint: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Keep a newer on-disk cooldown/quarantine over a stale in-memory one.
-
-    ``write_credential_pool`` persists an in-memory snapshot that may predate another process
-    marking the same credential exhausted/dead; without this merge the later rewrite resurrects a
-    rate-limited key as healthy and both processes resume hammering it. The mirror image is a
-    ``hermes auth reset`` that postdates the snapshot's cooldown (``status_cleared_at`` newer than
-    its ``last_status_at``): the disk row wins there too, or a live session's next ordinary flush
-    would write the reset cooldown straight back (#89415); one it never saw cleared its model cooldowns (#148937)."""
+    """*entry* with the health it and the stored *disk_entry* agree on (the latest event wins)."""
+    del provider_id, base_fingerprint
     if not isinstance(disk_entry, dict):
         return entry
-    try:
-        from agent.credential_pool import (
-            PooledCredential, STATUS_DEAD, STATUS_EXHAUSTED, _exhausted_until, _parse_absolute_timestamp,
-        )
-        # Per model, the latest cooldown wins; a newer reset wins for the cooldowns (and kinds) it cleared, and a
-        # re-authed entry cleared its status on purpose: no old cooldown is resurrected onto the fresh credential.
-        from agent.credential_pool_model_cooldowns import merge_row_model_cooldowns
-        from agent.credential_pool_selection import with_disk_status
-        cleared_ts = _parse_absolute_timestamp(disk_entry.get("status_cleared_at")) or 0.0
-        if cleared_ts > (_parse_absolute_timestamp(entry.get("status_cleared_at")) or 0.0):
-            reset_fields = ("model_cooldowns", "model_cooldown_kinds", "status_cleared_at")
-            entry = {**entry, **{f: disk_entry.get(f) for f in reset_fields}}
-        merged, reauthed = merge_row_model_cooldowns(entry, disk_entry, base_fingerprint)
-
-        mem_ts = _parse_absolute_timestamp(entry.get("last_status_at")) or 0.0
-        if entry.get("last_status") in (STATUS_DEAD, STATUS_EXHAUSTED) and cleared_ts > mem_ts:
-            return with_disk_status(merged, disk_entry)
-        disk_status = disk_entry.get("last_status")
-        if disk_status not in (STATUS_DEAD, STATUS_EXHAUSTED):
-            return merged
-        if reauthed:
-            return entry
-        disk_ts = _parse_absolute_timestamp(disk_entry.get("last_status_at")) or 0.0
-        if disk_ts <= mem_ts:
-            return merged
-        if disk_status == STATUS_EXHAUSTED:
-            until = _exhausted_until(PooledCredential.from_dict(provider_id, disk_entry))
-            if until is None or until <= time.time():
-                return merged
-        return with_disk_status(merged, disk_entry)
-    except Exception:  # pragma: no cover - best-effort merge
-        return entry
+    merged = {k: v for k, v in entry.items() if k not in creds_store.SIZING_FIELDS}
+    merged.update(creds_store.merge_health(disk_entry, entry))
+    for name in ("status_cleared_at", "model_cooldowns", "model_cooldown_kinds"):
+        if merged.get(name) is None:
+            merged.pop(name, None)
+    return merged
 
 
 def _entry_ids(entries: Iterable[Any]) -> dict[str, dict[str, Any]]:
@@ -1075,104 +770,38 @@ def write_credential_pool(
     status_cleared_ids: Optional[Iterable[str]] = None,
     token_bases: Optional[dict[str, tuple[Any, Any]]] = None,
 ) -> list[dict[str, Any]]:
-    """Persist one provider's credential pool under auth.json.
+    """Merge one writer's view of a provider's pool into auth.json and return the stored rows.
 
-    Final disk-boundary sanitizer for borrowed credentials (callers may pass raw dicts). Entries on
-    disk but missing from *entries* (added concurrently) are merged back unless in *removed_ids*,
-    so a rotation/exhaustion rewrite never drops a concurrent credential. Entries in
-    *status_cleared_ids* were cleared deliberately (``hermes auth reset``) and skip the
-    recency merge, which would otherwise read their cleared ``last_status_at`` (None ->
-    epoch 0) as a stale snapshot and copy a still-binding cooldown back."""
-    removed = {rid for rid in (removed_ids or ()) if rid}
+    Rows stored but absent from *entries* (added concurrently) are kept unless in *removed_ids*; each row's
+    health merges with its stored twin by event time, so a reset or a bench another process wrote after
+    this writer's read is never undone. ``status_cleared_ids`` is accepted for old callers: a cleared row
+    carries its own ``status_cleared_at``."""
+    del status_cleared_ids
     bases = token_bases or {}
-    with _auth_store_lock():
-        auth_store = _load_auth_store()
-        pool = _store_section(auth_store, "credential_pool")
-        sanitized = [
-            sanitize_borrowed_credential_payload(e, provider_id) if isinstance(e, dict) else e
-            for e in entries]
-        existing_list = pool.get(provider_id)
-        existing_list = existing_list if isinstance(existing_list, list) else []
-        existing_by_id = _entry_ids(existing_list)
-        new_ids = set(_entry_ids(sanitized))
-        status_cleared = {cid for cid in (status_cleared_ids or ()) if cid}
-        merged: list[dict[str, Any]] = [
-            _merge_pool_row_generation(
-                e, existing_by_id.get(e.get("id")), provider_id,
-                base_pair=bases.get(e.get("id")), base_fingerprint=getattr(bases, "fingerprints", {}).get(e.get("id")),
-                status_cleared=e.get("id") in status_cleared,
-            )
-            if isinstance(e, dict) else e
-            for e in sanitized]
-        for disk_entry in existing_list:
-            disk_id = disk_entry.get("id") if isinstance(disk_entry, dict) else None
-            if disk_id and disk_id not in new_ids and disk_id not in removed:
-                merged.append(sanitize_borrowed_credential_payload(disk_entry, provider_id))
-        pool[provider_id] = merged
-        _save_auth_store(auth_store)
-        return merged
-
-
-def _suppressed_source_list(suppressed: dict[str, Any], provider_id: str) -> Optional[list[str]]:
-    """Canonical (list-form) suppressed sources for *provider_id*; a legacy mapping (keys = source
-    names) is migrated to the list form in place."""
-    raw_sources = suppressed.get(provider_id)
-    if isinstance(raw_sources, list):
-        return raw_sources
-    if isinstance(raw_sources, dict):
-        suppressed[provider_id] = [str(name) for name in raw_sources]
-        return suppressed[provider_id]
-    return None
+    fingerprints = getattr(bases, "fingerprints", {})
+    merged_bases = {rid: (pair if any(pair) else (None, None, fingerprints.get(rid))) for rid, pair in bases.items()}
+    return creds_store.write_rows(
+        provider_id, [e for e in entries if isinstance(e, dict)], removed_ids=removed_ids or (), bases=merged_bases)
 
 
 def suppress_credential_source(provider_id: str, source: str) -> None:
     """Mark a credential source as suppressed so it won't be re-seeded."""
-    with _auth_store_lock():
-        auth_store = _load_auth_store()
-        suppressed = _store_section(auth_store, "suppressed_sources")
-        provider_list = _suppressed_source_list(suppressed, provider_id)
-        if provider_list is None:
-            provider_list = suppressed[provider_id] = []
-        if source not in provider_list:
-            provider_list.append(source)
-        _save_auth_store(auth_store)
+    creds_store.suppress(provider_id, source)
 
 
 def is_source_suppressed(provider_id: str, source: str) -> bool:
     """Check if a credential source has been suppressed by the user."""
-    try:
-        return source in _load_auth_store().get("suppressed_sources", {}).get(provider_id, [])
-    except Exception:
-        return False
+    return source in creds_store.suppressed(provider_id)
 
 
 def suppressed_credential_sources(provider_id: str) -> frozenset[str]:
     """Every credential source the user suppressed for *provider_id* (unreadable store = none)."""
-    try:
-        section = _load_auth_store().get("suppressed_sources")
-    except OSError:  # unreadable store (logged by the loader): nothing to honour, as before
-        return frozenset()
-    listed = section.get(provider_id) if isinstance(section, dict) else None
-    return frozenset(map(str, listed)) if isinstance(listed, (list, dict)) else frozenset()
+    return creds_store.suppressed(provider_id)
 
 
 def unsuppress_credential_source(provider_id: str, source: str) -> bool:
     """Clear a suppression marker so the source will be re-seeded on the next load."""
-    with _auth_store_lock():
-        auth_store = _load_auth_store()
-        suppressed = auth_store.get("suppressed_sources")
-        if not isinstance(suppressed, dict):
-            return False
-        provider_list = _suppressed_source_list(suppressed, provider_id)
-        if provider_list is None or source not in provider_list:
-            return False
-        provider_list.remove(source)
-        if not provider_list:
-            suppressed.pop(provider_id, None)
-        if not suppressed:
-            auth_store.pop("suppressed_sources", None)
-        _save_auth_store(auth_store)
-        return True
+    return creds_store.unsuppress(provider_id, source)
 
 
 def get_provider_auth_state(provider_id: str) -> Optional[dict[str, Any]]:
@@ -1884,9 +1513,9 @@ _global_auth_store_cache: Optional[tuple[str, tuple[Any, ...], dict[str, Any]]] 
 def _auth_file_cache_key() -> tuple[str, Optional[tuple[Any, ...]]]:
     auth_file = _auth_file_path()
     try:
-        return _resolved_key(auth_file), file_cache_version(auth_file)
+        return str(auth_file.resolve(strict=False)), file_cache_version(auth_file)
     except Exception:  # missing file included: key without an mtime
-        return _resolved_key(auth_file), None
+        return str(auth_file), None
 
 
 def invalidate_nous_auth_status_cache() -> None:

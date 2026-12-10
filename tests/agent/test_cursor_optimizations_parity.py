@@ -46,7 +46,7 @@ def build_history(n):
 
 # ---------- reference (pre-optimization) implementations ----------
 
-from agent.model_metadata import (
+from providers.metadata.tokens import (
     estimate_messages_tokens_rough,
     _estimate_message_tokens_without_images,
     _count_image_tokens,
