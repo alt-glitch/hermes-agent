@@ -35,7 +35,7 @@ def normalize(value, replacements, key=""):
     if isinstance(value, str):
         for old, new in replacements:
             value = value.replace(old, new)
-        if key == "install_id":
+        if key in ("install_id", "replay_epoch"):
             return "00000000000000000000000000000000"
         if key == "browser" and value.startswith("/"):
             return "/usr/bin/chromium"

@@ -91,10 +91,10 @@ Every run, for every target:
 their result with that in mind.
 
 Measured on the capture that wrote these golden files: 0 of 177 captures differ between the two
-runs, in pixels or structure. The noise sources found while writing the scenarios were fixed at the
-root instead of flagged: the page clock (all relative times and elapsed-turn timers read it), the
-gateway heartbeat (turned off in the fake's `gateway.ready`, its pings ran on that clock),
-`Math.random` (sidebar avatar art), and transcript paging that never ended against an early fake.
+runs, in pixels or structure (the first full capture before it, without the page files, also had 0
+of 175). The measures under "Determinism" were in place from the first capture, so no capture had to
+be flagged; one was added for the same reason: the fake's `gateway.ready` turns the heartbeat off,
+because its pings would run on the stepped page clock.
 
 ## Scenarios
 

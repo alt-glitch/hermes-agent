@@ -2,7 +2,7 @@
  "ready": {
   "change_events": true,
   "heartbeat": true,
-  "replay_epoch": "1e1288ffe247490f803d10ad033045af",
+  "replay_epoch": "00000000000000000000000000000000",
   "resumed_handshake": false,
   "skin": {
    "banner_hero": "",
