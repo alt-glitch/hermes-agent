@@ -63,14 +63,14 @@ def _block(tree: Mapping[str, Any], name: str) -> dict[str, Any] | None:
     return found
 
 
-def platform_settings(tree: Mapping[str, Any], secrets: Mapping[str, str], name: str,
+def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets: Mapping[str, str], name: str,
                       env_names: tuple[str, ...], env_prefix: str) -> PlatformSettings | None:
-    """The settings of platform *name*, or None when nothing configures it."""
-    block = _block(tree, name)
-    from_env = any(secrets.get(variable) for variable in env_names)
-    if block is None and not from_env:
+    """The settings of platform *name*, or None when nothing configures it. Only the user's own
+    file (*user*) or a variable configures a platform; the defaults every profile has (a
+    `telegram:` block of display options) do not."""
+    if _block(user, name) is None and not any(secrets.get(variable) for variable in env_names):
         return None
-    block = block or {}
+    block = _block(tree, name) or {}
     if not parse_bool(block.get("enabled"), default=True):
         return None
     extra = {key: value for key, value in block.items() if key not in _TYPED}
@@ -115,3 +115,63 @@ def _home(value: Any, env_value: str | None) -> HomeChannel | None:
         return None
     chat, _, thread = raw.partition(":")
     return HomeChannel(chat_id=chat, thread_id=thread or None)
+
+
+type BusyMode = Literal["interrupt", "queue", "steer"]
+
+
+@dataclass(frozen=True, slots=True)
+class Streaming:
+    """`streaming.*`: off by default, so a reply is one final message."""
+
+    enabled: bool = False
+    edit_interval: float = 0.8
+    buffer_threshold: int = 24
+    cursor: str = " ▉"
+
+
+@dataclass(frozen=True, slots=True)
+class GatewaySettings:
+    """The gateway's own settings for one profile (`gateway.*`, `display.*`, `streaming.*` and the
+    top-level keys `main` read)."""
+
+    group_sessions_per_user: bool = True
+    thread_sessions_per_user: bool = False
+    busy_mode: BusyMode = "interrupt"
+    busy_ack: bool = True
+    streaming: Streaming = field(default_factory=Streaming)
+    interim_messages: bool = True
+
+    @classmethod
+    def parse(cls, tree: Mapping[str, Any], secrets: Mapping[str, str]) -> GatewaySettings:
+        gateway = _mapping(tree.get("gateway"))
+        display = _mapping(tree.get("display"))
+        streaming = _mapping(tree.get("streaming"))
+
+        def top(key: str, default: bool) -> bool:
+            return parse_bool(tree.get(key, gateway.get(key)), default=default)
+
+        mode = (secrets.get("HERMES_GATEWAY_BUSY_INPUT_MODE") or _text(display.get("busy_input_mode")) or "").lower()
+        busy: BusyMode = mode if mode in ("queue", "steer") else "interrupt"  # type: ignore[assignment]
+        enabled = parse_bool(streaming.get("enabled"), default=False) or bool(_text(streaming.get("mode")))
+        return cls(
+            group_sessions_per_user=top("group_sessions_per_user", True),
+            thread_sessions_per_user=top("thread_sessions_per_user", False),
+            busy_mode=busy,
+            busy_ack=parse_bool(display.get("busy_ack_enabled"), default=True),
+            streaming=Streaming(
+                enabled=enabled and _text(streaming.get("transport")) != "off",
+                edit_interval=_number(streaming.get("edit_interval"), 0.8, 0.1, 60.0),
+                buffer_threshold=int(_number(streaming.get("buffer_threshold"), 24, 1, 10_000)),
+                cursor=str(streaming.get("cursor", " ▉")),
+            ),
+            interim_messages=parse_bool(display.get("interim_assistant_messages"), default=True),
+        )
+
+
+def _number(value: Any, default: float, lo: float, hi: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    return min(max(number, lo), hi) if number == number else default

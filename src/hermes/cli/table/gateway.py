@@ -11,6 +11,7 @@ NODES = (
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
     )),
     C(('gateway', 'run'),
+      handler='hermes.gateway.commands:run',
       config_free=True,
       help='Run gateway in foreground (recommended for WSL and Docker)',
       arguments=(
@@ -69,6 +70,7 @@ NODES = (
         A('--platform', help=SUPPRESS),
     )),
     C(('gateway', 'stop'),
+      handler='hermes.gateway.commands:stop',
       help='Stop gateway service',
       arguments=(
         A('--system', action='store_true', help='Target the Linux system-level gateway service'),
@@ -86,6 +88,7 @@ NODES = (
         A('--platform', help=SUPPRESS),
     )),
     C(('gateway', 'status'),
+      handler='hermes.gateway.commands:status',
       config_free=True,
       help='Show gateway status',
       arguments=(

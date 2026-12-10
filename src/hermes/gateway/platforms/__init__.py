@@ -11,7 +11,7 @@ SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="telegram", label="Telegram", factory="hermes.gateway.platforms.telegram:create",
                  env_prefix="TELEGRAM", env=("TELEGRAM_BOT_TOKEN",)),
     PlatformSpec(name="loopback", label="Loopback", factory="hermes.gateway.platforms.loopback:create",
-                 env_prefix="LOOPBACK", env=("HERMES_LOOPBACK_SOCKET",)),
+                 env_prefix="LOOPBACK"),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}

@@ -75,12 +75,20 @@ class Adapter(Protocol):
         """Receive until `close` (return) or the connection is lost (raise)."""
         ...
 
+    def render(self, text: str) -> str:
+        """Model Markdown as the platform's markup (pure; the gateway measures parts with it)."""
+        ...
+
     async def send(self, out: Outbound) -> SendResult:
         """Write one new message."""
         ...
 
     async def edit(self, message_id: str, out: Outbound) -> SendResult:
         """Replace the text of a message this adapter sent (only when `caps.edit`)."""
+        ...
+
+    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+        """Remove a message this adapter sent (only when `caps.delete`)."""
         ...
 
     async def typing(self, chat: ChatRef) -> None:

@@ -1,0 +1,288 @@
+"""The gateway's runtime for one profile: adapters in, the rpc registry in the middle, feeds out.
+
+An inbound message, in order: the access decision; the durable ledger (a known message id ends
+here, GD-04); a command, handled here, or text, sent to the session's live registry as a request
+like any client's (queue, steer or interrupt while a turn runs, `hermes.rpc._live`). The reply
+comes back through the session's `Feed`, which serves the turns whose request came from a chat.
+
+Profile scope is a value: the runtime gets its `Home`, its settings and its secrets when built and
+reads nothing ambient (GD-16).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from hermes.gateway import _texts as texts
+from hermes.gateway._access import Access, Verdict
+from hermes.gateway._egress import Lane
+from hermes.gateway._feed import Feed, Say
+from hermes.gateway._ledger import Ledger
+from hermes.gateway._routing import Route, Router
+from hermes.gateway.config import GatewaySettings, PlatformSettings
+from hermes.gateway.types import ChatRef, Identity, Inbound, ReplyTarget, Sender
+from hermes.rpc import events as ev
+from hermes.rpc.methods import NewSession, Send
+from hermes.rpc.types import (
+    ApprovalAnswer,
+    ApprovalPrompt,
+    BusyMode,
+    ClarifyAnswer,
+    ClarifyPrompt,
+    PromptId,
+    RequestId,
+    SessionId,
+)
+
+if TYPE_CHECKING:
+    from hermes.core.home import Home
+    from hermes.gateway.adapter import Adapter
+    from hermes.rpc.host import App
+
+log = logging.getLogger("hermes.gateway")
+
+ACK_EVERY = 30.0
+
+
+@dataclass(slots=True)
+class Platform:
+    """One served platform: its adapter, settings, access policy and write lane."""
+
+    settings: PlatformSettings
+    adapter: Adapter
+    lane: Lane
+    access: Access
+    identity: Identity | None = None
+
+
+@dataclass(slots=True)
+class Pending:
+    """What the first turn of a new conversation still owes its row (the peer columns)."""
+
+    key: str
+    chat: ChatRef
+    sender: Sender
+    message_id: str
+
+
+class Forward:
+    """The rpc observer, made before the runtime it feeds exists: the registry recovers queued
+    turns while it is built, and their events wait here, in order, until `bind`."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self.loop = loop
+        self.runtime: Runtime | None = None
+        self.early: list[tuple[str, ev.Event]] = []
+
+    def __call__(self, key: SessionId | None, seq: int, event: ev.Event) -> None:
+        """Called under the stream's lock on the emitting thread: hand over, never block."""
+        if key is not None:
+            self.loop.call_soon_threadsafe(self._push, str(key), event)
+
+    def _push(self, session: str, event: ev.Event) -> None:
+        if self.runtime is None:
+            self.early.append((session, event))
+        else:
+            self.runtime.feed(session).push(event)
+
+    def bind(self, runtime: Runtime) -> None:
+        self.runtime = runtime
+        early, self.early = self.early, []
+        for session, event in early:
+            runtime.feed(session).push(event)
+
+
+@dataclass(slots=True)
+class Runtime:
+    home: Home
+    settings: GatewaySettings
+    ledger: Ledger
+    router: Router
+    app: App
+    platforms: dict[str, Platform] = field(default_factory=dict)
+    feeds: dict[str, Feed] = field(default_factory=dict)
+    targets: dict[str, ReplyTarget] = field(default_factory=dict)
+    pending: dict[str, Pending] = field(default_factory=dict)
+    acked: dict[str, float] = field(default_factory=dict)
+
+    def feed(self, session: str) -> Feed:
+        feed = self.feeds.get(session)
+        if feed is None:
+            feed = self.feeds[session] = Feed(self, session, self.settings.streaming)
+            feed.start()
+        return feed
+
+    # --- what feeds ask ----------------------------------------------------------------------
+
+    def target_of(self, request: str) -> ReplyTarget | None:
+        return self.targets.get(request) or self.ledger.target(request)
+
+    def lane(self, platform: str) -> Lane | None:
+        served = self.platforms.get(platform)
+        return served.lane if served is not None else None
+
+    def typing_on(self, platform: str) -> bool:
+        served = self.platforms.get(platform)
+        return served is not None and served.settings.typing
+
+    def turn_started(self, session: str, request: str) -> None:
+        """A served turn began: a new conversation's row now exists, so stamp its peer columns."""
+        pending = self.pending.pop(session, None)
+        if pending is not None:
+            try:
+                self.router.stamp(session, pending.key, pending.chat, pending.sender, pending.message_id)
+            except Exception:
+                log.exception("could not record the chat of session %s", session)
+
+    # --- inbound ------------------------------------------------------------------------------
+
+    async def receive(self, platform: str, inbound: Inbound) -> None:
+        """The sink every adapter hands its messages to; returns once the message is admitted."""
+        served = self.platforms.get(platform)
+        if served is None or served.identity is None:
+            return
+        if served.access.decide(inbound.chat, inbound.sender) is Verdict.DENY:
+            log.warning("%s: unauthorized message from %s in %s dropped", platform, inbound.sender.id,
+                        inbound.chat.chat_id)
+            return
+        if not inbound.addressed and not inbound.chat.is_dm:
+            return
+        reply_to = inbound.message_id if served.settings.reply_to_mode != "off" else None
+        target = ReplyTarget(inbound.chat, reply_to)
+        request = self.ledger.admit(platform, served.identity.id, inbound.chat.chat_id, inbound.message_id,
+                                    inbound.edit, target)
+        if request is None:
+            log.info("%s: message %s in %s was already admitted; dropped", platform, inbound.message_id,
+                     inbound.chat.chat_id)
+            return
+        self.targets[request] = target
+        text = inbound.text.strip()
+        if text.startswith("/"):
+            await self._command(served, inbound, target, request, text)
+            return
+        route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
+        if await self._answer_prompt(route.session, target, text):
+            return
+        await self._send(route, inbound, target, request, text, self.settings.busy_mode)
+
+    async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, request: str, text: str,
+                    mode: BusyMode) -> None:
+        from hermes.rpc.host import BusyElsewhere
+
+        app = self._app()
+        self.ledger.bind(request, route.session)
+        if route.created:
+            self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
+        self.feed(route.session)
+        send = Send(session=SessionId(route.session), request=RequestId(request), text=text, mode=mode,
+                    create=NewSession(source=inbound.chat.platform))
+        live, catalog = app.services.live, app.services.catalog
+        try:
+            receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
+        except BusyElsewhere:
+            await self.say(route.session, target, texts.BUSY_ELSEWHERE)
+            return
+        if receipt.duplicate or receipt.status == "started":
+            return
+        await self._ack(route.session, target, receipt.status, mode)
+
+    async def _ack(self, session: str, target: ReplyTarget, status: str, mode: BusyMode) -> None:
+        if not self.settings.busy_ack:
+            return
+        now = time.monotonic()
+        if now - self.acked.get(session, -ACK_EVERY) < ACK_EVERY:
+            return
+        text = texts.STEERED if status == "steered" else texts.INTERRUPTING if mode == "interrupt" else None
+        if text is None:  # `main` never acks queued text: the reply follows in order
+            return
+        self.acked[session] = now
+        await self.say(session, target, text)
+
+    async def say(self, session: str | None, target: ReplyTarget, text: str) -> None:
+        """Write *text* to the chat; in the session's order when there is one."""
+        if session is None:
+            served = self.platforms.get(target.chat.platform)
+            if served is not None:
+                from hermes.gateway._egress import Reply
+
+                await Reply(served.lane, target, key=f"say:{time.monotonic_ns()}").show(text, final=True)
+            return
+        self.feed(session).push(Say(target, text))
+
+    # --- answers to questions the turn asked ------------------------------------------------------
+
+    async def _answer_prompt(self, session: str, target: ReplyTarget, text: str) -> bool:
+        feed = self.feeds.get(session)
+        if feed is None or not feed.prompts:
+            return False
+        prompt_id, (prompt, _target) = next(iter(feed.prompts.items()))
+        word = text.strip().lower()
+        live = self._app().services.live
+        if isinstance(prompt, ApprovalPrompt):
+            decision = ("once" if word in texts.APPROVE_WORDS else "deny" if word in texts.DENY_WORDS
+                        else "always" if word in texts.ALWAYS_WORDS else "session" if word in texts.SESSION_WORDS
+                        else None)
+            if decision is None:
+                return False
+            answer: ApprovalAnswer | ClarifyAnswer = ApprovalAnswer(decision=decision)  # type: ignore[arg-type]
+        elif isinstance(prompt, ClarifyPrompt):
+            answers = {q.id: (None if word == "skip" else _choice(text, q.choices)) for q in prompt.questions}
+            answer = ClarifyAnswer(answers=answers)
+        else:
+            return False
+        await asyncio.to_thread(live.respond, SessionId(session), PromptId(prompt_id), answer)
+        return True
+
+    # --- commands --------------------------------------------------------------------------------
+
+    async def _command(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str,
+                       text: str) -> None:
+        name, _, rest = text[1:].partition(" ")
+        name = name.split("@", 1)[0].lower()
+        rest = rest.strip()
+        route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
+        live = self._app().services.live
+        running = live.running(SessionId(route.session)) is not None
+        match name:
+            case "start":
+                return
+            case "stop":
+                stopped = await asyncio.to_thread(live.interrupt, SessionId(route.session), None)
+                await self.say(route.session, target, texts.STOPPED if stopped else texts.NO_ACTIVE)
+            case "new" | "reset":
+                await asyncio.to_thread(live.interrupt, SessionId(route.session), None)
+                old, _new = self.router.reset(inbound.chat, inbound.sender, inbound.message_id, time.time())
+                await self.say(route.session, target, texts.RESET_EXISTING if old else texts.RESET_NEW)
+            case "queue" | "q":
+                if not rest:
+                    await self.say(route.session, target, texts.QUEUE_USAGE)
+                    return
+                await self._send(route, inbound, target, request, rest, "queue")
+                if running:
+                    await self.say(route.session, target, texts.QUEUED_CMD)
+            case "steer" | "s":
+                if not rest:
+                    await self.say(route.session, target, texts.STEER_USAGE)
+                    return
+                await self._send(route, inbound, target, request, rest, "steer" if running else "queue")
+            case "approve" | "deny":
+                handled = await self._answer_prompt(route.session, target, "approve" if name == "approve" else "deny")
+                if not handled:
+                    await self.say(route.session, target, texts.NO_PENDING_APPROVE if name == "approve"
+                                   else texts.NO_PENDING_DENY)
+            case _:
+                await self.say(route.session, target, (texts.SLASH_REJECTED if running else texts.UNKNOWN_COMMAND)
+                               .format(command=name))
+
+    def _app(self) -> App:
+        return self.app
+
+
+def _choice(text: str, choices: tuple[str, ...]) -> str:
+    stripped = text.strip()
+    if stripped.isdigit() and 1 <= int(stripped) <= len(choices):
+        return choices[int(stripped) - 1]
+    return stripped

@@ -1,0 +1,185 @@
+"""Writes to a chat: one lane per adapter (retry-after, dead chats), one write log per reply.
+
+`Lane.write` is the only place a platform write is retried: a refusal that names a wait is tried
+again after it, while the wait is short enough to hold a reply for (`INLINE_WAIT`); a chat the
+platform says is gone is skipped until `DEAD_FOR` passes or a write to it succeeds (`main` never
+retried a chat it marked dead, so a user who unblocked the bot heard nothing until a restart).
+
+`Reply` is what one assistant message occupies in one chat (GD-06, GD-07,
+`formal/gateway_delivery/OutboundWriteNew.tla`). It keeps a write log, one `Part` per platform
+message, each with the text the chat is known to show and its outcome. `show(text)` cuts the text
+to the platform's budget and reconciles part by part: an OK part with the same text is left alone,
+an OK part with other text is edited, a missing part is sent. An edit whose fate is unknown is
+repeated (an edit is idempotent); a send whose fate is unknown is settled by `Adapter.resolve` where
+the platform can, and otherwise the rest of the reply is marked as a possible duplicate instead of
+silently resent. A failed part stops the reply there, so a retry resumes from it and never re-sends
+the head.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import re
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+
+from hermes.core.text import split_message
+from hermes.gateway.adapter import Adapter
+from hermes.gateway.types import ChatRef, Outbound, Outcome, ReplyTarget, SendResult
+
+log = logging.getLogger("hermes.gateway.egress")
+
+INLINE_WAIT = 60.0
+ATTEMPTS = 3
+DEAD_FOR = 3600.0
+POSSIBLE_DUPLICATE = "(possible duplicate) "
+_INDICATOR = re.compile(r" \(\d+/\d+\)$")
+
+
+class Lane:
+    """One adapter's writes."""
+
+    def __init__(self, adapter: Adapter, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self.adapter = adapter
+        self.caps = adapter.caps
+        self._sleep = sleep
+        self._clock = clock
+        self._dead: dict[tuple[str, str], float] = {}
+
+    def measure(self, text: str) -> int:
+        """The length the platform counts for *text* once the adapter has rendered it."""
+        return self.caps.length.measure(self.adapter.render(text))
+
+    def cut(self, text: str, *, indicators: bool = True) -> list[str]:
+        """*text* in parts that each fit one message after rendering. Rendering can only grow a
+        part (escapes), so a part that overflows is cut again with a proportionally smaller budget."""
+        limit = self.caps.max_len
+        budget = limit
+        for _ in range(6):
+            parts = split_message(text, budget, len_fn=self.caps.length.measure) if text else [""]
+            worst = max(self.measure(part) for part in parts)
+            if worst <= limit:
+                break
+            budget = max(64, int(budget * limit / worst) - 8)
+        if not indicators and len(parts) > 1:
+            parts = [_INDICATOR.sub("", part) for part in parts]
+        return parts[: self.caps.max_parts]
+
+    def dead(self, chat: ChatRef) -> bool:
+        until = self._dead.get((chat.platform, chat.chat_id))
+        return until is not None and self._clock() < until
+
+    async def write(self, operation: Callable[[], Awaitable[SendResult]], chat: ChatRef, *,
+                    patient: bool = True) -> SendResult:
+        """Run one write; retry it after a short platform wait. *patient* False gives up at the
+        first wait (a streaming preview: the next one carries the newer text anyway)."""
+        if self.dead(chat):
+            return SendResult.refused("the chat was gone at the last write", gone=True)
+        result = SendResult.refused("not attempted")
+        for _attempt in range(ATTEMPTS):
+            try:
+                result = await operation()
+            except Exception as error:  # an adapter bug must not end the reply loop
+                log.exception("%s write failed", chat.platform)
+                result = SendResult.refused(f"{type(error).__name__}: {error}")
+            if result.outcome is Outcome.OK:
+                self._dead.pop((chat.platform, chat.chat_id), None)
+                return result
+            if result.gone:
+                self._dead[(chat.platform, chat.chat_id)] = self._clock() + DEAD_FOR
+                return result
+            wait = result.retry_after
+            if result.outcome is not Outcome.REFUSED or wait is None or not patient or wait.seconds > INLINE_WAIT:
+                return result
+            await self._sleep(wait.seconds)
+        return result
+
+
+@dataclass(slots=True)
+class Part:
+    text: str
+    outcome: Outcome
+    message_id: str | None
+
+
+@dataclass(slots=True)
+class Reply:
+    lane: Lane
+    target: ReplyTarget
+    key: str
+    parts: list[Part] = field(default_factory=list)
+    uncertain: bool = False        # a send of this reply may have landed unseen: later parts are marked
+    failed: bool = False
+
+    async def show(self, text: str, *, final: bool) -> bool:
+        """Make the chat show *text* as this reply. True when every part is known to be shown."""
+        caps = self.lane.caps
+        if not final and not caps.edit:
+            return False
+        wanted = self.lane.cut(text, indicators=final)
+        for index, want in enumerate(wanted):
+            if not await self._part(index, want, final=final):
+                if final:
+                    self.failed = True
+                return False
+        if final and len(self.parts) > len(wanted):
+            await self._drop_extra(len(wanted))
+        return True
+
+    async def _part(self, index: int, want: str, *, final: bool) -> bool:
+        caps = self.lane.caps
+        if index < len(self.parts):
+            part = self.parts[index]
+            if part.outcome is Outcome.OK and part.text == want:
+                return True
+            if part.outcome is Outcome.OK and part.message_id is not None and caps.edit:
+                return await self._edit(part, want, final=final)
+            if part.outcome is Outcome.UNKNOWN and caps.resolves:
+                settled = await self.lane.adapter.resolve(self._out(part.text, index))
+                part.outcome, part.message_id = settled.outcome, settled.message_id
+                return await self._part(index, want, final=final)
+            if part.outcome is Outcome.UNKNOWN:
+                self.uncertain = True
+            if not final:
+                return False
+            return await self._send(index, want, replace=True)
+        return await self._send(index, want, replace=False)
+
+    async def _edit(self, part: Part, want: str, *, final: bool) -> bool:
+        chat = self.target.chat
+        message_id = part.message_id or ""
+        for _ in range(2):  # an unknown edit is settled by repeating it
+            result = await self.lane.write(lambda: self.lane.adapter.edit(message_id, self._out(want, 0)), chat,
+                                           patient=final)
+            if result.outcome is Outcome.OK:
+                part.text = want
+                return True
+            if result.outcome is Outcome.REFUSED:
+                return False
+        return False
+
+    async def _send(self, index: int, want: str, *, replace: bool) -> bool:
+        text = POSSIBLE_DUPLICATE + want if self.uncertain and replace else want
+        result = await self.lane.write(lambda: self.lane.adapter.send(self._out(text, index)), self.target.chat)
+        part = Part(want, result.outcome, result.message_id)
+        if replace:
+            self.parts[index] = part
+        else:
+            self.parts.append(part)
+        if result.outcome is Outcome.UNKNOWN:
+            self.uncertain = True
+        return result.outcome is Outcome.OK
+
+    async def _drop_extra(self, keep: int) -> None:
+        extra, self.parts = self.parts[keep:], self.parts[:keep]
+        for part in extra:
+            if part.outcome is Outcome.OK and part.message_id and self.lane.caps.delete:
+                with contextlib.suppress(Exception):
+                    await self.lane.adapter.delete(self.target.chat, part.message_id)
+
+    def _out(self, text: str, index: int) -> Outbound:
+        reply_to = self.target.reply_to if index == 0 else None
+        return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}")
