@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import enum
 import functools
 import logging
 import os
@@ -257,7 +258,7 @@ _cross_vm_existing_wal_warned_lock = threading.Lock()
 # NFS client flushes the mmapped -shm around each one. With several connections in ONE process (SessionDB: a writer
 # plus up to 8 pooled readers) a field deployment saw threads parked 20-90 s in fcntl(F_SETLK) on state.db-shm,
 # while DELETE mode on the same mount kept reads under 100 ms. So a NEW store on one starts in DELETE unless
-# ``database.journal_mode`` is set explicitly (``_network_fs_new_store_mode``); an existing WAL store is never
+# ``database.journal_mode`` is set explicitly (``JournalStep.KEEP_ROLLBACK_ON_NETWORK``); an existing WAL store is never
 # live-downgraded and gets one WARNING with the offline remedy. Generic FUSE stays out because it can be local
 # (ntfs3g, loopback): only the network instance (sshfs) is listed. smb3 is how some kernels report SMB 3 mounts.
 _NETWORK_FS_FSTYPES = frozenset({"nfs", "nfs4", "cifs", "smb", "smb2", "smb3", "sshfs", "fuse.sshfs"})
@@ -267,16 +268,6 @@ _network_fs_warned_paths: set[str] = set()
 _network_fs_warned_lock = threading.Lock()
 _network_fs_new_store_warned_paths: set[str] = set()
 _network_fs_new_store_warned_lock = threading.Lock()
-
-
-def _network_fs_new_store_mode(conn: sqlite3.Connection, options: DatabaseOptions) -> bool:
-    """True when a database this connection is about to put into WAL sits on a network filesystem and the
-    operator never chose a journal mode: the caller then leaves it in its current (rollback) mode."""
-    db_file = _connection_db_file(conn)
-    if not db_file or not _path_on_network_fs(db_file) or options.journal_mode_explicit:
-        return False
-    _log_once("network_fs_new_store", db_file)
-    return True
 
 
 def _mountinfo_fstype(directory: str, mountinfo_path: str = "/proc/self/mountinfo") -> str:
@@ -376,10 +367,10 @@ def _mode_while_config_busy(conn: sqlite3.Connection, *, db_label: str, require_
             # Preserve its observed mode; defer configuration-driven transitions.
             current_mode = _on_disk_journal_mode(conn)
             if current_mode == "wal":
-                if is_sqlite_wal_reset_vulnerable():
-                    return _apply_delete_for_wal_reset_bug(conn, db_label=db_label)
-                _apply_wal_companions(conn)
-                return "wal"
+                facts = JournalFacts(configured="wal", explicit=True, require_wal=require_wal,
+                                     wal_reset_vulnerable=is_sqlite_wal_reset_vulnerable(), on_disk="wal",
+                                     fs=_fs_kind(conn))
+                return _keep_wal(conn, facts, db_label)
             if current_mode == "delete" and not require_wal and _database_has_content(conn):
                 if is_sqlite_wal_reset_vulnerable():
                     _log_wal_reset_bug_once(db_label, kept_wal=False)
@@ -418,54 +409,166 @@ def apply_wal_with_fallback(conn: sqlite3.Connection, *, db_label: str = "state.
         if (settled := _mode_while_config_busy(conn, db_label=db_label, require_wal=require_wal)) is not None:
             return settled
         options = process_database_options()
-    configured = options.journal_mode
+    # The read-only header probe takes no flock, runs no checkpoint and unlinks no -wal/-shm another connection holds.
+    facts = JournalFacts(configured=options.journal_mode, explicit=options.journal_mode_explicit,
+                         require_wal=require_wal, wal_reset_vulnerable=is_sqlite_wal_reset_vulnerable(),
+                         on_disk=_on_disk_journal_mode(conn), fs=_fs_kind(conn))
+    return _JOURNAL_STEPS[choose_journal_mode(facts)](conn, facts, db_label)
 
-    # Vulnerable SQLite: never enable WAL on non-WAL files (configured mode resolved first so an explicit DELETE
-    # request is still verified).
-    if is_sqlite_wal_reset_vulnerable():
-        return _apply_delete_for_wal_reset_bug(conn, db_label=db_label, require_delete=configured == "delete")
-    # Read-only probe (no flock/checkpoint/WAL-SHM unlink): WAL-init must not unlink files other connections hold.
-    current_mode = _on_disk_journal_mode(conn)
-    if current_mode == "wal":
-        if configured == "delete":
-            # Never-live-downgrade keeps WAL; tell the operator their delete did not apply.
-            _log_configured_delete_overridden_once(db_label)
-        _warn_existing_wal_on_cross_vm_fs(conn)
-        _warn_existing_wal_on_network_fs(conn)
-        _apply_wal_companions(conn)
-        return "wal"
 
-    if configured == "delete":
-        # #68545: honor the canonical database.journal_mode setting. Existing on-disk WAL databases were
-        # returned above and are never live-downgraded.
-        if current_mode is None:
-            # Probe failed (locked/busy): ownership not provably exclusive. Fail loudly.
-            raise sqlite3.OperationalError(_CANNOT_VERIFY_DELETE_MSG)
-        return _verify_configured_delete(_set_journal_mode_no_wait(conn, "DELETE"))
-    if current_mode is None:
-        # Probe failed (locked/busy): ownership not provably exclusive, same as the DELETE branch above. A fresh
-        # 0-page DB probes "delete" cleanly, so this is a real file some other connection holds — running WAL-init
-        # would unlink its -wal/-shm sidecars. Touch nothing: the connection inherits whatever mode the header has.
-        if require_wal:
-            raise WalUnsupportedError("could not verify the on-disk journal mode (database is locked — possible "
-                                      "concurrent openers); cannot guarantee WAL")
-        _log_once("wal_probe_unknown", db_label)
-        return "wal"
-    # Cross-VM bind mount (virtiofs/9p): WAL corrupts silently there, so refuse to ENABLE it. On-disk WAL
-    # databases were returned above (never live-downgrade); a 0-page / DELETE file just stays DELETE.
+class FsKind(enum.Enum):
+    """Where a database file lives, as far as WAL's shared-memory locking cares."""
+
+    LOCAL = "local"
+    NETWORK = "network"      # nfs, cifs/smb, sshfs: every -shm lock is a server round trip
+    CROSS_VM = "cross_vm"    # virtiofs, 9p: -shm is not coherent across the VM boundary, WAL corrupts silently
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class JournalFacts:
+    """Everything the journal-mode decision depends on. ``on_disk`` is the header's mode, None when the probe was
+    blocked by another opener (ownership not provably exclusive)."""
+
+    configured: str
+    explicit: bool
+    require_wal: bool
+    wal_reset_vulnerable: bool
+    on_disk: Optional[str]
+    fs: FsKind
+
+
+class JournalStep(enum.Enum):
+    """What an opener does about the journal mode; ``choose_journal_mode`` picks one, ``_JOURNAL_STEPS`` runs it."""
+
+    KEEP_WAL = "keep_wal"
+    LEAVE_UNVERIFIED = "leave_unverified"
+    REFUSE_UNVERIFIED_DELETE = "refuse_unverified_delete"
+    REFUSE_UNVERIFIED_WAL = "refuse_unverified_wal"
+    SET_DELETE_FOR_WAL_RESET_BUG = "set_delete_for_wal_reset_bug"
+    SET_DELETE_CONFIGURED = "set_delete_configured"
+    SET_DELETE_CROSS_VM = "set_delete_cross_vm"
+    REFUSE_CROSS_VM = "refuse_cross_vm"
+    KEEP_ROLLBACK_ON_NETWORK = "keep_rollback_on_network"
+    ENABLE_WAL = "enable_wal"
+
+
+def choose_journal_mode(facts: JournalFacts) -> JournalStep:
+    """The one journal-mode decision. A WAL file stays WAL (a live downgrade destroys other openers' uncheckpointed
+    commits); an unreadable header is never touched; WAL is never enabled on a SQLite with the WAL-reset bug, on a
+    cross-VM filesystem, or on a network filesystem unless the operator chose a mode or the caller requires WAL."""
+    if facts.on_disk == "wal":
+        return JournalStep.KEEP_WAL
+    if facts.on_disk is None:
+        if facts.configured == "delete":
+            return JournalStep.REFUSE_UNVERIFIED_DELETE
+        if facts.require_wal and not facts.wal_reset_vulnerable:
+            return JournalStep.REFUSE_UNVERIFIED_WAL
+        return JournalStep.LEAVE_UNVERIFIED
+    if facts.wal_reset_vulnerable:
+        return JournalStep.SET_DELETE_FOR_WAL_RESET_BUG
+    if facts.configured == "delete":
+        return JournalStep.SET_DELETE_CONFIGURED
+    if facts.fs is FsKind.CROSS_VM:
+        return JournalStep.REFUSE_CROSS_VM if facts.require_wal else JournalStep.SET_DELETE_CROSS_VM
+    if facts.fs is FsKind.NETWORK and not facts.explicit and not facts.require_wal:
+        return JournalStep.KEEP_ROLLBACK_ON_NETWORK
+    return JournalStep.ENABLE_WAL
+
+
+def _fs_kind(conn: sqlite3.Connection) -> FsKind:
     db_file = _connection_db_file(conn)
     if db_file and path_on_cross_vm_fs(db_file):
-        if require_wal:
-            raise WalUnsupportedError("journal_mode=WAL refused: database is on a cross-VM filesystem (virtiofs/9p) "
-                                      "where WAL shared-memory silently corrupts")
-        _log_once("cross_vm_fs", db_label)
-        return _set_journal_mode_no_wait(conn, "DELETE") or "delete"
-    # Network filesystem, journal mode never configured: do not ENABLE WAL (see _NETWORK_FS_FSTYPES). No pragma
-    # is issued at all, so a fresh file stays in SQLite's default DELETE and an existing rollback-journal file
-    # keeps its mode; an on-disk WAL file returned above. require_wal callers still get WAL.
-    if not require_wal and _network_fs_new_store_mode(conn, options):
-        return current_mode or "delete"
-    return _enable_wal(conn, db_label, require_wal, current_mode)
+        return FsKind.CROSS_VM
+    if db_file and _path_on_network_fs(db_file):
+        return FsKind.NETWORK
+    return FsKind.LOCAL
+
+
+def _keep_wal(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    if facts.wal_reset_vulnerable:
+        _log_wal_reset_bug_once(db_label, kept_wal=True)
+    if facts.configured == "delete":
+        _log_configured_delete_overridden_once(db_label)
+    if facts.fs is not FsKind.LOCAL:
+        _log_once(f"{facts.fs.value}_fs_existing_wal", _connection_db_file(conn))
+    _apply_wal_companions(conn)
+    return "wal"
+
+
+def _leave_unverified(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    """The mode is left as the header has it, assumed WAL; nothing is touched."""
+    if facts.wal_reset_vulnerable:
+        _log_wal_reset_bug_once(db_label, kept_wal=True, indeterminate=True)
+    else:
+        _log_once("wal_probe_unknown", db_label)
+    return "wal"
+
+
+def _refuse_unverified_delete(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    raise sqlite3.OperationalError(_CANNOT_VERIFY_DELETE_MSG)
+
+
+def _refuse_unverified_wal(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    raise WalUnsupportedError("could not verify the on-disk journal mode (database is locked — possible concurrent "
+                              "openers); cannot guarantee WAL")
+
+
+def _set_delete_for_wal_reset_bug(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    """DELETE without waiting out openers; an opener that appeared since the probe leaves the mode as it is, unless
+    the operator asked for DELETE, which is verified."""
+    require_delete = facts.configured == "delete"
+    actual = ""
+    try:
+        actual = _set_journal_mode_no_wait(conn, "DELETE")
+    except sqlite3.OperationalError as exc:
+        if require_delete:
+            raise
+        if is_sqlite_lock_error(exc):
+            _log_wal_reset_bug_once(db_label, kept_wal=True, indeterminate=True)
+            return facts.on_disk or "delete"
+        # Best-effort otherwise: DELETE is already the default for new file-backed DBs.
+    if require_delete:
+        _verify_configured_delete(actual)
+    _log_wal_reset_bug_once(db_label, kept_wal=False)
+    return "delete"
+
+
+def _set_delete_configured(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    return _verify_configured_delete(_set_journal_mode_no_wait(conn, "DELETE"))
+
+
+def _set_delete_cross_vm(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    _log_once("cross_vm_fs", db_label)
+    return _set_journal_mode_no_wait(conn, "DELETE") or "delete"
+
+
+def _refuse_cross_vm(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    raise WalUnsupportedError("journal_mode=WAL refused: database is on a cross-VM filesystem (virtiofs/9p) where WAL "
+                              "shared-memory silently corrupts")
+
+
+def _keep_rollback_on_network(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    """No pragma at all: a fresh file stays in SQLite's default DELETE, a rollback-journal file keeps its mode."""
+    _log_once("network_fs_new_store", _connection_db_file(conn))
+    return facts.on_disk or "delete"
+
+
+def _enable_wal_step(conn: sqlite3.Connection, facts: JournalFacts, db_label: str) -> str:
+    return _enable_wal(conn, db_label, facts.require_wal, facts.on_disk)
+
+
+_JOURNAL_STEPS: dict[JournalStep, Callable[[sqlite3.Connection, JournalFacts, str], str]] = {
+    JournalStep.KEEP_WAL: _keep_wal,
+    JournalStep.LEAVE_UNVERIFIED: _leave_unverified,
+    JournalStep.REFUSE_UNVERIFIED_DELETE: _refuse_unverified_delete,
+    JournalStep.REFUSE_UNVERIFIED_WAL: _refuse_unverified_wal,
+    JournalStep.SET_DELETE_FOR_WAL_RESET_BUG: _set_delete_for_wal_reset_bug,
+    JournalStep.SET_DELETE_CONFIGURED: _set_delete_configured,
+    JournalStep.SET_DELETE_CROSS_VM: _set_delete_cross_vm,
+    JournalStep.REFUSE_CROSS_VM: _refuse_cross_vm,
+    JournalStep.KEEP_ROLLBACK_ON_NETWORK: _keep_rollback_on_network,
+    JournalStep.ENABLE_WAL: _enable_wal_step,
+}
 
 
 def _enable_wal(conn: sqlite3.Connection, db_label: str, require_wal: bool, current_mode: Optional[str]) -> str:
@@ -563,64 +666,6 @@ def _set_journal_mode_no_wait(conn: sqlite3.Connection, mode: str) -> str:
     finally:
         with contextlib.suppress(sqlite3.OperationalError):
             conn.execute(f"PRAGMA busy_timeout={previous_timeout}")
-
-
-def _warn_existing_wal_on_cross_vm_fs(conn: sqlite3.Connection) -> None:
-    """#110848: the fresh-DB cross-VM refusal never sees a DB that was already WAL before the check existed (or was
-    created on a native volume and then moved). Keeping WAL is right (never live-downgrade); staying silent is not.
-    Both the vulnerable-SQLite and the regular already-WAL paths return early, so both must call this."""
-    db_file = _connection_db_file(conn)
-    if db_file and path_on_cross_vm_fs(db_file):
-        # Keyed (and labelled) by path, not db_label: a gateway serving several profiles must hear about each one.
-        _log_once("cross_vm_fs_existing_wal", db_file)
-
-
-def _warn_existing_wal_on_network_fs(conn: sqlite3.Connection) -> None:
-    """#110848 remainder: network filesystems never refuse WAL (single-writer NFS homes are legitimate), so an
-    on-disk WAL database there gets a once-per-path WARNING instead of silence. Same call sites as the cross-VM
-    warn: both already-WAL early-return paths must fire it."""
-    db_file = _connection_db_file(conn)
-    if db_file and _path_on_network_fs(db_file):
-        _log_once("network_fs_existing_wal", db_file)
-
-
-def _apply_delete_for_wal_reset_bug(conn: sqlite3.Connection, *, db_label: str, require_delete: bool = False) -> str:
-    """Avoid enabling WAL when the linked SQLite has the WAL-reset bug.
-
-    Already-WAL on disk: keep WAL (no live downgrade) and warn. Mode unreadable (probe blocked by a concurrent
-    opener): not provably exclusive — leave it and warn; treating "could not read" as "not WAL" once flipped a live
-    WAL state.db to DELETE under a writer, destroying its uncheckpointed commits. Otherwise set DELETE without
-    waiting out openers and warn; an explicit operator request additionally verifies SQLite accepted DELETE."""
-    current = _on_disk_journal_mode(conn)
-    if current == "wal":
-        _log_wal_reset_bug_once(db_label, kept_wal=True)
-        if require_delete:
-            # Upgrading SQLite doesn't help here; emit the actionable message last.
-            _log_configured_delete_overridden_once(db_label)
-        _warn_existing_wal_on_cross_vm_fs(conn)
-        _warn_existing_wal_on_network_fs(conn)
-        _apply_wal_companions(conn)
-        return "wal"
-    if current is None:
-        if require_delete:
-            raise sqlite3.OperationalError(_CANNOT_VERIFY_DELETE_MSG)
-        _log_wal_reset_bug_once(db_label, kept_wal=True, indeterminate=True)
-        return "wal"
-    actual = ""
-    try:
-        actual = _set_journal_mode_no_wait(conn, "DELETE")
-    except sqlite3.OperationalError as exc:
-        if require_delete:
-            raise
-        if is_sqlite_lock_error(exc):
-            # A concurrent opener appeared between probe and flip: leave the mode as is.
-            _log_wal_reset_bug_once(db_label, kept_wal=True, indeterminate=True)
-            return current or "delete"
-        # Best-effort otherwise: DELETE is already the default for new file-backed DBs.
-    if require_delete:
-        _verify_configured_delete(actual)
-    _log_wal_reset_bug_once(db_label, kept_wal=False)
-    return "delete"
 
 
 def wal_reset_repair_hint() -> str:
