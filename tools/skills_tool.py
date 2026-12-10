@@ -17,16 +17,18 @@ from hermes_constants import get_hermes_home
 from tools.registry import registry, tool_error
 from hermes_cli.config import cfg_get
 from agent.skill_utils import (
+    ManifestError, SkillManifest,
     EXCLUDED_SKILL_DIRS as _EXCLUDED_SKILL_DIRS,
     SKILL_SUPPORT_DIRS as _SKILL_SUPPORT_DIRS,
     is_skill_support_path as _is_skill_support_path,
 )
+from agent.skill_utils import skill_name_of
 from tools.skills_tool_setup import (
     SkillReadinessStatus, _build_setup_note, _capture_required_environment_variables,
     _get_required_environment_variables, _is_env_var_persisted, _is_remote_env_backend)
 from tools.skills_tool_plugin import (
     MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, _INJECTION_PATTERNS, _fail, _json,
-    _mark_background_review_read, _preprocess_skill, _read_skill_text, _safe_frontmatter,
+    _mark_background_review_read, _preprocess_skill, _read_skill_text,
     _serve_plugin_skill, _serve_skill_file, _truncate_description)
 from tools.skills_tool_dedup import dedup_skill_view, reset_skill_view_dedup
 from tools.skill_provenance import is_background_review
@@ -260,7 +262,6 @@ skill_matches_platform = _skill_utils_delegate("skill_matches_platform")
 # Offer-time relevance gate (kanban/docker/s6), NOT hard compatibility; explicit loads bypass it.
 skill_matches_environment = _skill_utils_delegate("skill_matches_environment")
 skill_matches_apps = _skill_utils_delegate("skill_matches_apps")
-_parse_frontmatter = _skill_utils_delegate("parse_frontmatter")
 _get_disabled_skill_names = _skill_utils_delegate("get_disabled_skill_names")
 
 
@@ -361,21 +362,14 @@ def _skill_catalog(*, skip_disabled: bool = False, include_hidden: bool = False)
             for skill_md in _iter(scan_dir):
                 if any(part in _EXCLUDED_SKILL_DIRS for part in skill_md.parts):
                     continue
-                try:
-                    frontmatter, body = _parse_frontmatter(_read_skill_text(skill_md)[:4000])
-                    description = frontmatter.get("description", "")
-                    if not description:  # first non-heading body line (a null value stays null)
-                        description = next((ln for ln in map(str.strip, body.strip().split("\n"))
-                                            if ln and not ln.startswith("#")), description)
-                    rows.append((
-                        skill_md, frontmatter,
-                        frontmatter.get("name", skill_md.parent.name)[:MAX_NAME_LENGTH],
-                        _truncate_description(description),
-                    ))
-                except (UnicodeDecodeError, PermissionError) as e:
-                    logger.debug("Failed to read skill file %s: %s", skill_md, e)
-                except Exception as e:
-                    logger.debug("Skipping skill at %s: failed to parse: %s", skill_md, e, exc_info=True)
+                manifest = SkillManifest.read(skill_md)
+                if isinstance(manifest, ManifestError):
+                    logger.warning("Skipping skill at %s: %s", skill_md, manifest)
+                    continue
+                rows.append((
+                    skill_md, manifest.frontmatter, manifest.name or skill_md.parent.name,
+                    _truncate_description(manifest.description or manifest.body_summary()),
+                ))
             if root_key is not None:
                 _SKILLS_CACHE.pop(root_key, None)
                 _SKILLS_CACHE[root_key] = (root_sig, now, rows)
@@ -572,8 +566,7 @@ def _collect_skill_candidates(name, local_category_name, all_dirs):
         # Recursive by directory name plus frontmatter `name:` — skills_list()
         # exposes the frontmatter name, so skill_view(name) must accept it too.
         for found_skill_md in iter_skill_index_files(search_dir, "SKILL.md"):
-            if (found_skill_md.parent.name == name
-                    or _safe_frontmatter(found_skill_md).get("name") == name):
+            if found_skill_md.parent.name == name or skill_name_of(found_skill_md, "") == name:
                 _record(found_skill_md.parent, found_skill_md)
         # Legacy flat <name>.md anywhere under the dir. Markdown owned by an ancestor
         # directory skill loads through file_path and must not shadow a real skill.
@@ -787,10 +780,13 @@ def skill_view(
         except Exception as e:
             return _fail(f"Failed to read skill '{name}': {e}")
         _log_security_warnings(name, skill_md, content, all_dirs, active_skills_dir)
-        frontmatter = _safe_frontmatter(content=content)
+        manifest = SkillManifest.parse(content)
+        if isinstance(manifest, ManifestError):
+            return _fail(f"Skill '{name}' has an invalid SKILL.md: {manifest}")
+        frontmatter = manifest.frontmatter
         if not skill_matches_platform(frontmatter):
             return _fail(f"Skill '{name}' is not supported on this platform.", readiness_status=SkillReadinessStatus.UNSUPPORTED.value)
-        resolved_name = frontmatter.get("name", skill_md.parent.name)
+        resolved_name = manifest.name or skill_md.parent.name
         # Disabled by declared name, or by the exact path that IS this copy's load name (a same-tier
         # duplicate's row) — whatever alias reached it; an unrelated copy at that path elsewhere is not.
         rel = _owned_relative(skill_dir, skill_md, all_dirs)
@@ -802,16 +798,14 @@ def skill_view(
                 skill_dir, file_path, name, list_available=True, mark_read=True,
                 hint="Use a relative path within the skill directory")
         # tags/related_skills: metadata.hermes.* (agentskills.io) first, then top-level.
-        metadata = frontmatter.get("metadata")
-        hermes_meta = (metadata.get("hermes", {}) or {}) if isinstance(metadata, dict) else {}
         tags, related_skills = (
-            _parse_tags(hermes_meta.get(k) or frontmatter.get(k, "")) for k in ("tags", "related_skills"))
+            _parse_tags(manifest.hermes.get(k) or frontmatter.get(k, "")) for k in ("tags", "related_skills"))
         linked_files = _skill_linked_files(skill_dir)
         try:
             rel_path = str(skill_md.relative_to(active_skills_dir))
         except ValueError:  # external skill — relative to its own parent dir
             rel_path = str(skill_md.relative_to(skill_md.parent.parent)) if skill_md.parent.parent else skill_md.name
-        skill_name = frontmatter.get("name", skill_md.stem if not skill_dir else skill_dir.name)
+        skill_name = manifest.name or (skill_md.stem if not skill_dir else skill_dir.name)
         readiness, readiness_extras = _skill_readiness(frontmatter, skill_name)
         rendered_content = content if not preprocess else _preprocess_skill(
             content, skill_dir, task_id, "Could not preprocess skill content for %s", skill_name)
@@ -843,7 +837,7 @@ def skill_view(
                 )
 
         result = {
-            "success": True, "name": skill_name, "description": frontmatter.get("description", ""),
+            "success": True, "name": skill_name, "description": manifest.description,
             "tags": tags, "related_skills": related_skills, "content": rendered_content,
             "path": rel_path, "skill_dir": str(skill_dir) if skill_dir else None,
             "linked_files": linked_files if linked_files else None,
@@ -855,8 +849,8 @@ def skill_view(
         _mark_background_review_read(skill_md)
         if frontmatter.get("compatibility"):  # agentskills.io optional fields
             result["compatibility"] = frontmatter["compatibility"]
-        if isinstance(metadata, dict):
-            result["metadata"] = metadata
+        if isinstance(frontmatter.get("metadata"), dict):
+            result["metadata"] = manifest.metadata
         return _json(result)
     except Exception as e:
         return tool_error(str(e), success=False)

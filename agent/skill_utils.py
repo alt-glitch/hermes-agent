@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -56,39 +57,105 @@ def is_skill_support_path(path, *, root: Optional[Path] = None) -> bool:
     )
 
 
-_yaml_load_fn = None
+@dataclass(frozen=True, slots=True)
+class ManifestError:
+    """Why a SKILL.md was rejected. Every consumer treats a rejected file the same way: it is not a skill."""
+    reason: str
+
+    def __str__(self) -> str:
+        return self.reason
 
 
-def yaml_load(content: str):
-    """Parse YAML with the shared safe loader, imported lazily."""
-    global _yaml_load_fn
-    if _yaml_load_fn is None:
+def _is_fence(line: str) -> bool:
+    return line.rstrip(" \t") == "---"
+
+
+def _scalar_text(frontmatter: dict[str, Any], key: str) -> str | None | ManifestError:
+    """A frontmatter field that must be text: numbers read as their text, absent or null as None."""
+    value = frontmatter.get(key)
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return ManifestError(f"'{key}' must be a string, not {type(value).__name__}")
+
+
+@dataclass(frozen=True, slots=True)
+class SkillManifest:
+    """A parsed SKILL.md: the one reader of its frontmatter.
+
+    The file opens with a line ``---``, then YAML (the shared ``hermes_yaml`` policy, so duplicate
+    keys are an error), then a line ``---``; a UTF-8 BOM and CRLF line ends are accepted. A file that
+    does not open with ``---`` has no frontmatter and is all body. Everything else that goes wrong is a
+    :class:`ManifestError`: an unclosed block, malformed YAML, a block that is not a mapping, or a
+    ``name``/``description`` that is a list or mapping. ``frontmatter`` must not be mutated.
+    """
+    frontmatter: dict[str, Any]
+    body: str
+    name: str | None            # declared name; None when absent or blank (callers fall back to the dir name)
+    description: str            # "" when absent
+    platforms: tuple[str, ...]  # raw ``platforms:`` values; () means every OS
+    metadata: dict[str, Any]    # ``metadata:`` when it is a mapping, else {}
+
+    @classmethod
+    def parse(cls, data: bytes | str) -> "SkillManifest | ManifestError":
+        text = data.decode("utf-8-sig", errors="replace") if isinstance(data, bytes) else data.removeprefix("\ufeff")
+        lines = text.replace("\r\n", "\n").split("\n")
+        if not _is_fence(lines[0]):
+            return cls({}, text, None, "", (), {})
+        end = next((i for i in range(1, len(lines)) if _is_fence(lines[i])), None)
+        if end is None:
+            return ManifestError("frontmatter is not closed: no '---' line after the opening one")
         from hermes_yaml import safe_load
-        _yaml_load_fn = safe_load
-    return _yaml_load_fn(content)
+        try:
+            frontmatter = safe_load("\n".join(lines[1:end]))
+        except Exception as e:  # ruamel raises parser, scanner and constructor errors of several types
+            return ManifestError(f"invalid YAML frontmatter: {e}")
+        if frontmatter is None:
+            frontmatter = {}
+        if not isinstance(frontmatter, dict):
+            return ManifestError("frontmatter must be a YAML mapping")
+        name, description = _scalar_text(frontmatter, "name"), _scalar_text(frontmatter, "description")
+        for value in (name, description):
+            if isinstance(value, ManifestError):
+                return value
+        platforms = frontmatter.get("platforms") or ()
+        metadata = frontmatter.get("metadata")
+        return cls(
+            frontmatter=frontmatter, body="\n".join(lines[end + 1:]),
+            name=name if name and name.strip() else None, description=description or "",
+            platforms=tuple(map(str, platforms)) if isinstance(platforms, (list, tuple)) else (str(platforms),),
+            metadata=metadata if isinstance(metadata, dict) else {})
+
+    @classmethod
+    def read(cls, path: Path) -> "SkillManifest | ManifestError":
+        try:
+            return cls.parse(Path(path).read_bytes())
+        except OSError as e:
+            return ManifestError(f"cannot read {path}: {e.strerror or e}")
+
+    @property
+    def hermes(self) -> dict[str, Any]:
+        """``metadata.hermes``, or {} when absent or not a mapping."""
+        hermes = self.metadata.get("hermes")
+        return hermes if isinstance(hermes, dict) else {}
+
+    def body_summary(self) -> str:
+        """First non-heading body line: what list surfaces show for a skill without a description."""
+        return next((ln for ln in map(str.strip, self.body.strip().split("\n")) if ln and not ln.startswith("#")), "")
+
+
+def skill_name_of(skill_md: Path, fallback: str) -> str:
+    """The declared name of a SKILL.md, else *fallback* (unreadable, rejected or nameless)."""
+    manifest = SkillManifest.read(skill_md)
+    return manifest.name if isinstance(manifest, SkillManifest) and manifest.name else fallback
 
 
 def parse_frontmatter(content: str) -> tuple[dict[str, Any], str]:
-    """Parse YAML frontmatter from markdown; returns (frontmatter_dict, body).
-    Malformed YAML falls back to key:value line splitting. A leading UTF-8 BOM
-    (Windows editors) is stripped first or it would defeat the ``---`` fence check."""
-    content = content.removeprefix("\ufeff")
-    end_match = re.search(r"\n---\s*\n", content[3:]) if content.startswith("---") else None
-    if not end_match:
-        return {}, content
-    yaml_content = content[3 : end_match.start() + 3]
-    body = content[end_match.end() + 3 :]
-    frontmatter: dict[str, Any] = {}
-    try:
-        parsed = yaml_load(yaml_content)
-        if isinstance(parsed, dict):
-            frontmatter = parsed
-    except Exception:
-        for line in yaml_content.strip().split("\n"):
-            if ":" in line:
-                key, value = line.split(":", 1)
-                frontmatter[key.strip()] = value.strip()
-    return frontmatter, body
+    """``(frontmatter, body)`` of a SKILL.md text through :class:`SkillManifest`; a rejected file reads as
+    ``({}, content)``. Kept for callers outside the skills subsystem."""
+    manifest = SkillManifest.parse(content)
+    return (manifest.frontmatter, manifest.body) if isinstance(manifest, SkillManifest) else ({}, content)
 
 
 def skill_matches_platform_list(platforms: Any) -> bool:
@@ -738,11 +805,11 @@ def discover_all_skill_config_vars() -> list[dict[str, Any]]:
         if not skills_dir.is_dir():
             continue
         for skill_file in iter_skill_index_files(skills_dir, "SKILL.md"):
-            try:
-                frontmatter, _ = parse_frontmatter(skill_file.read_text(encoding="utf-8-sig"))
-            except Exception:
+            manifest = SkillManifest.read(skill_file)
+            if isinstance(manifest, ManifestError):
                 continue
-            skill_name = str(frontmatter.get("name") or skill_file.parent.name)
+            frontmatter = manifest.frontmatter
+            skill_name = manifest.name or skill_file.parent.name
             if skill_name in disabled or not skill_matches_platform(frontmatter):
                 continue
             for var in extract_skill_config_vars(frontmatter):

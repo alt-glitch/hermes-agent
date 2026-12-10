@@ -25,7 +25,7 @@ from agent.skill_utils import (
     EXCLUDED_SKILL_DIRS, SKILL_PROMPT_DESC_LIMIT, SKILL_SUPPORT_DIRS,
     TIER_LOCAL, clip_skill_description, extract_skill_conditions, extract_skill_description,
     get_disabled_skill_names, get_skill_desc_limit, get_skill_search_roots,
-    iter_skill_index_files, parse_frontmatter, skill_matches_apps, skill_matches_environment,
+    ManifestError, SkillManifest, iter_skill_index_files, skill_matches_apps, skill_matches_environment,
     skill_matches_platform, skill_matches_platform_list,
 )
 from approval.threat_patterns import scan_for_threats as _scan_for_threats
@@ -1163,18 +1163,16 @@ def _build_snapshot_entry(skill_file: Path, skills_dir: Path, frontmatter: dict,
     return entry
 
 
-def _parse_skill_file(skill_file: Path) -> tuple[bool, dict, str]:
-    """Read a SKILL.md once -> (is_compatible, frontmatter, description); errors yield (True, {}, "")."""
-    try:
-        raw = skill_file.read_text(encoding="utf-8-sig")
-        frontmatter, _ = parse_frontmatter(raw)
-        # Host-platform / runtime-environment gates are offer-time only; explicit loads bypass them.
-        if not skill_matches_platform(frontmatter) or not skill_matches_environment(frontmatter) or not skill_matches_apps(frontmatter):
-            return False, frontmatter, extract_skill_description(frontmatter)
-        return True, frontmatter, extract_skill_description(frontmatter)
-    except Exception as e:
-        logger.warning("Failed to parse skill file %s: %s", skill_file, e)
-        return True, {}, ""
+def _parse_skill_file(skill_file: Path) -> Optional[tuple[bool, dict, str]]:
+    """Read a SKILL.md once -> (is_compatible, frontmatter, description); None for a rejected file."""
+    manifest = SkillManifest.read(skill_file)
+    if isinstance(manifest, ManifestError):
+        logger.warning("Skipping skill %s: %s", skill_file, manifest)
+        return None
+    frontmatter = manifest.frontmatter
+    # Host-platform / runtime-environment gates are offer-time only; explicit loads bypass them.
+    ok = skill_matches_platform(frontmatter) and skill_matches_environment(frontmatter) and skill_matches_apps(frontmatter)
+    return ok, frontmatter, extract_skill_description(frontmatter)
 
 
 def _skill_should_show(
@@ -1287,7 +1285,9 @@ def _scan_extra_root(root: Path, skill_files, tier: int, log_fmt: str) -> list[t
     rows = []
     for skill_file in skill_files:
         try:
-            is_compatible, frontmatter, desc = _parse_skill_file(skill_file)
+            if (parsed := _parse_skill_file(skill_file)) is None:
+                continue
+            is_compatible, frontmatter, desc = parsed
             rows.append(({**_build_snapshot_entry(skill_file, root, frontmatter, desc), "tier": tier, "root": root}, is_compatible))
         except Exception as e:
             logger.debug(log_fmt, skill_file, e)
@@ -1425,7 +1425,9 @@ def _build_skills_system_prompt_inner(
     else:
         candidates = []
         for skill_file in iter_skill_index_files(skills_dir, "SKILL.md"):
-            is_compatible, frontmatter, desc = _parse_skill_file(skill_file)
+            if (parsed := _parse_skill_file(skill_file)) is None:
+                continue
+            is_compatible, frontmatter, desc = parsed
             candidates.append((_build_snapshot_entry(skill_file, skills_dir, frontmatter, desc), is_compatible))
     # Every tier is resolved together, exactly as skill_view resolves names (agent.skill_utils precedence:
     # project > local > create_dir > external_dirs; same-tier duplicates listed by exact path). Hidden and

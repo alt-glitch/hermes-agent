@@ -228,10 +228,11 @@ def _inject_skill_config(loaded_skill: dict[str, Any], parts: list[str]) -> None
     """Append a ``[Skill config: ...]`` block with resolved ``metadata.hermes.config``
     values so the agent needn't read config.yaml. Any failure leaves the message without it."""
     try:
-        from agent.skill_utils import extract_skill_config_vars, parse_frontmatter, resolve_skill_config_values
-        raw_content = str(loaded_skill.get("raw_content") or loaded_skill.get("content") or "")
-        frontmatter, _ = parse_frontmatter(raw_content)
-        resolved = resolve_skill_config_values(extract_skill_config_vars(frontmatter))
+        from agent.skill_utils import SkillManifest, extract_skill_config_vars, resolve_skill_config_values
+        manifest = SkillManifest.parse(str(loaded_skill.get("content") or ""))
+        if not isinstance(manifest, SkillManifest):
+            return
+        resolved = resolve_skill_config_values(extract_skill_config_vars(manifest.frontmatter))
         if not resolved:
             return
         parts.append("")
@@ -393,15 +394,14 @@ def _scan_skill_md(
 ) -> Optional[tuple[dict, str, str]]:
     """Register one SKILL.md in *commands* (no-op when filtered or colliding). Returns its unfiltered
     parse ``(frontmatter, name, description)`` (None for a skipped path) so callers may cache it."""
-    from tools.skills_tool import _parse_frontmatter
+    from agent.skill_utils import SkillManifest
     if any(part in _SCAN_SKIP_PARTS for part in skill_md.parts):
         return None
-    frontmatter, body = _parse_frontmatter(skill_md.read_text(encoding='utf-8-sig'))
-    description = frontmatter.get('description', '') or next(
-        (line.strip()[:80] for line in body.strip().split('\n') if line.strip() and not line.strip().startswith('#')),
-        '',
-    )
-    parsed = (frontmatter, frontmatter.get('name', skill_md.parent.name), description)
+    manifest = SkillManifest.read(skill_md)
+    if not isinstance(manifest, SkillManifest):
+        return None
+    parsed = (manifest.frontmatter, manifest.name or skill_md.parent.name,
+              manifest.description or manifest.body_summary()[:80])
     _register_skill_command(skill_md, parsed, disabled, seen_names, commands)
     return parsed
 
@@ -745,10 +745,8 @@ def get_plugin_skill_commands() -> dict[str, dict[str, Any]]:
 
 def _scan_plugin_skill_commands(manager, metadata: list, tag: tuple) -> dict[str, dict[str, Any]]:
     """Build the plugin skill projection and publish it with its tag atomically."""
-    from tools.skills_tool import (
-        _parse_frontmatter, skill_matches_apps, skill_matches_environment,
-        skill_matches_platform,
-    )
+    from agent.skill_utils import SkillManifest
+    from tools.skills_tool import skill_matches_apps, skill_matches_environment, skill_matches_platform
 
     commands: dict[str, dict[str, Any]] = {}
     for entry in metadata:
@@ -758,10 +756,10 @@ def _scan_plugin_skill_commands(manager, metadata: list, tag: tuple) -> dict[str
         skill_md = manager.find_plugin_skill(qualified)
         if skill_md is None or not skill_md.is_file():
             continue
-        try:
-            parsed, _ = _parse_frontmatter(skill_md.read_text(encoding="utf-8-sig", errors="replace"))
-        except OSError:
+        manifest = SkillManifest.read(skill_md)
+        if not isinstance(manifest, SkillManifest):
             continue
+        parsed = manifest.frontmatter
         # Offer from the file we will actually load, not registration-time hints.
         if not (skill_matches_platform(parsed) and skill_matches_environment(parsed) and skill_matches_apps(parsed)):
             continue
@@ -770,7 +768,7 @@ def _scan_plugin_skill_commands(manager, metadata: list, tag: tuple) -> dict[str
             logger.warning("Plugin skill %r collides with an existing slash command; skipping", qualified)
             continue
         commands[key] = {
-            "name": qualified, "description": str(parsed.get("description") or entry.get("description")
+            "name": qualified, "description": str(manifest.description or entry.get("description")
                                                   or f"Invoke the {qualified} plugin skill").strip(),
             "skill_identifier": qualified, "skill_md_path": str(skill_md),
             "skill_dir": str(skill_md.parent), "source": "plugin",

@@ -1,6 +1,6 @@
 """Plugin-provided skill serving for ``skill_view`` (``plugin:skill`` names) plus the JSON /
 file-serving helpers shared with the local-skill path. Helpers tests patch on the origin module
-(``_is_skill_disabled``, ``_parse_frontmatter``, ``skill_matches_platform``) resolve lazily."""
+(``_is_skill_disabled``, ``skill_matches_platform``) resolve lazily."""
 
 import json
 import logging
@@ -40,18 +40,6 @@ def _truncate_description(description: str) -> str:
     if len(description) <= MAX_DESCRIPTION_LENGTH:
         return description
     return description[: MAX_DESCRIPTION_LENGTH - 3] + "..."
-
-
-def _safe_frontmatter(path: Path | None = None, *, content: str | None = None) -> dict[str, Any]:
-    """Frontmatter of *path* (or of *content*), ``{}`` on any read/parse failure.
-    Parses via ``tools.skills_tool._parse_frontmatter`` so test patches are honored."""
-    from tools import skills_tool as _st
-    with suppress(Exception):
-        text = content if content is not None else (_read_skill_text(path) if path is not None else None)
-        if text is None:
-            return {}
-        return _st._parse_frontmatter(text)[0]
-    return {}
 
 
 def _available_skill_files(skill_dir: Path) -> dict[str, list[str]]:
@@ -137,10 +125,13 @@ def _serve_plugin_skill(
         content = _read_skill_text(skill_md)
     except Exception as e:
         return _fail(f"Failed to read skill '{qualified_name}': {e}")
-    parsed_frontmatter = _safe_frontmatter(content=content)
+    from agent.skill_utils import SkillManifest
+    manifest = SkillManifest.parse(content)
+    if not isinstance(manifest, SkillManifest):
+        return _fail(f"Skill '{qualified_name}' has an invalid SKILL.md: {manifest}")
     if _st._is_skill_disabled(qualified_name):
         return _fail(f"Skill '{qualified_name}' is disabled.")
-    if not _st.skill_matches_platform(parsed_frontmatter):
+    if not _st.skill_matches_platform(manifest.frontmatter):
         return _fail(f"Skill '{qualified_name}' is not supported on this platform.",
                      readiness_status=SkillReadinessStatus.UNSUPPORTED.value)
     if file_path:
@@ -159,7 +150,7 @@ def _serve_plugin_skill(
         namespace, bare)
     return _json({
         "success": True, "name": qualified_name, "content": banner + rendered_content,
-        "description": _truncate_description(str(parsed_frontmatter.get("description", ""))),
+        "description": _truncate_description(manifest.description),
         "linked_files": _plugin_skill_linked_files(skill_md.parent),
         "readiness_status": SkillReadinessStatus.AVAILABLE.value,
         "skill_dir": str(skill_md.parent)})

@@ -19,18 +19,19 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import hermes_yaml as yaml
 
 from utils import atomic_write_text, is_truthy_value
 from hermes_constants import get_default_hermes_root
 from hermes_cli.config import cfg_get
 from agent.skill_utils import (
+    ManifestError,
+    SkillManifest,
     extract_skill_description,
     get_skill_desc_limit,
     is_excluded_skill_path,
     is_skill_description_truncated_for_prompt,
     iter_skill_index_files,
-    parse_frontmatter as _parse_frontmatter,
+    skill_name_of,
     SKILL_PROMPT_DESC_LIMIT)
 from tools.skill_manager_guards import (
     _background_review_delete_guard, _background_review_preflight, _background_review_read_before_write_guard,
@@ -131,7 +132,6 @@ MAX_SKILL_CONTENT_CHARS = 100_000   # ~36k tokens at 2.75 chars/token
 MAX_SKILL_FILE_BYTES = 1_048_576    # 1 MiB per supporting file
 VALID_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9._-]*$')  # filesystem-safe, URL-friendly
 ALLOWED_SUBDIRS = {"references", "templates", "scripts", "assets"}  # for write_file/remove_file
-_FRONTMATTER_END_RE = re.compile(r'\n---\s*\n')
 _NAME_RULE = "Use lowercase letters, numbers, hyphens, dots, and underscores."
 
 
@@ -167,25 +167,17 @@ def _validate_frontmatter(content: str) -> Optional[str]:
     """Validate frontmatter (name + description) and a non-empty body."""
     if not content.strip():
         return "Content cannot be empty."
-    content = content.lstrip("\ufeff")  # tolerate a Windows UTF-8 BOM
-    if not content.startswith("---"):
+    manifest = SkillManifest.parse(content)
+    if isinstance(manifest, ManifestError):
+        return f"SKILL.md frontmatter is invalid: {manifest}. See existing skills for format."
+    if not manifest.frontmatter and not content.lstrip("\ufeff").startswith("---"):
         return "SKILL.md must start with YAML frontmatter (---). See existing skills for format."
-    end_match = _FRONTMATTER_END_RE.search(content[3:])
-    if not end_match:
-        return "SKILL.md frontmatter is not closed. Ensure you have a closing '---' line."
-    try:
-        parsed = yaml.safe_load(content[3:end_match.start() + 3])
-    except yaml.YAMLError as e:
-        return f"YAML frontmatter parse error: {e}"
-    if not isinstance(parsed, dict):
-        return "Frontmatter must be a YAML mapping (key: value pairs)."
     for field in ("name", "description"):
-        if field not in parsed:
+        if field not in manifest.frontmatter:
             return f"Frontmatter must include '{field}' field."
-    desc = str(parsed["description"])
-    if len(desc) > MAX_DESCRIPTION_LENGTH:
+    if len(manifest.description) > MAX_DESCRIPTION_LENGTH:
         return f"Description exceeds {MAX_DESCRIPTION_LENGTH} characters."
-    if not content[end_match.end() + 3:].strip():
+    if not manifest.body.strip():
         return "SKILL.md must have content after the frontmatter (instructions, procedures, etc.)."
     return None
 
@@ -216,18 +208,16 @@ def _validate_content_size(content: str, label: str = "SKILL.md") -> Optional[st
 
 def _description_of(content: Optional[str]) -> Optional[str]:
     """Normalized frontmatter description of a SKILL.md text; None when absent or unparseable."""
-    with suppress(Exception):
-        return str(_parse_frontmatter(content or "")[0]["description"]).strip().strip("'\"")
-    return None
+    manifest = SkillManifest.parse(content or "")
+    if isinstance(manifest, ManifestError) or "description" not in manifest.frontmatter:
+        return None
+    return manifest.description.strip().strip("'\"")
 
 
 def _description_preview(content: str) -> str:
     """First 120 chars of the frontmatter description; '' on any failure."""
-    with suppress(Exception):
-        fm_end = _FRONTMATTER_END_RE.search(content[3:])
-        if fm_end:
-            return str(yaml.safe_load(content[3:fm_end.start() + 3]).get("description", ""))[:120]
-    return ""
+    manifest = SkillManifest.parse(content)
+    return manifest.description[:120] if isinstance(manifest, SkillManifest) else ""
 
 
 def _resolve_skill_dir(name: str, category: str | None = None) -> Path:
@@ -246,28 +236,6 @@ def _iter_skill_dirs(root: Path):
     for skill_md in iter_skill_index_files(root, "SKILL.md"):
         if not is_excluded_skill_path(skill_md):
             yield skill_md.parent
-
-
-def _read_frontmatter_name(skill_md: Path) -> Optional[str]:
-    """Read a SKILL.md's frontmatter ``name:`` — the name skills_list displays.
-
-    Fail-quiet on unreadable files: the fallback lookup in ``_find_skill``
-    must never break the directory-name match, and an unreadable SKILL.md
-    simply has no second name to offer. The value is truncated with the
-    same ``MAX_NAME_LENGTH`` budget skills_list applies when displaying it.
-    """
-    try:
-        from agent.skill_utils import parse_frontmatter
-
-        content = skill_md.read_text(encoding="utf-8-sig", errors="replace")[:4000]
-        frontmatter, _ = parse_frontmatter(content)
-    except OSError:
-        logger.debug("frontmatter read failed for %s", skill_md, exc_info=True)
-        return None
-    name = frontmatter.get("name")
-    if isinstance(name, str):
-        return name[:MAX_NAME_LENGTH]
-    return None
 
 
 def _find_skill(name: str) -> Optional[dict[str, Any]]:
@@ -316,7 +284,7 @@ def _find_skill(name: str) -> Optional[dict[str, Any]]:
                     and resolved.relative_to(local_root).as_posix() == name)  # POSIX form
             ):
                 return {"path": skill_dir}
-            if _read_frontmatter_name(skill_dir / "SKILL.md") == name:
+            if skill_name_of(skill_dir / "SKILL.md", "") == name:
                 key = skill_dir / "SKILL.md"
                 with suppress(Exception):
                     key = key.resolve()
@@ -461,7 +429,8 @@ def _guarded_write(name: str, skill_dir: Path, target: Path, action: str, label:
 
 
 def _add_description_prompt_preview(result: dict[str, Any], content: str) -> dict[str, Any]:
-    fm, _ = _parse_frontmatter(content)
+    manifest = SkillManifest.parse(content)
+    fm = manifest.frontmatter if isinstance(manifest, SkillManifest) else {}
     limit = get_skill_desc_limit()
     if is_skill_description_truncated_for_prompt(fm, limit=limit):
         result["system_prompt_preview"] = (

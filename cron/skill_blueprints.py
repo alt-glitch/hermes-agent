@@ -46,19 +46,9 @@ class BlueprintSpec:
 
 def _split_frontmatter(text: str) -> Optional[dict[str, Any]]:
     """Return the parsed YAML frontmatter mapping, or None if absent/invalid."""
-    if not isinstance(text, str):
-        return None
-    stripped = text.lstrip("\ufeff").lstrip()  # BOM is not whitespace; strip explicitly
-    if not stripped.startswith("---") or (end := stripped.find("\n---", 3)) == -1:
-        return None
-    try:
-        import hermes_yaml as yaml
-
-        data = yaml.safe_load(stripped[3:end])
-    except Exception as e:  # pragma: no cover - malformed YAML
-        logger.debug("blueprint: frontmatter YAML parse failed: %s", e)
-        return None
-    return data if isinstance(data, dict) else None
+    from agent.skill_utils import SkillManifest
+    manifest = SkillManifest.parse(text) if isinstance(text, str) else None
+    return (manifest.frontmatter or None) if isinstance(manifest, SkillManifest) else None
 
 
 def parse_blueprint(skill_md_text: str) -> Optional[BlueprintSpec]:
