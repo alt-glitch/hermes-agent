@@ -39,10 +39,12 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, NamedTuple
+from typing import Any, Callable, Dict, NamedTuple
 
 from agent.model_metadata import CHARS_PER_TOKEN
-from agent.redaction.exact_stream import redact_exact_values
+# The one redactor every cut in this module runs first: registered exact values (vault, secret
+# sources). A surface with a wider policy (terminal output) passes its own to ``capped``.
+from agent.redaction.exact_stream import redact_exact_values as _redact_registered
 from hermes_constants import hermes_home_key
 from session_rules.media import PRUNED_SUBDIR, SPILLOVER_SUBDIR, archive_refs_in_text
 from tools.registry import _MAX_TOOL_ERROR_CHARS as _TOOL_ERROR_MAX_LEN, registry
@@ -229,18 +231,40 @@ def head_tail_split(budget: int) -> tuple[int, int]:
     return head, budget - head
 
 
+_CAPPED_KEY = object()
+
+
+@dataclass(frozen=True, slots=True)
+class Capped:
+    """Output a model or user sees: redacted whole by its surface's redactor, then cut to its limit
+    (head + notice + tail). ``capped()`` is the only constructor, so a cut never ran through an
+    unredacted secret: a fragment left by a cut matches no redaction pattern or registered value."""
+
+    text: str
+    total: int  # length of the redacted text before the cut
+    truncated: bool
+    _key: object = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._key is not _CAPPED_KEY:
+            raise TypeError("build a Capped with tools.results.capped()")
+
+
+def capped(text: str, limit: int, *, label: str = "OUTPUT",
+           redact: Callable[[str], str] = _redact_registered) -> Capped:
+    """*text* redacted by *redact*, then cut to *limit* characters: the kept text is exactly *limit*
+    long and the truncation notice rides on top."""
+    shown = redact(text)
+    if len(shown) <= limit:
+        return Capped(shown, len(shown), False, _CAPPED_KEY)
+    head, tail = head_tail_split(limit)
+    notice = truncation_notice(len(shown) - head - tail, len(shown), label=label)
+    return Capped(shown[:head] + notice + shown[len(shown) - tail:], len(shown), True, _CAPPED_KEY)
+
+
 def truncate_head_tail(text: str, max_chars: int, *, label: str = "OUTPUT") -> str:
-    """``text`` unchanged when it fits ``max_chars``; otherwise head + notice + tail (the kept
-    text is exactly ``max_chars`` long, the notice rides on top)."""
-    if len(text) <= max_chars:
-        return text
-    # A cut through a registered secret leaves a fragment no later exact-value scrub matches.
-    text = redact_exact_values(text)
-    if len(text) <= max_chars:
-        return text
-    head, tail = head_tail_split(max_chars)
-    omitted = len(text) - head - tail
-    return text[:head] + truncation_notice(omitted, len(text), label=label) + text[-tail:]
+    """``capped`` under the registered-values redactor, as text."""
+    return capped(text, max_chars, label=label).text
 
 
 # --- Storage ---
@@ -994,8 +1018,11 @@ def maybe_persist_tool_result(content: str, tool_name: str, tool_use_id: str, en
     page = _pageable_text(content)
     persisted_content = page.content
     filename = _safe_result_filename(tool_use_id)
-    preview, has_more = _head_tail_preview(page, config.preview_size) or generate_preview(
-        persisted_content, max_chars=config.preview_size)
+    # The preview is a cut: it is taken from the redacted text, never from the raw one.
+    shown = page._replace(text=_redact_registered(page.text), lead=_redact_registered(page.lead),
+                          trail=_redact_registered(page.trail))
+    preview, has_more = _head_tail_preview(shown, config.preview_size) or generate_preview(
+        shown.content, max_chars=config.preview_size)
 
     def _persisted(path: str, host_suffix: str = "") -> str:
         logger.info("Persisted large tool result: %s (%s, %d chars -> %s%s)",
