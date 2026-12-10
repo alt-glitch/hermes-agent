@@ -36,13 +36,15 @@ function statusFacts(app: App, now: number): StatusFacts {
     sessionMs: ready ? now - app.startedAt : null,
     idleMs: app.lastTurnEnded === null ? null : now - app.lastTurnEnded,
     liveSessions: ready ? app.liveSessions : 0,
+    speed: app.speed.reading(),
     title: app.facts.title ?? app.provisionalTitle,
     cwd: app.launch.cwd,
   }
 }
 
 function introLines(app: App, cols: number, width: number): Line[] {
-  const lines = banner(cols, app.theme)
+  // The intro row has one row of padding above the banner (main's `paddingTop={1}`).
+  const lines = [[], ...banner(cols, app.theme)]
   if (app.session === null || app.status === 'summoning hermes…') return lines
   return [
     ...lines,
@@ -90,6 +92,9 @@ export function draw(app: App, frame: Frame): void {
       typing: ui.typing,
     }
     bottom.push([], ...clarifyPanel(theme, state, cols - 2), [], [], [], rule)
+  } else if (app.picker !== null) {
+    // A blocking overlay hides the input rows (main's `$isBlocked`); the rule keeps its place.
+    bottom.push([], [], rule)
   } else {
     const placeholder =
       app.transcript.rows().length === 0 ? app.placeholder : busy(app.turn) ? 'Ctrl+C to interrupt…' : ''

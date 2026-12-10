@@ -23,6 +23,7 @@ import type { Launch } from '../launch'
 import { Draft } from '../model/composer'
 import { History } from '../model/history'
 import { Prompts } from '../model/prompts'
+import { Speed } from '../model/speed'
 import { Transcript } from '../model/transcript'
 import { busy, step, type Turn, type TurnMove } from '../model/turn'
 import type { InputEvent, Key } from '../term/input'
@@ -73,6 +74,8 @@ export class App {
   readonly transcript = new Transcript()
   readonly prompts = new Prompts()
   readonly draft = new Draft()
+  /** The model's recent latency and tokens per second (main's agent keeps it per session). */
+  readonly speed = new Speed()
   readonly history: History
   readonly startedAt = Date.now()
   readonly facts: Facts = {
@@ -295,6 +298,7 @@ export class App {
         this.move({ m: 'finished', turn: event.turn })
         this.lastTurnEnded = now
         this.facts.usage = event.usage
+        this.speed.add(event.usage)
         if (event.outcome === 'answered') {
           this.liveSessions = 0
           this.provisionalTitle = null
@@ -793,6 +797,7 @@ export class App {
   }
 
   newConversation(): void {
+    this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()
     this.unfollow?.()
@@ -807,6 +812,7 @@ export class App {
   }
 
   async switchTo(id: string): Promise<void> {
+    this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()
     this.unfollow?.()

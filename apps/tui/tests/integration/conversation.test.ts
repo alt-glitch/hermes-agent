@@ -88,11 +88,13 @@ describe('the terminal UI against the real backend', () => {
     await Bun.sleep(100)
     pty.write('\r')
     await waitFor(pty, 'Blue it is.')
-    const requests = (await Bun.file(join(world.root, 'requests.jsonl')).text()).split('\n').filter(Boolean)
-    const last = JSON.parse(requests.at(-1) ?? '{}') as {
-      body: { messages: { role: string; content: string }[] }
-    }
-    expect(JSON.stringify(last.body.messages)).toContain('blue')
+    // The agent's requests carry tools; the backend's title request does not.
+    const requests = (await Bun.file(join(world.root, 'requests.jsonl')).text())
+      .split('\n')
+      .filter(Boolean)
+      .map(line => JSON.parse(line) as { body: { tools?: unknown[]; messages: unknown[] } })
+      .filter(request => (request.body.tools ?? []).length > 0)
+    expect(JSON.stringify(requests.at(-1)?.body.messages)).toContain('blue')
   }, 60_000)
 
   test('Ctrl+C while a reply streams stops it and the next turn runs', async () => {
