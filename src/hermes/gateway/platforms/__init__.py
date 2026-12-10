@@ -20,6 +20,8 @@ SPECS: tuple[PlatformSpec, ...] = (
                  env=("TWILIO_ACCOUNT_SID",), tier="minimal", allowlist_silences_pairing=True),
     PlatformSpec(name="ntfy", label="ntfy", factory="hermes.gateway.platforms.ntfy:create", env_prefix="NTFY",
                  env=("NTFY_TOPIC",), tier=""),
+    PlatformSpec(name="irc", label="IRC", factory="hermes.gateway.platforms.irc:create", env_prefix="IRC",
+                 env=("IRC_SERVER",), tier=""),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
