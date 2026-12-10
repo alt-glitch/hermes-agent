@@ -20,6 +20,10 @@ from pathlib import Path
 from hermes.store.db import SCHEMA_VERSION, Database, SchemaMismatch
 from hermes.store.records import MessageRecord, SessionRecord, StoredSession, UsageDelta
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from hermes.store import session_dump
+
 FTS_STORAGE_VERSION = 3
 
 
@@ -351,6 +355,28 @@ class SessionReader:
         """Pinned conversations: the newest-started admitted one when it is pinned, then every pinned
         one (archived too: a pin is a keep), newest-started first."""
         return self.db.read(lambda conn: _pinned(conn, admit))
+
+    def resolve_id(self, id_or_prefix: str) -> str | None:
+        return self.db.read(lambda conn: resolve_id(conn, id_or_prefix))
+
+    # Backups (`hermes.store.session_dump`): rows as stored, every visibility.
+    def recent_ids(self, limit: int) -> list[str]:
+        from hermes.store import session_dump
+        return self.db.read(lambda conn: session_dump.recent_ids(conn, limit))
+
+    def dump(self, session_id: str) -> session_dump.SessionDump | None:
+        from hermes.store import session_dump
+        return self.db.read(lambda conn: session_dump.dump(conn, session_id))
+
+    def message_rows(self, session_id: str, cap: int) -> int:
+        """The session's stored message rows (every visibility), counted up to *cap*."""
+        from hermes.store import session_dump
+        return self.db.read(lambda conn: session_dump.message_rows(conn, session_id, cap))
+
+    def matching(self, match: session_dump.SessionMatch) -> list[tuple[str, object]]:
+        """(id, source) of the ended sessions *match* selects, least recently active first."""
+        from hermes.store import session_dump
+        return self.db.read(lambda conn: session_dump.matching(conn, match))
 
 
 def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int) -> list[ListedSession]:

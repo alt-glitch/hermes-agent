@@ -3,6 +3,7 @@
 - `db`: `Database`, one file: its writer connection, its schema, the typed busy outcome.
 - `records`: typed rows (`SessionRecord`, `MessageRecord`, `UsageDelta`, `StoredSession`).
 - `sessions`: `SessionStore` over `state.db` (`open_state(home_path)`): create, append, load.
+- `session_dump`: whole sessions as stored (backups) and `SessionMatch`, the bulk verbs' selection.
 - `catalog`: conversations as clients list, read, search, rename, delete and branch them.
 - `admissions`: the request ledger: each user input is admitted once by its request id.
 - `identity`: a named profile's identity in `state.db`, moved on a rename and settled on a delete.

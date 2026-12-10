@@ -23,6 +23,7 @@ NODES = (
     )),
     C(('sessions', 'export'),
       config_free=True,
+      handler='hermes.cli.commands.sessions:export',
       help='Export sessions to JSONL, Markdown, or QMD',
       arguments=(
         A('output', nargs='?', help='Where to write. jsonl/html/trace: a file path, or a directory (existing, or ending in /) to write a default-named file into; - for stdout (jsonl/trace only; jsonl requires OUTPUT). md/qmd: a directory, one file per session (default: <hermes home>/session-exports)', metavar='OUTPUT'),
