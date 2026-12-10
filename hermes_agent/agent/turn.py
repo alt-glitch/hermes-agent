@@ -10,11 +10,12 @@ import enum
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from hermes_agent.agent.transcript import Transcript
 from hermes_agent.model import client
 from hermes_agent.model.errors import Action, ModelError
+from hermes_agent.model.wire import chat
 from hermes_agent.model.types import AssistantTurn, ChatRequest, Route, Usage
 from hermes_agent.tools import dispatch
 from hermes_agent.tools.surface import ToolSurface
@@ -141,10 +142,19 @@ def _intake(conversation: Conversation, state: TurnState, turn: AssistantTurn) -
             state.truncation_retried = True
             return Restart("truncated tool call", 0.0)
         return End(EndReason.TRUNCATED, error="the model's tool call was cut off twice")
+    # Name repair and the deferred-tool rewrite change what is stored and resent, so they run
+    # before the reply enters the transcript, never after.
+    surface = conversation.surface
+    turn = replace(turn, tool_calls=tuple(_canonical(dispatch.normalize(call, surface)) for call in turn.tool_calls))
     state.calls = conversation.transcript.append_assistant(turn)
     if state.calls:
         return Continue(Phase.TOOLS)
     return End(EndReason.ANSWER, text=turn.text)
+
+
+def _canonical(call: ToolCall) -> ToolCall:
+    canonical = chat.canonical_arguments(call.arguments)
+    return call if canonical is None or canonical == call.arguments else replace(call, arguments=canonical)
 
 
 def _tools(conversation: Conversation, state: TurnState) -> Outcome:
