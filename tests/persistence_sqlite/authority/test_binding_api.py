@@ -1,4 +1,4 @@
-"""``SessionBindingRepository.bind_api`` on SQLite: the API route binding, built from the gateway's own records, is one
+"""``SQLiteSessionBindingRepository.bind_api`` on SQLite: the API route binding, built from the gateway's own records, is one
 write transaction that a failure right after its first mutating statement leaves unchanged.
 """
 

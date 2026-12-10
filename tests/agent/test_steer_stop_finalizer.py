@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from agent.prompt_builder import STEER_MARKER_OPEN
-from hermes_state import SessionDB
+from persistence_assembly import Persistence, open_persistence, profile_scope
 from run_agent import AIAgent
 from tests.agent.test_run_agent import _mock_response
 
@@ -24,7 +24,7 @@ SESSION = "steer-stop-finalizer"
 TEXT = "SAME_TEXT_FOR_BOTH"  # plain steer and ticketed transfer carry identical text
 
 
-def _agent(db: SessionDB) -> AIAgent:
+def _agent(db: Persistence) -> AIAgent:
     with (
         patch("model_tools.get_tool_definitions", return_value=[]),
         patch("model_tools.check_toolset_requirements", return_value={}),
@@ -33,7 +33,7 @@ def _agent(db: SessionDB) -> AIAgent:
     ):
         agent = AIAgent(
             api_key="test-key-1234567890", base_url="https://openrouter.ai/api/v1", model="test/model",
-            quiet_mode=True, skip_context_files=True, skip_memory=True, session_db=db, session_id=SESSION,
+            quiet_mode=True, skip_context_files=True, skip_memory=True, session_db=db, persistence=db, session_id=SESSION,
         )
     agent.client = MagicMock()
     agent._disable_streaming = True
@@ -72,7 +72,7 @@ def _next_turn_requests(agent, history):
 
 
 def test_user_stop_schedules_no_new_prompt(tmp_path):
-    db = SessionDB(tmp_path / "state.db")
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     try:
         agent = _agent(db)
         result = _stopped_during_model_call(agent, "user-stop")
@@ -91,7 +91,7 @@ def test_user_stop_schedules_no_new_prompt(tmp_path):
 
 @pytest.mark.parametrize("kind", ["incoming-message", "liveness-watchdog"])
 def test_soft_interrupt_hands_back_plain_and_keeps_the_transfer(tmp_path, kind):
-    db = SessionDB(tmp_path / "state.db")
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     try:
         agent = _agent(db)
         result = _stopped_during_model_call(agent, kind)
@@ -109,7 +109,7 @@ def test_soft_interrupt_hands_back_plain_and_keeps_the_transfer(tmp_path, kind):
 def test_user_stop_during_finalizer_cleanup_schedules_no_new_prompt(tmp_path):
     """The loop ended normally (its ``interrupted`` snapshot is False) and the Stop lands during
     the finalizer's cleanup, before the leftover hand-back: it must still not become a new turn."""
-    db = SessionDB(tmp_path / "state.db")
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     try:
         agent = _agent(db)
 
@@ -130,7 +130,7 @@ def test_user_stop_during_finalizer_cleanup_schedules_no_new_prompt(tmp_path):
 
 
 def test_soft_interrupt_during_finalizer_cleanup_still_hands_back(tmp_path):
-    db = SessionDB(tmp_path / "state.db")
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     try:
         agent = _agent(db)
 
@@ -173,7 +173,7 @@ def test_stop_arriving_during_turn_end_settlement_is_not_cleared(tmp_path, end_t
     drain runs (after the Stop check, before the interrupt clear). It must stay pending, not be cleared."""
     from agent.interrupt_control import is_user_stop
 
-    db = SessionDB(tmp_path / "state.db")
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     try:
         agent = _agent(db)
         drain = agent._drain_leftover_steer

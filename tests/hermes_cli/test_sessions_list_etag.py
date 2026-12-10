@@ -17,31 +17,27 @@ import pytest
 
 class TestSessionsListEtag:
     @pytest.fixture(autouse=True)
-    def _setup_test_client(self, monkeypatch, _isolate_hermes_home):
+    def _setup_test_client(self, _isolate_hermes_home):
         try:
             from starlette.testclient import TestClient
         except ImportError:
             pytest.skip("fastapi/starlette not installed")
 
-        import hermes_state
         from hermes_constants import get_hermes_home
         from hermes_cli.web_server import app, _SESSION_HEADER_NAME, _SESSION_TOKEN
 
         self.home = get_hermes_home()
-        monkeypatch.setattr(hermes_state, "DEFAULT_DB_PATH", self.home / "state.db")
 
         self.client = TestClient(app)
         self.client.headers[_SESSION_HEADER_NAME] = _SESSION_TOKEN
 
     def _seed(self, *ids):
-        from hermes_state import SessionDB
+        from persistence_assembly import open_persistence, profile_scope
+        from tests.fixtures.storage_seed import seed_session
 
-        db = SessionDB(db_path=self.home / "state.db")
-        try:
+        with open_persistence(profile_scope(home=self.home), eager=True) as store:
             for sid in ids:
-                db.create_session(sid, source="cli")
-        finally:
-            db.close()
+                seed_session(store, sid, "cli")
 
     def _set_started_at(self, session_id: str, started_at: float):
         from persistence_assembly import open_persistence, profile_scope

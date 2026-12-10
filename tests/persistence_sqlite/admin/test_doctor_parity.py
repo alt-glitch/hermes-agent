@@ -37,16 +37,14 @@ sys.stdin.read()
 
 
 def _seed(path: Path, *, rows: int = 120) -> Path:
-    from hermes_state import SessionDB
+    """One session of ``rows`` user messages in the profile store at ``path`` (a ``state.db``), its WAL checkpointed."""
+    from persistence_assembly import open_persistence, profile_scope
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    db = SessionDB(db_path=path)
-    try:
-        db.create_session("s1", source="cli")
-        for i in range(rows):
-            db.append_message("s1", "user", f"hello {i} alpha beta " + "lorem " * 30)
-    finally:
-        db.close()
+    with open_persistence(profile_scope(home=path.parent), eager=True) as store:
+        seed_session(store, "s1", "cli")
+        seed_messages(store, "s1", *({"role": "user", "content": f"hello {i} alpha beta " + "lorem " * 30}
+                                     for i in range(rows)))
     with closing(sqlite3.connect(path)) as raw:
         raw.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return path

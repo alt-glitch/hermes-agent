@@ -1,6 +1,6 @@
 """Contract cases for a usage delta whose route names a billing provider and no model or an empty one: the session row keeps the delta's billing fields and its own model, an empty model fills an unset one with ``''``.
 
-Every case seeds through ``SessionRepository.create`` and ``UsageRepository.queue_usage``/``flush_usage`` and observes through ``SessionRepository.get`` and ``UsageRepository.recent_route``.
+Every case seeds through ``SQLiteSessionRepository.create`` and ``SQLiteUsageRepository.queue_usage``/``flush_usage`` and observes through ``SQLiteSessionRepository.get`` and ``SQLiteUsageRepository.recent_route``.
 """
 
 from __future__ import annotations

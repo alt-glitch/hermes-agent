@@ -33,12 +33,10 @@ class _ProfilesEtagBase:
         except ImportError:
             pytest.skip("fastapi/starlette not installed")
 
-        import hermes_state
-        from hermes_constants import get_hermes_home
+            from hermes_constants import get_hermes_home
         from hermes_cli.web_server import app, _SESSION_HEADER_NAME, _SESSION_TOKEN
 
         self.home = get_hermes_home()
-        monkeypatch.setattr(hermes_state, "DEFAULT_DB_PATH", self.home / "state.db")
 
         self.client = TestClient(app)
         self.client.headers[_SESSION_HEADER_NAME] = _SESSION_TOKEN
@@ -49,14 +47,15 @@ class _ProfilesEtagBase:
         return f"{base}{join}{extra}" if extra else base
 
     def _seed(self, *ids):
-        from hermes_state import SessionDB
+        from persistence_assembly import open_persistence, profile_scope
+        from tests.fixtures.storage_seed import seed_messages, seed_session
 
-        db = SessionDB(db_path=self.home / "state.db")
+        db = open_persistence(profile_scope(home=self.home), eager=True)
         try:
             for sid in ids:
-                db.create_session(sid, source="cli")
+                seed_session(db, sid, "cli")
                 # min_messages=1 is the sidebar's slice floor: a bare session is invisible to it.
-                db.append_message(session_id=sid, role="user", content="hi")
+                seed_messages(db, sid, {"role": "user", "content": "hi"})
         finally:
             db.close()
 

@@ -1,4 +1,4 @@
-"""Contract cases for ``SessionMaintenance.prune_reclaim_estimate`` (record ``PruneReclaimEstimate``).
+"""Contract cases for ``SQLiteSessionMaintenance.prune_reclaim_estimate`` (record ``PruneReclaimEstimate``).
 
 The reclaim estimate is one whole-lineage prune selection counted against every row, then the stored bytes of the selected rows' messages and of every message row, both read only when something is selected. Byte values are backend measures, so the cases assert their relationships, never a number. Sessions enter through ``import_sessions`` (export dicts) and the sessions and messages repositories.
 """

@@ -1,6 +1,6 @@
 """Contract cases for the session's prompt-cache clock: the ``UsageDelta.prompt_cache_clock`` write through ``queue_usage``, the ``SessionRecord`` cell, and the two usage reads ``prompt_cache_clock`` and ``prompt_cache_generation``.
 
-Sessions are minted through ``SessionRepository.create`` and transcripts written through ``MessageRepository``; archived-compacted rows come from ``compact`` and rewound rows from ``deactivate_message``, so the generation is observed over real visibility states.
+Sessions are minted through ``SQLiteSessionRepository.create`` and transcripts written through ``SQLiteMessageRepository``; archived-compacted rows come from ``compact`` and rewound rows from ``deactivate_message``, so the generation is observed over real visibility states.
 """
 
 from __future__ import annotations

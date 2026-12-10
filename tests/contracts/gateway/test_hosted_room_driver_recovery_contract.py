@@ -1,4 +1,4 @@
-"""Contract cases for the recovery, cancellation and pruning verbs of ``persistence.gateway.hosted_rooms.HostedRoomDriverRepository``.
+"""Contract cases for the recovery, cancellation and pruning verbs of ``SQLiteHostedRoomDriverRepository``.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs. The cases pin these rules: a new lease fences the previous lease's running work as indeterminate, the lease-first recovery transitions are fenced on status and both generations, cancellation is direct for queued and deferred work and two-phase for running work, and pruning removes only terminal tasks whose outcome the policy checkpoint recorded as published.
 """

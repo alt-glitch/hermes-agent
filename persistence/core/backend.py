@@ -6,35 +6,36 @@ A backend is assembled over the stores it serves and opens one store handle per 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from ..authority.admissions import AdmissionRepository
-from ..authority.bindings import SessionBindingRepository
-from ..authority.coordination import CoordinationRepository
-from ..authority.runtime import SessionRuntimeRepository
-from ..conversation.lineage import LineageRepository
-from ..conversation.messages import MessageRepository
-from ..conversation.search import SessionSearch
-from ..conversation.sessions import SessionRepository
-from ..conversation.usage import UsageAnalytics, UsageRepository
-from ..gateway.hosted_rooms import (
-    HostedRoomAttachmentRepository,
-    HostedRoomDriverRepository,
-    HostedRoomPeerRepository,
-    HostedRoomPolicyRepository,
-    HostedRoomReplicaRepository,
-    HostedRoomRepository,
-)
-from ..gateway.routing import RoutingRepository
-from ..housekeeping.maintenance import SessionMaintenance
-from ..housekeeping.profile_identity import ProfileIdentityRepository
-from ..housekeeping.state_meta import StateMetaRepository
-from ..workers.executions import WorkerExecutionRepository
 from .admin import AdminUnsupported, ProfileRepairAdmin, StoreAdmin
 from .aio import AwaitableStore
 from .capabilities import PersistenceCapabilities
 from .context import ProfileScope
 from .health import StorageHealth
+
+if TYPE_CHECKING:
+    from persistence.sqlite.authority.admissions import SQLiteAdmissionRepository
+    from persistence.sqlite.authority.bindings import SQLiteSessionBindingRepository
+    from persistence.sqlite.authority.coordination import SQLiteCoordinationRepository
+    from persistence.sqlite.authority.runtime import SQLiteSessionRuntimeRepository
+    from persistence.sqlite.conversation.lineage import SQLiteLineageRepository
+    from persistence.sqlite.conversation.messages import SQLiteMessageRepository
+    from persistence.sqlite.conversation.search import SQLiteSessionSearch
+    from persistence.sqlite.conversation.sessions import SQLiteSessionRepository
+    from persistence.sqlite.conversation.usage import SQLiteUsageRepository
+    from persistence.sqlite.conversation.usage_analytics import SQLiteUsageAnalytics
+    from persistence.sqlite.gateway.hosted_room_attachments import SQLiteHostedRoomAttachmentRepository
+    from persistence.sqlite.gateway.hosted_room_driver import SQLiteHostedRoomDriverRepository
+    from persistence.sqlite.gateway.hosted_room_peers import SQLiteHostedRoomPeerRepository
+    from persistence.sqlite.gateway.hosted_room_policy import SQLiteHostedRoomPolicyRepository
+    from persistence.sqlite.gateway.hosted_room_replicas import SQLiteHostedRoomReplicaRepository
+    from persistence.sqlite.gateway.hosted_rooms import SQLiteHostedRoomRepository
+    from persistence.sqlite.gateway.routing import SQLiteRoutingRepository
+    from persistence.sqlite.housekeeping.maintenance import SQLiteSessionMaintenance
+    from persistence.sqlite.housekeeping.profile_identity import SQLiteProfileIdentityRepository
+    from persistence.sqlite.housekeeping.state_meta import SQLiteStateMetaRepository
+    from persistence.sqlite.workers.executions import SQLiteWorkerExecutionRepository
 
 __all__ = ["PersistenceBackend", "PersistenceStore"]
 
@@ -48,27 +49,27 @@ class PersistenceStore(Protocol):
     capabilities: PersistenceCapabilities
     aio: AwaitableStore
     health: StorageHealth
-    sessions: SessionRepository
-    messages: MessageRepository
-    lineage: LineageRepository
-    search: SessionSearch
-    usage: UsageRepository
-    usage_analytics: UsageAnalytics
-    admissions: AdmissionRepository
-    runtime: SessionRuntimeRepository
-    bindings: SessionBindingRepository
-    coordination: CoordinationRepository
-    routing: RoutingRepository
-    hosted_rooms: HostedRoomRepository
-    hosted_room_peers: HostedRoomPeerRepository
-    hosted_room_replicas: HostedRoomReplicaRepository
-    hosted_room_driver: HostedRoomDriverRepository
-    hosted_room_policy: HostedRoomPolicyRepository
-    hosted_room_attachments: HostedRoomAttachmentRepository
-    worker_executions: WorkerExecutionRepository
-    maintenance: SessionMaintenance
-    state_meta: StateMetaRepository
-    profile_identity: ProfileIdentityRepository
+    sessions: SQLiteSessionRepository
+    messages: SQLiteMessageRepository
+    lineage: SQLiteLineageRepository
+    search: SQLiteSessionSearch
+    usage: SQLiteUsageRepository
+    usage_analytics: SQLiteUsageAnalytics
+    admissions: SQLiteAdmissionRepository
+    runtime: SQLiteSessionRuntimeRepository
+    bindings: SQLiteSessionBindingRepository
+    coordination: SQLiteCoordinationRepository
+    routing: SQLiteRoutingRepository
+    hosted_rooms: SQLiteHostedRoomRepository
+    hosted_room_peers: SQLiteHostedRoomPeerRepository
+    hosted_room_replicas: SQLiteHostedRoomReplicaRepository
+    hosted_room_driver: SQLiteHostedRoomDriverRepository
+    hosted_room_policy: SQLiteHostedRoomPolicyRepository
+    hosted_room_attachments: SQLiteHostedRoomAttachmentRepository
+    worker_executions: SQLiteWorkerExecutionRepository
+    maintenance: SQLiteSessionMaintenance
+    state_meta: SQLiteStateMetaRepository
+    profile_identity: SQLiteProfileIdentityRepository
 
     def serves_same_store(self, other: PersistenceStore) -> bool:
         """Whether ``other`` serves the same store as this handle, the same generation of it included: a write through

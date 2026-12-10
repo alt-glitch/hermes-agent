@@ -6,7 +6,7 @@ import logging
 import re
 import sqlite3
 from typing import Any
-from persistence.sqlite.conversation._store.sql_common import escape_like as _escape_like, _placeholders
+from persistence.sqlite._state.common import escape_like as _escape_like, _placeholders
 from persistence.sqlite._holder import StoreHolder
 
 
@@ -141,6 +141,9 @@ def row_dict(row) -> dict[str, Any]:
 
 def _session_row_dict(row: sqlite3.Row) -> dict[str, Any]:
     data = row_dict(row)
+    # The lineage columns are the store's own index of the chain, kept by triggers; rows leave without them.
+    data.pop("lineage_root_id", None)
+    data.pop("lineage_activity_at", None)
     for column in ("system_prompt", "tool_names"):
         if f"_{column}_resolved" in data:
             resolved = data.pop(f"_{column}_resolved")

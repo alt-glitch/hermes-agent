@@ -1,4 +1,4 @@
-"""Contract cases for the full-fidelity listing row: the :class:`SessionRecord` that ``SessionRepository.list_sessions`` and ``list_cron_job_runs`` carry, and the ``LIMIT``/``OFFSET`` window with its pinned back-fill.
+"""Contract cases for the full-fidelity listing row: the :class:`SessionRecord` that ``SQLiteSessionRepository.list_sessions`` and ``list_cron_job_runs`` carry, and the ``LIMIT``/``OFFSET`` window with its pinned back-fill.
 
 Backend cases seed through public protocol operations only and check listing rows against other public reads; the rules are the ``persistence/conversation/sessions.py`` docstrings. Negative window bounds are validated without a backend.
 """

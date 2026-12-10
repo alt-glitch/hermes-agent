@@ -2,7 +2,7 @@
 
 Every verb is defined once, as a plain call; event-loop code awaits the same verb through ``store.aio``, with the same meaning, records and errors. The backend owns execution: an assembled store exposes ``executor``, and the default view here runs the plain verb there with the caller's context copied, handing the result or the exception back to the awaiting coroutine. A backend with a native asynchronous driver supplies its own ``aio`` instead.
 
-Two kinds of verb have no awaitable form. A verb whose protocol declares a context manager as its return (``messages.read_snapshot``): the block would be entered on the loop thread while each read inside it ran on an executor thread. A verb whose protocol declares an iterator as its return (``messages.terminal_tool_call_payloads``): awaited whole it would hold every row at once and could not stop early. Event-loop code runs either through the plain verb off the loop.
+Two kinds of verb have no awaitable form. A verb whose implementation declares a context manager as its return (``messages.read_snapshot``): the block would be entered on the loop thread while each read inside it ran on an executor thread. A verb whose implementation declares an iterator as its return (``messages.terminal_tool_call_payloads``): awaited whole it would hold every row at once and could not stop early. Event-loop code runs either through the plain verb off the loop.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ _NO_AWAITABLE_FORM = {
 
 
 class AwaitableRepository:
-    """The awaitable form of one repository: each public verb, awaited, runs the plain verb on the store's executor. A verb ``protocol`` declares as returning a context manager or an iterator is refused."""
+    """The awaitable form of one repository: each public verb, awaited, runs the plain verb on the store's executor. A verb ``protocol`` (the repository's class) declares as returning a context manager or an iterator is refused."""
 
     def __init__(self, repository: Any, executor: Executor, protocol: Optional[type] = None) -> None:
         self._repository = repository
@@ -58,22 +58,14 @@ def _complete(verb: Callable[..., Any], args: tuple, kwargs: dict) -> Any:
 
 @functools.cache
 def _refusal(protocol: type, name: str) -> Optional[str]:
-    """Why ``protocol``'s ``name`` has no awaitable form, read from its return annotation alone (evaluated in the protocol's module; its other annotations may name ``TYPE_CHECKING``-only types), or ``None``."""
+    """Why ``protocol``'s ``name`` has no awaitable form, read from its return annotation alone (evaluated in the defining module; its other annotations may name ``TYPE_CHECKING``-only types), or ``None``."""
     verb = getattr(protocol, name, None)
     if not callable(verb):
         return None
     returns = inspect.get_annotations(verb).get("return")
     if isinstance(returns, str):
-        returns = eval(returns, verb.__globals__)  # noqa: S307 -- evaluates the protocol's own source annotation in its module, not external input
+        returns = eval(returns, verb.__globals__)  # noqa: S307 -- evaluates the class's own source annotation in its module, not external input
     return _NO_AWAITABLE_FORM.get(typing.get_origin(returns))
-
-
-@functools.cache
-def _repository_protocols() -> dict[str, Any]:
-    """``{attribute: declared protocol}`` of ``PersistenceStore``."""
-    from .backend import PersistenceStore  # backend.py imports this module
-
-    return typing.get_type_hints(PersistenceStore)
 
 
 class AwaitableStore:
@@ -85,4 +77,5 @@ class AwaitableStore:
     def __getattr__(self, name: str) -> AwaitableRepository:
         if name.startswith("_"):
             raise AttributeError(name)
-        return AwaitableRepository(getattr(self._store, name), self._store.executor, _repository_protocols().get(name))
+        repository = getattr(self._store, name)
+        return AwaitableRepository(repository, self._store.executor, type(repository))

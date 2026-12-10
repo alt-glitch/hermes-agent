@@ -284,7 +284,7 @@ def test_registry_mutations_are_visible_and_notify_once(monkeypatch):
     declaration.unregister("thing-mcp")
     assert declaration.lookup("thing-mcp") is None
     declaration.register("other", decl)
-    declaration.clear()
+    declaration.unregister("other")
     assert declaration.lookup("other") is None
     assert len(changes) == 4
 
@@ -300,7 +300,6 @@ def test_skill_requires_apps_gate(tmp_path, monkeypatch):
         {"app": True},
         where=WHERE,
     )
-    declaration.clear()
     try:
         assert skill_utils.skill_matches_apps({}) is True
         assert skill_utils.skill_matches_apps({"requires_apps": ["unknown"]}) is False
@@ -309,4 +308,4 @@ def test_skill_requires_apps_gate(tmp_path, monkeypatch):
         (tmp_path / "thing").write_text("fixture", encoding="utf-8")
         assert skill_utils.skill_matches_apps({"requires_apps": ["thing-mcp"]}) is True
     finally:
-        declaration.clear()
+        declaration.unregister("thing-mcp")

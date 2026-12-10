@@ -1,4 +1,4 @@
-"""``SessionBindingRepository.reserve`` on SQLite, the legacy arm: binding an unrouted pre-authority row to its new receipt
+"""``SQLiteSessionBindingRepository.reserve`` on SQLite, the legacy arm: binding an unrouted pre-authority row to its new receipt
 is one write that a failure right after its first mutating statement leaves unchanged.
 """
 

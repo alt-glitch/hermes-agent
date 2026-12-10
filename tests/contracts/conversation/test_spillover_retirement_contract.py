@@ -1,6 +1,6 @@
-"""Contract cases for the spillover retirement candidates the deletion fence records: every delete path (``SessionRepository.delete`` and ``delete_many``, ``SessionMaintenance.prune_sessions``, ``SessionRuntimeRepository.mutate(Delete())``) records, inside its own transaction, one candidate per spillover archive the doomed sessions' rows name.
+"""Contract cases for the spillover retirement candidates the deletion fence records: every delete path (``SQLiteSessionRepository.delete`` and ``delete_many``, ``SQLiteSessionMaintenance.prune_sessions``, ``SQLiteSessionRuntimeRepository.mutate(Delete())``) records, inside its own transaction, one candidate per spillover archive the doomed sessions' rows name.
 
-Seeding uses public protocol operations only; the candidates are read back through ``AdmissionRepository.retired_candidates("spillover")``. The verbs leave the collection to the caller, so nothing here unlinks or drops a candidate.
+Seeding uses public protocol operations only; the candidates are read back through ``SQLiteAdmissionRepository.retired_candidates("spillover")``. The verbs leave the collection to the caller, so nothing here unlinks or drops a candidate.
 """
 
 from __future__ import annotations

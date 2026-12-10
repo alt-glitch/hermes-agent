@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import sys
 from contextlib import suppress
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -53,14 +54,16 @@ class _AdapterDesc1(ctypes.Structure):
 _IID_DXGI_FACTORY1 = _Guid(0x770AAE78, 0xF26F, 0x4DBA, (ctypes.c_ubyte * 8)(0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87))
 
 
-def _method(obj: ctypes.c_void_p, slot: int, *argtypes):
-    vtable = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
-    return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtable[slot])
-
-
 @functools.cache
 def windows_gpu_adapters() -> tuple[Adapter, ...]:
     """Every adapter DXGI enumerates, in its order; empty off Windows or when DXGI can't answer."""
+    if sys.platform != "win32":
+        return ()
+
+    def _method(obj: ctypes.c_void_p, slot: int, *argtypes):
+        vtable = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+        return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtable[slot])
+
     with suppress(OSError, AttributeError):
         factory = ctypes.c_void_p()
         if ctypes.WinDLL("dxgi").CreateDXGIFactory1(ctypes.byref(_IID_DXGI_FACTORY1), ctypes.byref(factory)) != 0:

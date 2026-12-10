@@ -35,7 +35,7 @@ def test_a_run_of_an_authority_suite_is_judged_on_that_suite(tmp_path):
     assert result.returncode == 0, result.stdout[-2000:]
     payload = json.loads(artifact.read_text())["authority"]
     assert payload["violations"] == []
-    assert payload["capabilities"]["in_memory"]["authority_fences"]["passed"] > 0
+    assert payload["capabilities"]["sqlite"]["authority_fences"]["passed"] > 0
 
 
 def test_accounting_refuses_an_xdist_worker(tmp_path):

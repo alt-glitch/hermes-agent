@@ -34,7 +34,8 @@ from storage_errors import is_fts_scoped_corruption_error, is_sqlite_lock_error
 
 from ._schema_ddl import (
     DEFERRED_INDEX_SQL, FTS_REBUILD_DEFERRAL_KEY,
-    FTS_SQL, FTS_STALE_KEY, FTS_STORAGE_VERSION, FTS_TRIGRAM_SQL, LEGACY_FTS_SQL, LEGACY_FTS_TRIGRAM_SQL,
+    FTS_SQL, FTS_STALE_KEY, FTS_STORAGE_VERSION, FTS_TRIGRAM_SCOPE_TRIGGERS, FTS_TRIGRAM_SQL, LEGACY_FTS_SQL,
+    LEGACY_FTS_TRIGRAM_SQL, LINEAGE_BACKFILL_SQL, LINEAGE_SQL,
     SCHEMA_SQL, SCHEMA_VERSION, _FTS5_SHADOW_SUFFIXES, _non_continuation_child_sql, _FTS_TRIGGERS, _drop_orphan_fts_shadow_tables,
     SESSIONS_LIST_REVISION_SQL, create_state_meta_value_indexes,
     _ephemeral_child_sql, _first_segments_not_marked_with_their_parent, _sql_json_extract, base_index_recognised,
@@ -736,7 +737,7 @@ def _recover_stale_fts_locked(holder: StoreHolder, cursor: sqlite3.Cursor, *, le
     else:
         include_trigram = trigram_present or (not legacy and _trigram_tokenizer_available(holder, cursor))
 
-    drop_sql = "".join(f"DROP TRIGGER IF EXISTS {trigger};" for trigger in _FTS_TRIGGERS)
+    drop_sql = "".join(f"DROP TRIGGER IF EXISTS {trigger};" for trigger in _FTS_TRIGGERS + FTS_TRIGRAM_SCOPE_TRIGGERS)
     if include_trigram:
         drop_sql += "DROP TABLE IF EXISTS messages_fts_trigram;"
     drop_sql += "DROP VIEW IF EXISTS messages_fts_trigram_src;DROP TABLE IF EXISTS messages_fts;"
@@ -1121,6 +1122,9 @@ def _init_schema(holder: StoreHolder):
     # A missing list-revision trigger is (re)created here; that DDL moves the schema cookie
     # session_projection_revision() returns with the revision, so no stamp read before the gap matches.
     _execute_ddl_skipping_settled_triggers(cursor, SESSIONS_LIST_REVISION_SQL)
+    # Before the data migrations: their marker rewrites then move rows through the lineage triggers.
+    _execute_ddl_skipping_settled_triggers(cursor, LINEAGE_SQL)
+    _place_unplaced_lineage(cursor)
 
     # Heal NULL ``active`` rows on every startup: older reconciler builds added ``active``
     # without NOT NULL DEFAULT 1, so ``WHERE active = 1`` loaders hid whole histories. A
@@ -1168,6 +1172,13 @@ def _init_schema(holder: StoreHolder):
     advance_legacy_refusal_repair(holder, conn)
 
 
+def _place_unplaced_lineage(cursor: sqlite3.Cursor) -> None:
+    """Fill the lineage columns when any row lacks them: a store from before v36, or rows a copy or restore
+    brought in without them. Index-served probe, so a placed store pays one lookup."""
+    if cursor.execute("SELECT 1 FROM sessions WHERE lineage_root_id IS NULL LIMIT 1").fetchone() is not None:
+        _execute_ddl_script_transactional(cursor, LINEAGE_BACKFILL_SQL)
+
+
 def _stamp_settled_fts_layout(holder: StoreHolder, cursor: sqlite3.Cursor) -> None:
     """Write ``fts_storage_version`` once the stored layout is exactly current and nothing is in flight.
 
@@ -1194,18 +1205,18 @@ def _stamp_settled_fts_layout(holder: StoreHolder, cursor: sqlite3.Cursor) -> No
 
 
 @contextlib.contextmanager
-def _best_effort_backfill(version: int, *, stamps: bool, swallow: type[Exception] = sqlite3.OperationalError):
-    """Suppress *swallow* from a best-effort backfill. A SQLite lock error is re-raised only when this
-    open *stamps* ``schema_version``: a swallowed one would drop the backfill for good, so it goes to
-    ``_connect_and_init_with_lock_patience``'s bounded retry before the stamp. Without FTS5 the version
-    never advances and the gate reruns the backfill on the next open, so a lock only defers it; raising
-    there failed the whole open once a sibling writer outlasted the retry budget."""
+def _best_effort_backfill(version: int, failed: list[int], *, stamps: bool,
+                          swallow: type[Exception] = sqlite3.OperationalError):
+    """Run one data step; a failure other than a lock is logged and recorded in ``failed``, which caps the
+    version this open stamps below the step, so the step runs again on the next open. A lock error is re-raised
+    when this open stamps, so ``_connect_and_init_with_lock_patience`` retries the whole open."""
     try:
         yield
     except swallow as exc:
         if stamps and isinstance(exc, sqlite3.OperationalError) and is_sqlite_lock_error(exc):
             raise
-        logger.debug("v%d data migration skipped: %s", version, exc)
+        logger.warning("v%d data migration did not complete; it reruns on the next open: %s", version, exc)
+        failed.append(version)
 
 
 def _run_data_migrations(holder: StoreHolder, cursor: sqlite3.Cursor, current_version: int, fts5_available: bool) -> None:
@@ -1213,25 +1224,21 @@ def _run_data_migrations(holder: StoreHolder, cursor: sqlite3.Cursor, current_ve
     belong here. Advances schema_version at the end unless FTS5 is unavailable."""
     # Renew the lease: the chain can rewrite whole tables on large DBs.
     report_startup_progress(600.0, phase="state_db_data_migrations")
-    # (v10 trigram backfill and v11 inline FTS re-index were superseded by v23 and removed.)
-    # v11 (SUPERSEDED by v23): re-index FTS5 tables to cover tool_name + tool_calls in inline mode
-    # (#16751). v23 drops and rebuilds both FTS tables in external-content form, so running the v11
-    # inline backfill first would only burn startup time and WAL space before v23 throws the work away —
-    # and its inline INSERT shape no longer matches the current external-content FTS_SQL anyway. Kept
-    # only for source archaeology; unreachable while SCHEMA_VERSION >= 23.
+    failed: list[int] = []
     if current_version < 16:
         # v16: tag delegate subagent rows so pickers stay clean after parent deletes orphan them.
-        with _best_effort_backfill(16, stamps=fts5_available):
+        with _best_effort_backfill(16, failed, stamps=fts5_available):
             cursor.execute(
                 "UPDATE sessions SET model_config = json_set("
                 "COALESCE(model_config, '{}'), '$._delegate_from', parent_session_id) "
-                f"WHERE parent_session_id IS NOT NULL "
+                f"WHERE parent_session_id IS NOT NULL AND json_valid(COALESCE(model_config, '{{}}')) "
                 f"AND {_sql_json_extract('model_config', '$._delegate_from')} IS NULL "
                 f"AND {_ephemeral_child_sql('sessions')}"
             )
             cursor.execute(
                 "UPDATE sessions SET model_config = json_set("
                 "COALESCE(model_config, '{}'), '$._delegate_from', '__orphaned__') WHERE parent_session_id IS NULL "
+                "AND json_valid(COALESCE(model_config, '{}')) "
                 f"AND {_sql_json_extract('model_config', '$._delegate_from')} IS NULL "
                 f"AND {_sql_json_extract('model_config', '$._branched_from')} IS NULL "
                 "AND title IS NULL AND message_count <= 25 AND EXISTS (SELECT 1 FROM messages m "
@@ -1243,11 +1250,11 @@ def _run_data_migrations(holder: StoreHolder, cursor: sqlite3.Cursor, current_ve
         # v18: best-effort gateway metadata backfill from sessions.json.
         # Backfill display_name / origin_json / expiry_finalized from sessions.json so pre-migration
         # gateway sessions are discoverable from state.db without the JSON index. See #9006.
-        with _best_effort_backfill(18, stamps=fts5_available, swallow=Exception):
+        with _best_effort_backfill(18, failed, stamps=fts5_available, swallow=Exception):
             _backfill_gateway_metadata_from_sessions_json(holder, cursor)
     if current_version < 20:
         # v20: seed session_model_usage from sessions aggregates (OR IGNORE: newer rows win).
-        with _best_effort_backfill(20, stamps=fts5_available):
+        with _best_effort_backfill(20, failed, stamps=fts5_available):
             cursor.execute(_SESSION_MODEL_USAGE_V20_SEED_SQL)
     if current_version < 22:
         _migrate_v22_session_model_usage(holder, cursor)
@@ -1269,7 +1276,7 @@ def _run_data_migrations(holder: StoreHolder, cursor: sqlite3.Cursor, current_ve
         # Skip compression continuations of subagent rows: a misrouted child resumed as the chat wrote
         # its continuation as source='subagent' without the marker, and it must stay a continuation.
         # json_valid: one malformed model_config would make json_set raise and drop the whole UPDATE.
-        with _best_effort_backfill(33, stamps=fts5_available):
+        with _best_effort_backfill(33, failed, stamps=fts5_available):
             cursor.execute(
                 "UPDATE sessions SET model_config = json_set("
                 "COALESCE(model_config, '{}'), '$._delegate_from', parent_session_id) "
@@ -1293,7 +1300,7 @@ def _run_data_migrations(holder: StoreHolder, cursor: sqlite3.Cursor, current_ve
         # is not adopted while a continuation still exists: recovery would reopen it and clear the
         # ``end_reason`` that links the two. ``json_valid``: one malformed model_config would make
         # json_set raise and drop the whole UPDATE.
-        with _best_effort_backfill(34, stamps=fts5_available):
+        with _best_effort_backfill(34, failed, stamps=fts5_available):
             cursor.execute(
                 "UPDATE sessions SET model_config = json_set("
                 "COALESCE(model_config, '{}'), '$._chat_adopted', json('true')) "
@@ -1309,7 +1316,7 @@ def _run_data_migrations(holder: StoreHolder, cursor: sqlite3.Cursor, current_ve
         # v35: a continue stamped the session of whichever owner ran it over the child's marker (#162922).
         # Once that differed from the session that delegated the child, the row read as its parent's own
         # continuation: its turns took the parent's lease and the parent's lineage ran into the subagent.
-        with _best_effort_backfill(35, stamps=fts5_available):
+        with _best_effort_backfill(35, failed, stamps=fts5_available):
             for session_id, parent_id in _first_segments_not_marked_with_their_parent(cursor):
                 cursor.execute("UPDATE sessions SET model_config = json_set(model_config, '$._delegate_from', ?) "
                                "WHERE id = ?", (parent_id, session_id))
@@ -1321,31 +1328,11 @@ def _run_data_migrations(holder: StoreHolder, cursor: sqlite3.Cursor, current_ve
         # Rebuild once so rows indexed by older view/trigger definitions do not linger.
         fts_migrations_complete = _migrate_trigram_cron_exclusion(holder, cursor)
 
-    # The FTS layout stamp is written by _stamp_settled_fts_layout after _init_fts, not here.
-    # v23: FTS storage redesign (issues #22478, #43690, #55233). The v11 inline-mode FTS tables each
-    # store a full private copy of every message (content || tool_name || tool_calls), and the trigram
-    # index additionally covers role='tool' rows (~90% of message bytes: base64 payloads, file dumps) at
-    # ~2.6x amplification — together ~75% of state.db on heavy installs (observed: 18.9 GB of a 25 GB
-    # DB). OPT-IN, NOT AUTOMATIC. The transition (demote old vtables → new external-content schema →
-    # backfill → teardown → VACUUM) is disk-heavy (transient ~2x file size to fully reclaim via VACUUM)
-    # and long (~1-2h background on a 25 GB DB). Doing it silently on every big user's next open — with
-    # a completeness guarantee that depends on the process staying alive long enough — is the wrong
-    # default. So on an EXISTING install we touch nothing here: the v22 inline FTS keeps working exactly
-    # as before, and we only record a flag advertising that the optimization is available. `hermes
-    # sessions optimize-storage` performs the whole transition as one deliberate, disk-checked,
-    # progress-reported foreground operation. DECOUPLED VERSIONING. Crucially, this does NOT hold back
-    # the main schema_version. The FTS storage LAYOUT is tracked by an independent `fts_storage_version`
-    # marker (see _fts_storage_version / SETTLE below), so schema_version advances to SCHEMA_VERSION
-    # here like every other migration — future v24+ migrations land automatically for legacy-FTS users
-    # too. Only the FTS *layout* waits for opt-in.
-    # v32: nothing to run here. The declared tables/columns #106742 added under v31 were already
-    # created by _init_schema's executescript(SCHEMA_SQL) + _reconcile_columns() before this chain;
-    # the version only records that the store has them (#140315).
-    # Advance schema_version — deliberately NOT gated on the FTS opt-in (that would block
-    # every future migration for a user who never optimizes). FTS5 unavailable is the
-    # one skip: claiming current would lie.
-    if current_version < SCHEMA_VERSION and fts_migrations_complete and fts5_available:
-        cursor.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
+    # The FTS layout has its own stamp (``fts_storage_version``, opt-in through optimize-storage), so a legacy
+    # layout never holds the schema version back. Without FTS5 the version stays put: claiming current would lie.
+    stamp = min(failed) - 1 if failed else SCHEMA_VERSION
+    if current_version < stamp and fts_migrations_complete and fts5_available:
+        cursor.execute("UPDATE schema_version SET version = ?", (stamp,))
 
 
 def _advance_message_uid_backfill(holder: StoreHolder, cursor: sqlite3.Cursor) -> None:
@@ -1655,7 +1642,7 @@ def _warn_fts5_unavailable(holder: StoreHolder, exc: sqlite3.OperationalError) -
 
 
 def _drop_fts_triggers(cursor: sqlite3.Cursor) -> None:
-    for trigger in _FTS_TRIGGERS:
+    for trigger in _FTS_TRIGGERS + FTS_TRIGRAM_SCOPE_TRIGGERS:
         try:
             cursor.execute(f"DROP TRIGGER IF EXISTS {trigger}")
         except sqlite3.OperationalError:

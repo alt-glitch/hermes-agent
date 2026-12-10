@@ -31,12 +31,6 @@ def test_cost_only_recent_route_eligibility(backend, scope_a, model, provider, e
     assert usage.api_call_count == 0
     assert usage.estimated_cost_usd == (1.0 if earlier else 0.75)
     assert usage.actual_cost_usd is None
-    if hasattr(backend, "session_db"):
-        rows = backend.session_db(scope_a)._read_all("SELECT estimated_cost_usd FROM session_model_usage WHERE session_id=? AND task=''", (sid,))
-        assert len(rows) == (2 if earlier else 1)
-        assert sum(row[0] for row in rows) == usage.estimated_cost_usd
-    else:
-        tables = backend.open(scope_a).usage._tables(scope_a)
-        rows = [value for (session, key), value in tables["route_usage"].items() if session == sid and key[0] is None]
-        assert len(rows) == (2 if earlier else 1)
-        assert sum(cost for _, cost in rows) == usage.estimated_cost_usd
+    rows = backend.session_db(scope_a)._read_all("SELECT estimated_cost_usd FROM session_model_usage WHERE session_id=? AND task=''", (sid,))
+    assert len(rows) == (2 if earlier else 1)
+    assert sum(row[0] for row in rows) == usage.estimated_cost_usd

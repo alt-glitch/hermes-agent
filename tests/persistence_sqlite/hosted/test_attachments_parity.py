@@ -1,4 +1,4 @@
-"""The SQLite ``HostedRoomAttachmentRepository`` against main's attachment store (gateway/hosted_room_attachments.py): the attachment retention an append runs inside its transaction, and the first verb that creates the attachment tables.
+"""The SQLite ``SQLiteHostedRoomAttachmentRepository`` against main's attachment store (gateway/hosted_room_attachments.py): the attachment retention an append runs inside its transaction, and the first verb that creates the attachment tables.
 
 Each case seeds the profile's file through the room and attachment verbs, copies it to a twin, runs main's function on the twin and the backend's on the file, and compares the outcomes and the attachment tables. ``secrets.token_hex`` is replaced by a counter, so the minted attachment and blob ids are fixed; each module's first-construction set starts empty, so both run their first-touch reconciliation.
 """

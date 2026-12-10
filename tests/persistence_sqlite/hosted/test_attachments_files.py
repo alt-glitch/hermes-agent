@@ -1,4 +1,4 @@
-"""The blob files of the SQLite ``HostedRoomAttachmentRepository``: where each file step runs relative to its write
+"""The blob files of the SQLite ``SQLiteHostedRoomAttachmentRepository``: where each file step runs relative to its write
 transaction, and what a crash leaves for the orphan sweep.
 
 The transaction boundaries are observed by wrapping the repository's ``HostedFiles._hosted_write`` so the blob folder

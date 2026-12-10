@@ -1,6 +1,6 @@
 """Contract suite for the worker authority verbs of the gateway owner.
 
-``WorkerExecutionRepository.verify_claim`` is the owner's per-request claim check; ``reserve_for_admission`` and ``lose_reservation`` are the owner's private admission-worker reservation and its loss; ``SessionBindingRepository.validate_lineage`` is the local-lineage read the reservation relies on; ``SessionBindingRepository.authorize_history`` is the history-control policy of the owner's mutation path. Seeding goes through public verbs (``tests/contracts/workers/_support.py``, the admissions, bindings and sessions verbs).
+``SQLiteWorkerExecutionRepository.verify_claim`` is the owner's per-request claim check; ``reserve_for_admission`` and ``lose_reservation`` are the owner's private admission-worker reservation and its loss; ``SQLiteSessionBindingRepository.validate_lineage`` is the local-lineage read the reservation relies on; ``SQLiteSessionBindingRepository.authorize_history`` is the history-control policy of the owner's mutation path. Seeding goes through public verbs (``tests/contracts/workers/_support.py``, the admissions, bindings and sessions verbs).
 """
 
 from __future__ import annotations

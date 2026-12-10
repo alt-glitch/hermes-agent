@@ -24,9 +24,9 @@ async def test_secondary_store_opens_run_off_the_loop_in_their_own_scope(tmp_pat
     registry, open_name = holder_open_seam()
     real_open = getattr(registry, open_name)
 
-    def spy(path):
+    def spy(path, options):
         opens.append((path.parent.resolve(), threading.get_ident(), get_hermes_home().resolve()))
-        return real_open(path)
+        return real_open(path, options)
 
     monkeypatch.setattr(registry, open_name, spy)
     loop_thread = threading.get_ident()

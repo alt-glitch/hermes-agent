@@ -69,16 +69,12 @@ def test_a_swept_session_fence_ages_out_at_the_horizon(store, tmp_path):
     epoch = begin_runtime_epoch(holder, instance_id="owner")
     _create(store, "swept", "cron")
     store.sessions.end("swept", "test")
-    _create(store, "empty", "cli")
     _create(store, "deleted", "cli")
     _delete_8_days_ago(holder, epoch, "deleted")
     assert store.maintenance.prune_sessions(older_than_days=None, media_root=str(tmp_path)).count == 1
-    assert store.sessions.delete_if_empty("empty", media_root=str(tmp_path))  # the /clear and exit cleanup of an unused session
-    for sid in ("swept", "empty"):
-        assert store.state_meta.get(RETIRED_PREFIX + sid) is not None  # fenced within the horizon
+    assert store.state_meta.get(RETIRED_PREFIX + "swept") is not None  # fenced within the horizon
     holder._execute_write(lambda conn: prune_retired_tombstones(conn, older_than=0))
-    for sid in ("swept", "empty"):
-        assert store.state_meta.get(RETIRED_PREFIX + sid) is None, f"{sid}: a sweep's marker never ages out"
+    assert store.state_meta.get(RETIRED_PREFIX + "swept") is None, "a sweep's marker never ages out"
     assert store.state_meta.get(RETIRED_PREFIX + "deleted") is not None
 
 

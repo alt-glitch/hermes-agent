@@ -1,4 +1,4 @@
-"""The accounting queue behind ``UsageRepository.queue_usage`` and ``flush_usage`` on SQLite: reads that flush first, a flush that times out while the writer is busy, coalescing of adjacent same-route deltas, and the stopped-writer fallback. A sibling connection holding the write lock keeps the writer busy; the holder's internals only stop the writer and count the applier's calls.
+"""The accounting queue behind ``SQLiteUsageRepository.queue_usage`` and ``flush_usage`` on SQLite: reads that flush first, a flush that times out while the writer is busy, coalescing of adjacent same-route deltas, and the stopped-writer fallback. A sibling connection holding the write lock keeps the writer busy; the holder's internals only stop the writer and count the applier's calls.
 """
 
 import sqlite3

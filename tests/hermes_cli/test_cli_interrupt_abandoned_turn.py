@@ -35,13 +35,14 @@ class _Scenario:
     """
 
     def __init__(self, rotate_to=None, steer_during_wait=None, typed_during_wait=None):
-        from hermes_state import SessionDB
+        from persistence_assembly import open_persistence, profile_scope
         from run_agent import AIAgent
 
         self.cli = _make_cli()
+        store = open_persistence(profile_scope(), eager=True)
         self.agent = AIAgent(
             base_url="http://127.0.0.1:9/v1", api_key="test", model="test/model", provider="custom",
-            quiet_mode=True, session_db=SessionDB(), session_id=self.cli.session_id, platform="cli",
+            quiet_mode=True, session_db=store, persistence=store, session_id=self.cli.session_id, platform="cli",
             skip_context_files=True, skip_memory=True, enabled_toolsets=[],
         )
         self.cli.agent = self.agent

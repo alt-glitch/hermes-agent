@@ -1,4 +1,4 @@
-"""``AdmissionRepository`` verbs that reach the conversation family's bodies (the retired-session tombstones, the runtime
+"""``SQLiteAdmissionRepository`` verbs that reach the conversation family's bodies (the retired-session tombstones, the runtime
 lineage walk, the discarded-turn closer's transcript write): one transaction per verb that a failure rolls back, the
 owner gate raised right after the epoch fence and before every other refusal, an exact replay of a resolved row, and the
 stored id, payload and intent."""

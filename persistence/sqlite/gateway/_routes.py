@@ -1,4 +1,4 @@
-"""Private SQL of the SQLite ``RoutingRepository``: the route-retirement predicate and fences, the peer, orphan and
+"""Private SQL of the SQLite ``SQLiteRoutingRepository``: the route-retirement predicate and fences, the peer, orphan and
 topic statements, and the topic-table migration the routing verbs run in their own write."""
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from persistence.authority.vocabulary import RETRY_HORIZON_S
 from persistence.gateway.routing import route_namespace
 
 from .._schema import _rebuild_table
-from .._schema_ddl import _RESET_CHILD_SQL, _RESET_END_REASONS_SQL, _sql_json_extract
+from .._schema_ddl import _RESET_END_REASONS_SQL, _sql_json_extract
 from ..conversation._store.sql_common import _DELEGATE_CHILD_SQL
 from ..conversation._store.retirement import RETIRED_PREFIX, _mark_retired, entry_session_id
 
@@ -171,22 +171,16 @@ def _reclaim_expired(conn, prefix, cutoff):
 
 # ── peers and orphans ─────────────────────────────────────────────────────────
 
-# Recursive CTE naming a session plus its compression ancestors (rows a
-# resume must keep on one routing peer); branch/delegate/tool/reset rows stop it
-# (same membership rule as get_compression_lineage / _CHAIN_STEP_SQL, #114271).
-_COMPRESSION_LINEAGE_CTE = f"""
+# A session plus its compression ancestors (rows a resume must keep on one routing peer): up the parent links
+# while the row continues its parent, which is while it is not the head of its chain.
+_COMPRESSION_LINEAGE_CTE = """
                     WITH RECURSIVE compression_lineage(id) AS (
                         SELECT ?
                         UNION
-                        SELECT parent.id
+                        SELECT child.parent_session_id
                         FROM compression_lineage lineage
                         JOIN sessions child ON child.id = lineage.id
-                        JOIN sessions parent ON parent.id = child.parent_session_id
-                        WHERE parent.end_reason = 'compression'
-                          AND {_sql_json_extract('child.model_config', '$._branched_from')} IS NULL
-                          AND {_sql_json_extract('child.model_config', '$._delegate_from')} IS NULL
-                          AND NOT ({_RESET_CHILD_SQL.format(a='child')})
-                          AND COALESCE(child.source, '') != 'tool'
+                        WHERE child.lineage_root_id <> child.id
                     )
                 """
 

@@ -1,4 +1,4 @@
-"""Contract cases: ``persistence.conversation.messages.MessageRepository.append_batch`` carries the row state (stored timestamp, ownership snapshot, canonical row) and treats ``NewMessage.db_row_snapshot`` as a compare-and-swap version.
+"""Contract cases: ``SQLiteMessageRepository.append_batch`` carries the row state (stored timestamp, ownership snapshot, canonical row) and treats ``NewMessage.db_row_snapshot`` as a compare-and-swap version.
 
 The callers: ``agent/transcript_repair.py`` ``resolve_and_repair_transcript_batch`` (snapshot match rewrites the owned payload, mismatch adopts the durable row, metadata other writers stamp is outside the version) and ``sync_flushed_message_markers`` (the metadata-only / content-only / full-row modes). Snapshot bytes are backend-specific, so every case compares snapshots only with snapshots from the same backend.
 """

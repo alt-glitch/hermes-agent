@@ -48,12 +48,6 @@ def package_full_name(path: str, environ: Mapping[str, str]) -> str | None:
     return None
 
 
-def package_family_name(full_name: str) -> str:
-    """``<Name>_<PublisherId>``: the first and last fields of the full name."""
-    fields = full_name.split("_")
-    return f"{fields[0]}_{fields[-1]}"
-
-
 def app_execution_alias(alias: str, full_name: str, environ: Mapping[str, str]) -> str | None:
     """Where Windows exposes ``<alias>.exe`` for this package: its per-package folder
     ``WindowsApps\\<family name>\\``, which holds only this package's aliases, so no other package can
@@ -64,22 +58,18 @@ def app_execution_alias(alias: str, full_name: str, environ: Mapping[str, str]) 
     local = environ.get("LOCALAPPDATA", "").strip()
     if not local:
         return None
-    return ntpath.join(local, "Microsoft", "WindowsApps", package_family_name(full_name), f"{alias}.exe")
+    fields = full_name.split("_")  # the family name is <Name>_<PublisherId>
+    return ntpath.join(local, "Microsoft", "WindowsApps", f"{fields[0]}_{fields[-1]}", f"{alias}.exe")
 
 
 # The reparse tag of an app execution alias (winnt.h IO_REPARSE_TAG_APPEXECLINK).
-APPEXECLINK_TAG = 0x8000001B
-
-
-def _reparse_tag(path: str) -> int:
-    """The reparse tag of the link at ``path`` itself, 0 for anything else (a test seam)."""
-    try:
-        return getattr(os.lstat(path), "st_reparse_tag", 0)
-    except (OSError, ValueError):
-        return 0
+_APPEXECLINK_TAG = 0x8000001B
 
 
 def alias_present(path: str) -> bool:
     """Whether ``path`` is an app execution alias: a link only the activation machinery follows, so
     an ordinary file someone put there is not one and would run without the package's identity."""
-    return _reparse_tag(path) == APPEXECLINK_TAG
+    try:
+        return getattr(os.lstat(path), "st_reparse_tag", 0) == _APPEXECLINK_TAG
+    except (OSError, ValueError):
+        return False

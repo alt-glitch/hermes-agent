@@ -1,4 +1,4 @@
-"""Contract suite for the worker receipt reads (``persistence.workers.receipts.WorkerReceiptReads``).
+"""Contract suite for the worker receipt reads (``SQLiteWorkerExecutionRepository``).
 
 ``claim_origin`` and ``publication_target`` are the owner's reads of the worker receipt stream before it serves a request. Receipts are seeded only through receipted verbs (a usage report and a compression publication) and read back through the verbs under test.
 """
@@ -26,7 +26,7 @@ def _turn_worker(backend, scope):
 def _published(backend, scope):
     """A worker with a usage receipt at sequence 1 and a compression publication (SESSION to CHILD) at sequence 2."""
     store, epoch = _turn_worker(backend, scope)
-    store.worker_executions.record_usage(**ident(epoch, sequence=1), input_tokens=3, api_call_count=1)
+    store.worker_executions.persist_operation(**ident(epoch, sequence=1), operation="usage.main", payload={"input_tokens": 3, "api_call_count": 1})
     _lease(store)
     publication = _publication()
     store.worker_executions.publish_compression_child(**ident(epoch, sequence=2), publication=publication)
@@ -42,7 +42,7 @@ def test_claim_origin_follows_the_earliest_publication(backend, scope_a):
     store, epoch = _turn_worker(backend, scope_a)
     wx = store.worker_executions
     assert wx.claim_origin(execution_id=EXECUTION, session_id=SESSION) == SESSION
-    wx.record_usage(**ident(epoch, sequence=1), input_tokens=1, api_call_count=1)
+    wx.persist_operation(**ident(epoch, sequence=1), operation="usage.main", payload={"input_tokens": 1, "api_call_count": 1})
     # A receipt that records no move leaves the claim where it was addressed.
     assert wx.claim_origin(execution_id=EXECUTION, session_id=SESSION) == SESSION
     _lease(store)

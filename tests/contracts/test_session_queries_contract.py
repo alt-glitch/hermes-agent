@@ -1,4 +1,4 @@
-"""Contract cases for session ownership, message counts, cron summaries, session filters, pruning filters and text search; related session cases live in ``tests/contracts/conversation/test_sessions.py``.
+"""Contract cases for message counts, cron summaries, session filters, pruning filters and text search; related session cases live in ``tests/contracts/conversation/test_sessions.py``.
 
 Cases run on every registered backend. Setup uses public protocol operations except for ``_seed_text_corpus``, which calls the backends' ``seed_session`` and ``seed_message`` fixture helpers; observations use the contract surface. The rules are documented in the ``persistence`` package.
 """
@@ -30,23 +30,7 @@ def _msg(content: str, i: int, role: str = "user") -> NewMessage:
     return NewMessage(role=role, content=content, timestamp=(T0 + timedelta(seconds=i)).timestamp())
 
 
-# ── persistence.conversation.sessions.SessionRepository.owns_session ───────────────────────────────────────────────────────────
-
-
-def test_owns_session_is_existence_in_scope_whatever_the_visibility(backend, scope_a, scope_b):
-    store_a = backend.open(scope_a)
-    store_b = backend.open(scope_b)
-    store_a.sessions.create(_new("own-1"))
-    assert store_a.sessions.owns_session(SessionId("own-1")) is True
-    store_a.sessions.set_hidden(SessionId("own-1"), True)
-    store_a.sessions.end(SessionId("own-1"), "cli_close")
-    assert store_a.sessions.owns_session(SessionId("own-1")) is True
-    # Unknown ids and other scopes' rows are not owned.
-    assert store_a.sessions.owns_session(SessionId("nobody")) is False
-    assert store_b.sessions.owns_session(SessionId("own-1")) is False
-
-
-# ── persistence.conversation.messages.MessageRepository.count_all ─────────────────────────────────────────────────────
+# ── SQLiteMessageRepository.count_all ─────────────────────────────────────────────────────
 
 
 def test_count_all_is_the_store_wide_row_census(backend, scope_a, scope_b):
@@ -151,7 +135,7 @@ def test_search_text_matches_title_id_and_compact_title_over_the_chain(backend, 
     assert _search_ids(backend, scope_b, "alpha", order) == set()
 
 
-# ── persistence.conversation.sessions.SessionRepository.search_by_id ──────────────────────────────────────────────────
+# ── SQLiteSessionRepository.search_by_id ──────────────────────────────────────────────────
 
 
 def test_search_by_id_ranks_exact_then_prefix_then_substring(backend, scope_a, scope_b):
@@ -269,7 +253,7 @@ def test_prune_with_an_accounting_filter_deletes_exactly_its_candidates(backend,
     assert store_a.sessions.get(SessionId("acc-3")) is not None
 
 
-# ── persistence.conversation.search.SessionSearch.search_messages ─────────────────────────────────────────────────────
+# ── SQLiteSessionSearch.search_messages ─────────────────────────────────────────────────────
 
 
 def _seed_text_corpus(backend, scope) -> dict[str, object]:

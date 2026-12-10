@@ -1,4 +1,4 @@
-"""``HostedRoomPolicyRepository`` on SQLite: the bounded room policy checkpoint
+"""``SQLiteHostedRoomPolicyRepository`` on SQLite: the bounded room policy checkpoint
 in the hosted-room tables of either file.
 
 The append-only room log stays the source of truth; the checkpoint materializes only what the next active discussion

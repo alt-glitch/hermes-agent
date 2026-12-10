@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from hermes_state import SessionDB
+from persistence_assembly import Persistence, open_persistence, profile_scope
 from run_agent import AIAgent
 
 SESSION = "steer-soft-interrupt"
@@ -22,7 +22,7 @@ PLAIN = "PLAIN_STEER_TEXT"
 TRANSFER = "TRANSFERRED_PROMPT_TEXT"
 
 
-def _agent(db: SessionDB) -> AIAgent:
+def _agent(db: Persistence) -> AIAgent:
     with (
         patch("model_tools.get_tool_definitions", return_value=[]),
         patch("model_tools.check_toolset_requirements", return_value={}),
@@ -31,7 +31,7 @@ def _agent(db: SessionDB) -> AIAgent:
     ):
         agent = AIAgent(
             api_key="test-key-1234567890", base_url="https://openrouter.ai/api/v1", model="test/model",
-            quiet_mode=True, skip_context_files=True, skip_memory=True, session_db=db, session_id=SESSION,
+            quiet_mode=True, skip_context_files=True, skip_memory=True, session_db=db, persistence=db, session_id=SESSION,
         )
     agent.client = MagicMock()
     agent._disable_streaming = True
@@ -54,7 +54,7 @@ INTERRUPTS = {
 def _run_error_turn_interrupted(tmp_path, kind):
     """Both steers are accepted during the request; the interrupt lands before the provider
     error is handled, so the error handler takes the abort exit."""
-    db = SessionDB(tmp_path / "state.db")
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     agent = _agent(db)
 
     def call(_api_kwargs):
@@ -99,7 +99,7 @@ def test_backoff_interrupt_follows_the_same_rule(tmp_path, kind):
     """The retry backoff's interrupt exit goes through the same abort."""
     from agent.turn_recovery import interruptible_backoff_sleep
 
-    db = SessionDB(tmp_path / "state.db")
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     try:
         agent = _agent(db)
         agent.steer(PLAIN)

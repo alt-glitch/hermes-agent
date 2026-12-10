@@ -1,4 +1,4 @@
-"""Contract cases for the hand-off verbs of ``persistence.gateway.hosted_rooms.HostedRoomRepository``: the rooms a standalone backend fenced in ``shared-state.db``, the hand-off record, and the one-write copy and claim of those rooms into the bound profile's ``state.db``.
+"""Contract cases for the hand-off verbs of ``SQLiteHostedRoomRepository``: the rooms a standalone backend fenced in ``shared-state.db``, the hand-off record, and the one-write copy and claim of those rooms into the bound profile's ``state.db``.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs: standalone rooms are created and fenced on ``placement='shared'`` with ``create_room``, ``append_event`` and ``demote_room``; epochs are begun through the backend's ``begin_epoch`` seam.
 """

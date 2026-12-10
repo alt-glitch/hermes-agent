@@ -71,7 +71,6 @@ def test_run_job_flags_only_a_pre_tool_locked_turn(tmp_path, tally, script, fiel
          patch("cron.scheduler_delivery._resolve_origin", return_value=None), \
          patch("hermes_cli.env_loader.load_hermes_dotenv"), \
          patch("hermes_cli.env_loader.reset_secret_source_cache"), \
-         patch("hermes_state_registry.acquire", return_value=fake_db), \
          patch("hermes_cli.runtime_provider.resolve_runtime_provider", return_value={
              "api_key": "test-key", "base_url": "https://example.invalid/v1",
              "provider": "openrouter", "api_mode": "chat_completions"}), \

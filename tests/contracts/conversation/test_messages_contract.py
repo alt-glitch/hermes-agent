@@ -1,6 +1,6 @@
 """Contract suite for the message (transcript) capability.
 
-Runs every registered backend through the ``MessageRepository`` contract; the documented exclusions (reopen durability, independent handles, carrier projection, JSON-string tool_calls, the no-op-rewind QUIRK path) live in the ``persistence.conversation.messages`` module docstring. Compaction lease fencing is tested here; ``model_config_patch`` is part of the contract rather than an exclusion.
+Runs every registered backend through the ``SQLiteMessageRepository`` contract; the documented exclusions (reopen durability, independent handles, carrier projection, JSON-string tool_calls, the no-op-rewind QUIRK path) live in the ``persistence.conversation.messages`` module docstring. Compaction lease fencing is tested here; ``model_config_patch`` is part of the contract rather than an exclusion.
 
 Validity: backend cases run a real fixture backend end to end through public protocol operations only; record validation constructs records without a backend. Whole-transcript reads are asserted by exact sequence equality, which proves inclusion and exclusion in one assertion; refused operations are proven non-mutating against re-read state; the two-profile case seeds colliding domain ids with distinct sentinels and proves cross-scope invisibility and mutation impotence; the concurrency test records every attempt's outcome individually under a bounded timeout and asserts the full partition.
 """
@@ -540,21 +540,6 @@ def test_cooldown_merge_max_keeps_longer_live_deadline_and_latest_error(backend,
     assert (repo.read_compression_cooldown_snapshot(SESSION)).until == later
 
 
-@pytest.mark.quirk
-def test_quirk_expired_stored_deadline_still_wins_merge_max(backend, backend_name, scope_a):
-    # QUIRK(merge-max-vs-expired, test_cooldown_expired_deadline_still_wins_merge_max): merge-max compares
-    # raw stored deadlines, not liveness. Documented on the reference backend only, never gating others:
-    # a conforming backend may legitimately let a later write replace an expired deadline.
-    if backend_name != "in_memory":
-        pytest.skip("non-promoted QUIRK: documented on the reference backend only, never gates other backends")
-    repo = backend.open(scope_a).messages
-    slightly_later_past = datetime(2001, 9, 9, 0, 0, 5, tzinfo=UTC).timestamp()
-    repo.record_compression_cooldown(SESSION, slightly_later_past, "expired")
-    repo.record_compression_cooldown(SESSION, PAST, "smaller expired")
-    snapshot = repo.read_compression_cooldown_snapshot(SESSION)
-    assert (snapshot.until, snapshot.error) == (slightly_later_past, "smaller expired")
-
-
 def test_cooldown_clear_nulls_fields_but_record_stays_present(backend, scope_a):
     repo = backend.open(scope_a).messages
     repo.record_compression_cooldown(SESSION, FUTURE, "boom")
@@ -592,7 +577,7 @@ def test_cooldown_absent_record_reads_and_restore_edges(backend, scope_a):
 # ── two-profile isolation ──────────────────────────────────────────────────────
 
 
-def test_two_scopes_colliding_session_ids_stay_isolated(backend, backend_name, scope_a, scope_b):
+def test_two_scopes_colliding_session_ids_stay_isolated(backend, scope_a, scope_b):
     store_a = backend.open(scope_a)
     repo = backend.open(scope_b).messages
     store_a.messages.append(SESSION, msg("sentinel-a", i=0))
@@ -606,8 +591,6 @@ def test_two_scopes_colliding_session_ids_stay_isolated(backend, backend_name, s
     # The other scope keeps its present session row without a cooldown.
     snapshot_b = repo.read_compression_cooldown_snapshot(SESSION)
     assert (snapshot_b.until, snapshot_b.error) == (None, None)
-    if backend_name == "in_memory":
-        assert snapshot_b == CooldownSnapshot(present=True, until=None, error=None)
 
     # Cross-scope mutation impotence: ids are scope-local anchors, so scope A's
     # second row (an id scope B never minted) is unaddressable from scope B, and

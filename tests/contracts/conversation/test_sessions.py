@@ -1,4 +1,4 @@
-"""Contract suite for session flags and facets on ``SessionRepository``.
+"""Contract suite for session flags and facets on ``SQLiteSessionRepository``.
 
 Runs against every registered backend through public protocol operations only; mutation cases assert pre-state, result, and post-state, and refused or no-op operations prove non-mutation. Race cases run two contenders in two threads, each with its own event loop, so a backend must hold its own lock across each read-then-write verb (the GIL does not make multi-statement verbs atomic). The activity labels, the prompt snapshot and the YOLO flag are read off the :class:`SessionRecord` ``get`` returns.
 
@@ -956,7 +956,7 @@ def test_list_unlinked_telegram_sessions_admission_and_order(backend, scope_a, s
     s.touch_activity(SessionId("sfc-tg-1"), (T0 + timedelta(days=3650)).timestamp())
     # CONTRACT: before the topic tables exist the listing is unscoped: this user's telegram rows of any owner.
     assert {str(e.session.session_id) for e in s.list_unlinked_telegram_sessions(user_id="u1")} == {"sfc-tg-1", "sfc-tg-2", "sfc-tg-3", "sfc-tg-foreign"}
-    store_a.routing.prepare_topic_storage()
+    store_a.routing.enable_topic_mode(chat_id="c1", user_id="u1")
     listed = s.list_unlinked_telegram_sessions(user_id="u1")
     # CONTRACT: telegram rows of this user owned by the scope's profile, every visibility, freshest activity first, other users/sources/owners/scopes excluded.
     assert str(listed[0].session.session_id) == "sfc-tg-1"
@@ -987,7 +987,7 @@ def test_list_unlinked_telegram_sessions_lists_the_named_profile(backend, scope_
 
     # CONTRACT: before the topic tables exist a named profile changes nothing: the unscoped query lists every owner.
     assert listed(profile_name="work") == set(owners)
-    backend.open(scope_a).routing.prepare_topic_storage()
+    backend.open(scope_a).routing.enable_topic_mode(chat_id="c1", user_id="u1")
     # CONTRACT: a named profile lists that profile's rows of the same store, the stored owner compared with spaces trimmed and the name stripped.
     assert listed(profile_name="work") == listed(profile_name=" work ") == {"sfc-tgp-work", "sfc-tgp-padded"}
     # CONTRACT: ``default`` and a blank name list the rows stamped ``default`` and those with an unset or blank owner.
@@ -1012,7 +1012,7 @@ def test_gateway_entry_carries_usage_and_peer_columns(backend, scope_a):
     assert (e.session.display_name, e.session.origin, e.session.input_tokens, e.session.output_tokens) == (None, None, 0, 0)
     store_a.usage.queue_usage(SessionId("sfc-gw"), UsageDelta(tokens=TokenCounts(input_tokens=5, output_tokens=7), api_call_count=1))
     e = entry()
-    # CONTRACT: token counters follow UsageRepository accounting.
+    # CONTRACT: token counters follow SQLiteUsageRepository accounting.
     assert (e.session.input_tokens, e.session.output_tokens) == (5, 7)
     # A later create fills the peer columns the first writer left unset.
     store_a.sessions.create(_new("sfc-gw", source="telegram", display_name="Ada", origin={"platform": "telegram", "chat_id": "c9"}))

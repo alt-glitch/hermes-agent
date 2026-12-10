@@ -1,4 +1,4 @@
-"""Contract cases for ``persistence.gateway.hosted_rooms.HostedRoomReplicaRepository`` and the work-record capture's escaping checks.
+"""Contract cases for ``SQLiteHostedRoomReplicaRepository`` and the work-record capture's escaping checks.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs. The cases pin idempotent, gap- and regression-safe ingest, promotion at ``epoch + 1`` with a lineage-proving claim, demotion with ``authority.lost``. The capture cases pin what escapes the work-record capture inside a receipt write: an ``AuthorityHistoryError`` rolls the receipt back.
 """

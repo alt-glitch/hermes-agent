@@ -38,7 +38,8 @@ from persistence.sqlite._holder import StoreHolder
 from persistence.sqlite.conversation._store.identity import _uid_list
 from persistence.sqlite.conversation._store.messages import _dedupe_display_generations, _with_removed_identities
 from persistence.sqlite.conversation._store.messages_sql import _lineage_rows_sql
-from persistence.sqlite.conversation._store.sql_common import _in_one_read, _placeholders
+from persistence.sqlite.conversation._store.sql_common import _in_one_read
+from persistence.sqlite._state.common import _placeholders
 
 _SEGMENT_MAX_ID_SQL = "SELECT MAX(id) FROM messages WHERE session_id = ?"
 

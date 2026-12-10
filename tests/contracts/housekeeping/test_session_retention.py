@@ -1,4 +1,4 @@
-"""``session_retention``: the work after a delete, prune or archive commits, and the automatic archive and prune passes, over the reference backend.
+"""``session_retention``: the work after a delete, prune or archive commits, and the automatic archive and prune passes, over the SQLite backend.
 
 The cases pin the hook payload, the order hook, media collection, transcript-file removal, the result dicts and the log lines.
 """

@@ -13,14 +13,14 @@ from persistence.sqlite._state.errors import SessionActiveWriteGuardError
 from persistence.sqlite._state.common import _shape_preview
 from persistence.sqlite._holder import ReadHolder, StoreHolder
 from persistence.sqlite._schema_ddl import (
-    _RESET_CHILD_SQL, _RESET_END_REASONS, _legacy_reset_child_sql, _non_continuation_child_sql, _sql_json_extract,
+    _RESET_END_REASONS, _legacy_reset_child_sql, _non_continuation_child_sql, _sql_json_extract,
 )
 from persistence.sqlite.conversation._store.sql_common import (
     _LISTABLE_CHILD_SQL, _RECOVERABLE_END_REASONS, _RECOVERABLE_END_REASONS_SQL,
-    _not_pinned_sql, _sql_preview_raw, QUEUED_PROMPT_METADATA_KEY, _sql_in_window, _sql_session_last_active,
-    _sql_session_last_active_by_id, escape_like as _escape_like, _SQL_IN_CHUNK, _id_chunks,
-    _placeholders as _session_ids_placeholders, _source_match_clause, launch_stub_filter_sql,
+    _not_pinned_sql, _sql_preview_raw, QUEUED_PROMPT_METADATA_KEY, _sql_session_last_active,
+    _sql_session_last_active_by_id, _source_match_clause, launch_stub_filter_sql,
 )
+from persistence.sqlite._state.common import escape_like as _escape_like, _SQL_IN_CHUNK, _id_chunks, _placeholders as _session_ids_placeholders
 from persistence.sqlite.conversation._store.compression import (
     _CHAIN_CAP, _UNSET_CREATED_SQL, get_compression_chain, get_compression_tip,
 )
@@ -40,33 +40,13 @@ def _delegate_from_json(col: str = "model_config") -> str:
 _MODEL_CONFIG_ROW_MISSING = object()
 
 
-_LINEAGE_CTE_SQL = f"""
-            WITH RECURSIVE
-              ancestors(id) AS (
-                SELECT ?
-                UNION
-                SELECT parent.id
-                FROM ancestors a
-                JOIN sessions child ON child.id = a.id
-                JOIN sessions parent ON parent.id = child.parent_session_id
-                WHERE parent.end_reason = 'compression'
-{_non_continuation_child_sql('child.', 'parent.id')}
-              ),
-              descendants(id) AS (
-                SELECT ?
-                UNION
-                SELECT child.id
-                FROM descendants d
-                JOIN sessions parent ON parent.id = d.id
-                JOIN sessions child ON child.parent_session_id = parent.id
-                WHERE parent.end_reason = 'compression'
-{_non_continuation_child_sql('child.', 'parent.id')}
-              ),
-              lineage(id) AS (
-                SELECT id FROM ancestors
-                UNION
-                SELECT id FROM descendants
-              )"""
+# Every row of the conversation the bound id belongs to (both ``?`` bind that id): its chain's members.
+_LINEAGE_CTE_SQL = """
+            WITH lineage(id) AS (
+              SELECT ?
+              UNION
+              SELECT m.id FROM sessions m WHERE m.lineage_root_id = (SELECT lineage_root_id FROM sessions WHERE id = ?)
+            )"""
 
 
 def _parse_model_config(raw: Any) -> dict[str, Any]:
@@ -109,20 +89,11 @@ def _where_sql(clauses: list[str], lead: str = "") -> str:
 # The message floor counts the whole compression lineage: a root that rotated before its first
 # message flushed is empty, but the thread it lists as (its tip) is not. Same continuation edge
 # as the list CTE; the recursive walk only runs for compression-ended rows under the floor.
-_LINEAGE_MESSAGE_FLOOR_SQL = f"""(s.message_count >= ? OR (s.end_reason = 'compression' AND EXISTS (
-    WITH RECURSIVE _lin(id) AS (
-        SELECT s.id
-        UNION
-        SELECT child.id FROM _lin
-        JOIN sessions parent ON parent.id = _lin.id
-        JOIN sessions child ON child.parent_session_id = parent.id
-        WHERE parent.end_reason = 'compression'
-          AND {_sql_json_extract('child.model_config', '$._branched_from')} IS NULL
-          AND {_sql_json_extract('child.model_config', '$._delegate_from')} IS NULL
-          AND NOT ({_RESET_CHILD_SQL.format(a='child')})
-          AND COALESCE(child.source, '') != 'tool'
-    )
-    SELECT 1 FROM _lin JOIN sessions _lin_s ON _lin_s.id = _lin.id WHERE _lin_s.message_count >= ?)))"""
+# The message floor counts the whole conversation: a root that rotated before its first message flushed is
+# empty, but the conversation it lists as is not.
+_LINEAGE_MESSAGE_FLOOR_SQL = ("(s.message_count >= ? OR (s.end_reason = 'compression' AND EXISTS ("
+                              "SELECT 1 FROM sessions _lin_s WHERE _lin_s.lineage_root_id = s.lineage_root_id"
+                              " AND _lin_s.message_count >= ?)))")
 
 
 def _session_filter_where(
@@ -171,39 +142,16 @@ def _session_filter_where(
 
 
 def _expand_compression_lineage_ids(conn, frontier: list[str]) -> list[str]:
-    """One both-direction compression-edge step from *frontier*: forward through every
-    continuation child and backward through the compression parent, using the SAME edge
-    definition as ``_CHAIN_STEP_SQL`` / the list-projection CTE (parent ended with
-    ``reason='compression'``, child is not a branch / reset / delegate / tool session).
-    Branch/reset children are NOT continuations — they are their own conversations."""
+    """Every row of the conversations the *frontier* rows belong to (their chains' members). Branch, reset and
+    delegate children head conversations of their own, so they are not included."""
     ids = [sid for sid in frontier if sid]
     if not ids:
         return []
-    out: list[str] = []
-    for chunk in _id_chunks(ids, _SQL_IN_CHUNK // 4):  # each id bound 4x below
-        ph = _session_ids_placeholders(chunk)
-        child_filter = (
-            f"{_sql_json_extract('child.model_config', '$._branched_from')} IS NULL "
-            f"AND {_sql_json_extract('child.model_config', '$._delegate_from')} IS NULL "
-            f"AND NOT ({_RESET_CHILD_SQL.format(a='child')}) "
-            "AND COALESCE(child.source, '') != 'tool'"
-        )
-        out.extend(row["id"] for row in conn.execute(
-            # forward: every continuation of a compression-ended frontier row
-            f"SELECT child.id FROM sessions parent "
-            f"JOIN sessions child ON child.parent_session_id = parent.id "
-            f"WHERE parent.id IN ({ph}) AND parent.end_reason = 'compression' AND {child_filter}",
-            chunk,
-        ).fetchall())
-        out.extend(row["id"] for row in conn.execute(
-            # backward: the compression parent of a frontier row
-            f"SELECT parent.id FROM sessions child "
-            f"JOIN sessions parent ON parent.id = child.parent_session_id "
-            f"WHERE child.id IN ({ph}) AND parent.end_reason = 'compression' "
-            f"AND {child_filter}",
-            chunk,
-        ).fetchall())
-    return out
+    return [row[0] for row in conn.execute(
+        "SELECT m.id FROM sessions m WHERE m.lineage_root_id IN ("
+        "SELECT lineage_root_id FROM sessions WHERE id IN (SELECT value FROM json_each(?)))",
+        (json.dumps(ids),),
+    ).fetchall()]
 
 
 def _collect_delegate_child_ids(conn, parent_ids: list[str]) -> list[str]:
@@ -1085,30 +1033,30 @@ def session_unread(session_row: dict[str, Any]) -> bool:
 
 
 _SESSION_COMPACT_EXCLUDED = frozenset(
-    {"system_prompt", "system_prompt_hash", "git_metadata_generation"}
+    {"system_prompt", "system_prompt_hash", "git_metadata_generation", "lineage_root_id", "lineage_activity_at"}
 )
 
 
 def _chain_search_where(where_sql: str, id_needle: str, search_needle: str) -> tuple[str, list[Any]]:
-    """Extend ``where_sql`` with the id_query / search_query filters: a row is admitted when its own
-    id or any id in its forward compression chain matches (search also matches titles and a
-    punctuation-stripped form so ``an94`` finds ``AN-94``); chain membership bounds the LIKE."""
+    """Extend ``where_sql`` with the id_query / search_query filters: a row is admitted when the id of any
+    row of its conversation matches (search also matches titles and a punctuation-stripped form so ``an94``
+    finds ``AN-94``)."""
     params: list[Any] = []
     clauses: list[str] = []
     def like(needle: str) -> str:
         return f"%{_escape_like(needle)}%"
     if id_needle:
         clauses.append(
-            "EXISTS (SELECT 1 FROM chain cq        WHERE cq.root_id = s.id"
-            "          AND LOWER(cq.cur_id) LIKE ? ESCAPE '\\')"
+            "EXISTS (SELECT 1 FROM sessions cs WHERE cs.lineage_root_id = s.lineage_root_id"
+            " AND LOWER(cs.id) LIKE ? ESCAPE '\\')"
         )
         params.append(like(id_needle))
     if search_needle:
         compact_needle = re.sub(r"[\W_]+", "", search_needle)
         search_clause = (
-            "EXISTS (SELECT 1 FROM chain cq JOIN sessions cs ON cs.id = cq.cur_id"
-            " WHERE cq.root_id = s.id AND (LOWER(COALESCE(cs.title, '')) LIKE ? ESCAPE '\\'"
-            " OR LOWER(cq.cur_id) LIKE ? ESCAPE '\\'"
+            "EXISTS (SELECT 1 FROM sessions cs"
+            " WHERE cs.lineage_root_id = s.lineage_root_id AND (LOWER(COALESCE(cs.title, '')) LIKE ? ESCAPE '\\'"
+            " OR LOWER(cs.id) LIKE ? ESCAPE '\\'"
         )
         params.extend([like(search_needle)] * 2)
         if compact_needle:
@@ -1319,8 +1267,8 @@ def list_sessions_rich(
     include_subagents: bool = False, local_created_sources: Sequence[str] | None = None,
     workspace_key: str | None = None, include_preview: bool = True,
 ) -> list[dict[str, Any]]:
-    """List sessions with preview and ``last_active`` in one query. ``order_by_last_active`` sorts
-    by the chain TIP via a recursive CTE (the only path honouring ``id_query`` / ``search_query``);
+    """List sessions with preview and ``last_active`` in one query. ``order_by_last_active`` sorts by the
+    conversation's freshest activity (the only path honouring ``id_query`` / ``search_query``);
     ``include_pinned`` back-fills pins the page missed, still obeying the other
     filters except archived: a pin is an explicit keep, so a pinned row stamped
     archived must still return. ``local_created_sources`` restricts ``source='local'``
@@ -1357,56 +1305,20 @@ def list_sessions_rich(
     )
     from_sessions = f"FROM sessions s\n                {prompt_join}"
     if order_by_last_active:
-        # The CTE walks compression-continuation edges forward from the admitted
-        # rows; MAX over the chain gives effective_last_active in SQL. Do NOT
-        # require child.started_at >= parent.ended_at: races insert the
-        # continuation before ended_at is written.
-        #
-        # The page is ranked and cut on ids alone (``page``); only its rows then
-        # pay for the projection. Projecting in the ranked query made SQLite
-        # build every admitted row's full result — s.*, the resolved system
-        # prompt, the preview subquery over message content — before LIMIT:
-        # 4-11s per page at 25k rows, for LIMIT 1 as much as LIMIT 200.
-        #
-        # Unless a search needs every row's chain (it matches a row's own id and
-        # title through it), only rows that HAVE a child seed the walk. A
-        # childless row's chain is itself alone, so its MAX is just its own
-        # last_active, which the outer COALESCE reads directly. Seeding every
-        # admitted row made the CTE + GROUP BY materialise the whole table on
-        # every page: ~12s of a 13s list on a 25k-session store where 1 row had
-        # a child, at LIMIT 1 or 200.
-        id_needle = (id_query or "").strip().lower()
-        search_needle = (search_query or "").strip().lower()
-        seed_where = where_sql if (id_needle or search_needle) else _where_sql(where_clauses + [
-            "EXISTS (SELECT 1 FROM sessions _seed_c WHERE _seed_c.parent_session_id = s.id)"])
-        outer_where, id_params = _chain_search_where(where_sql, id_needle, search_needle)
+        # A conversation lists as its head, ordered by the freshest activity over its chain; both are columns
+        # the lineage triggers keep, so the page is an index walk that stops after LIMIT + OFFSET heads. The
+        # page is cut on ids first so only its rows pay for the projection (preview, resolved prompt).
+        # With children every segment lists, ranked and searched as its conversation.
+        heads_only = [] if include_children else ["s.lineage_root_id = s.id"]
+        activity = ("(SELECT h.lineage_activity_at FROM sessions h WHERE h.id = s.lineage_root_id)"
+                    if include_children else "s.lineage_activity_at")
+        outer_where, id_params = _chain_search_where(
+            _where_sql(where_clauses + heads_only),
+            (id_query or "").strip().lower(), (search_query or "").strip().lower())
         query = f"""
-                WITH RECURSIVE chain(root_id, cur_id) AS (
-                    SELECT s.id, s.id FROM sessions s {seed_where}
-                    UNION ALL
-                    SELECT c.root_id, child.id
-                    FROM chain c
-                    JOIN sessions parent ON parent.id = c.cur_id
-                    JOIN sessions child ON child.parent_session_id = c.cur_id
-                    WHERE parent.end_reason = 'compression'
-                      AND {_sql_json_extract('child.model_config', '$._branched_from')} IS NULL
-                      AND {_sql_json_extract('child.model_config', '$._delegate_from')} IS NULL
-                      AND NOT ({_RESET_CHILD_SQL.format(a='child')})
-                      AND COALESCE(child.source, '') != 'tool'
-                ),
-                chain_max AS (
-                    SELECT
-                        root_id,
-                        MAX({_sql_session_last_active_by_id("cur_id")}) AS effective_last_active
-                    FROM chain
-                    GROUP BY root_id
-                ),
-                page AS (
-                    SELECT s.id AS page_id,
-                        COALESCE(cm.effective_last_active, {_sql_session_last_active("s")},
-                                 {_sql_in_window("s.started_at")}) AS effective_last_active
+                WITH page AS (
+                    SELECT s.id AS page_id, {activity} AS effective_last_active
                     FROM sessions s
-                    LEFT JOIN chain_max cm ON cm.root_id = s.id
                     {outer_where}
                     ORDER BY effective_last_active DESC, s.started_at DESC, s.id DESC
                     LIMIT ? OFFSET ?
@@ -1418,7 +1330,7 @@ def list_sessions_rich(
                 {prompt_join}
                 ORDER BY _effective_last_active DESC, s.started_at DESC, s.id DESC
             """
-        params = params + params + id_params + [limit, offset]  # WHERE binds twice (seed + outer)
+        params = params + id_params + [limit, offset]
     else:
         query = f"""
                 {select_head}{_sql_session_last_active("s")} AS last_active
@@ -1482,7 +1394,7 @@ def session_previews_batch(holder: StoreHolder, session_ids: Sequence[str]) -> d
     if not unique:
         return {}
     from persistence.sqlite._state.common import _shape_preview
-    from persistence.sqlite.conversation._store.sql_common import _id_chunks
+    from persistence.sqlite._state.common import _id_chunks
 
     out: dict[str, str] = {}
     for chunk in _id_chunks(unique):
@@ -1807,44 +1719,6 @@ def discard_unadmitted_session(holder: StoreHolder, session_id: str, *, media_ro
     if result is None:
         return delete_session(holder, session_id, media_root=media_root)
     return result
-
-
-def delete_session_if_empty(holder: StoreHolder, session_id: str, sessions_dir: Optional[Path] = None, *, media_root: str) -> tuple[str, ...]:
-    """Delete *session_id* only if it has no messages, no title and no children; check and delete
-    share one transaction so a concurrent flush can't be lost. A row under an active turn lease
-    or compression lock is never a candidate: the emptiness predicate reads committed state, so a
-    row whose first turn is already leased but not yet flushed would be deleted mid-turn
-    (#123583). A guarded row is simply not deleted (returns ``False``), like any non-empty row."""
-    def _do(conn):
-        from persistence.sqlite.conversation._store.local import owned_lineage_ids
-        if _guarded_ids(holder, conn, [session_id]) or owned_lineage_ids(conn, session_id) != [session_id]:
-            return False  # an empty reset tip is still its conversation's current target
-        eligible = conn.execute(
-            """
-                SELECT 1 FROM sessions
-                WHERE id = ?
-                  AND title IS NULL
-                  AND NOT EXISTS (
-                      SELECT 1 FROM messages WHERE messages.session_id = sessions.id
-                  )
-                  AND NOT EXISTS (
-                      SELECT 1 FROM sessions child
-                      WHERE child.parent_session_id = sessions.id
-                  )
-                """,
-            (session_id,),
-        ).fetchone()
-        if eligible is None:
-            return False
-        # Same BEGIN IMMEDIATE transaction as the check above: retire the ledger rows
-        # (ON DELETE RESTRICT) and delete without re-evaluating eligibility. Housekeeping, not
-        # a user delete: its fence ages out at the horizon (an untitled row is never a Bot Chat).
-        from persistence.sqlite.conversation._store.retirement import retire_sessions
-        retire_sessions(conn, [session_id], expiring=[session_id], media_root=media_root)
-        conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
-        _delete_unreferenced_system_prompts(conn)
-        return True
-    return (session_id,) if holder._execute_write(_do) else ()
 
 
 def delete_sessions(

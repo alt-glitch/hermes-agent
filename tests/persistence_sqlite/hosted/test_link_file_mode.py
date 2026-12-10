@@ -1,4 +1,4 @@
-"""The SQLite ``HostedRoomPeerRepository`` leaves the file that holds a room link's grant owner-only, on both
+"""The SQLite ``SQLiteHostedRoomPeerRepository`` leaves the file that holds a room link's grant owner-only, on both
 placements, whatever mode the file had before the write."""
 
 from __future__ import annotations

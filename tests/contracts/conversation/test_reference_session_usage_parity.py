@@ -1,4 +1,4 @@
-"""Session and usage regressions shared by the reference and SQLite backends."""
+"""Session and usage regressions."""
 
 from datetime import datetime, UTC
 
@@ -84,7 +84,7 @@ def test_usage_delta_initializes_estimate_without_initializing_actual(backend, s
         assert usage.actual_cost_usd is None
 
 
-@pytest.mark.parametrize("verb", ["delete", "delete_many", "delete_many_skip_guarded", "delete_if_empty", "delete_empty"])
+@pytest.mark.parametrize("verb", ["delete", "delete_many", "delete_many_skip_guarded", "delete_empty"])
 def test_delete_folds_terminal_admissions_and_workers(backend, scope_a, verb):
     store_a = backend.open(scope_a)
     from persistence import RetiredSessionError
@@ -99,7 +99,7 @@ def test_delete_folds_terminal_admissions_and_workers(backend, scope_a, verb):
     store_a.admissions.cancel(epoch=epoch, admission_id=admission.admission_id)
     store_a.worker_executions.register(epoch=epoch, execution_id="worker", session_id=sid, generation=0, kind=WorkerKind.COMPUTE, adoption_secret="probe-adoption")
     worker = dict(epoch=epoch, execution_id="worker", session_id=sid, generation=0)
-    store_a.worker_executions.record_usage(**worker, sequence=1, input_tokens=1)
+    store_a.worker_executions.persist_operation(**worker, sequence=1, operation="usage.main", payload={"input_tokens": 1})
     store_a.worker_executions.finish(**worker, sequence=2)
     if verb == "delete_empty":
         store_a.sessions.end(sid, "cli_close")
@@ -125,7 +125,7 @@ def test_delete_folds_terminal_admissions_and_workers(backend, scope_a, verb):
     with pytest.raises(AuthorityRefusal, match="^not_found$"):
         store_a.worker_executions.finish(**worker, sequence=2)
     with pytest.raises(AuthorityRefusal, match="^not_found$"):
-        store_a.worker_executions.record_usage(**worker, sequence=1, input_tokens=1)
+        store_a.worker_executions.persist_operation(**worker, sequence=1, operation="usage.main", payload={"input_tokens": 1})
     assert store_a.worker_executions.execution_session(execution_id="worker") is None
 
 

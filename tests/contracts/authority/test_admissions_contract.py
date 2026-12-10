@@ -1,8 +1,8 @@
-"""Contract suite for ``AdmissionRepository``.
+"""Contract suite for ``SQLiteAdmissionRepository``.
 
-Runs against every registered backend: the reference proves honest fail-closed semantics and injected crash windows through the shared authority state's failpoints; SQLite proves the same contract through its real single-transaction lifecycle verbs, with the process-crash instrumentation exercising the settle transaction THROUGH the adapter.
+Runs against the SQLite backend, which proves the contract through its real single-transaction lifecycle verbs, with the process-crash instrumentation exercising the settle transaction THROUGH the adapter.
 
-Test-construction seams: the epoch comes from ``SessionRuntimeRepository.begin_epoch``, retirement from ``mutate(Delete())``, worker rows from the worker-executions capability's own ``register``.
+Test-construction seams: the epoch comes from ``SQLiteSessionRuntimeRepository.begin_epoch``, retirement from ``mutate(Delete())``, worker rows from the worker-executions capability's own ``register``.
 """
 
 from __future__ import annotations
@@ -35,12 +35,7 @@ from persistence.authority.vocabulary import ADMITTED_REQUEST_CONFLICT
 from persistence.conversation.sessions import NewSession
 from persistence.workers.executions import WorkerExecutionId, WorkerKind
 from session_rules.turns import STEER_DISPLAY_KIND
-from tests.contracts._reference.authority.admissions import (
-    CLAIM_FAILPOINT,
-    SETTLE_FAILPOINT,
-)
-from tests.contracts._reference._authority import InjectedFailure, authority_state
-from tests.contracts.conftest import require_capability, require_failpoints
+from tests.contracts.conftest import require_capability
 
 SESSION = SessionId("sess-admit")
 PRINCIPAL = "principal-a"
@@ -666,64 +661,6 @@ def test_resolve_unknown_is_the_only_exit_and_requires_the_exact_generation(back
 # ── crash consistency ───────────────────────────────────────
 
 
-def test_r30a_claim_crash_window_publishes_nothing_then_retries(backend, scope_a):
-    store_a = backend.open(scope_a)
-    require_failpoints(backend)
-    _require(backend)
-    epoch = _seed(backend, scope_a)
-    record = _admit(backend, scope_a, epoch)
-    state = authority_state(backend, scope_a)
-    generation_before = state.snapshot["sessions"].get(SESSION, {}).get("generation", 0)
-    state.failpoints.arm(CLAIM_FAILPOINT)
-    with pytest.raises(InjectedFailure):
-        store_a.admissions.claim(epoch=epoch, session_id=SESSION)
-    # Neither-or-both: no generation bump, the head still queued.
-    assert state.snapshot["sessions"].get(SESSION, {}).get("generation", 0) == generation_before
-    row = store_a.admissions.get(admission_id=record.admission_id)
-    assert row is not None and row.status == AdmissionStatus.QUEUED
-    claimed = store_a.admissions.claim(epoch=epoch, session_id=SESSION)
-    assert claimed is not None
-    assert int(claimed.generation) == generation_before + 1
-
-
-def test_r30a_settle_crash_window_publishes_nothing_then_retries(backend, scope_a):
-    store_a = backend.open(scope_a)
-    require_failpoints(backend)
-    _require(backend)
-    require_capability(backend, "receipted_writes")
-    epoch = _seed(backend, scope_a)
-    record = _admit(backend, scope_a, epoch)
-    claimed = store_a.admissions.claim(epoch=epoch, session_id=SESSION)
-    assert claimed is not None
-    store_a.worker_executions.register(
-        epoch=epoch, execution_id=WorkerExecutionId("exec-crash"), session_id=SESSION,
-        generation=claimed.generation, kind=WorkerKind.COMPUTE, adoption_secret=SECRET,
-    )
-    state = authority_state(backend, scope_a)
-    revision_before = state.snapshot["sessions"][SESSION]["revision"]
-    state.failpoints.arm(SETTLE_FAILPOINT)
-    with pytest.raises(InjectedFailure):
-        store_a.admissions.settle(
-            epoch=epoch, admission_id=record.admission_id,
-            generation=claimed.generation, outcome=AdmissionOutcome.COMPLETED, result={"answer": 42},
-        )
-    # Neither-or-both: admission still started, worker still live, no revision
-    # bump, no result evidence.
-    row = store_a.admissions.get(admission_id=record.admission_id)
-    assert row is not None and row.status == AdmissionStatus.STARTED
-    assert state.snapshot["workers"]["exec-crash"]["status"] == "registered"
-    assert state.snapshot["sessions"][SESSION]["revision"] == revision_before
-    assert ("admission_result", str(record.admission_id)) not in state.snapshot["meta"]
-    # Retry lands the whole transition.
-    settled = store_a.admissions.settle(
-        epoch=epoch, admission_id=record.admission_id,
-        generation=claimed.generation, outcome=AdmissionOutcome.COMPLETED, result={"answer": 42},
-    )
-    assert settled.status == AdmissionStatus.TERMINAL
-    assert state.snapshot["workers"]["exec-crash"]["status"] == "terminal"
-    assert state.snapshot["sessions"][SESSION]["revision"] == revision_before + 1
-
-
 def test_r30b_admission_lifecycle_survives_reopen(backend, scope_a):
     # The settled evidence, dedup identity, and FIFO state read
     # back identically through independent public reads after reopen.
@@ -777,7 +714,7 @@ def test_admission_state_is_scope_isolated(backend, scope_a, scope_b):
 
 
 def test_settled_result_compaction_never_anchors_on_mid_turn_steer(backend, scope_a):
-    """Both SQLite and the reference authority keep pre-steer tool work in a settled result."""
+    """A settled result keeps pre-steer tool work."""
     store_a = backend.open(scope_a)
     _require(backend)
     epoch = _seed(backend, scope_a)

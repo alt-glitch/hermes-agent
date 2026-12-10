@@ -67,8 +67,7 @@ async def prepare_compress(authority, live, payload, prepared):
     # (cold session, or a managed worker that runs out of process) means no provider to call.
     cached_agent = getattr(authority.runner, '_cached_agent_for', None)
     resident = cached_agent(live.route) if callable(cached_agent) else None
-    # The compressing engine's agent-shaped owner: the post-commit notification reads it, and a one-off
-    # engine's SessionDB lives on it until ``_end_engine``.
+    # The compressing engine's agent-shaped owner: the post-commit notification and ``_end_engine`` read it.
     owner = SimpleNamespace(context_compressor=None, platform=_platform(live.source), _gateway_session_key=live.route)
 
     def summarize():
@@ -141,13 +140,11 @@ def _engine_compress(engine, head, tail, messages, request, memory_context):
 
 
 def _end_engine(owner, session_id, messages):
-    """End a one-off engine's session, then close the SessionDB it was bound with."""
-    from agent.conversation_compression import close_context_engine_session_db
+    """End a one-off engine's session."""
     try:
         owner.context_compressor.on_session_end(session_id, messages)
     except Exception:  # health: allow BLE001 -- releasing a one-off engine must not fail /compress
         logger.warning('context engine on_session_end failed', exc_info=True)
-    close_context_engine_session_db(owner)
 
 
 def _configured_context_length(config, model, provider, base_url, custom_providers):
@@ -176,7 +173,7 @@ def _plugin_engine(authority, policy, config, model, runtime, resident, target, 
     A resident agent's engine is the one bound to this session. A cold or managed-worker session
     gets the engine its frozen policy names, selected and bound the way agent init does, so a
     plugin engine compresses its own history instead of having it rewritten underneath it. That
-    engine becomes ``owner``'s, which holds the plugin's SessionDB until ``_end_engine``."""
+    engine becomes ``owner``'s until ``_end_engine``."""
     from agent.context_compressor import ContextCompressor
     if resident is not None:
         engine = getattr(resident, 'context_compressor', None)
@@ -203,11 +200,10 @@ def _plugin_engine(authority, policy, config, model, runtime, resident, target, 
     owner.context_compressor = engine
     bind = getattr(engine, 'bind_session_state', None)
     if callable(bind):
-        from agent.conversation_compression import context_engine_persistence, context_engine_session_db
+        from agent.conversation_compression import context_engine_persistence
         from gateway.session_persistence import authority_persistence
         store = authority_persistence(authority)
-        bind(session_db=context_engine_session_db(owner, store), session_id=target,
-             **context_engine_persistence(bind, store))
+        bind(session_db=store, session_id=target, **context_engine_persistence(bind, store))
     return engine
 
 

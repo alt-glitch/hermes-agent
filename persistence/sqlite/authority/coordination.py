@@ -1,4 +1,4 @@
-"""``CoordinationRepository`` on SQLite: the compression lock, the turn lease, the hygiene streak, session handoffs and
+"""``SQLiteCoordinationRepository`` on SQLite: the compression lock, the turn lease, the hygiene streak, session handoffs and
 the delegation ledger of the bound profile's ``state.db`` (the delivery-obligation verbs come from
 ``DeliveryObligationVerbs``), each verb one transaction of the store or of a ledger through the store holder.
 
@@ -195,6 +195,10 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     # ── compression lock ────────────────────────────────────────────────────
 
     def try_acquire_compression_lock(self, *, session_id: SessionId, holder: str, ttl_seconds: float = 300.0) -> bool:
+        """One write: a row expired before now or held by a provably dead ``pid=`` holder is deleted, then
+        insert-or-ignore ours; True when the row names ``holder`` (a live holder's re-acquire keeps its expiry). An
+        empty ``session_id`` is False with no write; an empty holder is admitted. A store failure is logged and reads
+        as False; a replaced store raises :class:`persistence.StoreReplaced`."""
         if not session_id:
             return False
         now = time.time()
@@ -236,6 +240,8 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             return False
 
     def release_compression_lock(self, *, session_id: SessionId, holder: str) -> None:
+        """Delete the row while it names ``holder``; idempotent; an empty ``session_id`` does nothing; a store failure
+        is logged; a replaced store raises :class:`persistence.StoreReplaced`."""
         if not session_id:
             return
         self._write_sql_logged(
@@ -244,6 +250,8 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             (session_id, holder))
 
     def get_compression_lock_holder(self, *, session_id: SessionId) -> Optional[str]:
+        """The holder of an unexpired (``expires_at >= now``) lock, else None; an empty id is None without a read. A
+        store failure raises; it never reads as no holder."""
         if not session_id:
             return None
         with translated():
@@ -256,6 +264,10 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
 
     def try_acquire_turn_lease(self, *, session_id: SessionId, holder: str, ttl_seconds: float = 300.0,
                                patience_s: Optional[float] = None) -> bool:
+        """One write: sweep rows expired more than :data:`TURN_LEASE_SWEEP_GRACE_SECONDS` ago, resolve the conversation
+        key, reclaim an expired (``expires_at <= now``) or dead-holder row, insert-or-ignore ours with a TTL of at
+        least 0.1 s; True when the row names ``holder``. Empty arguments are False with no write. ``patience_s`` is
+        the write patience; exhausted patience raises :class:`persistence.StoreContention`."""
         if not session_id or not holder:
             return False
         now = time.time()
@@ -293,6 +305,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             return bool(store._execute_write(_do, patience_s=patience_s))
 
     def release_turn_lease(self, *, session_id: SessionId, holder: str) -> None:
+        """Delete the conversation's row while it names ``holder``; idempotent; empty arguments do nothing."""
         if not session_id or not holder:
             return
         store = self._store.holder()
@@ -305,6 +318,8 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             store._execute_write(_do)
 
     def turn_lease_expires_at(self, *, session_id: SessionId, holder: str) -> Optional[float]:
+        """The committed ``expires_at`` of ``holder``'s turn lease on the conversation, else None; empty arguments are
+        None."""
         if not session_id or not holder:
             return None
         store = self._store.holder()
@@ -316,6 +331,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
         return float(row[0]) if row else None
 
     def list_active_turn_lease_ids(self) -> tuple[SessionId, ...]:
+        """Conversation ids holding a live (unexpired, live-holder) turn lease; never raises."""
         now = time.time()
         try:
             store = self._store.holder()
@@ -336,6 +352,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     # ── hygiene streak ──────────────────────────────────────────────────────
 
     def increment_hygiene_failure_streak(self, *, session_key: str) -> int:
+        """Upsert ``+1`` and return the new streak in one write; an empty key returns 1 without a write."""
         if not session_key:
             return 1
         def _do(conn):
@@ -354,6 +371,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             return self._store.holder()._execute_write(_do)
 
     def reset_hygiene_failure_streak(self, *, session_key: str) -> None:
+        """Delete the streak row; an empty key does nothing."""
         if not session_key:
             return
         with translated():
@@ -362,6 +380,10 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     # ── handoffs ────────────────────────────────────────────────────────────
 
     def request_handoff(self, *, session_id: SessionId, platform: str, require_settled: bool = False) -> bool:
+        """Arm ``pending`` for ``platform`` and clear the error while no handoff is in flight (state none, ``completed``
+        or ``failed``); False for an in-flight handoff or no such session. With ``require_settled`` the same write
+        first runs :meth:`check_handoff_settled`'s condition and raises its
+        :class:`persistence.core.errors.HandoffUnsettled` with nothing written, an in-flight handoff included."""
         holder = self._store.holder()
         def _do(conn):
             if require_settled:
@@ -374,11 +396,18 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             return holder._execute_write(_do) > 0
 
     def check_handoff_settled(self, *, session_id: SessionId) -> None:
+        """In a write transaction: raise :class:`persistence.core.errors.HandoffUnsettled` while durable work owns the
+        session's runtime lineage (the session, its physical target, its local owner and their compression
+        relatives): ``unknown_execution`` for an admission or worker execution whose outcome is unknown,
+        ``session_busy`` for a queued or started admission, a registered or running worker, or a live turn lease or
+        compression lock on a member compression has not closed. Ids are checked in sorted order, each admission and
+        worker first, then its leases. Writes nothing; a missing session passes."""
         holder = self._store.holder()
         with translated():
             holder._execute_write(lambda conn: _require_settled(holder, conn, session_id))
 
     def claim_handoff(self, *, session_id: SessionId) -> bool:
+        """``pending`` to ``running``; True when this call moved it."""
         with translated():
             return self._store.holder()._write_rowcount(
                 "UPDATE sessions SET handoff_state = 'running' WHERE id = ? AND handoff_state = 'pending'",
@@ -386,6 +415,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             ) > 0
 
     def complete_handoff(self, *, session_id: SessionId) -> None:
+        """State ``completed``, error cleared, unconditionally."""
         with translated():
             self._store.holder()._write_sql(
                 "UPDATE sessions SET handoff_state = 'completed', handoff_error = NULL WHERE id = ?",
@@ -422,6 +452,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
         return tuple(SessionId(sid) for sid in ids)
 
     def get_handoff(self, *, session_id: SessionId) -> Optional[HandoffState]:
+        """The handoff columns, or None for a missing session or one with no handoff state; never raises."""
         try:
             row = self._store.holder()._read_one(
                 "SELECT handoff_state, handoff_platform, handoff_error FROM sessions WHERE id = ?",
@@ -434,6 +465,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             return None
 
     def list_pending_handoffs(self) -> tuple[PendingHandoff, ...]:
+        """Every ``pending`` handoff, oldest ``started_at`` first; never raises."""
         try:
             rows = self._store.holder()._read_all(
                 "SELECT s.*, COALESCE(sp.prompt, s.system_prompt) AS _system_prompt_resolved FROM sessions s "
@@ -446,6 +478,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             return ()
 
     def has_pending_handoffs(self) -> bool:
+        """Whether any session is ``pending``."""
         with translated():
             return self._store.holder()._read_one(
                 "SELECT 1 FROM sessions WHERE handoff_state = 'pending' LIMIT 1") is not None
@@ -457,6 +490,8 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
                                    origin_ui_session_id: str, parent_session_id: Optional[SessionId],
                                    dispatched_at: float, owner: OwnerStamp, task: JsonValue,
                                    origin_session_id: str = '') -> None:
+        """Insert or replace the row: state ``running``, delivery ``pending`` with 0 attempts, ``updated_at`` now, the
+        owner stamp and the task payload."""
         now = time.time()
         def _do(conn):
             conn.execute("""INSERT OR REPLACE INTO async_delegations
@@ -505,6 +540,9 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     def record_delegation_completion(self, *, delegation_id: DelegationId, state: str, completed_at: float,
                                      event: JsonValue, result: JsonValue,
                                      delivery: Literal["pending", "delivered"] = "pending") -> None:
+        """Store the state, completion time, ``updated_at`` now, the caller-redacted event and result, and ``delivery``
+        (``delivered``: recorded, never offered); a missing row writes nothing. A delivery outside
+        :data:`COMPLETION_DELIVERIES` is refused ``invalid_params`` with nothing written."""
         if delivery not in COMPLETION_DELIVERIES:
             raise AuthorityRefusal("invalid_params", field="delivery")
         now = time.time()
@@ -541,6 +579,12 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     def recover_abandoned_delegations(self, *, recoveries: Sequence[DelegationRecovery],
                                       subagent_recoveries: Sequence[SubagentRecovery] = (),
                                       limits: Optional[SubagentLimits] = None) -> int:
+        """Boot recovery in one write. First each subagent recovery whose record is still ``running`` or ``claimed`` and
+        stamped with its dead owner is written as given, with ``limits`` applied after each when given
+        (:meth:`SQLiteCoordinationRepository.apply_subagent_limits`); others are skipped. Then each
+        delegation recovery whose row still has its expected state and ``updated_at`` becomes ``unknown`` with the
+        given event, result and completion time, ``updated_at`` now and the recovery's delivery; others are skipped.
+        Returns the delegation rows written."""
         now = time.time()
         def _do(conn):
             recover_subagents(conn, subagent_recoveries, limits, now)
@@ -559,6 +603,9 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
 
     # Every finished, undelivered completion to replay, oldest first; one past the replay age cap is dropped.
     def take_replayable_completions(self) -> tuple[PendingCompletion, ...]:
+        """One write over the startup select (state not ``running``, delivery ``pending``, an event; completion time
+        then id): rows older than :data:`DELEGATION_REPLAY_MAX_AGE_SECONDS` are dropped with their claim cleared, the
+        rest returned."""
         now = time.time()
         def _do(conn):
             rows = conn.execute("""SELECT delegation_id, event_json, completed_at, dispatched_at
@@ -574,6 +621,11 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     def sweep_orphaned_completions(self, *, now: float, exclude_ids: frozenset[DelegationId] = frozenset(),
                                    dead_owners: frozenset[RecordedOwner],
                                    lost_ids: frozenset[DelegationId] = frozenset()) -> tuple[PendingCompletion, ...]:
+        """One write over the orphan candidates (terminal, pending, an event, idle past
+        :data:`DELEGATION_ORPHAN_STALE_SECONDS`, no claim younger than :data:`DELEGATION_CLAIM_STALE_SECONDS`): rows
+        outside ``lost_ids`` (the caller's lost in-memory copies) that are in ``exclude_ids`` or whose owner is not
+        in ``dead_owners`` are skipped, spent rows (``attempts >= 8``) and rows older than 48 h are dropped, the rest
+        returned."""
         def _do(conn):
             rows = conn.execute("""SELECT delegation_id, event_json, completed_at, dispatched_at,
                           owner_pid, owner_started_at, delivery_attempts
@@ -607,14 +659,10 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
         with translated():
             return self._ledger_write(_do)
 
-    def mark_delegation_delivered(self, *, delegation_id: DelegationId) -> bool:
-        now = time.time()
-        return self._update_delivery(
-            """UPDATE async_delegations SET delivery_state='delivered', delivered_at=?, updated_at=?
-               WHERE delegation_id=? AND delivery_state!='delivered'""", (now, now, delegation_id))
-
     # Claim a pending completion for delivery (a stale claim is taken over); each claim spends one attempt.
     def claim_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
+        """Claim a pending completion with no claim or a stale one, spending one attempt; a missing row is True with no
+        write."""
         now = time.time()
         def _do(conn):
             row = conn.execute(
@@ -652,6 +700,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
 
     # Give the claim back and refund the attempt it spent.
     def defer_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
+        """Under this claim: clear it and refund one attempt (not below 0)."""
         return self._update_delivery("""UPDATE async_delegations SET delivery_claim=NULL,
                       delivery_claimed_at=NULL, delivery_attempts=MAX(0, delivery_attempts-1),
                       updated_at=?
@@ -659,6 +708,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
             (time.time(), delegation_id, claim_id))
 
     def drop_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
+        """Under this claim: delivery ``dropped``."""
         return self._update_delivery("""UPDATE async_delegations SET delivery_state='dropped',
                       updated_at=?, delivery_claim=NULL,
                       delivery_claimed_at=NULL
@@ -666,6 +716,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
                  AND delivery_claim=?""", (time.time(), delegation_id, claim_id))
 
     def complete_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
+        """Under this claim: delivery ``delivered`` with ``delivered_at`` stamped."""
         now = time.time()
         return self._update_delivery("""UPDATE async_delegations SET delivery_state='delivered',
                       delivered_at=?, updated_at=?, delivery_claim=NULL,
@@ -676,6 +727,8 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     # A delivered completion goes back to pending (dropped once its attempts are spent); the caller offers the
     # returned completion after the commit.
     def reopen_admitted_completion(self, *, delegation_id: DelegationId) -> Optional[PendingCompletion]:
+        """One write: a delivered row with a spent budget becomes ``dropped`` (None); a delivered row with an event
+        returns to ``pending`` and is returned, or dropped when older than 48 h (None)."""
         now = time.time()
         def _do(conn):
             exhausted = conn.execute("""UPDATE async_delegations SET delivery_state='dropped', updated_at=?
@@ -699,6 +752,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
 
     # The cleanup of a dispatch whose submit was never scheduled.
     def delete_unscheduled_delegation(self, *, delegation_id: DelegationId) -> None:
+        """Delete the row unconditionally."""
         def _do(conn):
             conn.execute("DELETE FROM async_delegations WHERE delegation_id=?", (delegation_id,))
         with translated():
@@ -706,6 +760,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
 
     # The caller redacts ``result``.
     def get_delegation(self, *, delegation_id: DelegationId) -> Optional[DelegationRecord]:
+        """The ledger row, or None."""
         def _read(conn):
             return conn.execute("""SELECT origin_session, state, dispatched_at, completed_at,
                           result_json, delivery_state, delivery_attempts,
@@ -722,6 +777,8 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     # tasks.
     def list_finished_delegations(self, *, origin_ui_session_id: str = '', parent_session_id: str = '',
                                   limit: int = 20, now: Optional[float] = None) -> tuple[FinishedDelegationRow, ...]:
+        """Terminal rows matching either selector completed within :data:`DELEGATION_FAILURE_WINDOW_SECONDS`, newest
+        first, at most ``limit``; no selector returns () without a read."""
         selectors = [(col, val) for col, val in (
             ("origin_ui_session_id", origin_ui_session_id), ("parent_session_id", parent_session_id)) if val]
         if not selectors:
@@ -744,6 +801,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     # The candidates of ``recover_abandoned_delegations``, with the ``updated_at`` its conditional update
     # compares.
     def list_inflight_delegations(self) -> tuple[InflightDelegation, ...]:
+        """One read: every ``running`` delegation row."""
         def _read(conn):
             return conn.execute("""SELECT delegation_id, origin_session, origin_ui_session_id,
                           parent_session_id, dispatched_at, owner_pid,
@@ -760,6 +818,7 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
                  result_json, last_state, updated_at) in rows)
 
     def has_replayable_completions(self) -> bool:
+        """One read: whether :meth:`take_replayable_completions` has a row to return or drop."""
         def _read(conn):
             return conn.execute("""SELECT 1 FROM async_delegations
                    WHERE state != 'running' AND delivery_state='pending' AND event_json IS NOT NULL
@@ -767,20 +826,9 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
         with translated():
             return self._ledger_read(_read) is not None
 
-    # The owner stamps of the completions ``sweep_orphaned_completions`` would consider.
-    def list_orphan_completion_owners(self, *, now: float) -> frozenset[RecordedOwner]:
-        def _read(conn):
-            return conn.execute("""SELECT DISTINCT owner_pid, owner_started_at
-                   FROM async_delegations
-                   WHERE state!='running' AND delivery_state='pending'
-                     AND event_json IS NOT NULL AND updated_at < ?
-                     AND (delivery_claim IS NULL OR delivery_claimed_at < ?)""",
-                (now - DELEGATION_ORPHAN_STALE_SECONDS, now - DELEGATION_CLAIM_STALE_SECONDS)).fetchall()
-        with translated():
-            rows = self._ledger_read(_read)
-        return frozenset(RecordedOwner(pid=pid, started_at=started) for pid, started in rows)
-
     def list_orphan_completions(self, *, now: float) -> tuple[OrphanCompletion, ...]:
+        """One read: every orphan-completion candidate (``sweep_orphaned_completions``'s predicate), by completion time
+        then id."""
         def _read(conn):
             return conn.execute("""SELECT delegation_id, owner_pid, owner_started_at, updated_at
                    FROM async_delegations
@@ -800,6 +848,8 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
     def list_orphan_completion_offers(self, *, now: float, exclude_ids: frozenset[DelegationId] = frozenset(),
                                       dead_owners: frozenset[RecordedOwner],
                                       lost_ids: frozenset[DelegationId] = frozenset()) -> tuple[PendingCompletion, ...]:
+        """One read: what :meth:`sweep_orphaned_completions` returns for the same arguments, without its drops, so the
+        caller offers them before the sweep commits."""
         def _read(conn):
             return conn.execute("""SELECT delegation_id, event_json, completed_at, dispatched_at,
                           owner_pid, owner_started_at, delivery_attempts
@@ -822,6 +872,8 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
 
     # The completion ``reopen_admitted_completion`` returns, read before the reopen commits.
     def get_admitted_completion(self, *, delegation_id: DelegationId) -> Optional[PendingCompletion]:
+        """One read: what :meth:`reopen_admitted_completion` returns, without its write, so the caller offers it before
+        the reopen commits."""
         def _read(conn):
             return conn.execute("""SELECT event_json, completed_at, dispatched_at, delivery_attempts
                    FROM async_delegations

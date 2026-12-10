@@ -1,4 +1,4 @@
-"""Contract cases for ``SessionRuntimeRepository.delete_footprint`` and the target walk ``mutate`` runs for ``Delete``.
+"""Contract cases for ``SQLiteSessionRuntimeRepository.delete_footprint`` and the target walk ``mutate`` runs for ``Delete``.
 
 Children are compared as sets: the read defines no order.
 """

@@ -1,4 +1,4 @@
-"""``HostedRoomReplicaRepository`` on SQLite: replicated room logs and the authority takeover primitives in the file ``placement`` names.
+"""``SQLiteHostedRoomReplicaRepository`` on SQLite: replicated room logs and the authority takeover primitives in the file ``placement`` names.
 
 The replica verbs open the file with the rooms step, then the replica tables, before the transaction; ``ingest_page`` and ``promote_replica`` run the replica DDL again first inside it. ``demote_room`` opens it with the rooms step only.
 """
@@ -132,6 +132,10 @@ class SQLiteHostedRoomReplicaRepository:
 
     # The caller validates the page first. Stores its unseen events in order, refusing an older epoch or a gap.
     def ingest_page(self, *, placement: HostedPlacement, room_id: str, room_name: str, members_json: str, page: ReplicaPage, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Store one page idempotently in one write: the replica cap (``ReplicaError('replica room capacity
+        exhausted')``), epoch regression (``ReplicaEpochRegressionError``), a gap (``ReplicaGapError('page skips
+        sequences the replica has not stored')``), the 256 MiB event budget, then the events and the replica row.
+        Returns ``{room_id, stored_seq, ingested, authority, caught_up}``."""
         events = list(page.events)
         authority = {"gateway_id": page.authority_gateway_id, "epoch": page.authority_epoch}
         now = clock(now)
@@ -170,6 +174,10 @@ class SQLiteHostedRoomReplicaRepository:
 
     # The caller validates the arguments first. Makes the replica a local room at the next epoch, logging the claim.
     def promote_replica(self, *, placement: HostedPlacement, room_id: str, local_gateway_id: str, reason: str = 'authority-unreachable', now: float | None = None) -> Mapping[str, JsonValue]:
+        """Continue a replicated room on this gateway at ``epoch + 1`` in one write: the replica
+        (``ReplicaError('replica not found')``), not already ours, no live or retired room of that id
+        (``RoomConflictError``), then the room row, the copied log and the ``authority.claimed`` event; the replica
+        is dropped."""
         now = clock(now)
         local_gateway = local_gateway_id
 
@@ -214,6 +222,9 @@ class SQLiteHostedRoomReplicaRepository:
 
     # The caller validates the arguments first. Hands the room to a newer observed authority with a loss event.
     def demote_room(self, *, placement: HostedPlacement, room_id: str, observed_gateway_id: str, observed_epoch: int, local_gateway_id: str, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Fence this gateway's stale room authority against a newer observed epoch in one write: the same lineage
+        replays with ``idempotent=True``; an older epoch refuses ``ReplicaEpochRegressionError``; a room this gateway
+        does not hold refuses ``ReplicaError``; else the ``authority.lost`` event and the room's new authority."""
         now = clock(now)
         local_gateway = local_gateway_id
 
@@ -249,6 +260,7 @@ class SQLiteHostedRoomReplicaRepository:
 
     # The caller validates the arguments first; refuses a room with no replica.
     def replica_state(self, *, placement: HostedPlacement, room_id: str) -> Mapping[str, JsonValue]:
+        """The stored replica's coverage and authority, else ``ReplicaError('replica not found')``."""
         with translated():
             row = self._files._hosted_read(placement, lambda conn: conn.execute(_SELECT_REPLICA, (room_id,)).fetchone())
         if row is None:

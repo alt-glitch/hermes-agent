@@ -1,6 +1,6 @@
-"""Contract cases for ``persistence.conversation.usage.UsageRepository``.
+"""Contract cases for ``SQLiteUsageRepository``.
 
-Runs against every registered backend from the shared fixture. Sessions are minted through the sessions capability (``store.sessions.create``), never through the seeding seam, because the lineage walk and the model and ``model_config`` promises are about real session rows. The session row's accounting columns are read through ``SessionRepository.get``. Each case asserts one outcome: queued deltas apply in queue order (the last queued route is the recent route), deltas flushed once equal the same deltas flushed one by one, an empty flush writes nothing, two callers queueing into one session sum, an apply failure is logged and dropped; ``set_billing_route`` replaces provider and base URL, keeps the mode on ``None``, leaves the model, ``model_config`` and stored prompt alone, is not undone by later deltas, and ignores an unknown id; ``auxiliary_usage_by_task`` sums over the lineage chain cut at a branch, excludes main-loop rows, keys by task, and never crosses scopes; a per-turn route ``task`` counts in the session but never becomes the recent route.
+Runs against every registered backend from the shared fixture. Sessions are minted through the sessions capability (``store.sessions.create``), never through the seeding seam, because the lineage walk and the model and ``model_config`` promises are about real session rows. The session row's accounting columns are read through ``SQLiteSessionRepository.get``. Each case asserts one outcome: queued deltas apply in queue order (the last queued route is the recent route), deltas flushed once equal the same deltas flushed one by one, an empty flush writes nothing, two callers queueing into one session sum, an apply failure is logged and dropped; ``set_billing_route`` replaces provider and base URL, keeps the mode on ``None``, leaves the model, ``model_config`` and stored prompt alone, is not undone by later deltas, and ignores an unknown id; ``auxiliary_usage_by_task`` sums over the lineage chain cut at a branch, excludes main-loop rows, keys by task, and never crosses scopes; a per-turn route ``task`` counts in the session but never becomes the recent route.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ class Accounting:
 
 
 def accounting(store: Any, session_id: str) -> Optional[Accounting]:
-    """The session row's counters and cost fields through ``SessionRepository.get``; ``None`` for an unknown session."""
+    """The session row's counters and cost fields through ``SQLiteSessionRepository.get``; ``None`` for an unknown session."""
     record = store.sessions.get(SessionId(session_id))
     if record is None:
         return None
@@ -61,7 +61,7 @@ def accounting(store: Any, session_id: str) -> Optional[Accounting]:
 
 
 def billing_route(store: Any, session_id: str) -> Optional[tuple[Optional[str], Optional[str], Optional[str]]]:
-    """The session row's stored (provider, base URL, mode) through ``SessionRepository.get``; ``None`` for an unknown session."""
+    """The session row's stored (provider, base URL, mode) through ``SQLiteSessionRepository.get``; ``None`` for an unknown session."""
     record = store.sessions.get(SessionId(session_id))
     return None if record is None else (record.billing_provider, record.billing_base_url, record.billing_mode)
 

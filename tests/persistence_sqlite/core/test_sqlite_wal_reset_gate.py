@@ -287,7 +287,6 @@ class TestNoDowngradeUnderConcurrentOpeners:
             sqlite_support, "is_sqlite_wal_reset_vulnerable",
             lambda version_info=None: False,
         )
-        monkeypatch.setattr(sqlite_support, "resolve_journal_mode", lambda: "delete")
         db = tmp_path / "cfg_delete.db"
         seed = sqlite3.connect(str(db))
         try:
@@ -308,7 +307,8 @@ class TestNoDowngradeUnderConcurrentOpeners:
                 with pytest.raises(
                     sqlite3.OperationalError, match="refusing to downgrade"
                 ):
-                    apply_wal_with_fallback(conn, db_label="cfg_delete.db")
+                    apply_wal_with_fallback(conn, db_label="cfg_delete.db", options=sqlite_support.DatabaseOptions(
+                        journal_mode="delete", journal_mode_explicit=True))
             finally:
                 conn.close()
         finally:

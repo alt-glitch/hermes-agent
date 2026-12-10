@@ -5,12 +5,7 @@ import time
 
 from persistence.core.errors import AuthorityRefusal
 from persistence.sqlite._schema_ddl import _MERGE_DISPLAY_META
-
-
-def escape_like(text: str) -> str:
-    """Escape LIKE wildcards (``%``, ``_``) so derived text matches literally; pair with ``ESCAPE '\\'``.
-    ``_`` is common in branch names/titles/paths and a substring match must not silently widen."""
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+from persistence.sqlite._state.common import escape_like
 
 
 _IDENTITY_FIELDS = frozenset({

@@ -21,7 +21,8 @@ def test_created_lineage_marker_is_returned_and_can_be_inherited(backend, scope_
     assert inherited.model_config == created.model_config
     assert (inherited.lineage_kind, inherited.lineage_origin_id) == (kind, "parent")
     assert store_a.lineage.is_fork_child("continuation") is False
-    assert store_a.lineage.tip("child") == "child"
+    # The inherited marker names the grandparent, so the continuation continues the child's compression chain.
+    assert store_a.lineage.tip("child") == "continuation"
 
 
 def test_compaction_merges_and_removes_lineage_markers_with_config(backend, scope_a):

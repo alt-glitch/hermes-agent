@@ -1,4 +1,4 @@
-"""Contract suite for ``WorkerExecutionRepository``: registration, adoption, the claim check and the execution reads.
+"""Contract suite for ``SQLiteWorkerExecutionRepository``: registration, adoption, the claim check and the execution reads.
 
 The receipt transaction every worker write shares is pinned in ``test_worker_receipt_contract.py``; the usage, finish, child and turn-lease operations in ``test_worker_operations_contract.py``. Construction goes through public verbs only (``tests/contracts/workers/_support.py``).
 """

@@ -74,12 +74,12 @@ def test_wal_probe_unknown_never_emits_set_pragma(monkeypatch, tmp_path, caplog)
         try:
             with caplog.at_level(logging.WARNING, logger="sqlite_support"):
                 assert apply_wal_with_fallback(conn, db_label="probe-unknown.db") == "wal"
-            assert conn.pragmas == []  # nothing touched while ownership is unproven
+            assert [p for p in conn.pragmas if "journal_mode" in p.lower()] == []  # nothing touched while ownership is unproven
             assert sibling.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
             assert any("could not verify the on-disk journal mode" in r.getMessage() for r in caplog.records)
             with pytest.raises(WalUnsupportedError, match="could not verify the on-disk journal mode"):
                 apply_wal_with_fallback(conn, db_label="probe-unknown.db", require_wal=True)
-            assert conn.pragmas == []
+            assert [p for p in conn.pragmas if "journal_mode" in p.lower()] == []
         finally:
             conn.close()
     finally:
@@ -318,7 +318,7 @@ def test_real_db_openers_honor_configured_delete(monkeypatch, tmp_path):
         lambda conn: conn.execute("PRAGMA journal_mode").fetchone()[0].lower()
     )
 
-    session_db = StoreHolder(db_path=tmp_path / "state.db")
+    session_db = StoreHolder(db_path=tmp_path / "state.db", options=sqlite_support.process_database_options())
     try:
         observed["session_db"] = session_db._conn.execute(
             "PRAGMA journal_mode"

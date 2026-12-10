@@ -1,4 +1,4 @@
-"""``SessionRuntimeRepository`` on SQLite: the epoch and the chat and deferred pick writes each open exactly one write
+"""``SQLiteSessionRuntimeRepository`` on SQLite: the epoch and the chat and deferred pick writes each open exactly one write
 transaction, which a write that fails right after its first mutating statement leaves unchanged, and marking a deferred
 pick asked refuses an undecodable compare value.
 """

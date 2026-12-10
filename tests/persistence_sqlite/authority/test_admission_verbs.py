@@ -1,4 +1,4 @@
-"""``AdmissionRepository`` on SQLite: each verb is one transaction, a failure inside a write rolls every table back, and
+"""``SQLiteAdmissionRepository`` on SQLite: each verb is one transaction, a failure inside a write rolls every table back, and
 each read opens one read context. Verbs that reach a conversation body are in ``test_admission_conversation.py``; the
 hosted member check is in ``test_admission_hosted.py``."""
 

@@ -13,6 +13,7 @@ import pytest
 import hermes_yaml as yaml
 
 from persistence.sqlite._holder import StoreHolder
+from sqlite_support import process_database_options
 from persistence.sqlite.conversation._store.messages import append_message
 from persistence.sqlite.conversation._store.sessions import create_session, list_sessions_rich, session_count
 
@@ -34,7 +35,7 @@ def delete_mode_db(tmp_path, monkeypatch):
     home.mkdir()
     (home / "config.yaml").write_text(yaml.safe_dump({"database": {"journal_mode": "delete"}}), encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(home))
-    db = StoreHolder(db_path=home / "state.db")
+    db = StoreHolder(db_path=home / "state.db", options=process_database_options())
     assert db._wal_active is False
     assert db._conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "delete"
     create_session(db, "s1", source="cli")

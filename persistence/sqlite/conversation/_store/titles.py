@@ -9,14 +9,12 @@ from persistence.sqlite._schema import (
     next_title_in_lineage,
 )
 from persistence.sqlite._holder import StoreHolder
-from persistence.sqlite._schema_ddl import _COMPRESSION_CHILD_SQL, _non_continuation_child_sql
 from persistence.sqlite.conversation._store.compression import _compression_tip_on, get_compression_tip
 from persistence.sqlite.conversation._store.core import CANONICAL_BOT_CHAT_TITLE, MAX_TITLE_LENGTH, _session_row_dict
 from persistence.sqlite.conversation._store.rules import _sanitize_surrogates
 from persistence.sqlite.conversation._store.sessions import _EMPTY_SESSION_WHERE, _LINEAGE_CTE_SQL, get_session
-from persistence.sqlite.conversation._store.sql_common import (
-    _RECOVERABLE_END_REASONS, _RECOVERABLE_END_REASONS_SQL, escape_like as _escape_like,
-)
+from persistence.sqlite.conversation._store.sql_common import _RECOVERABLE_END_REASONS, _RECOVERABLE_END_REASONS_SQL
+from persistence.sqlite._state.common import escape_like as _escape_like
 
 
 def bot_chat_title_released(archived: Any, auto_archived: Any, tip_end_reason: Optional[str]) -> bool:
@@ -48,21 +46,15 @@ def sanitize_title(title: Optional[str]) -> Optional[str]:
 
 
 def _is_compression_ancestor(holder: StoreHolder, conn, *, ancestor_id: str, descendant_id: str) -> bool:
-    """True if *ancestor_id* is a compression predecessor of *descendant_id*, via the
-    canonical continuation edge ``_COMPRESSION_CHILD_SQL`` (excludes delegate/branch
-    children that also carry ``parent_session_id``, even under a compressed parent)."""
+    """True if *ancestor_id* is an earlier segment of *descendant_id*'s chain on its parent path."""
     if not ancestor_id or not descendant_id or ancestor_id == descendant_id:
         return False
-    edge = _COMPRESSION_CHILD_SQL.format(a="child") + _non_continuation_child_sql("child.", "parent.id")
-    return conn.execute(f"""
+    return conn.execute("""
             WITH RECURSIVE ancestors(id) AS (
                 SELECT ?
                 UNION
-                SELECT parent.id
-                FROM ancestors a
-                JOIN sessions child ON child.id = a.id
-                JOIN sessions parent ON parent.id = child.parent_session_id
-                WHERE {edge}
+                SELECT child.parent_session_id FROM ancestors a JOIN sessions child ON child.id = a.id
+                WHERE child.lineage_root_id <> child.id
             )
             SELECT 1 FROM ancestors WHERE id = ? AND id != ? LIMIT 1
             """, (descendant_id, ancestor_id, descendant_id)).fetchone() is not None

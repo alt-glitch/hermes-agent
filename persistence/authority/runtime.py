@@ -1,6 +1,6 @@
 """Session runtime authority: the store-wide epoch, receipted session mutations, deferred and chat picks, the frozen-policy refresh, retirement reads and the ledger-gated ends.
 
-``SessionRuntimeRepository.mutate`` is one operation over the closed :data:`MutationCommand` union, one typed command per mutation operation. Each command's ``payload()`` is the operation's wire payload, so the receipt key and digest (:func:`mutation_receipt_key`) and the stored receipt are computed over that payload. :func:`parse_mutation` validates an operation and its payload and returns the typed command.
+``SQLiteSessionRuntimeRepository.mutate`` is one operation over the closed :data:`MutationCommand` union, one typed command per mutation operation. Each command's ``payload()`` is the operation's wire payload, so the receipt key and digest (:func:`mutation_receipt_key`) and the stored receipt are computed over that payload. :func:`parse_mutation` validates an operation and its payload and returns the typed command.
 
 Owner checks arrive as data: ``live_guard`` is the gateway's runtime-coordination verdict, raised after the receipt replay, existence, revision and generation checks and the delete target walk; ``history`` is the history-control write, run inside the same transaction right after that point and before the mutation is applied.
 """
@@ -54,7 +54,6 @@ __all__ = [
     "Rewind",
     "RoomGenerations",
     "SessionGone",
-    "SessionRuntimeRepository",
     "SessionRuntimeState",
     "Sidebar",
     "StoredDeferredPick",
@@ -265,7 +264,7 @@ class Rename(_Command):
 
 @dataclass(frozen=True, slots=True)
 class Archive(_Command):
-    """``archive``: archive or restore the conversation; archiving retires the canonical Bot Chat as ``SessionRepository.set_archived`` does."""
+    """``archive``: archive or restore the conversation; archiving retires the canonical Bot Chat as ``SQLiteSessionRepository.set_archived`` does."""
 
     archived: bool
     operation: ClassVar[str] = "archive"
@@ -321,7 +320,7 @@ def parse_project_membership(value: Any) -> ProjectMembership:
 
 @dataclass(frozen=True, slots=True)
 class Sidebar(_Command):
-    """``sidebar``: any of the :data:`METADATA_FIELDS` plus ``project_membership``; ``archived=True`` retires the canonical Bot Chat as ``SessionRepository.set_archived`` does."""
+    """``sidebar``: any of the :data:`METADATA_FIELDS` plus ``project_membership``; ``archived=True`` retires the canonical Bot Chat as ``SQLiteSessionRepository.set_archived`` does."""
 
     title: str | None = None
     archived: bool | None = None
@@ -593,117 +592,3 @@ class DeleteFootprint:
     children: tuple[SessionId, ...]
 
 
-@runtime_checkable
-class SessionRuntimeRepository(Protocol):
-    """The runtime authority of the handle's profile; every verb is one transaction."""
-
-    # Writes
-
-    def begin_epoch(self, *, instance_id: str) -> int:
-        """Advance the store's authority epoch (1 on first acquisition), record ``instance_id`` as holder, return it. The bump is a takeover and an owner captures the epoch once at boot, so the caller must own the profile: while another process holds the profile's gateway ownership the bump raises ``AuthorityRefusal('ownership_conflict', field='runtime_epoch')`` and the epoch is unchanged; a reservation this process holds is granted. A store with no profile directory (the reference backend) has no owner to fence out and never refuses."""
-        ...
-
-    def prepare_mutation(self, epoch: int, *, principal_id: str, session_id: str, request_id: str, expected_revision: int, command: MutationCommand, expected_generation: int | None = None, live_guard: GateRefusal | None = None) -> LocalSnapshot | MutationOutcome:
-        """``mutate``'s checks up to ``live_guard``, then the local snapshot (``runtime_coordination_required`` without a policy receipt; ``require_target_advanceable`` on the session and its target); a ``Branch`` also requires both idle. An exact retry returns its stored ``MutationOutcome``."""
-        ...
-
-    def mutate(self, epoch: int, *, principal_id: str, session_id: str, request_id: str, expected_revision: int, command: MutationCommand, expected_generation: int | None = None, live_guard: GateRefusal | None = None, history: HistoryWrite | None = None, prepared: PreparedMutation | None = None, media_root: str | None = None, owner: OwnerRule | None) -> MutationOutcome:
-        """Commit one closed mutation and its retry receipt.
-
-        Before the write: identity texts, ``expected_revision``, the command (``parse_mutation`` of its payload), ``expected_generation`` (required for delete, rewind, reset, branch, model and compress), all ``invalid_params``. In the write: epoch; the receipt (another digest ``admission_conflict``; an exact retry returns it, ``replayed``); the session (``not_found``, except an import); revision (``revision_conflict``); generation (``stale_generation``); ``live_guard``; ``history``; the operation; every affected row's revision bumps; the receipt is stored. ``gone`` names the deleted ids, or the archived ones on a first archive. A ``Delete`` with ``keep_pinned`` refuses ``session_pinned`` when any row of its target walk is pinned, after the walk and before the idle check. ``media_root`` is read only by ``Delete``: the folder whose hosted documents the retirement of the deleted sessions' admissions records, as ``SessionRepository.delete`` takes it; it is in no command's payload, so it never enters the receipt digest. ``owner`` is the owner rule ``history`` and the ``Delete`` walk read stored owners by (as ``SessionBindingRepository.authorize_history`` takes it); it is in no payload either.
-        """
-        ...
-
-    def defer_model_pick(self, epoch: int, *, key: str, digest: str, session_id: str, pick: DeferredPick) -> dict[str, Any]:
-        """Keep ``pick`` in the session's deferred slot with its receipt: epoch; an exact retry returns its receipt; the session (``not_found``); the slot merge (a reasoning pick drops the slot model pick's own level; a model pick keeps an older level only when it carries none); the receipt ``{session_id, operation, status: deferred, <picked>, revision, execution_generation}``, where a model pick's ``model`` is ``pick.shown`` when given, else the payload's."""
-        ...
-
-    def forget_deferred_pick(self, session_id: str, *, stored: str) -> None:
-        """Delete the deferred slot while it still holds exactly ``stored``; no epoch fence."""
-        ...
-
-    def mark_deferred_pick_asked(self, session_id: str, *, stored: str, confirm: str) -> None:
-        """Store the slot with ``awaiting_confirm = confirm`` while it still holds exactly ``stored``; no epoch fence."""
-        ...
-
-    def replace_deferred_pick(self, session_id: str, *, stored: str, pick: Mapping[str, Any]) -> str:
-        """Store ``pick`` in canonical JSON as the slot while it still holds exactly ``stored``, and return that text whether or not it was stored: the caller's next compare token (gateway/session_deferred_pick.py:119-125). No epoch fence; an unencodable pick is ``invalid_params``."""
-        ...
-
-    def commit_chat_pick(self, epoch: int, *, key: str, digest: str, session_id: str, params: ChatPickParams, result: Mapping[str, Any]) -> dict[str, Any]:
-        """Bump the mount's revision and store ``result`` plus that revision as the receipt, re-checking the fences; an exact retry returns its receipt."""
-        ...
-
-    def commit_refreshed_policy(self, epoch: int, *, session_id: str, old: Mapping[str, Any], new: Mapping[str, Any], generation: int) -> int:
-        """The owner's config refresh of an idle session: epoch, the local snapshot, ``require_idle``; the stored policy must be ``old`` and ``runtime_generation`` ``generation`` (``revision_conflict``); ``new`` is written and the generation bumps; returns it."""
-        ...
-
-    def store_viewer_close(self, epoch: int, *, session_id: str, record: str) -> None:
-        """Store the pending viewer close under the epoch fence."""
-        ...
-
-    def forget_viewer_close(self, epoch: int, *, session_id: str, record: str) -> bool:
-        """Delete the stored close while it is exactly ``record``, under the epoch fence."""
-        ...
-
-    def forget_finished_viewer_closes(self, epoch: int) -> int:
-        """Under the epoch fence, in one write, delete every stored close whose session's local receipt decodes and names a row that is ended (not by compression), while the session has no queued, started or unknown admission and neither it nor that row a live worker (gateway/session_viewer_close.py::_requeue_if_busy forgets exactly those); returns how many went."""
-        ...
-
-    def end_unless_ledger_busy(self, session_id: str, *, session_key: str | None, end_reason: str) -> bool:
-        """End the row unless the ledger holds work for the session, its key, its ``local-`` chat id or its lineage owner; True when ended now or already ended. No epoch fence."""
-        ...
-
-    def end_after_settlement(self, epoch: int, *, session_id: str, admission_id: str, generation: int, admission_epoch: int, reason: str) -> bool:
-        """One conditional end: the epoch is current, ``runtime_generation`` is ``generation``, the admission is terminal on this session at ``(generation, admission_epoch)``, nothing on the session is pending, the row is open. Every miss is False."""
-        ...
-
-    # Reads
-
-    def current_epoch(self) -> int | None:
-        """The stored epoch, ``None`` before the first ``begin_epoch``."""
-        ...
-
-    def has_mutation_receipt(self, principal_id: str, session_id: str, request_id: str) -> bool:
-        """Whether a mutation receipt exists for the identity, whatever its digest."""
-        ...
-
-    def deferred_pick(self, session_id: str) -> StoredDeferredPick | None:
-        """The session's deferred slot."""
-        ...
-
-    def prepare_chat_pick(self, epoch: int, *, key: str, digest: str, session_id: str, params: ChatPickParams) -> dict[str, Any] | SessionRuntimeState:
-        """The stored receipt of an exact retry, else the fenced mount's counters: epoch, receipt (``admission_conflict``), session (``not_found``), revision (``revision_conflict``), generation (``stale_generation``)."""
-        ...
-
-    def policy_picks(self, session_id: str) -> set[str]:
-        """The policy operations (``model``, ``reasoning``, ``workspace``) the session's non-deferred receipts committed, its receipt's ``picks``, or its branch parent's picks below the branch's revision."""
-        ...
-
-    def retired_session(self, session_id: str) -> bool:
-        """Whether the id carries a retirement marker."""
-        ...
-
-    def first_generation(self, chain: GenerationChain, *, pinned: PinnedIdentity | None = None, start: int = 0) -> GenerationPick:
-        """From ``start``, the first generation whose id is not retired, or is retired and holds the ``pinned`` identity's tombstone, with its row's title, source and archived flag."""
-        ...
-
-    def expiring_retirements(self, session_ids: Sequence[str]) -> set[str]:
-        """The ids whose own marker is a sweep's (it ages out)."""
-        ...
-
-    def viewer_close(self, session_id: str) -> str | None:
-        """The stored close record."""
-        ...
-
-    def viewer_closes(self) -> list[tuple[str, str]]:
-        """``(session_id, record)`` of every stored close."""
-        ...
-
-    def pending_ledger_status(self, session_key: str) -> str | None:
-        """The status of a non-terminal admission targeted at ``session_key``, else of a non-terminal worker execution on it, else None, in one read (tui_gateway/session_lifecycle.py:142-143, :193-200). Which row answers when several of one kind match is unspecified."""
-        ...
-
-    def delete_footprint(self, session_id: SessionId, owner: OwnerRule | None) -> DeleteFootprint:
-        """In one read, the target walk ``mutate`` with ``Delete`` runs under ``owner`` (the id, its local conversation's segments, its compression chain in both directions within one history owner, delegate subtrees) and every row whose parent is one of the targets (gateway/session_history_mount.py:59-66). A missing row's targets are the id alone. Refuses ``AuthorityRefusal('storage_unavailable')`` when the walk's local receipt lineage does not validate."""
-        ...

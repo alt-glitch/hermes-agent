@@ -1,4 +1,4 @@
-"""``HostedRoomPeerRepository`` on SQLite: peer room links, grant revocations, peer reservations and remote-run
+"""``SQLiteHostedRoomPeerRepository`` on SQLite: peer room links, grant revocations, peer reservations and remote-run
 receipts in the file ``placement`` names, each write one transaction and each read one read context on it."""
 
 from __future__ import annotations
@@ -103,6 +103,13 @@ class SQLiteHostedRoomPeerRepository:
     # a replaced grant that outlives the new one is held as an owed revoke. The new grant's held row goes, and the
     # file holding the grant is then owner-only.
     def upsert_room_link_record(self, *, placement: HostedPlacement, record: RoomLinkRecord, max_links: int, hold_replaced: bool = False) -> None:
+        """Insert or replace the ``(room_id, member_id)`` link in one write; a new key when ``max_links`` links are
+        stored refuses ``HostedRoomError('too many stored room links')``. With ``hold_replaced``, a replaced grant
+        whose :func:`room_grant_hard_expiry` is later than the new grant's is kept, in the same write, as a held owed
+        revoke at that expiry (``owe_room_grant_revoke``'s bounds; a full member refuses ``HostedRoomError('too many
+        held group chat grant revokes')``). Then a held owed revoke of the new grant, if any, is dropped. The link
+        carries a grant, so on POSIX the placement's file is then made owner-only (``0600``); a failed mode change is
+        ignored."""
         def write(conn: sqlite3.Connection) -> None:
             existing = conn.execute(
                 "SELECT target_url, grant FROM hosted_room_links WHERE room_id=? AND member_id=?",
@@ -142,6 +149,7 @@ class SQLiteHostedRoomPeerRepository:
 
     # True when the link existed and took the new status.
     def update_room_link_status(self, *, placement: HostedPlacement, room_id: str, member_id: str, status: str, now: float | None = None) -> bool:
+        """Set a link's status and ``updated_at``; True when the link exists."""
         with translated():
             return self._files._hosted_write(placement, lambda conn: conn.execute(
                 "UPDATE hosted_room_links SET status=?, updated_at=? WHERE room_id=? AND member_id=?",
@@ -149,12 +157,16 @@ class SQLiteHostedRoomPeerRepository:
 
     # Deletes the room's links and returns how many.
     def delete_room_link_records(self, *, placement: HostedPlacement, room_id: str) -> int:
+        """Delete every link of the room; returns the deleted count."""
         with translated():
             return self._files._hosted_write(placement, lambda conn: conn.execute(
                 "DELETE FROM hosted_room_links WHERE room_id=?", (room_id,)).rowcount, immediate=True)
 
     # Revokes the scope's grants issued until now and the matching reservation; expired revocations go first.
     def revoke_room_grant_scope(self, *, placement: HostedPlacement, claims: RoomGrantClaims, expires_at: float, now: float | None = None) -> None:
+        """Revoke every grant issued at or before ``now`` for one exact room scope. Nothing is written when ``expires_at
+        <= now``; else one write: drop expired revocations, upsert the scope's row (``expires_at`` and
+        ``revoked_before`` only grow), revoke the matching peer reservation."""
         fields = asdict(claims)
         scope_key = room_grant_scope_key(fields)
         timestamp = _now(now)
@@ -184,6 +196,10 @@ class SQLiteHostedRoomPeerRepository:
 
     # The caller validates the claims first. Refuses a reservation a live one outranks, revokes older epochs, upserts.
     def reserve_peer_room(self, *, placement: HostedPlacement, claims: RoomGrantClaims, expires_at: float, now: float | None = None) -> None:
+        """Reserve a peer room for the claim's authority. ``expires_at <= now`` refuses ``HostedRoomError('peer room
+        reservation must expire in the future')`` before any write; then one write: drop expired reservations, refuse
+        ``AuthorityConflictError('peer room reservation authority changed')`` when a live reservation of the room and
+        profile or the member's own row outranks the claim, revoke lower-epoch reservations, upsert the row."""
         timestamp = _now(now)
         expiry = float(expires_at)
         if expiry <= timestamp:
@@ -222,6 +238,11 @@ class SQLiteHostedRoomPeerRepository:
 
     # Records a remote run once per receipt key; a repeat with the same run and session only moves ``updated_at``.
     def upsert_remote_run_receipt(self, *, placement: HostedPlacement, receipt: RemoteRunReceipt, now: float | None = None) -> None:
+        """Bind one logical peer task attempt to its remote run in one write: an existing receipt with another
+        ``run_id`` or ``session_id`` refuses ``HostedRoomError('remote run receipt conflicts with its logical
+        task')``, an identical one touches ``updated_at``; a new one is inserted and the work-record capture runs in
+        the same transaction, whose ``AuthorityHistoryError`` and ``HostedRoomError`` escape and roll the receipt
+        back."""
         timestamp = _now(now)
         identity = _remote_run_identity(receipt)
         immutable = (*identity, receipt.run_id, receipt.session_id)
@@ -248,6 +269,11 @@ class SQLiteHostedRoomPeerRepository:
     # Drops the room's links; with ``owe_routes`` each link's grant is owed and the held rows become due, else the
     # held rows (those named in ``revoked_digests`` when given) are forgotten.
     def retire_room_link_records(self, *, placement: HostedPlacement, room_id: str, owe_routes: bool = False, revoked_digests: Collection[str] | None = None, now: float | None = None) -> int:
+        """Drop one room's links in one write and release its held owed revokes; returns the links dropped. With
+        ``owe_routes``, each link's grant first becomes an owed revoke until its :func:`room_grant_hard_expiry`
+        (``owe_room_grant_revoke``'s bounds and refusals) and the room's held rows become due at ``now``. Without it
+        the caller already revoked every link and held grant, so the room's held rows are deleted: only those whose
+        ``grant_digest`` is in ``revoked_digests`` when it is given."""
         timestamp = _now(now)
 
         def write(conn: sqlite3.Connection) -> int:
@@ -274,6 +300,11 @@ class SQLiteHostedRoomPeerRepository:
 
     # Owes one revoke, within the member and table bounds.
     def owe_room_grant_revoke(self, *, placement: HostedPlacement, room_id: str, member_id: str, target_url: str, grant: str, expires_at: float, now: float | None = None) -> None:
+        """Record in one write a revoke owed for a grant, keyed ``(room_id, member_id, grant_digest(grant))``, due at
+        ``now``, expiring at ``expires_at`` capped at ``now + MAX_OWED_REVOKE_SECONDS``. A key already recorded is
+        kept as it is. A member holding ``MAX_OWED_REVOKES_PER_MEMBER`` rows refuses ``OwedRevokesFullError('too many
+        owed revokes for this group chat member')``; at ``MAX_OWED_REVOKES`` rows the expired rows are deleted first,
+        and a table still full refuses ``OwedRevokesFullError('too many owed room grant revokes')``."""
         timestamp = _now(now)
         with translated():
             self._files._hosted_write(placement, lambda conn: _owe_revoke_locked(
@@ -282,6 +313,10 @@ class SQLiteHostedRoomPeerRepository:
 
     # Holds a grant while the room is live; on a tombstoned room it is owed at once.
     def hold_room_grant_revoke(self, *, placement: HostedPlacement, room_id: str, member_id: str, target_url: str, grant: str, expires_at: float, now: float | None = None) -> None:
+        """Hold a grant until Disband commits, in one write: the room row (``RoomNotFoundError``,
+        ``RoomHistoryExpiredError``), then ``owe_room_grant_revoke``'s row, held while the room is live and owed at
+        once after its tombstone. On a live room either bound refuses ``HostedRoomError('too many held group chat
+        grant revokes')``; on a disbanded room the bounds refuse as ``owe_room_grant_revoke`` does."""
         timestamp = _now(now)
 
         def write(conn: sqlite3.Connection) -> None:
@@ -298,6 +333,7 @@ class SQLiteHostedRoomPeerRepository:
 
     # Forgets a settled revoke, or counts the attempt and schedules the next.
     def settle_room_grant_revoke(self, *, placement: HostedPlacement, room_id: str, member_id: str, grant_digest: str, retry_at: float | None = None) -> None:
+        """Forget one owed revoke (``retry_at`` None), else count an attempt and make it due at ``retry_at``; one write."""
         key = (room_id, member_id, grant_digest)
 
         def write(conn: sqlite3.Connection) -> None:
@@ -311,6 +347,8 @@ class SQLiteHostedRoomPeerRepository:
 
     # Deletes the attempt's receipt only while it names ``run_id``; a dropped row runs the work-record capture.
     def drop_remote_run_receipt(self, *, placement: HostedPlacement, identity: RemoteRunIdentity, run_id: str) -> bool:
+        """Delete one attempt's receipt only while it still names ``run_id``, in one write; when a row went, the
+        work-record capture runs in the same transaction. True when a receipt was dropped."""
         def write(conn: sqlite3.Connection) -> bool:
             dropped = conn.execute(
                 f"DELETE FROM hosted_room_remote_runs WHERE {_REMOTE_RUN_WHERE} AND run_id=?",
@@ -326,6 +364,8 @@ class SQLiteHostedRoomPeerRepository:
 
     # True while the room has a link or an unexpired owed revoke.
     def room_has_peer_obligations(self, *, placement: HostedPlacement, room_id: str, now: float | None = None) -> bool:
+        """Whether the room still has a link or an owed revoke, held or not, expiring after ``now``: a metadata-only
+        Disband then needs a runtime to settle peer access. One read."""
         timestamp = _now(now)
         with translated():
             return self._files._hosted_read(placement, lambda conn: conn.execute(
@@ -335,12 +375,17 @@ class SQLiteHostedRoomPeerRepository:
 
     # True while any owed revoke is recorded.
     def owes_room_grant_revokes(self, *, placement: HostedPlacement) -> bool:
+        """Whether any owed revoke, held or not, is recorded. One read."""
         with translated():
             return self._files._hosted_read(placement, lambda conn: conn.execute(
                 "SELECT 1 FROM hosted_room_owed_revokes LIMIT 1").fetchone()) is not None
 
     # The due unheld revokes, oldest first; expired rows are deleted in a write only when one exists.
     def due_room_grant_revokes(self, *, placement: HostedPlacement, limit: int, now: float | None = None) -> Sequence[Mapping[str, JsonValue]]:
+        """Up to ``limit`` unheld owed revokes due at ``now`` and unexpired, by ``next_attempt_at`` then ``created_at``,
+        each as ``{room_id, member_id, grant_digest, target_url, grant, attempts}``, read in one read context. Only
+        when an expired row exists does a second, write transaction delete every row expired at ``now``, so an idle
+        caller takes no write lock."""
         timestamp = _now(now)
 
         def read(conn: sqlite3.Connection) -> tuple[list[sqlite3.Row], bool]:
@@ -357,6 +402,8 @@ class SQLiteHostedRoomPeerRepository:
 
     # Deletes the room's expired held rows, then returns the unexpired ones.
     def held_room_grant_revokes(self, *, placement: HostedPlacement, room_id: str, now: float | None = None) -> Sequence[Mapping[str, JsonValue]]:
+        """In one write: delete the room's held rows expired at ``now``, then return the rest as ``{target_url,
+        grant}``: the retained grants Disband must revoke before it can forget them."""
         timestamp = _now(now)
 
         def write(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -371,6 +418,7 @@ class SQLiteHostedRoomPeerRepository:
 
     # Every stored link, by room and member.
     def list_room_link_records(self, *, placement: HostedPlacement) -> Sequence[Mapping[str, JsonValue]]:
+        """Every link as a dict, ordered by ``room_id, member_id``."""
         with translated():
             rows = self._files._hosted_read(placement, lambda conn: conn.execute(
                 """SELECT room_id, member_id, target_url, target_profile, grant,
@@ -382,6 +430,7 @@ class SQLiteHostedRoomPeerRepository:
 
     # True when an unexpired revocation of the claims' scope covers their issue time.
     def room_grant_is_revoked(self, *, placement: HostedPlacement, claims: RoomGrantClaims, now: float | None = None) -> bool:
+        """Whether the scope has an unexpired revocation at or after ``claims.issued_at``."""
         timestamp = _now(now)
         scope_key = room_grant_scope_key(asdict(claims))
         issued_at = float(claims.issued_at or 0)
@@ -393,6 +442,7 @@ class SQLiteHostedRoomPeerRepository:
 
     # The caller validates the claims first; true when their reservation is live and unrevoked.
     def peer_room_grant_is_current(self, *, placement: HostedPlacement, claims: RoomGrantClaims, now: float | None = None) -> bool:
+        """Whether a live, unrevoked reservation matches the claim's room, member, profile and authority."""
         timestamp = _now(now)
         values = _reservation_values(claims)
         with translated():
@@ -403,6 +453,8 @@ class SQLiteHostedRoomPeerRepository:
 
     # The caller validates the arguments first; probes for a live reservation with a short lock wait and no schema step.
     def probe_peer_room_reservation(self, *, placement: HostedPlacement, room_id: str, target_profile: str, now: float | None = None) -> bool:
+        """Whether a live unrevoked reservation of the room and profile exists, without creating, migrating or waiting;
+        a store failure raises ``RoomProbeUnavailableError('peer room ownership is temporarily unavailable')``."""
         params = (room_id, target_profile, _now(now))
         return _probe(
             self._files.path(placement), "hosted_room_peer_reservations", _SELECT_LIVE_RESERVATION, params,
@@ -410,6 +462,7 @@ class SQLiteHostedRoomPeerRepository:
 
     # The stored receipt for this key, or None.
     def remote_run_receipt(self, *, placement: HostedPlacement, identity: RemoteRunIdentity) -> Mapping[str, JsonValue] | None:
+        """The receipt for one task attempt as a dict, or None."""
         with translated():
             row = self._files._hosted_read(
                 placement, lambda conn: conn.execute(_SELECT_REMOTE_RUN, _remote_run_identity(identity)).fetchone())
