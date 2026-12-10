@@ -51,19 +51,8 @@ class SessionStore:
     def create(self, record: SessionRecord, first: MessageRecord) -> None:
         """The session row and its first message in one transaction: a session never exists
         without the message that started it."""
-        prompt_hash, tools_hash = text_hash(record.system_prompt), text_hash(record.tool_surface)
-
         def insert(conn: sqlite3.Connection) -> None:
-            conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
-                             [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
-            conn.execute(
-                "INSERT INTO sessions (id, source, created_source, user_id, model, model_config, system_prompt_hash,"
-                " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (record.id, record.source, record.source, record.user_id, record.model,
-                 json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
-                 record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
-                 record.profile_name, tools_hash, record.started_at))
+            insert_session(conn, record)
             _insert_message(conn, record.id, first, None)
 
         self.db.write(insert)
@@ -91,14 +80,30 @@ class SessionStore:
                 for role, content, timestamp, calls, call_id, name, finish, reasoning in rows]
 
 
+def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
+    """The session row (and its pinned prompt and tools[] text). Callers insert its first message
+    in the same transaction."""
+    prompt_hash, tools_hash = text_hash(record.system_prompt), text_hash(record.tool_surface)
+    conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
+                     [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
+    conn.execute(
+        "INSERT INTO sessions (id, source, created_source, user_id, model, model_config, system_prompt_hash,"
+        " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (record.id, record.source, record.source, record.user_id, record.model,
+         json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
+         record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
+         record.profile_name, tools_hash, record.started_at))
+
+
 def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRecord,
                     usage: UsageDelta | None) -> int:
     calls = json.dumps([dict(call) for call in message.tool_calls]) if message.tool_calls else None
     cursor = conn.execute(
         "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
-        " finish_reason, reasoning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " finish_reason, reasoning, message_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (session_id, message.role, message.content, message.tool_call_id, calls, message.tool_name,
-         message.timestamp, message.finish_reason, message.reasoning))
+         message.timestamp, message.finish_reason, message.reasoning, message.uid or uuid.uuid4().hex))
     usage = usage or UsageDelta()
     conn.execute(
         "UPDATE sessions SET message_count = message_count + 1, tool_call_count = tool_call_count + ?,"

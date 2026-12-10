@@ -179,10 +179,10 @@ export class WireClient {
     const stream = this.streams.get(raw?.session ?? '')
     if (stream === undefined) return
     const kind = (raw.event as { kind?: unknown } | undefined)?.kind
-    const sameEpoch = raw.epoch === stream.epoch
-    if (sameEpoch && raw.seq <= stream.seq) return // already applied
+    // A reset is only ever the first frame of a follow, and replacing state is idempotent, so it
+    // is always applied and moves the cursor to its seq.
     if (kind !== 'reset') {
-      if (!sameEpoch) return // another epoch's frame before its reset: never applied
+      if (raw.epoch !== stream.epoch || raw.seq <= stream.seq) return // another epoch's, or already applied
       if (raw.seq !== stream.seq + 1) {
         void this.refollow(raw.session ?? '').catch((error) => this.options.onError?.(error))
         return

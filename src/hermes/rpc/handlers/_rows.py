@@ -1,0 +1,61 @@
+"""Stored rows (`hermes.store.catalog`) as wire records. The one place a row becomes a `Message`."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from hermes.rpc.types import (
+    AttachmentId,
+    AttachmentPart,
+    Message,
+    MessageId,
+    Part,
+    ReasoningPart,
+    Session,
+    SessionId,
+    TextPart,
+    ToolCallId,
+    ToolCallPart,
+    ToolResultPart,
+    Usage,
+)
+
+if TYPE_CHECKING:
+    from hermes.store.catalog import SessionRow, StoredMessage
+
+
+def session_of(row: SessionRow) -> Session:
+    return Session(
+        id=SessionId(row.id), title=row.title, source=row.source, model=row.model, provider=row.provider,
+        started_at=row.started_at, last_active_at=row.last_active_at, message_count=row.message_count,
+        preview=row.preview, pinned=row.pinned, archived=row.archived,
+        parent=SessionId(row.parent) if row.parent else None, cwd=row.cwd, ended=row.ended,
+        usage=Usage(input_tokens=row.input_tokens, output_tokens=row.output_tokens,
+                    cache_read_tokens=row.cache_read_tokens, reasoning_tokens=row.reasoning_tokens,
+                    api_calls=row.api_calls, cost_usd=row.cost_usd))
+
+
+def message_of(row: StoredMessage) -> Message:
+    role = row.role if row.role in ("user", "assistant", "tool", "system") else "system"
+    return Message(id=MessageId(row.uid), role=role, parts=parts_of(row), created_at=row.timestamp)
+
+
+def parts_of(row: StoredMessage) -> tuple[Part, ...]:
+    if row.role == "tool":
+        return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=row.tool_name or "",
+                               content=row.content or ""),)
+    parts: list[Part] = []
+    if row.reasoning:
+        parts.append(ReasoningPart(text=row.reasoning))
+    if row.content:
+        parts.append(TextPart(text=row.content))
+    for index, _image in enumerate(row.images):
+        parts.append(AttachmentPart(attachment=AttachmentId(f"{row.uid}:{index}"), name=f"image {index + 1}",
+                                    mime="image/*"))
+    parts.extend(_call_part(call) for call in row.tool_calls)
+    return tuple(parts)
+
+
+def _call_part(call: Any) -> ToolCallPart:
+    function = call.get("function") or {}
+    return ToolCallPart(call=ToolCallId(str(call.get("id", ""))), name=str(function.get("name", "")),
+                        arguments=str(function.get("arguments", "")))

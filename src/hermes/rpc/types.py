@@ -222,6 +222,8 @@ type ToolStatus = Literal["running", "done", "error"]
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LiveTool:
     call: ToolCallId
+    message: MessageId
+    """The assistant message that made the call."""
     name: str
     arguments: str
     status: ToolStatus
@@ -231,12 +233,11 @@ class LiveTool:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LiveMessage:
-    """An assistant message still streaming: its text and reasoning so far, and its tool calls."""
+    """An assistant message still streaming: its text and reasoning so far."""
 
     id: MessageId
     text: str = ""
     reasoning: str = ""
-    tools: tuple[LiveTool, ...] = ()
 
 
 type TurnPhase = Literal["requesting", "tools", "compressing"]
@@ -250,6 +251,8 @@ class LiveTurn:
     phase: TurnPhase
     messages: tuple[LiveMessage, ...] = ()
     """The turn's assistant messages not yet stored, in order."""
+    tools: tuple[LiveTool, ...] = ()
+    """The turn's tool calls so far, finished ones included."""
     stopping: bool = False
     """An interrupt was accepted and the turn is winding down."""
 

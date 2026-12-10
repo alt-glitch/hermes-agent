@@ -1,0 +1,252 @@
+"""The conversation catalog on a real `state.db` file: listing pages, lineages that span
+compression, message pages, search, rename, delete and branch, written through `SessionStore`
+and the schema's own triggers."""
+from __future__ import annotations
+
+import base64
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from hermes.store.catalog import Catalog, PageKey, SessionExists, SessionRow, TitleTaken
+from hermes.store.db import Database
+from hermes.store.records import MessageRecord, SessionRecord, UsageDelta
+from hermes.store.sessions import SessionStore, open_state
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Iterator[Database]:
+    database = open_state(tmp_path)
+    yield database
+    database.close()
+
+
+def _create(db: Database, ident: str, at: float, text: str = "hello", *, source: str = "cli",
+            model: str = "model-a") -> None:
+    record = SessionRecord(ident, source, model, at, "/work", "default", None, "system prompt", "[]", "custom",
+                           "http://127.0.0.1:1/v1")
+    SessionStore(db).create(record, MessageRecord("user", text, at))
+
+
+def _raw(db: Database, sql: str, params: tuple[object, ...] = ()) -> None:
+    db.write(lambda conn: conn.execute(sql, params))
+
+
+def _compressed_lineage(db: Database) -> None:
+    """c1 (ended by compression) continued in c2, whose first row is the compression summary."""
+    store = SessionStore(db)
+    _create(db, "c1", 100.0, "first question")
+    store.append("c1", MessageRecord("assistant", "first answer", 101.0), UsageDelta(1, 10, 5, 2, 1))
+    _raw(db, "UPDATE sessions SET end_reason = 'compression', ended_at = 102, estimated_cost_usd = 0.5 WHERE id = 'c1'")
+    _create(db, "c2", 103.0, "summary of the conversation so far")
+    _raw(db, "UPDATE messages SET _compressed_summary = 1 WHERE session_id = 'c2'")
+    _raw(db, "UPDATE sessions SET parent_session_id = 'c1', actual_cost_usd = 0.25 WHERE id = 'c2'")
+    store.append("c2", MessageRecord("user", "second question", 104.0))
+    store.append("c2", MessageRecord("assistant", "second answer", 105.0), UsageDelta(1, 20, 7, 3, 0))
+
+
+def _all_pages(catalog: Catalog, limit: int, *, archived: bool) -> list[list[SessionRow]]:
+    pages: list[list[SessionRow]] = []
+    key: PageKey | None = None
+    while True:
+        rows, key = catalog.page(limit=limit, after=key, archived=archived, sources=(), title=None)
+        pages.append(rows)
+        if key is None:
+            return pages
+        key = PageKey.parse(key.to_text())  # the key crosses the wire as text
+
+
+def test_pages_list_every_live_conversation_once_pinned_first(db: Database) -> None:
+    catalog = Catalog(db)
+    for i in range(120):
+        _create(db, f"s{i:03}", 1000.0 + i // 3)  # triples tie on activity: the id breaks the tie
+    _create(db, "sub", 5000.0, source="subagent")
+    _create(db, "tool", 5000.0, source="tool")
+    for ident in ("s005", "s050", "s100"):
+        catalog.update(ident, pinned=True)
+    for ident in ("s007", "s060", "s119", "s050"):
+        catalog.update(ident, archived=True)
+    _raw(db, "UPDATE sessions SET hidden = 1 WHERE id = 's003'")
+    catalog.update("s010", title="Release Notes")
+
+    pages = _all_pages(catalog, 25, archived=False)
+    listed = [row.id for page in pages for row in page]
+    live = sorted((f"s{i:03}" for i in range(120)), key=lambda ident: (int(ident[1:]) // 3, ident), reverse=True)
+    unpinned = [ident for ident in live if ident not in {"s003", "s005", "s050", "s100", "s007", "s060", "s119"}]
+    assert listed == ["s100", "s005", *unpinned]
+    assert [len(page) for page in pages] == [27, 25, 25, 25, 13]
+    assert all(not row.pinned for page in pages[1:] for row in page)
+
+    archived = [row.id for page in _all_pages(catalog, 2, archived=True) for row in page]
+    assert archived == ["s050", "s119", "s060", "s007"]  # pinned leads the archive too
+    assert [row.id for row in catalog.page(limit=5, after=None, archived=False, sources=("subagent",),
+                                           title=None)[0]] == ["sub"]
+    titled = catalog.page(limit=5, after=None, archived=False, sources=(), title="release no")
+    assert [row.id for row in titled[0]] == ["s010"]
+    assert catalog.page(limit=5, after=None, archived=False, sources=(), title="100%")[0] == []
+
+
+@pytest.mark.parametrize("text", ["", "garbage!", base64.urlsafe_b64encode(b'{"a": 1}').decode(),
+                                  base64.urlsafe_b64encode(b'[true, 1.0, "x"]').decode()])
+def test_a_page_key_refuses_garbage(text: str) -> None:
+    with pytest.raises(ValueError):
+        PageKey.parse(text)
+
+
+def test_page_walks_the_partial_index(db: Database) -> None:
+    catalog = Catalog(db)
+    for i in range(40):
+        _create(db, f"s{i:02}", 1000.0 + i)
+    catalog.update("s03", pinned=True)
+    statements: list[str] = []
+    db.read(lambda conn: conn.set_trace_callback(statements.append))
+    _, key = catalog.page(limit=10, after=None, archived=False, sources=(), title=None)
+    catalog.page(limit=10, after=key, archived=False, sources=(), title=None)
+    db.read(lambda conn: conn.set_trace_callback(None))
+
+    first, later = (db.read(lambda conn, sql=sql: [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + sql)])
+                    for sql in statements if "lineage_activity_at" in sql)
+    for plan in (first, later):
+        assert "SCAN sessions" not in plan, plan  # a full scan of the table
+        assert any("USING INDEX idx_sessions_lineage_activity" in step for step in plan), plan
+    assert any(step.startswith("SEARCH sessions USING INDEX idx_sessions_lineage_activity") for step in later), later
+
+
+def test_a_compressed_conversation_is_one_entry_under_its_root(db: Database) -> None:
+    _compressed_lineage(db)
+    catalog = Catalog(db)
+    rows, _ = catalog.page(limit=10, after=None, archived=False, sources=(), title=None)
+    assert [(row.id, row.tip) for row in rows] == [("c1", "c2")]
+    row = rows[0]
+    assert catalog.get("c2") == row
+    assert (row.message_count, row.input_tokens, row.output_tokens, row.api_calls) == (5, 30, 12, 2)
+    assert (row.cache_read_tokens, row.reasoning_tokens, row.cost_usd) == (5, 1, 0.75)
+    assert (row.preview, row.last_active_at, row.ended, row.parent) == ("first question", 105.0, False, None)
+
+    messages, older = catalog.messages("c2", before=None, limit=10)
+    assert [(m.session_id, m.content) for m in messages] == [
+        ("c1", "first question"), ("c1", "first answer"), ("c2", "second question"), ("c2", "second answer")]
+    assert older is False
+    assert catalog.get("nope") is None
+
+
+def test_message_pages_cover_the_conversation_once(db: Database) -> None:
+    store, catalog = SessionStore(db), Catalog(db)
+    _create(db, "m", 1.0, "message 0")
+    for i in range(1, 23):
+        store.append("m", MessageRecord("assistant" if i % 2 else "user", f"message {i}", 1.0 + i))
+    _raw(db, "UPDATE messages SET active = 0 WHERE content = 'message 22'")  # rewound
+
+    seen: list[str] = []
+    before = None
+    while True:
+        page, older = catalog.messages("m", before=before, limit=5)
+        seen[:0] = [m.content or "" for m in page]
+        if not older:
+            break
+        before = page[0].uid
+    assert seen == [f"message {i}" for i in range(22)]
+    with pytest.raises(KeyError):
+        catalog.messages("m", before="no-such-uid", limit=5)
+    with pytest.raises(KeyError):
+        catalog.messages("no-such-session", before=None, limit=5)
+
+
+def test_structured_content_reads_back_as_text_and_images(db: Database) -> None:
+    parts = [{"type": "text", "text": "look at this"}, {"type": "image_url", "image_url": {"url": "data:image/png;x"}},
+             {"type": "text", "text": "and this"}]
+    _create(db, "img", 1.0, "\x00json:" + json.dumps(parts))
+    calls = ({"id": "call_1", "type": "function", "function": {"name": "terminal", "arguments": "{}"}},)
+    SessionStore(db).append("img", MessageRecord("assistant", None, 2.0, calls, uid="fixed-uid"))
+    first, second = Catalog(db).messages("img", before=None, limit=5)[0]
+    assert (first.content, first.images) == ("look at this\nand this", ("data:image/png;x",))
+    assert (second.uid, second.content, second.tool_calls) == ("fixed-uid", None, calls)
+    row = Catalog(db).get("img")
+    assert row is not None and row.preview == "look at this and this"
+
+
+def test_search_finds_words_survives_query_syntax_and_falls_back_to_substrings(db: Database) -> None:
+    _compressed_lineage(db)
+    store, catalog = SessionStore(db), Catalog(db)
+    _create(db, "k", 200.0, "a kaleidoscope of colours")
+    store.append("k", MessageRecord("tool", "kaleidoscope tool output", 201.0, tool_call_id="t1", tool_name="x"))
+    _create(db, "hid", 300.0, "a hidden kaleidoscope")
+    _raw(db, "UPDATE sessions SET hidden = 1 WHERE id = 'hid'")
+
+    hits = catalog.search("second QUESTION", limit=10, roles=("user", "assistant"))
+    assert [(hit.session.id, hit.role, hit.snippet) for hit in hits] == [
+        ("c1", "user", ">>>second<<< >>>question<<<")]
+    words = catalog.search("kaleidoscope", limit=10, roles=("user", "assistant"))
+    assert [(hit.session.id, hit.role) for hit in words] == [("k", "user")]
+    assert len(catalog.search("kaleidoscope", limit=10, roles=("user", "tool"))) == 2
+    for text in ['foo"bar', "a OR", "NEAR(", "*", '"', "colours AND -x"]:
+        catalog.search(text, limit=10, roles=("user",))
+    substring = catalog.search("eidosc", limit=10, roles=("user", "assistant"))
+    assert [(hit.session.id, ">>>eidosc<<<" in hit.snippet) for hit in substring] == [("k", True)]
+    assert catalog.search("zz", limit=10, roles=("user",)) == []
+
+
+def test_update_renames_pins_and_retargets_the_tip(db: Database) -> None:
+    _compressed_lineage(db)
+    _create(db, "other", 50.0)
+    catalog = Catalog(db)
+    revision = catalog.revision()
+    row = catalog.update("c2", title="Plan", pinned=True, model="model-b", provider="openrouter")
+    assert (row.id, row.title, row.pinned, row.model, row.provider) == ("c1", "Plan", True, "model-b", "openrouter")
+    assert catalog.revision() > revision
+    with pytest.raises(TitleTaken):
+        catalog.update("other", title="Plan")
+    assert catalog.update("c1", title="").title is None
+    assert catalog.update("other", title="Plan").title == "Plan"
+    assert catalog.update("c1", archived=True).title is None  # an omitted title is left alone
+    with pytest.raises(KeyError):
+        catalog.update("missing", pinned=True)
+
+
+def test_delete_removes_the_lineage_and_detaches_its_branches(db: Database) -> None:
+    _compressed_lineage(db)
+    catalog = Catalog(db)
+    _raw(db, "INSERT INTO session_admissions (admission_id, request_id, principal_id, target_session_id,"
+             " lineage_json, payload_json, payload_digest, intent, status)"
+             " VALUES ('a1', 'r1', 'p', 'c2', '[]', '{}', 'd', 'queue', 'terminal')")
+    _raw(db, "INSERT INTO session_model_usage (session_id, model) VALUES ('c1', 'model-a')")
+    branch = catalog.branch("c1", new_id="b1", through=None, title=None, now=500.0)
+    assert branch.parent == "c2"
+
+    assert catalog.delete("c1") is True
+    assert catalog.get("c1") is None and catalog.get("c2") is None
+    survivor = catalog.get("b1")
+    assert survivor is not None and survivor.parent is None and survivor.message_count == 4
+    counts = db.read(lambda conn: conn.execute(
+        "SELECT (SELECT COUNT(*) FROM messages WHERE session_id IN ('c1', 'c2')),"
+        " (SELECT COUNT(*) FROM session_admissions), (SELECT COUNT(*) FROM session_model_usage)").fetchone())
+    assert counts == (0, 0, 0)
+    assert catalog.delete("c1") is False
+
+
+def test_branch_copies_through_a_message_and_retries_to_the_same_branch(db: Database) -> None:
+    _compressed_lineage(db)
+    catalog = Catalog(db)
+    source, _ = catalog.messages("c1", before=None, limit=10)
+    branch = catalog.branch("c1", new_id="b1", through=source[2].uid, title="Fork", now=900.0)
+    assert (branch.id, branch.tip, branch.parent, branch.title) == ("b1", "b1", "c2", "Fork")
+    assert (branch.message_count, branch.started_at, branch.model, branch.cwd) == (3, 900.0, "model-a", "/work")
+    copied, _ = catalog.messages("b1", before=None, limit=10)
+    assert [(m.role, m.content, m.timestamp) for m in copied] == [(m.role, m.content, m.timestamp)
+                                                                  for m in source[:3]]
+    assert not {m.uid for m in copied} & {m.uid for m in source}
+    config = db.read(lambda conn: conn.execute("SELECT model_config FROM sessions WHERE id = 'b1'").fetchone()[0])
+    assert json.loads(config) == {"_branched_from": "c2"}
+
+    assert catalog.branch("c2", new_id="b1", through=None, title=None, now=901.0) == branch
+    assert len(catalog.messages("b1", before=None, limit=10)[0]) == 3
+    _create(db, "unrelated", 10.0)
+    with pytest.raises(SessionExists):
+        catalog.branch("c1", new_id="unrelated", through=None, title=None, now=902.0)
+    with pytest.raises(TitleTaken):
+        catalog.branch("c1", new_id="b2", through=None, title="Fork", now=903.0)
+    ids = [row.id for row in catalog.page(limit=10, after=None, archived=False, sources=(), title=None)[0]]
+    assert ids == ["b1", "c1", "unrelated"]
+

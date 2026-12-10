@@ -1,0 +1,479 @@
+"""The conversation catalog of `state.db`: list, open, read, search, rename, pin, archive, delete
+and branch conversations.
+
+A conversation is a lineage: compression continues it in a child row, so the user-facing identity
+is the lineage root id, which the schema's triggers keep in `sessions.lineage_root_id`. Every verb
+here takes any row id of a lineage and answers for the conversation; its newest row is the tip,
+where the next turn runs.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import sqlite3
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Final
+
+from hermes.store.db import Database, StoreError
+
+CONTENT_JSON_PREFIX: Final = "\x00json:"
+PREVIEW_CHARS: Final = 120
+HIDDEN_SOURCES: Final = ("subagent", "tool")
+_TEXT_PARTS: Final = frozenset({"text", "input_text", "output_text"})
+_IMAGE_PARTS: Final = frozenset({"image_url", "input_image", "image"})
+
+
+class TitleTaken(StoreError):
+    """Another conversation already carries this title (titles are unique in `state.db`)."""
+
+
+class SessionExists(StoreError):
+    """The id asked for a new session belongs to an unrelated session."""
+
+
+class Unset(Enum):
+    TOKEN = 0
+
+
+UNSET: Final = Unset.TOKEN
+
+
+@dataclass(frozen=True, slots=True)
+class SessionRow:
+    """One conversation as a list shows it; usage is summed over every row of the lineage."""
+
+    id: str                            # lineage root
+    tip: str                           # newest row of the lineage
+    title: str | None
+    source: str
+    model: str | None
+    provider: str | None
+    started_at: float
+    last_active_at: float
+    message_count: int
+    preview: str
+    pinned: bool
+    archived: bool
+    parent: str | None                 # the session this conversation was branched from
+    cwd: str | None
+    ended: bool
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    reasoning_tokens: int
+    api_calls: int
+    cost_usd: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class StoredMessage:
+    rowid: int
+    uid: str
+    session_id: str
+    role: str
+    content: str | None
+    images: tuple[str, ...]
+    tool_calls: tuple[dict[str, Any], ...]
+    tool_call_id: str | None
+    tool_name: str | None
+    reasoning: str | None
+    finish_reason: str | None
+    timestamp: float
+
+
+@dataclass(frozen=True, slots=True)
+class SearchHit:
+    session: SessionRow
+    uid: str
+    role: str
+    snippet: str
+    timestamp: float
+
+
+@dataclass(frozen=True, slots=True)
+class PageKey:
+    """The ordering values of the last row of a page; the next page starts strictly after it."""
+
+    activity: float | None
+    started_at: float
+    id: str
+
+    def to_text(self) -> str:
+        raw = json.dumps([self.activity, self.started_at, self.id], separators=(",", ":"))
+        return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+    @classmethod
+    def parse(cls, text: str) -> PageKey:
+        try:
+            value = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)))
+        except (binascii.Error, ValueError) as error:
+            raise ValueError(f"not a page key: {text!r}") from error
+        match value:
+            case [None | int() | float() as activity, int() | float() as started, str() as ident] \
+                    if not isinstance(activity, bool) and not isinstance(started, bool):
+                return cls(None if activity is None else float(activity), float(started), ident)
+        raise ValueError(f"not a page key: {text!r}")
+
+
+def decode_content(raw: str | None) -> tuple[str | None, tuple[str, ...]]:
+    """Stored content to (text, image refs). Structured content is a list of OpenAI content parts
+    behind the NUL prefix; a prefixed cell that is not valid JSON is kept as written."""
+    if raw is None or not raw.startswith(CONTENT_JSON_PREFIX):
+        return raw, ()
+    try:
+        value = json.loads(raw[len(CONTENT_JSON_PREFIX):])
+    except ValueError:
+        return raw, ()
+    if isinstance(value, str):
+        return value, ()  # a literal string that began with the prefix, escaped on write
+    parts = value if isinstance(value, list) else [value]
+    texts: list[str] = []
+    images: list[str] = []
+    for part in parts:
+        if isinstance(part, str):
+            texts.append(part)
+        elif isinstance(part, dict) and part.get("type") in _TEXT_PARTS and isinstance(part.get("text"), str):
+            texts.append(part["text"])
+        elif isinstance(part, dict) and part.get("type") in _IMAGE_PARTS and (ref := _image_ref(part)):
+            images.append(ref)
+    return "\n".join(texts), tuple(images)
+
+
+def _image_ref(part: dict[str, Any]) -> str | None:
+    image = part.get("image_url", part.get("url"))
+    if isinstance(image, dict):
+        image = image.get("url")
+    if image is None and isinstance(source := part.get("source"), dict):
+        image = source.get("url") or source.get("data")
+    return image if isinstance(image, str) and image else None
+
+
+def _preview(raw: str | None) -> str:
+    text, _ = decode_content(raw)
+    return " ".join((text or "").split())[:PREVIEW_CHARS]
+
+
+def _tool_calls(raw: str | None) -> tuple[dict[str, Any], ...]:
+    try:
+        calls = json.loads(raw) if raw else []
+    except ValueError:
+        return ()
+    return tuple(call for call in calls if isinstance(call, dict)) if isinstance(calls, list) else ()
+
+
+def fts_query(text: str) -> str:
+    """User text as an FTS5 query: every whitespace token a quoted string, so operators and quotes
+    in it are matched as text instead of parsed."""
+    return " ".join('"' + token.replace('"', '""') + '"' for token in text.split())
+
+
+# `{page}` yields (id, ord) of the roots to show; agg reads only those lineages.
+_ROWS_SQL = """
+WITH page(id, ord) AS MATERIALIZED ({page}),
+agg(root, messages, input, output, cache_read, reasoning, calls, cost) AS (
+    SELECT lineage_root_id, SUM(message_count), SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens),
+           SUM(reasoning_tokens), SUM(api_call_count), SUM(COALESCE(actual_cost_usd, estimated_cost_usd))
+    FROM sessions WHERE lineage_root_id IN (SELECT id FROM page) GROUP BY lineage_root_id)
+SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.started_at,
+       COALESCE(r.lineage_activity_at, r.last_activity_at, r.started_at), COALESCE(agg.messages, 0),
+       (SELECT m.content FROM messages m WHERE m.session_id = r.id AND m.role = 'user' AND m.active = 1
+        ORDER BY m.id LIMIT 1),
+       r.pinned, r.archived, r.parent_session_id, COALESCE(tip.cwd, r.cwd), tip.ended_at IS NOT NULL,
+       COALESCE(agg.input, 0), COALESCE(agg.output, 0), COALESCE(agg.cache_read, 0), COALESCE(agg.reasoning, 0),
+       COALESCE(agg.calls, 0), agg.cost, r.lineage_activity_at
+FROM page JOIN sessions r ON r.id = page.id
+JOIN sessions tip ON tip.id = (SELECT t.id FROM sessions t WHERE t.lineage_root_id = r.id
+                               ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
+LEFT JOIN agg ON agg.root = r.id
+ORDER BY {order}
+"""
+_BY_IDS = "SELECT value, key FROM json_each(?)"
+_LIST_ORDER = "r.pinned DESC, r.lineage_activity_at DESC, r.started_at DESC, r.id DESC"
+_LINEAGE = "SELECT id FROM sessions WHERE lineage_root_id = ?"
+_MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.tool_name,"
+                    " m.reasoning, m.finish_reason, m.timestamp")
+
+
+def _session_row(row: Sequence[Any]) -> SessionRow:
+    (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
+     ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, _) = row
+    return SessionRow(ident, tip, title, source, model, provider, started, active, count, _preview(first),
+                      bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
+                      cache_read, reasoning, calls, cost)
+
+
+def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, SessionRow]:
+    sql = _ROWS_SQL.format(page=_BY_IDS, order="page.ord")
+    return {row.id: row for row in map(_session_row, conn.execute(sql, (json.dumps(list(ids)),)))}
+
+
+def _root(conn: sqlite3.Connection, session_id: str) -> str:
+    row = conn.execute("SELECT COALESCE(lineage_root_id, id) FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    if row is None:
+        raise KeyError(session_id)
+    return row[0]
+
+
+def _tip(conn: sqlite3.Connection, root: str) -> str:
+    return conn.execute("SELECT id FROM sessions WHERE lineage_root_id = ? ORDER BY started_at DESC, rowid DESC"
+                        " LIMIT 1", (root,)).fetchone()[0]
+
+
+def _row(conn: sqlite3.Connection, root: str) -> SessionRow:
+    return _rows_by_id(conn, [root])[root]
+
+
+def _message_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
+    """The row id of an active message of the lineage, by uid."""
+    row = conn.execute(f"SELECT id FROM messages WHERE message_uid = ? AND active = 1 AND session_id IN ({_LINEAGE})",
+                       (uid, root)).fetchone()
+    if row is None:
+        raise KeyError(uid)
+    return row[0]
+
+
+def _stored_message(row: Sequence[Any]) -> StoredMessage:
+    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp = row
+    content, images = decode_content(raw)
+    return StoredMessage(rowid, uid, session_id, role, content, images, _tool_calls(calls), call_id, tool_name,
+                         reasoning, finish, timestamp)
+
+
+def _page_sql(after: PageKey | None, limit: int, archived: bool, sources: tuple[str, ...],
+              title: str | None) -> tuple[str, list[Any]]:
+    """The roots of one list page. The unpinned part walks idx_sessions_lineage_activity (its
+    WHERE must keep `lineage_root_id = id` verbatim for the partial index to apply) and seeks
+    past the key with a row-value comparison, so a later page costs its own size."""
+    where = "lineage_root_id = id AND hidden = 0 AND archived = ?"
+    shown = sources or HIDDEN_SOURCES
+    where += f" AND source {'IN' if sources else 'NOT IN'} ({', '.join('?' * len(shown))})"
+    filters: list[Any] = [archived, *shown]
+    if title:
+        where += " AND title LIKE ? ESCAPE '\\'"
+        filters.append("%" + title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+    order = "ORDER BY lineage_activity_at DESC, started_at DESC, id DESC"
+    if after is None:
+        seek, key = "", []
+    elif after.activity is None:
+        seek, key = " AND lineage_activity_at IS NULL AND (started_at, id) < (?, ?)", [after.started_at, after.id]
+    else:
+        seek = " AND (lineage_activity_at, started_at, id) < (?, ?, ?)"
+        key = [after.activity, after.started_at, after.id]
+    sql = f"SELECT * FROM (SELECT id, 0 FROM sessions WHERE {where} AND pinned = 0{seek} {order} LIMIT ?)"
+    if after is not None:
+        return sql, [*filters, *key, limit + 1]
+    pinned = f"SELECT * FROM (SELECT id, 0 FROM sessions WHERE {where} AND pinned = 1 {order})"
+    return f"{pinned} UNION ALL {sql}", [*filters, *filters, limit + 1]
+
+
+class Catalog:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    def page(self, *, limit: int, after: PageKey | None, archived: bool, sources: tuple[str, ...],
+             title: str | None) -> tuple[list[SessionRow], PageKey | None]:
+        """One page of conversations, newest activity first. The first page (`after` None) leads
+        with every pinned conversation, then `limit` unpinned ones; later pages hold unpinned only."""
+        if limit < 1:
+            raise ValueError(f"limit must be at least 1, got {limit}")
+        page_sql, params = _page_sql(after, limit, archived, sources, title)
+        sql = _ROWS_SQL.format(page=page_sql, order=_LIST_ORDER)
+        rows = self.db.read(lambda conn: conn.execute(sql, params).fetchall())
+        listed = [_session_row(row) for row in rows]
+        pinned = sum(1 for row in listed if row.pinned) if after is None else 0
+        if len(listed) - pinned <= limit:
+            return listed, None
+        last = rows[pinned + limit - 1]
+        return listed[:pinned + limit], PageKey(last[-1], last[6], last[0])
+
+    def get(self, session_id: str) -> SessionRow | None:
+        def query(conn: sqlite3.Connection) -> SessionRow | None:
+            try:
+                return _row(conn, _root(conn, session_id))
+            except KeyError:
+                return None
+
+        return self.db.read(query)
+
+    def messages(self, session_id: str, *, before: str | None, limit: int) -> tuple[list[StoredMessage], bool]:
+        """The newest `limit` live messages of the conversation older than message `before`
+        (None: the newest), oldest first, and whether older ones exist. Compression summaries are
+        the model's view of rows the user already has, so they are left out."""
+        def query(conn: sqlite3.Connection) -> tuple[list[StoredMessage], bool]:
+            root = _root(conn, session_id)
+            bound = _message_id(conn, root, before) if before is not None else None
+            rows = conn.execute(
+                f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.session_id IN ({_LINEAGE}) AND m.active = 1"
+                " AND m._compressed_summary = 0 AND (? IS NULL OR m.id < ?) ORDER BY m.id DESC LIMIT ?",
+                (root, bound, bound, limit + 1)).fetchall()
+            return [_stored_message(row) for row in reversed(rows[:limit])], len(rows) > limit
+
+        return self.db.read(query)
+
+    def search(self, query: str, *, limit: int, roles: tuple[str, ...]) -> list[SearchHit]:
+        """Live messages matching every word of `query`, newest first. When no whole word matches,
+        a query of 3+ characters is retried as a substring through the trigram index (which leaves
+        out tool output and cron and subagent sessions)."""
+        words = fts_query(query)
+        if not words or not roles:
+            return []
+        hits = self.db.read(lambda conn: _search(conn, "messages_fts", words, limit, roles))
+        if not hits and len(query.strip()) >= 3:
+            phrase = '"' + query.strip().replace('"', '""') + '"'
+            hits = self.db.read(lambda conn: _search(conn, "messages_fts_trigram", phrase, limit, roles))
+        return hits
+
+    def update(self, session_id: str, *, title: str | None | Unset = UNSET, pinned: bool | None = None,
+               archived: bool | None = None, model: str | None = None, provider: str | None = None) -> SessionRow:
+        """Change what was given: title, pin and archive mark the conversation (its root row);
+        model and provider set what the next turn uses (its tip row). An empty title clears it."""
+        def change(conn: sqlite3.Connection) -> SessionRow:
+            root = _root(conn, session_id)
+            on_root: dict[str, Any] = {}
+            if not isinstance(title, Unset):
+                on_root["title"] = title or None
+            if pinned is not None:
+                on_root["pinned"] = int(pinned)
+            if archived is not None:
+                on_root["archived"] = int(archived)
+            on_tip = {key: value for key, value in (("model", model), ("billing_provider", provider)) if value}
+            _set(conn, root, on_root)
+            _set(conn, _tip(conn, root), on_tip)
+            return _row(conn, root)
+
+        return self.db.write(change)
+
+    def delete(self, session_id: str) -> bool:
+        """Delete the whole conversation. Branches taken from it stay, as conversations of their own."""
+        def change(conn: sqlite3.Connection) -> bool:
+            try:
+                root = _root(conn, session_id)
+            except KeyError:
+                return False
+            rows = conn.execute("SELECT id, parent_session_id FROM sessions WHERE lineage_root_id = ?",
+                                (root,)).fetchall()
+            ids = json.dumps([ident for ident, _ in rows])
+            conn.execute("UPDATE sessions SET parent_session_id = NULL WHERE parent_session_id IN"
+                         " (SELECT value FROM json_each(?)) AND lineage_root_id IS NOT ?", (ids, root))
+            # The ledger rows hold the delete-guard trigger shut; they belong to the conversation.
+            for sql in ("DELETE FROM session_admissions WHERE target_session_id IN (SELECT value FROM json_each(?))",
+                        "DELETE FROM worker_receipts WHERE execution_id IN (SELECT execution_id FROM worker_executions"
+                        " WHERE session_id IN (SELECT value FROM json_each(?)))",
+                        "DELETE FROM worker_executions WHERE session_id IN (SELECT value FROM json_each(?))",
+                        "DELETE FROM messages WHERE session_id IN (SELECT value FROM json_each(?))",
+                        "DELETE FROM session_model_usage WHERE session_id IN (SELECT value FROM json_each(?))"):
+                conn.execute(sql, (ids,))
+            for ident in _children_first(rows):
+                conn.execute("DELETE FROM sessions WHERE id = ?", (ident,))
+            return True
+
+        return self.db.write(change)
+
+    def branch(self, session_id: str, *, new_id: str, through: str | None, title: str | None,
+               now: float) -> SessionRow:
+        """A new conversation `new_id` holding this one's live messages up to and including
+        message `through` (None: all), configured as its tip. Retrying with the same `new_id`
+        returns the branch already made."""
+        def change(conn: sqlite3.Connection) -> SessionRow:
+            root = _root(conn, session_id)
+            existing = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (new_id,)).fetchone()
+            if existing is not None:
+                origin = _config(existing[0]).get("_branched_from")
+                lineage = {ident for (ident,) in conn.execute(_LINEAGE, (root,))}
+                if origin in lineage:
+                    return _row(conn, _root(conn, new_id))
+                raise SessionExists(new_id)
+            tip = _tip(conn, root)
+            bound = _message_id(conn, root, through) if through is not None else None
+            _insert_branch(conn, tip, new_id, title, now)
+            copied = conn.execute(
+                "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
+                " finish_reason, reasoning, reasoning_content, reasoning_details, message_uid)"
+                " SELECT ?, role, content, tool_call_id, tool_calls, tool_name, timestamp, finish_reason, reasoning,"
+                " reasoning_content, reasoning_details, lower(hex(randomblob(16))) FROM messages"
+                f" WHERE session_id IN ({_LINEAGE}) AND active = 1 AND _compressed_summary = 0"
+                " AND (? IS NULL OR id <= ?) ORDER BY id", (new_id, root, bound, bound)).rowcount
+            conn.execute(
+                "UPDATE sessions SET message_count = ?, tool_call_count = (SELECT COALESCE(SUM(CASE WHEN"
+                " json_valid(tool_calls) THEN json_array_length(tool_calls) ELSE 0 END), 0) FROM messages"
+                " WHERE session_id = ?) WHERE id = ?", (copied, new_id, new_id))
+            return _row(conn, new_id)
+
+        return self.db.write(change)
+
+    def revision(self) -> int:
+        """Bumped by the schema on every change a session list shows; equal values mean an
+        unchanged list."""
+        row = self.db.read(lambda conn: conn.execute(
+            "SELECT value FROM state_meta WHERE key = 'sessions_list_revision'").fetchone())
+        return int(row[0]) if row else 0
+
+
+def _search(conn: sqlite3.Connection, table: str, match: str, limit: int, roles: tuple[str, ...]) -> list[SearchHit]:
+    marks = ", ".join("?" * len(roles))
+    rows = conn.execute(
+        f"SELECT m.message_uid, m.role, snippet({table}, -1, '>>>', '<<<', '...', 16), m.timestamp, s.lineage_root_id"
+        f" FROM {table} JOIN messages m ON m.id = {table}.rowid JOIN sessions s ON s.id = m.session_id"
+        f" JOIN sessions r ON r.id = s.lineage_root_id"
+        f" WHERE {table} MATCH ? AND m.active = 1 AND m.role IN ({marks}) AND r.hidden = 0"
+        " ORDER BY m.id DESC LIMIT ?", (match, *roles, limit)).fetchall()
+    sessions = _rows_by_id(conn, {root for *_, root in rows})
+    return [SearchHit(sessions[root], uid, role, snippet.replace(CONTENT_JSON_PREFIX, ""), timestamp)
+            for uid, role, snippet, timestamp, root in rows]
+
+
+def _set(conn: sqlite3.Connection, session_id: str, values: dict[str, Any]) -> None:
+    if not values:
+        return
+    columns = ", ".join(f"{column} = ?" for column in values)
+    try:
+        conn.execute(f"UPDATE sessions SET {columns} WHERE id = ?", (*values.values(), session_id))
+    except sqlite3.IntegrityError as error:
+        if "sessions.title" in str(error):
+            raise TitleTaken(values["title"]) from error
+        raise
+
+
+def _config(raw: str | None) -> dict[str, Any]:
+    try:
+        value = json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _insert_branch(conn: sqlite3.Connection, tip: str, new_id: str, title: str | None, now: float) -> None:
+    # `_branched_from` is what the lineage triggers read to keep a branch its own conversation
+    # even when its parent ended in compression.
+    config = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (tip,)).fetchone()[0]
+    config = json.dumps({**_config(config), "_branched_from": tip})
+    try:
+        conn.execute(
+            "INSERT INTO sessions (id, source, created_source, model, model_config, system_prompt_hash, tool_names,"
+            " cwd, billing_provider, billing_base_url, profile_name, parent_session_id, started_at,"
+            " last_activity_at, title)"
+            " SELECT ?, source, source, model, ?, system_prompt_hash, tool_names, cwd, billing_provider,"
+            " billing_base_url, profile_name, id, ?, ?, ? FROM sessions WHERE id = ?",
+            (new_id, config, now, now, title or None, tip))
+    except sqlite3.IntegrityError as error:
+        if "sessions.title" in str(error):
+            raise TitleTaken(title) from error
+        raise
+
+
+def _children_first(rows: Sequence[Sequence[Any]]) -> list[str]:
+    """Row ids ordered so each comes before its parent (the parent FK refuses the reverse)."""
+    parent = {ident: up for ident, up in rows}
+
+    def level(ident: str) -> int:
+        seen = {ident}
+        up = parent.get(ident)
+        while up in parent and up not in seen:
+            seen.add(up)
+            up = parent.get(up)
+        return len(seen)
+
+    return sorted(parent, key=level, reverse=True)

@@ -34,6 +34,7 @@ class MessageRecord:
     tool_name: str | None = None
     finish_reason: str | None = None
     reasoning: str | None = None
+    uid: str | None = None             # stable message id; the store mints one when None
 
 
 @dataclass(frozen=True, slots=True)
