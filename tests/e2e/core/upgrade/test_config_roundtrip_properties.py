@@ -1082,8 +1082,8 @@ def test_p4_env_parser_sanitizer_and_writer_round_trip(seed, home, env_restore):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _migration_start_versions() -> list[int | None]:
-    from hermes_cli.config_migrations import MIGRATIONS, SUPPORT_FLOOR_VERSION
-    starts = sorted({v - 1 for v, _fn in MIGRATIONS if v - 1 >= SUPPORT_FLOOR_VERSION})
+    from hermes_core.config.migrations import LADDER, SUPPORT_FLOOR
+    starts = sorted({step.version - 1 for step in LADDER if step.version - 1 >= SUPPORT_FLOOR})
     return [None, *starts]  # None = a hand-written config with no _config_version (full ladder)
 
 

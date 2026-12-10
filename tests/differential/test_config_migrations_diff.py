@@ -13,15 +13,24 @@ Compared per case: the document (the old file write re-normalizes, so the new do
 through the same save normalization first), the printed lines, ``config_added``, warnings,
 startup notices, and what each effect did to the home. ``INTENDED`` lists the differences that are
 decisions, each with its reason; anything else fails.
+
+The second test runs the same homes through this tree's ``migrate_config`` (the facade over
+``migrate()``) and compares everything a user sees with the baseline's.
 """
 
 from __future__ import annotations
 
 import copy
 import inspect
+import json
+import os
+import subprocess
+import sys
+import tempfile
 from collections import Counter
 from typing import Any
 
+import pytest
 from hypothesis import HealthCheck, Phase, given, settings
 from hypothesis import strategies as st
 
@@ -57,7 +66,7 @@ def unpack(value: Any) -> Any:
     return value
 
 
-HARNESS = "from __future__ import annotations\n" + inspect.getsource(pack) + inspect.getsource(unpack) + r'''
+HARNESS_HEAD = "from __future__ import annotations\n" + inspect.getsource(pack) + inspect.getsource(unpack) + r'''
 import contextlib, io, json, logging, os, re, shutil, sys
 from pathlib import Path
 logging.disable(logging.CRITICAL)
@@ -75,11 +84,27 @@ def facts():
             "cwd": os.getcwd(), "user_home": os.path.expanduser("~"), "home_label": display_hermes_home(),
             "store_roots": sorted({str(paths.store_root().resolve()), str(paths.writable_store_root().resolve())})}
 
-def run_case(case):
+'''
+
+# The facts the old code read from the home (the ones ``Context`` carries), through its own names.
+SEEN_OLD = r'''
+def seen(original):
     from hermes_cli import config_migrations as cm
     from hermes_cli.config_migrations_browser import _agent_browser_env
     from hermes_cli.left_core_migration.rows import LEFT_CORE, feature_in_use
     from hermes_cli.mcp_security import validate_mcp_server_entry
+    servers = original.get("mcp_servers") if isinstance(original, dict) else None
+    return {
+        "user_plugins": cm._installed_user_plugins(set()), "agent_browser_env": _agent_browser_env(home),
+        "core_use": {v: [f.plugin for f in LEFT_CORE if f.left_at == v and feature_in_use(f, home, process_env=True)]
+                     for v in (52, 55)},
+        "mcp": [[n, validate_mcp_server_entry(n, e)] for n, e in servers.items() if isinstance(e, dict)]
+               if isinstance(servers, dict) else []}
+'''
+SEEN_NONE = "def seen(original):\n    return {}\n"
+
+HARNESS_TAIL = r'''
+def run_case(case):
     for child in home.iterdir():
         shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
     doc = unpack(case["doc"])
@@ -98,13 +123,8 @@ def run_case(case):
         cache.clear()
     c.invalidate_env_cache()
     original = hermes_yaml.safe_load(text)
-    servers = original.get("mcp_servers") if isinstance(original, dict) else None
-    seen = {
-        "user_plugins": cm._installed_user_plugins(set()), "agent_browser_env": _agent_browser_env(home),
-        "core_use": {v: [f.plugin for f in LEFT_CORE if f.left_at == v and feature_in_use(f, home, process_env=True)]
-                     for v in (52, 55)},
-        "mcp": [[n, validate_mcp_server_entry(n, e)] for n, e in servers.items() if isinstance(e, dict)]
-               if isinstance(servers, dict) else []}
+    found = seen(original)
+    read = c.read_raw_config()  # the document migrate_config migrates, as this tree's reader types it
     for cache in (c._RAW_CONFIG_CACHE, c._LOAD_CONFIG_CACHE, c._LAST_EXPANDED_CONFIG_BY_PATH):
         cache.clear()
     c.invalidate_env_cache()
@@ -116,13 +136,17 @@ def run_case(case):
         except Exception as exc:
             results, error = {}, repr(exc)
     after = (home / "config.yaml").read_text(encoding="utf-8")
+    for cache in (c._RAW_CONFIG_CACHE, c._LOAD_CONFIG_CACHE, c._LAST_EXPANDED_CONFIG_BY_PATH):
+        cache.clear()
+    final_read = c.read_raw_config()
     final = WRITE["refused"] if "refused" in WRITE else hermes_yaml.safe_load(after)
     missing = [f["key"] for f in c.get_missing_config_fields()] if error is None else []
     return {"original": pack(original), "text": text, "final": pack(final), "wrote": after != text or "refused" in WRITE,
             "writer_refused": "refused" in WRITE,
-            "stdout": out.getvalue(), "error": error, "results": pack(results), "missing": missing, "seen": seen,
+            "stdout": out.getvalue(), "error": error, "results": pack(results), "missing": missing, "seen": found,
             "env_after": pack(c.load_env()), "env_before": env, "curator_dir": (home / "logs" / "curator").is_dir(),
-            "soul_after": (home / "SOUL.md").read_text() if case["soul"] else None}
+            "soul_after": (home / "SOUL.md").read_text() if case["soul"] else None, "read": pack(read),
+            "final_read": pack(final_read)}
 
 def normalize(item):
     mine, original = unpack(item["mine"]), unpack(item["original"])
@@ -152,8 +176,8 @@ if mode == "run":
 else:
     print(json.dumps([normalize(item) for item in payload["items"]]))
 '''
-
-
+HARNESS = HARNESS_HEAD + SEEN_OLD + HARNESS_TAIL
+FACADE_HARNESS = HARNESS_HEAD + SEEN_NONE + HARNESS_TAIL
 
 
 EXTRA_ENV = st.fixed_dictionaries({}, optional={
@@ -319,11 +343,15 @@ def diff_case(drawn: tuple, old: dict, new: Migrated, normalized: Any, defaults:
     return problems + compare_effects(old, new, soul)
 
 
-def context_for(facts: dict, seen: dict, text: str, defaults: dict) -> Context:
-    issues = {(type(name), name): found for name, found in seen["mcp"]}
+def context_for(facts: dict, seen: dict, text: str, defaults: dict, *, typed: bool = False) -> Context:
+    """*typed*: the document is this tree's typed read, whose server names are strings."""
+    def key(name: object) -> object:
+        return str(name) if typed else (type(name), name)
+
+    issues = {key(name): found for name, found in seen["mcp"]}
 
     def mcp_check(name: object, entry: object) -> list[str]:
-        return issues.get((type(name), name), [])
+        return issues.get(key(name), [])
 
     return Context(
         defaults=defaults, home_label=facts["home_label"], user_plugins=tuple(seen["user_plugins"]),
@@ -332,8 +360,7 @@ def context_for(facts: dict, seen: dict, text: str, defaults: dict) -> Context:
         core_use={int(k): tuple(v) for k, v in seen["core_use"].items()}, config_text=text, mcp_check=mcp_check)
 
 
-@requires_baseline
-def test_migrate_matches_the_old_ladder() -> None:
+def draw() -> list[tuple]:
     drawn: list[tuple] = []
 
     @settings(max_examples=CASES, deadline=None, database=None, derandomize=True, phases=[Phase.generate],
@@ -346,21 +373,152 @@ def test_migrate_matches_the_old_ladder() -> None:
     examples = [(doc, {}) for doc in EXAMPLES] + list(DIRECTED)
     for doc, env in examples:
         drawn.append(((Case(doc=copy.deepcopy(doc)), Context(defaults={}, home_label="")), False, env))
-    out = run_baseline(HARNESS, {"mode": "run", "cases": [home_for(c, x, s, e) for (c, x), s, e in drawn]})
+    return drawn
+
+
+@pytest.fixture(scope="module")
+def baseline_run(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The generated homes through the baseline's migrate_config, once for both tests. The home path
+    is fixed so this tree's run can reuse it: the floor refusal names the home."""
+    drawn = draw()
+    payload = {"mode": "run", "cases": [home_for(c, x, s, e) for (c, x), s, e in drawn]}
+    home = str(tmp_path_factory.mktemp("migrations") / "home")
+    out = run_baseline(HARNESS, payload, home=home)
     assert isinstance(out, dict)
-    facts, olds = out["facts"], out["cases"]
+    return {"drawn": drawn, "payload": payload, "home": home, "facts": out["facts"], "olds": out["cases"]}
+
+
+def normalize(news: dict[int, Migrated], originals: dict[int, Any]) -> dict[int, Any]:
+    """Each new document through the old save normalization (``run_case`` writes compare after it),
+    keeping the paths its packed original had."""
+    order = sorted(news)
+    out = run_baseline(HARNESS, {"mode": "normalize", "items": [
+        {"mine": pack(news[i].doc), "original": originals[i]} for i in order]})
+    assert isinstance(out, list)
+    return {i: unpack(norm) for i, norm in zip(order, out, strict=True)}
+
+
+@pytest.fixture(scope="module")
+def ladder_diff(baseline_run: dict[str, Any]) -> list[tuple[list[str], Counter]]:
+    """Per case: what ``migrate()`` does differently from the old ladder, and the intended
+    differences that explain the rest."""
+    facts, olds = baseline_run["facts"], baseline_run["olds"]
     defaults = unpack(facts["defaults"])
-    news = [migrate(unpack(old["original"]), context_for(facts, old["seen"], old["text"], defaults), target=target_for(old))
-            for old in olds]
-    normalized = run_baseline(HARNESS, {"mode": "normalize", "items": [
-        {"mine": pack(new.doc), "original": old["original"]} for new, old in zip(news, olds, strict=True)]})
-    assert isinstance(normalized, list)
-    counts: Counter = Counter()
-    failures = []
-    for index, (item, old, new, norm) in enumerate(zip(drawn, olds, news, normalized, strict=True)):
-        problems = diff_case(item, old, new, unpack(norm), defaults, counts)
-        if problems:
-            failures.append(f"case {index} {unpack(old['original'])!r}\n" + "\n".join(problems))
-    print(f"{len(drawn)} cases; intended differences seen: {dict(counts)}")
+    news = {i: migrate(unpack(old["original"]), context_for(facts, old["seen"], old["text"], defaults),
+                       target=target_for(old)) for i, old in enumerate(olds)}
+    normalized = normalize(news, {i: old["original"] for i, old in enumerate(olds)})
+    out = []
+    for i, (item, old) in enumerate(zip(baseline_run["drawn"], olds, strict=True)):
+        counts: Counter = Counter()
+        out.append((diff_case(item, old, news[i], normalized[i], defaults, counts), counts))
+    return out
+
+
+@requires_baseline
+def test_migrate_matches_the_old_ladder(baseline_run: dict[str, Any], ladder_diff: list) -> None:
+    olds = baseline_run["olds"]
+    counts = sum((seen for _, seen in ladder_diff), Counter())
+    failures = [f"case {i} {unpack(old['original'])!r}\n" + "\n".join(problems)
+                for i, (old, (problems, _)) in enumerate(zip(olds, ladder_diff, strict=True)) if problems]
+    print(f"{len(olds)} cases; intended differences seen: {dict(counts)}")
     assert set(counts) <= {*INTENDED, "old_writer_refused"}
-    assert not failures, f"{len(failures)} of {len(drawn)} cases differ:\n\n" + "\n\n".join(failures[:8])
+    assert not failures, f"{len(failures)} of {len(olds)} cases differ:\n\n" + "\n\n".join(failures[:8])
+
+
+def run_this_tree(code: str, payload: object, *, home: str, cwd: str) -> Any:
+    """``run_baseline`` for this tree's interpreter, in the baseline's cwd (a relative
+    AGENT_BROWSER_PROFILE resolves against it; ``-P`` keeps that tree off sys.path) and home. The
+    runtime dir is inherited: the worktree wrapper and the baseline's share it, so pm's store paths
+    (which the generated .env embeds) agree."""
+    env = {**os.environ, "HERMES_HOME": home, "BENCH_HOME": home}
+    env.pop("PYTHONPATH", None)
+    proc = subprocess.run([sys.executable, "-P", "-c", code], input=json.dumps(payload), capture_output=True,
+                          text=True, env=env, cwd=cwd, timeout=600, check=False)
+    assert proc.returncode == 0, proc.stderr[-4000:]
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+# Differences that come from this tree's config.yaml reader and writer, not from the migration:
+# where one applies, migrate_config must still do exactly what ``migrate()`` says for what it read.
+THIS_TREE = {
+    "secret_routed": "the save routes a secret literal a step wrote (a v12 provider's api_key) into .env as "
+                     "${HERMES_SECRET_...}; the old save left it in config.yaml. Put back, the documents agree",
+    "read_typed": "the raw read types values by the schema and mapping keys as strings (3: x reads as '3', "
+                  "stt.provider: 1 as '1'), so the ladder starts from another document than the old one did",
+}
+
+
+def unrouted(case: dict) -> dict:
+    """*case* with the save's secret routing undone: each ``${HERMES_SECRET_...}`` the run added to
+    .env goes back into config.yaml where its reference is, and leaves .env."""
+    before, after = case["env_before"], unpack(case["env_after"])
+    routed = {k: v for k, v in after.items() if k.startswith("HERMES_SECRET_") and k not in before}
+
+    def put_back(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: put_back(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [put_back(v) for v in value]
+        if isinstance(value, str) and value.startswith("${") and value.endswith("}") and value[2:-1] in routed:
+            return routed[value[2:-1]]
+        return value
+
+    if not routed:
+        return case
+    return {**case, "final": pack(put_back(unpack(case["final"]))),
+            "env_after": pack({k: v for k, v in after.items() if k not in routed})}
+
+
+def observed(case: dict) -> dict[str, Any]:
+    """What a user sees of one migrate_config run: the config.yaml it leaves, every printed line, the
+    results, and what it did to .env, logs/ and SOUL.md. ``.env`` counts as its changes: each tree
+    seeds the pm store path its own pm reports."""
+    before, after = case["env_before"], unpack(case["env_after"])
+    results = unpack(case["results"])
+    if not results.get("notices", True):
+        del results["notices"]  # callers read ``results.get("notices") or ()``
+    return {"error": case["error"], "wrote": case["wrote"], "final": unpack(case["final"]),
+            "printed": [line for line in case["stdout"].splitlines() if line.strip()], "results": results,
+            "env": {k: after.get(k) for k in before.keys() | after.keys() if before.get(k) != after.get(k)},
+            "curator_dir": case["curator_dir"], "soul": case["soul_after"]}
+
+
+@requires_baseline
+def test_migrate_config_matches_the_old_migrate_config(baseline_run: dict[str, Any], ladder_diff: list) -> None:
+    """This tree's migrate_config on every generated home leaves what the baseline's leaves, except
+    where the new ladder differs on purpose (``INTENDED``, proven above) or this tree reads or saves
+    config.yaml differently (``THIS_TREE``): there it must do exactly what ``migrate()`` says for the
+    document it read, judged by the old harness's own comparison."""
+    olds, facts = baseline_run["olds"], baseline_run["facts"]
+    out = run_this_tree(FACADE_HARNESS, baseline_run["payload"], home=baseline_run["home"], cwd=facts["cwd"])
+    facs = [unrouted(fac) for fac in out["cases"]]
+    defaults = unpack(facts["defaults"])
+    counts: Counter = Counter(secret_routed=sum(fac is not raw for fac, raw in zip(facs, out["cases"], strict=True)))
+    failures, explained, typed = [], [], set()
+    for i, (old, fac) in enumerate(zip(olds, facs, strict=True)):
+        if same(observed(old), observed(fac)):
+            continue
+        if not same(unpack(fac["read"]), unpack(old["read"])):
+            counts["read_typed"] += 1
+            # The writer splices only the pass's edits into the text, so untouched values keep the
+            # user's spelling: read the result back the way the pass read its input.
+            facs[i] = {**fac, "final": fac["final_read"]}
+            typed.add(i)
+            explained.append(i)
+        elif {kind for kind, seen in ladder_diff[i][1].items() if seen} & INTENDED.keys():
+            explained.append(i)
+        else:
+            failures.append(f"case {i} {unpack(old['original'])!r}\n  old {observed(old)!r}\n  new {observed(fac)!r}")
+    differ = len(explained) + len(failures)
+    news = {i: migrate(unpack(facs[i]["read"]),
+                       context_for(facts, olds[i]["seen"], olds[i]["text"], defaults, typed=i in typed))
+            for i in explained}
+    normalized = normalize(news, {i: facs[i]["read"] for i in explained}) if news else {}
+    for i in explained:
+        problems = diff_case(baseline_run["drawn"][i], facs[i], news[i], normalized[i], defaults, Counter())
+        if problems:
+            failures.append(f"case {i} {unpack(olds[i]['original'])!r} (explained difference)\n" + "\n".join(problems))
+    print(f"{len(facs)} cases; same as the baseline: {len(facs) - differ}; "
+          f"explained, as migrate() says: {len(explained)}; this tree's config I/O: {dict(counts)}")
+    assert set(counts) <= THIS_TREE.keys()
+    assert not failures, f"{len(failures)} of {len(facs)} cases differ:\n\n" + "\n\n".join(failures[:8])

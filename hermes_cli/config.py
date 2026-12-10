@@ -1137,8 +1137,8 @@ def warn_deprecated_cwd_env_vars() -> None:
 def _persist_migration(config: dict[str, Any]) -> None:
     """Persist a migrated config under THE migration write invariant: a migration may only
     persist values that DIFFER from the schema default, plus explicit removals/renames of user
-    data. A migration pass's write, when its document changed (``commit_migration``), goes through here
-    (``save_config`` with default-stripping ON, no ``merge_existing``). A migration
+    data. A migration pass's one write, when its document changed, goes through here
+    (``save_config``: its canonicalize and default-strip are the save normalization). A migration
     is Hermes' own write, never a user turning a feature off. A backend without file tooling
     migrates in memory on read and never writes back (D12)."""
     from hermes_cli.observability.shared_metrics_disabled import hermes_applied_write
@@ -1188,45 +1188,33 @@ def migrate_config(interactive: bool = True, quiet: bool = False) -> dict[str, A
     except Exception:
         pass  # best-effort; never block migration on sanitize failure
 
-    # Auto-migration support floor (v12): an EXPLICIT on-disk ``_config_version`` below the floor is
-    # left untouched (deep-merge supplies defaults). Unversioned configs get legacy-key steps + stamp.
-    from hermes_cli.config_migrations import (
-        MIGRATIONS, SUPPORT_FLOOR_VERSION, commit_migration, disable_suspicious_mcp_servers,
-        finish_migration_effects, run_migrations, support_floor_message)
+    from hermes_cli.config_migrations import run_pass
+    from hermes_core.config.migrations import LADDER
 
-    has_explicit_version = stamp is not None
-    floor_refused = has_explicit_version and current_ver < SUPPORT_FLOOR_VERSION and current_ver < latest_ver
-    newer = has_explicit_version and current_ver > latest_ver  # newer build's stamp: leave untouched
-    effects = []
-    # Serialize the non-interactive read -> ladder -> effects -> write pass under _CONFIG_LOCK so
-    # in-process saves cannot land in the gap (_CONFIG_LOCK -> _env_write_lock is one-directional).
+    # Serialize the read -> ladder -> effects -> write pass under _CONFIG_LOCK so in-process saves
+    # cannot land in the gap (_CONFIG_LOCK -> _env_write_lock is one-directional).
     with _CONFIG_LOCK:
         original = read_raw_config()
-        unreadable = isinstance(original, FailedConfigRead)  # fallback doc: migrating it would wipe the file
-        config = copy.deepcopy(original)
-        if floor_refused or newer or unreadable:
-            msg = (f"config.yaml could not be read, so it was not migrated: {original.read_error}" if unreadable
-                   else newer_stamp_message(current_ver) if newer else support_floor_message())
+        if isinstance(original, FailedConfigRead):  # a fallback document: migrating it would replace the file
+            msg = f"config.yaml could not be read, so it was not migrated: {original.read_error}"
             results["warnings"].append(msg)
-            if unreadable:
-                results["failed_step"] = next((ver for ver, _ in MIGRATIONS if ver > current_ver), latest_ver)
-                results["failed_warning"] = msg
+            results["failed_step"] = next((step.version for step in LADDER if step.version > current_ver), latest_ver)
+            results["failed_warning"] = msg
             sys.stderr.write(f"⚠ hermes config: {msg}\n")
             if not quiet:
                 print(f"  ⚠ {msg}")
+            config, stamped_to = original, None
         else:
-            config = run_migrations(current_ver, results, quiet, config=config, effects=effects,
-                                    unversioned=not has_explicit_version)
-        failed = results.get("failed_step")
-        stamp_to = latest_ver if failed is None else (max(current_ver, failed - 1) if has_explicit_version else None)
-        if not (newer or unreadable):
-            disable_suspicious_mcp_servers(config, results, quiet, effects=effects)
-        finish_migration_effects(effects, results)
-        refused = floor_refused or unreadable  # below the floor: no stamp, but the MCP check's disables land
-        written = commit_migration(config, original, None if floor_refused else stamp_to, current_ver, unreadable)
+            # A missing config.yaml reads as current (read_config_version_stamp): its empty document
+            # takes that stamp, so the pass leaves the file missing.
+            migrated = run_pass(original if stamp is None or "_config_version" in original
+                                else {**original, "_config_version": stamp}, results, quiet=quiet)
+            config, stamped_to = migrated.doc, migrated.to_version if migrated.changed else None
+            if migrated.changed:
+                _persist_migration(EmptyConfigRead.carry(original, config))
     _warn_invalid_platform_toolsets(config, results, quiet)
-    if written and stamp_to is not None and current_ver < stamp_to and not quiet and not refused:
-        print(f"Config version: {current_ver} → {stamp_to}")
+    if stamped_to is not None and current_ver < stamped_to and not quiet:
+        print(f"Config version: {current_ver} → {stamped_to}")
 
     missing_env = get_missing_env_vars(required_only=True)
     if missing_env and not quiet:
@@ -1250,7 +1238,7 @@ def migrate_config(interactive: bool = True, quiet: bool = False) -> dict[str, A
     results["config_added"].extend(field["key"] for field in get_missing_config_fields())
 
     missing_skill_config = get_missing_skill_config_vars()
-    if missing_skill_config and interactive and not quiet and not newer:
+    if missing_skill_config and interactive and not quiet and current_ver <= latest_ver:
         _offer_skill_config_vars(missing_skill_config, results)
 
     return results
