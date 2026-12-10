@@ -1,0 +1,217 @@
+"""browser_exec against a real Chromium: it navigates, reads and screenshots a page served from a local
+HTTP server; a cloud provider's session comes from a recording stand-in for the vendor's API (its CDP
+endpoint is a second real Chromium) and is released when the conversation ends; the URL floors refuse
+with `main`'s words; and nothing browser_exec started outlives the conversation (TS13)."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import threading
+import time
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
+from hermes.tools.browser import browser_exec
+from hermes.tools.types import ConversationState, ToolContext
+from tests.integration.standin_http import Reply, StandIn
+
+RUNTIME = Path("/home/dev/workspaces/_refs/baseline-runtime")
+CHROME = RUNTIME / "chromium-1254" / "chrome-linux64" / "chrome"
+pytestmark = [pytest.mark.platforms("linux"),
+              pytest.mark.skipif(not CHROME.is_file(), reason="no Chromium in the pm store on this machine")]
+# One process per browser: the suite stays within a few processes on a shared host.
+LEAN = "browser:\n  chromium_args: [--single-process, --no-zygote, --disable-gpu, --no-sandbox]\n"
+PAGE = b"<html><head><title>Hermes test page</title></head><body><h1 id=h>hello from the stand-in</h1></body></html>"
+
+
+def _ctx(tmp: Path, config: str = LEAN, **env: str) -> ToolContext:
+    home, work = tmp / "home", tmp / "work"
+    home.mkdir(exist_ok=True)
+    work.mkdir(exist_ok=True)
+    (home / "config.yaml").write_text(config, encoding="utf-8")
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp), "TMPDIR": "/tmp", "HERMES_HOME": str(home),
+               "HERMES_RUNTIME_DIR": str(RUNTIME), **env}
+    return ToolContext(home=Home.at(home), cwd=work, environ=environ, config=ConfigStore(home).load(lookup=environ.get),
+                       session_id="it-browser", platform="cli", state=ConversationState())
+
+
+@pytest.fixture
+def site() -> Iterator[str]:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(PAGE)))
+            self.end_headers()
+            self.wfile.write(PAGE)
+
+        def log_message(self, *args: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/page"
+    server.shutdown()
+    server.server_close()
+
+
+def _ours(marker: str) -> list[int]:
+    found = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if marker.encode() in Path(f"/proc/{pid}/cmdline").read_bytes() + Path(f"/proc/{pid}/environ").read_bytes():
+                found.append(int(pid))
+        except OSError:
+            continue
+    return found
+
+
+def _exec(ctx: ToolContext, code: str, **extra: Any) -> dict[str, Any]:
+    return json.loads(browser_exec({"code": code, **extra}, ctx))
+
+
+def test_local_chromium_navigates_reads_and_screenshots(tmp_path: Path, site: str) -> None:
+    ctx = _ctx(tmp_path)
+    try:
+        result = _exec(ctx, f"# Opening the test page\nnew_tab({site!r})\nwait_for_load()\n"
+                            "print(js('document.title'))\nprint(js('document.getElementById(\"h\").textContent'))\n"
+                            "print(capture_screenshot())")
+        assert result["success"] is True and result["exit_code"] == 0, result
+        assert "Hermes test page" in result["output"] and "hello from the stand-in" in result["output"]
+        shot = Path(result["screenshot_path"])
+        assert shot.is_file() and shot.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        workspace = Path(result["workspace"])
+        assert workspace == tmp_path / "home" / "cache" / "browser-use" / "workspace" / "it-browser"
+        again = _exec(ctx, "print(js('location.href'))")       # the browser persists across calls
+        assert again["output"].strip() == site
+        assert _ours(str(tmp_path / "home" / "cache" / "browser" / "chromium"))
+    finally:
+        ctx.state.close()
+    deadline = time.monotonic() + 5
+    while _ours(str(tmp_path)) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert _ours(str(tmp_path)) == []      # Chromium and the harness daemon died with the conversation
+
+
+def test_a_named_session_and_the_result_shape(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    try:
+        result = _exec(ctx, "import sys\nprint('out')\nprint('err', file=sys.stderr)\nraise SystemExit(3)",
+                       session="r7k2")
+        assert (result["success"], result["exit_code"], result["session"]) == (False, 3, "r7k2")
+        assert result["output"] == "out\n" and "err" in result["stderr"]
+        assert set(result) == {"success", "exit_code", "output", "workspace", "session", "stderr"}
+        bad = json.loads(browser_exec({"code": "print(1)", "session": "../x"}, ctx))
+        assert bad == {"error": "Invalid session name '../x': use 1-64 letters, digits, dashes, or underscores "
+                                "(e.g. 'r7k2')."}
+    finally:
+        ctx.state.close()
+
+
+def test_secrets_in_output_are_masked_before_the_stderr_cut(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    key = "sk-ant-api03-" + "Zq7x" * 20 + "AA"
+    try:
+        code = f"import sys\nprint({key!r})\nsys.stderr.write('x' * 3990 + {key!r})"
+        result = _exec(ctx, code)
+        assert key not in result["output"] and key[:20] not in result["output"]
+        assert key[:12] not in result["stderr"].replace("sk-ant-api03", "")
+        assert result["stderr"].endswith("\n… (stderr truncated)")
+    finally:
+        ctx.state.close()
+
+
+@pytest.mark.parametrize(("url", "error"), [
+    ("http://169.254.169.254/latest/meta-data/", "Blocked: URL targets a cloud metadata endpoint"),
+    ("http://metadata.google.internal/computeMetadata/v1/", "Blocked: URL targets a cloud metadata endpoint"),
+    ("https://example.com/?key=sk-ant-api03-" + "A" * 80, "Blocked: URL contains what appears to be an API key or "
+                                                          "token. Secrets must not be sent in URLs."),
+])
+def test_floors_that_hold_on_every_backend(tmp_path: Path, url: str, error: str) -> None:
+    ctx = _ctx(tmp_path)
+    assert json.loads(browser_exec({"code": f"new_tab({url!r})"}, ctx)) == {"error": error}
+    assert ctx.state.extra.get("browser") is None or not ctx.state.extra["browser"].sessions
+
+
+def test_the_website_blocklist(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path, LEAN + "security:\n  website_blocklist:\n    enabled: true\n    domains: [blocked.test]\n")
+    result = json.loads(browser_exec({"code": "new_tab('https://www.blocked.test/x')"}, ctx))
+    assert result == {"error": "Blocked by website policy: 'www.blocked.test' matched rule 'blocked.test' from config"}
+
+
+def _chromium(tmp: Path) -> tuple[subprocess.Popen[bytes], str]:
+    profile = tmp / "vendor-browser"
+    profile.mkdir()
+    proc = subprocess.Popen([str(CHROME), "--remote-debugging-port=0", f"--user-data-dir={profile}", "--headless=new",
+                             "--single-process", "--no-zygote", "--disable-gpu", "--no-sandbox", "about:blank"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        try:
+            port, path = (profile / "DevToolsActivePort").read_text().splitlines()[:2]
+            return proc, f"ws://127.0.0.1:{port}{path}"
+        except (OSError, ValueError):
+            time.sleep(0.1)
+    proc.kill()
+    raise AssertionError("the vendor's Chromium did not start")
+
+
+@pytest.mark.parametrize("vendor", ["browserbase", "firecrawl"])
+def test_a_cloud_session_is_created_driven_and_released(tmp_path: Path, vendor: str) -> None:
+    browser, ws = _chromium(tmp_path)
+    created = {"browserbase": {"id": "bb-1", "connectUrl": ws}, "firecrawl": {"id": "fc-1", "cdpUrl": ws}}[vendor]
+    with StandIn({"POST /api.browserbase.com/v1/sessions": Reply(created, 201),
+                  "POST /api.browserbase.com/v1/sessions/bb-1": Reply({"id": "bb-1"}),
+                  "POST /api.firecrawl.dev/v2/browser": Reply(created),
+                  "DELETE /api.firecrawl.dev/v2/browser/fc-1": Reply({"success": True})}) as standin:
+        env = {"browserbase": {"BROWSERBASE_API_KEY": "bb_live_KEY", "BROWSERBASE_PROJECT_ID": "proj-9",
+                               "BROWSERBASE_BASE_URL": standin.base("https://api.browserbase.com")},
+               "firecrawl": {"FIRECRAWL_API_KEY": "fc-KEY", "FIRECRAWL_API_URL": standin.base("https://api.firecrawl.dev")},
+               }[vendor]
+        ctx = _ctx(tmp_path, LEAN + f"  cloud_provider: {vendor}\n", **env)
+        try:
+            page = "data:text/html,<title>cloud page</title>"
+            result = _exec(ctx, f"new_tab({page!r})\nwait_for_load()\nprint(js('document.title'))")
+            assert result["success"] and "cloud page" in result["output"], result
+            private = json.loads(browser_exec({"code": "new_tab('http://10.1.2.3/')"}, ctx))
+            assert "error" not in private          # a private URL goes to the local sidecar, not the vendor
+        finally:
+            ctx.state.close()
+            browser.kill()
+        sent = [(r.method, r.vendor_path, r.json()) for r in standin.requests]
+    if vendor == "browserbase":
+        assert sent == [("POST", "/v1/sessions", {"projectId": "proj-9", "keepAlive": True, "proxies": True}),
+                        ("POST", "/v1/sessions/bb-1", {"projectId": "proj-9", "status": "REQUEST_RELEASE"})]
+        assert all(r.headers["x-bb-api-key"] == "bb_live_KEY" for r in standin.requests)
+    else:
+        assert sent == [("POST", "/v2/browser", {"ttl": 300}), ("DELETE", "/v2/browser/fc-1", None)]
+        assert all(r.headers["authorization"] == "Bearer fc-KEY" for r in standin.requests)
+
+
+def test_a_cloud_backend_refuses_private_urls_without_the_sidecar(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path, LEAN + "  cloud_provider: browserbase\n  auto_local_for_private_urls: false\n",
+               BROWSERBASE_API_KEY="k", BROWSERBASE_PROJECT_ID="p")
+    for url in ("http://127.0.0.1:9/", "http://[::ffff:0:127.0.0.1]/", "http://10.0.0.5/admin"):
+        assert json.loads(browser_exec({"code": f"new_tab({url!r})"}, ctx)) == {
+            "error": "Blocked: URL targets a private or internal address"}
+
+
+def test_no_hermes_credential_reaches_the_harness(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path, LEAN + "  cloud_provider: local\n", ANTHROPIC_AUTH_TOKEN="sk-ant-oat01-secret", OPENAI_API_KEY="sk-proj-secret",
+               BROWSER_USE_API_KEY="bu_key_for_the_harness")
+    try:
+        result = _exec(ctx, "import os\nprint(sorted(k for k in os.environ if 'KEY' in k or 'TOKEN' in k))",
+                       session="envcheck")
+        names = json.loads(result["output"].replace("'", '"'))
+        assert "ANTHROPIC_AUTH_TOKEN" not in names and "OPENAI_API_KEY" not in names
+        assert "BROWSER_USE_API_KEY" in names        # the one credential the harness itself reads
+    finally:
+        ctx.state.close()
