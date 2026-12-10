@@ -92,6 +92,8 @@ class ToolSpec:
     - `render(schema, ctx) -> schema | None`: the per-surface schema; None drops the tool.
     - `deferred`: listed in the `tool_search` catalog instead of `tools[]`.
     - `parallel_safe`: may run concurrently with the other calls of the same round.
+    - `guard`: names what the approval gate must clear before the handler runs (a command line,
+      a script); None means the tool needs no consent.
     """
 
     name: str
@@ -103,6 +105,7 @@ class ToolSpec:
     deferred: bool = False
     parallel_safe: bool = False
     max_result_chars: int | None = None
+    guard: Ref | None = None           # guard(args, ctx) -> approval Request | None: what needs consent
 
 
 class Status(enum.Enum):
@@ -125,12 +128,28 @@ class ToolOutcome:
 
 
 @dataclass(slots=True)
+class ApprovalState:
+    """One conversation's approval memory: `/yolo`, the keys the user allowed "for this session",
+    and the run of consecutive guardian denials (the circuit breaker)."""
+
+    yolo: bool = False
+    session_keys: set[str] = field(default_factory=set)
+    denials: int = 0
+
+
+@dataclass(slots=True)
 class ConversationState:
     """Mutable state one conversation's tools share (read stamps for the stale-write guard,
     background processes, ...). Owned by the conversation, never global."""
 
     read_stamps: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
+    approvals: ApprovalState = field(default_factory=ApprovalState)
+
+
+Guardian = Callable[[str, str], str]
+"""`(system, user) -> answer`: one call to the auxiliary `approval` model. Raising, or an answer
+other than APPROVE/DENY, escalates to a person."""
 
 
 def _quiet(_text: str) -> None:
@@ -153,6 +172,9 @@ class ToolContext:
     turn: int = 0                      # which user turn of the conversation the call belongs to
     ask: Asker | None = None           # put a question to the user; None when nobody can answer
     progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
+    oneshot: bool = False              # `-z` / `-q`: a person asked, but nobody can answer a prompt
+    guardian: Guardian | None = None   # the smart-approval model call; None escalates to a person
+    approval_note: str | None = None   # set by the gate: why a flagged call was allowed
 
 
 class Handler(Protocol):

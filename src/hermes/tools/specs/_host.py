@@ -9,22 +9,35 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.core import platform
 from hermes.core.paths import user_home
 from hermes.core.scalars import parse_bool
 from hermes.tools.types import SurfaceContext
 
+if TYPE_CHECKING:
+    from hermes.core.config.store import Config
 
-def section(ctx: SurfaceContext, name: str) -> dict[str, Any]:
+
+class Settings(Protocol):
+    """What a setting read needs: a surface build and a tool call both carry these."""
+
+    @property
+    def config(self) -> Config: ...
+    @property
+    def environ(self) -> Mapping[str, str]: ...
+
+
+def section(ctx: Settings, name: str) -> dict[str, Any]:
     """A config section as a dict; a null or malformed one reads as empty."""
     value = ctx.config.get(name)
     return value if isinstance(value, dict) else {}
 
 
-def env(ctx: SurfaceContext, name: str) -> str:
+def env(ctx: Settings, name: str) -> str:
     return (ctx.environ.get(name) or "").strip()
 
 
@@ -32,7 +45,7 @@ def flag(ctx: SurfaceContext, name: str) -> bool:
     return parse_bool(ctx.environ.get(name), False)
 
 
-def terminal_setting(ctx: SurfaceContext, key: str, env_name: str, default: str) -> str:
+def terminal_setting(ctx: Settings, key: str, env_name: str, default: str) -> str:
     """A `terminal.*` setting: a key written in config.yaml beats the `TERMINAL_*` variable, which
     beats the default."""
     user = ctx.config.user.get("terminal") if isinstance(ctx.config.user, dict) else None
@@ -41,8 +54,24 @@ def terminal_setting(ctx: SurfaceContext, key: str, env_name: str, default: str)
     return env(ctx, env_name) or str(section(ctx, "terminal").get(key) or default).strip()
 
 
-def terminal_backend(ctx: SurfaceContext) -> str:
+def terminal_backend(ctx: Settings) -> str:
     return terminal_setting(ctx, "backend", "TERMINAL_ENV", "local")
+
+
+_SANDBOXES = frozenset({"modal", "daytona", "vercel_sandbox", "singularity"})
+
+
+def terminal_isolated(ctx: Settings) -> bool:
+    """Commands cannot touch the host: a cloud sandbox, or docker with no host path mounted."""
+    backend = terminal_backend(ctx)
+    if backend in _SANDBOXES:
+        return True
+    if backend != "docker":
+        return False
+    mounts = section(ctx, "terminal").get("docker_volumes") or env(ctx, "TERMINAL_DOCKER_VOLUMES")
+    mount_cwd = parse_bool(terminal_setting(ctx, "docker_mount_cwd_to_workspace",
+                                            "TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE", "false"), False)
+    return not mounts and not mount_cwd
 
 
 def which(ctx: SurfaceContext, name: str) -> str | None:

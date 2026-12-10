@@ -130,9 +130,11 @@ def scratch(home: Home) -> Path:
 
 
 def tool_context(setup: Setup, session_id: str, cwd: Path) -> ToolContext:
+    state = ConversationState()
+    state.approvals.yolo = setup.options.yolo
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=setup.options.platform,
-                       state=ConversationState(), packages=setup.packages)
+                       state=state, packages=setup.packages, oneshot=setup.options.oneshot)
 
 
 def _code_version() -> str:

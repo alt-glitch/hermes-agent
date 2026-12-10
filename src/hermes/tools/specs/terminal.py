@@ -1,10 +1,14 @@
 """terminal, process_manage."""
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from hermes.tools.specs import RenderContext, _host, fragments
-from hermes.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.types import SurfaceContext, ToolContext, ToolSpec
+
+if TYPE_CHECKING:
+    from hermes.tools.approval import Request
 
 _M = "hermes.tools.specs.terminal"
 _FILE_TOOLS = frozenset({"read_file", "search_files", "patch", "write_file"})
@@ -27,9 +31,20 @@ def render_terminal(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
     return {**fn, "description": fn.get("description", "") + hint}
 
 
+def terminal_guard(args: Mapping[str, Any], ctx: ToolContext) -> Request | None:
+    """The command line the approval gate must clear before `terminal` runs it."""
+    from hermes.tools.approval import Kind, Request
+
+    command = args.get("command")
+    if not isinstance(command, str) or not command.strip():
+        return None
+    return Request(Kind.COMMAND, command, isolated=_host.terminal_isolated(ctx))
+
+
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("terminal", "terminal", s["terminal"], handler="hermes.tools.exec.terminal:terminal",
-                 available=f"{_M}:terminal_available", render=f"{_M}:render_terminal", max_result_chars=100_000),
+                 available=f"{_M}:terminal_available", render=f"{_M}:render_terminal", max_result_chars=100_000,
+                 guard=f"{_M}:terminal_guard"),
         ToolSpec("process_manage", "terminal", s["process_manage"]),
     )
