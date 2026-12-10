@@ -395,7 +395,9 @@ export function makeConverter(ts: TS, helpers: Helpers) {
       const specials = domain.filter(v => typeof v !== 'number')
       const plural = pluralCases(nums, v => outcome.get(v)!, locale)
       if (!plural) throw new Unconvertible(`no plural form for ${name}`)
-      const pluralIR: IR = [{ t: 'cases', name, kind: 'plural', cases: plural.map(([k, i]) => [k, leaves[i]]) }]
+      // Numbers that all read alike need no plural, only the select below.
+      const pluralIR: IR =
+        plural.length === 1 ? leaves[plural[0][1]] : [{ t: 'cases', name, kind: 'plural', cases: plural.map(([k, i]) => [k, leaves[i]]) }]
       // A null/undefined value: the formatter's plural reads it as Number(v); where that disagrees,
       // a select on `=empty` wraps the plural.
       const pick = (v: unknown) => choosePlural(plural, Number(v), locale)
