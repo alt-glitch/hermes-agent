@@ -127,11 +127,12 @@ class Transcript:
 
     def close_open(self, reason: str) -> tuple[str, ...]:
         """Answer every open call from its own state; idempotent. Returns the closed ids."""
-        if self._round is None:
+        open_round = self._round
+        if open_round is None:
             return ()
         closed, failure = [], None
-        for call in self._round.calls:
-            state = self._round.state[call.id]
+        for call in open_round.calls:
+            state = open_round.state[call.id]
             if state is CallState.ANSWERED:
                 continue
             status, template = SYNTHETIC[state]
