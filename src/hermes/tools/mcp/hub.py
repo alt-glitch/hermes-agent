@@ -129,15 +129,14 @@ class Hub:
                     self._conns[name] = self._connection(cfg)
                     if not cfg.lazy:
                         self._conns[name].start()
-                elif self._conns[name].state is State.PARKED:
-                    self._conns[name].wake()
         for conn in stale:
             threading.Thread(target=conn.close, daemon=True, name=f"mcp-close-{conn.name}").start()
         return settings
 
     def _revive(self, conn: Connection) -> bool:
-        """A server parked on refused credentials is rebuilt when a reload finds a token to try."""
-        return conn.state is State.PARKED and conn.life.park is Park.AUTH and conn.config.oauth
+        """A parked server is rebuilt at every reload: one fresh attempt, whatever parked it (the user
+        may have fixed the command or signed in). Its own probe never retries those by itself."""
+        return conn.state is State.PARKED
 
     def _connection(self, cfg: ServerConfig) -> Connection:
         hooks = Hooks(server_request=self._server_request, changed=self._changed, connected=self._connected,

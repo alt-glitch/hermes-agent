@@ -1,0 +1,5 @@
+McpConnectionOld.tla McpConnectionOld.cfg fail:AtMostOneAttempt
+McpConnectionOld.tla McpConnectionOld_Replay.cfg fail:NeverReplayed
+McpConnectionOld.tla McpConnectionOld_Reload.cfg fail:ReloadRevives
+McpConnectionOld.tla McpConnectionOld_Fixed.cfg pass
+McpConnectionNew.tla McpConnectionNew.cfg pass
