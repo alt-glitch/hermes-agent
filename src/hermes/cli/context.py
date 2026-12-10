@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping
+    from types import SimpleNamespace
 
     from hermes.cli.argv import Invocation
     from hermes.core.home import Home
@@ -37,7 +38,7 @@ class Context:
     invocation: Invocation
     home: Home
     environ: Mapping[str, str]
-    args: argparse.Namespace
+    args: argparse.Namespace | SimpleNamespace  # argparse's answer; `--version` alone needs no parser
 
     @property
     def ignores_user_config(self) -> bool:
@@ -46,6 +47,6 @@ class Context:
         return user_config_ignored(self.args, self.environ)
 
 
-def user_config_ignored(args: argparse.Namespace, environ: Mapping[str, str]) -> bool:
+def user_config_ignored(args: argparse.Namespace | SimpleNamespace, environ: Mapping[str, str]) -> bool:
     return (bool(getattr(args, "ignore_user_config", False)) or bool(getattr(args, "safe_mode", False))
             or environ.get("HERMES_IGNORE_USER_CONFIG") == "1")

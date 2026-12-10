@@ -17,6 +17,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping
+    from types import SimpleNamespace
 
     from hermes.cli.spec import CommandSpec
     from hermes.core.home import Home
@@ -51,11 +52,11 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
 
         container.route(home, environ, invocation.argv)  # returns only when the home is served here
     if not invocation.help and invocation.rest in _VERSION_ARGV:
-        import argparse
+        from types import SimpleNamespace  # argparse is not needed to know this argv
 
         from hermes.cli import table
 
-        return _call(table.ROOT.flags["version"], invocation, home, environ, argparse.Namespace(version=True))
+        return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
     if invocation.session_flags and not invocation.help:
         return _not_built("hermes --continue/--resume")
     from hermes.cli.parser import node, parse
@@ -183,7 +184,7 @@ def _not_built(what: str) -> int:
 
 
 def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str, str],
-          namespace: argparse.Namespace) -> int:
+          namespace: argparse.Namespace | SimpleNamespace) -> int:
     import importlib
 
     from hermes.cli.context import Context, NotBuilt
