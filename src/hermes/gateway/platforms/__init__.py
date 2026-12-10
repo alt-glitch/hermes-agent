@@ -16,6 +16,8 @@ SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="email", label="Email", factory="hermes.gateway.platforms.email:create", env_prefix="EMAIL",
                  env=("EMAIL_ADDRESS",), tier="minimal", home_env="EMAIL_HOME_ADDRESS",
                  allowlist_silences_pairing=True),
+    PlatformSpec(name="sms", label="SMS (Twilio)", factory="hermes.gateway.platforms.sms:create", env_prefix="SMS",
+                 env=("TWILIO_ACCOUNT_SID",), tier="minimal", allowlist_silences_pairing=True),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
