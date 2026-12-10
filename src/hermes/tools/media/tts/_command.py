@@ -26,6 +26,7 @@ _VOICE_CREDENTIALS = frozenset({
     "VOICE_TOOLS_OPENAI_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY", "MISTRAL_API_KEY", "XAI_API_KEY",
     "DEEPINFRA_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "MINIMAX_API_KEY", "MINIMAX_CN_API_KEY",
     "GROQ_API_KEY", "TOOL_GATEWAY_USER_TOKEN", "FAL_KEY"})
+_VENDORS = frozenset({"HERMES", "TOOL", "GATEWAY", "NOUS", "VOICE", "ANTHROPIC", "OPENAI", "CLAUDE"})
 
 
 class CommandFailed(Exception):
@@ -102,14 +103,28 @@ def output_format(entry: Mapping[str, Any], allowed: Iterable[str], default: str
     return fmt if fmt in set(allowed) else default
 
 
+_SECRET_SHAPED = re.compile(r"(TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|PRIVATE|_KEY$|_AUTH$|COOKIE)")
+
+
+def _refused_grant(name: str, known: frozenset[str], vendors: frozenset[str]) -> bool:
+    """A credential Hermes reads: a name it consumes (or its numbered pool sibling `NAME_2`), or any
+    credential-shaped name in a vendor's or Hermes's own namespace (`ANTHROPIC_AUTH_TOKEN`). A user's own
+    `MY_ASR_TOKEN` stays grantable."""
+    upper = re.sub(r"_\d+$", "", name.upper())
+    return upper in known or (bool(_SECRET_SHAPED.search(upper)) and upper.split("_", 1)[0] in vendors)
+
+
 def _grants(entry: Mapping[str, Any]) -> list[str]:
-    """`env_passthrough` names, minus every credential Hermes itself reads."""
+    """`env_passthrough` names, minus every credential Hermes itself reads (TS12)."""
     from hermes.model import providers
 
     raw = entry.get("env_passthrough")
     names = [str(n).strip() for n in raw if str(n).strip()] if isinstance(raw, (list, tuple)) else []
-    refused = _VOICE_CREDENTIALS | {key for row in providers() for key in row.keys}
-    return [name for name in names if name.upper() not in refused]
+    rows = providers()
+    known = _VOICE_CREDENTIALS | {key.upper() for row in rows for key in row.keys}
+    vendors = _VENDORS | {key.split("_", 1)[0] for key in known} | {
+        row.id.upper().replace("-", "_").split("_", 1)[0] for row in rows if row.id}
+    return [name for name in names if not _refused_grant(name, known, vendors)]
 
 
 @dataclass(frozen=True, slots=True)
