@@ -1,0 +1,8 @@
+usage: hermes whatsapp [-h] [--passkey-browser EXECUTABLE]
+
+Configure WhatsApp and pair via QR code
+
+options:
+  -h, --help            show this help message and exit
+  --passkey-browser EXECUTABLE
+                        Local Chrome/Edge executable for interactive passkey verification

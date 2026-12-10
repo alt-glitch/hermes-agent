@@ -1,0 +1,5 @@
+usage: hermes sessions pinned [-h] [--json]
+
+options:
+  -h, --help  show this help message and exit
+  --json      Emit machine-readable JSON (for backup/restore scripting)

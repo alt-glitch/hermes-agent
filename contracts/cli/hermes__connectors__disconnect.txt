@@ -1,0 +1,9 @@
+usage: hermes connectors disconnect [-h] [--alias ALIAS] [--yes] app
+
+positional arguments:
+  app            App the account belongs to
+
+options:
+  -h, --help     show this help message and exit
+  --alias ALIAS  Name or label of the account to remove
+  --yes, -y      Skip the confirmation prompt

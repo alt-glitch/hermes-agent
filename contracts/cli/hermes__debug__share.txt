@@ -1,0 +1,21 @@
+usage: hermes debug share [-h] [--lines LINES] [--expire EXPIRE] [--local] [-y] [--no-redact]
+                          [--nous]
+
+options:
+  -h, --help       show this help message and exit
+  --lines LINES    Log lines per file: scanned for the public summary's error counts, included
+                   verbatim (redacted) with --nous / --local (default: 200)
+  --expire EXPIRE  dpaste.com fallback retention in days (minimum 1; default: 1). paste.rs pastes
+                   are always deleted after 6 hours, but if the upload falls back to dpaste.com
+                   the pastes live for this many days and cannot be deleted.
+  --local          Print the report locally instead of uploading
+  -y, --yes        Skip the confirmation prompt and upload immediately. Required in non-
+                   interactive contexts (scripts/CI); without it, and with no TTY on stdin, the
+                   command refuses rather than upload silently.
+  --no-redact      Disable secret redaction of the logs sent with --nous or printed with --local
+                   (default: redact). The public paste never carries log text, so this flag cannot
+                   put logs there.
+  --nous           Upload the debug bundle to Nous-internal storage (AWS S3) instead of a public
+                   paste service. The bundle is private — viewable only by Nous staff (and
+                   allowlisted Discord mods) via a Google-login-gated viewer — and auto-deletes
+                   after 14 days. Still force-redacts secrets unless --no-redact is also passed.

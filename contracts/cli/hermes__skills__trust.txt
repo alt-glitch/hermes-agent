@@ -1,0 +1,7 @@
+usage: hermes skills trust [-h] [path]
+
+positional arguments:
+  path        Project root to trust (default: enclosing git checkout of cwd)
+
+options:
+  -h, --help  show this help message and exit

@@ -1,0 +1,9 @@
+usage: hermes config get [-h] [--json] [--raw] [key]
+
+positional arguments:
+  key         Configuration key (e.g., model)
+
+options:
+  -h, --help  show this help message and exit
+  --json      Print value as JSON
+  --raw       Print credential values unmasked (default masks api_key/token/secret-shaped values)

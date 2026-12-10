@@ -1,0 +1,9 @@
+usage: hermes plugins search [-h] [--json] [term]
+
+positional arguments:
+  term        Query matched against entry names, descriptions and declared tools (omit to list the
+              whole catalog)
+
+options:
+  -h, --help  show this help message and exit
+  --json      Print machine-readable JSON

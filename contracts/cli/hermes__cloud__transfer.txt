@@ -1,0 +1,13 @@
+usage: hermes cloud transfer [-h] [--agent NAME_OR_ID | --new [NAME]] [--yes]
+
+Back up this Hermes and restore it on a Hermes Cloud agent with hermes import --keep-host: memory,
+persona, skills, conversations, scheduled jobs, agents, settings and API keys come over; the cloud
+agent keeps its Nous sign-in, model and provider and Hermes Cloud tools. Messaging bots arrive
+switched off and scheduled jobs paused, so this machine keeps running them until you move each
+one. The cloud agent backs itself up first; the command prints how to undo.
+
+options:
+  -h, --help          show this help message and exit
+  --agent NAME_OR_ID  The cloud agent to replace
+  --new [NAME]        Create a new cloud agent (named after this machine unless NAME is given)
+  --yes, -y           Do not ask for confirmation

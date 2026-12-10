@@ -1,0 +1,21 @@
+usage: hermes debug [-h] {share,delete} ...
+
+Debug utilities for Hermes Agent. Use 'hermes debug share' to upload an allowlisted debug summary (versions, config key names, error counts; no log text) to a public paste, or 'hermes debug share --nous' to send full redacted logs to private Nous storage.
+
+positional arguments:
+  {share,delete}
+    share         Upload an allowlisted debug summary to a public paste (full logs: --nous)
+    delete        Delete a paste uploaded by 'hermes debug share'
+
+options:
+  -h, --help      show this help message and exit
+
+Examples:
+    hermes debug share              Upload debug report (asks for confirmation)
+    hermes debug share --yes        Skip confirmation (for scripts/CI)
+    hermes debug share --lines 500  Scan/include more log lines
+    hermes debug share --expire 30  Keep dpaste.com fallback pastes for 30 days
+    hermes debug share --local      Print report locally (no upload)
+    hermes debug share --nous --no-redact  Send unredacted logs to Nous storage
+    hermes debug share --nous       Upload to Nous-internal storage (private)
+    hermes debug delete <url>       Delete a previously uploaded paste

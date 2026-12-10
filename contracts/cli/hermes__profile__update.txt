@@ -1,0 +1,14 @@
+usage: hermes profile update [-h] [--force-config] [-y] profile_name
+
+Fetch the distribution from its recorded source and overwrite distribution-owned files (SOUL.md,
+mcp.json) and the skills and cron jobs the distribution ships; skills or cron jobs you added
+yourself stay in place. User data (memories, sessions, auth, .env) is never touched. config.yaml
+is preserved unless --force-config is passed.
+
+positional arguments:
+  profile_name    Profile to update
+
+options:
+  -h, --help      show this help message and exit
+  --force-config  Also overwrite config.yaml (normally preserved to keep user overrides)
+  -y, --yes       Skip confirmation

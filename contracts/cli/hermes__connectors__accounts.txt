@@ -1,0 +1,8 @@
+usage: hermes connectors accounts [-h] [--all] [app]
+
+positional arguments:
+  app         Only show accounts of this app
+
+options:
+  -h, --help  show this help message and exit
+  --all       Also show retired accounts

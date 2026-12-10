@@ -1,0 +1,12 @@
+usage: hermes plugins auto-update [-h] [{on,off}]
+
+With auto-update on, the gateway's update check (every plugins.auto_update_check_hours) applies
+the catalog and tracked Git updates `hermes plugins update` would apply, through the same security
+scan. Updated code loads in new sessions; a widened catalog pin or new capabilities are never
+accepted unattended. Off by default.
+
+positional arguments:
+  {on,off}    Omit to show the current setting
+
+options:
+  -h, --help  show this help message and exit

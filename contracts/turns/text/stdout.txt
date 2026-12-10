@@ -1,0 +1,3 @@
+$ hermes -z 'Say hi.'
+[exit 0]
+Hi there.

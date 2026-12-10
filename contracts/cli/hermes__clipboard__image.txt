@@ -1,0 +1,9 @@
+usage: hermes clipboard image [-h] --out PATH [--json]
+
+Write the clipboard image to --out (overwritten). Exit 0: written; 1: no image; 3: no clipboard
+tool installed; 4: --out not writable (an existing --out is kept on any failure).
+
+options:
+  -h, --help  show this help message and exit
+  --out PATH  File to write
+  --json      Print one JSON object on stdout

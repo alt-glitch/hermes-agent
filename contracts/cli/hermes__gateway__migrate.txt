@@ -1,0 +1,37 @@
+usage: hermes gateway migrate [-h] [--multiplex] [--dry-run] [-y] [--backends] [--json] [--apply]
+                              [--restore] [--status] [--address HOST:PORT] [--keep-webapp-address]
+                              [--force-interrupt] [--expect TOKEN] [--detach]
+
+Converge this host onto the one-gateway-per-host model: stop and uninstall each secondary
+profile's gateway and its supervisor unit (systemd, launchd, Windows Scheduled Task), then restart
+the default profile's gateway so it serves every profile. Runs a preflight first (duplicate bot
+tokens, port-binding platforms without a /p/<profile>/ ingress) and changes nothing when blocked.
+Safe to re-run: a half-migrated host converges on the next run. Per-profile gateways are not a
+supported topology any more, so there is no rollback command.
+
+options:
+  -h, --help            show this help message and exit
+  --multiplex           Converge onto the one host gateway (default)
+  --dry-run             Print the plan and blockers without changing anything
+  -y, --yes             Apply without confirmation
+  --backends            Report serve/dashboard background services and their ownership; changes no
+                        service (normal Hermes startup bookkeeping still runs)
+  --json                With --backends: machine-readable output (the report, the plan, a run's
+                        result, --status)
+  --apply               With --backends: move this home from the old dashboard/serve backend to
+                        the gateway's Webapp on the same address (with --dry-run: print the plan
+                        and blockers only)
+  --restore             With --backends: undo a finished backend migration from its manifest
+  --status              With --backends: state of the last or ongoing backend migration
+  --address HOST:PORT   With --backends --apply: the old backend on this address (several found:
+                        the others still block)
+  --keep-webapp-address
+                        With --backends --apply: retire the old backend but keep the Webapp on its
+                        current address
+  --force-interrupt     With --backends --apply: proceed although a turn is running on the old
+                        backend (it is interrupted) or a gateway of this home runs outside its
+                        service (it is stopped)
+  --expect TOKEN        With --backends --apply: change nothing (exit 8) unless the backend found
+                        now is the one whose expect_token the --dry-run --json plan printed
+  --detach              With --backends --apply or --restore: run outside this process group /
+                        systemd cgroup and return at once (follow it with --status)

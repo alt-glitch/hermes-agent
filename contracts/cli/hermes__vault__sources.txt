@@ -1,0 +1,6 @@
+usage: hermes vault sources [-h] [--disable NAME | --enable NAME]
+
+options:
+  -h, --help      show this help message and exit
+  --disable NAME  Stop using a detected manager: onepassword | bitwarden
+  --enable NAME   Undo --disable

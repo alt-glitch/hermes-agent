@@ -1,0 +1,13 @@
+usage: hermes webhook [-h] {subscribe,add,list,ls,remove,rm,test} ...
+
+Create, list, and remove webhook subscriptions for event-driven agent activation
+
+positional arguments:
+  {subscribe,add,list,ls,remove,rm,test}
+    subscribe (add)     Create a webhook subscription
+    list (ls)           List all dynamic subscriptions
+    remove (rm)         Remove a subscription
+    test                Send a test POST to a webhook route
+
+options:
+  -h, --help            show this help message and exit

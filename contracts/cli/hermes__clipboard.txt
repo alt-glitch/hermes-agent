@@ -1,0 +1,11 @@
+usage: hermes clipboard [-h] {image} ...
+
+Read this machine's clipboard with the extractor the CLI and TUI use. Device-local: no gateway, no
+session store.
+
+positional arguments:
+  {image}
+    image     Write the clipboard image to a file as PNG
+
+options:
+  -h, --help  show this help message and exit

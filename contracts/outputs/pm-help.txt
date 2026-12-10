@@ -1,0 +1,19 @@
+$ hermes pm --help
+[exit 0]
+usage: hermes pm [-h] {lock,install,env,doctor,repair,environment,gc,bundle,status,update} ...
+
+positional arguments:
+  {lock,install,env,doctor,repair,environment,gc,bundle,status,update}
+    lock                relock uv.lock from pyproject.toml (or --bump a tool pin in pm/lock.json)
+    install             install packages (default: all required + optional defaults)
+    env                 print composed env of installed packages
+    doctor              check installed state against the lockfile
+    repair              rebuild the recorded dependency environment without changing its graph
+    environment         make a named side environment current and print its python
+    gc                  remove store entries nothing references
+    bundle              stage a payload (repo+store+facts+relocatable venv) into --out
+    status              print the latest pm sync receipt (machine-readable)
+    update              resolve latest versions and re-pin the lockfile
+
+options:
+  -h, --help            show this help message and exit

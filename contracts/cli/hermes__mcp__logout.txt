@@ -1,0 +1,8 @@
+usage: hermes mcp logout [-h] [--all] [name]
+
+positional arguments:
+  name        Server name to sign out (omit with --all)
+
+options:
+  -h, --help  show this help message and exit
+  --all       Clear stored tokens for every server

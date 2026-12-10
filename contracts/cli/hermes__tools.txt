@@ -1,0 +1,16 @@
+usage: hermes tools [-h] [--summary] {list,disable,enable,post-setup} ...
+
+Enable, disable, or list tools for CLI, Telegram, Discord, etc. Built-in toolsets use plain names
+(e.g. web, memory). MCP tools use server:tool notation (e.g. github:create_issue). Run 'hermes
+tools' with no subcommand for the interactive configuration UI.
+
+positional arguments:
+  {list,disable,enable,post-setup}
+    list                Show all tools and their enabled/disabled status
+    disable             Disable toolsets or MCP tools
+    enable              Enable toolsets or MCP tools
+    post-setup          Run a provider's post-setup install hook (npm/pip/binary)
+
+options:
+  -h, --help            show this help message and exit
+  --summary             Print a summary of enabled tools per platform and exit

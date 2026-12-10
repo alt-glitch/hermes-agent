@@ -1,0 +1,10 @@
+usage: hermes plugins adopt [-h] name
+
+For plugin dirs you cloned yourself (no install record): read the git origin URL, write the
+provenance row, and become a tracked git install (check-updates + update).
+
+positional arguments:
+  name        Self-cloned plugin directory name
+
+options:
+  -h, --help  show this help message and exit

@@ -1,0 +1,8 @@
+usage: hermes auth disconnect [-h] [--sub SUB] provider
+
+positional arguments:
+  provider    Provider id
+
+options:
+  -h, --help  show this help message and exit
+  --sub SUB   Target account subject ID (for multi-account providers)

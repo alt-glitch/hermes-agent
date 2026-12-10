@@ -1,0 +1,21 @@
+usage: hermes kanban list [-h] [--mine] [--assignee ASSIGNEE]
+                          [--status {archived,blocked,done,ready,review,running,scheduled,todo,triage}]
+                          [--tenant TENANT] [--session SESSION] [--archived] [--json]
+                          [--sort {assignee,completed-desc,created,created-desc,priority,priority-desc,status,title,updated}]
+                          [--workflow-template-id ID] [--step-key KEY]
+
+options:
+  -h, --help            show this help message and exit
+  --mine                Filter by $HERMES_PROFILE as assignee
+  --assignee ASSIGNEE
+  --status {archived,blocked,done,ready,review,running,scheduled,todo,triage}
+  --tenant TENANT
+  --session SESSION     Filter by originating chat/agent session id (set on tasks created from
+                        inside an ACP loop)
+  --archived            Include archived tasks
+  --json
+  --sort {assignee,completed-desc,created,created-desc,priority,priority-desc,status,title,updated}
+                        Sort order for listed tasks (default: priority)
+  --workflow-template-id ID
+                        Restrict to tasks with this workflow_template_id
+  --step-key KEY        Restrict to tasks with this current_step_key

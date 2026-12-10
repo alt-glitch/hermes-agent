@@ -1,0 +1,5 @@
+usage: hermes computer-use screen status [-h] [--json]
+
+options:
+  -h, --help  show this help message and exit
+  --json      Emit the status payload as JSON.

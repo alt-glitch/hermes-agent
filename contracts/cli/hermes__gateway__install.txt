@@ -1,0 +1,18 @@
+usage: hermes gateway install [-h] [--force] [--system] [--run-as-user RUN_AS_USER] [--start-now]
+                              [--no-start-now] [--start-on-login] [--no-start-on-login]
+                              [--if-missing] [--force-unit-path] [--decline]
+
+options:
+  -h, --help            show this help message and exit
+  --force               Force reinstall, and install even when the default multiplexer already
+                        serves this profile
+  --system              Install as a Linux system-level service (starts at boot)
+  --run-as-user RUN_AS_USER
+                        User account the Linux system service should run as
+  --start-now           Start the gateway service immediately after installing
+  --no-start-now        Do not start the gateway service after installing
+  --start-on-login      Enable the service to start automatically on login/boot
+  --no-start-on-login   Do not enable the service to start on login/boot
+  --if-missing          Do nothing when a gateway service is already installed
+  --force-unit-path     Repoint a service definition that pins another HERMES_HOME at this one
+  --decline             Record that you do not want the gateway service; installs nothing

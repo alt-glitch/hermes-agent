@@ -1,0 +1,9 @@
+usage: hermes worktree restore [-h] [--path PATH] [--repo REPO] name
+
+positional arguments:
+  name         Archive name or tree name (see `hermes worktree list`)
+
+options:
+  -h, --help   show this help message and exit
+  --path PATH  Restore here instead of the original path
+  --repo REPO  Repo root (default: current repo)

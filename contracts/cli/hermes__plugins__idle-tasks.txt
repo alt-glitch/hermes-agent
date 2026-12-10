@@ -1,0 +1,11 @@
+usage: hermes plugins idle-tasks [-h] [--pause TASK | --resume TASK] [name]
+
+Show each plugin idle task's last run, status and next due time in this profile.
+
+positional arguments:
+  name           Plugin id (required with --pause/--resume)
+
+options:
+  -h, --help     show this help message and exit
+  --pause TASK   Stop running TASK until resumed
+  --resume TASK  Resume a paused TASK

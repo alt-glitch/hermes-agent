@@ -1,0 +1,30 @@
+usage: hermes serve [-h] [--port PORT] [--host HOST] [--insecure] [--skip-build] [--isolated]
+                    [--stop] [--status] [--ssh-session-token-file PATH] [--ssh-owner-nonce NONCE]
+
+Run the Hermes backend server — the JSON-RPC/WebSocket gateway the desktop app and remote clients
+connect to. Headless: it never opens a browser UI.
+
+options:
+  -h, --help            show this help message and exit
+  --port PORT           Port (default 9119, 0 for auto-assign by OS)
+  --host HOST           Host (default 127.0.0.1)
+  --insecure            DEPRECATED / NO-OP. Formerly bypassed auth on a non-loopback bind. As of
+                        the June 2026 hardening it no longer disables authentication — a public
+                        bind always requires an auth provider (password or OAuth). Bind 127.0.0.1
+                        + tunnel to keep it local.
+  --skip-build          Skip the web UI build step and serve the existing dist directly. Useful
+                        for non-interactive contexts (Windows Scheduled Tasks, CI) where pnpm may
+                        not be available. Pre-build with: pnpm --dir web run build
+  --isolated            When launched from a named profile, run a dedicated server scoped to that
+                        profile instead of routing to the machine-level server. Default behavior
+                        is unified: profile launches attach to (or start) ONE machine-level server
+                        and preselect the profile.
+  --stop                Stop all running Hermes web server processes and exit
+  --status              List running Hermes web server processes and exit
+  --ssh-session-token-file PATH
+                        Read a one-shot Desktop SSH session token from PATH
+  --ssh-owner-nonce NONCE
+                        Identify a Desktop-owned SSH backend process
+
+`hermes serve` is deprecated as a way to host chats: the gateway is the supported backend for
+Hermes Desktop, the Webapp and the mobile apps.

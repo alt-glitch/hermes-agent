@@ -1,0 +1,8 @@
+usage: hermes sessions browse [-h] [--source SOURCE] [--limit LIMIT] [--all]
+
+options:
+  -h, --help       show this help message and exit
+  --source SOURCE  Filter by source (cli, telegram, discord, etc.)
+  --limit LIMIT    Max sessions to load (default: 500)
+  --all            Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions
+                   with no messages

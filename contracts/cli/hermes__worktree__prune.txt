@@ -1,0 +1,11 @@
+usage: hermes worktree prune [-h] [--repo REPO] [--json] [--older-than DAYS] [--dry-run]
+                             [--trees-only] [--branches-only]
+
+options:
+  -h, --help         show this help message and exit
+  --repo REPO        Repo root (default: current repo)
+  --json             Machine-readable result (actions taken/planned, preserved trees)
+  --older-than DAYS  Only reap trees idle for at least DAYS days (safety gates still apply)
+  --dry-run          Show the plan without changing anything
+  --trees-only       Only remove worktrees; leave local branches alone
+  --branches-only    Only delete merged local branches; leave worktrees alone

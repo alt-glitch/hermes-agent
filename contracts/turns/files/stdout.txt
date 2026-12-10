@@ -1,0 +1,3 @@
+$ hermes -z 'Write, read and patch a note.'
+[exit 0]
+Patched.

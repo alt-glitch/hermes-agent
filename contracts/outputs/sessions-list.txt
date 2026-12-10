@@ -1,0 +1,3 @@
+$ hermes sessions list
+[exit 0]
+No sessions found.

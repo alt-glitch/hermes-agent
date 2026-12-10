@@ -1,0 +1,12 @@
+usage: hermes sessions refresh-prompts [-h] [--session SESSION_ID] [--json]
+
+After updating SOUL.md, skills or context files in this profile, ask every continuing session (or
+one with --session) to rebuild its stored system prompt once, on its next turn, from the current
+sources. Conversation history and session ids are kept; each refreshed session pays one prompt-
+cache miss. Works while the gateway runs and across restarts. Use -p/--profile to target another
+profile.
+
+options:
+  -h, --help            show this help message and exit
+  --session SESSION_ID  Refresh only this session (id or unique prefix)
+  --json                Machine-readable output

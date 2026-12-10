@@ -1,0 +1,11 @@
+usage: hermes plugins trust-update-url [-h] name
+
+The ONLY path that moves a saved update_url tag. When a plugin's manifest changed its update_url
+(needs-fixing mismatch), running this trusts the new url after review. Never triggered
+automatically.
+
+positional arguments:
+  name        Plugin name
+
+options:
+  -h, --help  show this help message and exit

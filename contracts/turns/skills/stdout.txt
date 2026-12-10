@@ -1,0 +1,3 @@
+$ hermes -z 'List skills.'
+[exit 0]
+Listed.

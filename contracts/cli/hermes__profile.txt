@@ -1,0 +1,23 @@
+usage: hermes profile [-h]
+                      {list,use,create,delete,describe,show,alias,rename,purge-identity,migrate-identity,export,import,install,update,info} ...
+
+positional arguments:
+  {list,use,create,delete,describe,show,alias,rename,purge-identity,migrate-identity,export,import,install,update,info}
+    list                List all profiles
+    use                 Set sticky default profile
+    create              Create a new profile
+    delete              Delete a profile
+    describe            Read or set a profile's description (used by the kanban orchestrator)
+    show                Show profile details
+    alias               Manage wrapper scripts
+    rename              Rename a profile ('default': sets a display name; id unchanged)
+    purge-identity      Retry a deleted profile's session/routing identity purge
+    migrate-identity    Retry a renamed profile's session/routing identity migration
+    export              Export a profile to archive
+    import              Import a profile from archive
+    install             Install a profile distribution from a git URL or local directory
+    update              Re-pull a distribution and apply updates (user data preserved)
+    info                Show a profile's distribution manifest (version, requirements, source)
+
+options:
+  -h, --help            show this help message and exit

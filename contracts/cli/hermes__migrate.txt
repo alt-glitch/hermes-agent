@@ -1,0 +1,20 @@
+usage: hermes migrate [-h] {xai,relay,openclaw,claude-code,codex,cursor,grok-bot,openbot} ...
+
+With no type: find another agent's setup on this computer (OpenClaw, Claude Code, Codex CLI,
+Cursor, Grok Bot, OpenBot) and offer to import it. Name an agent to import from it; xai and relay
+rewrite deprecated settings in the active config.yaml.
+
+positional arguments:
+  {xai,relay,openclaw,claude-code,codex,cursor,grok-bot,openbot}
+    xai                 Migrate xAI models scheduled for retirement on May 15, 2026
+    relay               Convert legacy HERMES_NEMO_RELAY_ATIF_*/ATOF_* exporter vars into relay-
+                        plugins.toml
+    openclaw            Import your OpenClaw setup into Hermes
+    claude-code         Import your Claude Code setup into Hermes
+    codex               Import your Codex CLI setup into Hermes
+    cursor              Import your Cursor setup into Hermes
+    grok-bot            Import your Grok Bot setup into Hermes
+    openbot             Import your OpenBot setup into Hermes
+
+options:
+  -h, --help            show this help message and exit

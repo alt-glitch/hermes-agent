@@ -1,0 +1,10 @@
+usage: hermes codex-runtime migrate [-h] [--dry-run] [--json]
+
+Idempotent: replaces the managed block, keeps user text verbatim, skips Hermes servers whose name
+the user already declares outside the block, validates the result as TOML before writing
+atomically.
+
+options:
+  -h, --help  show this help message and exit
+  --dry-run   Report what would be written without touching config.toml
+  --json      Print the migration report as JSON (for automation)

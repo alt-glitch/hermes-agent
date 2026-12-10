@@ -1,0 +1,15 @@
+usage: hermes sessions repair-prompts [-h] [--apply] [--json] [session_id]
+
+Repair session rows degraded by the pre-#122822 gateway hygiene/compress bug. Automatic repair
+requires positive tools[] evidence; rows without a readable pin are reported as unverifiable and
+never changed by a scan. Clearing a prompt makes the next turn rebuild and persist healthy bytes.
+Reports without touching anything unless --apply is given; a session_id is an explicit destructive
+override and can clear even a healthy prompt.
+
+positional arguments:
+  session_id  Destructive override: clear this session even when its stored prompt is healthy
+
+options:
+  -h, --help  show this help message and exit
+  --apply     Clear the verified prompts (default: report only)
+  --json      Machine-readable output; with --apply, apply without an interactive confirmation

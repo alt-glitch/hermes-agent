@@ -1,0 +1,7 @@
+usage: hermes sessions optimize [-h] [--force]
+
+options:
+  -h, --help  show this help message and exit
+  --force     Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds
+              state.db — rewriting the store under a live writer can leave every agent refusing
+              turns until all writers are stopped

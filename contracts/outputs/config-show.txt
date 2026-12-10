@@ -1,0 +1,60 @@
+$ hermes config show
+[exit 0]
+
+┌─────────────────────────────────────────────────────────┐
+│              ☤ Hermes Configuration                    │
+└─────────────────────────────────────────────────────────┘
+
+◆ Paths
+  Config:       $HERMES_HOME/config.yaml
+  Secrets:      $HERMES_HOME/.env
+  Install:      $INSTALL
+
+◆ API Keys
+  OpenRouter     (not set)
+  OpenAI (STT/TTS) (not set)
+  Exa            (not set)
+  Parallel       (not set)
+  Firecrawl      (not set)
+  Tavily         (not set)
+  Perplexity     (not set)
+  Browserbase    (not set)
+  Browser Use    (not set)
+  FAL            (not set)
+  Anthropic      (not set)
+
+◆ Model
+  Model:
+  Max turns:    None
+
+◆ Display
+  Personality:  none
+  Reasoning:    on
+  Bell:         complete=off, prompt=off
+  User preview: first 2 line(s), last 2 line(s)
+
+◆ Terminal
+  Backend:      local
+  Working dir:  .
+  Timeout:      180s
+
+◆ Timezone
+  Timezone:     (server-local)
+
+◆ Context Compression
+  Enabled:      yes
+  Threshold:    50%
+  Target ratio: 20% of threshold preserved
+  Protect last: 20 messages
+  Protect first: 3 non-system head messages
+  Model:        (auto)
+
+◆ Messaging Platforms
+  Telegram:     not configured
+  Discord:      not configured
+
+────────────────────────────────────────────────────────────
+  hermes config edit     # Edit config file
+  hermes config set <key> <value>
+  hermes setup           # Run setup wizard
+

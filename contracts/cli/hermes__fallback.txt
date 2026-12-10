@@ -1,0 +1,18 @@
+usage: hermes fallback [-h] {list,ls,add,remove,rm,clear,check} ...
+
+Manage the fallback provider chain. Fallback providers are tried in order when the primary model
+fails with rate-limit, overload, or connection errors. See: https://hermes-
+agent.nousresearch.com/docs/user-guide/features/fallback-providers
+
+positional arguments:
+  {list,ls,add,remove,rm,clear,check}
+    list (ls)           Show the current fallback chain (default when no subcommand)
+    add                 Pick a provider + model (same picker as `hermes model`) and append to the
+                        chain
+    remove (rm)         Pick an entry to delete from the chain
+    clear               Remove all fallback entries
+    check               Check each fallback entry is usable, without starting an agent session
+                        (exit 1 if not)
+
+options:
+  -h, --help            show this help message and exit

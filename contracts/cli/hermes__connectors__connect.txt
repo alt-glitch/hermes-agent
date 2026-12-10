@@ -1,0 +1,11 @@
+usage: hermes connectors connect [-h] [--alias ALIAS] [--reconnect] [--force] app
+
+positional arguments:
+  app            App to connect, for example gmail
+
+options:
+  -h, --help     show this help message and exit
+  --alias ALIAS  Name for a new account (for example work); with --reconnect, the name or label to
+                 repair
+  --reconnect    Repair an account that stopped working
+  --force        With --reconnect, sign in again even if the account is connected

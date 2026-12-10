@@ -1,0 +1,17 @@
+usage: hermes gateway restart [-h] [--system] [--all] [--force] [-y] [--detach]
+
+options:
+  -h, --help            show this help message and exit
+  --system              Target the Linux system-level gateway service
+  --all                 Kill ALL gateway processes across all profiles before restarting
+  --force               Start a separate gateway for this profile even when the default
+                        multiplexer already serves it (not recommended: two pollers on one bot
+                        token, port conflicts)
+  -y, --yes, --interrupt
+                        restart without asking even while sessions are live (turns, cron jobs,
+                        background delegations): they are interrupted. Without it the command
+                        names the live work and asks y/N (refuses when there is no terminal).
+                        --interrupt is the same flag
+  --detach              Without an installed service, start the replacement in the background (as
+                        `gateway ensure` does) instead of in this terminal; used by apps that run
+                        the restart as a short-lived client

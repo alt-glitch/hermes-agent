@@ -1,0 +1,7 @@
+usage: hermes gateway uninstall [-h] [--system] [--decline] [--keep-running]
+
+options:
+  -h, --help      show this help message and exit
+  --system        Target the Linux system-level gateway service
+  --decline       After uninstalling, record that you do not want the gateway service
+  --keep-running  Only turn off start at login; leave a running gateway running

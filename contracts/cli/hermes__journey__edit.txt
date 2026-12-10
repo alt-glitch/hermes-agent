@@ -1,0 +1,7 @@
+usage: hermes journey edit [-h] node
+
+positional arguments:
+  node        Node id (skill name, or a memory id exactly as `journey list` prints it).
+
+options:
+  -h, --help  show this help message and exit

@@ -1,0 +1,10 @@
+usage: hermes gateway ensure [-h] [--json] [--timeout TIMEOUT]
+
+options:
+  -h, --help         show this help message and exit
+  --json             Emit one credential-free JSON result (default)
+  --timeout TIMEOUT  Total startup deadline in seconds (default: 60)
+
+Exit codes: 0 ready; 2 invalid invocation; 3 incompatible; 4 authorization/profile mismatch; 5
+deadline; 6 draining/update-paused; 7 inaccessible/conflicting supervisor. Pending startup is not
+readiness.

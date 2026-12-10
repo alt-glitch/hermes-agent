@@ -1,0 +1,8 @@
+{
+ "model": "fake-model",
+ "reasoning_effort": "medium",
+ "stream": true,
+ "stream_options": {
+  "include_usage": true
+ }
+}

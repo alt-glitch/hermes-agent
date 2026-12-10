@@ -1,0 +1,20 @@
+usage: hermes webapp register [-h] [--lan | --public-url URL | --redirect-uri URI] [--name NAME]
+                              [--portal-url URL]
+
+Register a Nous Portal OAuth client for the gateway-served Webapp and save its registration under
+the gateway home (webapp/sign-in-registration.json). Never overwrites
+HERMES_DASHBOARD_OAUTH_CLIENT_ID in .env. Requires being logged into Nous Portal (hermes setup or
+hermes auth add nous).
+
+options:
+  -h, --help          show this help message and exit
+  --lan               Register for LAN/Tailscale access (http://<ip>:<port>/auth/callback), set
+                      webapp.enabled: true and webapp.host (0.0.0.0 or existing specific IP), and
+                      clear webapp.public_url
+  --public-url URL    Register <URL>/auth/callback and save webapp.enabled: true and
+                      webapp.public_url in config.yaml
+  --redirect-uri URI  Register an explicit OAuth callback URI (http(s)://.../auth/callback)
+  --name NAME         Human-readable label for the Webapp client (default: auto-generated
+                      webapp_<adj>_<noun>)
+  --portal-url URL    Override the Nous Portal base URL (default: the portal you logged into or
+                      HERMES_DASHBOARD_PORTAL_URL)

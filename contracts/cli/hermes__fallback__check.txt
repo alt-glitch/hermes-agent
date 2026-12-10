@@ -1,0 +1,7 @@
+usage: hermes fallback check [-h] [--live] [--json]
+
+options:
+  -h, --help  show this help message and exit
+  --live      Also send one minimal inference request per entry (on that entry's own
+              provider/model)
+  --json      Print the results as JSON

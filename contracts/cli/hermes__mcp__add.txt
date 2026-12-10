@@ -1,0 +1,18 @@
+usage: hermes mcp add [-h] [--url URL] [--command MCP_COMMAND] [--args ...]
+                      [--auth {oauth,header}] [--preset PRESET] [--env [ENV ...]]
+                      name [target ...]
+
+positional arguments:
+  name                  Server name (used as config key)
+  target                Endpoint URL or `-- <cmd> [args...]`
+
+options:
+  -h, --help            show this help message and exit
+  --url URL             HTTP/SSE endpoint URL
+  --command MCP_COMMAND
+                        Stdio command (e.g. npx)
+  --args ...            Arguments for stdio command
+  --auth {oauth,header}
+                        Auth method
+  --preset PRESET       Known MCP preset name
+  --env [ENV ...]       Environment variables for stdio servers (KEY=VALUE)

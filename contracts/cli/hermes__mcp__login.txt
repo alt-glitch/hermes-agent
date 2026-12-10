@@ -1,0 +1,10 @@
+usage: hermes mcp login [-h] [--all] [--flow {browser,device}] [name]
+
+positional arguments:
+  name                  Server name to authenticate (omit with --all)
+
+options:
+  -h, --help            show this help message and exit
+  --all                 Authenticate every OAuth server in config
+  --flow {browser,device}
+                        OAuth flow: browser PKCE or RFC 8628 device code

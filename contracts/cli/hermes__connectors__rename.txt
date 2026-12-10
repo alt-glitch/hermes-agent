@@ -1,0 +1,9 @@
+usage: hermes connectors rename [-h] --to TO app name
+
+positional arguments:
+  app         App the account belongs to
+  name        Current name or label of the account
+
+options:
+  -h, --help  show this help message and exit
+  --to TO     New name for the account

@@ -1,0 +1,9 @@
+usage: hermes auth refresh [-h] provider [target]
+
+positional arguments:
+  provider    Provider id
+  target      Credential index, entry id, or exact label (required when the pool holds more than
+              one)
+
+options:
+  -h, --help  show this help message and exit

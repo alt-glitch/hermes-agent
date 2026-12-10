@@ -1,0 +1,8 @@
+usage: hermes curator ledger [-h] [--skill SKILL] [--limit LIMIT] [--compact]
+
+options:
+  -h, --help     show this help message and exit
+  --skill SKILL  Only show entries for this skill
+  --limit LIMIT  Max entries to show (default: 20)
+  --compact      Rewrite the ledger dropping unchanged paths from every entry (ids and rollback
+                 preserved)

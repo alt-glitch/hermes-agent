@@ -12,21 +12,29 @@ committed `contracts/` directory was captured from the original code (commit 770
 Sections:
   cli      `--help` text of every command, found by crawling subcommands from the root.
   outputs  stdout of deterministic read-only commands on a fresh home.
-  db       schema of every SQLite database a fresh home ends up with.
-  home     names of the files and directories a fresh home ends up with.
+  turns    scripted conversations against a fake provider (tests/e2e/fake_provider.py):
+           the exact chat requests the agent sends (system prompt, tools, messages) and
+           what it prints. Within one conversation every request must extend the previous
+           one byte for byte, which is the prompt-cache rule.
+  db       schema of every SQLite database a home ends up with after a conversation.
+  home     names of the files and directories a home ends up with after a conversation.
 """
 
 import argparse
 import concurrent.futures
 import difflib
+import importlib.util
+import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -50,7 +58,34 @@ OUTPUT_CASES = {
 # Commands that make a fresh home create everything it creates lazily.
 WARM_CASES = ("--version", "sessions list", "cron list", "skills list", "profile list", "config show")
 
-USAGE_GROUP = re.compile(r"\{([A-Za-z0-9_,\-]+)\}")
+# Scripted conversations: the prompt and the steps the fake provider replies with.
+TURN_CASES: dict[str, tuple[str, list[dict]]] = {
+    "text": ("Say hi.", [{"text": "Hi there."}]),
+    "terminal": ("Run echo.", [
+        {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hello-from-tool"}}]},
+        {"text": "The tool printed hello-from-tool."}]),
+    "files": ("Write, read and patch a note.", [
+        {"tool_calls": [{"name": "write_file", "arguments": {"path": "note.txt", "content": "alpha\nbeta\ngamma\n"}}]},
+        {"tool_calls": [{"name": "read_file", "arguments": {"path": "note.txt"}}]},
+        {"tool_calls": [{"name": "patch", "arguments": {"path": "note.txt", "old_string": "beta", "new_string": "BETA"}}]},
+        {"tool_calls": [{"name": "search_files", "arguments": {"pattern": "BETA", "path": "."}}]},
+        {"text": "Patched."}]),
+    "parallel": ("Do two things at once.", [
+        {"tool_calls": [{"name": "terminal", "arguments": {"command": "printf one"}},
+                        {"name": "terminal", "arguments": {"command": "printf two; exit 3"}}]},
+        {"text": "Both ran."}]),
+    "bad-calls": ("Call things wrongly.", [
+        {"tool_calls": [{"name": "no_such_tool", "arguments": {"x": 1}}]},
+        {"tool_calls": [{"name": "read_file", "arguments": {"path": "missing.txt"}}]},
+        {"tool_calls": [{"name": "terminal", "arguments": {}}]},
+        {"text": "Recovered."}]),
+    "skills": ("List skills.", [
+        {"tool_calls": [{"name": "skills_list", "arguments": {}}]},
+        {"tool_calls": [{"name": "skill_view", "arguments": {"name": "systematic-debugging"}}]},
+        {"text": "Listed."}]),
+}
+
+USAGE_GROUP = re.compile(r"\{([A-Za-z0-9_,\-]+)\}\s+\.\.\.")  # subparsers render as `{a,b} ...`
 LISTED_COMMAND = re.compile(r"^ {4}([a-z][a-z0-9_\-]*)(?: \(([^)]*)\))?(?:\s{2,}|\s*$)")
 VERSION = re.compile(r"v?git\.[0-9a-f]{7,}|\b[0-9a-f]{8}\b(?= *$)|\(\d{4}\.\d+\.\d+\)")
 
@@ -95,10 +130,10 @@ def subcommands(help_text: str) -> list[str]:
             continue
         if in_positional and (match := LISTED_COMMAND.match(line)):
             names.append(match.group(1))
-    if not names:  # a parser with no per-command help lists its choices only in the usage line
-        usage = help_text.split("\n\n", 1)[0]
-        for group in USAGE_GROUP.findall(usage):
-            names.extend(group.split(","))
+    usage = " ".join(help_text.split("\n\n", 1)[0].split())
+    declared = [name for group in USAGE_GROUP.findall(usage) for name in group.split(",")]
+    if "<command> ..." not in usage:  # option choices like `--sort {a,b}` are not commands
+        names = [name for name in names if name in declared] or declared
     return list(dict.fromkeys(names))
 
 
@@ -112,8 +147,11 @@ def crawl_cli(hermes: Hermes, out: Path, jobs: int) -> None:
             next_frontier: list[tuple[str, ...]] = []
             for path, proc in zip(frontier, results, strict=True):
                 text = proc.stdout if proc.returncode == 0 else f"[exit {proc.returncode}]\n{proc.stdout}{proc.stderr}"
+                usage = " ".join(proc.stdout.split("\n\n", 1)[0].split())
+                if path and not usage.startswith(f"usage: hermes {' '.join(path)}"):
+                    continue  # not a command: argparse answered with a parent's help
                 seen[path] = hermes.normalize(text)
-                if proc.returncode == 0 and len(path) < 5:
+                if proc.returncode == 0 and len(path) < 6:
                     for name in subcommands(proc.stdout):
                         child = (*path, name)
                         if child not in seen:
@@ -153,7 +191,8 @@ def capture_db(hermes: Hermes, out: Path) -> None:
 
 def capture_home(hermes: Hermes, out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    skip = {"installs", "cache", "logs"}  # machine-specific or unbounded
+    skip = {"installs", "cache", "logs", "state", "runtime", "backups", "source-checks"}  # per-machine, unbounded or live
+    live = (".sock", ".pid", ".lock", ".heartbeat", "-wal", "-shm", "_heartbeat", "_last_success")
     names = []
     for path in sorted(hermes.home.rglob("*")):
         rel = path.relative_to(hermes.home)
@@ -161,17 +200,141 @@ def capture_home(hermes: Hermes, out: Path) -> None:
             continue
         if rel.parts[0] == "skills" and len(rel.parts) > 2:
             continue  # bundled skill contents are captured by skills-list
-        if path.suffix in {".db-wal", ".db-shm", ".lock"} or path.name.endswith(("-wal", "-shm")):
+        if path.name.endswith(live):
             continue
         names.append(f"{rel}{'/' if path.is_dir() else ''}")
     (out / "layout.txt").write_text("\n".join(names) + "\n")
 
 
-SECTIONS = ("cli", "outputs", "db", "home")
+def fake_provider():
+    spec = importlib.util.spec_from_file_location("fake_provider", REPO / "tests" / "e2e" / "fake_provider.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+DATE_LINE = re.compile(r"Conversation started: .*")
+DURATION = re.compile(r'("(?:duration|elapsed|duration_ms|elapsed_ms|took)[a-z_]*": )[0-9.]+')
+
+
+def run_turn(prefix: str, name: str, prompt: str, steps: list[dict], home: Path) -> tuple[str, list[dict]]:
+    """Run one scripted conversation; return what hermes printed and the chat requests it sent."""
+    work = home.parent / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    log = home.parent / "requests.jsonl"
+    log.unlink(missing_ok=True)
+    server = fake_provider().serve(steps, log)
+    try:
+        port = server.server_address[1]
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "config.yaml").write_text(
+            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n")
+        (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+        hermes = Hermes(prefix, home)
+        proc = subprocess.run(hermes.prefix + ["-z", prompt], env=dict(hermes.env, BENCH_CWD=str(work)), cwd=work,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    def clean(text: str) -> str:
+        text = text.replace(str(work), "$WORK").replace(f"127.0.0.1:{port}", "127.0.0.1:$PORT")
+        text = hermes.normalize(text).replace(str(Path.home()), "$USERHOME")
+        return DURATION.sub(r"\g<1>0", DATE_LINE.sub("Conversation started: $DATE", text))
+
+    def clean_tree(node):
+        """Normalize every string in a request body. Strings are cleaned one at a time so a
+        line-oriented pattern can never run across a JSON boundary."""
+        if isinstance(node, str):
+            return clean(node).removesuffix("\n") if not node.endswith("\n") else clean(node)
+        if isinstance(node, list):
+            return [clean_tree(item) for item in node]
+        if isinstance(node, dict):
+            return {key: clean_tree(value) for key, value in node.items()}
+        return node
+
+    requests = []
+    for line in log.read_text().splitlines() if log.exists() else []:
+        record = json.loads(line)
+        if record["path"].rstrip("/").endswith("/chat/completions") and record["body"].get("tools"):
+            requests.append(clean_tree(record["body"]))
+    return f"$ hermes -z {prompt!r}\n[exit {proc.returncode}]\n{clean(proc.stdout)}", requests
+
+
+def prefix_violations(requests: list[dict]) -> list[str]:
+    """Where a request fails to extend the one before it: the prompt-cache rule."""
+    problems = []
+    for n, (before, after) in enumerate(zip(requests, requests[1:], strict=False), start=2):
+        if after["tools"] != before["tools"]:
+            problems.append(f"request {n}: tools changed mid-conversation")
+        if after["messages"][:len(before["messages"])] != before["messages"]:
+            problems.append(f"request {n}: earlier messages were rewritten")
+    return problems
+
+
+def capture_turns(prefix: str, out: Path, tmp: Path, jobs: int) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+
+    def one(item: tuple[str, tuple[str, list[dict]]]) -> None:
+        name, (prompt, steps) = item
+        stdout, requests = run_turn(prefix, name, prompt, steps, tmp / f"turn-{name}" / "home")
+        case = out / name
+        case.mkdir(exist_ok=True)
+        (case / "stdout.txt").write_text(stdout)
+        if requests:
+            first = requests[0]
+            (case / "system-prompt.txt").write_text(str(first["messages"][0].get("content", "")) + "\n")
+            (case / "tools.json").write_text(json.dumps(first["tools"], indent=1, ensure_ascii=False) + "\n")
+            (case / "params.json").write_text(json.dumps(
+                {k: v for k, v in first.items() if k not in ("messages", "tools")}, indent=1) + "\n")
+            (case / "final-messages.json").write_text(
+                json.dumps(requests[-1]["messages"][1:], indent=1, ensure_ascii=False) + "\n")
+        (case / "prefix.txt").write_text(
+            f"requests: {len(requests)}\n" + "".join(f"VIOLATION {p}\n" for p in prefix_violations(requests)))
+
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        list(pool.map(one, TURN_CASES.items()))
+
+
+def stop_daemons(run: Path) -> None:
+    """Terminate processes whose HERMES_HOME is inside this capture's run directory.
+
+    A conversation leaves an idle gateway daemon running for its home. Left alone it would
+    outlive the temporary home. Reads /proc, so it is a no-op where /proc does not exist.
+    """
+    def holders() -> list[int]:
+        found = []
+        for environ in Path("/proc").glob("[0-9]*/environ"):
+            try:
+                variables = environ.read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if any(v.startswith(b"HERMES_HOME=" + str(run).encode()) for v in variables):
+                found.append(int(environ.parent.name))
+        return found
+
+    for pid in holders():
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    deadline = time.monotonic() + 15  # a daemon still shutting down would recreate the directory
+    while holders() and time.monotonic() < deadline:
+        time.sleep(0.2)
+
+
+SECTIONS = ("cli", "outputs", "turns", "db", "home")
 
 
 def capture(prefix: str, out: Path, only: set[str], jobs: int) -> None:
-    home = Path(tempfile.mkdtemp(prefix="contract-home-", dir=os.environ.get("CONTRACT_TMP")))
+    # Help text embeds the home path and argparse wraps by column, so the path must have the
+    # same length on every run and every machine: a fixed root plus a fixed-width random name.
+    # The root is outside the user's home so the product never abbreviates it to `~`.
+    root = Path(os.environ.get("CONTRACT_TMP", "/tmp/hermes-contract"))
+    root.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="h", dir=root))
+    home = run / "home"
+    home.mkdir()
     try:
         hermes = Hermes(prefix, home)
         for args in WARM_CASES:
@@ -180,12 +343,19 @@ def capture(prefix: str, out: Path, only: set[str], jobs: int) -> None:
             crawl_cli(hermes, out / "cli", jobs)
         if "outputs" in only:
             capture_outputs(hermes, out / "outputs")
+        if "turns" in only:
+            capture_turns(prefix, out / "turns", run, jobs)
+        if only & {"db", "home"}:  # databases and most directories appear only after a conversation
+            run_turn(prefix, "warm", *TURN_CASES["terminal"], home)
+            for args in WARM_CASES:
+                hermes.run(shlex.split(args))
         if "db" in only:
             capture_db(hermes, out / "db")
         if "home" in only:
             capture_home(hermes, out / "home")
     finally:
-        shutil.rmtree(home, ignore_errors=True)
+        stop_daemons(run)
+        shutil.rmtree(run, ignore_errors=True)
 
 
 def compare(golden: Path, actual: Path, only: set[str]) -> int:
@@ -193,6 +363,10 @@ def compare(golden: Path, actual: Path, only: set[str]) -> int:
     for section in sorted(only):
         want = {p.relative_to(golden / section): p for p in (golden / section).rglob("*") if p.is_file()}
         got = {p.relative_to(actual / section): p for p in (actual / section).rglob("*") if p.is_file()}
+        for rel, path in got.items():
+            if rel.name == "prefix.txt" and "VIOLATION" in path.read_text():
+                print(f"PROMPT-CACHE VIOLATION  {section}/{rel}\n    {path.read_text().strip()}")
+                failures += 1
         for rel in sorted(want.keys() | got.keys()):
             if rel not in got:
                 print(f"MISSING  {section}/{rel}")

@@ -1,0 +1,63 @@
+[
+ {
+  "role": "user",
+  "content": "Call things wrongly."
+ },
+ {
+  "role": "assistant",
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_1_0",
+    "type": "function",
+    "function": {
+     "name": "no_such_tool",
+     "arguments": "{\"x\":1}"
+    }
+   }
+  ]
+ },
+ {
+  "role": "tool",
+  "tool_call_id": "call_1_0",
+  "content": "Tool 'no_such_tool' does not exist. Available tools: browser_exec, delegate_task, execute_code, manage_connections, memory, patch, read_file, search_files, skill_manage, skill_view, skills_list, terminal, tool_call, tool_describe, tool_search, vision_analyze, web_extract, web_search, write_file"
+ },
+ {
+  "role": "assistant",
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_2_0",
+    "type": "function",
+    "function": {
+     "name": "read_file",
+     "arguments": "{\"path\":\"missing.txt\"}"
+    }
+   }
+  ]
+ },
+ {
+  "role": "tool",
+  "content": "{\"content\": \"\", \"total_lines\": 0, \"file_size\": 0, \"truncated\": false, \"is_binary\": false, \"is_image\": false, \"error\": \"File not found: $WORK/missing.txt\", \"not_found\": true}",
+  "tool_call_id": "call_2_0"
+ },
+ {
+  "role": "assistant",
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_3_0",
+    "type": "function",
+    "function": {
+     "name": "terminal",
+     "arguments": "{}"
+    }
+   }
+  ]
+ },
+ {
+  "role": "tool",
+  "content": "{\"error\": \"terminal is missing required argument(s): command. The tool was NOT invoked. Valid parameters: command, background, timeout, workdir, pty, notify, heartbeat, persist_on_release.\"}",
+  "tool_call_id": "call_3_0"
+ }
+]

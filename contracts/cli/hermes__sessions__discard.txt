@@ -1,0 +1,14 @@
+usage: hermes sessions discard [-h] [--admission ID] [--yes] session
+
+After a gateway crash mid-turn, the lost turn is fenced 'unknown' and blocks the session: `hermes
+chat --resume <id> -q` exits 3 until it is acknowledged. This is the non-interactive form of
+`/discard <admission>`. The lost input is not replayed.
+
+positional arguments:
+  session         Session ID or title
+
+options:
+  -h, --help      show this help message and exit
+  --admission ID  Discard only this unknown admission (repeatable; default: every unknown
+                  admission)
+  --yes, -y       Do not ask for confirmation (required when stdin is not a TTY)

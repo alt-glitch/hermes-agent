@@ -1,0 +1,7 @@
+$ hermes profile list
+[exit 0]
+
+ Profile          Model                        Gateway      Alias        Distribution
+ ───────────────    ───────────────────────────    ───────────    ───────────    ────────────────────
+ ◆default         —                            stopped      —            —
+

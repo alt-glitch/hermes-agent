@@ -1,0 +1,82 @@
+[
+ {
+  "role": "user",
+  "content": "Write, read and patch a note."
+ },
+ {
+  "role": "assistant",
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_1_0",
+    "type": "function",
+    "function": {
+     "name": "write_file",
+     "arguments": "{\"content\":\"alpha\\nbeta\\ngamma\\n\",\"path\":\"note.txt\"}"
+    }
+   }
+  ]
+ },
+ {
+  "role": "tool",
+  "content": "{\"bytes_written\": 17, \"dirs_created\": true, \"verified\": true, \"lint\": {\"status\": \"skipped\", \"message\": \"No linter for .txt files\"}, \"resolved_path\": \"$WORK/note.txt\", \"files_modified\": [\"$WORK/note.txt\"]}",
+  "tool_call_id": "call_1_0"
+ },
+ {
+  "role": "assistant",
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_2_0",
+    "type": "function",
+    "function": {
+     "name": "read_file",
+     "arguments": "{\"path\":\"note.txt\"}"
+    }
+   }
+  ]
+ },
+ {
+  "role": "tool",
+  "content": "{\"content\": \"1|alpha\\n2|beta\\n3|gamma\", \"total_lines\": 3, \"file_size\": 17, \"truncated\": false, \"is_binary\": false, \"is_image\": false, \"not_found\": false}",
+  "tool_call_id": "call_2_0"
+ },
+ {
+  "role": "assistant",
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_3_0",
+    "type": "function",
+    "function": {
+     "name": "patch",
+     "arguments": "{\"new_string\":\"BETA\",\"old_string\":\"beta\",\"path\":\"note.txt\"}"
+    }
+   }
+  ]
+ },
+ {
+  "role": "tool",
+  "content": "{\"success\": true, \"diff\": \"--- a/$WORK/note.txt\\n+++ b/$WORK/note.txt\\n@@ -1,3 +1,3 @@\\n alpha\\n-beta\\n+BETA\\n gamma\\n\", \"files_modified\": [\"$WORK/note.txt\"], \"lint\": {\"status\": \"skipped\", \"message\": \"No linter for .txt files\"}, \"resolved_path\": \"$WORK/note.txt\"}",
+  "tool_call_id": "call_3_0"
+ },
+ {
+  "role": "assistant",
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_4_0",
+    "type": "function",
+    "function": {
+     "name": "search_files",
+     "arguments": "{\"path\":\".\",\"pattern\":\"BETA\"}"
+    }
+   }
+  ]
+ },
+ {
+  "role": "tool",
+  "content": "{\"total_count\": 1, \"matches\": [{\"path\": \"./note.txt\", \"line\": 2, \"content\": \"BETA\"}], \"complete\": \"Complete: 1 result rows in 1 files in the requested search scope under . (hidden and gitignored files checked too, except dependency/build trees such as .git, node_modules, .venv, build, dist, vendor): none match among the additional files checked.\"}",
+  "tool_call_id": "call_4_0"
+ }
+]

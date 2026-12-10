@@ -1,0 +1,5 @@
+usage: hermes egress install [-h] [--force]
+
+options:
+  -h, --help  show this help message and exit
+  --force     Verify and repair the managed copy

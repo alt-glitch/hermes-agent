@@ -1,0 +1,21 @@
+usage: hermes sessions repair-profiles [-h] [--apply] [--json] [--yes]
+                                       [--legacy-main {report,rekey,move}]
+
+Scan every profile's state.db (and the gateway's voice-mode / sessions.json files) for durable
+state crossed between profiles: rows whose profile_name disagrees with their session key, rows
+sitting in another profile's store, parent links crossing namespaces, routing rows outside the
+default store or for a profile that no longer exists, and Telegram topic / voice-mode entries
+missing their bot's profile. Reports without touching anything unless --apply is given; --apply
+refuses while a gateway is running, snapshots every store first, and is safe to re-run.
+
+options:
+  -h, --help            show this help message and exit
+  --apply               Perform the repairs (default: report only)
+  --json                Machine-readable report
+  --yes, -y             Skip the confirmation prompt
+  --legacy-main {report,rekey,move}
+                        What to do with agent:main rows found inside a named profile's store:
+                        'rekey' them to that profile (a standalone gateway's own history, e.g.
+                        after multiplexing was switched on), 'move' them to the default store (a
+                        default chat that leaked in), or 'report' (default) — the rows themselves
+                        cannot tell the two cases apart

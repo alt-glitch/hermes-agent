@@ -1,0 +1,10 @@
+usage: hermes config set [-h] [--force] [key] [value]
+
+positional arguments:
+  key         Configuration key (e.g., model, terminal.backend)
+  value       Value to set
+
+options:
+  -h, --help  show this help message and exit
+  --force     Write a key the running version doesn't recognize: an unknown path under a known
+              section is otherwise refused, and an unknown top-level key is written with a notice.

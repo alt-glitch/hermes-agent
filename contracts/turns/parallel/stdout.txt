@@ -1,0 +1,3 @@
+$ hermes -z 'Do two things at once.'
+[exit 0]
+Both ran.

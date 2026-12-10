@@ -1,0 +1,22 @@
+usage: hermes model [-h] [--refresh] [--portal-url PORTAL_URL] [--inference-url INFERENCE_URL]
+                    [--client-id CLIENT_ID] [--scope SCOPE] [--no-browser] [--timeout TIMEOUT]
+                    [--ca-bundle CA_BUNDLE] [--insecure]
+
+Interactively select your inference provider and default model
+
+options:
+  -h, --help            show this help message and exit
+  --refresh             Wipe the model picker disk cache and re-fetch every provider's live
+                        /v1/models list.
+  --portal-url PORTAL_URL
+                        Portal base URL for Nous login (default: production portal)
+  --inference-url INFERENCE_URL
+                        Inference API base URL for Nous login (default: production inference API)
+  --client-id CLIENT_ID
+                        OAuth client id to use for Nous login (default: hermes-cli)
+  --scope SCOPE         OAuth scope to request for Nous login
+  --no-browser          Do not attempt to open the browser automatically during Nous login
+  --timeout TIMEOUT     HTTP request timeout in seconds for Nous login (default: 15)
+  --ca-bundle CA_BUNDLE
+                        Path to CA bundle PEM file for Nous TLS verification
+  --insecure            Disable TLS verification for Nous login (testing only)

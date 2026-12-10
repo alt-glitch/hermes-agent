@@ -1,0 +1,9 @@
+usage: hermes vault key [-h] {migrate} ...
+
+positional arguments:
+  {migrate}
+    migrate   Move the vault key to the OS keychain or back to vault.key (verified before the old
+              copy is removed)
+
+options:
+  -h, --help  show this help message and exit

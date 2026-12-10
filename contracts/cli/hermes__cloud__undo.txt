@@ -1,0 +1,7 @@
+usage: hermes cloud undo [-h] --agent NAME_OR_ID --archive ARCHIVE [--yes]
+
+options:
+  -h, --help          show this help message and exit
+  --agent NAME_OR_ID  The cloud agent to restore
+  --archive ARCHIVE   The undo point the transfer printed (a backup on the cloud agent)
+  --yes, -y           Do not ask for confirmation

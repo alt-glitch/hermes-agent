@@ -1,0 +1,15 @@
+usage: hermes lsp [-h] {status,list,install,install-all,restart,which} ...
+
+Manage the LSP layer that powers post-write semantic diagnostics in write_file/patch.
+
+positional arguments:
+  {status,list,install,install-all,restart,which}
+    status              Show LSP service status
+    list                List supported language servers
+    install             Install a server binary
+    install-all         Install every server with a known auto-install recipe
+    restart             Tear down running LSP clients (next edit re-spawns)
+    which               Print binary path for a server
+
+options:
+  -h, --help            show this help message and exit

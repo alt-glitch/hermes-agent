@@ -1,0 +1,28 @@
+usage: hermes peer [-h] {add,set,list,ls,remove,rm,dm,run,status,stop} ...
+
+Register other Hermes gateways as peers and message their agents. 'hermes peer dm <peer>[/<agent>] "..."' delivers into the remote agent's canonical Bot Chat over the peer's API server and prints the reply — the cross-machine twin of 'hermes -p <bot> chat'. The peer must run the api_server platform; its API_SERVER_KEY is stored locally as a credential in ~/.hermes/.env.
+
+positional arguments:
+  {add,set,list,ls,remove,rm,dm,run,status,stop}
+    add (set)           Register (or update) a peer gateway
+    list (ls)           List registered peers
+    remove (rm)         Remove a peer
+    dm                  Message an agent on a peer gateway and print its reply
+    run                 Start a long peer turn asynchronously and return its run ID
+    status              Read the status and final output of an asynchronous peer run
+    stop                Stop one asynchronous peer run without affecting another turn
+
+options:
+  -h, --help            show this help message and exit
+
+Examples:
+  hermes peer add spark --url http://spark.lan:8377 --key <API_SERVER_KEY>
+  hermes peer list
+  hermes peer dm spark "Message from 🤖 dixie (@dixie): disk status?"
+  hermes peer dm spark/researcher "..."   # named profile on a multiplexed peer
+  hermes peer run spark --idempotency-key ticket-123 < long-task.txt
+  hermes peer status spark run_abc123
+  hermes peer stop spark run_abc123
+  hermes peer remove spark
+
+Exit codes: 0 ok, 1 delivery/peer error, 2 usage error.

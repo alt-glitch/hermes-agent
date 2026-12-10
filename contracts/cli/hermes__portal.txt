@@ -1,0 +1,16 @@
+usage: hermes portal [-h] {login,info,status,open,tools} ...
+
+Run `hermes portal` with no subcommand to log in to Nous Portal and set it up — pick a model, set
+Nous as your provider, and offer the Tool Gateway (the human-readable alias for `hermes auth add
+nous --type oauth`, identical to `hermes setup --portal`). Subcommands: login (default), info,
+open, tools.
+
+positional arguments:
+  {login,info,status,open,tools}
+    login               Log in to Nous Portal + set it up (default; one-shot onboarding)
+    info                Show Portal auth + Tool Gateway routing summary
+    open                Open the Portal subscription page in your default browser
+    tools               List Tool Gateway tools and which are routed via Nous
+
+options:
+  -h, --help            show this help message and exit

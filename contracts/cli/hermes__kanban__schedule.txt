@@ -1,0 +1,12 @@
+usage: hermes kanban schedule [-h] [--until ISO8601] [--ids IDS [IDS ...]] task_id [reason ...]
+
+positional arguments:
+  task_id
+  reason               Reason/timing note (also appended as a comment)
+
+options:
+  -h, --help           show this help message and exit
+  --until ISO8601      Wake deadline (ISO8601, e.g. 2026-10-14T09:30+03:00); the dispatcher auto-
+                       promotes the task when it passes. No offset = the configured Hermes
+                       timezone.
+  --ids IDS [IDS ...]  Additional task ids to schedule with the same reason (bulk mode)

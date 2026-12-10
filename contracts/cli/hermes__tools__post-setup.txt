@@ -1,0 +1,13 @@
+usage: hermes tools post-setup [-h] KEY
+
+Run the install/bootstrap hook a tool backend declares — the same step `hermes tools` runs after
+you pick a provider that needs extra dependencies (browser Chromium, Lightpanda, cua-driver,
+KittenTTS/Piper, ddgs, xAI, Codex). Stable, non-interactive target the dashboard spawns to drive
+backend setup. Keys: chromium, lightpanda, cua_driver, kittentts, piper, ddgs, xai_grok,
+openai_codex.
+
+positional arguments:
+  KEY         Post-setup hook key (e.g. chromium, cua_driver, kittentts)
+
+options:
+  -h, --help  show this help message and exit

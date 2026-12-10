@@ -1,0 +1,5 @@
+usage: hermes browser export-signins [-h] [--json]
+
+options:
+  -h, --help  show this help message and exit
+  --json

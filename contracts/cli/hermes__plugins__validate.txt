@@ -1,0 +1,15 @@
+usage: hermes plugins validate [-h] [--install-deps] [--catalog-entry ENTRY_YAML] [--json] path
+
+positional arguments:
+  path                  Path to the plugin directory
+
+options:
+  -h, --help            show this help message and exit
+  --install-deps        Install the plugin's declared Python dependencies
+                        (pyproject/python_dependencies) into this venv before the capability
+                        probe, exactly as `plugins install` would — the catalog CI gate
+  --catalog-entry ENTRY_YAML
+                        The plugin-catalog entry being admitted: its maintainer-reviewed scanner
+                        findings (reviewed_scan_findings) apply when the directory is checked out
+                        at the entry's sha
+  --json                Print machine-readable JSON (for CI)

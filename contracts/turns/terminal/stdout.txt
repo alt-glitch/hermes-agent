@@ -1,0 +1,3 @@
+$ hermes -z 'Run echo.'
+[exit 0]
+The tool printed hello-from-tool.

@@ -1,0 +1,18 @@
+usage: hermes sessions set-journal-mode [-h] [--db PATH] [--force] {delete,wal}
+
+Switch the on-disk journal mode of the session store. Hermes never live-downgrades a WAL database
+at startup (other processes may hold uncheckpointed commits), so `database.journal_mode: delete`
+cannot self-apply to an existing WAL store. Run this with the gateway, dashboard and every CLI
+stopped: it refuses while any process holds the file, switches the mode, and verifies the file
+header.
+
+positional arguments:
+  {delete,wal}  Target journal mode
+
+options:
+  -h, --help    show this help message and exit
+  --db PATH     Convert another Hermes SQLite store (e.g. kanban.db) instead of the profile's
+                state.db
+  --force       Proceed when the holder scan itself fails (cannot prove the store is quiet) after
+                stopping every Hermes process yourself; a process the scan does find is still
+                refused

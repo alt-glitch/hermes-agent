@@ -1,0 +1,5 @@
+usage: hermes computer-use screen stop [-h] [--force]
+
+options:
+  -h, --help  show this help message and exit
+  --force     Stop even while a human holds control from Hermes Desktop

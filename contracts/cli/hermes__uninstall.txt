@@ -1,0 +1,24 @@
+usage: hermes uninstall [-h] [--full | --gui | --data | --migrate-from-source PATH]
+                        [--keep-checkout] [--force-stop] [--json] [--gui-summary] [--yes]
+                        [--dry-run]
+
+Remove Hermes Agent from your system. Can keep configs/data for reinstall.
+
+options:
+  -h, --help            show this help message and exit
+  --full                Full uninstall - remove everything including configs and data
+  --gui                 Uninstall only the desktop Chat GUI, leaving the agent intact
+  --data                Remove only the active Hermes home's user data, leaving installed code
+                        intact — the one mode that works on Nix / bundled-app / Docker installs
+  --migrate-from-source PATH
+                        Bundle-safe cleanup of a managed source install at PATH (keeps all user
+                        data)
+  --keep-checkout       With --migrate-from-source: stop source gateway and remove shims/services,
+                        keep repo directory
+  --force-stop          With --migrate-from-source: stop source gateway even while turns are
+                        active
+  --json                Emit machine-readable JSON output (used with --migrate-from-source)
+  --gui-summary         Print a JSON summary of installed GUI/agent artifacts and exit (used by
+                        the desktop app to gate uninstall options)
+  --yes, -y             Skip confirmation prompts
+  --dry-run             Print what uninstall would remove without changing anything

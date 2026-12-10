@@ -1,0 +1,11 @@
+usage: hermes gateway stop [-h] [--system] [--all] [-y]
+
+options:
+  -h, --help            show this help message and exit
+  --system              Target the Linux system-level gateway service
+  --all                 Stop ALL gateway processes across all profiles
+  -y, --yes, --interrupt
+                        stop without asking even while sessions are live (turns, cron jobs,
+                        background delegations): they are interrupted. Without it the command
+                        names the live work and asks y/N (refuses when there is no terminal).
+                        --interrupt is the same flag

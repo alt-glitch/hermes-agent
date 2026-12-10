@@ -1,0 +1,35 @@
+usage: hermes plugins [-h]
+                      {install,search,browse,validate,update,auto-update,autoupdate,adopt,trust-update-url,check-updates,check,remove,rm,uninstall,list,ls,enable,disable,capabilities,idle-tasks,doctor,pack,show,info,config,configure,settings} ...
+
+Install, update, remove, list, or validate native Hermes plugins and portable Agent Plugins v1
+packages. Portable packages install disabled.
+
+positional arguments:
+  {install,search,browse,validate,update,auto-update,autoupdate,adopt,trust-update-url,check-updates,check,remove,rm,uninstall,list,ls,enable,disable,capabilities,idle-tasks,doctor,pack,show,info,config,configure,settings}
+    install             Install a plugin from the curated catalog, a Git URL, or owner/repo
+    search              Search the curated Hermes plugin catalog
+    browse              List every curated plugin catalog entry
+    validate            Validate a plugin directory for catalog admission (CI gate)
+    update              Update an installed plugin, or with no name every plugin that has an
+                        update
+    auto-update (autoupdate)
+                        Show or set unattended plugin updates (plugins.auto_apply)
+    adopt               Adopt a self-cloned plugin dir into provenance tracking
+    trust-update-url    Confirm a changed plugin update_url into the saved tag
+    check-updates (check)
+                        Check whether installed plugins have updates (read-only)
+    remove (rm, uninstall)
+                        Remove an installed plugin
+    list (ls)           List installed plugins
+    enable              Enable a disabled plugin
+    disable             Disable a plugin without removing it
+    capabilities        Show declared vs granted capabilities per plugin
+    idle-tasks          List plugin idle tasks (ctx.register_idle_task) or pause/resume one
+    doctor              Validate a plugin with the real runtime contracts
+    pack                Declarative, shareable plugin sets (hermes-pack.yaml)
+    show (info)         Show details for a single plugin (including emits/listens)
+    config (configure, settings)
+                        View and edit a plugin's settings
+
+options:
+  -h, --help            show this help message and exit

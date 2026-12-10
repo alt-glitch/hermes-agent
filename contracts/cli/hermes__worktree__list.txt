@@ -1,0 +1,7 @@
+usage: hermes worktree list [-h] [--repo REPO] [--json] [--older-than DAYS]
+
+options:
+  -h, --help         show this help message and exit
+  --repo REPO        Repo root (default: current repo)
+  --json             Machine-readable audit output (trees, external trees, branches)
+  --older-than DAYS  Treat reapable trees younger than DAYS as keep

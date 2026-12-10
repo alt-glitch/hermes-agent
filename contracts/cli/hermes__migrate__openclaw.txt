@@ -1,0 +1,13 @@
+usage: hermes migrate openclaw [-h] [--source SOURCE] [--dry-run] [--overwrite] [-y]
+                               [--migrate-secrets]
+
+Import your OpenClaw setup into the active profile through the agent-importers plugin (installed
+from the plugin catalog when missing). Always previews first and asks before changing anything.
+
+options:
+  -h, --help         show this help message and exit
+  --source SOURCE    Where the agent's setup (or, for Grok Bot, its export file) is
+  --dry-run          Preview only
+  --overwrite        Replace existing items on name conflicts
+  -y, --yes          Skip the confirmation prompt
+  --migrate-secrets  Also import OpenClaw's allowlisted API keys and bot tokens

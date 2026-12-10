@@ -1,0 +1,9 @@
+usage: hermes plugins check-updates [-h] [--json]
+
+Standard, read-only update check for every installed plugin: saved-tag update_url feeds (with
+mismatch protection), git ls-remote for git installs, and a stateless PyPI probe for pip entry-
+point plugins. NEVER mutates anything — apply with `hermes plugins update <name>`.
+
+options:
+  -h, --help  show this help message and exit
+  --json      Print machine-readable JSON (the receipt-section shape)

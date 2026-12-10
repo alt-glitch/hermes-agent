@@ -1,0 +1,39 @@
+usage: hermes profile create [-h] [--clone] [--clone-all] [--clone-from SOURCE] [--clone-channels]
+                             [--sync-imports] [--no-alias] [--isolated-auth] [--no-credentials]
+                             [--no-skills] [--description DESCRIPTION]
+                             profile_name
+
+positional arguments:
+  profile_name          Profile name (lowercase, alphanumeric)
+
+options:
+  -h, --help            show this help message and exit
+  --clone               Copy config.yaml, .env, SOUL.md, and skills from active profile (messaging
+                        bot tokens/allowlists are left behind; see --clone-channels)
+  --clone-all           Full copy of active profile (all state, excluding per-profile history and
+                        messaging channels)
+  --clone-from SOURCE   Source profile to clone from; implies --clone unless --clone-all is set
+  --clone-channels      Also copy the source's messaging channels (bot tokens, allowlists,
+                        platform sections). Two profiles holding one bot token collide; refused
+                        when the source is served by a live multiplexed gateway.
+  --sync-imports        With --clone/--clone-from: also carry over the `hermes import-agent` sync
+                        manifest so the new profile stays registered against the same Claude Code
+                        / Codex trees (`hermes -p <name> import-agent --sync`). Never syncs config
+                        from the source profile.
+  --no-alias            Skip wrapper script creation
+  --isolated-auth       Copy the logins (auth.json) once instead of sharing the default profile's,
+                        like unticking "Share keys & accounts" on the Desktop bot page. Single-use
+                        OAuth logins are left out of the copy and read from the default profile,
+                        unless the copy's saved logins kept another credential for that provider
+                        (an API key, or for Nous an agent key). From a named profile its logins
+                        are always copied this way.
+  --no-credentials      Copy no API keys, logins or model from the launch profile (run `<name>
+                        setup` afterwards; not with --clone*, which copies the source's keys). The
+                        default profile's logins stay readable for any provider the new profile
+                        has not signed in to.
+  --no-skills           Create an empty profile with no bundled skills (opts out of `hermes
+                        update` skill sync)
+  --description DESCRIPTION
+                        One- or two-sentence description of what this profile is good at. Used by
+                        the kanban decomposer to route tasks based on role instead of profile name
+                        alone. Skip and add later via `hermes profile describe`.

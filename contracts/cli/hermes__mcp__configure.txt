@@ -1,0 +1,7 @@
+usage: hermes mcp configure [-h] name
+
+positional arguments:
+  name        Server name to configure
+
+options:
+  -h, --help  show this help message and exit

@@ -1,0 +1,177 @@
+"""A scripted OpenAI-compatible chat endpoint for end-to-end tests.
+
+It is a real HTTP server, so the agent under test runs unmodified: real config, real
+client, real streaming parser. The server records every request body it receives, which
+makes the bytes the agent sends to a provider observable: the system prompt, the tools
+array, and (across the requests of one conversation) whether the cached prefix stayed
+identical.
+
+    python tests/e2e/fake_provider.py --script steps.json --log requests.jsonl
+    # prints one line: {"port": N}
+
+A script is a JSON list of steps. A request that carries `tools` (a main agent turn)
+consumes the next step; when the script is exhausted the reply is the text "done".
+Requests without tools (titles, summaries) get `aux_text` and consume nothing.
+
+    {"text": "hello"}                                   a final assistant message
+    {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
+    {"status": 429, "error": "rate limited"}            an API error
+"""
+
+import argparse
+import json
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+class Script:
+    def __init__(self, steps: list[dict], log: Path, aux_text: str) -> None:
+        self.steps = steps
+        self.log = log
+        self.aux_text = aux_text
+        self.lock = threading.Lock()
+        self.cursor = 0
+        self.seq = 0
+        self.turns = 0
+
+    def record(self, path: str, body: dict) -> int:
+        with self.lock:
+            self.seq += 1
+            with self.log.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"seq": self.seq, "path": path, "body": body}, ensure_ascii=False) + "\n")
+            return self.seq
+
+    def next_step(self, body: dict) -> tuple[dict, int]:
+        """The step for this request and the turn number that names its tool-call ids.
+
+        Ids count chat turns, not requests, so they do not depend on how many metadata
+        probes an implementation makes first.
+        """
+        if not body.get("tools"):
+            return {"text": self.aux_text}, 0
+        with self.lock:
+            self.turns += 1
+            if self.cursor >= len(self.steps):
+                return {"text": "done"}, self.turns
+            step = self.steps[self.cursor]
+            self.cursor += 1
+            return step, self.turns
+
+
+def completion(step: dict, model: str, seq: int) -> dict:
+    message: dict = {"role": "assistant", "content": step.get("text")}
+    finish = "stop"
+    if calls := step.get("tool_calls"):
+        message["tool_calls"] = [
+            {"id": f"call_{seq}_{i}", "type": "function",
+             "function": {"name": call["name"], "arguments": json.dumps(call.get("arguments", {}))}}
+            for i, call in enumerate(calls)]
+        finish = "tool_calls"
+    return {"id": f"chatcmpl-{seq}", "object": "chat.completion", "created": 0, "model": model,
+            "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}
+
+
+def stream_chunks(step: dict, model: str, seq: int) -> list[dict]:
+    def chunk(delta: dict, finish: str | None = None) -> dict:
+        return {"id": f"chatcmpl-{seq}", "object": "chat.completion.chunk", "created": 0, "model": model,
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+    chunks = [chunk({"role": "assistant", "content": ""})]
+    text = step.get("text") or ""
+    for start in range(0, len(text), 7):  # several small deltas, to exercise stream assembly
+        chunks.append(chunk({"content": text[start:start + 7]}))
+    for i, call in enumerate(step.get("tool_calls") or []):
+        arguments = json.dumps(call.get("arguments", {}))
+        chunks.append(chunk({"tool_calls": [{"index": i, "id": f"call_{seq}_{i}", "type": "function",
+                                             "function": {"name": call["name"], "arguments": ""}}]}))
+        for start in range(0, len(arguments), 11):
+            chunks.append(chunk({"tool_calls": [{"index": i, "function": {"arguments": arguments[start:start + 11]}}]}))
+    chunks.append(chunk({}, "tool_calls" if step.get("tool_calls") else "stop"))
+    usage = chunk({})
+    usage["choices"] = []
+    usage["usage"] = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+    chunks.append(usage)
+    return chunks
+
+
+def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - stdlib signature
+            pass
+
+        def send_json(self, status: int, payload: dict) -> None:
+            data = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:  # noqa: N802 - stdlib name
+            script.record(self.path, {})
+            if self.path.rstrip("/").endswith("/models"):
+                self.send_json(200, {"object": "list", "data": [{"id": "fake-model", "object": "model"}]})
+            else:
+                self.send_json(404, {"error": {"message": "not found"}})
+
+        def do_POST(self) -> None:  # noqa: N802 - stdlib name
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            seq = script.record(self.path, body)
+            if not self.path.rstrip("/").endswith("/chat/completions"):
+                self.send_json(404, {"error": {"message": f"fake provider has no {self.path}"}})
+                return
+            step, seq = script.next_step(body)
+            if "status" in step:
+                self.send_json(step["status"], {"error": {"message": step.get("error", "error"), "type": "api_error"}})
+                return
+            if delay := step.get("delay"):
+                time.sleep(delay)
+            model = body.get("model", "fake-model")
+            if not body.get("stream"):
+                self.send_json(200, completion(step, model, seq))
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            for item in stream_chunks(step, model, seq):
+                self.wfile.write(f"data: {json.dumps(item)}\n\n".encode())
+                self.wfile.flush()
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+            self.close_connection = True
+
+    return Handler
+
+
+def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler_for(Script(steps, log, aux_text)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--script", type=Path, required=True)
+    ap.add_argument("--log", type=Path, required=True)
+    ap.add_argument("--port", type=int, default=0)
+    ns = ap.parse_args()
+    server = serve(json.loads(ns.script.read_text()), ns.log, port=ns.port)
+    print(json.dumps({"port": server.server_address[1]}), flush=True)
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        server.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

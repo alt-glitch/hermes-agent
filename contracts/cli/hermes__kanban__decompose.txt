@@ -1,0 +1,12 @@
+usage: hermes kanban decompose [-h] [--all] [--tenant TENANT] [--author AUTHOR] [--json] [task_id]
+
+positional arguments:
+  task_id          Task id to decompose (required unless --all is given)
+
+options:
+  -h, --help       show this help message and exit
+  --all            Decompose every task currently in the triage column
+  --tenant TENANT  When used with --all, restrict the sweep to this tenant
+  --author AUTHOR  Author name recorded on the audit comment (default: $HERMES_PROFILE or
+                   'decomposer')
+  --json           Emit one JSON object per task on stdout

@@ -1,0 +1,49 @@
+usage: hermes webhook subscribe [-h] [--prompt PROMPT] [--events EVENTS]
+                                [--description DESCRIPTION] [--skills SKILLS] [--deliver DELIVER]
+                                [--deliver-chat-id DELIVER_CHAT_ID] [--secret SECRET]
+                                [--signature {generic,github,gitlab,linear}]
+                                [--route-profile PROFILE] [--deliver-only] [--mirror-to-session]
+                                [--script SCRIPT] [--cron-job CRON_JOB]
+                                name
+
+positional arguments:
+  name                  Route name (used in URL: /webhooks/<name>)
+
+options:
+  -h, --help            show this help message and exit
+  --prompt PROMPT       Prompt template with {dot.notation} payload refs
+  --events EVENTS       Comma-separated event types to accept
+  --description DESCRIPTION
+                        What this subscription does
+  --skills SKILLS       Comma-separated skill names to load
+  --deliver DELIVER     Delivery target name: log, telegram, discord, slack, etc. Pass the chat ID
+                        with --deliver-chat-id.
+  --deliver-chat-id DELIVER_CHAT_ID
+                        Target chat ID for cross-platform delivery
+  --secret SECRET       HMAC secret (auto-generated if omitted)
+  --signature {generic,github,gitlab,linear}
+                        Signature scheme this route accepts; every other header family is
+                        rejected. generic (default for new routes) = X-Webhook-Signature-V2 +
+                        X-Webhook-Timestamp or Standard Webhooks/Svix; github = X-Hub-
+                        Signature-256; gitlab = X-Gitlab-Token or a GitLab signing token; linear =
+                        Linear-Signature. Kept on update when omitted.
+  --route-profile PROFILE
+                        Bind the route to a multiplexed profile: only POSTs to
+                        /p/PROFILE/webhooks/<name> are accepted and the agent runs as that profile
+                        (default: default; kept on update). Changing an existing route's profile
+                        rotates its HMAC secret unless a different --secret is supplied. Distinct
+                        from the global -p/--profile, which picks the gateway whose subscriptions
+                        file is written.
+  --deliver-only        Skip the agent — deliver the rendered prompt directly as the message. Zero
+                        LLM cost. Requires --deliver to be a real target (not 'log').
+  --mirror-to-session   Also write each delivered message into the target chat's session, so
+                        replying to it in that chat has context. Only for sources whose content
+                        you trust in your conversation.
+  --script SCRIPT       Filter/transform script under ~/.hermes/scripts/. The route payload is
+                        passed as JSON on stdin; empty stdout, [SILENT], or a nonzero exit code
+                        ignores the webhook.
+  --cron-job CRON_JOB   Fire an existing cron job (by ID or name) when this route receives an
+                        event, instead of starting a fresh agent run. The rendered --prompt
+                        template is passed to the job as transient per-run context; the job's own
+                        prompt, skills, and delivery settings apply. Mutually exclusive with
+                        --deliver-only.

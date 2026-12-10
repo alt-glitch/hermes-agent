@@ -1,0 +1,10 @@
+usage: hermes plugins config [-h] name
+
+Interactive editor for the settings a plugin declares in its manifest (config_schema and
+requires_env). Without a terminal, prints them instead.
+
+positional arguments:
+  name        Plugin name or key to configure
+
+options:
+  -h, --help  show this help message and exit

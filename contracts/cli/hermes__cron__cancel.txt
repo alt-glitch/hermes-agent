@@ -1,0 +1,8 @@
+usage: hermes cron cancel [-h] [--reason REASON] job_id
+
+positional arguments:
+  job_id           Job ID whose in-flight run to stop
+
+options:
+  -h, --help       show this help message and exit
+  --reason REASON  Optional note recorded with the cancelled run

@@ -1,0 +1,6 @@
+usage: hermes auth upgrade [-h] [--no-browser] [--timeout TIMEOUT]
+
+options:
+  -h, --help         show this help message and exit
+  --no-browser       Do not auto-open a browser for sign-in
+  --timeout TIMEOUT  Network timeout in seconds

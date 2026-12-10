@@ -1,0 +1,10 @@
+usage: hermes kanban gc [-h] [--event-retention-days EVENT_RETENTION_DAYS]
+                        [--log-retention-days LOG_RETENTION_DAYS]
+
+options:
+  -h, --help            show this help message and exit
+  --event-retention-days EVENT_RETENTION_DAYS
+                        Delete task_events older than N days for terminal tasks (default: 30; 0
+                        disables)
+  --log-retention-days LOG_RETENTION_DAYS
+                        Delete worker log files older than N days (default: 30; 0 disables)

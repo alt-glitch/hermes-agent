@@ -1,0 +1,16 @@
+usage: hermes gateway attach [-h] [--json] [--start | --recover] [--timeout TIMEOUT]
+
+Print the WebSocket URL of the gateway serving this profile and one single-use session ticket for
+it, for a local client that dials /api/ws itself. The ticket is a credential: it is printed for
+the calling process only, never logged, and expires 30 seconds after it is minted.
+
+options:
+  -h, --help         show this help message and exit
+  --json             Emit one JSON result (default)
+  --start            Start the gateway when none serves this profile
+  --recover          Discover first; start (or replace an older Hermes's) gateway only when it is
+                     not ready
+  --timeout TIMEOUT  Start deadline in seconds for --start/--recover (default: 60)
+
+Exit codes: 0 attached; 2 invalid invocation; otherwise the exit code `hermes gateway ensure`
+gives the same verdict.

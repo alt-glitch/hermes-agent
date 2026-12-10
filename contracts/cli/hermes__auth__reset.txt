@@ -1,0 +1,9 @@
+usage: hermes auth reset [-h] provider [target]
+
+positional arguments:
+  provider    Provider id
+  target      Optional credential index, entry id, or exact label; clears every credential when
+              omitted
+
+options:
+  -h, --help  show this help message and exit

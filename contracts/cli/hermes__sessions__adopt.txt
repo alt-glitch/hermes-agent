@@ -1,0 +1,10 @@
+usage: hermes sessions adopt [-h] [--dry-run]
+
+Chats written before the gateway owned sessions become gateway sessions the first time a native
+client on this host opens them. This adopts them all at once, so remote clients such as the Webapp
+can continue them. Run it as the gateway's OS user; use `hermes -p <profile> sessions adopt` for
+another profile.
+
+options:
+  -h, --help  show this help message and exit
+  --dry-run   Only count what would be adopted

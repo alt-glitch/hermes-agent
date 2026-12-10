@@ -1,0 +1,4 @@
+$ hermes cron list
+[exit 0]
+No scheduled jobs in profile 'default'.
+Create one with 'hermes cron create ...' or the /cron command in chat.

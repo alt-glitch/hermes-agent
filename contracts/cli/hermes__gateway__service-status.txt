@@ -1,0 +1,8 @@
+usage: hermes gateway service-status [-h] [--json]
+
+Print whether this host can run the gateway as a login service, whether it is installed, and the
+saved install choice. Never starts or installs anything.
+
+options:
+  -h, --help  show this help message and exit
+  --json      Emit one JSON result (default)

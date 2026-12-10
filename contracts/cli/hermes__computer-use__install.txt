@@ -1,0 +1,5 @@
+usage: hermes computer-use install [-h] [--upgrade]
+
+options:
+  -h, --help  show this help message and exit
+  --upgrade   Reconcile cua-driver with Hermes' pinned PM package and repair host setup.

@@ -1,0 +1,9 @@
+usage: hermes auth priority [-h] provider target priority
+
+positional arguments:
+  provider    Provider id
+  target      Credential index, entry id, or exact label
+  priority    New priority; others are renumbered
+
+options:
+  -h, --help  show this help message and exit

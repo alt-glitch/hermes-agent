@@ -1,0 +1,12 @@
+usage: hermes profile purge-identity [-h] profile_name
+
+Re-run the session/routing identity purge that `hermes profile delete` performs automatically. The
+profile directory is already gone when this is needed: state still keyed by the deleted profile
+name (routing keys, heartbeats, routing/delivery rows) is deleted. Run it after restarting the
+gateway (which reloads the routing index from the DB) or after stopping it. Idempotent.
+
+positional arguments:
+  profile_name  Deleted profile name
+
+options:
+  -h, --help    show this help message and exit

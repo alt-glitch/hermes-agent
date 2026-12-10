@@ -1,0 +1,8 @@
+usage: hermes journey delete [-h] [-y] node
+
+positional arguments:
+  node        Node id (skill name, or a memory id exactly as `journey list` prints it).
+
+options:
+  -h, --help  show this help message and exit
+  -y, --yes   Skip the confirmation prompt.

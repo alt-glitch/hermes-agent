@@ -1,0 +1,11 @@
+usage: hermes slack [-h] {manifest} ...
+
+Slack integration helpers for Hermes.
+
+positional arguments:
+  {manifest}
+    manifest  Print or write a Slack app manifest with every gateway command registered as a
+              native slash (/btw, /stop, /model, ...)
+
+options:
+  -h, --help  show this help message and exit

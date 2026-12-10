@@ -1,0 +1,8 @@
+usage: hermes gateway start [-h] [--system] [--all] [--force]
+
+options:
+  -h, --help  show this help message and exit
+  --system    Target the Linux system-level gateway service
+  --all       Kill ALL stale gateway processes across all profiles before starting
+  --force     Start a separate gateway for this profile even when the default multiplexer already
+              serves it (not recommended: two pollers on one bot token, port conflicts)

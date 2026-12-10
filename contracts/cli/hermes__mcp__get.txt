@@ -1,0 +1,9 @@
+usage: hermes mcp get [-h] [--json] [--probe] name
+
+positional arguments:
+  name        Server name to inspect
+
+options:
+  -h, --help  show this help message and exit
+  --json      Output machine-readable JSON
+  --probe     Connect live and list tools

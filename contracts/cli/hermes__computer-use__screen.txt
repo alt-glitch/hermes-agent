@@ -1,0 +1,18 @@
+usage: hermes computer-use screen [-h] {status,start,stop,install} ...
+
+On a headless Linux gateway host Hermes gives each profile its own Xfce screen (TigerVNC Xvnc on a
+private Unix socket). The agent's computer_use and headed browser act on it; Hermes Desktop shows
+it live and lets a human take over for logins, 2FA or CAPTCHAs, then hand control back. `install`
+adds the system packages (apt/dnf/pacman); `start`/`stop` manage this profile's screen; `status`
+shows display, control holder and socket.
+
+positional arguments:
+  {status,start,stop,install}
+    status              Show whether this profile's screen is installed/running and who holds
+                        control
+    start               Start this profile's screen
+    stop                Stop this profile's screen (hands control back to the agent first)
+    install             Install TigerVNC + Xfce core via the host package manager
+
+options:
+  -h, --help            show this help message and exit

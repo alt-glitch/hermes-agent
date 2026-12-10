@@ -1,0 +1,12 @@
+usage: hermes plugins update [-h] [--yes] [--force] [name]
+
+positional arguments:
+  name         Plugin name to update (default: list every plugin with an update and offer them
+               all)
+
+options:
+  -h, --help   show this help message and exit
+  --yes, -y    With no name: update everything listed without the confirmation question (required
+               without a terminal)
+  --force, -f  Apply the update even when the security scan returns a caution verdict (a dangerous
+               verdict still blocks). Without it, a terminal asks first

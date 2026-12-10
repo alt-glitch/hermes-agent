@@ -1,0 +1,7 @@
+usage: hermes vault rm [-h] handle
+
+positional arguments:
+  handle      Item handle (see `hermes vault list`)
+
+options:
+  -h, --help  show this help message and exit

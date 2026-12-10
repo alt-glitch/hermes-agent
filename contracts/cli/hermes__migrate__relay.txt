@@ -1,0 +1,10 @@
+usage: hermes migrate relay [-h] [--all-profiles] [--no-validate]
+
+The NeMo Relay cutover stopped reading the legacy exporter variables. Generate <hermes
+home>/relay-plugins.toml from them, point HERMES_NEMO_RELAY_PLUGINS_TOML at it, and comment the
+legacy lines out. `hermes update` runs this for every profile automatically.
+
+options:
+  -h, --help      show this help message and exit
+  --all-profiles  Migrate the default home and every named profile (what `hermes update` does)
+  --no-validate   Skip activating the generated file through Relay's validator before writing it

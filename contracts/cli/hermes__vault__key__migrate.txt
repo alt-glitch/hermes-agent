@@ -1,0 +1,5 @@
+usage: hermes vault key migrate [-h] --to {keychain,file}
+
+options:
+  -h, --help            show this help message and exit
+  --to {keychain,file}  Destination for the key

@@ -1,0 +1,5 @@
+usage: hermes computer-use screen install [-h] [-y]
+
+options:
+  -h, --help  show this help message and exit
+  -y, --yes   Do not ask before running the package manager

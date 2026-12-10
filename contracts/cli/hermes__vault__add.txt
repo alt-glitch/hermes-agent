@@ -1,0 +1,6 @@
+usage: hermes vault add [-h] [--kind {login,payment,address}]
+
+options:
+  -h, --help            show this help message and exit
+  --kind {login,payment,address}
+                        Item kind (interactive prompt when omitted)

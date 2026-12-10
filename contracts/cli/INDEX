@@ -1,0 +1,443 @@
+hermes
+hermes acp
+hermes approvals
+hermes auth
+hermes auth add
+hermes auth disconnect
+hermes auth list
+hermes auth logout
+hermes auth priority
+hermes auth refresh
+hermes auth remove
+hermes auth reset
+hermes auth status
+hermes auth upgrade
+hermes backup
+hermes browser
+hermes browser close-profile
+hermes browser export-signins
+hermes bundles
+hermes bundles create
+hermes bundles delete
+hermes bundles list
+hermes bundles reload
+hermes bundles show
+hermes chat
+hermes checkpoints
+hermes clipboard
+hermes clipboard image
+hermes cloud
+hermes cloud list
+hermes cloud transfer
+hermes cloud undo
+hermes codex-runtime
+hermes codex-runtime migrate
+hermes completion
+hermes computer-use
+hermes computer-use doctor
+hermes computer-use install
+hermes computer-use permissions
+hermes computer-use permissions grant
+hermes computer-use permissions status
+hermes computer-use screen
+hermes computer-use screen install
+hermes computer-use screen start
+hermes computer-use screen status
+hermes computer-use screen stop
+hermes computer-use status
+hermes config
+hermes config check
+hermes config edit
+hermes config env-path
+hermes config get
+hermes config migrate
+hermes config path
+hermes config set
+hermes config show
+hermes config unset
+hermes connectors
+hermes connectors accounts
+hermes connectors connect
+hermes connectors disconnect
+hermes connectors list
+hermes connectors rename
+hermes console
+hermes cron
+hermes cron cancel
+hermes cron create
+hermes cron doctor
+hermes cron edit
+hermes cron incidents
+hermes cron list
+hermes cron notepad
+hermes cron pause
+hermes cron remove
+hermes cron resume
+hermes cron run
+hermes cron runs
+hermes cron status
+hermes cron tick
+hermes curator
+hermes curator adopt
+hermes curator archive
+hermes curator backup
+hermes curator ledger
+hermes curator list-archived
+hermes curator list-unmanaged
+hermes curator lock
+hermes curator pause
+hermes curator pin
+hermes curator prune
+hermes curator purge
+hermes curator restore
+hermes curator resume
+hermes curator rollback
+hermes curator run
+hermes curator status
+hermes curator unlock
+hermes curator unpin
+hermes curator usage
+hermes dashboard
+hermes dashboard password
+hermes dashboard register
+hermes debug
+hermes debug delete
+hermes debug share
+hermes desktop
+hermes doctor
+hermes dump
+hermes egress
+hermes egress config
+hermes egress disable
+hermes egress install
+hermes egress reload
+hermes egress restart
+hermes egress setup
+hermes egress start
+hermes egress status
+hermes egress stop
+hermes fallback
+hermes fallback add
+hermes fallback check
+hermes fallback clear
+hermes fallback list
+hermes fallback remove
+hermes gateway
+hermes gateway attach
+hermes gateway enroll
+hermes gateway ensure
+hermes gateway install
+hermes gateway list
+hermes gateway migrate
+hermes gateway migrate-legacy
+hermes gateway restart
+hermes gateway run
+hermes gateway service-status
+hermes gateway setup
+hermes gateway start
+hermes gateway status
+hermes gateway stop
+hermes gateway tickets
+hermes gateway uninstall
+hermes hooks
+hermes hooks doctor
+hermes hooks list
+hermes hooks revoke
+hermes hooks test
+hermes import
+hermes insights
+hermes journey
+hermes journey delete
+hermes journey edit
+hermes journey list
+hermes kanban
+hermes kanban archive
+hermes kanban assign
+hermes kanban assignees
+hermes kanban attach
+hermes kanban attach-rm
+hermes kanban attachments
+hermes kanban block
+hermes kanban boards
+hermes kanban boards create
+hermes kanban boards export
+hermes kanban boards import
+hermes kanban boards list
+hermes kanban boards rename
+hermes kanban boards rm
+hermes kanban boards set-default-workdir
+hermes kanban boards show
+hermes kanban boards switch
+hermes kanban claim
+hermes kanban comment
+hermes kanban complete
+hermes kanban context
+hermes kanban create
+hermes kanban daemon
+hermes kanban decompose
+hermes kanban diagnostics
+hermes kanban dispatch
+hermes kanban edit
+hermes kanban gc
+hermes kanban heartbeat
+hermes kanban init
+hermes kanban link
+hermes kanban list
+hermes kanban log
+hermes kanban notify-list
+hermes kanban notify-subscribe
+hermes kanban notify-unsubscribe
+hermes kanban promote
+hermes kanban reassign
+hermes kanban reclaim
+hermes kanban reopen-review
+hermes kanban repair
+hermes kanban request-changes
+hermes kanban request-review
+hermes kanban runs
+hermes kanban schedule
+hermes kanban set-model
+hermes kanban show
+hermes kanban specify
+hermes kanban stats
+hermes kanban swarm
+hermes kanban tail
+hermes kanban unblock
+hermes kanban unlink
+hermes kanban watch
+hermes logout
+hermes logs
+hermes lsp
+hermes lsp install
+hermes lsp install-all
+hermes lsp list
+hermes lsp restart
+hermes lsp status
+hermes lsp which
+hermes mcp
+hermes mcp add
+hermes mcp configure
+hermes mcp disable
+hermes mcp enable
+hermes mcp get
+hermes mcp list
+hermes mcp login
+hermes mcp logout
+hermes mcp remove
+hermes mcp test
+hermes memory
+hermes memory off
+hermes memory reset
+hermes memory setup
+hermes memory status
+hermes migrate
+hermes migrate claude-code
+hermes migrate codex
+hermes migrate cursor
+hermes migrate grok-bot
+hermes migrate openbot
+hermes migrate openclaw
+hermes migrate relay
+hermes migrate xai
+hermes moa
+hermes moa configure
+hermes moa delete
+hermes moa list
+hermes model
+hermes monitoring
+hermes monitoring status
+hermes pairing
+hermes pairing approve
+hermes pairing clear-pending
+hermes pairing list
+hermes pairing revoke
+hermes pause
+hermes peer
+hermes peer add
+hermes peer dm
+hermes peer list
+hermes peer remove
+hermes peer run
+hermes peer status
+hermes peer stop
+hermes pets
+hermes pets doctor
+hermes pets install
+hermes pets list
+hermes pets off
+hermes pets remove
+hermes pets scale
+hermes pets select
+hermes pets show
+hermes plugins
+hermes plugins adopt
+hermes plugins auto-update
+hermes plugins browse
+hermes plugins capabilities
+hermes plugins check-updates
+hermes plugins config
+hermes plugins disable
+hermes plugins doctor
+hermes plugins enable
+hermes plugins idle-tasks
+hermes plugins install
+hermes plugins list
+hermes plugins pack
+hermes plugins pack export
+hermes plugins pack install
+hermes plugins pack show
+hermes plugins remove
+hermes plugins search
+hermes plugins show
+hermes plugins trust-update-url
+hermes plugins update
+hermes plugins validate
+hermes portal
+hermes portal info
+hermes portal login
+hermes portal open
+hermes portal tools
+hermes profile
+hermes profile alias
+hermes profile create
+hermes profile delete
+hermes profile describe
+hermes profile export
+hermes profile import
+hermes profile info
+hermes profile install
+hermes profile list
+hermes profile migrate-identity
+hermes profile purge-identity
+hermes profile rename
+hermes profile show
+hermes profile update
+hermes profile use
+hermes project
+hermes project add-folder
+hermes project archive
+hermes project bind-board
+hermes project create
+hermes project list
+hermes project remove-folder
+hermes project rename
+hermes project restore
+hermes project set-primary
+hermes project show
+hermes project use
+hermes prompt-size
+hermes proxy
+hermes proxy providers
+hermes proxy start
+hermes proxy status
+hermes resume
+hermes secrets
+hermes secrets bitwarden
+hermes secrets bitwarden disable
+hermes secrets bitwarden install
+hermes secrets bitwarden setup
+hermes secrets bitwarden status
+hermes secrets bitwarden sync
+hermes secrets bitwarden token
+hermes secrets onepassword
+hermes secrets onepassword disable
+hermes secrets onepassword remove
+hermes secrets onepassword set
+hermes secrets onepassword setup
+hermes secrets onepassword status
+hermes secrets onepassword sync
+hermes secrets onepassword token
+hermes security
+hermes send
+hermes serve
+hermes sessions
+hermes sessions adopt
+hermes sessions archive
+hermes sessions browse
+hermes sessions clean-markers
+hermes sessions delete
+hermes sessions discard
+hermes sessions export
+hermes sessions import
+hermes sessions list
+hermes sessions optimize
+hermes sessions optimize-storage
+hermes sessions pin
+hermes sessions pinned
+hermes sessions prune
+hermes sessions recover
+hermes sessions refresh-prompts
+hermes sessions rename
+hermes sessions repair
+hermes sessions repair-profiles
+hermes sessions repair-prompts
+hermes sessions repair-routing
+hermes sessions retitle-skills
+hermes sessions set-journal-mode
+hermes sessions stats
+hermes sessions unpin
+hermes setup
+hermes skills
+hermes skills audit
+hermes skills browse
+hermes skills check
+hermes skills config
+hermes skills diff
+hermes skills inspect
+hermes skills install
+hermes skills list
+hermes skills list-modified
+hermes skills opt-in
+hermes skills opt-out
+hermes skills publish
+hermes skills repair-official
+hermes skills reset
+hermes skills search
+hermes skills snapshot
+hermes skills snapshot export
+hermes skills snapshot import
+hermes skills tap
+hermes skills tap add
+hermes skills tap list
+hermes skills tap remove
+hermes skills trust
+hermes skills uninstall
+hermes skills untrust
+hermes skills update
+hermes skin
+hermes skin list
+hermes skin set
+hermes skin use
+hermes slack
+hermes slack manifest
+hermes status
+hermes tools
+hermes tools disable
+hermes tools enable
+hermes tools list
+hermes tools post-setup
+hermes uninstall
+hermes update
+hermes usage
+hermes vault
+hermes vault add
+hermes vault key
+hermes vault key migrate
+hermes vault list
+hermes vault rm
+hermes vault sources
+hermes verify
+hermes webapp
+hermes webapp password
+hermes webapp register
+hermes webhook
+hermes webhook list
+hermes webhook remove
+hermes webhook subscribe
+hermes webhook test
+hermes whatsapp
+hermes whatsapp-cloud
+hermes worktree
+hermes worktree list
+hermes worktree prune
+hermes worktree restore

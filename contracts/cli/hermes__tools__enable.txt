@@ -1,0 +1,8 @@
+usage: hermes tools enable [-h] [--platform PLATFORM] NAME [NAME ...]
+
+positional arguments:
+  NAME                 Toolset name or MCP tool in server:tool form
+
+options:
+  -h, --help           show this help message and exit
+  --platform PLATFORM  Platform to apply to (default: cli)

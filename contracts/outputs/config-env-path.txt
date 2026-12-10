@@ -1,0 +1,3 @@
+$ hermes config env-path
+[exit 0]
+$HERMES_HOME/.env

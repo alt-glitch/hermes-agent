@@ -1,0 +1,38 @@
+[
+ {
+  "role": "user",
+  "content": "Do two things at once."
+ },
+ {
+  "role": "assistant",
+  "content": "",
+  "tool_calls": [
+   {
+    "id": "call_1_0",
+    "type": "function",
+    "function": {
+     "name": "terminal",
+     "arguments": "{\"command\":\"printf one\"}"
+    }
+   },
+   {
+    "id": "call_1_1",
+    "type": "function",
+    "function": {
+     "name": "terminal",
+     "arguments": "{\"command\":\"printf two; exit 3\"}"
+    }
+   }
+  ]
+ },
+ {
+  "role": "tool",
+  "content": "{\"output\": \"one\", \"exit_code\": 0, \"error\": null}",
+  "tool_call_id": "call_1_0"
+ },
+ {
+  "role": "tool",
+  "content": "{\"output\": \"two\", \"exit_code\": 3, \"error\": null}",
+  "tool_call_id": "call_1_1"
+ }
+]

@@ -1,0 +1,21 @@
+usage: hermes mcp [-h]
+                  {add,remove,rm,list,ls,get,test,configure,config,login,reauth,logout,enable,disable} ...
+
+Manage MCP server connections. Use 'hermes mcp add <name> <url>' or 'hermes mcp add <name> --
+<cmd...>' to connect a server.
+
+positional arguments:
+  {add,remove,rm,list,ls,get,test,configure,config,login,reauth,logout,enable,disable}
+    add                 Add an MCP server
+    remove (rm)         Remove an MCP server
+    list (ls)           List configured MCP servers
+    get                 Show details for an MCP server
+    test                Probe an MCP server connection (alias for `get --probe`)
+    configure (config)  Toggle tool selection
+    login (reauth)      Authenticate an OAuth MCP server
+    logout              Clear stored OAuth tokens without removing config
+    enable              Enable a configured or plugin MCP server
+    disable             Disable a configured or plugin MCP server
+
+options:
+  -h, --help            show this help message and exit

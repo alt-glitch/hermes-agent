@@ -1,0 +1,14 @@
+usage: hermes profile migrate-identity [-h] old_name new_name
+
+Re-run the session/routing identity migration that `hermes profile rename` performs automatically.
+The rename has already happened when this is needed, so pass the OLD and NEW names: state still
+keyed by the old profile name (session keys, profile_name, heartbeats, routing/delivery rows) is
+rekeyed to the new one. Run it after restarting the gateway (which reloads the routing index from
+the DB) or after stopping it. Idempotent.
+
+positional arguments:
+  old_name    Profile name before the rename
+  new_name    Profile name after the rename
+
+options:
+  -h, --help  show this help message and exit
