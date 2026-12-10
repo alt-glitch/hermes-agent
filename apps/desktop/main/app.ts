@@ -38,6 +38,8 @@ import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
 import { Editing } from './edit.ts'
 import { MEDIA_SCHEME, mediaResponse } from './media.ts'
+import { linkCli } from './cli-link.ts'
+import { offerApplicationsFolder } from './mac-install.ts'
 import { menuTemplate } from './menu.ts'
 import { Power, powerHandlers } from './power.ts'
 import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
@@ -386,6 +388,26 @@ export async function start(
   lifecycle.onTeardown('power', () => power?.stop())
   installDownloads(session.defaultSession, app.getPath('downloads'))
   protocol.handle(MEDIA_SCHEME, mediaResponse)
+  void offerApplicationsFolder({
+    app,
+    dialog,
+    userData: app.getPath('userData'),
+    home: homedir(),
+    name: identity.displayName,
+    log,
+  })
+  // A bundled build makes `hermes` work in a terminal too (not from an AppImage: its mount goes away).
+  const bundled = resourcesPath === null ? null : join(resourcesPath, 'agent-payload', 'bin', 'hermes')
+  if (
+    bundled !== null &&
+    platform !== 'win32' &&
+    process.env['APPIMAGE'] === undefined &&
+    existsSync(bundled)
+  ) {
+    void linkCli(join(homedir(), '.local', 'bin'), bundled, target => target.includes('/agent-payload/bin/'))
+      .then(outcome => log.info('app', `hermes command link: ${outcome}`))
+      .catch((error: unknown) => log.warn('app', 'hermes command not linked', { error: String(error) }))
+  }
   if ((startup.rendererAccessibility ?? config.rendererAccessibility) === true) {
     app.setAccessibilitySupportEnabled(true)
   }
