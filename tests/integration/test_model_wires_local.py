@@ -119,7 +119,8 @@ def test_anthropic_messages_round_trip(anthropic_server: StandIn) -> None:
     assert sent["body"]["thinking"] == {"type": "adaptive", "display": "summarized"}
     assert turn.finish is Finish.TOOL_CALLS and turn.reasoning == "plan é"
     assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig=="},)
-    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("toolu_1", "terminal", '{"command":"ls"}')]
+    # Stored as main stores it, json.dumps(block.input); requests send the canonical form.
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("toolu_1", "terminal", '{"command": "ls"}')]
     assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
 
 
@@ -229,7 +230,7 @@ def test_bedrock_converse_round_trip() -> None:
     assert body["toolConfig"]["tools"][0]["toolSpec"]["name"] == "terminal"  # Nova: no cachePoint on tools
     assert body["additionalModelRequestFields"] == {"reasoningConfig": {"type": "enabled", "maxReasoningEffort": "low"}}
     assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "plan é"
-    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("t1", "terminal", '{"command":"ls"}')]
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("t1", "terminal", '{"command": "ls"}')]
     assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
     assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig"},
                                       {"type": "bedrock.native_assistant", "model": "us.amazon.nova-2-lite-v1:0"})

@@ -33,7 +33,14 @@ from hermes.model.types import (
     Usage,
     join,
 )
-from hermes.model.wire.chat import canonical_arguments, fixed_sampling, must_echo, output_cap, reasoning_body
+from hermes.model.wire.chat import (
+    canonical_arguments,
+    decoded_arguments,
+    fixed_sampling,
+    must_echo,
+    output_cap,
+    reasoning_body,
+)
 
 VERSION = "2023-06-01"
 BETAS = ("interleaved-thinking-2025-05-14", "fine-grained-tool-streaming-2025-05-14")
@@ -811,7 +818,9 @@ class Accumulator:
             truncated.append(call_id)
             return
         name = str(block.data.get("name") or "")
-        calls.append(ToolCall(call_id, self.names.get(name, name), canonical if canonical is not None else raw))
+        # Stored as `main` stores it (`json.dumps(block.input)`); requests send the canonical form.
+        stored = decoded_arguments(raw) if canonical is not None else None
+        calls.append(ToolCall(call_id, self.names.get(name, name), stored if stored is not None else raw))
 
 
 def _to_usage(raw: Mapping[str, int]) -> Usage:

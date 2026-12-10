@@ -35,7 +35,7 @@ from hermes.model.types import (
     Usage,
 )
 from hermes.model.wire.anthropic import forbids_sampling, output_limit, thinking_fields
-from hermes.model.wire.chat import canonical_arguments, output_cap
+from hermes.model.wire.chat import canonical_arguments, decoded_arguments, output_cap
 
 PLACEHOLDER = "(empty)"  # Converse rejects blank text, a lone space included
 CACHE_POINT = {"cachePoint": {"type": "default"}}
@@ -438,7 +438,9 @@ class Accumulator:
             elif (canonical := canonical_arguments(joined)) is None and finish is Finish.LENGTH:
                 truncated.append(block.call_id)
             else:
-                calls.append(ToolCall(block.call_id, block.name, canonical if canonical is not None else joined))
+                # Stored as `main` stores it (`json.dumps(input_dict)`); requests send the canonical form.
+                stored = decoded_arguments(joined) if canonical is not None else None
+                calls.append(ToolCall(block.call_id, block.name, stored if stored is not None else joined))
         if calls and finish is Finish.STOP:
             finish = Finish.TOOL_CALLS
         if details and self.model:

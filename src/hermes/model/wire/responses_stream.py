@@ -192,7 +192,8 @@ class Accumulator:
                 truncated.append(call_id)
                 continue
             name = self.aliases.get(item.name, item.name)
-            complete.append(ToolCall(call_id, name, canonical if canonical is not None else text))
+            # The provider's text is kept, as `main` stores it; requests send the canonical form.
+            complete.append(ToolCall(call_id, name, text if text.strip() else canonical or text))
         return complete, truncated
 
     def _replay_items(self, ordered: list[_Item]) -> list[dict[str, Any]]:

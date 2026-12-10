@@ -438,6 +438,21 @@ def canonical_arguments(text: str) -> str | None:
         return None
 
 
+def decoded_arguments(text: str) -> str | None:
+    """The stored form of a call whose arguments arrive as a JSON value to decode (Messages, Bedrock):
+    `main` keeps `json.dumps(<decoded input>)`, Python's default spelling. None when not one object."""
+    try:
+        value = json.loads(text) if text.strip() else {}
+    except ValueError:
+        return None
+    if not isinstance(value, dict):
+        return None
+    try:
+        return json.dumps(value, allow_nan=False)
+    except ValueError:  # a number past float range: keep the text
+        return text
+
+
 @dataclass(slots=True)
 class _Call:
     id: str = ""
