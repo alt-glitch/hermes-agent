@@ -32,7 +32,8 @@ class Need(enum.Enum):
 
 
 class Home(namedtuple("Home", "template")):
-    """Help text that names the profile home: `{home}` is filled when the parser is built."""
+    """Help text that names the profile home, filled when the parser is built: `{home}` as the
+    old help spelled it for display (`~/...` under the account home), `{home_path}` in full."""
 
     __slots__ = ()
     template: str

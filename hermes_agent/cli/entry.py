@@ -60,7 +60,7 @@ def _run_new(invocation: Invocation, environ: Mapping[str, str]) -> int:
     from hermes_agent.cli.parser import Finished, Handoff, parse
 
     try:
-        namespace, path = parse(list(invocation.rest), lambda: display_home(home.path, environ))
+        namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ))
     except Finished as done:
         return done.status
     except Handoff:
@@ -130,15 +130,17 @@ def _gateway_supervised(argv: tuple[str, ...], environ: Mapping[str, str]) -> bo
                for name in ("HERMES_GATEWAY_EXTERNAL_SUPERVISOR", "HERMES_GATEWAY_PROFILE_PIN"))
 
 
-def display_home(path: os.PathLike[str], environ: Mapping[str, str]) -> str:
-    """The home as help text names it: `~/...` under the account home, else as spelled."""
+def placeholders(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
+    """What help text names the home by: `home` as displayed (`~/...` under the account home, else
+    as spelled), `home_path` in full."""
     from pathlib import Path
 
     account = environ.get("HOME") or str(Path.home())
     try:
-        return "~/" + Path(path).relative_to(account).as_posix()
+        shown = "~/" + home.path.relative_to(account).as_posix()
     except ValueError:
-        return str(path)
+        shown = str(home.path)
+    return {"home": shown, "home_path": str(home.path)}
 
 
 def _warn_if_pid1() -> None:

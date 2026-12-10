@@ -12,7 +12,7 @@ NODES = (
     C(('send',),
       help='Send a message to a configured platform (scripts, cron jobs, CI).',
       formatter='raw_description',
-      description=H("Pipe text from any shell script to any messaging platform Hermes is already configured for. Reuses the gateway's platform credentials ({home}/.env + {home}/config.yaml) — no LLM, no agent loop, no running gateway required for bot-token platforms like Telegram/Discord/Slack/Signal."),
+      description=H("Pipe text from any shell script to any messaging platform Hermes is already configured for. Reuses the gateway's platform credentials ({home_path}/.env + {home_path}/config.yaml) — no LLM, no agent loop, no running gateway required for bot-token platforms like Telegram/Discord/Slack/Signal."),
       epilog='Examples:\n  hermes send --to telegram "deploy finished"\n  echo "RAM 92%" | hermes send --to telegram:-1001234567890\n  hermes send --to discord:#ops --file ./report.md\n  hermes send --to slack:#eng --subject "[CI]" --file build.log\n  hermes send --to whatsapp:GROUP@g.us --mention 15551234567 "@15551234567 hello"\n  hermes send --to telegram "MEDIA:./chart.png"   # send a media attachment\n  hermes send --list                  # all platforms\n  hermes send --list telegram         # filter by platform\n\nExit codes: 0 ok, 1 delivery/backend error, 2 usage error.',
       arguments=(
         A('-t', '--to', help="Delivery target. Format: 'platform' (home channel), 'platform:chat_id', 'platform:chat_id:thread_id', or 'platform:#channel-name'. Examples: telegram, telegram:-1001234567890:17585, discord:#ops, slack:C0123ABCD, signal:+15551234567.", metavar='TARGET'),

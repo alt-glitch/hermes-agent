@@ -20,7 +20,7 @@ from hermes_agent.cli.spec import SUPPRESS, Arg, CommandSpec, Home, TopRow, Type
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping
     from typing import Any, NoReturn
 
 Path = tuple[str, ...]
@@ -137,16 +137,16 @@ class _LazySubParsers(argparse._SubParsersAction):
 
 
 class Builder:
-    """Builds parsers from the table. `home` gives the display spelling of the profile home and is
-    called only when a text that names it is rendered."""
+    """Builds parsers from the table. `home` gives the values of a `Home` text's placeholders and
+    is called only when such a text is rendered."""
 
-    def __init__(self, home: Callable[[], str]) -> None:
+    def __init__(self, home: Callable[[], Mapping[str, str]]) -> None:
         self._home = home
         self.selected: Path = ()
 
     def _value(self, value: object) -> object:
         if isinstance(value, Home):
-            return value.template.replace("{home}", self._home())
+            return render(value, self._home())
         if isinstance(value, Type):
             return resolve_type(value)
         return argparse.SUPPRESS if value == SUPPRESS else value  # argparse tests SUPPRESS by identity
@@ -182,7 +182,14 @@ class Builder:
                 action._name_parser_map[word] = pending
 
 
-def parse(argv: list[str], home: Callable[[], str]) -> tuple[argparse.Namespace, Path]:
+def render(text: Home, placeholders: Mapping[str, str]) -> str:
+    rendered = text.template
+    for name, value in placeholders.items():
+        rendered = rendered.replace("{" + name + "}", value)
+    return rendered
+
+
+def parse(argv: list[str], home: Callable[[], Mapping[str, str]]) -> tuple[argparse.Namespace, Path]:
     """Parse argv (no program name, `-p` removed) as the old `hermes` did: the namespace and the
     command path argparse routed to. Raises `Finished` once argparse printed help, `Handoff` where
     the old tree would print an error."""

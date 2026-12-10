@@ -76,7 +76,7 @@ def argparse_command(rest: list[str]) -> tuple[str, ...] | None:
     """The top-level command argparse routes *rest* to, or None when argparse would not parse it."""
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            _, path = parser.parse(rest, lambda: "~/.hermes")
+            _, path = parser.parse(rest, lambda: {"home": "~/.hermes", "home_path": "/h/.hermes"})
     except (parser.Handoff, parser.Finished):
         return None
     return path[:1]

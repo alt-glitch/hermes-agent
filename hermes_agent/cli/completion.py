@@ -14,7 +14,7 @@ from hermes_agent.cli import table
 from hermes_agent.cli.spec import Arg, Home
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 # Profile actions that take a profile name as their next argument.
 PROFILE_NAME_ACTIONS = ("use", "delete", "show", "alias", "rename", "export")
@@ -51,10 +51,12 @@ def commands(text: Callable[[object], str]) -> list[Command]:
     return sorted(found, key=lambda command: command.name)
 
 
-def renderer(home: Callable[[], str]) -> Callable[[object], str]:
+def renderer(home: Callable[[], Mapping[str, str]]) -> Callable[[object], str]:
     def text(value: object) -> str:
         if isinstance(value, Home):
-            return value.template.replace("{home}", home())
+            from hermes_agent.cli.parser import render
+
+            return render(value, home())
         return str(value or "")
 
     return text

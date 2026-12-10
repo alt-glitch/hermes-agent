@@ -49,7 +49,7 @@ def test_every_row_renders_its_golden_help_page(path, monkeypatch):
         monkeypatch.delitem(sys.modules, name)
     out = io.StringIO()
     with contextlib.redirect_stdout(out), pytest.raises(parser.Finished) as done:
-        parser.parse([*path, "--help"], lambda: CAPTURE_HOME)
+        parser.parse([*path, "--help"], lambda: {"home": CAPTURE_HOME, "home_path": CAPTURE_HOME})
     assert done.value.status == 0
     assert normalize(out.getvalue()) == golden_page(path)
     loaded = {m.rsplit(".", 1)[1] for m in sys.modules if m.startswith("hermes_agent.cli.table.")}
@@ -69,7 +69,8 @@ def test_completion_is_a_function_of_the_table_alone(account, home, columns, she
     saved = dict(os.environ)
     os.environ.update(HOME=account, HERMES_HOME=home, COLUMNS=str(columns))
     try:
-        script = completion.SHELLS[shell](completion.commands(completion.renderer(lambda: home))) + "\n"
+        text = completion.renderer(lambda: {"home": home, "home_path": home})
+        script = completion.SHELLS[shell](completion.commands(text)) + "\n"
     finally:
         os.environ.clear()
         os.environ.update(saved)

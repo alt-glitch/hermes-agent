@@ -9,6 +9,7 @@ through the frozen baseline tree and through this tree, outputs compared.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -159,17 +160,26 @@ def homes_matrix(tmp: Path) -> list[tuple[str, list[str], dict[str, str]]]:
     ]
 
 
+def without_dotdot(proc: subprocess.CompletedProcess[str]) -> subprocess.CompletedProcess[str]:
+    """The output without whitespace (help text rewraps, even inside a long path) and with every
+    `dir/..` applied."""
+    text, previous = "".join(proc.stdout.split()), None
+    while text != previous:
+        previous, text = text, re.sub(r"/[^/]+/\.\.(?=/)", "", text)
+    return subprocess.CompletedProcess(proc.args, proc.returncode, text, proc.stderr)
+
+
 @needs_baseline
-@pytest.mark.parametrize("command", [["config", "path"], ["config", "env-path"]])
+@pytest.mark.parametrize("command", [["config", "path"], ["config", "env-path"], ["--help"], ["chat", "--help"],
+                                     ["send", "--help"], ["slack", "manifest", "--help"]])
 def test_paths_match_the_old_code_across_homes_and_profiles(command, tmp_path):
     failures = []
     for label, prefix, extra in homes_matrix(tmp_path):
         env = clean_env(**extra)
         env.setdefault("HOME", str(tmp_path / "account"))
         old, new = run_baseline(prefix + command, env), run_new(prefix + command, dict(env, HERMES_ASSERT_NEW="0"))
-        if "dotdot" in label:  # intended: the new code prints the path with its `..` applied, the same file
-            old = subprocess.CompletedProcess(old.args, old.returncode, os.path.normpath(old.stdout.strip()) + "\n",
-                                              old.stderr)
+        if "dotdot" in label:  # intended: the new code spells the home with its `..` applied (the same file)
+            old, new = without_dotdot(old), without_dotdot(new)
         if (old.returncode, old.stdout, old.stderr) != (new.returncode, new.stdout, new.stderr):
             failures.append(f"{label}: old {old.returncode} {old.stdout!r} {old.stderr[-200:]!r}\n"
                             f"{' ' * len(label)}  new {new.returncode} {new.stdout!r} {new.stderr[-200:]!r}")

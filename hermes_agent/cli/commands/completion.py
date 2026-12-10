@@ -11,8 +11,8 @@ if TYPE_CHECKING:
 
 
 def main(ctx: Context) -> int:
-    from hermes_agent.cli.entry import display_home
+    from hermes_agent.cli.entry import placeholders
 
-    text = completion.renderer(lambda: display_home(ctx.home.path, ctx.environ))
+    text = completion.renderer(lambda: placeholders(ctx.home, ctx.environ))
     print(completion.SHELLS.get(ctx.args.shell, completion.bash)(completion.commands(text)))
     return 0
