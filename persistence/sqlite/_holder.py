@@ -281,6 +281,8 @@ class StoreHolder:
     _reopen_notice = False
     # Set by the registry's ``close_all`` (gateway shutdown) on every holder it closes.
     _closed_by_close_all = False
+    # Set while a writer reopened after close() serves the operation that reopened it.
+    _transient_reopen = False
 
     @staticmethod
     def _store_system_prompt(conn, system_prompt: Optional[str]) -> Optional[str]:
@@ -831,6 +833,7 @@ class StoreHolder:
                         conn.execute(f"PRAGMA busy_timeout={int(previous_ms)}")
             finally:
                 self._writer_owner = None
+                self._end_transient_reopen_locked()
 
     @contextmanager
     def _read_ctx_with_timeout(self, busy_timeout_s: float) -> Generator[sqlite3.Connection, None, None]:
@@ -941,7 +944,21 @@ class StoreHolder:
             ) from exc
         if self._wal_active:  # a reopened writer is a live generation holder like the first open
             self._wal_lock_guard = _lockguard.hold(self.db_path)
+        # Nobody owns a closed holder any more, so nobody would close this connection: it serves the one operation
+        # in flight and ``_end_transient_reopen_locked`` closes it when that operation ends.
+        self._transient_reopen = True
         return conn
+
+    def _end_transient_reopen_locked(self) -> None:
+        """Close the writer a straggler reopened after ``close()``, once its operation is over. Caller holds
+        ``self._lock``."""
+        if not self._transient_reopen:
+            return
+        self._transient_reopen = False
+        _lockguard.release(self._wal_lock_guard)
+        conn, self._conn = self._conn, None
+        if conn is not None:
+            self._close_connection_quietly(conn)
 
     def _execute_write(  # health: allow CC -- lock retry, rollback and repair share one deadline
         self, fn: Callable[[sqlite3.Connection], T], patience_s: Optional[float] = None,
@@ -981,17 +998,20 @@ class StoreHolder:
                 with writer_mutex_until(self._lock, deadline, db=self, site=write_site(fn)):
                     self._raise_if_db_replaced()
                     conn = self._conn if self._conn is not None else self._reopen_after_close_locked(context="write")
-                    conn.execute("BEGIN IMMEDIATE")
                     try:
-                        fn_started = True
-                        result = fn(conn)
-                        conn.commit()
-                    except BaseException:
+                        conn.execute("BEGIN IMMEDIATE")
                         try:
-                            conn.rollback()
-                        except Exception:  # health: allow BLE001 S110 -- a failed rollback must not hide the error re-raised
-                            pass
-                        raise
+                            fn_started = True
+                            result = fn(conn)
+                            conn.commit()
+                        except BaseException:
+                            try:
+                                conn.rollback()
+                            except Exception:  # health: allow BLE001 S110 -- a failed rollback must not hide the error re-raised
+                                pass
+                            raise
+                    finally:
+                        self._end_transient_reopen_locked()
                 # Success — periodic best-effort checkpoint + FTS merge.
                 self._write_count += 1
                 if self._write_count % self._CHECKPOINT_EVERY_N_WRITES == 0:
@@ -1561,7 +1581,10 @@ class StoreHolder:
         write transaction and a WAL reader would not see it."""
         with self._lock:
             conn = self._conn if self._conn is not None else self._reopen_after_close_locked(context="meta read")
-            row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (key,)).fetchone()
+            try:
+                row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (key,)).fetchone()
+            finally:
+                self._end_transient_reopen_locked()
         return None if row is None else row[0]
 
     def set_meta(self, key: str, value: str, *, cursor: Optional[sqlite3.Cursor] = None) -> None:
