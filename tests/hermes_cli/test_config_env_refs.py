@@ -55,8 +55,9 @@ def test_save_config_allows_intentional_secret_value_change(monkeypatch, tmp_pat
     save_config(config)
 
     saved = _read_config(tmp_path)
-    assert "api_key: sk-new-secret" in saved
+    assert "sk-new-secret" not in saved  # a written secret goes to .env; config.yaml keeps a reference
     assert "${TU_ZI_API_KEY}" not in saved
+    assert load_config()["custom_providers"][0]["api_key"] == "sk-new-secret"
 
 
 

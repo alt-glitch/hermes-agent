@@ -25,6 +25,7 @@ _BARE_MASKS = frozenset({"[redacted]", "<redacted>", "(redacted)", "redacted"})
 # that merely contains the word (``MyRedactedPassword123!``) is not a mask.
 _FENCED_REDACTED_RE = re.compile(r"(?i)([*#=_-])\1+\s*redacted\s*\1+")
 _ENV_REF_RE = re.compile(r"\$\{[^}]+\}")
+_WHOLE_ENV_REF_RE = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
 # The redactor keeps context around the masked part: ``Bearer ***`` (auth header), ``123456789:***``
 # (Telegram bot id in file_read mode), ``xoxb-***`` (vendor prefix). Strip it before matching.
 _AUTH_SCHEME_RE = re.compile(r"(?i)(?:bearer|basic|token|digest)\s+")
@@ -188,6 +189,9 @@ def refuse_redacted_config_credentials(new: Any, read_old: Callable[[], Any]) ->
     on_disk: dict[tuple[str, ...], list[Any]] = {}
     for _, where, value in _credential_leaves(read_old()):
         on_disk.setdefault(where, []).append(value)
+        if isinstance(value, str) and (ref := _WHOLE_ENV_REF_RE.fullmatch(value.strip())):
+            # A written secret lives in .env behind a reference: its masks are masks of that value.
+            on_disk[where].extend(_stored_env_values(ref.group(1)))
     bad = [path for path, where, value in masked
            if value not in on_disk.get(where, ()) and _is_mask_write_back(path, value, on_disk.get(where, ()))]
     if bad:

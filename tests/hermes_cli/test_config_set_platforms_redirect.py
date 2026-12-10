@@ -68,7 +68,9 @@ class TestPerPlatformDisplayRedirect:
         """A real connection key (token) stays in top-level platforms.<name>."""
         _set(monkeypatch, hermes_home, "platforms.telegram.token", "new-token")
         result = yaml.safe_load((hermes_home / "config.yaml").read_text())
-        assert result["platforms"]["telegram"]["token"] == "new-token"
+        # The token goes to .env; config.yaml keeps the reference where the key lives.
+        assert result["platforms"]["telegram"]["token"].startswith("${")
+        assert "new-token" in (hermes_home / ".env").read_text()
         # Nothing leaked into display.platforms.telegram.token
         assert "token" not in result["display"]["platforms"]["telegram"]
 

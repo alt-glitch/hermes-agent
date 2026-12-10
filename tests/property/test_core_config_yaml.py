@@ -6,6 +6,7 @@ comments, whatever style the file was written in. Every scalar reads back as wri
 text (keys, URLs, model ids) stays text even when it looks like a number.
 """
 
+import copy
 import math
 import re
 from pathlib import Path
@@ -14,6 +15,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from hermes_core.config.layers import rebase
 from hermes_core.config.schema import Kind, kind, parse_value
 from hermes_core.config.yaml import Document, parse, render, render_scalar, typed
 
@@ -122,7 +124,7 @@ def entry_texts(text: str) -> dict:
     unindented comments, which separate entries, aside)."""
     out, current = {}, None
     for line in lines_of(text):
-        if not line.strip() or line.startswith("#"):
+        if not line.strip() or line.startswith("#") or line.strip() == "{}":  # an emptied file
             continue
         if line[:1] not in (" ", "\t", "-"):
             current = next(iter(parse(line)))
@@ -296,3 +298,75 @@ def test_hand_written_number_in_text_field_keeps_its_spelling(path, text):
     nested = "".join(f"{'  ' * i}{render_scalar(k)}:\n" for i, k in enumerate(path[:-1]))
     doc = Document(f"{nested}{'  ' * (len(path) - 1)}{path[-1]}: {text}\n")
     assert doc.get(path) == text
+
+
+def leaf_paths(tree, base=()):
+    for key, value in tree.items():
+        if isinstance(value, dict) and value:
+            yield from leaf_paths(value, (*base, key))
+        else:
+            yield (*base, key)
+
+
+@st.composite
+def edits_of(draw, tree):
+    """Leaf-level edits a writer makes to what it read: new scalar values, new keys, deletions."""
+    paths = list(leaf_paths(tree))
+    sets = draw(st.lists(st.tuples(st.one_of(st.sampled_from(paths), st.tuples(keys)) if paths
+                                   else st.tuples(keys), scalars), max_size=3))
+    deletes = draw(st.lists(st.sampled_from(paths), max_size=2)) if paths else []
+    return sets, deletes
+
+
+def applied(tree, sets, deletes):
+    out = copy.deepcopy(tree)
+    for path in deletes:
+        model_delete(out, list(path))
+    for path, value in sets:
+        model_set(out, list(path), typed(tuple(path), value))
+    return out
+
+
+@given(st.data())
+@settings(max_examples=300, deadline=None)
+def test_a_save_applies_only_its_own_changes(data):
+    """CFG-LOST-UPDATE at the save_config level: writer A read `base`, writer B has since saved
+    its own edits; A's save lands on B's file and both writers' edits survive (A's win where
+    both touched the same key)."""
+    base = typed((), data.draw(docs))
+    theirs_edit, mine_edit = data.draw(edits_of(base)), data.draw(edits_of(base))
+    theirs, mine = applied(base, *theirs_edit), applied(base, *mine_edit)
+    doc = Document(hand_written(theirs, data.draw))
+    doc.replace(rebase(base, mine, doc.data))
+    # What A changed is what differs between what it read and what it saves.
+    paths = dict.fromkeys([*leaf_paths(base), *leaf_paths(mine)])
+    changed = [p for p in paths if not same(at(base, p), at(mine, p))]
+    expected = applied(theirs, [(p, at(mine, p)) for p in leaf_paths(mine) if p in changed],
+                       [p for p in changed if at(mine, p) is MISSING_])
+    assert same(doc.data, expected)
+
+
+MISSING_ = object()
+
+
+def at(tree, path):
+    node = tree
+    for key in path:
+        if not isinstance(node, dict) or key not in node:
+            return MISSING_
+        node = node[key]
+    return node
+
+
+@given(st.lists(scalars, min_size=1, max_size=4), st.lists(scalars, max_size=3), st.integers(1, 4))
+@settings(max_examples=300, deadline=None)
+def test_list_edits_keep_the_comments_on_items_that_stay(items, extra, keep):
+    """Growing or shortening a block list rewrites only the items that change: an item that
+    stays keeps its line and its comment (``plugins enable`` appending to ``plugins.enabled``)."""
+    lines = [f"  - {render_scalar(v)}  # item {i}\n" for i, v in enumerate(items)]
+    doc = Document("k:\n" + "".join(lines) + "other: 1\n")
+    keep = min(keep, len(items))
+    new = [*doc.data["k"][:keep], *extra]
+    doc.set(("k",), new)
+    assert same(doc.data, {"k": typed(("k",), new), "other": 1})
+    assert all(line in doc.text for line in lines[:keep])

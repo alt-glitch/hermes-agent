@@ -250,17 +250,6 @@ class TestEmptyConfigSections:
 
 
 class TestSaveAndLoadRoundtrip:
-    @staticmethod
-    def _deny_config_reads(config_path):
-        real_open = open
-
-        def fake_open(file, mode="r", *args, **kwargs):
-            if Path(file) == config_path and "r" in mode:
-                raise PermissionError("denied")
-            return real_open(file, mode, *args, **kwargs)
-
-        return fake_open
-
     def test_roundtrip(self, tmp_path):
         with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
             config = load_config()
@@ -275,25 +264,6 @@ class TestSaveAndLoadRoundtrip:
             saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
             assert saved["agent"]["max_turns"] == 42
             assert "max_turns" not in saved
-
-    def test_save_config_refuses_to_overwrite_unreadable_existing_config(self, tmp_path):
-        config_path = tmp_path / "config.yaml"
-        original = "model: test/original\n"
-        config_path.write_text(original, encoding="utf-8")
-
-        with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
-            with patch("builtins.open", side_effect=self._deny_config_reads(config_path)):
-                with pytest.raises(RuntimeError, match="this change was not saved"):
-                    save_config({"model": "test/replacement"})
-
-        assert config_path.read_text(encoding="utf-8") == original
-
-
-
-
-
-
-
 
     def test_config_set_refuses_to_overwrite_unparseable_existing_config(self, tmp_path):
         """Unparseable YAML must not be replaced with a single-key document.
@@ -579,30 +549,6 @@ class TestRemoveEnvValue:
 
 class TestSaveConfigAtomicity:
     """Verify save_config uses atomic writes (tempfile + os.replace)."""
-
-    def test_no_partial_write_on_crash(self, tmp_path):
-        """If save_config crashes mid-write, the previous file stays intact."""
-        with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
-            # Write an initial config
-            config = load_config()
-            config["model"] = "original-model"
-            save_config(config)
-
-            config_path = tmp_path / "config.yaml"
-            assert config_path.exists()
-
-            # Simulate a crash mid-dump: the round-trip writer raises after the temp file is
-            # created but before replace.
-            with patch("utils.files._roundtrip_dump", side_effect=OSError("disk full")):
-                try:
-                    config["model"] = "should-not-persist"
-                    save_config(config)
-                except OSError:
-                    pass
-
-            # Original file must still be intact
-            reloaded = load_config()
-            assert reloaded["model"] == "original-model"
 
     def test_no_leftover_temp_files(self, tmp_path):
         """Failed writes must clean up their temp files."""

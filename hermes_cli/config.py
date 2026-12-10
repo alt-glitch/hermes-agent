@@ -1770,6 +1770,20 @@ def _write_config_state(
 ) -> None:
     """Shared comment-preserving config writer; omission policy is selected by the public wrapper."""
     _refuse_failed_read(config_path, data)
+    from hermes_cli.config_backend import ReadTree, holding_config, keeping_read_base
+    with holding_config(config_path):
+        if isinstance(data, ReadTree):  # the caller's edits, onto the file as it is now
+            from hermes_core.config.layers import rebase
+            current = keeping_read_base(lambda: require_readable_config_before_write(config_path))
+            data = rebase(data.base, data, current)
+        _write_config_state_locked(config_path, data, allow_omissions=allow_omissions,
+                                   extra_content_on_create=extra_content_on_create, create_only=create_only)
+
+
+def _write_config_state_locked(
+    config_path: Path, data: dict[str, Any], *, allow_omissions: bool,
+    extra_content_on_create: Optional[str], create_only: bool,
+) -> None:
     from hermes_cli.config_backend import create_config_if_absent, keeping_read_base
     refuse_redacted_config_credentials(data, lambda: keeping_read_base(lambda: read_user_config_raw(config_path)))
     if create_only:
@@ -2047,6 +2061,15 @@ def _load_config_cache_hit(path_key: str, cache_sig: Any) -> Optional[dict[str, 
     return None
 
 
+def _caller_copy(cached: dict[str, Any]) -> dict[str, Any]:
+    """A mutable copy of a cached load; a plain tree carries the load so ``save_config`` applies
+    only the caller's edits (markers keep their own type and refusals)."""
+    if type(cached) is dict:
+        from hermes_cli.config_backend import ReadTree
+        return ReadTree(copy.deepcopy(cached), cached)
+    return copy.deepcopy(cached)
+
+
 @one_override_scope_per_read
 def _load_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
     snapshot = _worker_config_snapshot()
@@ -2065,7 +2088,7 @@ def _load_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
             _, fast_sig = _load_config_cache_sig(config_path, ignore_user=ignored)
             hit = _load_config_cache_hit(path_key, fast_sig)
             if hit is not None:
-                return copy.deepcopy(hit) if want_deepcopy else hit
+                return _caller_copy(hit) if want_deepcopy else hit
     except Exception:
         # Any surprise here falls through to the locked path, which is the
         # original fully-defensive implementation.
@@ -2080,7 +2103,7 @@ def _load_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
 
         hit = _load_config_cache_hit(path_key, cache_sig)
         if hit is not None:
-            return copy.deepcopy(hit) if want_deepcopy else hit
+            return _caller_copy(hit) if want_deepcopy else hit
 
         config = copy.deepcopy(DEFAULT_CONFIG)
 
@@ -2130,8 +2153,7 @@ def _load_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
                 _env_ref_snapshot(managed_config, env_snapshot)
             _LOAD_CONFIG_CACHE[path_key] = (*cache_sig, cached_copy, env_snapshot)
             # Readonly path returns the same object later calls will see (identity invariant).
-            if not want_deepcopy:
-                return cached_copy
+            return _caller_copy(cached_copy) if want_deepcopy else cached_copy
         else:
             _LOAD_CONFIG_CACHE.pop(path_key, None)
         # First-load result is a fresh dict (not aliased to the cache); safe to return directly.
@@ -2208,13 +2230,19 @@ def save_config(
     raw config before normalisation), so config.yaml is never contaminated with defaults that
     would hide future default changes. ``merge_existing`` deep-merges the on-disk raw config
     under *config* so partial callers cannot drop sections they omitted."""
-    with _CONFIG_LOCK:
+    from hermes_cli.config_backend import ReadTree, holding_config
+    with _CONFIG_LOCK, holding_config(get_config_path()):
         if is_managed():
             managed_error("save configuration")
             return
 
         config_path, source_config = get_config_path(), config
         _refuse_failed_read(config_path, config)
+        if isinstance(config, ReadTree):  # the caller's edits, onto the config as it is now
+            from hermes_core.config.layers import rebase
+            current = load_config_readonly()
+            _refuse_failed_read(config_path, current)
+            config = rebase(config.base, config, current)
         config = _strip_managed_keys_for_save(config)
 
         ensure_hermes_home()

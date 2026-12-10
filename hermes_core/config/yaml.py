@@ -32,7 +32,15 @@ _MERGE = "tag:yaml.org,2002:merge"
 
 
 class YamlError(ValueError):
-    """The text is not a YAML mapping this reader accepts."""
+    """The text is not a YAML mapping this reader accepts (the parser's error is the cause)."""
+
+
+class NotAMapping(YamlError):
+    """The text is YAML, but its top level is not a mapping; ``value`` is what it holds."""
+
+    def __init__(self, tag: str, value: Any) -> None:
+        super().__init__(f"top-level YAML must be a mapping, got {tag}")
+        self.value = value
 
 
 def _loader(text: str, pure: bool) -> Any:
@@ -126,7 +134,7 @@ def parse(text: str) -> dict[str, Any]:
         if node is None:
             return {}
         if node.tag != _MAP:
-            raise YamlError(f"top-level YAML must be a mapping, got {node.tag.rsplit(':', 1)[-1]}")
+            raise NotAMapping(node.tag.rsplit(":", 1)[-1], _construct(node, (), loader, {}))
         return _construct(node, (), loader, {})
     except RuamelError as exc:
         raise YamlError(str(exc)) from exc
@@ -326,6 +334,19 @@ class Document:
             for key, child in value.items():
                 self.set((*path, str(key)), child)
             return
+        if (isinstance(current, list) and isinstance(value, list) and value
+                and self._block_items(path) is not None):
+            # Item by item, so the comments on the items that stay survive.
+            for i in range(len(current) - 1, len(value) - 1, -1):
+                self._edit_items(path, current[:i], lambda: self._splice_drop_item(path, i))
+                current = current[:i]
+            for i, item in enumerate(value[:len(current)]):
+                self.set((*path, str(i)), item)
+            for item in value[len(current):]:
+                items = self.get(path)
+                grown = [*items, typed((*path, str(len(items))), item)]
+                self._edit_items(path, grown, lambda item=item: self._splice_add_item(path, item))
+            return
         expected = _with(self.data, path, want)
         self._apply(lambda: self._splice_set(path, value, expected), expected, path)
 
@@ -336,6 +357,58 @@ class Document:
         expected = _without(self.data, path)
         self._apply(lambda: self._splice_delete(path), expected, path)
         return True
+
+    def replace(self, data: dict[str, Any]) -> None:
+        """Make the document hold exactly ``data``, editing only what differs."""
+        for key in [k for k in self.data if k not in data]:
+            self.delete((key,))
+        for key, value in data.items():
+            self.set((str(key),), value)
+
+    def append_comments(self, block: str) -> None:
+        """Append comment-only text (the example sections a new file starts with)."""
+        if parse(block):
+            raise ValueError("only comments can be appended")
+        self._text += ("" if not self._text or self._text.endswith("\n") else "\n") + block
+
+    def _edit_items(self, path: Path, items: list[Any], splice: Callable[[], str | None]) -> None:
+        """Make the list at ``path`` hold ``items`` by ``splice``, else by re-rendering."""
+        self._apply(splice, _with(self.data, path, items), path)
+
+    def _block_items(self, path: Path) -> tuple[Any, int] | None:
+        """The block sequence at ``path`` and the column of its dashes, when it has items."""
+        from ruamel.yaml.nodes import SequenceNode
+
+        chain, found = self._find(self._nodes(), path)
+        seq = chain[-1][1]
+        if found != len(path) or not isinstance(seq, SequenceNode) or seq.flow_style or not seq.value:
+            return None
+        first = seq.value[0].start_mark.index
+        line = _line_start(self._text, first)
+        dash = self._text.find("-", line, first)
+        if dash < 0 or self._text[line:dash].strip():
+            return None
+        return seq, dash - line
+
+    def _splice_add_item(self, path: Path, item: Any) -> str | None:
+        found = self._block_items(path)
+        if found is None:
+            return None
+        seq, col = found
+        text, at = self._text, self._content_end(seq)
+        prefix = "" if at == 0 or text[at - 1] == "\n" else "\n"
+        return text[:at] + prefix + "".join(f"{line}\n" for line in _render_items([item], col)) + text[at:]
+
+    def _splice_drop_item(self, path: Path, index: int) -> str | None:
+        found = self._block_items(path)
+        if found is None or len(found[0].value) < 2:
+            return None  # the last item: the entry is rendered afresh as ``[]``
+        seq, col = found
+        node, text = seq.value[index], self._text
+        start = _line_start(text, node.start_mark.index)
+        if text[start:node.start_mark.index].strip() != "-":
+            return None  # the item shares its line with an enclosing dash
+        return text[:start] + text[self._region_end(node, col):]
 
     def _apply(self, splice: Callable[[], str | None], expected: dict[str, Any], path: Path) -> None:
         """Take the first candidate text that reads back as ``expected``: the splice, then the
@@ -414,6 +487,13 @@ class Document:
 
         text = self._text
         root = self._nodes()
+        if isinstance(root, MappingNode) and root.flow_style and not root.value:
+            # An empty document written ``{}``: the first entry takes its place.
+            start, end = root.start_mark.index, root.end_mark.index
+            line, stop = _line_start(text, start), _line_end(text, end)
+            whole_line = not (text[line:start] + text[end:stop]).strip()
+            text = text[:line] + text[stop:] if whole_line else text[:start] + text[end:]
+            root = None
         if root is None:
             sep = "" if not text or text.endswith("\n") else "\n"
             return text + sep + "".join(f"{line}\n" for line in _nest_entry(path, value, 0))
@@ -475,8 +555,11 @@ class Document:
         if text[start:key_node.start_mark.index].strip():
             return None  # the key shares its line with a list dash
         end = self._region_end(node, key_node.start_mark.column)
-        if len(parent.value) > 1 or owner is None:
+        if len(parent.value) > 1:
             return text[:start] + text[end:]
+        if owner is None:  # the last key: the file stays a mapping, written ``{}``
+            rest = text[:start] + text[end:]
+            return rest + ("" if not rest or rest.endswith("\n") else "\n") + "{}\n"
         # The section is now empty: it stays a mapping, written ``section: {}``.
         colon = text.find(":", owner.end_mark.index, start)
         if colon < 0:

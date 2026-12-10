@@ -16,7 +16,7 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
-from hermes_cli.config_backend import config_cache_version, read_config_doc
+from hermes_cli.config_backend import ReadTree, config_cache_version, read_config_doc
 from hermes_cli.config_read_errors import (
     _FIX_PERMS, _FIX_YAML, _backups_dir_display, _refuse_overwrite, _warn_config_parse_failure)
 
@@ -50,14 +50,14 @@ def require_readable_strict_config(config_path: Path) -> dict[str, Any]:
         # One backend-routed probe is both the existence check and the cache key.
         cache_key = config_cache_version(config_path)
     except FileNotFoundError:
-        return {}
+        return ReadTree({}, {})
     except OSError as exc:
         raise _refuse_overwrite(config_path, "cannot be accessed", exc, _FIX_PERMS) from exc
 
     path_key = str(config_path)
     hit = _strict_read_cache_hit(path_key, cache_key)
     if hit is not None:
-        return copy.deepcopy(hit)  # callers mutate the result before writing it back
+        return ReadTree(copy.deepcopy(hit), hit)  # callers mutate the result before writing it back
 
     try:
         loaded = read_config_doc(config_path)
@@ -68,12 +68,13 @@ def require_readable_strict_config(config_path: Path) -> dict[str, Any]:
         raise _refuse_overwrite(
             config_path, "has a formatting error", exc, _FIX_YAML.format(backups=_backups_dir_display())) from exc
     if loaded is None:
-        return {}
+        return ReadTree({}, {})
     if not isinstance(loaded, dict):
         exc = TypeError(f"top-level YAML must be a mapping, got {type(loaded).__name__}")
         _warn_config_parse_failure(config_path, exc, fallback="refuse-write")
         raise _refuse_overwrite(
             config_path, f"must start with settings names, but its top level is a {type(loaded).__name__}",
             exc, _FIX_YAML.format(backups=_backups_dir_display())) from exc
-    _STRICT_READ_CACHE[path_key] = (*cache_key, copy.deepcopy(loaded))
-    return loaded
+    cached = copy.deepcopy(loaded)
+    _STRICT_READ_CACHE[path_key] = (*cache_key, cached)
+    return ReadTree(loaded, cached)
