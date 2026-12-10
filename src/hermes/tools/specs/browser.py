@@ -93,6 +93,6 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
                  available=f"{_M}:browser_cdp_available"),
         ToolSpec("browser_exec", "browser-use", s["browser_exec"], handler=f"{_H}:browser_exec",
                  available=f"{_M}:browser_exec_available", render=f"{_M}:render_browser_exec"),
-        ToolSpec("browser_vault", "browser", s["browser_vault"], available=f"{_M}:browser_vault_available",
-                 render=f"{_M}:render_browser_vault"),
+        ToolSpec("browser_vault", "browser", s["browser_vault"], handler=f"{_H}:browser_vault",
+                 available=f"{_M}:browser_vault_available", render=f"{_M}:render_browser_vault"),
     )

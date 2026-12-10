@@ -16,6 +16,9 @@ dependencies = [
   # importable, so every install ships it (pure Python).
   "browser-harness==0.1.13",
   "certifi==2026.10.19",
+  # Fernet (AES-128-CBC + HMAC) for browser_vault's vault.json.enc, the format main's vault writes; the
+  # standard library has no AES.
+  "cryptography==50.0.2",
   "jsonschema==4.26.0",
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
   # The C parser where a wheel exists (config.yaml loads ~10x faster); elsewhere the pure one.
