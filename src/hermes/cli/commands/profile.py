@@ -25,6 +25,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.commands import _profile_names as names
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 from hermes.core import paths, proc
@@ -50,7 +51,6 @@ _CREDENTIALS = {
 _TRUE, _FALSE = frozenset({"1", "true", "yes", "on"}), frozenset({"0", "false", "no", "off"})
 _NOT_A_MAPPING: Mapping[str, Any] = MappingProxyType({})
 _HOST_ROLES = ("gateway", "serve", "desktop-serve")
-_WRAPPER_HEAD = 8192  # characters: real wrappers carry `hermes -p` near the top; ~/.local/bin holds big binaries
 
 
 def list_profiles(ctx: Context) -> int:
@@ -68,7 +68,7 @@ def list_profiles(ctx: Context) -> int:
     trees = {name: _yaml(path / "config.yaml") for name, path in homes_by_name.items()}
     active = active_name(home)
     _warn_if_broken(home.path / "config.yaml")
-    aliases = _alias_map(Path(paths.user_home(environ) or "~") / ".local" / "bin") if named else {}
+    aliases = names.alias_map(environ) if named else {}
     running = _gateways(home.root, [p.name for p in named], trees["default"], environ)
     lines = ["", f" {'Profile':<16} {'Model':<28} {'Gateway':<12} {'Alias':<12} {'Distribution'}",
              f" {'─' * 15}    {'─' * 27}    {'─' * 11}    {'─' * 11}    {'─' * 20}"]
@@ -242,34 +242,6 @@ def _distribution(path: Path) -> str:
     meta = _yaml(path / "distribution.yaml") if (path / "distribution.yaml").is_file() else None
     name, version = (meta.get("name"), meta.get("version")) if meta else (None, None)
     return f"{name}@{version or '?'}"[:30] if name else "—"
-
-
-def _alias_map(wrapper_dir: Path) -> dict[str, str]:
-    """{profile: alias} from the `hermes -p <profile>` wrappers in *wrapper_dir*; a custom alias
-    (file name other than the profile) wins over the profile-named one."""
-    found: dict[str, str] = {}
-    try:
-        entries = sorted(wrapper_dir.iterdir())
-    except OSError:
-        return found
-    for entry in entries:
-        if not entry.is_file() or entry.suffix:
-            continue
-        try:
-            with open(entry, encoding="utf-8-sig", errors="strict") as handle:
-                head = handle.read(_WRAPPER_HEAD)
-        except (OSError, UnicodeDecodeError):  # a binary on PATH, not a wrapper
-            continue
-        _, hit, rest = head.partition("hermes -p ")
-        target = rest.split(None, 1)[0].strip() if hit and rest.strip() else ""
-        if not target:
-            continue
-        target = "default" if target.casefold() == "default" else target.lower()
-        if entry.name == target:
-            found.setdefault(target, entry.name)
-        else:
-            found[target] = entry.name
-    return found
 
 
 # --- gateway liveness -------------------------------------------------------------------------
