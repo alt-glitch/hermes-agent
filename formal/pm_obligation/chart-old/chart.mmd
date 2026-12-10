@@ -1,0 +1,113 @@
+---
+title: "One bare gateway, one hermes update, one updater kill"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: before
+    lg1: killed
+    lg2: broken
+    lg3: Breaks ObligationKept
+    lg4: Path to the ObligationKept bug
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 pink
+  class lg3 breaks
+  class lg4 bugPath
+  state "At the same time" as all {
+    state "Update" as r0 {
+      s0: Before the drain request
+      s1: Updater killed
+      s2: Waiting for G to drain
+      s3: Drain over, update goes on
+      s4: Host restart obligation armed
+      s5: Checkout moved to the new code
+      s6: Update finished
+      [*] --> s0
+      s0 --> s1: the updater is killed
+      s0 --> s2: the update asks G to drain#59; G accepts [when Who owes G is Nothing asked yet (the pause record + the updater's memory ready)]
+      s2 --> s1: the updater is killed
+      s2 --> s3: the drain wait runs out with G busy#59; the record is retired [when Gateway is G draining (exits once idle)]
+      s2 --> s3: the update sees G gone [when Gateway is G stopped]
+      s3 --> s1: the updater is killed
+      s3 --> s4: the update arms the host restart obligation
+      s4 --> s5: git moves the checkout
+      s4 --> s1: the updater is killed
+      s5 --> s1: the updater is killed
+      s5 --> s6: the fleet restart arms a relaunch watcher [when Gateway is G draining (exits once idle) and Who owes G is Owed by the updater's memory + the host obligation]
+      s5 --> s6: the update finishes [when Gateway is not G draining (exits once idle) and Who owes G is not Owed by the pause record + the updater's memory + the host obligation]
+    }
+    --
+    state "Gateway" as r1 {
+      s7: G serving
+      s8: G draining (exits once idle)
+      s9: G stopped
+      s10: G back, on the code on disk
+      [*] --> s7
+      s7 --> s8: the update asks G to drain#59; G accepts [when Update is Before the drain request and Who owes G is Nothing asked yet (the pause record + the updater's memory ready)]
+      s8 --> s9: G finishes its turns and exits 75
+      s9 --> s10: G is relaunched (completion, watcher or next launch) [when Update is one of Checkout moved to the new code, Update finished, Updater killed and Who owes G is one of Owed by the host obligation + a relaunch watcher, Owed by the pause record, Owed by the pause record + the host obligation, Owed by the pause record + the updater's memory + the host obligation]
+    }
+    --
+    state "Who owes G" as r2 {
+      s11: Nothing asked yet
+      s12: Nothing asked yet (the pause record + the updater's memory ready)
+      s13: Nothing asked yet (the pause record ready)
+      s14: Owed by the pause record + the updater's memory
+      s15: Owed by the pause record
+      s16: Owed by the updater's memory
+      s17: Owed by nothing
+      s18: Owed by the updater's memory + the host obligation
+      s19: Owed by the pause record + the updater's memory + the host obligation
+      s20: Owed by the host obligation
+      s21: G back, nothing owed
+      s22: Owed by the pause record + the host obligation
+      s23: Owed by the host obligation + a relaunch watcher
+      s24: G back (the host obligation not cleared yet)
+      [*] --> s11
+      s11 --> s12: the update writes the pause record naming G [when Update is Before the drain request]
+      s12 --> s13: the updater is killed
+      s12 --> s14: the update asks G to drain#59; G accepts
+      s13 --> s11: the next launch drops the record (G never asked)
+      s14 --> s15: the updater is killed
+      s14 --> s16: the drain wait runs out with G busy#59; the record is retired [when Update is Waiting for G to drain and Gateway is G draining (exits once idle)]
+      s16 --> s17: the updater is killed
+      s16 --> s18: the update arms the host restart obligation
+      s15 --> s21: G is relaunched (completion, watcher or next launch) [when Gateway is G stopped]
+      s14 --> s19: the update arms the host restart obligation [when Update is Drain over, update goes on and Gateway is G stopped]
+      s18 --> s20: the updater is killed
+      s19 --> s22: the updater is killed
+      s18 --> s23: the fleet restart arms a relaunch watcher [when Update is Checkout moved to the new code and Gateway is G draining (exits once idle)]
+      s19 --> s24: G is relaunched (completion, watcher or next launch) [when Update is Checkout moved to the new code]
+      s22 --> s24: G is relaunched (completion, watcher or next launch)
+      s18 --> s20: the update finishes [when Update is Checkout moved to the new code and Gateway is G stopped]
+      s23 --> s24: G is relaunched (completion, watcher or next launch) [when Gateway is G stopped]
+      s24 --> s21: the fleet check clears the host obligation [when Update is not Checkout moved to the new code]
+    }
+  }
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 blue
+  class s0 bugPath
+  class s1 bugPath
+  class s2 blue
+  class s2 bugPath
+  class s3 bugPath
+  class s7 bugPath
+  class s8 bugPath
+  class s11 bugPath
+  class s12 blue
+  class s12 bugPath
+  class s13 orange
+  class s14 blue
+  class s14 bugPath
+  class s15 orange
+  class s16 pink
+  class s16 bugPath
+  class s17 pink
+  class s17 breaks
+  class s17 bugPath
+  class s18 pink
+  class s20 pink
+  class s22 orange
+  class s23 pink

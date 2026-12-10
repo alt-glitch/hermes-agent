@@ -1,0 +1,63 @@
+---
+title: "One bare gateway, one hermes update, one updater kill"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: before
+    lg1: after
+    lg2: killed
+  }
+  class lg0 blue
+  class lg1 teal
+  class lg2 orange
+  state "At the same time" as all {
+    state "Update" as r0 {
+      s0: Before the drain request
+      s1: Updater killed
+      s2: Waiting for G to drain
+      s3: Drain over, update goes on
+      s4: Checkout moved to the new code
+      s5: Update finished
+      [*] --> s0
+      s0 --> s1: the updater is killed
+      s0 --> s2: G accepts the drain request (accepted row) [when Ledger is Intent written, G not asked yet]
+      s2 --> s1: the updater is killed
+      s2 --> s3: the drain ends (G gone, or the wait runs out)
+      s3 --> s1: the updater is killed
+      s3 --> s4: git moves the checkout
+      s4 --> s1: the updater is killed
+      s4 --> s5: the update finishes
+    }
+    --
+    state "Gateway" as r1 {
+      s6: G serving
+      s7: G draining (exits once idle)
+      s8: G stopped
+      s9: G back, on the code on disk
+      [*] --> s6
+      s6 --> s7: G accepts the drain request (accepted row) [when Update is Before the drain request and Ledger is Intent written, G not asked yet]
+      s7 --> s8: G finishes its turns and exits 75
+      s8 --> s9: G is relaunched (completion, watcher or next launch) [when Update is none of Drain over, update goes on, Waiting for G to drain]
+    }
+    --
+    state "Ledger" as r2 {
+      s10: No entry
+      s11: Intent written, G not asked yet
+      s12: G owed in the ledger
+      s13: Intent voided (G never accepted)
+      s14: Discharged by G's successor
+      [*] --> s10
+      s10 --> s11: the update appends G's intent to the ledger [when Update is Before the drain request]
+      s11 --> s12: G accepts the drain request (accepted row) [when Update is Before the drain request]
+      s11 --> s13: the next launch voids the intent [when Update is Updater killed]
+      s12 --> s14: G's successor is recorded [when Update is none of Drain over, update goes on, Waiting for G to drain and Gateway is G back, on the code on disk]
+    }
+  }
+  class s0 blue
+  class s1 orange
+  class s2 blue
+  class s3 blue
+  class s4 teal
+  class s5 teal
+  class s13 orange
