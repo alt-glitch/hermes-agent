@@ -72,8 +72,11 @@
         "keys": "<enter>"
       },
       {
+        "wait": "The tool printed"
+      },
+      {
         "snap": "answered",
-        "until": "The tool printed"
+        "until": "Fake title"
       }
     ]
   },
@@ -648,8 +651,11 @@
         "keys": "<enter>"
       },
       {
+        "wait": "Got both lines."
+      },
+      {
         "snap": "sent",
-        "until": "Got both lines."
+        "until": "Fake title"
       },
       {
         "paste": "pasted line 1 with some text\npasted line 2 with some text\npasted line 3 with some text\npasted line 4 with some text\npasted line 5 with some text\npasted line 6 with some text\npasted line 7 with some text\npasted line 8 with some text\npasted line 9 with some text\npasted line 10 with some text\npasted line 11 with some text\npasted line 12 with some text"

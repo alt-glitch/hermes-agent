@@ -83,7 +83,10 @@ export const SCENARIOS: readonly Scenario[] = [
       { keys: 'Run echo for me' },
       { snap: 'typed' },
       { keys: '<enter>' },
-      { snap: 'answered', until: 'The tool printed' },
+      { wait: 'The tool printed' },
+      // Main shows the title from its 1.5 s roster poll once the title model has answered: the
+      // titled rule is what a user sees a moment after the reply, so both sides wait for it.
+      { snap: 'answered', until: 'Fake title' },
     ],
   },
   {
@@ -311,7 +314,8 @@ export const SCENARIOS: readonly Scenario[] = [
       { keys: 'line one<a-enter>line two' },
       { snap: 'multiline' },
       { keys: '<enter>' },
-      { snap: 'sent', until: 'Got both lines.' },
+      { wait: 'Got both lines.' },
+      { snap: 'sent', until: 'Fake title' },
       { paste: Array.from({ length: 12 }, (_, i) => `pasted line ${i + 1} with some text`).join('\n') },
       { snap: 'pasted' },
       { keys: '<enter>' },

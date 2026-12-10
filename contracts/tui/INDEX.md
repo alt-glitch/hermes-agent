@@ -12,7 +12,7 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 | start | 100x30 | 02-ready | "· /help for commands" |  |
 | start-small | 80x24 | 01-ready | "· /help for commands" |  |
 | tool-turn | 100x30 | 01-typed |  |  |
-| tool-turn | 100x30 | 02-answered | "The tool printed" |  |
+| tool-turn | 100x30 | 02-answered | "Fake title" |  |
 | markdown | 100x40 | 01-answered | "Done." |  |
 | reasoning | 100x30 | 01-answered | "Brief answer." |  |
 | approval | 100x30 | 01-asked | "approval required" |  |
@@ -46,7 +46,7 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 | theme | 100x30 | 02-light |  |  |
 | theme | 100x30 | 03-ares |  |  |
 | composer | 100x30 | 01-multiline |  |  |
-| composer | 100x30 | 02-sent | "Got both lines." |  |
+| composer | 100x30 | 02-sent | "Fake title" |  |
 | composer | 100x30 | 03-pasted |  |  |
 | composer | 100x30 | 04-paste-sent | "Got the paste." |  |
 | composer | 100x30 | 05-history |  |  |

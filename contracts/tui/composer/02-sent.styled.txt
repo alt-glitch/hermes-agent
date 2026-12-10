@@ -1,4 +1,4 @@
-{~} │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⣀⣀⠀⢀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀              Hermes Agent <version>               │  │
+{~} │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⣀⣀⠀⢀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀ Hermes Agent <version> │  │
  {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⢀⣠⣴⣾⣿⣿⣇⠸⣿⣿⠇⣸⣿⣿⣷⣦⣄⡀⠀⠀⠀⠀⠀⠀                                                              │  {/}{fg=#614b1e}│{/}
  {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⢀⣠⣴⣶⠿⠋⣩⡿⣿⡿⠻⣿⡇⢠⡄⢸⣿⠟⢿⣿⢿⣍⠙⠿⣶⣦⣄⡀⠀                                                              {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
  {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⠀⠉⠉⠁⠶⠟⠋⠀⠉⠀⢀⣈⣁⡈⢁⣈⣁⡀⠀⠉⠀⠙⠻⠶⠈⠉⠉⠀⠀      ▾ {/}{fg=#ffbf00,b}Available Tools                                       {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
@@ -26,5 +26,5 @@
  {fg=#cd7f32}┊  {/}{fg=#fff8dc}Got both lines.                                                                                {/}{fg=#ffd700}┃{/}
 
 
-{~} ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur>               ─ …/_refs/tmp/tj/composer/work
+{~} ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur> │ ✓ <dur> │ voice off            ─  Fake title
  {fg=#fff8dc,b}❯{/}
