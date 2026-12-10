@@ -171,7 +171,19 @@ export function openSecrets(registry: Registry, decrypt: Decrypt): { registry: R
     }
     return { ...entry, rest }
   })
-  return { registry: { ...registry, connections }, notices }
+  // Quarantined entries are the user's data too: their secrets get the same treatment.
+  const quarantined = registry.quarantined.map((item, index) => {
+    const entry = item['entry']
+    if (!isObject(entry)) return item
+    const id = `quarantined.${index}`
+    const opened: Record<string, unknown> = { ...entry }
+    if (entry['token'] !== undefined) opened['token'] = open(entry['token'], id, 'token')
+    for (const field of ['headers', 'ownerTokens']) {
+      if (entry[field] !== undefined) opened[field] = openMap(entry[field], id, field)
+    }
+    return { ...item, entry: opened }
+  })
+  return { registry: { ...registry, connections, quarantined }, notices }
 }
 
 /** `native-oauth-tokens.json`: each URL's envelope opened once. */

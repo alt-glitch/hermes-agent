@@ -134,9 +134,7 @@ export class SshTunnels {
   /** Runs the host's `gateway ensure`; the endpoint is the host's own (not forwarded). */
   async ensure(target: SshTarget, profile: ProfileId): Promise<Endpoint | BackendFailure> {
     const remote = target.remoteProfile ?? profile
-    const command = [target.remoteHermesPath ?? 'hermes']
-    if (remote !== 'default') command.push('--profile', remote)
-    command.push('gateway', 'ensure', '--json')
+    const command = [target.remoteHermesPath ?? 'hermes', '--profile', remote, 'gateway', 'ensure', '--json']
     const run = await runCaptured(
       this.#deps.children,
       `ssh ensure (${who(target)})`,

@@ -13,7 +13,7 @@ const directives = (text: string, name: string): string[] =>
     .map(line => line.trim())
     .filter(line => line !== '' && !line.startsWith('#'))
     .flatMap(line => {
-      const match = new RegExp(`^${name}(?:\\s+|\\s*=\\s*)(.+)$`, 'i').exec(line)
+      const match = new RegExp(`^${name}(?:\\s*=\\s*|\\s+)(.+)$`, 'i').exec(line)
       return match === null ? [] : (match[1] ?? '').split(/\s+/).filter(token => token !== '')
     })
 
