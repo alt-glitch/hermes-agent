@@ -1,0 +1,407 @@
+"""Files Hermes shares between processes: decode, publish, lock, read-modify-write.
+
+Every state file goes through four rules:
+
+- A read never guesses. `read_json` returns the value, `MISSING`, or `Corrupt` (with the bytes),
+  so "unreadable" can never collapse into "empty and permissive".
+- A write is all or nothing. `atomic_write` stages a temp file beside the real target, fsyncs it,
+  renames it over the target and fsyncs the directory, so a crash or a full disk leaves the old
+  bytes or the new ones, never a torn file.
+- Mutual exclusion comes from the kernel. `FileLock` holds `flock` (`msvcrt.locking` on Windows)
+  on an open descriptor; the kernel drops it when the holder dies, so no reader ever judges a
+  holder's liveness from file content.
+- A read-modify-write holds the lock across the read and the write (`update_json`), so two
+  writers can never drop each other's change.
+"""
+
+from __future__ import annotations
+
+import errno
+import json
+import os
+import stat
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final, TypeVar
+
+_NT = os.name == "nt"
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
+T = TypeVar("T")
+
+
+class _Missing:
+    """The file does not exist. A singleton: compare with `is MISSING`."""
+
+    _instance: _Missing | None = None
+
+    def __new__(cls) -> _Missing:
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __repr__(self) -> str:
+        return "MISSING"
+
+    def __bool__(self) -> bool:
+        return False
+
+
+MISSING: Final = _Missing()
+
+
+@dataclass(frozen=True, slots=True)
+class Corrupt:
+    """The file exists but does not decode: its raw bytes (possibly empty) and why."""
+
+    raw: bytes
+    reason: str
+
+    def __bool__(self) -> bool:
+        return False
+
+
+class CorruptFile(ValueError):
+    """A read-modify-write refused to replace a file it could not read."""
+
+    def __init__(self, path: str | os.PathLike[str], corrupt: Corrupt) -> None:
+        super().__init__(f"{os.fspath(path)} is unreadable ({corrupt.reason}); refusing to overwrite it")
+        self.path = Path(path)
+        self.corrupt = corrupt
+
+
+class LockTimeout(TimeoutError):
+    """Another holder kept the lock past the timeout."""
+
+    def __init__(self, path: str, timeout: float) -> None:
+        super().__init__(f"Timed out after {timeout:g}s waiting for lock {path}")
+        self.path = path
+
+
+# --- decoding ------------------------------------------------------------------------------
+
+_BOMS: Final = (
+    (b"\xef\xbb\xbf", "utf-8"),
+    (b"\xff\xfe\x00\x00", "utf-32-le"),
+    (b"\x00\x00\xfe\xff", "utf-32-be"),
+    (b"\xff\xfe", "utf-16-le"),
+    (b"\xfe\xff", "utf-16-be"),
+)
+
+
+def decode_text(raw: bytes, *, strict: bool = False, newlines: bool = True) -> str:
+    """Bytes a person or another tool wrote, as text: a BOM picks the codec (and is dropped), else
+    UTF-8. Not decodable and *strict*: `UnicodeDecodeError`; otherwise bad bytes are replaced (a
+    BOM-less file that is not UTF-8 reads as Latin-1, so a file saved in a legacy locale still
+    reads). *newlines*: CRLF and lone CR become LF."""
+    for bom, codec in _BOMS:
+        if raw.startswith(bom):
+            text = raw[len(bom):].decode(codec, "strict" if strict else "replace")
+            break
+    else:
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            if strict:
+                raise
+            text = raw.decode("latin-1")
+    return text.replace("\r\n", "\n").replace("\r", "\n") if newlines else text
+
+
+def read_text_tolerant(path: str | os.PathLike[str]) -> str:
+    """`decode_text` of the file's bytes; `OSError` (including `FileNotFoundError`) as `open` raises it."""
+    with open(path, "rb") as handle:
+        return decode_text(handle.read())
+
+
+def read_json(path: str | os.PathLike[str]) -> Any:
+    """The decoded JSON value, `MISSING`, or `Corrupt`. UTF-8, or the codec a BOM names; invalid
+    UTF-8, an empty file, a torn write or a non-JSON hand edit are `Corrupt`. Other `OSError`s
+    (permission denied, a directory) are raised: they are not facts about the content."""
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except FileNotFoundError:
+        return MISSING
+    try:
+        return json.loads(decode_text(raw, strict=True, newlines=False))
+    except (ValueError, RecursionError) as error:  # UnicodeDecodeError is a ValueError
+        return Corrupt(raw, f"{type(error).__name__}: {error}")
+
+
+def read_state(path: str | os.PathLike[str], parse: Callable[[Any], T]) -> T | _Missing | Corrupt:
+    """`read_json`, then *parse* the value into the caller's type. A `ValueError`, `TypeError`
+    or `KeyError` from *parse* makes the file `Corrupt`, so a wrong shape and a torn file are
+    handled by the same branch."""
+    value = read_json(path)
+    if value is MISSING or isinstance(value, Corrupt):
+        return value
+    try:
+        return parse(value)
+    except (ValueError, TypeError, KeyError) as error:
+        return Corrupt(json.dumps(value).encode(), f"{type(error).__name__}: {error}")
+
+
+# --- publishing ----------------------------------------------------------------------------
+
+
+def _publish_target(path: str) -> str:
+    """Where a write to *path* lands: a symlink's real file (the link survives), else *path*."""
+    return os.path.realpath(path) if os.path.islink(path) else path
+
+
+def _umask_mode() -> int:
+    """The mode `open(path, "w")` gives a new file: 0o666 minus the umask (read without a race
+    window that could loosen a file another thread creates)."""
+    current = os.umask(0o077)
+    os.umask(current)
+    return 0o666 & ~current
+
+
+def fsync_dir(path: str | os.PathLike[str]) -> None:
+    """Make a rename in *path* durable. A no-op on Windows, which cannot open a directory."""
+    if _NT:
+        return
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    except OSError as error:
+        if error.errno not in (errno.EINVAL, errno.ENOTSUP):  # filesystems without dir fsync
+            raise
+    finally:
+        os.close(fd)
+
+
+def _replace(tmp: str, target: str) -> None:
+    """`os.replace`, retried briefly on Windows where another open handle on the target refuses
+    the rename (winerror 5/32/33). A cross-device rename is not atomic and is refused."""
+    for attempt in range(5 if _NT else 1):
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError as error:
+            if not _NT or getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 4:
+                raise
+            time.sleep(0.02 * 2**attempt)
+
+
+def atomic_write(path: str | os.PathLike[str], data: bytes | str, *, mode: int | None = None,
+                 encoding: str = "utf-8") -> Path:
+    """Replace *path* with *data* so a crash leaves the old bytes or the new ones.
+
+    A symlink at *path* is kept and its target is replaced. *mode*: given, it is set on the temp
+    file before the rename (the target never shows looser bits); omitted, an existing file keeps
+    its mode and a new one gets the umask default. A root caller keeps the old file's owner.
+    The parent directory must exist. Returns the path that was replaced."""
+    payload = data.encode(encoding) if isinstance(data, str) else data
+    target = _publish_target(os.fspath(path))
+    directory = os.path.dirname(target) or "."
+    try:
+        old = os.stat(target)
+    except FileNotFoundError:
+        old = None
+    final_mode = mode if mode is not None else (stat.S_IMODE(old.st_mode) if old else _umask_mode())
+    tmp = os.path.join(directory, f".{os.path.basename(target)}.{os.urandom(6).hex()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | _O_BINARY, 0o600)
+    try:
+        try:
+            if not _NT:
+                os.fchmod(fd, final_mode)
+                if old is not None and os.geteuid() == 0:
+                    os.fchown(fd, old.st_uid, old.st_gid)
+            view = memoryview(payload)
+            while view:
+                view = view[os.write(fd, view):]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        _replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    if _NT:
+        os.chmod(target, final_mode)
+    fsync_dir(directory)
+    return Path(target)
+
+
+def write_secret(path: str | os.PathLike[str], data: bytes | str, *, encoding: str = "utf-8") -> Path:
+    """`atomic_write` at mode 0600: the secret is owner-only from its first byte, and no chmod is
+    ever applied by path, so a link can never carry the mode change to someone else's file."""
+    return atomic_write(path, data, mode=0o600, encoding=encoding)
+
+
+def write_json(path: str | os.PathLike[str], value: Any, *, mode: int | None = None, indent: int | None = 2,
+               sort_keys: bool = False) -> Path:
+    """`atomic_write` of *value* as UTF-8 JSON with a trailing newline."""
+    text = json.dumps(value, indent=indent, ensure_ascii=False, sort_keys=sort_keys) + "\n"
+    return atomic_write(path, text, mode=mode)
+
+
+# --- locking -------------------------------------------------------------------------------
+
+
+class _Held:
+    """One process-wide hold on a lock file: the descriptor, the owning thread and its depth."""
+
+    __slots__ = ("cond", "depth", "fd", "owner")
+
+    def __init__(self) -> None:
+        self.cond = threading.Condition(threading.Lock())
+        self.fd: int | None = None
+        self.owner: int | None = None
+        self.depth = 0
+
+
+_HELD: dict[str, _Held] = {}
+_HELD_GUARD = threading.Lock()
+
+
+def _forget_holds_in_child() -> None:
+    """A forked child shares the parent's locked descriptions; it must never unlock them, and it
+    starts holding nothing of its own."""
+    global _HELD, _HELD_GUARD
+    _HELD, _HELD_GUARD = {}, threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_forget_holds_in_child)
+
+
+def _try_lock(fd: int) -> bool:
+    if _NT:
+        import msvcrt
+
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    import fcntl
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _unlock(fd: int) -> None:
+    if _NT:
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+class FileLock:
+    """An exclusive lock on *lock_path*, held by the kernel on an open descriptor.
+
+    Reentrant in the thread that holds it; other threads of this process and other processes wait
+    up to *timeout* seconds (None: forever) and then get `LockTimeout`. The lock file is created
+    if missing and never deleted (deleting it would let two holders lock two different inodes).
+    Use `FileLock.beside(path)` to lock a file through `<real path>.lock`, so homes that share one
+    file through symlinks share one lock."""
+
+    __slots__ = ("path", "timeout")
+
+    def __init__(self, lock_path: str | os.PathLike[str], *, timeout: float | None = 15.0) -> None:
+        self.path = os.path.abspath(os.fspath(lock_path))
+        self.timeout = timeout
+
+    @classmethod
+    def beside(cls, path: str | os.PathLike[str], *, timeout: float | None = 15.0) -> FileLock:
+        return cls(os.path.realpath(os.fspath(path)) + ".lock", timeout=timeout)
+
+    def _held(self) -> _Held:
+        with _HELD_GUARD:
+            return _HELD.setdefault(self.path, _Held())
+
+    def acquire(self) -> None:
+        deadline = None if self.timeout is None else time.monotonic() + self.timeout
+        held, me = self._held(), threading.get_ident()
+        with held.cond:
+            if held.owner == me:
+                held.depth += 1
+                return
+            while held.owner is not None:
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    raise LockTimeout(self.path, self.timeout or 0)
+                held.cond.wait(remaining)
+            held.owner, held.depth = me, 1
+        try:
+            fd = os.open(self.path, os.O_RDWR | os.O_CREAT | _O_BINARY, 0o600)
+            try:
+                delay = 0.001
+                while not _try_lock(fd):
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise LockTimeout(self.path, self.timeout or 0)
+                    time.sleep(delay)
+                    delay = min(delay * 2, 0.05)
+            except BaseException:
+                os.close(fd)
+                raise
+        except BaseException:
+            self._release_owner(held)
+            raise
+        held.fd = fd
+
+    def _release_owner(self, held: _Held) -> None:
+        with held.cond:
+            held.owner, held.depth = None, 0
+            held.cond.notify()
+
+    def release(self) -> None:
+        held, me = self._held(), threading.get_ident()
+        with held.cond:
+            if held.owner != me:
+                raise RuntimeError(f"lock {self.path} is not held by this thread")
+            held.depth -= 1
+            if held.depth:
+                return
+            fd, held.fd = held.fd, None
+        try:
+            if fd is not None:
+                try:
+                    _unlock(fd)
+                finally:
+                    os.close(fd)
+        finally:
+            self._release_owner(held)
+
+    def __enter__(self) -> FileLock:
+        self.acquire()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.release()
+
+
+def update_json(path: str | os.PathLike[str], change: Callable[[T], T | None], *,
+                   default: Callable[[], T], lock: FileLock | None = None, mode: int | None = None,
+                   indent: int | None = 2) -> T:
+    """Read-modify-write *path* under its lock: *change* gets the current value (or *default()*
+    when the file is missing) and returns the new one (or mutates in place and returns None).
+    A file that does not decode raises `CorruptFile` and is left untouched: a writer never
+    replaces entries it could not read. Returns the value written."""
+    with lock or FileLock.beside(path):
+        current = read_json(path)
+        if isinstance(current, Corrupt):
+            raise CorruptFile(path, current)
+        value: T = default() if current is MISSING else current
+        result = change(value)
+        new = value if result is None else result
+        write_json(path, new, mode=mode, indent=indent)
+        return new
