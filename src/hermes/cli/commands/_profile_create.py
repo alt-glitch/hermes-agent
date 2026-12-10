@@ -168,7 +168,7 @@ def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made
     made.env_copied = not args.no_credentials and _copy_env(launch / ".env", staging / ".env")
     if not made.env_copied:
         _write_private(staging / ".env", PLACEHOLDER_ENV)
-    from hermes.agent.prompt._texts import DEFAULT_IDENTITY
+    from hermes.agent.prompt import DEFAULT_IDENTITY
 
     (staging / "SOUL.md").write_text(DEFAULT_IDENTITY, encoding="utf-8")
     if args.no_skills:
@@ -213,7 +213,7 @@ def _copy_env(source: Path, target: Path) -> bool:
 
 
 def _seed_skills(staging: Path, environ: Mapping[str, str], made: _Made) -> Any:
-    from hermes.tools.skills.sync import ensure_bundled
+    from hermes.tools.skills import ensure_bundled
 
     # The repo's skills/ beside src/ (sync's own default looks one level too deep), unless a wrapper names one.
     override = environ.get("HERMES_BUNDLED_SKILLS", "").strip()

@@ -17,7 +17,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +70,8 @@ def _live(path: Path, pid: int | None = None) -> dict[str, Any] | None:
         return None
     if (pid is not None and process.pid != pid) or verdict(process) is not Verdict.SAME:
         return None
+    import urllib.request  # only when a recorded server is probed
+
     try:
         with urllib.request.urlopen(f"{raw['http_origin']}/health", timeout=2) as response:
             return raw if response.status == 200 else None

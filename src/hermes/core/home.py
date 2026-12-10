@@ -291,6 +291,47 @@ def make_dir(path: str, *, parents: bool = False) -> None:
             raise
 
 
+# What a home holds once anything ran in it; parents come before their children.
+SKELETON: Final = ("cron", "sessions", "logs", "logs/curator", "memories", "pairing", "hooks", "image_cache",
+                   "audio_cache", "skills")
+
+
+def initialize(home: str | os.PathLike[str], soul: str, *, seeded: frozenset[str] = frozenset()) -> None:
+    """Give the home directory *home* its layout: the `SKELETON` folders and the home owner-only,
+    and SOUL.md holding *soul* when it is missing, a link that cannot hold a file, or a text Hermes
+    seeded earlier that the user never changed (*seeded*, compared with ends trimmed). Idempotent.
+    Behind a symlink at or below the home the operator owns the permissions, so none change there."""
+    base = Path(os.fspath(home))
+    secure = not base.is_symlink()
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for part in (".", *SKELETON):
+        folder = base / part
+        if part != ".":
+            make_dir(str(folder))
+        if secure and not folder.is_symlink() and stat.S_IMODE(folder.stat().st_mode) != 0o700:
+            os.chmod(folder, 0o700)
+    _seed(base / "SOUL.md", soul, seeded)
+
+
+def _seed(path: Path, text: str, seeded: frozenset[str]) -> None:
+    def trimmed(value: str) -> str:
+        return value.replace("\r\n", "\n").replace("\r", "\n").lstrip("﻿").strip()
+
+    try:
+        current = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        current = None
+    except (OSError, UnicodeDecodeError):
+        if not path.is_symlink() or os.path.exists(path):
+            return  # a file the user owns that this process cannot read: theirs to fix
+        current = None
+    if current is not None and trimmed(current) not in {trimmed(s) for s in seeded}:
+        return
+    if path.is_symlink() and not os.path.exists(path):
+        path.unlink(missing_ok=True)  # cyclic or dangling: the seed replaces the link, never writes through it
+    fs.atomic_write(path, text, mode=0o600)
+
+
 class Tomb(enum.Enum):
     """The `profiles/.deleted/<name>` record."""
 
