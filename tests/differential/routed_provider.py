@@ -2,10 +2,12 @@
 
 A request that carries tools takes the next step of the queue whose key appears in its first user
 message (the empty key is the parent's). Tool-call ids are numbered per queue (`call_<q><n>_<i>`),
-so they do not depend on which child's request arrived first.
+so they do not depend on which child's request arrived first. A step's string `$SUBAGENT` becomes
+the first subagent id of the newest delegate_task result in the request (to stop or steer it).
 """
 from __future__ import annotations
 
+import json
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +21,20 @@ def _first_user(body: dict) -> str:
             content = message.get("content")
             return content if isinstance(content, str) else str(content)
     return ""
+
+
+def _fill(step: dict, body: dict) -> dict:
+    text = json.dumps(step)
+    if "$SUBAGENT" not in text:
+        return step
+    for message in reversed(body.get("messages") or ()):
+        try:
+            result = json.loads(message.get("content") or "") if message.get("role") == "tool" else None
+        except ValueError:
+            continue
+        if isinstance(result, dict) and result.get("subagent_ids"):
+            return json.loads(text.replace("$SUBAGENT", result["subagent_ids"][0]))
+    return step
 
 
 class Routed(fake_provider.Script):
@@ -38,7 +54,7 @@ class Routed(fake_provider.Script):
             cursor = self.cursors.get(key, 0)
             self.cursors[key] = cursor + 1
             number = 100 * (position + 1) + cursor + 1
-            return (queue[cursor] if cursor < len(queue) else {"text": "done"}), number
+            return (_fill(queue[cursor], body) if cursor < len(queue) else {"text": "done"}), number
 
 
 def serve(queues: dict[str, list[dict]], log: Path, aux_text: str = "Fake title",
