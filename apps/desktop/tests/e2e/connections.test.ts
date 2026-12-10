@@ -2,8 +2,8 @@
  * Reaching a backend the way users do, end to end with stand-ins:
  *
  * - an existing user's v1 `connection.json` naming a remote gateway (the stand-in backend served
- *   on its own) is imported and dialed; `--local` overrides it for one launch, and
- *   `HERMES_DESKTOP_REMOTE_URL` overrides both;
+ *   on its own) is imported and dialed; a change another writer makes to the list reaches the
+ *   window; `--local` overrides the list for one launch, and `HERMES_DESKTOP_REMOTE_URL` both;
  * - an SSH host (the stand-in `ssh` runs the host's `gateway ensure` here and serves the forward):
  *   the renderer dials the forwarded port with the host backend's token, and quitting leaves no
  *   ssh process; a changed host key is a failure that stays until the user retries;
@@ -17,6 +17,8 @@ import { join } from 'node:path'
 import type { ConnectionsView, SignInResult } from '@hermes/desktop-ipc'
 import { alive, App, describeProcess, Driver, FIXTURE, stopStandins, TMP, until } from './harness.ts'
 import type { Page } from './harness.ts'
+import { saveEntry } from '../../main/connections/registry.ts'
+import { ConnectionStore } from '../../main/connections/store.ts'
 import { startOAuthStandin } from './fixture/oauth-standin.ts'
 
 interface Connect {
@@ -46,7 +48,16 @@ async function launch(
   cleanups.push(async () => {
     await app.kill()
     stopStandins(app.dir)
-    stopStandins(join(app.dir, 'standin', 'remote'))
+    // The SSH host's backend, which the stand-in ssh started under standin/remote.
+    const remote = join(app.dir, 'standin', 'remote')
+    for (const name of existsSync(remote) ? readdirSync(remote) : []) {
+      if (!name.startsWith('backend-')) continue
+      try {
+        process.kill((JSON.parse(readFileSync(join(remote, name), 'utf8')) as { pid: number }).pid, 'SIGKILL')
+      } catch {
+        // Already gone.
+      }
+    }
   })
   const page = await app.firstPage()
   return { app, d: new Driver(app, page), page }
@@ -124,6 +135,23 @@ describe('connections', () => {
     expect(await first.d.invoke('backend.status')).toMatchObject({ state: 'ready', target: 'remote' })
     const view = await first.d.invoke<ConnectionsView>('connections.list')
     expect(view.connections.find(c => c.id === view.primary)?.url).toBe(remote.url)
+    // Another writer of the machine's list (the Web app, the CLI) adds an entry: the window hears of it.
+    await new ConnectionStore({
+      root: join(dir, 'home'),
+      userData: join(dir, 'other-user-data'),
+      decrypt: () => '',
+      log: () => undefined,
+    }).update(
+      registry => saveEntry(registry, { kind: 'ssh', label: 'From the Web app', host: 'nas.lan' }).registry,
+    )
+    await until(
+      async () =>
+        ((await first.d.pushes('connections.changed')) as ConnectionsView[]).some(v =>
+          v.connections.some(c => c.label === 'From the Web app'),
+        ) || null,
+      10_000,
+      'the change another writer made',
+    )
     await quit(first.app, first.page)
 
     const local = await launch({ dir, args: ['--local'] })

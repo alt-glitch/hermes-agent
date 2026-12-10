@@ -247,9 +247,15 @@ export class ProfileBackend {
     const known = this.#endpoint
     if (known !== null && (await answers(known))) return this.#ready(known)
     this.#endpoint = null
-    const outcome = await this.#deps.target.dial(this.profile, step =>
-      this.#set({ state: 'starting', step, profile: this.profile }),
-    )
+    let outcome: Endpoint | BackendFailure
+    try {
+      outcome = await this.#deps.target.dial(this.profile, step =>
+        this.#set({ state: 'starting', step, profile: this.profile }),
+      )
+    } catch (error) {
+      // A dial that broke (a store it could not read, a spawn that threw) is a failure to show.
+      outcome = startFailed(error instanceof Error ? error.message : String(error))
+    }
     return isFailure(outcome) ? this.#fail(outcome) : this.#ready(outcome)
   }
 
