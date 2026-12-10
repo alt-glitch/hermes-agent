@@ -53,8 +53,10 @@ STABLE_TAG = rf"v{_CORE}"
 CANARY_TAG = rf"canary\.20\d{{6}}T\d{{6}}Z-v{_CORE}"
 _CHANNEL = r"(?a:[a-z0-9]+(?:-[a-z0-9]+)*)"
 _RESERVED = frozenset({"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))})
-_GITHUB_ORIGIN = (r"(?i:(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
-                  r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?)")
+_GITHUB_ORIGIN = (
+    r"(?i:(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+    r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?)"
+)
 _SHA = r"[0-9a-fA-F]{40}"
 
 
@@ -92,7 +94,7 @@ class Install(NamedTuple):
 
 def install_id(root: str) -> str:
     try:
-        from _sha2 import sha256  # the builtin: hashlib's OpenSSL import costs ~1 ms per start
+        from _sha2 import sha256  # ty: ignore[import-not-found] -- the builtin: hashlib's OpenSSL import costs ~1 ms
     except ImportError:
         from hashlib import sha256
     return sha256(os.path.realpath(root).encode()).hexdigest()[:16]
@@ -123,7 +125,7 @@ def _git_dirs(root: str) -> tuple[str, str] | None:
         text = (_read(dot) or "").lstrip("\ufeff").strip()
         if not text.startswith("gitdir:"):
             return None
-        gitdir = os.path.join(root, text[len("gitdir:"):].strip())
+        gitdir = os.path.join(root, text[len("gitdir:") :].strip())
     common = (_read(os.path.join(gitdir, "commondir")) or "").strip()
     return os.path.normpath(gitdir), os.path.normpath(os.path.join(gitdir, common) if common else gitdir)
 
@@ -136,11 +138,19 @@ def facts_key(repo: str) -> list[Any]:
     gitdir, common = dirs
     head = _read(os.path.join(gitdir, "HEAD")) or ""
     named = head[4:].strip() if head.startswith("ref:") else ""
-    return [repo, gitdir, common, head, named and _read(os.path.join(common, named)),
-            _read(os.path.join(common, "refs", "remotes", "origin", "main")),
-            *(_stat(os.path.join(common, *p)) for p in (("packed-refs",), ("refs", "tags"), ("shallow",),
-                                                         ("config",), ("reftable", "tables.list"))),
-            _stat(os.path.join(gitdir, "index"))]
+    return [
+        repo,
+        gitdir,
+        common,
+        head,
+        named and _read(os.path.join(common, named)),
+        _read(os.path.join(common, "refs", "remotes", "origin", "main")),
+        *(
+            _stat(os.path.join(common, *p))
+            for p in (("packed-refs",), ("refs", "tags"), ("shallow",), ("config",), ("reftable", "tables.list"))
+        ),
+        _stat(os.path.join(gitdir, "index")),
+    ]
 
 
 class _Git:
@@ -149,11 +159,22 @@ class _Git:
 
     def __init__(self, cwd: str) -> None:
         self.cwd, self.lost = cwd, False
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_DIR", "GIT_WORK_TREE",
-                    "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"))}
+        self.env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(
+                (
+                    "GIT_DIR",
+                    "GIT_WORK_TREE",
+                    "GIT_COMMON_DIR",
+                    "GIT_INDEX_FILE",
+                    "GIT_OBJECT_DIRECTORY",
+                    "GIT_NAMESPACE",
+                )
+            )
+        }
         # No prompt, no lock taken by a probe, no lazy fetch from a partial clone's promisor.
-        self.env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never", GIT_OPTIONAL_LOCKS="0",
-                        GIT_NO_LAZY_FETCH="1")
+        self.env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")
 
     def run(self, *args: str, timeout: float = 5) -> tuple[int, str]:
         return self.run_program("git", *args, timeout=timeout)
@@ -162,10 +183,19 @@ class _Git:
         import subprocess
 
         try:
-            done = subprocess.run(argv, cwd=self.cwd, env=self.env, stdin=subprocess.DEVNULL,
-                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout, check=False)
-        except (OSError, subprocess.SubprocessError):
+            done = subprocess.run(
+                argv,
+                cwd=self.cwd,
+                env=self.env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                check=False,
+            )
+        except OSError, subprocess.SubprocessError:
             self.lost = True
             return -1, ""
         return done.returncode, (done.stdout or "").strip()
@@ -212,8 +242,11 @@ def _calver_release(git: _Git) -> tuple[str, int] | None:
 def _git_version(git: _Git) -> str:
     code, status = git.run("--no-optional-locks", "status", "--porcelain", "-uno", timeout=3)
     dirty = code == 0 and bool(status)
-    releases = [t[1:] for t in (git("tag", "--merged", "HEAD", "--list", "v[0-9]*") or "").splitlines()
-                if re.fullmatch(STABLE_TAG, t)]
+    releases = [
+        t[1:]
+        for t in (git("tag", "--merged", "HEAD", "--list", "v[0-9]*") or "").splitlines()
+        if re.fullmatch(STABLE_TAG, t)
+    ]
     if releases:
         base = max(releases, key=lambda v: tuple(int(p) for p in v.split(".")))
         distance = _nonnegative(git("rev-list", "--count", f"v{base}..HEAD"))
@@ -245,9 +278,16 @@ def compute_checkout(repo: str) -> tuple[Checkout, bool]:
     git = _Git(repo)
     upstream, local = git("rev-parse", "--short=8", "origin/main"), git("rev-parse", "--short=8", "HEAD")
     ahead = _nonnegative(git("rev-list", "--count", "origin/main..HEAD")) if upstream and local else 0
-    facts = Checkout(git("rev-parse", "HEAD"), git("rev-parse", "--abbrev-ref", "HEAD"),
-                     git("remote", "get-url", "origin") or "", official_origin(repo), upstream, local,
-                     ahead or 0, _git_version(git))
+    facts = Checkout(
+        git("rev-parse", "HEAD"),
+        git("rev-parse", "--abbrev-ref", "HEAD"),
+        git("remote", "get-url", "origin") or "",
+        official_origin(repo),
+        upstream,
+        local,
+        ahead or 0,
+        _git_version(git),
+    )
     return facts, not git.lost
 
 
@@ -283,7 +323,9 @@ def _settings(path: str, iid: str) -> Settings:
 
 
 def valid_channel(value: object) -> bool:
-    return isinstance(value, str) and bool(re.fullmatch(_CHANNEL, value)) and len(value) <= 32 and value not in _RESERVED
+    return (
+        isinstance(value, str) and bool(re.fullmatch(_CHANNEL, value)) and len(value) <= 32 and value not in _RESERVED
+    )
 
 
 class Stamp:
@@ -321,8 +363,11 @@ class Stamp:
 def stamp_path(root: str, home: Home) -> str | None:
     """Where *root*'s stamp lives under *home*'s Hermes root; None when that root does not exist
     (a version report never creates a home)."""
-    return os.path.join(home.root, "installs", install_id(root), "version-stamp.json") \
-        if os.path.isdir(home.root) else None
+    return (
+        os.path.join(home.root, "installs", install_id(root), "version-stamp.json")
+        if os.path.isdir(home.root)
+        else None
+    )
 
 
 def _json_dict(path: str) -> dict[str, Any]:
@@ -389,8 +434,15 @@ def _load(root: str, home: Home, environ: Mapping[str, str], force: bool) -> tup
     if root_is_checkout or os.path.exists(os.path.join(repo, ".git")):
         checkout = stamp.get("git", facts_key(repo), lambda: compute_checkout(repo), Checkout, force)
     stamp_dir = environ.get("HERMES_INSTALL_ROOT") or root
-    install = Install(root, install_id(root), stamp_dir, read_packaged(stamp_dir), checkout, root_is_checkout,
-                      install_method(root, home, environ))
+    install = Install(
+        root,
+        install_id(root),
+        stamp_dir,
+        read_packaged(stamp_dir),
+        checkout,
+        root_is_checkout,
+        install_method(root, home, environ),
+    )
     return install, stamp
 
 
@@ -416,8 +468,13 @@ def version(install: Install) -> tuple[str, str | None]:
     """(derived version, commit): a sound install stamp's, else the checkout's, else unknown."""
     data = install.packaged
     commit = data.get("commit") or None
-    sound = ("commit" in data and data.get("updateMechanism") in UPDATE_MECHANISMS
-             and data.get("payload") != "light" and isinstance(commit, str) and set(commit) != {"0"})
+    sound = (
+        "commit" in data
+        and data.get("updateMechanism") in UPDATE_MECHANISMS
+        and data.get("payload") != "light"
+        and isinstance(commit, str)
+        and set(commit) != {"0"}
+    )
     if sound and data.get("source") == "git" and os.path.exists(os.path.join(install.stamp_dir, ".git")):
         live = install.checkout.head if install.checkout and install.root_is_checkout else None
         sound = not live or live == commit
@@ -429,7 +486,9 @@ def version(install: Install) -> tuple[str, str | None]:
 
 
 def package_channel(stamp: Mapping[str, Any]) -> bool:
-    return stamp.get("payload") in ("bundled", "light", "runtime") or stamp.get("updateMechanism") in _DESKTOP_MECHANISMS
+    return (
+        stamp.get("payload") in ("bundled", "light", "runtime") or stamp.get("updateMechanism") in _DESKTOP_MECHANISMS
+    )
 
 
 def default_channel(install: Install) -> str:
@@ -442,7 +501,7 @@ def default_channel(install: Install) -> str:
         name = request.get("channel") if isinstance(request, dict) else None
         if not valid_channel(name):
             raise ValueError("Channel bundle has no valid baked subscription")
-        return name
+        return str(name)
     tag = stamp.get("tag")
     return "canary" if isinstance(tag, str) and re.fullmatch(CANARY_TAG, tag.strip()) else "stable"
 
@@ -467,9 +526,13 @@ def update_status(install: Install, home: Home, environ: Mapping[str, str], stam
     report: an install its own steward updates, checks turned off, a config that cannot be read,
     or a release channel whose cached status is stale (the updater resolves releases)."""
     data, embedded = install.packaged, environ.get("HERMES_REVISION") or None
-    if (data.get("source") == "commit-build" or data.get("payload") in ("bundled", "light", "runtime")
-            or install.method in ("docker", "apt") or not (embedded or install.root_is_checkout)
-            or (data.get("updateMechanism") not in (None, "self") and not embedded)):
+    if (
+        data.get("source") == "commit-build"
+        or data.get("payload") in ("bundled", "light", "runtime")
+        or install.method in ("docker", "apt")
+        or not (embedded or install.root_is_checkout)
+        or (data.get("updateMechanism") not in (None, "self") and not embedded)
+    ):
         return None
     home_dir = os.path.realpath(home.path)
     profile = settings(stamp, os.path.join(home_dir, "config.yaml"), install.id)
@@ -485,9 +548,18 @@ def update_status(install: Install, home: Home, environ: Mapping[str, str], stam
     co = install.checkout or Checkout()
     head, branch, origin = (embedded, None, "") if embedded else (co.head, co.branch, co.origin)
     selected = branch if branch and branch != "HEAD" else "main"
-    identity = {"root": install.root, "home": home_dir, "head": head, "origin": origin, "branch": selected,
-                "channel": chan, "embedded": embedded, "branchOverride": False, "channelProtocol": 4,
-                "forwardOnly": forward_only}
+    identity = {
+        "root": install.root,
+        "home": home_dir,
+        "head": head,
+        "origin": origin,
+        "branch": selected,
+        "channel": chan,
+        "embedded": embedded,
+        "branchOverride": False,
+        "channelProtocol": 4,
+        "forwardOnly": forward_only,
+    }
     cache = os.path.join(home_dir, "source-checks", f"{install.id}.json")
     cached, now = _json_dict(cache), time.time()
     status = cached.get("status")
@@ -499,8 +571,17 @@ def update_status(install: Install, home: Home, environ: Mapping[str, str], stam
         return None
     match = re.fullmatch(_GITHUB_ORIGIN, origin)
     repository = OFFICIAL_REPOSITORY if embedded else (match[1] if match else None)
-    status = {"supported": True, "hermesRoot": install.root, "behind": None, "commits": [], "currentSha": head,
-              "currentBranch": branch, "dirty": False, "branch": selected, "fetchedAt": int(now * 1000)}
+    status = {
+        "supported": True,
+        "hermesRoot": install.root,
+        "behind": None,
+        "commits": [],
+        "currentSha": head,
+        "currentBranch": branch,
+        "dirty": False,
+        "branch": selected,
+        "fetchedAt": int(now * 1000),
+    }
     _check_branch(status, _Remote(_Git(install.root), repository, embedded, origin, environ), head, selected)
     try:
         home.mkdir("source-checks")
@@ -513,8 +594,9 @@ def update_status(install: Install, home: Home, environ: Mapping[str, str], stam
 class _Remote:
     """Where a checkout's branch tips are read: GitHub's API for a GitHub origin, else `git ls-remote`."""
 
-    def __init__(self, git: _Git, repository: str | None, embedded: str | None, origin: str,
-                 environ: Mapping[str, str]) -> None:
+    def __init__(
+        self, git: _Git, repository: str | None, embedded: str | None, origin: str, environ: Mapping[str, str]
+    ) -> None:
         self.git, self.repository, self.embedded, self.origin = git, repository, embedded, origin
         self.environ, self._token = environ, ""
 
@@ -522,8 +604,9 @@ class _Remote:
     def token(self) -> str | None:
         """The env token, else the GitHub CLI's (asked once), else None for anonymous."""
         if self._token == "":
-            self._token = next((self.environ[n].strip() for n in ("GITHUB_TOKEN", "GH_TOKEN")
-                                if self.environ.get(n, "").strip()), None)
+            self._token = next(
+                (self.environ[n].strip() for n in ("GITHUB_TOKEN", "GH_TOKEN") if self.environ.get(n, "").strip()), None
+            )
             if self._token is None:
                 code, out = _Git(self.git.cwd).run_program("gh", "auth", "token", timeout=3)
                 self._token = out if code == 0 and out else None
@@ -538,7 +621,9 @@ class _Remote:
             if token:
                 headers["Authorization"] = f"Bearer {token}"
             try:
-                request = urllib.request.Request(f"https://api.github.com/repos/{self.repository}/{path}", headers=headers)
+                request = urllib.request.Request(
+                    f"https://api.github.com/repos/{self.repository}/{path}", headers=headers
+                )
                 with urllib.request.urlopen(request, timeout=10) as response:
                     return response.read(2 * 1024 * 1024).decode("utf-8-sig").strip()
             except urllib.error.HTTPError as error:
@@ -566,16 +651,22 @@ class _Remote:
         sha = out.split()[0] if code == 0 and out else ""
         if re.fullmatch(_SHA, sha):
             return sha, False, None
-        return (None, True, None) if code == 2 else (None, False, failure or f"`git ls-remote {remote}` returned no tip.")
+        return (
+            (None, True, None) if code == 2 else (None, False, failure or f"`git ls-remote {remote}` returned no tip.")
+        )
 
     def unhealable(self, branch: str) -> str | None:
         """Why a branch the remote lacks keeps its pin instead of falling back to main."""
-        ok = lambda *args: self.git.run(*args)[0] == 0
+        def ok(*args: str) -> bool:
+            return self.git.run(*args)[0] == 0
+
         local = f"refs/heads/{branch}"
         if self.embedded or not ok("rev-parse", "--verify", "--quiet", local):
             return None
-        if not (ok("rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}")
-                or ok("config", "--get", f"branch.{branch}.merge")):
+        if not (
+            ok("rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}")
+            or ok("config", "--get", f"branch.{branch}.merge")
+        ):
             return "never-pushed"
         for base in ("refs/remotes/origin/main", "refs/heads/main"):
             code, out = self.git.run("cherry", base, local, timeout=10)
@@ -583,20 +674,27 @@ class _Remote:
                 return "unmerged" if any(line.startswith("+") for line in out.splitlines()) else None
         return "unmerged"
 
-    def behind(self, head: str, target: str) -> tuple[int, list[dict[str, Any]]]:
+    def behind(self, head: str | None, target: str) -> tuple[int, list[dict[str, Any]]]:
         if head == target:
             return 0, []
+        if head is None:  # no local commit to count from
+            return NO_COUNT, []
         listing = None if self.embedded else self.git("rev-list", "--no-walk", "--missing=print", target, "--")
-        if listing and not listing.startswith("?") and self.git.run("merge-base", "--is-ancestor", target, head)[0] == 0:
+        if (
+            listing
+            and not listing.startswith("?")
+            and self.git.run("merge-base", "--is-ancestor", target, head)[0] == 0
+        ):
             return 0, []
         if self.repository and re.fullmatch(_SHA, head) and re.fullmatch(_SHA, target):
             try:
                 payload = json.loads(self.github(f"compare/{head}...{target}"))
             except Exception:  # the count is optional: an update without a count is still reported
                 payload = None
-            ahead = payload.get("ahead_by") if isinstance(payload, dict) else None
-            if isinstance(ahead, int) and not isinstance(ahead, bool) and ahead >= 0:
-                return ahead, _commits(payload) if ahead else []
+            if isinstance(payload, dict):
+                ahead = payload.get("ahead_by")
+                if isinstance(ahead, int) and not isinstance(ahead, bool) and ahead >= 0:
+                    return ahead, _commits(payload) if ahead else []
         return NO_COUNT, []
 
 
@@ -612,10 +710,16 @@ def _commits(payload: dict[str, Any]) -> list[dict[str, Any]]:
         commit = entry.get("commit") or {}
         try:
             at = int(datetime.fromisoformat((commit.get("committer") or {}).get("date") or "").timestamp() * 1000)
-        except (TypeError, ValueError, AttributeError):
+        except TypeError, ValueError, AttributeError:
             at = 0
-        rows.append({"sha": entry["sha"], "summary": str(commit.get("message", "")).split("\n", 1)[0],
-                     "author": str((commit.get("author") or {}).get("name", "")), "at": at})
+        rows.append(
+            {
+                "sha": entry["sha"],
+                "summary": str(commit.get("message", "")).split("\n", 1)[0],
+                "author": str((commit.get("author") or {}).get("name", "")),
+                "at": at,
+            }
+        )
     return rows[::-1]
 
 
@@ -624,25 +728,39 @@ def _check_branch(result: dict[str, Any], remote: _Remote, head: str | None, sel
     if not re.fullmatch(_SHA, head or ""):
         result.update(error="head-unavailable", message="Could not read the installed revision.")
         return
-    official_ssh = ((remote.repository or "").lower() == OFFICIAL_REPOSITORY.lower()
-                    and remote.origin.lower().startswith(("git@", "ssh://")))
+    official_ssh = (
+        remote.repository or ""
+    ).lower() == OFFICIAL_REPOSITORY.lower() and remote.origin.lower().startswith(("git@", "ssh://"))
     # The public official repo needs no SSH credentials; a fork keeps its own origin and auth.
-    where = (f"https://github.com/{OFFICIAL_REPOSITORY}.git"
-             if remote.embedded or (official_ssh and selected != "main") else "origin")
+    where = (
+        f"https://github.com/{OFFICIAL_REPOSITORY}.git"
+        if remote.embedded or (official_ssh and selected != "main")
+        else "origin"
+    )
     target, missing, failure = remote.tip(selected, where)
     if missing and selected != "main":
         reason = remote.unhealable(selected)
         if reason:
-            detail = ("has never been pushed" if reason == "never-pushed"
-                      else "is gone from the remote but has commits that are not in main")
-            result.update(error="branch-local-only", localOnly=True,
-                          message=f"Branch '{selected}' {detail}; keeping it instead of switching to main.")
+            detail = (
+                "has never been pushed"
+                if reason == "never-pushed"
+                else "is gone from the remote but has commits that are not in main"
+            )
+            result.update(
+                error="branch-local-only",
+                localOnly=True,
+                message=f"Branch '{selected}' {detail}; keeping it instead of switching to main.",
+            )
             return
         result["branch"] = "main"
         target, _, failure = remote.tip("main", where if remote.embedded else "origin")
     if target is None:
-        result.update(error="fetch-failed", message=f"Could not resolve the remote branch tip: {failure}"
-                      if failure else "Could not resolve the remote branch tip.")
+        result.update(
+            error="fetch-failed",
+            message=f"Could not resolve the remote branch tip: {failure}"
+            if failure
+            else "Could not resolve the remote branch tip.",
+        )
         return
     behind, commits = remote.behind(head, target)
     result.update(commits=commits, targetSha=target, behind=behind, updateAvailable=behind != 0)
