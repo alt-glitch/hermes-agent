@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
+from hermes.agent import failures
 from hermes.agent.events import (
     EndReason,
     EventSink,
@@ -41,7 +42,6 @@ from hermes.model import (
     ToolCall,
     Usage,
     Waiting,
-    failure_text,
 )
 from hermes.tools import ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
 
@@ -130,8 +130,6 @@ class Turn:
     asking: Asking | None = None       # None: no host can answer a question
     session_id: str | None = None      # sticky routing and cache keys on the provider's side
     system_prefix: str | None = None   # the stable head of the system prompt (its own cache breakpoint)
-    home: str = "~/.hermes"            # HERMES_HOME as the user sees it, for failure messages
-    profile: str = ""
 
     def chat(self, messages: tuple, tools: tuple) -> ChatRequest:
         return ChatRequest(messages, tools, session_id=self.session_id, system_prefix=self.system_prefix)
@@ -149,6 +147,7 @@ class Turn:
 
 @dataclass(slots=True)
 class _State:
+    start: int = 0                     # the turn's user row in the transcript
     api_calls: int = 0
     truncation_retried: bool = False
     calls: tuple[ToolCall, ...] = ()
@@ -156,8 +155,8 @@ class _State:
 
 
 def run_turn(turn: Turn, text: str, uid: str | None = None) -> TurnResult:
+    state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
     turn.transcript.append_user(text, uid=uid)
-    state, phase = _State(), Phase.REQUEST
     result: TurnResult | None = None
     try:
         while result is None:
@@ -205,8 +204,11 @@ def _request(turn: Turn, state: _State) -> Outcome:
                 and (surface := turn.compactor.overflow()) is not None:
             turn.surface = surface
             return Restart(classified.reason.value, 0.0)
-        return TurnResult(EndReason.MODEL_ERROR, text=failure_text(error, home=turn.home, profile=turn.profile),
-                          error=f"{classified.reason.value}: {classified.message}", failure=classified)
+        return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}",
+                          failure=classified,
+                          notice=failures.model_error(classified, error.route or turn.caller.route,
+                                                      attempts=error.attempts, partial=_acted(turn, state),
+                                                      home=_shown_home(turn)))
     state.api_calls += 1
     outcome = _intake(turn, state, reply, uid)
     if reply.usage is not None:
@@ -214,6 +216,16 @@ def _request(turn: Turn, state: _State) -> Outcome:
             turn.compactor.observe(reply.usage, len(turn.transcript.messages))
         turn.emit(UsageReported(reply.usage))
     return outcome
+
+
+def _acted(turn: Turn, state: _State) -> bool:
+    """A tool call of this turn may have had effects (the partial notice, not "not processed")."""
+    return any(row.get("role") == "tool" or row.get("tool_calls") for row in turn.transcript.messages[state.start:])
+
+
+def _shown_home(turn: Turn) -> str:
+    home, user = str(turn.tools.home.path), turn.environ.get("HOME", "")
+    return "~" + home[len(user):] if user and home.startswith(user.rstrip("/") + "/") else home
 
 
 def _request_for(turn: Turn, state: _State) -> ChatRequest:
@@ -260,7 +272,8 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcom
         if not state.truncation_retried:
             state.truncation_retried = True
             return Restart("truncated tool call", 0.0)
-        return TurnResult(EndReason.TRUNCATED, error="the model's tool call was cut off twice")
+        return TurnResult(EndReason.TRUNCATED, error="the model's tool call was cut off twice",
+                          notice=failures.truncated(turn.caller.route, partial=_acted(turn, state)))
     # Name repair and the deferred-tool rewrite change what is stored and resent, so they run
     # before the reply enters the transcript, never after.
     calls = tuple(normalize(call, turn.surface) for call in reply.tool_calls)

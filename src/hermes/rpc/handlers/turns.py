@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.rpc.types import SessionId
+from hermes.rpc.types import SessionId, SessionInfo
 
 if TYPE_CHECKING:
     from hermes.rpc._app import Services
@@ -19,6 +19,7 @@ SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.SESSION_INFO)(info)
     handlers.add(m.TURN_SEND)(send)
     handlers.add(m.TURN_INTERRUPT)(interrupt)
     handlers.add(m.TURN_UNQUEUE)(unqueue)
@@ -42,6 +43,22 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
         raise Fail("busy", f"{busy}; send again when it finishes") from None
     except Reused:
         raise Fail("conflict", "this request id was already used for different content", path="$.request") from None
+
+
+def info(call: Call[Services], params: m.InfoParams) -> SessionInfo:
+    from hermes.agent import SessionNotFound
+
+    services = call.services
+    key = _conversation(call, params.session)
+    if services.catalog.get(key) is None:
+        if params.create is None:
+            raise Fail("not_found", f"no session {params.session}; pass `create` to describe a new one")
+        if not SESSION_ID.fullmatch(params.session):
+            raise Fail("invalid_params", "a new session id is 1-128 letters, digits and _ . : -", path="$.session")
+    try:
+        return services.engine.info(key, params.create)
+    except SessionNotFound:
+        raise Fail("not_found", f"no session {params.session}") from None
 
 
 def interrupt(call: Call[Services], params: m.Interrupt) -> m.Interrupted:

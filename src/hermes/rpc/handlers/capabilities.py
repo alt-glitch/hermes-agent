@@ -69,11 +69,14 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def skill_catalog(home: Home) -> tuple[SkillSettings, Catalog]:
+    """The home's skills (the bundled ones were synced in when the server first used the agent
+    stack, `_app.Modules`)."""
     from hermes.core.config.store import ConfigStore
     from hermes.tools.skills import SkillSettings, load_catalog
 
     environ = _config.environ(home)
-    settings = SkillSettings.parse(home, ConfigStore(home.path).load(lookup=environ.get), environ)
+    config = ConfigStore(home.path).load(lookup=environ.get)
+    settings = SkillSettings.parse(home, config, environ)
     return settings, load_catalog(settings)
 
 
@@ -130,7 +133,8 @@ def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str]) 
     return Skill(name=entry.load_name or entry.name, category=entry.list_category or "",
                  description=record.index_description() or record.summary,
                  enabled=not entry.is_disabled(settings.disabled_for(None)),
-                 source="bundled" if entry.root.tier == TIER_LOCAL and entry.name in bundled else "user")
+                 source="bundled" if entry.root.tier == TIER_LOCAL and entry.name in bundled else "user",
+                 available=entry.offerable(settings))
 
 
 def _bundled(settings: SkillSettings) -> frozenset[str]:

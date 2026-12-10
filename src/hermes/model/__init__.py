@@ -9,7 +9,6 @@
 - `client`: `complete(route, request, environ)`, one streaming HTTP call.
 - `recovery`: `Caller`, one conversation's routes and the ladder steps that are the model layer's
   (wait, refresh, rotate, fall back); `Notice`s say what it did.
-- `failures` + `failures.toml`: `failure_text`, what the user is told when a call is given up.
 - `credentials/`: `auth.json` (`AuthStore`), the credential pool, OAuth refresh, `credential_for`.
 - `errors` + `errors.toml`: why a call failed (`Reason`) and the recovery ladder (`Action`s), one table.
 - `fallback`: fallback chains and side-task routes read from config into `RouteRequest`s.
@@ -24,7 +23,6 @@ from hermes.model.cancel import Cancel, Cancelled
 from hermes.model.client import complete
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
 from hermes.model.errors import Action, Classified, ModelError, Reason, classify
-from hermes.model.failures import failure_text
 from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
 from hermes.model.metadata import context_window
 from hermes.model.recovery import (
@@ -59,33 +57,31 @@ from hermes.model.wire.chat import canonical_arguments
 
 __all__ = [
     "Action",
-    "Caller",
-    "FellBack",
-    "Notice",
-    "Refreshed",
-    "Restored",
-    "RetryPolicy",
-    "Rotated",
-    "Waiting",
-    "failure_text",
     "ApiMode",
     "AssistantTurn",
     "AuthSnapshot",
     "AuthStore",
+    "Caller",
     "Cancel",
     "Cancelled",
     "ChatRequest",
     "Classified",
     "Credential",
     "Delta",
+    "FellBack",
     "Finish",
     "HttpRequest",
     "ModelError",
+    "Notice",
     "Provider",
     "Purpose",
     "Reason",
     "Reasoning",
     "ReasoningDelta",
+    "Refreshed",
+    "Restored",
+    "RetryPolicy",
+    "Rotated",
     "Route",
     "RouteError",
     "RouteProblem",
@@ -95,6 +91,7 @@ __all__ = [
     "Timeouts",
     "ToolCall",
     "Usage",
+    "Waiting",
     "auxiliary_request",
     "build_request",
     "canonical_arguments",

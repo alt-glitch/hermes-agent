@@ -1,31 +1,17 @@
-# What the user is told when a model call is given up, in `main`'s words (agent/turn_failure_copy.py).
-# `hermes.model.failures.failure_text` fills the fields: {label} the provider's display name, {model},
-# {attempts}, {home} the shown HERMES_HOME, {relogin} the sign-in command, {prefix_hint}.
+# What a user is told when a turn fails, in `main`'s words (`agent/turn_failure_copy.py`).
+# `{label}` is the provider's display name, `{model}` the model, `{attempts}` the requests made,
+# `{home}` the Hermes home as the user writes it. The provider's own words follow as
+# "Provider said: ..." and the turn's boundary notice closes the text.
 
-next_steps_retry = "Wait a minute and send /retry, or switch models with /model."
-backup_hint = "To avoid this in future, add a backup provider with `hermes fallback add`."
-billing = "Billing or credits exhausted: {summary}"
+[notice]
+failed = "Your request was not processed. Send it again if you still want me to carry it out."
+partial = "This turn did not complete. Some actions may already have run; verify their effects before resending."
 
-[exhausted]
-default = "{label} didn't answer after {attempts} attempts"
-rate_limit = "{label} rate-limited every one of {attempts} attempts"
-upstream_rate_limit = "{label} rate-limited every one of {attempts} attempts"
-overloaded = "{label} reported it was overloaded on all {attempts} attempts"
-server_error = "{label} returned a server error on all {attempts} attempts"
-timeout = "{label} didn't respond in time on any of {attempts} attempts"
-
-[exhausted_first_attempt]
-rate_limit = "{label} is rate-limiting requests right now"
-upstream_rate_limit = "{label} is rate-limiting requests right now"
-
-[auth]
-oauth = "{label} rejected your sign-in, so the model can't be reached. Sign in again: `{relogin}`."
-api_key = "{label} rejected your API key, so the model can't be reached. Update it in Settings → Providers, or run `hermes setup` in a terminal."
-
+# A rejection retrying cannot fix, by `hermes.model.Reason`.
 [rejected]
 default = "{label} rejected the request and retrying won't help. Pick another model with /model, or check the details in `{home}/logs/agent.log`."
 reasoning_configuration = "{label} rejected the configured reasoning level for {model}. Choose an available reasoning effort in the session/model settings or the relevant auxiliary task's reasoning_effort setting."
-model_not_found = "Model '{model}' isn't available on {label}. Pick a different model with /model (or `hermes model` in a terminal).{prefix_hint}"
+model_not_found = "Model '{model}' isn't available on {label}. Pick a different model with /model (or `hermes model` in a terminal)."
 format_error = "{label} rejected this request as malformed, so the model didn't answer. Start a clean session with /new or switch models with /model; if it keeps happening, run `hermes doctor`."
 role_alternation = "{label} requires user and assistant turns to strictly alternate and rejected this conversation's shape. Start a clean session with /new or switch models with /model."
 ssl_cert_verification = "Hermes couldn't verify {label}'s security certificate, so the connection was refused. This is usually a corporate proxy or an outdated certificate store on this computer — see the terminal or `{home}/logs/agent.log` for the exact fix, or try another provider with /model."
@@ -34,8 +20,82 @@ data_policy_denied = "This chat holds a result from a connected app, and Hermes 
 upstream_blocked = "A firewall/CDN in front of {label} blocked the request before it reached the model, so your key is probably fine. Set a custom User-Agent via the provider's extra_headers, check the proxy/WAF rules, or switch providers with /model."
 region_blocked = "{label} doesn't serve requests from the region this one came from, so '{model}' can't be reached from here; your key is fine. Switch to a provider that serves your region with /model (or route through one that does)."
 guardrail_blocked = "{label}'s prompt-injection guardrail rejected this request before it reached any model, so the key is fine — a scanner judged the request payload (tool output is scanned too, not just what you type), and retrying won't help. On OpenRouter: Workspaces → Guardrails → set Prompt injection detection to Redact or Flag, or allowlist the phrase under Settings → Privacy; the matched pattern names are in the error details."
+auth_api_key = "{label} rejected your API key, so the model can't be reached. Update it in Settings → Providers, or run `hermes setup` in a terminal."
+auth_oauth = "{label} rejected your sign-in, so the model can't be reached. Sign in again: `{relogin}`."
 content_policy_blocked = "{label}'s safety filter refused this request, so the model didn't answer. That message has been left out of this conversation, so you're not stuck — just ask something else and you can keep going. Rewording it, removing any sensitive attachments, or switching models with /model can also help. If a later message is refused too, start a new chat with /new (in a Bot Chat, Archive it from its tab menu)."
 
+# Retries (and fallback) used up on a transient failure: the lead, then what to do.
+[exhausted]
+default = "{label} didn't answer after {attempts} attempts"
+rate_limit = "{label} rate-limited every one of {attempts} attempts"
+upstream_rate_limit = "{label} rate-limited every one of {attempts} attempts"
+overloaded = "{label} reported it was overloaded on all {attempts} attempts"
+server_error = "{label} returned a server error on all {attempts} attempts"
+timeout = "{label} didn't respond in time on any of {attempts} attempts"
+first_rate_limit = "{label} is rate-limiting requests right now"
+situation = "it looks temporarily unavailable. Wait a minute and send /retry, or switch models with /model."
+closing = " To avoid this in future, add a backup provider with `hermes fallback add`."
+
+# Ends the loop decides itself.
+[site]
+context_overflow = "This conversation has grown too long for {model} to read, and Hermes couldn't shrink it enough automatically. Start a new session with /new (your history is kept), or try /compress once more. Switching to a model with a bigger context window also works."
+truncated = "The model's reply was cut off before it finished (it hit its output length limit), so Hermes didn't run the incomplete action. Nothing was changed. Send `continue`, ask for the work in smaller steps, or raise max_tokens for this model."
+
+# How the copy names a provider (`main`'s `hermes_cli.models._PROVIDER_LABELS`); any other provider
+# by its id.
+[labels]
+nous = "Nous Portal"
+fireworks = "Fireworks AI"
+openrouter = "OpenRouter"
+moa = "Mixture of Agents"
+novita = "NovitaAI"
+lmstudio = "LM Studio"
+anthropic = "Anthropic"
+"openai-codex" = "ChatGPT or Codex Subscription"
+"openai-api" = "OpenAI API"
+alibaba = "Qwen Cloud"
+"xai-oauth" = "xAI Grok OAuth (SuperGrok / Premium+)"
+xiaomi = "Xiaomi MiMo"
+"tencent-tokenhub" = "Tencent TokenHub"
+"tencent-tokenplan" = "Tencent TokenPlan"
+nvidia = "NVIDIA NIM"
+huggingface = "Hugging Face"
+vertex = "Google Vertex AI"
+deepseek = "DeepSeek"
+xai = "xAI"
+zai = "Z.AI / GLM"
+"kimi-coding" = "Kimi / Kimi Coding Plan"
+"kimi-coding-cn" = "Kimi / Moonshot (China)"
+stepfun = "StepFun Step Plan"
+minimax = "MiniMax"
+"minimax-oauth" = "MiniMax (OAuth)"
+"minimax-cn" = "MiniMax (China)"
+"ollama-cloud" = "Ollama Cloud"
+arcee = "Arcee AI"
+gmi = "GMI Cloud"
+kilocode = "Kilo Code"
+"opencode-zen" = "OpenCode Zen"
+"opencode-go" = "OpenCode Go"
+bedrock = "AWS Bedrock"
+"azure-foundry" = "Azure Foundry"
+"ai-gateway" = "Vercel AI Gateway"
+"qwen-oauth" = "Qwen OAuth (Portal)"
+custom = "custom"
+actual = "Actual Computer"
+"alibaba-cn" = "Alibaba Cloud DashScope (China)"
+"alibaba-token-plan" = "Alibaba Cloud (Token Plan)"
+"alibaba-token-plan-cn" = "Alibaba Cloud (Token Plan, China)"
+"alibaba-coding-plan" = "Alibaba Cloud (Coding Plan)"
+"alibaba-coding-plan-cn" = "Alibaba Cloud (Coding Plan, China)"
+commandcode = "CommandCode"
+"commandcode-anthropic" = "CommandCode (Anthropic)"
+deepinfra = "DeepInfra"
+"meta-ai" = "Meta Model API"
+"nebius-token-factory" = "Nebius Token Factory"
+router = "Ramp Router"
+upstage = "Upstage Solar"
+"google-ai-ultra" = "Google AI Ultra plan"
+gemini = "Gemini API key"
 # Where each provider takes payment (agent/billing_links.py): slug = [label, url, hosts...].
 [billing_links]
 openai = ["OpenAI", "https://platform.openai.com/settings/organization/billing", "api.openai.com"]

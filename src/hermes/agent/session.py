@@ -33,6 +33,7 @@ from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.events import CompactionReport, CompletionReady, Event, EventSink, RowStored, TurnEnded, TurnResult
 from hermes.agent.prompt import personality
 from hermes.agent.questions import Ask, Asking
+from hermes.agent.titles import Source
 from hermes.agent.transcript import Transcript
 from hermes.core.home import Home
 from hermes.model import Cancel
@@ -187,8 +188,7 @@ class Session:
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
                         if self._compaction.policy.enabled else None,
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
-                        system_prefix=self._system_prefix, home=_open.shown_home(self._setup),
-                        profile=self._setup.home.profile.name)
+                        system_prefix=self._system_prefix)
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             result = run_turn(turn, text, uid)
@@ -229,6 +229,19 @@ class Session:
         canonical, text = personality.resolve(name, self._setup.config)
         self.transcript.overlay = text
         return canonical
+
+    @property
+    def cwd(self) -> Path:
+        """The directory the conversation works in."""
+        return self._cwd
+
+    def title(self, text: str) -> tuple[str, Source] | None:
+        """`main`'s title for a conversation whose user wrote *text*: one side call to the
+        `title_generation` model (`auxiliary.title_generation`), with its authority (`llm`, or
+        `derived` for the greeting placeholder). None when titling is off or the reply is no title.
+        Raises `ModelError`/`RouteError`. Safe from any thread; `titles.derive` is the instant
+        title, without a model."""
+        return _open.title(self._setup, text)
 
     def interrupt(self, reason: str = "interrupted") -> bool:
         """Stop the running turn; False when no turn is running."""

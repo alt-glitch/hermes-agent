@@ -15,7 +15,7 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from hermes.store.db import Database, StoreError
 
@@ -34,6 +34,10 @@ class SessionExists(StoreError):
     """The id asked for a new session belongs to an unrelated session."""
 
 
+type TitleSource = Literal["derived", "llm"]
+_TITLE_RANK: Final = {"derived": 1, "llm": 2, "user": 3}
+
+
 class Unset(Enum):
     TOKEN = 0
 
@@ -48,6 +52,7 @@ class SessionRow:
     id: str                            # lineage root
     tip: str                           # newest row of the lineage
     title: str | None
+    title_source: str | None           # "derived", "llm" or "user": who named it
     source: str
     model: str | None
     provider: str | None
@@ -66,6 +71,7 @@ class SessionRow:
     reasoning_tokens: int
     api_calls: int
     cost_usd: float | None
+    system_prompt_chars: int | None    # the tip's stored system prompt; None before the first message
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,7 +189,10 @@ SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.start
         ORDER BY m.id LIMIT 1),
        r.pinned, r.archived, r.parent_session_id, COALESCE(tip.cwd, r.cwd), tip.ended_at IS NOT NULL,
        COALESCE(agg.input, 0), COALESCE(agg.output, 0), COALESCE(agg.cache_read, 0), COALESCE(agg.reasoning, 0),
-       COALESCE(agg.calls, 0), agg.cost, r.lineage_activity_at
+       COALESCE(agg.calls, 0), agg.cost, r.title_source,
+       COALESCE((SELECT length(p.prompt) FROM system_prompts p WHERE p.hash = tip.system_prompt_hash),
+                length(tip.system_prompt)),
+       r.lineage_activity_at
 FROM page JOIN sessions r ON r.id = page.id
 JOIN sessions tip ON tip.id = (SELECT t.id FROM sessions t WHERE t.lineage_root_id = r.id
                                ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
@@ -199,10 +208,10 @@ _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.too
 
 def _session_row(row: Sequence[Any]) -> SessionRow:
     (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
-     ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, _) = row
-    return SessionRow(ident, tip, title, source, model, provider, started, active, count, _preview(first),
+     ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars, _) = row
+    return SessionRow(ident, tip, title, title_source, source, model, provider, started, active, count, _preview(first),
                       bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
-                      cache_read, reasoning, calls, cost)
+                      cache_read, reasoning, calls, cost, prompt_chars or None)
 
 
 def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, SessionRow]:
@@ -348,6 +357,7 @@ class Catalog:
             on_root: dict[str, Any] = {}
             if not isinstance(title, Unset):
                 on_root["title"] = title or None
+                on_root["title_source"] = "user" if title else None
             if pinned is not None:
                 on_root["pinned"] = int(pinned)
             if archived is not None:
@@ -356,6 +366,34 @@ class Catalog:
             _set(conn, root, on_root)
             _set(conn, _tip(conn, root), on_tip)
             return _row(conn, root)
+
+        return self.db.write(change)
+
+    def user_turns(self, session_id: str) -> int:
+        """The user messages the conversation holds."""
+        return self.db.read(lambda conn: conn.execute(
+            f"SELECT COUNT(*) FROM messages WHERE role = 'user' AND active = 1 AND session_id IN ({_LINEAGE})",
+            (_root(conn, session_id),)).fetchone()[0])
+
+    def auto_title(self, session_id: str, title: str, source: TitleSource) -> SessionRow | None:
+        """Title the conversation at *source* authority (`derived` < `llm` < `user`), as `main`'s
+        provenance rule says: never over a title of equal or higher authority. A name another
+        conversation holds gets `#2`, `#3`... for a model title and is skipped for a derived one.
+        None when nothing was written."""
+        def change(conn: sqlite3.Connection) -> SessionRow | None:
+            root = _root(conn, session_id)
+            held, held_source = conn.execute("SELECT title, title_source FROM sessions WHERE id = ?",
+                                             (root,)).fetchone()
+            if held and _TITLE_RANK.get(held_source or "user", 3) >= _TITLE_RANK[source]:
+                return None
+            for attempt in range(1, 100 if source == "llm" else 2):
+                candidate = title if attempt == 1 else f"{title} #{attempt}"
+                try:
+                    _set(conn, root, {"title": candidate, "title_source": source})
+                except TitleTaken:
+                    continue
+                return _row(conn, root)
+            return None
 
         return self.db.write(change)
 

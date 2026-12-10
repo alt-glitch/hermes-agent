@@ -79,7 +79,9 @@ async function sessionPicker(app: App): Promise<void> {
 async function skillsHub(app: App): Promise<void> {
   const { skills } = await app.backend.client.call('skills.list')
   const categories = new Map<string, number>()
-  for (const skill of skills) categories.set(skill.category, (categories.get(skill.category) ?? 0) + 1)
+  for (const skill of skills) {
+    if (skill.available) categories.set(skill.category, (categories.get(skill.category) ?? 0) + 1)
+  }
   const names = [...categories.keys()].toSorted()
   app.picker = {
     kind: 'skills',
@@ -151,7 +153,7 @@ const LOCAL: Readonly<Record<string, Handler>> = {
     const category = /^category (.+)$/.exec(rest)?.[1]
     if (category !== undefined) {
       const { skills } = await app.backend.client.call('skills.list')
-      const names = skills.filter(s => s.category === category).map(s => s.name)
+      const names = skills.filter(s => s.category === category && s.available).map(s => s.name)
       app.picker = {
         kind: 'skill-list',
         title: category,
