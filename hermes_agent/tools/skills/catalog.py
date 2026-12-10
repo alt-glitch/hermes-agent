@@ -1,0 +1,300 @@
+"""The skill catalog: every on-disk skill under the active roots, parsed once and resolved once.
+
+skills_list, skill_view and the prompt index all resolve names here, so they agree on root
+precedence (local < skills.create_dir < skills.external_dirs; the lower tier wins), on same-tier
+ambiguity and on what is excluded. A cold build parses every SKILL.md (about 20 ms for the
+bundled set), so there is no on-disk rows cache.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path, PurePath
+from typing import Literal
+
+from hermes_agent.tools.skills.manifest import Manifest, ManifestError, read_manifest, strings
+from hermes_agent.tools.skills.settings import SkillSettings
+
+logger = logging.getLogger(__name__)
+
+Status = Literal["unique", "ambiguous", "shadowed"]
+TIER_PROJECT, TIER_LOCAL, TIER_CREATE_DIR, TIER_EXTERNAL = range(4)
+EXCLUDED_DIRS = frozenset((
+    ".git", ".github", ".hub", ".archive", ".curator_backups", ".locks", ".hermes-dist",
+    ".venv", "venv", "node_modules", "site-packages", "__pycache__",
+    ".tox", ".nox", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+))
+# Progressive-disclosure dirs inside a skill: loaded through skill_view(file_path=...), never skills.
+SUPPORT_DIRS = frozenset(("references", "templates", "assets", "scripts"))
+_CONDITION_KEYS = ("fallback_for_toolsets", "requires_toolsets", "fallback_for_tools", "requires_tools",
+                   "session_platforms")
+
+
+def is_excluded_path(path: Path | str, *, root: Path | None = None) -> bool:
+    """VCS/dependency/cache dirs, or a support dir sitting directly inside a skill (a relative
+    *path* is checked against *root*)."""
+    parts = PurePath(str(path)).parts
+    if any(part in EXCLUDED_DIRS for part in parts):
+        return True
+    p = Path(str(path))
+    base = root if root is not None and not p.is_absolute() else Path()
+    return any(part in SUPPORT_DIRS and (base / Path(*parts[:i]) / "SKILL.md").exists()
+               for i, part in enumerate(parts[:-1]) if i > 0)
+
+
+def _redirects(path: str) -> bool:
+    return os.path.islink(path) or bool(getattr(os.path, "isjunction", lambda _p: False)(path))
+
+
+def _ancestor_or_same(candidate: str, path: str) -> bool:
+    try:
+        return candidate == path or os.path.commonpath((candidate, path)) == candidate
+    except ValueError:
+        return False
+
+
+def iter_skill_files(root: Path, filename: str = "SKILL.md") -> Iterator[Path]:
+    """Sorted *filename* matches under *root*, following symlinks but pruning excluded dirs, the
+    support dirs of a skill, and symlink loops (self, upward and mutual)."""
+    matches: list[str] = []
+    ancestors: dict[str, tuple[str, ...]] = {}
+    for here, dirs, files in os.walk(str(root), followlinks=True):
+        chain = ancestors.pop(here, ())
+        is_skill = "SKILL.md" in files
+        kept, real_here = [], None
+        for d in dirs:
+            if d in EXCLUDED_DIRS or (is_skill and d in SUPPORT_DIRS):
+                continue
+            child = os.path.join(here, d)
+            if _redirects(child):
+                real_here = real_here or os.path.normcase(os.path.realpath(here))
+                real_child = os.path.normcase(os.path.realpath(child))
+                check = chain if real_here in chain else (*chain, real_here)
+                if any(_ancestor_or_same(real_child, a) for a in check):
+                    continue
+                ancestors[child] = (*check, real_child)
+            elif chain:
+                ancestors[child] = chain
+            kept.append(d)
+        dirs[:] = kept
+        if filename in files:
+            matches.append(os.path.join(here, filename))
+    yield from map(Path, sorted(matches))
+
+
+@dataclass(frozen=True, slots=True)
+class SkillRoot:
+    tier: int
+    path: Path
+
+
+@dataclass(frozen=True, slots=True)
+class SkillRecord:
+    """What every listing needs from one SKILL.md; skill_view reads the file itself."""
+
+    name: str
+    description: str           # as written ("" when absent)
+    summary: str               # first non-heading body line
+    platforms: tuple[str, ...]
+    environments: tuple[str, ...]
+    requires_apps: tuple[str, ...]
+    conditions: Mapping[str, tuple[str, ...]]
+
+    @classmethod
+    def of(cls, manifest: Manifest, dir_name: str) -> SkillRecord:
+        fm, hermes = manifest.frontmatter, manifest.hermes
+        return cls(
+            name=manifest.name or dir_name, description=manifest.description, summary=manifest.body_summary(),
+            platforms=manifest.platforms, environments=strings(fm.get("environments")),
+            requires_apps=strings(fm.get("requires_apps")),
+            conditions={k: strings(hermes.get(k, [])) for k in _CONDITION_KEYS})
+
+    def index_description(self) -> str:
+        return self.description.strip().strip("'\"")
+
+
+@dataclass(frozen=True, slots=True)
+class SkillEntry:
+    root: SkillRoot
+    path: Path                 # the SKILL.md
+    rel: str                   # skill dir relative to its root ("." when the root is the skill)
+    record: SkillRecord
+    status: Status
+    load_name: str | None      # the name skill_view resolves to exactly this copy; None when none does
+
+    @property
+    def name(self) -> str:
+        return self.record.name
+
+    @property
+    def skill_dir(self) -> Path:
+        return self.path.parent
+
+    @property
+    def parts(self) -> tuple[str, ...]:
+        return () if self.rel == "." else tuple(self.rel.split("/"))
+
+    @property
+    def list_category(self) -> str | None:
+        """skills_list's category: the top directory above the skill."""
+        return self.parts[0] if len(self.parts) >= 2 else None
+
+    @property
+    def index_category(self) -> str:
+        """The prompt index's category: every directory above the skill; a top-level skill is its own."""
+        parts = self.parts
+        return "general" if not parts else parts[0] if len(parts) == 1 else "/".join(parts[:-1])
+
+    def is_disabled(self, disabled: frozenset[str]) -> bool:
+        return self.name in disabled or (self.load_name is not None and self.load_name in disabled)
+
+    def offerable(self, settings: SkillSettings) -> bool:
+        r = self.record
+        return settings.offerable(r.platforms, r.environments, r.requires_apps)
+
+
+@dataclass(frozen=True, slots=True)
+class Ambiguous:
+    """Different skills share *name* in the winning tier: refused, never guessed."""
+
+    name: str
+    entries: tuple[SkillEntry, ...]
+
+    @property
+    def load_names(self) -> list[str]:
+        return sorted({e.rel for e in self.entries} - {self.name})
+
+
+@dataclass(frozen=True, slots=True)
+class Excluded:
+    """A SKILL.md that is not a skill: its manifest was rejected."""
+
+    root: SkillRoot
+    rel: str
+    name: str
+    reason: str
+
+    def answers(self, name: str) -> bool:
+        return name in {self.rel, self.rel.rsplit("/", 1)[-1], self.name}
+
+
+@dataclass(frozen=True, slots=True)
+class Catalog:
+    roots: tuple[SkillRoot, ...]
+    entries: tuple[SkillEntry, ...]
+    excluded: tuple[Excluded, ...]
+    owners: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+    winners: Mapping[str, int | None] = field(default_factory=dict)
+
+    def lookup(self, name: str) -> SkillEntry | Ambiguous | None:
+        """What *name* (declared name, directory name or root-relative path) resolves to."""
+        idxs = self.owners.get(name)
+        if not idxs:
+            return None
+        won = self.winners[name]
+        if won is not None:
+            return self.entries[won]
+        top = min(self.entries[i].root.tier for i in idxs)
+        return Ambiguous(name, tuple(self.entries[i] for i in idxs if self.entries[i].root.tier == top))
+
+    def loadable(self) -> list[SkillEntry]:
+        return [e for e in self.entries if e.load_name]
+
+    def excluded_for(self, name: str) -> Excluded | None:
+        return next((x for x in self.excluded if x.answers(name)), None)
+
+
+def search_roots(settings: SkillSettings) -> tuple[SkillRoot, ...]:
+    """Every root in precedence order; the local root is kept even when missing."""
+    roots = [SkillRoot(TIER_LOCAL, settings.local)]
+    if settings.create_dir is not None and settings.create_dir.is_dir():
+        roots.append(SkillRoot(TIER_CREATE_DIR, settings.create_dir))
+    roots += [SkillRoot(TIER_EXTERNAL, d) for d in settings.external_dirs]
+    seen: set[Path] = set()
+    return tuple(r for r in roots if not (r.path in seen or seen.add(r.path)))
+
+
+Row = tuple[SkillRoot, str, SkillRecord, Path]
+
+
+def _provably_same(paths: list[Path]) -> bool:
+    """One file seen twice, or byte-identical copies: anything else is two skills sharing a name."""
+    try:
+        return len({os.path.realpath(p) for p in paths}) == 1 or len(
+            {hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in paths}) == 1
+    except OSError:
+        return False
+
+
+def _pick(rows: list[Row], idxs: list[int]) -> int | None:
+    """The lowest tier wins; inside it a lone copy wins, identical copies under one root resolve to
+    the shallowest, and anything else is ambiguous (None)."""
+    top = min(rows[i][0].tier for i in idxs)
+    contenders = [i for i in idxs if rows[i][0].tier == top]
+    if len(contenders) == 1:
+        return contenders[0]
+    if len({rows[i][0] for i in contenders}) == 1 and _provably_same([rows[i][3] for i in contenders]):
+        ranked = sorted(contenders, key=lambda i: len(rows[i][1].split("/")))
+        if len(rows[ranked[0]][1].split("/")) != len(rows[ranked[1]][1].split("/")):
+            return ranked[0]
+    return None
+
+
+def _resolve(rows: list[Row]) -> tuple[list[SkillEntry], dict[str, tuple[int, ...]], dict[str, int | None]]:
+    owners: dict[str, list[int]] = {}
+    for i, (_root, rel, record, _path) in enumerate(rows):
+        for alias in {record.name, rel.rsplit("/", 1)[-1], rel}:
+            owners.setdefault(alias, []).append(i)
+    winners = {alias: _pick(rows, idxs) for alias, idxs in owners.items()}
+    entries = []
+    for i, (root, rel, record, path) in enumerate(rows):
+        higher = [j for j in owners[record.name] if rows[j][0].tier < root.tier]
+        if higher or winners[record.name] not in (None, i):
+            status, load_name = "shadowed", None
+            if higher and not any(_provably_same([path, rows[j][3]]) for j in higher):
+                logger.warning("Skill '%s' at %s is shadowed by a higher-precedence copy", record.name, path)
+        elif winners[record.name] == i:
+            status, load_name = "unique", record.name
+        else:
+            status, load_name = "ambiguous", rel if winners[rel] == i else None
+        entries.append(SkillEntry(root, path, rel, record, status, load_name))
+    return entries, {k: tuple(v) for k, v in owners.items()}, winners
+
+
+def load_catalog(settings: SkillSettings) -> Catalog:
+    """Walk every root, parse each SKILL.md once, and resolve names."""
+    walks = []
+    for root in search_roots(settings):
+        files = []
+        for md in iter_skill_files(root.path):
+            try:
+                st = os.stat(md)
+            except OSError:
+                continue
+            files.append((md.relative_to(root.path).as_posix(), (st.st_dev, st.st_ino)))
+        walks.append((root, files))
+    # One file reached by several paths (a symlinked view) is one skill: the lowest tier's shallowest path.
+    chosen: dict[tuple[int, int], tuple[int, int, str]] = {}
+    for root, files in walks:
+        for rel_md, ident in files:
+            rank = (root.tier, len(rel_md.split("/")), rel_md)
+            if ident not in chosen or rank < chosen[ident]:
+                chosen[ident] = rank
+    rows: list[Row] = []
+    excluded: list[Excluded] = []
+    for root, files in walks:
+        for rel_md, ident in files:
+            if chosen[ident] != (root.tier, len(rel_md.split("/")), rel_md):
+                continue
+            path, rel = root.path / rel_md, PurePath(rel_md).parent.as_posix()
+            manifest = read_manifest(path)
+            if isinstance(manifest, ManifestError):
+                logger.warning("Skipping skill %s: %s", path, manifest)
+                excluded.append(Excluded(root, rel, path.parent.name, manifest.reason))
+            else:
+                rows.append((root, rel, SkillRecord.of(manifest, path.parent.name), path))
+    entries, owners, winners = _resolve(rows)
+    return Catalog(tuple(r for r, _ in walks), tuple(entries), tuple(excluded), owners, winners)

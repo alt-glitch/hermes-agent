@@ -1,0 +1,11 @@
+"""Skills: the catalog, bundled sync into the home, the prompt index, skills_list/skill_view.
+
+- `manifest`: the one SKILL.md frontmatter reader (`Manifest`, `ManifestError`).
+- `settings`: the `skills:` config and host facts parsed once (`SkillSettings`), offer-time gates.
+- `catalog`: roots, the directory walk, name resolution (`load_catalog`, `Catalog`, `SkillEntry`).
+- `sync`: `ensure_bundled(home)` keeps the repo's bundled skills in step with `.bundled_manifest`.
+- `index`: `render_index(...)`, the system prompt's skills block.
+- `view`: what skill_view adds (linked files, readiness, preprocessing, `deps:`).
+- `usage`: the `.usage.json` counters and the per-conversation repeat-view stub.
+- `tools`: the `skills_list` and `skill_view` handlers.
+"""

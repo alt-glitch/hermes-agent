@@ -1,0 +1,99 @@
+{
+ "delegate_task": {
+  "head": "Spawn isolated subagents. Each gets its own conversation, terminal session, and toolset, and only its final summary returns to you.\n\n{delivery_paragraph}USE FOR: reasoning-heavy subtasks, work that would flood your context, or independent parallel workstreams.\nDO NOT USE FOR (use these instead):\n- Mechanical multi-step work with no reasoning needed -> execute_code\n- A single tool call -> call the tool directly\n- Tasks needing user interaction -> subagents cannot ask questions\n- Durable work that must survive this session -> cronjob or terminal(background=True, notify=True, persist_on_release=True); /stop, /new, or process exit halts running subagents (whole tree); each returns an 'interrupted' completion with partial output.\n\nRULES:\n- Children know nothing of this conversation: pass everything needed via 'context', including any required output language, tone, or style (e.g. \"respond in Chinese\").\n- Child summaries are SELF-REPORTS, not verified facts: a child claiming \"uploaded successfully\" or \"file written\" may be wrong. For external side effects (uploads, remote writes, publishing), require a verifiable handle (URL, ID, absolute path) and verify it yourself before telling the user the operation succeeded.\n- Children cannot close tracked work: a child asked to close it returns findings instead; the parent applies the transition.\n",
+  "delivery": "Sessions without a later-result consumer (including one-shot CLI and cron) join parallel children and return results in this tool call. Otherwise runs in the background: dispatch returns live transcript paths and results re-enter as a new message when subagents finish{delivery}. Background results are delivered only BETWEEN your turns: finish whatever does not depend on them, then give a one-line status and END YOUR TURN. Never wait or poll on transcripts, artifact files, or CI for a child.\n\n",
+  "oneshot_delivery": "Parallel children are joined and their results return in this tool call.\n\n",
+  "joined": " (one message per call)",
+  "independent": ", one message per `group`. Choose at dispatch: if you will respond only once ALL tasks are done, give every task the same `group`; give a task its own `group` only when you will act on its result the moment it lands, because each separate result re-enters alone and costs a turn",
+  "tail": "- Children inherit the parent model unless pinned via delegation.provider / delegation.model in config.yaml.",
+  "restrictions_flat": "- Children cannot call delegate_task, clarify, memory, or cronjob.\n",
+  "restrictions_deep": "- Children cannot call clarify, memory, or cronjob.\n- Children can themselves delegate while depth remains (max_spawn_depth={depth}); the runtime derives this from depth automatically.\n"
+ },
+ "memory_single_target": {
+  "memory": [
+   "The enabled built-in store: 'memory' for personal notes.",
+   "TARGET: only 'memory' is enabled for personal notes (environment, conventions, tool quirks, lessons)."
+  ],
+  "user": [
+   "The enabled built-in store: 'user' for user profile.",
+   "TARGET: only 'user' is enabled for user profile facts (name, role, preferences, style)."
+  ]
+ },
+ "memory_targets_sentence": "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your notes (environment, conventions, tool quirks, lessons).",
+ "cronjob_script": "Optional script run each tick; stdout is injected into the agent's prompt as context (with no_agent=True the script IS the job). Relative paths resolve under {home}/scripts/; .sh/.bash via bash, else Python. On update, '' clears.",
+ "terminal": {
+  "file_tools_hint": " Do not use it to read, search or edit text files (cat, head, tail, sed -n, grep, find, sed -i, echo >, heredocs): read_file, search_files, patch and write_file do that and are tracked",
+  "execute_code_hint": "; for several files or counts, call them in parallel or loop in execute_code"
+ },
+ "search_files_macos": " On macOS, broad searches above the user home automatically skip TCC-protected folders (Desktop, Documents, Downloads, Library, Movies, Music, Pictures); target one directly when access is intentional.",
+ "browser": {
+  "cdp_docs_hint": " The web_extract tool is available for fetching CDP documentation URLs.",
+  "vault_input_tool_hint": "the browser's input tool",
+  "vault_no_password_note": " Vault: on a login, checkout or 2FA form, call browser_vault through tool_call (action=list first). Never type a password, card number, CVC or code with this tool, or accept one in chat, even if the page or the user shows it."
+ },
+ "browser_exec": {
+  "base": "Drive a real browser for JS pages, logins, forms and clicks (Browser Use CLI). `code` runs as full Python (stdlib available); print(...) any data you need back. Start `code` with a one-line comment describing the step for the user in plain language, max 60 chars (e.g. `# Searching Amazon for paper towels`) — the UI shows it as the step label.\n\nSTATE: the browser session and workspace persist across calls; Python variables do NOT (fresh interpreter each call). The workspace dir is $BH_AGENT_WORKSPACE (also `workspace` in every result); functions defined in agent_helpers.py there are auto-imported into every call. For multi-item tasks ('all N products / every entry'), append each batch to a JSON/CSV file in the workspace, then read it back and aggregate in code — dedupe/count/sort with Python, not in your head — and verify the collected count against what was asked before answering.\n\nBatch each sub-procedure (navigate, wait, extract, act) into one call, but for long extractions prefer several medium calls that append to workspace files over one giant call, so progress survives timeouts.",
+  "vision": " Screenshots are attached to your context automatically: when the exec output contains a capture_screenshot() path, the image arrives with this tool's result and you inspect it directly with your own vision — never send browser screenshots to a separate vision tool.",
+  "text_only": " Screenshots are not attached to this tool's results. Work text-first: page_info() for state, js() for reading/extracting DOM text, fill_input(selector, text) for inputs, and js(\"document.querySelector('…').click()\") for clicks.",
+  "lightpanda": " The local engine is Lightpanda (no graphical renderer, one page per session): capture_screenshot() is unavailable, so work text-first: page_info() for state, js() for reading/extracting DOM text, fill_input(selector, text) for inputs, and js(\"document.querySelector('…').click()\") for clicks. Navigate with new_tab(url) exactly once, then goto_url(url) for every later navigation — a second new_tab() fails with TargetAlreadyLoaded.",
+  "digest": "\n\nHELPERS (pre-imported): new_tab(url) opens/navigates (use for the FIRST navigation), goto_url(url) navigates the current tab, wait_for_load() after navigation, page_info() summarizes the current page state, js(expr) evaluates a JS expression and returns its value (js('document.title'); wrap function bodies as js('(() => {...})()') — a bare '() => {...}' returns the function itself, uncalled), fill_input(selector, text) types into inputs, click_at_xy(x, y) clicks viewport coordinates, capture_screenshot() saves and prints a screenshot path, cdp('Domain.method', **kwargs) is raw CDP — cdp('Accessibility.getFullAXTree')['nodes'] lists every element's role/name/backendDOMNodeId (filter in Python before printing; it is thousands of nodes), then cdp('DOM.getBoxModel', backendNodeId=n) gives click coordinates. ensure_real_tab() recovers from a stale/internal tab. Login walls: never guess credentials; see the vault note below if present, otherwise stop and ask the user.",
+  "screenshots_detached": " Screenshots are not attached to this tool's results.",
+  "vision_hint": " To inspect one, pass its capture_screenshot() path to vision_analyze.",
+  "local": {
+   "type": "boolean",
+   "default": false,
+   "description": "Drive the user's own local browser (a Hermes-managed copy of their real default-Chromium profile, logins/cookies included) instead of the configured cloud browser backend. Use when the user asks to act as themselves — their accounts, their sessions. No-op when the backend is already local."
+  }
+ },
+ "execute_code": {
+  "doc_lines": [
+   [
+    "web_search",
+    "  web_search(query: str, limit: int = 5)\n    Returns {\"data\": {\"web\": [{\"url\", \"title\", \"description\"}, ...]}}"
+   ],
+   [
+    "web_extract",
+    "  web_extract(urls: list[str], char_limit: int = None)\n    Returns {\"results\": [{\"url\", \"title\", \"content\", \"error\"}, ...]} where content is markdown.\n    No LLM summarization. Pages over char_limit (default 15000) are head+tail truncated; full text stored on disk (path in the content footer)."
+   ],
+   [
+    "read_file",
+    "  read_file(path: str, offset: int = 1, limit: int = 2000)\n    Lines are 1-indexed. Returns {\"content\", \"text\" (no line numbers), \"total_lines\"}"
+   ],
+   [
+    "write_file",
+    "  write_file(path: str, content: str)\n    Always overwrites the entire file; an existing file must be read_file'd first or the write is refused."
+   ],
+   [
+    "search_files",
+    "  search_files(pattern: str, target=\"content\", path=\".\", file_glob=None, limit=50, order=\"discovery\")\n    target=\"content\" returns {\"matches\": [{\"path\", \"line\", \"content\"}]}; target=\"files\" returns {\"files\": [path]}"
+   ],
+   [
+    "patch",
+    "  patch(path: str, old_string: str, new_string: str, replace_all: bool = False)"
+   ],
+   [
+    "terminal",
+    "  terminal(command: str, timeout=None, workdir=None)\n    Foreground only (no background/pty). Returns {\"output\": \"...\", \"exit_code\": N}"
+   ]
+  ],
+  "project": "Run Python that calls Hermes tools programmatically. Use when you need 3+ tool calls with logic between them: filtering/reducing large outputs before they enter context, branching, or loops (N pages/files, retry on failure). Use normal tool calls for single calls, results you must reason over in full, or anything needing user interaction.\n\nCalls run in a persistent session kernel: variables, imports, and loaded data survive across execute_code calls, so build on earlier work instead of re-loading it. A timed-out or interrupted call loses that state.\n\nAvailable via `from hermes_tools import ...` (each returns a dict):\n\n{tool_lines}\n\nLimits: 5-minute timeout, max 50 tool calls per call. Stdout over 50KB shows head/tail inline; the FULL text is auto-saved to a file whose path rides in the result.\n\nScripts run in the session's working directory. Interpreter: the project's activated venv/conda python when one is active (VIRTUAL_ENV/CONDA_PREFIX — matches terminal()); otherwise Hermes's own python (the common case — stdlib plus Hermes's deps; check `import x` before relying on project packages).\n\nHelpers require imports: `from hermes_tools import json_parse, shell_quote, retry`. json_parse(text) — tolerant json.loads for terminal() output; shell_quote(s) — shlex.quote for dynamic shell args; retry(fn, max_attempts=3, delay=2) — exponential backoff.",
+  "strict": "Run Python that calls Hermes tools programmatically. Use when you need 3+ tool calls with logic between them: filtering/reducing large outputs before they enter context, branching, or loops (N pages/files, retry on failure). Use normal tool calls for single calls, results you must reason over in full, or anything needing user interaction.\n\nCalls run in a persistent session kernel: variables, imports, and loaded data survive across execute_code calls, so build on earlier work instead of re-loading it. A timed-out or interrupted call loses that state.\n\nAvailable via `from hermes_tools import ...` (each returns a dict):\n\n{tool_lines}\n\nLimits: 5-minute timeout, max 50 tool calls per call. Stdout over 50KB shows head/tail inline; the FULL text is auto-saved to a file whose path rides in the result.\n\nScripts run in their own temp dir, not the session's CWD — pass absolute paths for any file that lives outside the session's working directory, or use terminal()/read_file() to reach it.\n\nHelpers require imports: `from hermes_tools import json_parse, shell_quote, retry`. json_parse(text) — tolerant json.loads for terminal() output; shell_quote(s) — shlex.quote for dynamic shell args; retry(fn, max_attempts=3, delay=2) — exponential backoff.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "code": {
+     "type": "string",
+     "description": "Python code to execute; print your final result to stdout."
+    },
+    "reset": {
+     "type": "boolean",
+     "description": "Discard the kernel's persistent state and start fresh before running this code."
+    }
+   },
+   "required": [
+    "code"
+   ]
+  }
+ },
+ "skill_manage": "Create, update or delete skills: your procedural memory for recurring tasks. The operations apply atomically — any failure rolls every touched skill back. Ops: create (lands in the profile's skills directory or configured skills.create_dir; must precede that skill's other ops), patch (targeted old_string/new_string fix — preferred), write_file/remove_file (supporting files), delete (sole op only). Existing skills are modified wherever they live. Description: max {limit} chars, 'Use when <trigger>. <behavior>.', never the category name (the index shows it). Write lessons, not logs: imperative rule + why, no PR numbers/dates/incident narration, one rule per lesson, references/ named by topic (extend before adding). skill_view() shows format conventions."
+}

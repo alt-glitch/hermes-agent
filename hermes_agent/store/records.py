@@ -1,0 +1,47 @@
+"""Typed rows of `state.db`. Built once where the data enters; the store writes them as they are."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass(frozen=True, slots=True)
+class SessionRecord:
+    id: str
+    source: str                        # "oneshot", "cli", "telegram", ...
+    model: str
+    started_at: float                  # unix seconds
+    cwd: str
+    profile_name: str
+    user_id: str | None
+    system_prompt: str                 # stored once in `system_prompts`, referenced by hash
+    tool_surface: str                  # the pinned tools[] document, stored the same way
+    billing_provider: str
+    billing_base_url: str
+    model_config: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class MessageRecord:
+    """One transcript row in the persisted (OpenAI chat) shape."""
+
+    role: str                          # "user", "assistant", "tool"
+    content: str | None
+    timestamp: float
+    tool_calls: tuple[Mapping[str, Any], ...] = ()
+    tool_call_id: str | None = None
+    tool_name: str | None = None
+    finish_reason: str | None = None
+    reasoning: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UsageDelta:
+    """What one model call adds to the session's counters."""
+
+    api_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    reasoning_tokens: int = 0

@@ -1,0 +1,38 @@
+"""vision_analyze."""
+from __future__ import annotations
+
+from typing import Any
+
+from hermes_agent.tools.specs import _host
+from hermes_agent.tools.types import SurfaceContext, ToolSpec
+
+_M = "hermes_agent.tools.specs.vision"
+# The old auto route after the main provider: OpenRouter, Nous Portal, DeepInfra.
+_AGGREGATOR_KEYS = ("OPENROUTER_API_KEY", "DEEPINFRA_API_KEY")
+
+
+def vision_available(ctx: SurfaceContext) -> bool:
+    """An auxiliary vision client could resolve, or images ride back natively. This mirrors the old
+    resolver's order (explicit endpoint, main provider, aggregators) from config and environment only;
+    the provider table that would answer "can the main provider build a client" lives in the model
+    layer, so a named main provider counts when its endpoint or `<PROVIDER>_API_KEY` is present. Nous
+    Portal OAuth is not read."""
+    if _host.native_tool_images(ctx):
+        return True
+    aux = _host.section(ctx, "auxiliary").get("vision")
+    if isinstance(aux, dict) and str(aux.get("base_url") or "").strip():
+        return True
+    provider = ctx.provider.strip().lower()
+    if provider not in ("", "auto", "moa"):
+        model = _host.section(ctx, "model")
+        key = provider.upper().replace("-", "_") + "_API_KEY"
+        if str(model.get("base_url") or "").strip() or _host.env(ctx, key):
+            return True
+    return any(_host.env(ctx, name) for name in _AGGREGATOR_KEYS)
+
+
+def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+    return (
+        ToolSpec("vision_analyze", "vision", s["vision_analyze"], available=f"{_M}:vision_available",
+                 parallel_safe=True),
+    )
