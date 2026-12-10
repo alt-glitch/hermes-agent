@@ -135,7 +135,8 @@ def test_bridge_reaches_deferred_tools(tmp_path: Path) -> None:
     blind = dispatch.run(ToolCall("c", "tool_call", '{"calls": [{"name": "process_manage", "arguments": {}}]}'),
                          surface, ctx)
     assert blind.status is Status.INVALID and "missing required argument(s): action" in blind.content
-    unported = dispatch.run(ToolCall("c", "tool_call", '{"calls": [{"name": "todo_list", "arguments": {}}]}'),
+    unported = dispatch.run(ToolCall("c", "tool_call",
+                                     '{"calls": [{"name": "session_search", "arguments": {"query": "x"}}]}'),
                             surface, ctx)
     assert unported.status is Status.ERROR and "not available in this build" in unported.content
     alias = dispatch.normalize(ToolCall("p", "process", '{"action": "list"}'), surface)
