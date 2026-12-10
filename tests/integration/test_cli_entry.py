@@ -78,7 +78,7 @@ def test_output_matches_main(command: str, capture_home: Path) -> None:
 @pytest.mark.parametrize("argv, what", [
     (["cron", "list"], "hermes cron list"),
     ([], "hermes (the chat REPL) without a terminal"),
-    (["--tui"], "hermes --tui"),
+    (["--tui", "--model", "m"], "hermes --tui --model"),
     (["gateway"], "hermes gateway"),
 ])
 def test_a_command_not_built_says_so_and_writes_nothing(argv: list[str], what: str, tmp_path: Path) -> None:

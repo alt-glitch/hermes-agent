@@ -1,0 +1,149 @@
+"""`hermes --tui` through the real process in a pseudo-terminal, with `fake_provider.py` as the model:
+the launcher starts the terminal UI (`apps/tui/dist/hermes-tui.js` on node), the UI's backend answers
+a message, and after the UI exits the launcher prints main's resume epilogue and removes the
+active-session file the UI wrote. A launch that names no usable session stops with main's error
+before the UI starts."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+NEW = Path(sys.executable).parent / "hermes"
+BUNDLE = HERE.parents[1] / "apps" / "tui" / "dist" / "hermes-tui.js"
+ALT_SCREEN = b"\x1b[?1049h"
+PROMPT = "\u276f"  # the composer's glyph
+
+sys.path.insert(0, str(HERE))
+from repl_pty import Terminal  # noqa: E402
+
+needs_ui = pytest.mark.skipif(not BUNDLE.is_file() or shutil.which("node") is None,
+                              reason="the TUI bundle is built by `just tui build` (apps/tui) and runs on node")
+
+
+def _fake():
+    spec = importlib.util.spec_from_file_location("fake_provider", HERE / "fake_provider.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class World:
+    def __init__(self, root: Path, steps: list[dict]) -> None:
+        self.home, self.work, self.tmp = root / "home", root / "work", root / "tmp"
+        for folder in (self.home, self.work, self.tmp):
+            folder.mkdir()
+        self.server = _fake().serve(steps, root / "requests.jsonl")
+        port = self.server.server_address[1]
+        (self.home / "config.yaml").write_text(
+            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n")
+        (self.home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
+        # TMPDIR: the active-session file is made here, so the test can see it come and go.
+        self.env.update(HERMES_HOME=str(self.home), TMPDIR=str(self.tmp), TZ="UTC", LANG="C.UTF-8",
+                        LC_ALL="C.UTF-8", HERMES_NO_UPDATE_CHECK="1")
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+    def leftovers(self) -> list[str]:
+        return sorted(p.name for p in self.tmp.glob("hermes-tui-active-session-*"))
+
+
+@pytest.fixture
+def world(tmp_path: Path):
+    made = World(tmp_path, [{"text": "Hello from the fake model."}])
+    yield made
+    made.close()
+
+
+@needs_ui
+def test_a_message_through_the_ui_then_main_epilogue(world: World) -> None:
+    with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_for(lambda t: "Hermes Agent" in t.transcript() and PROMPT in t.transcript(), timeout=30,
+                      what="the UI's first frame")
+        assert world.leftovers(), "the UI runs with an active-session file"
+        term.wait_text("ready", timeout=60)
+        term.type("Hi there")
+        term.press("enter")
+        term.wait_text("Hello from the fake model.", timeout=60)
+        term.wait_text("Fake title", timeout=30)  # the turn is stored once the title lands
+        term.press("ctrl-c")
+        term.press("ctrl-c")
+        code = term.wait_exit(30)
+        after = term.raw[term.raw.rfind(b"\x1b[?1049l"):].decode("utf-8", "replace").replace("\r\n", "\n")
+    assert code in (0, 130), after
+    sid = re.search(r"--resume (\S+)", after)
+    assert sid, after
+    assert after.split("\n", 1)[1] == (
+        f"Resume this session with:\n  hermes --tui --resume {sid[1]}\n  hermes --tui -c \"Fake title\"\n\n"
+        f"Session:        {sid[1]}\nTitle:          Fake title\nMessages:       2\n"
+        "Tokens:         15 (in 10, out 5, cache 0, reasoning 0)\n")
+    assert world.leftovers() == []
+
+
+def _no_ui(world: World, *argv: str) -> tuple[int, str]:
+    with Terminal.spawn([str(NEW), *argv], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        code = term.wait_exit(30)
+        raw = bytes(term.raw)
+    assert ALT_SCREEN not in raw, "the UI must not start"
+    assert world.leftovers() == []
+    return code, raw.decode().replace("\r\n", "\n")
+
+
+def test_a_title_that_names_no_session_stops_before_the_ui(world: World) -> None:
+    code, out = _no_ui(world, "--tui", "-c", "no such chat")
+    assert (code, out) == (1, "No session found matching 'no such chat'.\nUse 'hermes sessions list' to see "
+                              "available sessions, or pass --create-if-missing to start a new session with that "
+                              "title.\n")
+
+
+def test_resume_latest_with_no_tui_session_stops_before_the_ui(world: World) -> None:
+    code, out = _no_ui(world, "--tui", "--resume", "latest")
+    assert (code, out) == (1, "No previous TUI session found to resume.\n"
+                              "Use 'hermes sessions list' to see available sessions.\n")
+    code, out = _no_ui(world, "--tui", "-c")
+    assert (code, out) == (1, "No previous TUI session to continue. Start a new one with `hermes`, or list "
+                              "sessions with `hermes sessions list`.\n")
+
+
+def test_flags_the_ui_cannot_carry_are_refused_before_it_starts(world: World) -> None:
+    code, out = _no_ui(world, "chat", "--tui", "--api-key", "k", "--reasoning", "high")
+    assert (code, out) == (2, "Error: Unsupported --tui options: --api-key, --reasoning. No session was started.\n"
+                              "  Use classic chat for this launch: hermes chat --cli --api-key --reasoning ...\n"
+                              "  Or set model.base_url / agent.reasoning_effort in config.yaml (/reasoning in the "
+                              "TUI).\n")
+
+
+def test_without_a_terminal_the_ui_says_so(world: World) -> None:
+    if not BUNDLE.is_file() or shutil.which("node") is None:
+        pytest.skip("the TUI bundle is not built")
+    done = subprocess.run([str(NEW), "--tui"], env=world.env, cwd=world.work, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=60, check=False)
+    assert (done.returncode, done.stdout + done.stderr) == (0, "hermes-tui: no TTY\n")
+    assert world.leftovers() == []
+
+
+@needs_ui
+def test_display_interface_tui_chooses_the_ui_and_cli_overrides_it(world: World) -> None:
+    with (world.home / "config.yaml").open("a") as config:
+        config.write("display:\n  interface: tui\n")
+    with Terminal.spawn([str(NEW)], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text("ready", timeout=60)
+        assert ALT_SCREEN in bytes(term.raw)
+        term.press("ctrl-c")
+        term.press("ctrl-c")
+        assert term.wait_exit(30) in (0, 130)
+    with Terminal.spawn([str(NEW), "--cli"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(PROMPT, timeout=60)
+        assert ALT_SCREEN not in bytes(term.raw)
