@@ -13,10 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import platform
-import subprocess
 import sys
-import sysconfig
 import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -37,6 +34,9 @@ _UV_KEPT: Final = ("UV_INDEX", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX_URL", "UV_IND
 
 
 def current_abi() -> str:
+    import platform
+    import sysconfig
+
     return "-".join((sys.implementation.cache_tag or "", sysconfig.get_config_var("ABIFLAGS") or "",
                      sysconfig.get_platform(), platform.libc_ver()[0] or "none"))
 
@@ -75,6 +75,8 @@ def inputs_digest(checkout: Path, *, extras: frozenset[str], groups: Sequence[st
 
 
 def _run(command: list[str], *, env: Mapping[str, str], cwd: Path | None = None, quiet: bool = False) -> str:
+    import subprocess
+
     try:
         result = subprocess.run(command, env=dict(env), cwd=cwd, capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", timeout=3600, check=False)

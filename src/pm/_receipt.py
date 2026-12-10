@@ -68,6 +68,18 @@ class Receipt:
         return path
 
 
+def status(_args: object) -> int:
+    """`hermes pm status`: the newest receipt, or a sentence when there is none."""
+    from pm._layout import Layout
+
+    data = latest(Layout.resolve().receipts)
+    if data is None:
+        print("no pm sync receipt yet (no venv operation has run)")
+        return 0
+    print(json.dumps(data, indent=2))
+    return 0
+
+
 def latest(directory: Path) -> dict[str, Any] | None:
     found = read_state(directory / "latest.json", lambda value: value if isinstance(value, dict) else _bad())
     return found if isinstance(found, dict) else None

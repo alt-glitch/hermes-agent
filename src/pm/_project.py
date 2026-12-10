@@ -12,7 +12,6 @@ evaluator of their grammar (pm imports no `packaging`).
 from __future__ import annotations
 
 import os
-import platform
 import re
 import sys
 import tomllib
@@ -98,6 +97,8 @@ class Project:
 
 
 def marker_environment() -> dict[str, str]:
+    import platform
+
     return {"sys_platform": sys.platform, "platform_system": platform.system(),
             "platform_machine": platform.machine(), "os_name": os.name,
             "python_version": ".".join(platform.python_version_tuple()[:2]),

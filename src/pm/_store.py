@@ -20,10 +20,8 @@ import os
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from pm._archive import UnpackError, unpack
-from pm._download import DownloadError, Progress, fetch, mirror_url
 from pm._errors import InstallError
 from pm._fs import (
     Corrupt,
@@ -42,6 +40,9 @@ from pm._lease import Lease, LeaseRecord, acquire
 from pm._lockfile import Pin
 from pm._packages import Package, Unpack
 from pm._target import Target
+
+if TYPE_CHECKING:
+    from pm._download import Progress
 
 SCHEMA: Final = 2
 
@@ -172,6 +173,8 @@ class Store:
 
     def _download(self, package: Package, artifacts: Iterable[Any], mirror_file: Path,
                   progress: Progress | None) -> list[Path]:
+        from pm._download import DownloadError, fetch, mirror_url
+
         files = []
         for artifact in artifacts:
             if artifact.sha256 is None:
@@ -186,6 +189,8 @@ class Store:
         return files
 
     def _stage(self, package: Package, pin: Pin, target: Target, files: list[Path]) -> Path:
+        from pm._archive import UnpackError, unpack
+
         staged = self.root / scratch_name("staging")
         inputs = staged / ".inputs"
         inputs.mkdir(parents=True)

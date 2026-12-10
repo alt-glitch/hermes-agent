@@ -12,14 +12,13 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from pm._download import Progress
 from pm._errors import InstallError
 from pm._generation import Family, Generation
 from pm._layout import Layout
 from pm._lease import Lease, LeaseRecord
 from pm._lockfile import Lock, LockError, Pin
-from pm._migrate import take_over
 from pm._packages import PACKAGES, Package, Role, closure, get, lookup
 from pm._project import Project
 from pm._receipt import Receipt
@@ -28,6 +27,9 @@ from pm._store import EntryRecord, Store, StoreState, unpackable
 from pm._target import Target
 from pm._venv import build as build_venv
 from pm._venv import child_env, inputs_digest
+
+if TYPE_CHECKING:
+    from pm._download import Progress
 
 type Say = Callable[[str], None]
 
@@ -74,6 +76,8 @@ class Session:
     def lock_install(self) -> Lease:
         lease = self.state_dir.lock(on_wait=self.waiting("install state"))
         try:
+            from pm._migrate import take_over
+
             take_over(self, lease)
         except BaseException:
             lease.release()

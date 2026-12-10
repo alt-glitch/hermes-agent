@@ -95,7 +95,7 @@ def _command(module: str, name: str) -> Callable[[argparse.Namespace], int]:
 
 COMMANDS: Mapping[str, Callable[[argparse.Namespace], int]] = {
     "install": _command("pm._commands", "install"),
-    "status": _command("pm._commands", "status"),
+    "status": _command("pm._receipt", "status"),
     "env": _command("pm._commands", "env"),
     "doctor": _command("pm._commands", "doctor"),
     "repair": _command("pm._commands", "repair"),

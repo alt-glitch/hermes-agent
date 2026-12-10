@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import contextlib
 import os
-import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from pm._generation import Family, Generation
-from pm._layout import Layout
-from pm._venv import current_abi
+if TYPE_CHECKING:
+    from pm._generation import Generation
+    from pm._layout import Layout
 
 _ROOT_OPTIONS_WITH_VALUE = frozenset({"-p", "--profile"})
 
@@ -37,7 +37,9 @@ def pm_arguments(argv: list[str]) -> list[str] | None:
 def _ensure_current(layout: Layout) -> Generation | None:
     """The selected generation when it matches this checkout's inputs and this interpreter, else
     None after an install attempt that did not produce one."""
+    from pm._generation import Family
     from pm._install import Session
+    from pm._venv import current_abi
 
     session = Session(layout, say=lambda line: print(line, file=sys.stderr))
     state, records = session.state_dir.read(), session.store.read()
@@ -72,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
         from pm.cli import main as pm_main
 
         return pm_main(pm_args)
+    from pm._generation import Family
+    from pm._layout import Layout
+    from pm._venv import current_abi
+
     layout = Layout.resolve()
     family = Family(layout.venv_family)
     if layout.environ.get("HERMES_PM_NO_SYNC") != "1" and _ensure_current(layout) is None:
@@ -92,6 +98,8 @@ def main(argv: list[str] | None = None) -> int:
     command = [str(scripts / ("hermes.exe" if os.name == "nt" else "hermes")), *args]
     env = {**os.environ, "HERMES_GENERATION": str(generation.path)}
     if os.name == "nt":
+        import subprocess
+
         return subprocess.call(command, env=env)  # the lease is held by this process meanwhile
     os.set_inheritable(lease.fd, True)
     os.execve(command[0], command, env)

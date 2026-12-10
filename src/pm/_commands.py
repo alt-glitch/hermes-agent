@@ -18,7 +18,7 @@ from pm._install import Session, selected_tools, tool_env_of
 from pm._layout import Layout
 from pm._lease import Lease
 from pm._packages import PACKAGES, Role, closure, get
-from pm._receipt import Receipt, latest
+from pm._receipt import Receipt
 from pm._state import InstallState, normalize
 from pm._store import StoreState
 from pm._target import Target
@@ -376,15 +376,6 @@ def _ensure_test_environment(session: Session, lease: Lease, raw: str, receipt: 
 
 
 # --- status, env, doctor -------------------------------------------------------------------
-
-
-def status(args: argparse.Namespace) -> int:
-    data = latest(Layout.resolve().receipts)
-    if data is None:
-        print("no pm sync receipt yet (no venv operation has run)")
-        return 0
-    print(json.dumps(data, indent=2))
-    return 0
 
 
 def env(args: argparse.Namespace) -> int:
