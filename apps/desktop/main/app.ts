@@ -12,6 +12,7 @@ import {
   Menu,
   nativeTheme,
   powerMonitor,
+  protocol,
   session,
 } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
@@ -36,6 +37,7 @@ import { registerHandlers } from './ipc.ts'
 import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
 import { Editing } from './edit.ts'
+import { MEDIA_SCHEME, mediaResponse } from './media.ts'
 import { menuTemplate } from './menu.ts'
 import { Power, powerHandlers } from './power.ts'
 import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
@@ -383,6 +385,7 @@ export async function start(
   )
   lifecycle.onTeardown('power', () => power?.stop())
   installDownloads(session.defaultSession, app.getPath('downloads'))
+  protocol.handle(MEDIA_SCHEME, mediaResponse)
   if ((startup.rendererAccessibility ?? config.rendererAccessibility) === true) {
     app.setAccessibilitySupportEnabled(true)
   }

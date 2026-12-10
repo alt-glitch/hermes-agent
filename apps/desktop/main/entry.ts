@@ -4,7 +4,7 @@
  * the primary goes on to load the app. A second launch hands its argv to the primary and exits.
  */
 
-import { app, Menu } from 'electron'
+import { app, Menu, protocol } from 'electron'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,6 +13,7 @@ import { identity } from './identity.ts'
 import { claimInstance, lockAddress } from './instance.ts'
 import type { Launch } from './instance.ts'
 import { launchSwitches, readDesktopConfig } from './desktop-config.ts'
+import { MEDIA_SCHEME } from './media.ts'
 import type { Switch } from './desktop-config.ts'
 import { isRemoteDisplay, LaunchRemedy, plan, readRecord, REMEDY_FILE, writeRecord } from './launch-remedy.ts'
 import type { LaunchFacts } from './launch-remedy.ts'
@@ -88,6 +89,12 @@ if (launches === null) {
   app.exit(0)
 } else {
   // Only the primary gets here: it alone reads the launch config and keeps the remedy record.
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: MEDIA_SCHEME,
+      privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true },
+    },
+  ])
   const config = await readDesktopConfig(startup.hermesHome)
   for (const flag of launchSwitches(config, process.argv)) appendSwitch(flag)
   const remedyPath = join(userData, REMEDY_FILE)
