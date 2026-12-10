@@ -28,7 +28,7 @@ from hermes.agent.transcript import Transcript
 from hermes.core.home import Home
 from hermes.model import Cancel, ChatRequest, Finish, ModelError, complete
 from hermes.store import SessionRecord
-from hermes.tools import NoProvisioner, Provisioner, ToolSurface
+from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +129,7 @@ class Session:
                                billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
         transcript = Transcript.restore(stored.system_prompt, (_open.wire(m) for m in stored.messages))
         session = cls(setup, session_id, cwd.resolve(), surface, transcript)
+        restore_todos(transcript.messages, session._tools.state)
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session
 

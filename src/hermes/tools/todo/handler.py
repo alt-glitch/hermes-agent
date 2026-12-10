@@ -102,6 +102,54 @@ class TodoBoard:
         return "\n".join(lines) if len(lines) > 1 else None
 
 
+_NAMES = frozenset({"todo_list", "todo"})
+_MAX_RESULT_CHARS = 512_000            # a larger row is not a todo result the tool could have written
+
+
+def restore_from(rows: Sequence[Mapping[str, Any]], state: ConversationState) -> bool:
+    """A resumed conversation's list: the newest todo result in *rows* whose call is in the reply
+    right before it (a forged bare tool row must not seed the list). True when one was adopted."""
+    for index in range(len(rows) - 1, -1, -1):
+        row = rows[index]
+        content = row.get("content")
+        if row.get("role") != "tool" or not isinstance(content, str) or len(content) > _MAX_RESULT_CHARS:
+            continue
+        if '"todos"' not in content or not _answers_todo_call(rows, index):
+            continue
+        try:
+            data = json.loads(content)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and isinstance(data.get("todos"), list):
+            board(state).restore(data["todos"], data.get("revision", 1))
+            return True
+    return False
+
+
+def _answers_todo_call(rows: Sequence[Mapping[str, Any]], index: int) -> bool:
+    call_id = rows[index].get("tool_call_id")
+    for prior in reversed(rows[:index]):
+        if prior.get("role") == "assistant":
+            return any(c.get("id") == call_id and _is_todo_call(c.get("function") or {})
+                       for c in prior.get("tool_calls") or () if isinstance(c, Mapping))
+        if prior.get("role") != "tool":
+            return False
+    return False
+
+
+def _is_todo_call(function: Mapping[str, Any]) -> bool:
+    """A todo call by name, or through the tool_call bridge wrapping exactly that one call."""
+    if function.get("name") in _NAMES:
+        return True
+    if function.get("name") != "tool_call":
+        return False
+    try:
+        calls = json.loads(function.get("arguments") or "{}").get("calls")
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(calls, list) and len(calls) == 1 and isinstance(calls[0], dict) and calls[0].get("name") in _NAMES
+
+
 def board(state: ConversationState) -> TodoBoard:
     found = state.extra.get(_STATE_KEY)
     if not isinstance(found, TodoBoard):

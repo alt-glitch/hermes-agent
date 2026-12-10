@@ -15,6 +15,7 @@ from hermes.tools.dispatch import run as run_tool
 from hermes.tools.skills.sync import ensure_bundled as sync_bundled_skills
 from hermes.tools.surface import ToolSurface
 from hermes.tools.surface import build as build_surface
+from hermes.tools.todo.handler import restore_from as restore_todos
 from hermes.tools.types import (
     ConversationState,
     NoProvisioner,
@@ -28,7 +29,19 @@ from hermes.tools.types import (
 )
 
 __all__ = [
-    "ConversationState", "NoProvisioner", "Provisioner", "ProvisioningUnavailable", "Status", "SurfaceContext",
-    "ToolContext", "ToolOutcome", "ToolSpec", "ToolSurface", "build_surface", "normalize", "run_tool",
+    "ConversationState",
+    "NoProvisioner",
+    "Provisioner",
+    "ProvisioningUnavailable",
+    "Status",
+    "SurfaceContext",
+    "ToolContext",
+    "ToolOutcome",
+    "ToolSpec",
+    "ToolSurface",
+    "build_surface",
+    "normalize",
+    "restore_todos",
+    "run_tool",
     "sync_bundled_skills",
 ]
