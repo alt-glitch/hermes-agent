@@ -56,6 +56,18 @@ DONE = {"text": "done"}
 # Found against a planner whose boundaries stay inside a tool group (`_plan.forward` and
 # `_plan.backward` returning the index as is): the head kept `call_1_0` of a two-call round and the
 # window took the other result, so the call row was cut down to one call.
+# Found by this property on the integrated tree: the turn's request is restated at the end of the
+# summary row by a first compaction, and a second compaction in the same turn (the overflow answer)
+# summarises that row away without restating it, leaving "respond to the message below" with no
+# message below.
+TWICE = [[{"text": "done"}],
+         [{"tool_calls": [{"name": "read_file", "arguments": {"path": "f2500-0.txt"}}]}, {"text": "done"}],
+         [{"tool_calls": [{"name": "read_file", "arguments": {"path": "f9000-0.txt"}},
+                          {"name": "read_file", "arguments": {"path": "f9000-1.txt"}}]},
+          {"status": 400, "error": "This model's maximum context length is 8192 tokens. "
+                                   "However, your messages resulted in 9000 tokens."},
+          {"tool_calls": [{"name": "read_file", "arguments": {"path": "f40-0.txt"}}]}, {"text": "done"}]]
+
 SPLIT = [[reads("2500-0", "9000-0"), reads("9000-1"), DONE], [DONE]]
 # Found against a compaction without the anti-growth refusal (`_compact.compact` committing what it
 # built): a long summary replacing two reads grew the transcript from 8,436 to 19,147 tokens.
@@ -135,6 +147,7 @@ def made(row: dict) -> bool:
 @SETTINGS
 @given(turns=st.lists(TURN, min_size=2, max_size=5))
 @example(turns=SPLIT)
+@example(turns=TWICE)
 def test_ac10_every_request_stays_valid_through_compaction(tmp_path_factory, turns: list[list[dict]]) -> None:
     bodies, _events, texts = converse(scratch(tmp_path_factory), turns)
     agent = [b for b in bodies if b.get("tools")]

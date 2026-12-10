@@ -341,7 +341,10 @@ def test_a_save_applies_only_its_own_changes(data):
     # What A changed is what differs between what it read and what it saves.
     paths = dict.fromkeys([*leaf_paths(base), *leaf_paths(mine)])
     changed = [p for p in paths if not same(at(base, p), at(mine, p))]
-    expected = applied(theirs, [(p, at(mine, p)) for p in leaf_paths(mine) if p in changed],
+    # A section A only emptied by deleting inside it is no value A set: where B replaced the section,
+    # B's value stands (`rebase`: only the leaves this writer changed inside it come back).
+    emptied = [p for p in changed if at(mine, p) == {} and isinstance(at(base, p), dict)]
+    expected = applied(theirs, [(p, at(mine, p)) for p in leaf_paths(mine) if p in changed and p not in emptied],
                        [p for p in changed if at(mine, p) is MISSING_])
     assert same(doc.data, expected)
 
