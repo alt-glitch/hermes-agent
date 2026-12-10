@@ -57,7 +57,7 @@ def status(ctx: Invocation) -> int:
                          "  tmux new -s hermes 'hermes gateway run'         # persistent via tmux\n"
                          "  nohup hermes gateway run > ~/.hermes/logs/gateway.log 2>&1 &  # background\n")
         return 0
-    sys.stdout.write(f"✓ Gateway is running (PID: {owner.pid})\n")
+    sys.stdout.write(f"✓ Gateway is running (PID: {owner.pid})\n  (Running manually, not as a system service)\n")
     return 0
 
 
@@ -70,6 +70,9 @@ def stop(ctx: Invocation) -> int:
     if owner is None:
         sys.stdout.write("✗ No gateway running for this profile\n")
         return 0
+    from hermes.gateway._serve import planned_stop
+
+    planned_stop(ctx.home, owner.pid)
     send_signal(owner, signal.SIGTERM)
     deadline = time.monotonic() + 70
     while time.monotonic() < deadline and running(ctx.home) is not None:
@@ -77,5 +80,5 @@ def stop(ctx: Invocation) -> int:
     if running(ctx.home) is not None:
         sys.stdout.write(f"✗ Gateway (PID {owner.pid}) did not stop\n")
         return 1
-    sys.stdout.write(f"✓ Stopped gateway (PID {owner.pid})\n")
+    sys.stdout.write("✓ Stopped gateway for this profile\n")
     return 0

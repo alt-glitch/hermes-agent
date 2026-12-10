@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import json
 import logging
 import os
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.gateway.run")
 
 EXIT_OK, EXIT_FAILED, EXIT_RESTART, EXIT_CONFIG = 0, 1, 75, 78
+PLANNED_STOP = ".gateway-planned-stop.json"
 BANNER = (
     "┌─────────────────────────────────────────────────────────┐\n"
     "│           ☤ Hermes Gateway Starting...                 │\n"
@@ -122,6 +124,7 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
         return holder.pid if holder is not None else 0
     from hermes.core.proc import send_signal
 
+    planned_stop(home, holder.pid)
     send_signal(holder, signal.SIGTERM)
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
@@ -132,13 +135,38 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
     return holder.pid
 
 
-def write_state(home: Home, state: str, platforms: Mapping[str, str], *, exit_reason: str | None = None) -> None:
-    """`gateway_state.json`, which `hermes gateway status` and the desktop read."""
-    write_json(home.path / "gateway_state.json", {
-        "pid": os.getpid(), "kind": "hermes-gateway", "gateway_state": state, "exit_reason": exit_reason,
-        "platforms": {name: {"state": status} for name, status in platforms.items()},
-        "updated_at": time.time(),
+def identity(home: Home) -> dict[str, Any]:
+    """`main`'s process record, the head of `gateway.pid` and `gateway_state.json`."""
+    me = ProcessId.current()
+    return {"pid": me.pid, "kind": "hermes-gateway", "argv": list(sys.argv), "start_time": me.start_ticks,
+            "hermes_home": str(home.path), "pidns": me.pidns}
+
+
+def write_state(home: Home, state: str, platforms: Mapping[str, str], *, exit_reason: str | None = None,
+                restart: bool = False, active: int = 0) -> None:
+    """`gateway_state.json` in `main`'s shape: `hermes gateway status`, the desktop and the rpc
+    server's `gateway.status` read it."""
+    now = datetime.datetime.now(datetime.UTC).isoformat()
+    write_json(home.path / "gateway_state.json", identity(home) | {
+        "gateway_state": state, "exit_reason": exit_reason, "restart_requested": restart, "active_agents": active,
+        "platforms": {name: {"state": status, "updated_at": now} for name, status in platforms.items()},
+        "updated_at": now,
     })
+
+
+def planned_stop(home: Home, pid: int) -> None:
+    """Written by `hermes gateway stop` before its SIGTERM: this stop was asked for (exit 0)."""
+    write_json(home.path / PLANNED_STOP, {"pid": pid, "at": time.time()})
+
+
+def _was_planned(home: Home) -> bool:
+    from hermes.core.fs import read_json
+
+    marker = read_json(home.path / PLANNED_STOP)
+    with contextlib.suppress(OSError):
+        (home.path / PLANNED_STOP).unlink()
+    return (isinstance(marker, dict) and marker.get("pid") == os.getpid()
+            and time.time() - float(marker.get("at", 0)) < 60)
 
 
 def notify(environ: Mapping[str, str], message: str) -> None:
@@ -155,17 +183,22 @@ async def serve(process: Process, environ: Mapping[str, str], tree: Mapping[str,
                 port: int) -> None:
     """Run until stopped; `process.code` says how it ended."""
     runtime = await _build(process.home, environ, tree, user)
-    loop = asyncio.get_running_loop()
-    _signals(loop, process)
+    _signals(asyncio.get_running_loop(), process)
+    states = {name: "connecting" for name in runtime.platforms}
+
+    def report(name: str, state: str) -> None:
+        states[name] = state
+        write_state(process.home, "running", states)
+
     tasks: list[asyncio.Task[Any]] = [asyncio.create_task(_rpc(runtime, process.home, port), name="rpc")]
-    tasks += [asyncio.create_task(_platform(runtime, name, served, environ), name=name)
+    tasks += [asyncio.create_task(_platform(runtime, name, served, environ, report), name=name)
               for name, served in runtime.platforms.items()]
     if not runtime.platforms:
         log.warning("No messaging platforms enabled.")
         log.info("Gateway will continue running for cron job execution.")
     else:
         log.info("Gateway running with %d platform(s)", len(runtime.platforms))
-    write_state(process.home, "running", {name: "connecting" for name in runtime.platforms})
+    write_state(process.home, "running", states)
     notify(environ, "READY=1\nSTATUS=Hermes Gateway running")
     log.info("Press Ctrl+C to stop")
     watchdog = _watchdog(environ, process)
@@ -176,7 +209,24 @@ async def serve(process: Process, environ: Mapping[str, str], tree: Mapping[str,
         if watchdog is not None:
             watchdog.cancel()
         await _shutdown(runtime, tasks)
-        write_state(process.home, "stopped", {}, exit_reason=process.reason or None)
+        _final_state(process)
+
+
+def _final_state(process: Process) -> None:
+    """What the state file says after the stop. An unasked-for SIGTERM leaves `running`, as `main`
+    does, so a container's boot script starts the gateway again; a restart leaves its marker for
+    the next process's "restarted" notice."""
+    home = process.home
+    if process.code == EXIT_RESTART:
+        write_json(home.path / ".restart_pending.json", {"requested_at": time.time(), "via_service": True,
+                                                         "detached": False})
+        write_state(home, "stopped", {}, exit_reason="Gateway restart requested", restart=True)
+    elif process.code == EXIT_FAILED and process.reason == "signal":
+        log.info("Gateway stopped by an unexpected signal — persisting gateway_state=running so container_boot "
+                 "auto-starts on the next boot")
+        write_state(home, "running", {})
+    else:
+        write_state(home, "stopped", {})
 
 
 async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any]
@@ -233,11 +283,13 @@ def _adapter(home: Home, spec: Any, configured: Any) -> Platform | None:
     return Platform(settings=configured, adapter=adapter, lane=Lane(adapter), access=access)
 
 
-async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapping[str, str]) -> None:
+async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapping[str, str],
+                    report: Callable[[str, str], None]) -> None:
     from hermes.gateway._supervise import lock_dir, supervise
 
     def connected(identity: Any) -> None:
         served.identity = identity
+        report(name, "connected")
 
     async def sink(inbound: Any) -> None:
         await runtime.receive(name, inbound)
@@ -246,6 +298,7 @@ async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapp
                               commands=(), connected=connected)
     if failure is not None:
         log.error("%s is not connected: %s", name, failure)
+        report(name, "fatal")
 
 
 async def _rpc(runtime: Runtime, home: Home, port: int) -> None:
@@ -288,8 +341,14 @@ def _signals(loop: asyncio.AbstractEventLoop, process: Process) -> None:
             process.stop.set()
         return handler
 
-    pairs = [(signal.SIGINT, stop(EXIT_OK, "interrupted", "SIGINT")),
-             (signal.SIGTERM, stop(EXIT_FAILED, "signal", "SIGTERM"))]
+    def terminate() -> None:
+        if not process.stop.is_set() and _was_planned(process.home):
+            log.info("Received SIGTERM as a planned gateway stop — exiting cleanly")
+            process.code, process.reason = EXIT_OK, "planned"
+            process.stop.set()
+        stop(EXIT_FAILED, "signal", "SIGTERM")()
+
+    pairs = [(signal.SIGINT, stop(EXIT_OK, "interrupted", "SIGINT")), (signal.SIGTERM, terminate)]
     if hasattr(signal, "SIGUSR1"):
         pairs.append((signal.SIGUSR1, stop(EXIT_RESTART, "restart", "SIGUSR1")))
     for sig, handler in pairs:
@@ -343,8 +402,9 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
         return EXIT_FAILED
     _logging(home, options)
     process = Process(home=home, lease=claimed)
-    write_json(home.path / "gateway.pid", {"pid": os.getpid(), "kind": "hermes-gateway",
-                                          "argv": sys.argv, "process": ProcessId.current().to_json()})
+    write_json(home.path / "gateway.pid", identity(home))
+    with contextlib.suppress(OSError), (home.path / "gateway-starts.log").open("a") as starts:
+        starts.write(f"{time.time()}\n")
     try:
         asyncio.run(serve(process, environ, tree, user, port))
     except Exception:
