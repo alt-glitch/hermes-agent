@@ -32,7 +32,7 @@ class Vercel:
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:
         if stdin is not None:
-            script = f"{script} <<'__HERMES_STDIN__'\n{stdin.decode('utf-8', 'replace')}\n__HERMES_STDIN__"
+            raise BackendError(f"the {self.name} backend takes no standard input")
 
         def call() -> tuple[bytes, int]:
             done = self._sandbox.run_command("bash", ["-c", _shell.merged(script, timeout)], cwd=self._workspace)
