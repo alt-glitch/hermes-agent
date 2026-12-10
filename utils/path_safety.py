@@ -34,6 +34,13 @@ def validate_within_dir(path: Path, root: Path) -> Optional[str]:
     return f"Path escapes allowed directory: {shown}"
 
 
+def respell_home_prefix(path: str, *, windows: bool) -> str:
+    """*path* with a Windows home prefix ``~\\`` spelled ``~/``. On a Windows path both separators
+    end the ``~`` token, so ``~\\notes.txt`` and ``~/notes.txt`` name one file and must reach the
+    one expansion as one spelling; elsewhere ``~\\notes.txt`` is a literal name and is kept."""
+    return "~/" + path[2:] if windows and path.startswith("~\\") else path
+
+
 def has_traversal_component(path_str: str) -> bool:
     """Cheap pre-check for a literal ``..`` component before full resolution."""
     return ".." in Path(path_str).parts

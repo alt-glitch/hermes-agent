@@ -35,8 +35,9 @@ from hermes_platform.host import facts
 from agent.redact import _is_secret_file_arg, redact_sensitive_text
 from terminal_backends.backends import task_env_type
 from terminal_backends.workspace_paths import (
-    _expand_tilde, _hosted_tilde, _path_resolution_warning, _resolve_base_dir, _resolve_entry_for_task,
-    _resolve_path_for_task)
+    _device_route, _expand_tilde, _hosted_tilde, _path_resolution_warning, _resolve_base_dir, _resolve_entry_for_task,
+    _resolve_path_for_task, _terminal_env_type_for_task, _uses_container_paths)
+from utils.path_safety import respell_home_prefix
 from tools.file_tools_write_guards import (
     _READ_DEDUP_STATUS_MESSAGE, _check_approval_required_write, _check_binary_document_write,
     _check_cross_profile_path, _check_protected_instruction_write, _check_sensitive_path,
@@ -145,6 +146,31 @@ def _task_disk(task_id: str, file_ops=None) -> Disk:
     return BackendDisk(file_ops)
 
 
+def _task_path(path: str, task_id: str) -> str:
+    """*path* as the task's paths spell it: on a Windows host whose files are this host's, a
+    ``~\\`` prefix becomes ``~/``, so ``_expand_tilde`` (the one expansion: profile or sandbox home)
+    and every guard read it as the same file the resolver opens."""
+    windows = (facts.os_family() == "win32" and not _uses_container_paths(task_id)
+               and _terminal_env_type_for_task(task_id) != "ssh" and _device_route(task_id) is None)
+    return respell_home_prefix(path, windows=windows)
+
+
+def _task_patch(patch: str, task_id: str) -> str:
+    """*patch* with each V4A header path spelled by ``_task_path`` (other bytes untouched)."""
+    def spelled(m: re.Match, *groups: int) -> str:
+        line, start = m.group(0), m.start(0)
+        for group in reversed(groups):
+            raw = m.group(group)
+            lead = len(raw) - len(raw.lstrip())
+            path = raw.strip()
+            begin = m.start(group) - start + lead
+            line = line[:begin] + _task_path(path, task_id) + line[begin + len(path):]
+        return line
+
+    patch = _V4A_SINGLE_HEADER_RE.sub(lambda m: spelled(m, 3), patch)
+    return _V4A_MOVE_HEADER_RE.sub(lambda m: spelled(m, 2, 3), patch)
+
+
 # V4A file headers: group 1 = header prefix, 2 = op, 3 = path. ``\s*`` after
 # ``***`` mirrors patch_parser's leniency (``***Update File:`` applies, so it
 # must be checked).
@@ -186,14 +212,14 @@ def _rewrite_v4a_patch_paths_for_host(patch: str, path_to_resolved: dict, path_t
         else f"{m.group(1)}{_res(m.group(2), entry=True)} -> {_res(m.group(3), entry=True)}", patch)
 
 
-def _is_blocked_device(filepath: str, base_dir: str | PurePath | None = None) -> bool:
+def _is_blocked_device(filepath: str, task_id: str, base_dir: str | PurePath | None = None) -> bool:
     """True if the path (literal, any symlink hop, or final realpath) is a blocked device.
 
     Literal first so /dev/stdin is caught before resolving to a terminal path;
     every symlink hop is checked so an alias cannot bypass the guard.
     """
     from terminal_backends.hosted_scope import hosted_scope
-    expanded = _expand_tilde(filepath)
+    expanded = _expand_tilde(filepath, task_id)
     if base_dir is not None and not os.path.isabs(expanded):
         expanded = os.path.join(os.fspath(base_dir), expanded)
     normalized = os.path.normpath(expanded)
@@ -695,10 +721,11 @@ def read_file_tool(path: str, offset: int = 1, limit: int = DEFAULT_READ_LIMIT, 
         nt_err = get_nt_namespace_error(path, verb="Read")
         if nt_err:
             return tool_error(nt_err)
-        path = _hosted_tilde(path, task_id)  # a hosted read sends the path as given: ``~`` is the sandbox's home
+        # A hosted read sends the path as given: ``~`` is the sandbox's home.
+        path = _hosted_tilde(_task_path(path, task_id), task_id)
 
         device_base, unanchored = _read_device_base(path, task_id)
-        if _is_blocked_device(path, base_dir=device_base):
+        if _is_blocked_device(path, task_id, base_dir=device_base):
             return tool_error(
                 f"Cannot read '{path}': this is a device file that would "
                 "block or produce infinite output.")
@@ -948,6 +975,7 @@ def write_file_tool(path: str, content: str, task_id: str = "default",
     (unadvertised in the schema; the mirror rejection error teaches it — the
     cross-PROFILE guard it was named for no longer exists).
     """
+    path = _task_path(path, task_id)
     # write_file checks the binary-document guard before the mirror guard.
     err = (_check_sensitive_path(path, task_id)
            or _check_binary_document_write(path, task_id)
@@ -1053,6 +1081,8 @@ def patch_tool(mode: str | None = None, path: str | None = None, old_string: str
     shape = patch_shape({"mode": mode, "path": path, "old_string": old_string, "patch": patch})
     if shape is None:
         return tool_error(PATCH_SHAPE_ERROR)
+    path = _task_path(path, task_id) if path else path
+    patch = _task_patch(patch, task_id) if patch else patch
     _paths_to_check = [path] if path else []
     _content_write_paths = list(_paths_to_check)
     _entry_paths: list[str] = []
@@ -1149,6 +1179,7 @@ def search_tool(pattern: str, target: str = "content", path: str = ".",
     """Search for content or files."""
     try:
         offset, limit = normalize_search_pagination(offset, limit)
+        path = _task_path(path, task_id)
 
         # Pagination args (and order) are part of the key so paging through truncated
         # results doesn't trip the repeated-search guard.

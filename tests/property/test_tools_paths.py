@@ -6,6 +6,9 @@ extends another's, ``..`` through a symlink, ``./``, ``//`` and trailing ``/``:
 * ``is_within(p, r)`` holds iff ``realpath(p)`` is ``realpath(r)`` or one of its descendants (``/`` included);
 * two spellings get one V4A overlay key iff they name the same directory entry, and a V4A patch
   that edits one file twice through two spellings validates the second edit against the first.
+
+PP-11: a file-tool path's ``~`` names the task's one home (here the profile home) whatever the
+separator on a Windows path, and stays a literal name elsewhere.
 """
 
 import os
@@ -16,7 +19,8 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from utils.path_safety import is_within, validate_within_dir
+from terminal_backends.workspace_paths import _expand_tilde
+from utils.path_safety import is_within, respell_home_prefix, validate_within_dir
 
 _SETTINGS = settings(max_examples=400, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 
@@ -123,3 +127,23 @@ def test_v4a_edits_through_two_spellings_apply_in_order(tree, local_ops, case):
     assert result.error is None
     assert (case_dir / target).read_text() == "gamma\n"
 
+
+@pytest.fixture()
+def profile_home(tmp_path, monkeypatch) -> str:
+    hermes_home = tmp_path / "hermes"
+    (hermes_home / "home").mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    monkeypatch.setenv("TERMINAL_HOME_MODE", "profile")
+    return str(hermes_home / "home")
+
+
+@_SETTINGS
+@given(rest=st.text(alphabet="ab.-/\\", max_size=8), separator=st.sampled_from(["/", "\\"]), windows=st.booleans())
+@example(rest="notes.txt", separator="\\", windows=True)
+def test_tilde_names_the_task_home_whatever_the_separator(profile_home, rest, separator, windows):
+    path = "~" + separator + rest
+    expanded = _expand_tilde(respell_home_prefix(path, windows=windows))
+    if separator == "/" or windows:
+        assert expanded == os.path.join(profile_home, rest)
+    else:
+        assert expanded == path  # a POSIX name that merely starts with "~\\"
