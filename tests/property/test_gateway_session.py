@@ -384,3 +384,14 @@ def test_redelivery_while_running_answers_once() -> None:
     machine.a_message_runs_at_most_once()
     machine.answers_shown_at_most_once_and_only_when_given()
     machine.teardown()
+
+
+def test_a_turn_stopped_before_it_began_shows_nothing() -> None:
+    """Interrupt mode, three messages in a row: the second interrupts the first turn before the
+    registry has announced it (`turn.stopping` before `turn.started`); what that turn stores after
+    its stop must not reach the chat (GD-09)."""
+    machine = GatewaySessions()
+    machine.boot(mode="interrupt")
+    machine.burst(profile="p0", chat="a", size=3, crash=False)
+    machine.nothing_of_a_stopped_turn_reaches_the_chat()
+    machine.teardown()
