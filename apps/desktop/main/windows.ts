@@ -389,6 +389,7 @@ export class Windows {
       const action = shortcutFor(
         input,
         platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'win32' : 'linux',
+        !settings.get().disableF12,
       )
       if (action === null) return
       event.preventDefault()

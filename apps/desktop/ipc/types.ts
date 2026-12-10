@@ -144,6 +144,8 @@ export interface DesktopSettings {
   readonly zoomLevel: number
   /** Download an available update in the background so applying it is quick. */
   readonly backgroundPrestage: boolean
+  /** F12 no longer opens DevTools (Ctrl+Shift+I / Alt+Cmd+I still do); the page gets the key. */
+  readonly disableF12: boolean
 }
 
 export type UpdateStatus =

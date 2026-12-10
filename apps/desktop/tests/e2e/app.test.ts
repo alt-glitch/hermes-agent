@@ -198,6 +198,7 @@ describe('the app', () => {
         keepAwake: 'off',
         zoomLevel: 0,
         backgroundPrestage: true,
+        disableF12: false,
       } as never)
     },
     'settings.set': async () => {

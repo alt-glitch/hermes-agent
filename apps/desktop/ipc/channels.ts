@@ -127,6 +127,7 @@ export const coreChannels = {
       keepAwake: s.optional(s.literal('off', 'while-working', 'always')),
       zoomLevel: s.optional(s.number({ min: -9, max: 9 })),
       backgroundPrestage: s.optional(s.boolean),
+      disableF12: s.optional(s.boolean),
     }),
     out<DesktopSettings>(),
   ),

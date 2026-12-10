@@ -9,6 +9,7 @@
  * | `zoom-state.json` | `zoomLevel` | `zoomLevel` |
  * | `updates.json` | `backgroundPrestage` (`branch` kept) | `backgroundPrestage` |
  * | `window-state.json` | `x y width height isMaximized boundsCapturedFullScreen` | `WindowGeometry` |
+ * | `disable-f12.json` | `on` | `disableF12` |
  * | `active-profile.json` | `profile` (`defaultRoute`, `connections` kept) | `activeProfile` |
  * | `hud-state.json` | `x y width height` | `hud` (`windows/hud.ts`) |
  * | `quick-entry.json` | `enabled`, `shortcut` | `quickEntry` (`windows/quick-entry.ts`) |
@@ -46,6 +47,7 @@ export class Settings {
   readonly #keepAwake: JsonFile<KeepAwake>
   readonly #zoom: JsonFile<number>
   readonly #prestage: JsonFile<boolean>
+  readonly #disableF12: JsonFile<boolean>
   readonly window: JsonFile<WindowGeometry | null>
   readonly activeProfile: JsonFile<ProfileId | null>
   readonly hud: JsonFile<Rect | null>
@@ -67,6 +69,7 @@ export class Settings {
       decode: raw => raw['backgroundPrestage'] !== false,
       encode: backgroundPrestage => ({ backgroundPrestage }),
     })
+    this.#disableF12 = new JsonFile(join(userData, 'disable-f12.json'), flag('on', false))
     this.window = new JsonFile(join(userData, 'window-state.json'), {
       decode: decodeGeometry,
       encode: g => ({ ...g }),
@@ -94,6 +97,7 @@ export class Settings {
       keepAwake: this.#keepAwake.get(),
       zoomLevel: this.#zoom.get(),
       backgroundPrestage: this.#prestage.get(),
+      disableF12: this.#disableF12.get(),
     }
   }
 
@@ -112,6 +116,7 @@ export class Settings {
         : Math.max(-ZOOM_LIMIT, Math.min(ZOOM_LIMIT, change.zoomLevel)),
     )
     put(this.#prestage, change.backgroundPrestage)
+    put(this.#disableF12, change.disableF12)
     await Promise.all(writes)
     return this.get()
   }
