@@ -50,6 +50,7 @@ class _Plan:
     provider: str
     command: Mapping[str, Any] | None
     want_opus: bool
+    platform: str      # the messaging platform the audio goes to; "" on a local surface
 
 
 def text_to_speech(args: Mapping[str, Any], ctx: ToolContext) -> str:
@@ -73,7 +74,8 @@ def text_to_speech(args: Mapping[str, Any], ctx: ToolContext) -> str:
     pieces = split_text(text, cfg.max_chars(provider, tts))
     if not pieces:
         return tool_error("Text is required")
-    plan = _Plan(provider, command, ctx.platform.lower() in cfg.OPUS_PLATFORMS)
+    platform = "" if ctx.platform.lower() in cfg.LOCAL_SURFACES else ctx.platform.lower()
+    plan = _Plan(provider, command, platform in cfg.OPUS_PLATFORMS, platform)
     base = _output_base(args.get("output_path"), plan, ctx)
     if isinstance(base, str):
         return base
@@ -184,7 +186,7 @@ def _speak_all(pieces: list[str], base: Path, plan: _Plan, tts: Mapping[str, Any
 
     ffmpeg = _audio.find_tool("ffmpeg", ctx.environ, ctx.cancel)
     call = Call(tts, ctx.config.user, ctx.environ, Path(os.fspath(ctx.home)), ctx.cancel, ffmpeg, instructions)
-    delivery = _audio.Delivery.of(ctx.platform, tts)
+    delivery = _audio.Delivery.of(plan.platform, tts)
     made: set[str] = set()
     final: list[str] = []
     provider = plan.provider

@@ -22,6 +22,9 @@ BUILTINS = frozenset({"edge", "elevenlabs", "openai", "minimax", "xai", "mistral
                       "piper", "deepinfra"})
 NOUS = "nous"
 OPUS_PLATFORMS = frozenset({"telegram", "matrix", "whatsapp", "signal"})
+# Surfaces that bind no messaging platform for the turn (main leaves HERMES_SESSION_PLATFORM unset there):
+# their delivery profile is "default".
+LOCAL_SURFACES = frozenset({"", "cli", "tui", "desktop", "local", "acp", "cron", "codex", "tool", "kanban"})
 NATIVE_OPUS = frozenset({"openai", "elevenlabs", "mistral", "gemini"})     # write Opus when asked for .ogg
 FFMPEG_OPUS = frozenset({"edge", "neutts", "minimax", "xai", "kittentts", "piper"})
 LOCAL_ENGINES = frozenset({"neutts", "kittentts", "piper"})

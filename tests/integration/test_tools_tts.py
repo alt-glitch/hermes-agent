@@ -170,7 +170,7 @@ def test_openai_request_and_result(tmp_path: Path, vendor: StandIn) -> None:
     assert result == {"success": True, "file_path": str(path), "file_paths": [str(path)],
                       "media_tag": f"MEDIA:{path}", "provider": "openai", "voice_compatible": False,
                       "chunk_count": 1, "delivery_file_count": 1, "combined_chunks": False,
-                      "delivery_profile": {"platform": "cli", "max_file_bytes": 10485760, "target_file_bytes": 8912896}}
+                      "delivery_profile": {"platform": "default", "max_file_bytes": 10485760, "target_file_bytes": 8912896}}
 
 
 @needs_ffmpeg
