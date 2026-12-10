@@ -12,25 +12,16 @@ import logging
 import os
 import threading
 from contextlib import contextmanager, suppress
-from datetime import datetime, timezone, UTC
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Iterable, Iterator, Optional
 
 from hermes_constants import get_hermes_home
 from agent.skill_utils import is_excluded_skill_path, is_external_skill_path
 from utils import atomic_write_text
+from utils.store import StoreUnreadable, exclusive_lock, read_store, update_store
 
 logger = logging.getLogger(__name__)
-
-# fcntl is Unix-only; on Windows use msvcrt for file locking.
-msvcrt = None
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - platform-specific fallback
-    fcntl = None
-    with suppress(ImportError):
-        import msvcrt
-
 
 STATE_ACTIVE, STATE_STALE, STATE_ARCHIVED = "active", "stale", "archived"
 _VALID_STATES = {STATE_ACTIVE, STATE_STALE, STATE_ARCHIVED}
@@ -56,49 +47,26 @@ def _archive_dir() -> Path:
     return _skills_dir() / ".archive"
 
 
-def _flock(fd, lock: bool) -> None:
-    if fcntl:
-        return fcntl.flock(fd, fcntl.LOCK_EX if lock else fcntl.LOCK_UN)
-    if msvcrt is not None:
-        fd.seek(0)
-        locking = getattr(msvcrt, "locking", None)
-        if callable(locking):
-            mode = getattr(msvcrt, "LK_LOCK" if lock else "LK_UNLCK", 0)
-            locking(fd.fileno(), mode, 1)
-
-
-_held_locks = threading.local()  # per thread: flock is NOT re-entrant across separate fds
+_held_locks = threading.local()  # per thread: a nested acquire of a held path must not wait on itself
 
 
 @contextmanager
 def skill_file_lock(lock_path: Path):
     """Exclusive cross-process lock on ``lock_path`` held across a read-modify-write cycle.
-    Re-entrant within one thread (a nested acquire of the same path just runs); a no-op
-    where neither fcntl nor msvcrt exists."""
+    Re-entrant within one thread (a nested acquire of the same path just runs)."""
     lock_path = Path(lock_path)
     held = getattr(_held_locks, "paths", None)
     if held is None:
         held = _held_locks.paths = set()
-    if (fcntl is None and msvcrt is None) or lock_path in held:
+    if lock_path in held:
         yield
         return
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    if msvcrt and (not lock_path.exists() or lock_path.stat().st_size == 0):
-        lock_path.write_text(" ", encoding="utf-8")  # msvcrt needs a non-empty byte range to lock
-    with open(lock_path, "r+" if msvcrt else "a+", encoding="utf-8") as fd:
-        _flock(fd, True)
+    with exclusive_lock(lock_path):
         held.add(lock_path)
         try:
             yield
         finally:
             held.discard(lock_path)
-            with suppress(OSError, IOError):
-                _flock(fd, False)
-
-
-def _usage_file_lock():
-    """Serialize .usage.json read-modify-write cycles across processes."""
-    return skill_file_lock(_usage_file().with_suffix(".json.lock"))
 
 
 def _read_lines(path: Path, fail_log: str) -> list[str]:
@@ -373,31 +341,20 @@ def _report_row(name: str, raw: Any, **extra: Any) -> dict[str, Any]:
 def _load_usage_strict() -> dict[str, dict[str, Any]]:
     """The map, raising on an UNREADABLE sidecar (a missing file is still {}); non-dict values dropped.
     A top-level value that is not an object is damage too, not "no records"."""
-    path = _usage_file()
-    data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
-    if not isinstance(data, dict):
-        raise ValueError(f"{path} holds a JSON {type(data).__name__}, not an object")
-    return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+    return {str(k): v for k, v in read_store(_usage_file()).items() if isinstance(v, dict)}
 
 
 def load_usage() -> dict[str, dict[str, Any]]:
     """The whole .usage.json map (non-dict values dropped); {} on missing/corrupt."""
     try:
         return _load_usage_strict()
-    except (OSError, ValueError) as e:  # json.JSONDecodeError subclasses ValueError
-        logger.debug("Failed to read %s: %s", _usage_file(), e)
+    except StoreUnreadable as e:
+        logger.debug("%s", e)
         return {}
 
 
-def save_usage(data: dict[str, dict[str, Any]]) -> bool:
-    """Write the usage map atomically; True when it committed."""
-    path = _usage_file()
-    try:
-        atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False), tmp_prefix=".usage_")
-        return True
-    except Exception as e:
-        logger.debug("Failed to write %s: %s", path, e, exc_info=True)
-        return False
+def _dump_usage(data: dict) -> str:
+    return json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False)
 
 
 def get_record(skill_name: str) -> dict[str, Any]:
@@ -405,29 +362,33 @@ def get_record(skill_name: str) -> dict[str, Any]:
     return _backfilled(load_usage().get(skill_name))
 
 
-def _locked_update(skill_name: str, op: Callable[[dict[str, dict[str, Any]]], tuple[Any, bool]], fail_log: str,
+def _locked_update(skill_name: str, op: Callable[[dict[str, Any]], Any], fail_log: str,
                    guard: Optional[Callable[[], bool]] = None) -> Any:
-    """*op(data) -> (result, dirty)* under the file lock, saving only when dirty; *guard* runs before locking.
-    None when the guard failed, the save did not land, or anything raised (DEBUG-logged via *fail_log*).
-    The read is strict: saving over a damaged record would erase the user's locks with it (#147986)."""
+    """*op(data)* on the sidecar through ``update_store``, which saves only what *op* changed; *guard*
+    runs before locking. None when the guard failed or anything raised (DEBUG-logged via *fail_log*):
+    a damaged sidecar refuses the write, since saving over it would erase the user's locks (#147986)."""
     try:
         if guard is not None and not guard():
             return None
-        with _usage_file_lock():
-            data = _load_usage_strict()
-            result, dirty = op(data)
-            return None if dirty and not save_usage(data) else result
+        return update_store(_usage_file(), op, dump=_dump_usage)
     except Exception as e:
         logger.debug(fail_log, skill_name, e, exc_info=True)
         return None
 
 
+def _record_of(data: dict[str, Any], skill_name: str) -> dict[str, Any]:
+    """*skill_name*'s record in *data*, a fresh one replacing a missing or non-object entry."""
+    if not isinstance(data.get(skill_name), dict):
+        data[skill_name] = _empty_record()
+    return data[skill_name]
+
+
 def seed_record_if_missing(skill_name: str) -> None:
     """Baseline record for a curation-eligible skill so its inactivity clock starts at first sight, not epoch."""
     if skill_name and is_curation_eligible(skill_name):
-        # The load already dropped non-dict values, so "missing" == key absent; dirty only when inserted.
         def _seed(data):
-            return None, skill_name not in data and data.setdefault(skill_name, {**_empty_record(), "first_seen_at": _now_iso()}) is not None
+            if not isinstance(data.get(skill_name), dict):
+                data[skill_name] = {**_empty_record(), "first_seen_at": _now_iso()}
         _locked_update(skill_name, _seed, "skill_usage.seed_record_if_missing(%s) failed: %s")
 
 
@@ -448,7 +409,7 @@ def _mutate(skill_name: str, mutator, *, require_curation_eligible: bool = False
     recorded for ANY skill; lifecycle mutators pass ``require_curation_eligible=True`` (never write onto unmanaged)."""
     if not skill_name:
         return None
-    return _locked_update(skill_name, lambda data: (mutator(data.setdefault(skill_name, _empty_record())), True),
+    return _locked_update(skill_name, lambda data: mutator(_record_of(data, skill_name)),
                           "skill_usage._mutate(%s) failed: %s",
                           (lambda: is_curation_eligible(skill_name)) if require_curation_eligible else None)
 
@@ -615,7 +576,7 @@ def locked_skill_names(strict: bool = False) -> list[str]:
 
 def forget(skill_name: str) -> None:
     if skill_name:
-        _locked_update(skill_name, lambda d: (None, d.pop(skill_name, None) is not None), "skill_usage.forget(%s) failed: %s")
+        _locked_update(skill_name, lambda d: d.pop(skill_name, None), "skill_usage.forget(%s) failed: %s")
 
 
 # --- Archive / restore ---

@@ -6,6 +6,7 @@ ClawHub records ``@owner/slug`` in the lock, a catalog card installs ``clawhub/<
 and the hermes-index / hub search list the bare slug."""
 
 import asyncio
+import json
 
 from hermes_cli.web_routers.skills import search_skills_hub
 from hermes_cli.web_server_profiles import _installed_hub_identifiers
@@ -13,12 +14,18 @@ from tools.skills_hub import HubLockFile
 from tools.skills_hub_models import SkillMeta
 
 
+def _write_lock(installed: dict) -> None:
+    path = HubLockFile().path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "installed": installed}))
+
+
 def _lock(*rows):
     """Write ``(source, identifier, name)`` rows to the active profile's hub lock."""
-    HubLockFile().save({"version": 1, "installed": {
+    _write_lock({
         name: {"source": source, "identifier": identifier, "trust_level": "community",
                "scan_verdict": "safe", "install_path": name, "files": ["SKILL.md"]}
-        for source, identifier, name in rows}})
+        for source, identifier, name in rows})
 
 
 def test_clawhub_install_answers_to_the_card_id():
@@ -61,10 +68,10 @@ def test_an_exact_lock_id_beats_a_clawhub_alias():
 def test_a_malformed_clawhub_row_does_not_hide_the_other_installs():
     # A hand-edited lock can hold a non-string identifier. It used to reach the
     # ClawHub parser, raise, and leave the whole map empty.
-    HubLockFile().save({"version": 1, "installed": {
+    _write_lock({
         "broken": {"source": "clawhub", "identifier": 123, "install_path": "broken"},
         "arxiv": {"source": "official", "identifier": "official/research/arxiv",
-                  "install_path": "arxiv"}}})
+                  "install_path": "arxiv"}})
 
     assert _installed_hub_identifiers()["official/research/arxiv"]["name"] == "arxiv"
 

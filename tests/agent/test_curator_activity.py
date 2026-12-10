@@ -1,6 +1,7 @@
 """Regression tests for curator skill activity timestamps."""
 
 import importlib
+import json
 from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 
@@ -39,14 +40,14 @@ def test_recent_view_activity_prevents_false_stale_transition(curator_modules, m
     now = datetime(2026, 4, 30, tzinfo=UTC)
     created_at = (now - timedelta(days=60)).isoformat()
     last_viewed_at = (now - timedelta(days=1)).isoformat()
-    skill_usage.save_usage({
+    (home / "skills" / ".usage.json").write_text(json.dumps({
         "recently-viewed": {
             "created_at": created_at,
             "last_viewed_at": last_viewed_at,
             "view_count": 1,
             "state": "active",
         }
-    })
+    }), encoding="utf-8")
     monkeypatch.setattr(curator, "get_stale_after_days", lambda: 30)
     monkeypatch.setattr(curator, "get_archive_after_days", lambda: 90)
 
