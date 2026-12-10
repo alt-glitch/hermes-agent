@@ -18,8 +18,10 @@ import contextlib
 import json
 import logging
 import re
+import threading
 import time
 import urllib.parse
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -84,6 +86,8 @@ class Tokens:
     def refresh(self, *, stale: str | None = None) -> bool:
         """Spend the refresh token once. True when a new access token is on disk."""
         path = self._path(".json")
+        if not path.exists():
+            return False
         with FileLock(self._path(".json.refresh.lock"), timeout=30):
             token = _read(path) or {}
             if stale is not None and token.get("access_token") not in (None, stale):
@@ -180,3 +184,109 @@ def discover(server_url: str) -> dict[str, Any] | None:
         if (meta := _get_json(candidate)) and meta.get("token_endpoint"):
             return meta
     return None
+
+
+# --- signing in from nothing ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Started:
+    """An authorization waiting for the user: open `url`; `done` is set when the code came back
+    (or the wait ended), `error` says why it failed."""
+
+    url: str
+    done: threading.Event
+    error: list[str]
+
+
+def _register(meta: dict[str, Any], redirect: str, options: Mapping[str, Any]) -> dict[str, Any]:
+    if options.get("client_id"):
+        return {"client_id": str(options["client_id"]),
+                **{k: options[k] for k in ("client_secret", "token_endpoint_auth_method") if options.get(k)}}
+    endpoint = meta.get("registration_endpoint")
+    if not endpoint:
+        raise ValueError("the authorization server offers no client registration; set mcp_servers.<name>.oauth."
+                         "client_id")
+    import urllib.request
+
+    body = {"client_name": str(options.get("client_name") or "Hermes Agent"), "redirect_uris": [redirect],
+            "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
+            "token_endpoint_auth_method": str(options.get("token_endpoint_auth_method") or "none")}
+    request = urllib.request.Request(str(endpoint), data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        client = json.loads(response.read().decode("utf-8"))
+    if not isinstance(client, dict) or not client.get("client_id"):
+        raise ValueError("client registration answered without a client_id")
+    return client
+
+
+def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: float = 600.0) -> Started:
+    """Start the browser sign-in (PKCE, a loopback redirect, dynamic client registration when no
+    `oauth.client_id` is configured). The tokens are written when the browser comes back."""
+    import base64
+    import hashlib
+    import secrets
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    options = options if isinstance(options, Mapping) else {}
+    if not url:
+        raise ValueError(f"MCP server '{server}' has no url; only remote servers sign in with OAuth")
+    meta = discover(url)
+    if not meta or not meta.get("authorization_endpoint"):
+        raise ValueError(f"MCP server '{server}' publishes no OAuth authorization server metadata")
+    done, error, verifier, state = threading.Event(), [], secrets.token_urlsafe(48), secrets.token_urlsafe(16)
+    host = str(options.get("redirect_host") or "127.0.0.1")
+    got: dict[str, str] = {}
+
+    class Callback(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def do_GET(self) -> None:
+            query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+            ok = query.get("state") == state and "code" in query
+            self.send_response(200 if ok else 400)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"Signed in; you can close this tab." if ok else b"Sign-in failed.")
+            if ok or "error" in query:
+                got.update(query)
+                done.set()
+
+    httpd = ThreadingHTTPServer((host, int(options.get("redirect_port") or 0)), Callback)
+    redirect = str(options.get("redirect_uri") or f"http://{host}:{httpd.server_address[1]}/callback")
+    tokens = Tokens(home, server, url)
+    try:
+        client = _register(meta, redirect, options)
+    except Exception:
+        httpd.server_close()
+        raise
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    params = {"response_type": "code", "client_id": client["client_id"], "redirect_uri": redirect,
+              "code_challenge": challenge, "code_challenge_method": "S256", "state": state, "resource": url}
+    if options.get("scope"):
+        params["scope"] = str(options["scope"])
+    link = f"{meta['authorization_endpoint']}?{urllib.parse.urlencode(params)}"
+
+    def finish() -> None:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            if not done.wait(wait) or "code" not in got:
+                error.append(got.get("error_description") or got.get("error") or "the sign-in was not completed")
+                return
+            grant = {"grant_type": "authorization_code", "code": got["code"], "redirect_uri": redirect,
+                     "code_verifier": verifier}
+            fresh = _post_form(str(meta["token_endpoint"]), grant, client)
+            _write(tokens._path(".client.json"), client)
+            _write(tokens._path(".meta.json"), meta)
+            tokens.save(fresh, issuer=meta.get("issuer"))
+        except Exception as exc:
+            error.append(str(exc) or type(exc).__name__)
+        finally:
+            done.set()
+            httpd.shutdown()
+            httpd.server_close()
+
+    threading.Thread(target=finish, daemon=True, name=f"mcp-oauth-{server}").start()
+    return Started(link, done, error)

@@ -242,6 +242,15 @@ def serve_http(modes: set[str], count: str | None, port: int) -> None:
             pass
 
         def do_GET(self) -> None:
+            if self.path.startswith("/.well-known/oauth-protected-resource") and os.environ.get("AUTH_SERVER"):
+                body = json.dumps({"resource": f"http://127.0.0.1:{port}/mcp",
+                                   "authorization_servers": [os.environ["AUTH_SERVER"]]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path != "/sse":
                 self.send_response(405)
                 self.send_header("Content-Length", "0")

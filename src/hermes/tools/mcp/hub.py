@@ -155,6 +155,15 @@ class Hub:
 
         return Tokens(self.home.path, cfg.name, cfg.url or "").refresh()
 
+    def learn(self, values: Mapping[str, str]) -> None:
+        """Credentials saved to `.env` while running: later connects may reference them."""
+        if values:
+            self.environ = {**self.environ, **values}
+
+    def tool_names(self, name: str) -> list[str]:
+        """The tool names a live server offers now."""
+        return sorted(s.name for s in self._server_specs(name, cached=False))
+
     def connection(self, name: str) -> Connection | None:
         with self._lock:
             return self._conns.get(name)
