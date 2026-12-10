@@ -472,3 +472,299 @@ def test_profile_create_wrapper_names_the_hermes_on_path(tmp_path: Path) -> None
 
 
 # --- export and import: their cases go below this line -------------------------------------------------
+
+
+def archive_of(path: Path, entries: list[tuple]) -> None:
+    """A .tar.gz with *entries*: (name, kind, payload, mode); kind is file, dir, sym, hard or fifo."""
+    import io
+    import tarfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    kinds = {"file": tarfile.REGTYPE, "dir": tarfile.DIRTYPE, "sym": tarfile.SYMTYPE, "hard": tarfile.LNKTYPE,
+             "fifo": tarfile.FIFOTYPE}
+    with tarfile.open(path, "w:gz") as archive:
+        for name, kind, payload, mode in entries:
+            info = tarfile.TarInfo(name)
+            info.type, info.mode = kinds[kind], mode
+            if kind == "file":
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            else:
+                info.linkname = payload
+                archive.addfile(info)
+
+
+def archive_in_w(name: str, entries: list[tuple]):
+    return lambda case: archive_of(case / "w" / name, entries)
+
+
+def files(base: str, spec: dict[str, str | bytes]):
+    """A prepare step writing *spec* (relative path -> content; content `->x` makes a link to x)."""
+
+    def step(case: Path) -> None:
+        for relative, content in spec.items():
+            path = case / base / relative
+            if isinstance(content, str) and content.startswith("->"):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.symlink_to(content[2:].replace("<case>", str(case)))
+            else:
+                write(path, content)
+
+    return step
+
+
+def fifo(relative: str):
+    return lambda case: os.mkfifo(case / relative)
+
+
+def skeleton(case: Path) -> None:
+    """The dirs main's startup makes in the root, already there (so the archive of the root agrees)."""
+    for name in ("cron", "memories", "sessions", "skills"):
+        (case / "h" / name).mkdir(exist_ok=True)
+        (case / "h" / name).chmod(0o700)
+    (case / "h").chmod(0o700)
+
+
+# A named profile holding every kind of entry an export leaves out, and the ones it keeps.
+EXCLUDED = {
+    ".env": "OPENAI_API_KEY=sk-x\n", "auth.json": "{}", "auth.json.bak": "{}", ".env.bak2": "A=1\n",
+    "config.yaml.bak.1": "model: old\n", "config.yaml.note": "password: hunter2hunter2\n",
+    "mcp-tokens/t.json": "{}", "Platforms/Pairing/p.json": "{}", "platforms/other.json": "{}",
+    "home/.gitconfig": "[user]\n", "cache/x": "c", "installs/x": "i", "tools/x": "t",
+    "skills/s/SKILL.md": "s\n", "skills/s/.ssh/id": "k", "skills/s/.config/gh/hosts.yml": "g\n",
+    "skills/s/.config/other.yml": "o\n", "skills/s/auth.json": "{}", "skills/s/.env": "B=2\n",
+    "skills/s/__pycache__/m.pyc": b"\0", "skills/s/m.pyc": b"\0", "skills/s/run.sock": "", "skills/s/w.tmp": "",
+    "logs/agent.log": "line\n", "state.db": b"SQLite", "sessions/s.json": "{}", "memories/MEMORY.md": "m\n",
+    "bws_cache.json": "{}", "gateway-connections.json.1": "{}", "webapp/x": "w", "package.json": "{}",
+    "link-in": "->SOUL.md", "link-abs-in": "-><case>/h/profiles/work/memories/MEMORY.md",
+    "link-out": "->/etc/hostname", "link-dangling": "->nowhere",
+}
+DEFAULT_EXCLUDED = {
+    ".env": "A=1\n", "auth.json": "{}", "state.db": b"SQLite", "logs/a.log": "l\n", "random-dir/f": "f\n",
+    "notes.txt": "n\n", "package.json": "{}", "todo.json": "[]", "cache/x": "c", "skills/s/SKILL.md": "s\n",
+    "skills/s/package.json": "{}", "skills/s/package-lock.json": "{}", "skills/s/.env": "B=1\n",
+    "skills/s/.ssh/id": "k", "memories/USER.md": "u\n", "plugins/p/plugin.yaml": "name: p\n",
+    "mcp-tokens/t.json": "{}", "scripts/run.sh": "echo\n", "profiles/coder/config.yaml": "model: c\n",
+}
+# Secrets every scrub masks the same way in both trees.
+SECRETS = {
+    "config.yaml": "model: m\npassword: hunter2hunter2\nkeys:\n  OPENAI_API_KEY: plain-value-123456\n",
+    "skills/s/notes.md": "export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz123456\ncall +14155552671\n",
+    "skills/s/vault.json": '{"a": {"encoding": "plain", "value": "s3cret"}, "b": [{"encoding": "x", "value": ""}]}',
+    "skills/s/plain.json": '{"a": 1}', "skills/s/.env.example": "TOKEN=abcdefghijklmnop\n",
+    ".cursorrules": "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n",
+    "skills/s/crlf.txt": "password: hunter2hunter2\r\nok\r\n", "skills/s/clean.txt": "nothing\r\n",
+    "skills/s/bin.dat": "password: hunter2hunter2\n", "skills/s/latin.txt": b"password: \xff\xfe\n",
+    "skills/s/linked.md": "->../../SOUL.md", "SOUL.md": "my token is sk-abcdefghijklmnopqrstuvwxyz123456\n",
+}
+
+
+def unstamped_temp(out: tuple, entries: Tree) -> tuple[tuple, Tree]:
+    """The random name of the temp file an export writes before renaming it into place."""
+    return tuple(re.sub(r"\.archive_\w{8}\.", ".archive_<rand>.", s) if isinstance(s, str) else s
+                 for s in out), entries
+
+
+EXPORT = {
+    "a named profile to the managed folder": (home_with("work"), ["profile", "export", "work"]),
+    "a named profile with -o": (home_with("work"), ["profile", "export", "work", "-o", "out.tgz"]),
+    "-o naming .tar.gz in a subfolder": (home_where(home_with("work"), lambda c: (c / "w/sub").mkdir()),
+                                         ["profile", "export", "work", "-o", "./sub/x.tar.gz"]),
+    "-o into a missing folder": (home_with("work"), ["profile", "export", "work", "-o", "nope/x.tgz"]),
+    "-o over an existing file": (home_where(home_with("work"),
+                                            archive_in_w("out.tar.gz", [("x/a", "file", b"a", 0o644)])),
+                                 ["profile", "export", "work", "-o", "out.tar.gz"]),
+    "typed in capitals": (home_with("work"), ["profile", "export", " Work "]),
+    "default to the managed folder": (home_where(home_with(), skeleton), ["profile", "export", "default"]),
+    "DEFAULT with -o": (home_where(home_with(), skeleton), ["profile", "export", "DEFAULT", "-o", "d.tgz"]),
+    "from inside a profile": (home_with("work", "coder"), ["-p", "coder", "profile", "export", "work"]),
+    "missing": (home_with("work"), ["profile", "export", "nope"]),
+    "missing, with -o": (home_with("work"), ["profile", "export", "nope", "-o", "x.tgz"]),
+    "invalid": (home_with(), ["profile", "export", "Bad Name!"]),
+    "blank": (home_with(), ["profile", "export", "  "]),
+    "reserved": (home_with(), ["profile", "export", "hermes"]),
+    "half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                     ["profile", "export", "work"]),
+    "deleted": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n")), ["profile", "export", "work"]),
+    "a shell with no identity": (home_where(home_with(), files("h/profiles/ghost", {"notes.txt": "n\n"})),
+                                 ["profile", "export", "ghost", "-o", "g.tgz"]),
+    "what a named export leaves out": (home_where(home_with("work"), files("h/profiles/work", EXCLUDED)),
+                                       ["profile", "export", "work", "-o", "out.tgz"]),
+    "what a default export leaves out": (home_where(home_with("work"), skeleton, files("h", DEFAULT_EXCLUDED)),
+                                         ["profile", "export", "default", "-o", "out.tgz"]),
+    "secrets masked in a named export": (home_where(home_with("work"), files("h/profiles/work", SECRETS)),
+                                         ["profile", "export", "work", "-o", "out.tgz"]),
+    "secrets masked in a default export": (home_where(home_with(), skeleton, files("h", SECRETS)),
+                                           ["profile", "export", "default", "-o", "out.tgz"]),
+}
+
+
+@pytest.mark.parametrize("case", EXPORT)
+def test_profile_export_matches_original(case: str, tmp_path: Path) -> None:
+    prepare, argv = EXPORT[case]
+    both(tmp_path, prepare, argv, normalize=unstamped_temp)
+
+
+def test_profile_export_skips_a_fifo(tmp_path: Path) -> None:
+    """A FIFO (which no copy can take, so `both` cannot snapshot it) is left out of the archive, and the export
+    goes on. Each tree runs on its own freshly built case at the same path."""
+    import shutil
+
+    prepare = home_where(home_with("work"), files("h/profiles/work", {"skills/s/SKILL.md": "s\n"}),
+                         fifo("h/profiles/work/skills/s/pipe"), fifo("h/profiles/work/pipe"))
+    seen = []
+    for new in (True, False):
+        case = tmp_path / "case"
+        shutil.rmtree(case, ignore_errors=True)
+        for part in ("h", "u", "w"):
+            (case / part).mkdir(parents=True)
+        prepare(case)
+        out = run_in(case, ["profile", "export", "work", "-o", "out.tgz"], new)
+        seen.append((out, members((case / "w" / "out.tar.gz").read_bytes())))
+    assert seen[0] == seen[1]
+    assert seen[0][0][2] == 0
+
+
+@pytest.mark.xfail(strict=True, reason="hermes.core.redact masks a vendor token under a secret-named YAML key by "
+                   "its head and tail (`sk-pro...1234`); main masks the whole value (`***`)")
+def test_profile_export_masks_a_vendor_key_under_a_secret_field(tmp_path: Path) -> None:
+    prepare = home_where(home_with("work"), files("h/profiles/work", {
+        "config.yaml": "model: m\napi_key: sk-proj-abcdefghijklmnopqrstuvwx1234\n"}))
+    both(tmp_path, prepare, ["profile", "export", "work", "-o", "out.tgz"])
+
+
+def exported(name: str = "work", extra: list[tuple] | None = None) -> list[tuple]:
+    """Members shaped like an export of *name*: modes to settle, a managed runtime, links inside."""
+    return [(f"{name}/", "dir", "", 0o755), (f"{name}/config.yaml", "file", b"model: m\n", 0o666),
+            (f"{name}/.env", "file", b"A=1\n", 0o644), (f"{name}/SOUL.md", "file", b"soul\n", 0o640),
+            (f"{name}/skills/s/SKILL.md", "file", b"s\n", 0o600), (f"{name}/installs/x", "file", b"i", 0o644),
+            (f"{name}/cache", "file", b"c", 0o644), (f"{name}/tools/", "dir", "", 0o755),
+            (f"{name}/soul-link", "sym", "SOUL.md", 0o777), (f"{name}/skills/up", "sym", "../SOUL.md", 0o777),
+            *(extra or [])]
+
+
+IMPORT = {
+    "an export": (home_where(home_with(), archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "with --name": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                    ["profile", "import", "w.tgz", "--name", "Mine"]),
+    "a root in capitals": (home_where(home_with(), archive_in_w("w.tgz", exported("Work"))),
+                           ["profile", "import", "w.tgz"]),
+    "members with no directory entries": (home_where(home_with(), archive_in_w("w.tgz", [
+        ("./p/a", "file", b"a", 0o777), ("p/d/b", "file", b"b", 0o600)])), ["profile", "import", "w.tgz"]),
+    "a .env that is a link": (home_where(home_with(), archive_in_w("w.tgz", [
+        ("p/real", "file", b"A=1\n", 0o644), ("p/.env", "sym", "real", 0o777)])), ["profile", "import", "w.tgz"]),
+    "name taken": (home_where(home_with("work"), archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "name half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n"),
+                                     archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "a deleted name": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n"),
+                                  archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "a deleted name's empty shell": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n"),
+                                                lambda c: (c / "h/profiles/work").mkdir(parents=True),
+                                                archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "a shell with no identity": (home_where(home_with(), files("h/profiles/work", {"notes.txt": "n"}),
+                                            archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "a default archive": (home_where(home_with(), archive_in_w("d.tgz", exported("default"))),
+                          ["profile", "import", "d.tgz"]),
+    "--name default": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                       ["profile", "import", "w.tgz", "--name", "Default"]),
+    "--name reserved": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                        ["profile", "import", "w.tgz", "--name", "sudo"]),
+    "--name invalid": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                       ["profile", "import", "w.tgz", "--name", "my work"]),
+    "--name blank": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                     ["profile", "import", "w.tgz", "--name", " "]),
+    "an invalid root": (home_where(home_with(), archive_in_w("w.tgz", [("bad name/a", "file", b"a", 0o644)])),
+                        ["profile", "import", "w.tgz"]),
+    "missing archive": (home_with(), ["profile", "import", "./nope.tar.gz"]),
+    "a path that escapes": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/../../evil", "file", b"x", 0o644)]))), ["profile", "import", "w.tgz"]),
+    "an absolute path": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("/tmp/evil", "file", b"x", 0o644)]))), ["profile", "import", "w.tgz", "--name", "x"]),
+    "a Windows drive path": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("C:\\evil", "file", b"x", 0o644)]))), ["profile", "import", "w.tgz"]),
+    "a hard link": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/h", "hard", "work/SOUL.md", 0o644)]))), ["profile", "import", "w.tgz"]),
+    "a FIFO": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[("work/f", "fifo", "", 0o644)]))),
+               ["profile", "import", "w.tgz"]),
+    "a symlink out of the tree": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/s", "sym", "../../config.yaml", 0o777)]))), ["profile", "import", "w.tgz"]),
+    "an absolute symlink": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/s", "sym", "/etc/hostname", 0o777)]))), ["profile", "import", "w.tgz"]),
+    "a symlink back in by the root's name": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/s", "sym", "../work/SOUL.md", 0o777)]))), ["profile", "import", "w.tgz", "--name", "other"]),
+    "a symlink through a symlink": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/d", "sym", "skills", 0o777), ("work/d/x", "sym", "s", 0o777)]))), ["profile", "import", "w.tgz"]),
+    "two symlinks at one name": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/s", "sym", "SOUL.md", 0o777), ("work/s", "sym", "config.yaml", 0o777)]))),
+        ["profile", "import", "w.tgz"]),
+    "two top folders": (home_where(home_with(), archive_in_w("w.tgz", [("a/x", "file", b"", 0o644),
+                                                                       ("b/y", "file", b"", 0o644)])),
+                        ["profile", "import", "w.tgz"]),
+    "two top folders with --name": (home_where(home_with(), archive_in_w("w.tgz", [("a/x", "file", b"", 0o644),
+                                                                                   ("b/y", "file", b"", 0o644)])),
+                                    ["profile", "import", "w.tgz", "--name", "work"]),
+    "only loose files, with --name": (home_where(home_with(), archive_in_w("w.tgz", [("x", "file", b"", 0o644)])),
+                                      ["profile", "import", "w.tgz", "--name", "work"]),
+    "an empty archive": (home_where(home_with(), archive_in_w("w.tgz", [])), ["profile", "import", "w.tgz"]),
+    "alias shadows a subcommand": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                                   ["profile", "import", "w.tgz", "--name", "chat"]),
+    "alias shadows a system command": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                                       ["profile", "import", "w.tgz", "--name", "ls"]),
+    "from inside a profile": (home_where(home_with("coder"), archive_in_w("w.tgz", exported())),
+                              ["-p", "coder", "profile", "import", "w.tgz"]),
+}
+
+
+@pytest.mark.parametrize("case", IMPORT)
+def test_profile_import_matches_original(case: str, tmp_path: Path) -> None:
+    prepare, argv = IMPORT[case]
+    both(tmp_path, prepare, argv)
+
+
+def test_profile_import_wrapper_names_the_hermes_on_path(tmp_path: Path) -> None:
+    """The wrapper an import writes runs the `hermes` PATH finds."""
+    case = tmp_path / "case"
+    path = f"{case / 'w' / 'bin'}:/usr/bin:/bin"
+
+    def prepare(case: Path) -> None:
+        home_with()(case)
+        archive_of(case / "w" / "w.tgz", exported())
+        write(case / "w" / "bin" / "hermes", "#!/bin/sh\n")
+        (case / "w" / "bin" / "hermes").chmod(0o755)
+
+    both(tmp_path, prepare, ["profile", "import", "w.tgz"], env={"PATH": path})
+
+
+def test_profile_round_trip_matches_original(tmp_path: Path) -> None:
+    """What one tree exports, the other imports to the same files."""
+    kept = {k: v for k, v in {**EXCLUDED, **SECRETS}.items() if k != "link-out"}  # import refuses absolute links
+    prepare = home_where(home_with("work"), files("h/profiles/work", kept))
+    case = tmp_path / "case"
+    for part in ("h", "u", "w"):
+        (case / part).mkdir(parents=True)
+    prepare(case)
+    assert run_in(case, ["profile", "export", "work", "-o", "a.tgz"], True)[2] == 0
+    archive = (case / "w" / "a.tar.gz").read_bytes()
+
+    def again(case: Path) -> None:
+        home_with()(case)
+        write(case / "w" / "a.tar.gz", archive)
+
+    (tmp_path / "again").mkdir()
+    both(tmp_path / "again", again, ["profile", "import", "a.tar.gz", "--name", "copy"])
+
+
+def test_profile_import_of_a_file_that_is_not_an_archive(tmp_path: Path) -> None:
+    """Deliberate difference: main dies with a `tarfile.ReadError` traceback on stderr; new code says why in
+    one line, as for every other refusal. Both exit 1 and write nothing."""
+    case = tmp_path / "case"
+    for part in ("h", "u", "w"):
+        (case / part).mkdir(parents=True)
+    home_with()(case)
+    write(case / "w" / "junk.tgz", "not an archive\n")
+    before = tree(case)
+    assert run_in(case, ["profile", "import", "junk.tgz"], True) == ("Error: not a gzip file\n", "", 1)
+    assert tree(case) == before
+    _, err, code = run_in(case, ["profile", "import", "junk.tgz"], False)
+    assert (code, "tarfile.ReadError: not a gzip file" in err) == (1, True)
+    assert not (case / "h" / "profiles").exists()
