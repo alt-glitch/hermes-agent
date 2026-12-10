@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -15,12 +17,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.integration.standin_http import Reply, StandIn
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.browser import browser_exec
 from hermes.tools.types import ConversationState, ToolContext
-from tests.integration.standin_http import Reply, StandIn
 
 RUNTIME = Path("/home/dev/workspaces/_refs/baseline-runtime")
 CHROME = RUNTIME / "chromium-1254" / "chrome-linux64" / "chrome"
@@ -52,7 +54,7 @@ def site() -> Iterator[str]:
             self.end_headers()
             self.wfile.write(PAGE)
 
-        def log_message(self, *args: Any) -> None:
+        def log_message(self, format: str, *args: Any) -> None:
             return
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -205,7 +207,8 @@ def test_a_cloud_backend_refuses_private_urls_without_the_sidecar(tmp_path: Path
 
 
 def test_no_hermes_credential_reaches_the_harness(tmp_path: Path) -> None:
-    ctx = _ctx(tmp_path, LEAN + "  cloud_provider: local\n", ANTHROPIC_AUTH_TOKEN="sk-ant-oat01-secret", OPENAI_API_KEY="sk-proj-secret",
+    ctx = _ctx(tmp_path, LEAN + "  cloud_provider: local\n", ANTHROPIC_AUTH_TOKEN="sk-ant-oat01-secret",
+               OPENAI_API_KEY="sk-proj-secret",
                BROWSER_USE_API_KEY="bu_key_for_the_harness")
     try:
         result = _exec(ctx, "import os\nprint(sorted(k for k in os.environ if 'KEY' in k or 'TOKEN' in k))",
@@ -215,3 +218,35 @@ def test_no_hermes_credential_reaches_the_harness(tmp_path: Path) -> None:
         assert "BROWSER_USE_API_KEY" in names        # the one credential the harness itself reads
     finally:
         ctx.state.close()
+
+
+STUB = """#!/bin/sh
+# Stands in for the `lightpanda` binary: `serve --host H --port P` runs a CDP server on that port.
+if [ "$1" = help ]; then echo "serve  --host --port --http-cache-dir --block-private-networks"; exit 0; fi
+port=""; while [ $# -gt 0 ]; do [ "$1" = --port ] && port=$2; echo "$1" >> "{log}"; shift; done
+exec "{chrome}" --remote-debugging-port="$port" --user-data-dir="{profile}" --headless=new --single-process \\
+    --no-zygote --disable-gpu --no-sandbox about:blank
+"""
+
+
+def test_the_lightpanda_engine_is_launched_and_driven(tmp_path: Path, site: str) -> None:
+    scratch = Path("/home/dev/workspaces/_refs/tmp/tools3/media/browser")   # /tmp may be mounted noexec
+    bin_dir = Path(tempfile.mkdtemp(dir=scratch if scratch.is_dir() else tmp_path))
+    log = tmp_path / "args.log"
+    (bin_dir / "lightpanda").write_text(STUB.format(log=log, chrome=CHROME, profile=tmp_path / "lp-profile"))
+    (bin_dir / "lightpanda").chmod(0o755)
+    ctx = _ctx(tmp_path, "browser:\n  engine: lightpanda\n", PATH=f"{bin_dir}:{os.environ['PATH']}")
+    try:
+        result = _exec(ctx, f"new_tab({site!r})\nwait_for_load()\nprint(js('document.title'))")
+        assert result.get("success") and "Hermes test page" in result["output"], result
+        args = log.read_text().split()
+        assert args[:5] == ["serve", "--host", "127.0.0.1", "--port", args[4]] and "--http-cache-dir" in args
+        assert "--block-private-networks" not in args          # a local backend may reach loopback
+        assert (tmp_path / "home" / "cache" / "browser-use" / "lightpanda" / "http-cache").is_dir()
+    finally:
+        ctx.state.close()
+        shutil.rmtree(bin_dir, ignore_errors=True)
+    deadline = time.monotonic() + 5
+    while _ours(str(tmp_path / "lp-profile")) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert _ours(str(tmp_path / "lp-profile")) == []

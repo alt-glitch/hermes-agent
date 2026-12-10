@@ -17,11 +17,11 @@ from typing import Any
 
 import pytest
 from main_tree import launcher, requires_main
+from tests.integration.standin_http import Reply, StandIn
 
 from hermes.tools.browser import _cloud, _vault_store
 from hermes.tools.browser._settings import Cloud
 from hermes.tools.net import Http
-from tests.integration.standin_http import Reply, StandIn
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 

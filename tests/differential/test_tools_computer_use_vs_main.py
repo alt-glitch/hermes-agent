@@ -45,8 +45,9 @@ p = json.load(sys.stdin)
 print(json.dumps({
     "blocks": [_reject_unsafe(a, args) for a, args in p["cases"]],
     "summaries": [_summarize_action(a, args) for a, args in p["summaries"]],
-    "verdicts": [_classify_action_result(ActionResult(ok=v["ok"], action="click", effect=v.get("effect"),
-                 verified=v.get("verified"), escalation=v.get("escalation"), code=v.get("code"))) for v in p["verdicts"]],
+    "verdicts": [_classify_action_result(ActionResult(
+        ok=v["ok"], action="click", effect=v.get("effect"), verified=v.get("verified"),
+        escalation=v.get("escalation"), code=v.get("code"))) for v in p["verdicts"]],
 }))
 """
 

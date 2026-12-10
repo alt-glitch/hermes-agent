@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.integration.test_tools_browser_exec import CHROME, LEAN, _ctx
 
 from hermes.tools.browser import browser_cdp, browser_dialog, browser_exec
 from hermes.tools.types import ToolContext
-from tests.integration.test_tools_browser_exec import CHROME, LEAN, _ctx
 
 pytestmark = [pytest.mark.platforms("linux"), pytest.mark.skipif(not CHROME.is_file(), reason="no Chromium here")]
 CONFIRM_PAGE = "data:text/html,<title>dialogs</title><p>x</p>"
@@ -94,7 +94,8 @@ def _open_confirm(ctx: ToolContext) -> None:
 
 
 def _answer(ctx: ToolContext) -> Any:
-    return json.loads(browser_exec({"code": "import json\nprint(json.dumps(js('window.answer')))"}, ctx))["output"].strip()
+    code = "import json\nprint(json.dumps(js('window.answer')))"
+    return json.loads(browser_exec({"code": code}, ctx))["output"].strip()
 
 
 def test_must_respond_waits_for_the_model(tmp_path: Path, chrome: str) -> None:

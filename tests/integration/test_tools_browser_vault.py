@@ -13,12 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.integration.test_tools_browser_exec import CHROME, _ctx
 
 from hermes.tools.ask import ApprovalReply, NoReply, Outcome, Question, Reply, Secret, SecretReply
 from hermes.tools.browser import browser_exec, browser_vault
 from hermes.tools.browser._vault_store import VaultStore, totp
 from hermes.tools.types import ToolContext
-from tests.integration.test_tools_browser_exec import CHROME, _ctx
 
 pytestmark = [pytest.mark.platforms("linux"), pytest.mark.skipif(not CHROME.is_file(), reason="no Chromium here")]
 PAGES = {
@@ -42,7 +42,7 @@ def site() -> Iterator[str]:
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, *args: Any) -> None:
+        def log_message(self, format: str, *args: Any) -> None:
             return
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -158,5 +158,7 @@ def test_without_a_browser(tmp_path: Path) -> None:
     assert _vault(ctx, action="list")["hint"].startswith("No saved logins.")
     assert _vault(ctx, action="unlock", backend="onepassword") == {
         "success": False, "error": "No unlockable vault backend named 'onepassword'."}
-    assert _vault(ctx, action="fill", handle="vault_nope")["error"].startswith("No vault item with handle 'vault_nope'.")
-    assert _vault(ctx, action="bogus")["error"] == "Unknown action 'bogus'; use list, fill, save_login, enter_code or unlock."
+    missing = _vault(ctx, action="fill", handle="vault_nope")["error"]
+    assert missing.startswith("No vault item with handle 'vault_nope'.")
+    assert _vault(ctx, action="bogus")["error"] == (
+        "Unknown action 'bogus'; use list, fill, save_login, enter_code or unlock.")
