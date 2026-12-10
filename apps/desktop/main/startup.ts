@@ -51,6 +51,8 @@ export interface Startup {
   readonly cdpPort: number | null
   /** `HERMES_DESKTOP_UPDATE_FEED`: an update feed directory URL that overrides the build's. */
   readonly updateFeed: string | null
+  /** `HERMES_PORTAL_BASE_URL` (or `NOUS_PORTAL_BASE_URL`): where Hermes Cloud sign-in goes. */
+  readonly portalUrl: string
 }
 
 const flag = (value: string | undefined): boolean => value !== undefined && /^(1|true|yes|on)$/i.test(value)
@@ -143,5 +145,10 @@ export function readStartup(
     skipProtocolRegistration: flag(env['HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION']),
     cdpPort: cdpPortOf(env, packaged),
     updateFeed: text(env['HERMES_DESKTOP_UPDATE_FEED']),
+    portalUrl: (
+      text(env['HERMES_PORTAL_BASE_URL']) ??
+      text(env['NOUS_PORTAL_BASE_URL']) ??
+      'https://portal.nousresearch.com'
+    ).replace(/\/+$/, ''),
   })
 }

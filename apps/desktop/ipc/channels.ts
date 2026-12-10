@@ -25,6 +25,7 @@ import type {
   WindowState,
 } from './types.ts'
 import { invoke, out, path, profileId, push, send } from './define.ts'
+import { connectionsChannels } from './features/connections.ts'
 import { runtimeChannels } from './features/runtime.ts'
 
 const fileFilters = s.optional(
@@ -149,6 +150,7 @@ export const coreChannels = {
 export const channels = {
   ...coreChannels,
   ...runtimeChannels,
+  ...connectionsChannels,
 } as const
 
 export type Channels = typeof channels

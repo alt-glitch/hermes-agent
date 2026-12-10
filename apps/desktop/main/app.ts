@@ -9,8 +9,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
 import { DEFAULT_PROFILE } from './backend.ts'
-import { Backends } from './backends.ts'
 import { ChildRegistry, nodeSpawner } from './children.ts'
+import { wireConnections } from './connections/wire.ts'
 import { DeepLinks } from './deep-links.ts'
 import { FileGrants } from './files.ts'
 import { installGuard } from './guard.ts'
@@ -121,34 +121,27 @@ export async function start(
   const stamp = resourcesPath === null ? null : readStamp(join(resourcesPath, 'install-stamp.json'))
   const primary: ProfileId = startup.args.profile ?? settings.activeProfile.get() ?? DEFAULT_PROFILE
   if (startup.args.profile !== null) void settings.activeProfile.update(() => startup.args.profile)
-  const backends = new Backends(
+  const { backends, connections, oauthWindows } = wireConnections({
+    startup,
+    userData: app.getPath('userData'),
+    children,
+    log,
+    env: { ...process.env, HERMES_HOME: startup.hermesHome },
     primary,
-    {
-      children,
-      log,
-      env: { ...process.env, HERMES_HOME: startup.hermesHome },
-      remote:
-        startup.remote === null
-          ? null
-          : {
-              wsUrl: wsUrlOf(startup.remote.url),
-              httpOrigin: new URL(startup.remote.url).origin,
-              token: startup.remote.token ?? '',
-            },
-      locate: () =>
-        locateHermes({
-          platform,
-          resourcesPath,
-          override: startup.hermesCommand,
-          overrideRoot: startup.hermesRoot,
-          sourceRoot,
-          hermesHome: startup.hermesHome,
-          home: homedir(),
-          ignoreExisting: startup.ignoreExisting,
-        }),
-    },
-    status => windows.broadcast('backend.changed', status),
-  )
+    locate: () =>
+      locateHermes({
+        platform,
+        resourcesPath,
+        override: startup.hermesCommand,
+        overrideRoot: startup.hermesRoot,
+        sourceRoot,
+        hermesHome: startup.hermesHome,
+        home: homedir(),
+        ignoreExisting: startup.ignoreExisting,
+      }),
+    onStatus: status => windows.broadcast('backend.changed', status),
+    onConnections: view => windows.broadcast('connections.changed', view),
+  })
   const installer = new RuntimeInstaller({
     children,
     log,
@@ -259,6 +252,7 @@ export async function start(
         },
         {
           ...runtimeHandlers(installer, () => void backends.get(backends.primary).retry()),
+          ...connections.handlers(),
         },
       ),
       event => windows.trust(event),
@@ -289,8 +283,11 @@ export async function start(
   })
 
   await app.whenReady()
+  await connections.load()
+  lifecycle.onTeardown('connections', connections.watch())
   installGuard({
     isAppUrl: url => windows.isAppUrl(url),
+    mayBrowse: contents => oauthWindows.owns(contents),
     isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
   })
   if (app.isPackaged && !startup.skipProtocolRegistration) app.setAsDefaultProtocolClient('hermes')
@@ -325,13 +322,6 @@ export async function start(
     log.warn('updates', 'updater unavailable', { error: String(error) }),
   )
   void backends.get(primary).connect()
-}
-
-/** A remote backend serves the wire at `/api/ws` (rpc's server takes any path). */
-function wsUrlOf(httpUrl: string): string {
-  const url = new URL('/api/ws', httpUrl)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  return url.href
 }
 
 function exitNow(): void {
