@@ -431,7 +431,8 @@ def seq_section(section):
         say(f"4. ThreadWrites(turn): wire {wire()}")
         seqs = [s for _, s in wire()]
         verdict("WireInSeqOrder", seqs != sorted(seqs),
-                f"the socket carried seqs {seqs}; the client's dispatchIfNewer drops seq 1 after seeing 2")
+                f"the socket carried seqs {seqs}: the live client applies seq 1 after seq 2, and a frame "
+                "parked during a replay goes through dispatchIfNewer, which drops seq 1 once it has seen 2")
         return
     cursor = max(s for _, s in wire())
     sock.up = False
