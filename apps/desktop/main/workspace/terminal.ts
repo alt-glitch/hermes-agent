@@ -143,9 +143,14 @@ export class Terminals {
       this.#host?.port.post({ type: 'resize', id, cols, rows })
   }
 
+  /** The shell's process id once it runs. */
+  pid(windowId: number, id: string): number | null {
+    return this.#owned(windowId, id)?.pid ?? null
+  }
+
   /** The shell's current folder (Linux reads /proc; elsewhere unknown). */
   async cwd(windowId: number, id: string): Promise<string | null> {
-    const pid = this.#owned(windowId, id)?.pid ?? null
+    const pid = this.pid(windowId, id)
     if (pid === null || process.platform !== 'linux') return null
     return readlink(`/proc/${pid}/cwd`).catch(() => null)
   }

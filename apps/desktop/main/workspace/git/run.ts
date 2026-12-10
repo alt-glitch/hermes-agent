@@ -72,11 +72,12 @@ export async function run(
   }
   proc.stdout?.on('data', collect(out))
   proc.stderr?.on('data', collect(err))
+  const drained = Promise.all([closed(proc.stdout), closed(proc.stderr)])
   const deadline = setTimeout(stop, options.timeoutMs)
   const code = await proc.exited
   clearTimeout(deadline)
   // A grandchild that kept the pipes open must not hold the answer: give them a moment only.
-  await Promise.race([Promise.all([closed(proc.stdout), closed(proc.stderr)]), sleep(500)])
+  await Promise.race([drained, sleep(500)])
   proc.stdout?.destroy()
   proc.stderr?.destroy()
   if (proc.pid === undefined) throw new Error(`${command} could not be started.`)
