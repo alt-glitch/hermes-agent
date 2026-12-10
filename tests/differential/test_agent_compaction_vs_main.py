@@ -86,9 +86,9 @@ def normalized(log: Path, home: Path, work: Path) -> list[dict]:
         else str(home)
 
     def clean(text: str) -> str:
-        # The anchor index quotes archive paths without their leading `~/`.
+        # The anchor index quotes archive paths without their leading `~/` (or `/`, outside the user's home).
         for raw, token in ((shown, "$HOME"), (str(home.resolve()), "$HOME"), (str(home), "$HOME"),
-                           (shown.removeprefix("~/"), "$HOME"),
+                           (shown.removeprefix("~/"), "$HOME"), (str(home.resolve()).lstrip("/"), "$HOME"),
                            (str(work.resolve()), "$WORK"), (str(work), "$WORK")):
             text = text.replace(raw, token)
         text = re.sub(r"local-[0-9a-f]{64}|\d{8}_\d{6}_[0-9a-f]{6}", "$SID", text)
