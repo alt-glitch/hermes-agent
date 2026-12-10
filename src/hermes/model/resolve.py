@@ -3,7 +3,7 @@ and subagents, which pass their own section of the same shape).
 
 A provider is a row in `PROVIDERS`; this slice carries `custom` (any OpenAI-compatible
 endpoint). A provider without a row raises `RouteError(UNSUPPORTED)` before any request, so a
-caller can hand the command to the old tree instead.
+caller can say plainly that the provider is not served yet.
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ class ProviderRow:
 
 
 def parse_reasoning(raw: Any) -> Reasoning | None:
-    """The old `parse_reasoning_effort` table: false/none/disabled turn it off, a ladder word is a
+    """`agent.reasoning_effort` as users write it: false/none/disabled turn it off, a ladder word is a
     level, a dict passes its level through verbatim, anything else is unset."""
     if raw is None or raw is True:
         return None

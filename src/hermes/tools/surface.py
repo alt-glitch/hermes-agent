@@ -8,7 +8,7 @@ surface that has any tool.
 
 The surface never changes after it is built: `wire` is the cached prompt prefix. Only a new
 session or a compression builds another; `to_json`/`pinned` carry it across a resume byte for
-byte, in the `{"version", "tools"}` shape the old code stores in `sessions.tool_names`.
+byte, in the `{"version", "tools"}` shape stored in `sessions.tool_names`.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ class ToolSurface:
     - `specs`: what a call can dispatch to: the listed tools, the deferred ones and the bridge.
     - `deferred`: the names moved behind the bridge, in name order.
     - `toolsets`: the toolset of every built-in tool this build knows, available or not.
-    - `registered`: every built-in tool name, including the old tree's tools this build has no row for.
+    - `registered`: every built-in tool name, including those this build has no row for yet.
     """
 
     tools: tuple[Mapping[str, Any], ...]
@@ -119,7 +119,7 @@ def _bridge_specs(definitions: list[dict[str, Any]]) -> dict[str, ToolSpec]:
 
 def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurface:
     """The surface for a session. *context_length* bounds the catalog listing (5% of the window by
-    default); unknown, the old 10K-token leg applies."""
+    default); unknown, a 10K-token listing budget applies."""
     table = registry.load()
     names = registry.select(ctx)
     specs = _available([table[name] for name in sorted(names) if name in table], ctx)

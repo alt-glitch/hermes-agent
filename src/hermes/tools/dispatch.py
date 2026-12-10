@@ -2,9 +2,10 @@
 
 `run()` parses the arguments, repairs their types against the tool's schema, refuses a call missing a
 required argument, runs the handler (or the bridge), turns any exception into the error envelope, and
-saves an oversized result to a file. Every message is the old code's, word for word.
+saves an oversized result to a file. The model reads every message, so the wording is the
+product's, word for word.
 
-`normalize()` is the step before: the old loop rewrote a call's name in the assistant message (a
+`normalize()` is the step before: a call's name is rewritten in the assistant message (a
 deferred tool called by its own name becomes a `tool_call`; a misspelt name is repaired), so the
 transcript must apply it before it records the turn.
 """
@@ -119,7 +120,7 @@ def repair_name(name: str, valid: frozenset[str]) -> str | None:
 
 
 def normalize(call: ToolCall, surface: ToolSurface) -> ToolCall:
-    """The call as the old loop recorded it: a deferred tool (or its legacy alias) by its own name becomes
+    """The call as the transcript records it: a deferred tool (or its legacy alias) by its own name becomes
     a `tool_call`; a misspelt name is repaired; anything else is left for `run()` to refuse."""
     if call.name in surface.names:
         return call

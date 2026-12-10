@@ -1,4 +1,4 @@
--- state.db schema version 36: the old store's DDL text, byte for byte (sqlite_master is a contract).
+-- state.db schema version 36, byte for byte as users' files hold it (sqlite_master is a contract).
 CREATE TABLE schema_version (
     version INTEGER NOT NULL
 );

@@ -159,7 +159,8 @@ class Transcript:
             return False
         call = next(c for c in self._round.calls if c.id == call_id)
         self._round.state[call_id] = CallState.ANSWERED
-        # The old wire put tool_call_id before content on the unknown-tool row only; kept so the
+        # The unknown-tool row puts tool_call_id before content (users' stored sessions and the
+        # golden requests have it so); kept so the
         # bytes a provider caches stay identical across the two trees.
         if outcome.status is Status.UNKNOWN_TOOL:
             row = {"role": "tool", "tool_call_id": call_id, "content": outcome.content}

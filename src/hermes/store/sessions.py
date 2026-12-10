@@ -1,8 +1,8 @@
-"""Sessions and their messages in `state.db`, on the schema the old store writes (v36).
+"""Sessions and their messages in `state.db`, on schema v36.
 
-Both trees share the file while both exist, so a fresh file starts exactly as the old store
-starts one (schema text, version row, provenance and "already done" markers), and rows carry
-what the old readers need to list and resume them. Triggers in the schema fill the derived
+Users' files must keep opening in every Hermes that reads them, so a fresh file starts with what
+any reader of v36 expects (schema text, version row, provenance and "already done" markers), and
+rows carry what listing and resuming need. Triggers in the schema fill the derived
 columns (message uids, display order, lineage, full-text index).
 """
 from __future__ import annotations
@@ -25,8 +25,8 @@ def open_state(home_path: Path) -> Database:
 
 
 def _init_state(conn: sqlite3.Connection) -> None:
-    """What the old store writes into a fresh file: a fresh store has no legacy rows to
-    backfill or repair, so those markers start done."""
+    """The rows a fresh file starts with: it has no older rows to backfill or repair, so those
+    markers start done."""
     generation = uuid.uuid4().hex
     conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
     conn.executemany("INSERT OR IGNORE INTO state_meta (key, value) VALUES (?, ?)", [
