@@ -3,17 +3,15 @@ Import-light by design: no tool registry or provider resolution at import time; 
 readers import hermes_cli's config modules on first use."""
 
 import ast
-import hashlib
 import logging
 import os
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePath
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Optional
 
 from hermes_constants import (
-    get_config_path,
     get_skills_dir,
     get_subprocess_home,
 )
@@ -162,7 +160,7 @@ def skill_matches_platform_list(platforms: Any) -> bool:
     """Return True when *platforms* is compatible with the current OS."""
     if not platforms:
         return True
-    if not isinstance(platforms, list):
+    if not isinstance(platforms, (list, tuple)):
         platforms = [platforms]
     current = sys.platform
     for platform in platforms:
@@ -171,11 +169,6 @@ def skill_matches_platform_list(platforms: Any) -> bool:
         if current.startswith(mapped):
             return True
     return False
-
-
-def skill_matches_platform(frontmatter: dict[str, Any]) -> bool:
-    """True when the skill's ``platforms:`` list (absent = all) matches this OS."""
-    return skill_matches_platform_list(frontmatter.get("platforms"))
 
 
 # An ``environments:`` tag is a *relevance* gate for offer surfaces (index,
@@ -231,43 +224,39 @@ def _detect_environment(env: str) -> bool:
     return result
 
 
-def skill_matches_environment(frontmatter: dict[str, Any]) -> bool:
-    """True when ANY declared ``environments:`` tag is active (absent = all;
-    unknown tags fail open). Offer-time filter only."""
-    environments = frontmatter.get("environments")
-    if not environments:
-        return True
-    tags = [str(env).lower().strip() for env in (environments if isinstance(environments, list) else [environments])]
-    return any(_detect_environment(tag) for tag in tags if tag)
+def skill_matches_environment_list(environments) -> bool:
+    """True when ANY declared ``environments:`` tag is active (none = all; unknown tags fail open).
+    Offer-time filter only."""
+    tags = [str(env).lower().strip() for env in environments or ()]
+    return not tags or any(_detect_environment(tag) for tag in tags if tag)
 
 
-def skill_matches_apps(frontmatter: dict[str, Any]) -> bool:
+def skill_matches_apps_list(names) -> bool:
     """True when every app named in ``requires_apps:`` has a registered declaration this host satisfies.
 
     Names resolve through ``hermes_platform.declaration`` (registered by whoever owns the server,
     e.g. the plugin loader); the check is the same ``availability()`` the MCP check_fn uses. An
     unknown name hides the skill (fail closed). Offer-time filter, like ``environments:``.
     """
-    names = frontmatter.get("requires_apps")
     if not names:
         return True
     from hermes_platform import declaration
     from hermes_platform.resolver.availability import availability
 
-    for name in names if isinstance(names, list) else [names]:
+    for name in names:
         decl = declaration.lookup(str(name).strip())
-        if decl is None or decl.app is None:
-            return False
-        if not availability(decl).offerable:
+        if decl is None or decl.app is None or not availability(decl).offerable:
             return False
     return True
 
 
-def _config_cache_key(config_path: Path) -> Optional[tuple[Any, ...]]:
-    """``(path, *backend cache version)`` identity of config.yaml, or None when unreadable/absent."""
-    from hermes_cli.config_backend import config_cache_version_or_none
-    version = config_cache_version_or_none(config_path)
-    return None if version is None else (str(config_path), *version)
+def skill_offerable(frontmatter: dict[str, Any]) -> bool:
+    """The offer-time gates (host OS, runtime environment, required apps) over a parsed frontmatter."""
+    def listed(key):
+        value = frontmatter.get(key)
+        return value if isinstance(value, list) else [value] if value else []
+    return (skill_matches_platform_list(listed("platforms")) and skill_matches_environment_list(listed("environments"))
+            and skill_matches_apps_list(listed("requires_apps")))
 
 
 def _load_skill_config() -> dict[str, Any]:
@@ -346,16 +335,6 @@ def _normalize_string_set(values) -> set[str]:
     return {name.strip() for name in parse_config_string_list(values) if name.strip()}
 
 
-# config identity -> resolved external dirs. Called once per skill during
-# banner / tool-registry scans; re-resolving each time dominated cold-start.
-_EXTERNAL_DIRS_CACHE: dict[tuple[str, int, int, int, int], list[Path]] = {}
-
-
-def _external_dirs_cache_clear() -> None:
-    """Test hook — drop the in-process cache."""
-    _EXTERNAL_DIRS_CACHE.clear()
-
-
 def _config_str_list(raw) -> list[str]:
     """A scalar-or-list config entry as a list of stripped non-empty strings."""
     if isinstance(raw, str):
@@ -365,18 +344,14 @@ def _config_str_list(raw) -> list[str]:
     return [e for e in (str(entry).strip() for entry in raw) if e]
 
 
+def _external_dirs_cache_clear() -> None:
+    """Nothing is cached any more. A ``hermes update`` from before the package manager still calls this
+    after swapping the checkout under it (tests/compat/old_updater_surface.json)."""
+
+
 def get_external_skills_dirs() -> list[Path]:
     """Validated, deduplicated ``skills.external_dirs`` (existing dirs only). Entries
     are ``~``/``${VAR}`` expanded, relative to HERMES_HOME; the local skills dir is skipped."""
-    from hermes_cli.config_backend import config_exists
-    config_path = get_config_path()
-    if not config_exists(config_path):
-        return []
-    full_key = _config_cache_key(config_path)
-    cache_key = full_key
-    cached = _EXTERNAL_DIRS_CACHE.get(cache_key) if cache_key is not None else None
-    if cached is not None:
-        return list(cached)  # copy so callers can't mutate the cache
     skills_cfg = _skills_cfg()
     if skills_cfg is None:
         return []
@@ -390,8 +365,6 @@ def get_external_skills_dirs() -> list[Path]:
             result.append(p)
         else:
             logger.debug("External skills dir does not exist, skipping: %s", p)
-    if cache_key is not None:
-        _EXTERNAL_DIRS_CACHE[cache_key] = list(result)
     return result
 
 
@@ -428,14 +401,10 @@ def display_skill_create_dir() -> str:
 
 
 # Cross-directory precedence, lowest tier wins: trusted project > local profile > skills.create_dir >
-# skills.external_dirs. Inside ONE tier two different skills sharing a name stay ambiguous — refused,
-# never guessed (59da8ec4e) — while identical copies under one root resolve to the shallowest.
+# skills.external_dirs (``agent.skill_catalog`` resolves names over them).
 TIER_PROJECT, TIER_LOCAL, TIER_CREATE_DIR, TIER_EXTERNAL = range(4)
 # Leading words of every same-tier refusal (skill_view error, preload/cron label) — one spelling.
 AMBIGUOUS_SKILL_PREFIX = "Ambiguous skill name "
-# (shadowed path, *sorted higher-tier paths) already judged: the identity check (it hashes both
-# SKILL.md files) and its one-time warning run once per pairing, not on every catalog resolve.
-_SHADOW_CHECKED: set[tuple[str, ...]] = set()
 
 
 def get_skill_search_roots(local: Optional[Path] = None, *, include_project: bool = True) -> list[tuple[int, Path]]:
@@ -456,84 +425,6 @@ def get_all_skills_dirs() -> list[Path]:
     """Skill dirs: local ``~/.hermes/skills/`` first, then create_dir, then external.
     Trusted project dirs are NOT included (higher precedence; see get_project_skills_dirs)."""
     return [d for _tier, d in get_skill_search_roots(include_project=False)]
-
-
-def provably_same_skill(skill_mds) -> bool:
-    """True only when every path is the SAME skill: one resolved file (symlink view) or byte-identical
-    content (copy). Anything else is two different skills sharing a name, and picking one by depth
-    would let ``<root>/evil`` (``name: github``) shadow the real one."""
-    try:
-        if len({os.path.realpath(p) for p in skill_mds}) == 1:
-            return True
-        return len({hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in skill_mds}) == 1
-    except OSError:
-        return False
-
-
-def skill_candidate_rank(skill_md, root) -> tuple[bool, int]:
-    """Same-root order of identical copies: a real SKILL.md beats a legacy flat ``<name>.md``,
-    then the shallower path wins (shared by skill_view and :func:`resolve_skill_catalog`)."""
-    skill_md = Path(skill_md)
-    return (skill_md.name != "SKILL.md", len(skill_md.relative_to(root).parts))
-
-
-def pick_skill_candidate(candidates) -> tuple[Optional[int], list[int]]:
-    """Winner index among one identifier's ``(tier, root, rank, skill_md)`` candidates, plus the
-    winning tier's contender indexes. The lowest tier wins; inside it a lone candidate wins, identical
-    copies under one root resolve to the strictly best ``rank``, anything else is ambiguous (None)."""
-    top = min(c[0] for c in candidates)
-    contenders = [i for i, c in enumerate(candidates) if c[0] == top]
-    if len(contenders) > 1 and len({candidates[i][1] for i in contenders}) == 1 and provably_same_skill(
-            [candidates[i][3] for i in contenders]):
-        ranked = sorted(contenders, key=lambda i: candidates[i][2])
-        if candidates[ranked[0]][2] != candidates[ranked[1]][2]:
-            return ranked[0], contenders
-    return (contenders[0] if len(contenders) == 1 else None), contenders
-
-
-def is_disabled_entry(entry: dict[str, Any], disabled: set[str]) -> bool:
-    """``skills.disabled`` matches a resolved catalog entry by its declared name OR its ``load_name`` —
-    the exact path a same-tier duplicate's list/config/web row shows (``a/one``) and saves. A unique
-    copy elsewhere that merely sits at the same relative path is not matched."""
-    return not disabled.isdisjoint({str(entry["name"]), entry.get("load_name")} - {None})
-
-
-def resolve_skill_catalog(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Copies of scanned skills (each with ``name``, ``tier``, ``root`` and ``path`` = its SKILL.md)
-    annotated with what skill_view() resolves, using its aliases (declared name, directory name, path
-    relative to the root) and :func:`pick_skill_candidate`. Adds ``relative_path`` and ``status``:
-    ``unique`` (``load_name`` = name), ``ambiguous`` (``load_name`` = the exact relative path, or None
-    when even that is shared) or ``shadowed`` (a higher tier owns the name: hidden, warned once)."""
-    out = [dict(e) for e in entries]
-    owners: dict[str, list[int]] = {}
-    for i, e in enumerate(out):
-        skill_dir = Path(e["path"]).parent
-        e["relative_path"] = skill_dir.relative_to(e["root"]).as_posix()
-        for alias in {str(e["name"]), skill_dir.name, e["relative_path"]}:
-            owners.setdefault(alias, []).append(i)
-    winner: dict[str, Optional[int]] = {}
-    for alias, idxs in owners.items():
-        won, _ = pick_skill_candidate([
-            (out[j]["tier"], str(out[j]["root"]), skill_candidate_rank(out[j]["path"], out[j]["root"]), out[j]["path"])
-            for j in idxs])
-        winner[alias] = None if won is None else idxs[won]
-    for i, e in enumerate(out):
-        name, rel = str(e["name"]), e["relative_path"]
-        higher = [j for j in owners[name] if out[j]["tier"] < e["tier"]]
-        if higher or winner[name] not in (None, i):  # lower tier, or an identical same-root copy
-            e.update(status="shadowed", load_name=None)
-            # A symlink view or byte-identical copy of the winner hides nothing worth a warning.
-            key = (str(e["path"]), *sorted(str(out[j]["path"]) for j in higher))
-            if higher and key not in _SHADOW_CHECKED:
-                _SHADOW_CHECKED.add(key)
-                if not any(provably_same_skill([e["path"], out[j]["path"]]) for j in higher):
-                    logger.warning("Skill '%s' at %s is shadowed by a higher-precedence copy "
-                                   "(project > local > create_dir > external_dirs)", name, e["path"])
-        elif winner[name] == i:
-            e.update(status="unique", load_name=name)
-        else:
-            e.update(status="ambiguous", load_name=rel if winner[rel] == i else None)
-    return out
 
 
 # Project-local skills (<root>/.hermes/skills, <root>/.agents/skills; root = nearest
@@ -640,57 +531,29 @@ def get_untrusted_project_skills_root() -> Optional[tuple[Path, int]]:
     return (root, count) if root is not None and count else None
 
 
-# Scan-time injection defense: trust is a repo-level decision made once, but a
-# `git pull` could inject a malicious skill into an already-trusted repo. Every
-# project SKILL.md is scanned with the hub's skills_guard scanner (content-hash
-# cached under HERMES_HOME, never inside the repo); "dangerous" excludes the
-# skill from index, list, view and slash commands ("caution" loads, as on the hub).
-
-# ── Project skill quarantine (scan-time injection defense) ──────────────── Trust (`hermes skills trust`)
-# is a REPO-level decision made once; the repo's skill content keeps changing underneath it with every pull.
-# The hub install path runs skills_guard on install, but project skills are read straight from a checkout —
-# without this gate a `git pull` could inject a malicious skill into an already-trusted repo with no scan
-# anywhere (#48974). Every project SKILL.md's parent dir is scanned with the same skills_guard scanner the
-# hub uses (content-hash cached, so the cost is one scan per skill per content change). A "dangerous"
-# verdict quarantines the skill: it is excluded from the index, skills_list, skill_view, and slash commands.
-# "caution" loads (matches hub behavior for prose-level keyword hits) — the quarantine is for
-# high-confidence findings only. The scan cache lives under HERMES_HOME, never inside the repo (we don't
-# write artifacts into the user's checkout).
+# Trust is a repo-level decision made once, but a `git pull` can bring a malicious skill into a trusted
+# repo, so every project skill is scanned with the hub's skills_guard scanner (cached by content digest
+# under HERMES_HOME, never inside the repo). "dangerous" excludes the skill from every surface; "caution"
+# loads, as on the hub.
 _PROJECT_SCAN_SOURCE = "project-local"
-_PROJECT_QUARANTINE_CACHE: dict[str, bool] = {}  # skill_dir -> quarantined
 
 
 def is_quarantined_project_skill(skill_md) -> bool:
-    """True when a project skill's scan verdict is ``dangerous``. Fail-closed: a
-    scanner crash or missing scanner quarantines the skill. Scans
-    unconditionally — non-project callers should not call this."""
+    """True when a project skill's scan verdict is ``dangerous``. Fail-closed: a scanner crash or a
+    missing scanner quarantines the skill."""
     skill_dir = Path(skill_md).parent
-    try:
-        key = str(skill_dir.resolve())
-    except OSError:
-        key = str(skill_dir)
-    if key in _PROJECT_QUARANTINE_CACHE:
-        return _PROJECT_QUARANTINE_CACHE[key]
     try:
         from tools.skills_guard import scan_skill_cached
         from hermes_constants import get_hermes_home
         cache_dir = get_hermes_home() / "cache" / "project_skill_scans"
         result, _prov = scan_skill_cached(skill_dir, source=_PROJECT_SCAN_SOURCE, cache_dir=cache_dir)
-        quarantined = result.verdict == "dangerous"
-        if quarantined:
-            logger.warning("Project skill quarantined (verdict=dangerous): %s — %s", skill_dir, result.summary)
     except Exception:
         logger.warning("Project skill scan failed — quarantining (fail closed): %s", skill_dir, exc_info=True)
-        quarantined = True
-    _PROJECT_QUARANTINE_CACHE[key] = quarantined
-    return quarantined
-
-
-def iter_project_skill_files(project_dir: Path):
-    """Yield non-quarantined SKILL.md files under a trusted project dir — the
-    single iteration chokepoint for the project tier, so the quarantine cannot
-    be bypassed by a call site forgetting the check."""
-    yield from (p for p in iter_skill_index_files(project_dir, "SKILL.md") if not is_quarantined_project_skill(p))
+        return True
+    if result.verdict == "dangerous":
+        logger.warning("Project skill quarantined (verdict=dangerous): %s — %s", skill_dir, result.summary)
+        return True
+    return False
 
 
 def normalize_skill_lookup_name(identifier: str) -> str:
@@ -702,16 +565,7 @@ def normalize_skill_lookup_name(identifier: str) -> str:
     identifier_path = Path(raw_identifier).expanduser()
     if not identifier_path.is_absolute():
         return raw_identifier.lstrip("/")
-    # Resolve the primary root via tools.skills_tool at CALL time: tests patch
-    # ``tools.skills_tool.SKILLS_DIR`` and skill_view() enforces ``_skills_dir()``
-    # (which follows the live profile-scoped HERMES_HOME), so normalization
-    # must agree with that exact root. Import deferred (cycle).
-    try:
-        # See #67277.
-        from tools import skills_tool as _skills_tool
-        primary_root = _skills_tool._skills_dir()
-    except Exception:
-        primary_root = get_skills_dir()
+    primary_root = get_skills_dir()
     trusted_roots = [primary_root]
     for getter in (get_project_skills_dirs, get_external_skills_dirs):
         try:
@@ -797,25 +651,19 @@ def extract_skill_config_vars(frontmatter: dict[str, Any]) -> list[dict[str, Any
 
 
 def discover_all_skill_config_vars() -> list[dict[str, Any]]:
-    """Config var declarations across all enabled, platform-compatible skills,
-    deduplicated by key; each dict carries a ``skill`` attribution key."""
+    """Config var declarations across all enabled, platform-compatible profile skills (local, create_dir,
+    external), deduplicated by key in precedence order; each dict carries a ``skill`` attribution key."""
+    from agent.skill_catalog import current_catalog
     all_vars: dict[str, dict[str, Any]] = {}
     disabled = get_disabled_skill_names()
-    for skills_dir in get_all_skills_dirs():
-        if not skills_dir.is_dir():
+    for entry in current_catalog().entries:
+        if (entry.root.tier == TIER_PROJECT or entry.status == "shadowed" or entry.is_disabled(disabled)
+                or not skill_matches_platform_list(list(entry.record.platforms))):
             continue
-        for skill_file in iter_skill_index_files(skills_dir, "SKILL.md"):
-            manifest = SkillManifest.read(skill_file)
-            if isinstance(manifest, ManifestError):
-                continue
-            frontmatter = manifest.frontmatter
-            skill_name = manifest.name or skill_file.parent.name
-            if skill_name in disabled or not skill_matches_platform(frontmatter):
-                continue
-            for var in extract_skill_config_vars(frontmatter):
-                if var["key"] not in all_vars:
-                    var["skill"] = skill_name
-                    all_vars[var["key"]] = var
+        manifest = SkillManifest.read(entry.path)
+        for var in extract_skill_config_vars(manifest.frontmatter) if isinstance(manifest, SkillManifest) else ():
+            if var["key"] not in all_vars:
+                all_vars[var["key"]] = {**var, "skill": entry.name}
     return list(all_vars.values())
 
 

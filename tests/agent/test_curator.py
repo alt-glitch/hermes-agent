@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 
 import pytest
+from tests._fixtures.skills_root import skills_root_at
 
 
 @pytest.fixture
@@ -254,7 +255,7 @@ def _write_cron_job(home: Path, skill_ref: str, monkeypatch):
     import json
 
     from tools import skills_tool
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", home / "skills")
+    skills_root_at(home / "skills")
 
     cron_dir = home / "cron"
     cron_dir.mkdir(parents=True, exist_ok=True)

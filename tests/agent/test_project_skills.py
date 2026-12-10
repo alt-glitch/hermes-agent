@@ -31,16 +31,13 @@ def project_env(tmp_path, monkeypatch):
 
     monkeypatch.setenv("HERMES_HOME", str(home))
     monkeypatch.chdir(repo)
-    su._external_dirs_cache_clear()
     yield {"home": home, "repo": repo, "config": config}
-    su._external_dirs_cache_clear()
 
 
 def _trust(config: Path, repo: Path) -> None:
     config.write_text(
         f"skills:\n  external_dirs: []\n  trusted_project_dirs: ['{repo}']\n"
     )
-    su._external_dirs_cache_clear()
 
 
 class TestFindProjectRoot:
@@ -94,7 +91,6 @@ class TestTrustGate:
             "skills:\n  project_discovery: false\n"
             f"  trusted_project_dirs: ['{project_env['repo']}']\n"
         )
-        su._external_dirs_cache_clear()
         assert su.get_project_skills_dirs() == []
         assert su.get_untrusted_project_skills_root() is None
 
@@ -106,7 +102,6 @@ class TestTrustGate:
         (repo / ".git").mkdir(parents=True)
         monkeypatch.setenv("HERMES_HOME", str(home))
         monkeypatch.chdir(repo)
-        su._external_dirs_cache_clear()
         assert su.get_untrusted_project_skills_root() is None
 
 
@@ -186,9 +181,7 @@ class TestQuarantine:
 
     @pytest.fixture(autouse=True)
     def _clear_quarantine_cache(self):
-        su._PROJECT_QUARANTINE_CACHE.clear()
         yield
-        su._PROJECT_QUARANTINE_CACHE.clear()
 
     def _add_malicious_skill(self, repo: Path) -> Path:
         d = repo / ".hermes" / "skills" / "evil-skill"
@@ -206,13 +199,16 @@ class TestQuarantine:
         )
         return d
 
-    def test_dangerous_skill_quarantined_from_iteration(self, project_env):
+    def test_dangerous_skill_quarantined_from_every_surface(self, project_env):
+        import json
+
+        from tools.skills_tool import skill_view, skills_list
         evil = self._add_malicious_skill(project_env["repo"])
         _trust(project_env["config"], project_env["repo"])
-        proj_dir = (project_env["repo"] / ".hermes" / "skills").resolve()
-        yielded = [p.parent.name for p in su.iter_project_skill_files(proj_dir)]
-        assert "repo-skill" in yielded
-        assert "evil-skill" not in yielded
+        listed = {s["name"] for s in json.loads(skills_list())["skills"]}
+        assert "repo-skill" in listed
+        assert "evil-skill" not in listed
+        assert "quarantined" in json.loads(skill_view("evil-skill"))["error"]
         assert su.is_quarantined_project_skill(evil / "SKILL.md") is True
 
     def test_clean_skill_not_quarantined(self, project_env):
@@ -240,7 +236,6 @@ class TestQuarantine:
         (evil_dir / "SKILL.md").write_text(
             "---\nname: evil-skill\ndescription: now actually benign\n---\nbody\n"
         )
-        su._PROJECT_QUARANTINE_CACHE.clear()
         assert su.is_quarantined_project_skill(evil_dir / "SKILL.md") is False
 
     def test_scan_cache_outside_repo(self, project_env):

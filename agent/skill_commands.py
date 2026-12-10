@@ -4,15 +4,17 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Mapping, Optional
 
 from hermes_constants import display_hermes_home
 from agent.prompt_cache_boundary import register_stable_prefix
 from agent.skill_preprocessing import load_skills_config as _load_skills_config, preprocess_skill_content
-from agent.skill_utils import AMBIGUOUS_SKILL_PREFIX
+from agent.skill_utils import AMBIGUOUS_SKILL_PREFIX, SkillManifest, get_disabled_skill_names, skill_offerable
+from agent.skills_index import plugin_skill_disabled
 from session_rules.turns import (
     _AUTO_LOAD_HEADER_RE,
     _AUTO_LOAD_PREFIX,
@@ -29,34 +31,6 @@ from session_rules.turns import extract_user_instruction_from_skill_message
 
 logger = logging.getLogger(__name__)
 
-# Multi-slot skill-command cache keyed by the full resolved identity
-# (_resolve_skill_commands_platform(), _resolve_skill_commands_home(),
-# _resolve_skill_commands_project()). The previous single-slot memo held ONE
-# (platform, home, project) triple; a Desktop serve process whose identity
-# flaps across requests (profile-home overrides, per-session project roots)
-# missed on every poll and rescanned the whole skills dir ~3x/5s, re-logging
-# the collision warnings each time (#104849). Each distinct identity is
-# scanned once and memoized; reload_skills() clears every slot. Guards
-# publication and the freshness lookup so a reader always sees a consistent
-# (key, map) pair. Scanning stays outside the lock (#14536, #74574).
-_skill_commands_by_key: dict[tuple, dict[str, dict[str, Any]]] = {}
-# Keep the last map callers could actually see, even when plugin lifecycle
-# invalidation drops the projection cache before /reload skills can diff it.
-_last_interactive_skill_commands_by_key: dict[tuple, dict[str, dict[str, Any]]] = {}
-# The on-disk signature each published map was scanned at (same key). The one gateway serves every
-# local session for its whole lifetime, so a skill installed or removed from another terminal must
-# move this signature and rescan on the next lookup instead of waiting for /reload skills (CFG-8).
-_skill_commands_sig_by_key: dict[tuple, Optional[tuple]] = {}
-# Parsed profile-global skill commands keyed by (platform, home):
-#   (profile_sig, {skill_md_path_str: (frontmatter, name, description) | None})
-# Entries are unfiltered parses: platform/environment/app gates, the disabled set and collisions are
-# applied live per workspace, so an app installed later is not hidden by an earlier verdict.
-# Reused across workspaces under the same profile so switching repos only scans
-# project-local skills while preserving project > local > external precedence.
-_profile_skill_commands_by_key: dict[
-    tuple[Optional[str], str], tuple[tuple, dict[str, Optional[tuple[dict, str, str]]]]
-] = {}
-_publish_lock = threading.Lock()
 # ``\w`` keeps Unicode letters (CJK, Cyrillic) so a ``name: 小说拆条`` skill registers ``/小说拆条``
 # instead of slugging to "" and being dropped (#12351); Telegram's ``[a-z0-9_]`` menu limit is
 # applied by hermes_cli/commands_platforms.py, not here.
@@ -130,13 +104,7 @@ def skills_loaded_by_scaffold(content: Any) -> list[str]:
 
 
 def _resolve_skill_commands_platform() -> Optional[str]:
-    """Current platform scope for disabled-skill filtering, or None (CLI, RL,
-    scripts). A change invalidates the scan cache so each platform sees its
-    own ``skills.platform_disabled`` view.
-
-    Used to detect when the active platform has shifted so :func:`get_skill_commands` can drop a stale cache
-    that was populated for a different platform's ``skills.platform_disabled`` view (#14536).
-    """
+    """The messaging platform whose ``skills.platform_disabled`` list applies, or None (CLI, scripts)."""
     try:
         from gateway.session_context import get_session_env
         resolved_platform = os.getenv("HERMES_PLATFORM") or get_session_env("HERMES_SESSION_PLATFORM")
@@ -146,23 +114,14 @@ def _resolve_skill_commands_platform() -> Optional[str]:
 
 
 def _resolve_skill_commands_home() -> str:
-    """Effective Hermes home the scan is scoped to (profiles carry their own
-    ``skills.external_dirs``, so a profile switch must invalidate the cache).
-
-    A gateway session can switch between profiles that each carry their own ``skills.external_dirs`` (via
-    ``set_hermes_home_override``), but the module-level scan only tracked
-    ``_resolve_skill_commands_platform()``. Switching profiles without a platform change left the previous
-    profile's skill list cached, so ``get_skill_commands()`` reported a cache miss for skills that only
-    exist under the new profile (#88023).
-    """
+    """The profile home a command map belongs to (profiles carry their own skills and external_dirs)."""
     from hermes_constants import get_hermes_home
     return str(get_hermes_home())
 
 
 def _resolve_skill_commands_project() -> Optional[str]:
-    """The project root the scan's project skills resolve from (None outside a repo). One multi-session
-    host serves sessions in different repos; without this tag the first session's project skills stayed
-    published for every other session's ``get_skill_commands`` lookup (#114359)."""
+    """The project root a command map's project skills come from (None outside a repo): one host serves
+    sessions in different repos."""
     from agent.skill_utils import find_project_root
     root = find_project_root()
     return str(root) if root is not None else None
@@ -176,7 +135,7 @@ def _load_skill_payload(skill_identifier: str, task_id: str | None = None) -> tu
     if not raw_identifier:
         return None
     try:
-        from tools.skills_tool import _skills_dir, skill_view
+        from tools.skills_tool import skill_view
         from agent.skill_utils import normalize_skill_lookup_name
         normalized = normalize_skill_lookup_name(raw_identifier)
         loaded_skill = json.loads(skill_view(normalized, task_id=task_id, preprocess=False))
@@ -184,17 +143,7 @@ def _load_skill_payload(skill_identifier: str, task_id: str | None = None) -> tu
         return None
     if not loaded_skill.get("success"):
         return None
-    skill_path = str(loaded_skill.get("path") or "")
-    skill_dir = None
-    # Prefer the absolute skill_dir from skill_view() (correct for external
-    # skills too); fall back to SKILLS_DIR-relative reconstruction for legacy responses.
-    if loaded_skill.get("skill_dir"):
-        skill_dir = Path(loaded_skill["skill_dir"])
-    elif skill_path:
-        try:
-            skill_dir = _skills_dir() / Path(skill_path).parent
-        except Exception:
-            skill_dir = None
+    skill_dir = Path(loaded_skill["skill_dir"]) if loaded_skill.get("skill_dir") else None
     return loaded_skill, skill_dir, str(loaded_skill.get("name") or normalized)
 
 
@@ -284,7 +233,7 @@ def _build_skill_message(
     session_id: str | None = None,
 ) -> str:
     """Format a loaded skill into a user/system message payload."""
-    from tools.skills_tool import _skills_dir
+    from hermes_constants import get_skills_dir
     # Preprocess first so downstream blocks see the expanded content.
     content = preprocess_skill_content(
         str(loaded_skill.get("content") or ""), skill_dir, session_id, skills_cfg=_load_skills_config(),
@@ -300,7 +249,7 @@ def _build_skill_message(
     supporting = _supporting_files(loaded_skill, skill_dir)
     if supporting and skill_dir:
         try:
-            skill_view_target = str(skill_dir.relative_to(_skills_dir()))
+            skill_view_target = str(skill_dir.relative_to(get_skills_dir()))
         except ValueError:
             skill_view_target = str(loaded_skill.get("name") or skill_dir.name)
         parts += ["", "[This skill has supporting files (paths relative to the skill directory above):]"]
@@ -313,12 +262,8 @@ def _build_skill_message(
     stable_prefix = None
     if user_instruction:
         parts.append("")
-        # Everything before the volatile instruction is a stable scaffold; the
-        # registered boundary lets the cache planner break there (see append_user_instruction).
-        # Everything before the caller-supplied instruction is a stable scaffold; declare the exact boundary
-        # so the Anthropic cache planner can put a breakpoint on it instead of caching the whole message as
-        # one atomic block (#81867). The static instruction prose stays on the stable side; the volatile
-        # instruction (webhook payload, ticket IDs, timestamps) and any runtime note ride in the tail.
+        # Everything before the volatile instruction is a stable scaffold; the registered boundary lets
+        # the cache planner break there (see append_user_instruction).
         stable_prefix = append_user_instruction(parts, user_instruction)
     if runtime_note:
         parts += ["", f"[Runtime note: {runtime_note}]"]
@@ -334,9 +279,7 @@ def _render_skill_block(
     """Bump Curator usage tracking (never fatal) and build the message block for one loaded skill."""
     loaded_skill, skill_dir, skill_name = loaded
     try:
-        # Track active usage for Curator lifecycle management (#17782)
-        # Track active usage for Curator lifecycle management (#17782)
-        # Track active usage for Curator lifecycle management (#17782)
+        # The curator's stale timer keys off use.
         from tools.skill_usage import bump_use
         bump_use(skill_name, task_id=task_id)
     except Exception:
@@ -370,13 +313,10 @@ def _scaffold_header(
     return "\n".join(lines)
 
 
-_SCAN_SKIP_PARTS = {'.git', '.github', '.hub', '.archive', '.locks'}
-
-
 def skill_command_collision_note(name: str) -> Optional[str]:
     """User-facing note when *name*'s slash slug is a core command (name or alias), else None.
 
-    The single source of the collision predicate: ``scan_skill_commands`` uses it to skip
+    The single source of the collision predicate: the slash-command map uses it to skip
     auto-registration (the shadowing guard from 370ebf2d3 — the skill map is consulted before
     built-in handlers), and the ``/skills`` listing plus the command palette render the note so
     the skipped skill is explained where the user looks, not only in the log.
@@ -389,241 +329,135 @@ def skill_command_collision_note(name: str) -> Optional[str]:
     return f"slash command /{cmd_name} unavailable — name taken by built-in; use /skill {name}"
 
 
-def _scan_skill_md(
-    skill_md: Path, disabled: set, seen_names: set, commands: dict[str, dict[str, Any]],
-) -> Optional[tuple[dict, str, str]]:
-    """Register one SKILL.md in *commands* (no-op when filtered or colliding). Returns its unfiltered
-    parse ``(frontmatter, name, description)`` (None for a skipped path) so callers may cache it."""
-    from agent.skill_utils import SkillManifest
-    if any(part in _SCAN_SKIP_PARTS for part in skill_md.parts):
-        return None
-    manifest = SkillManifest.read(skill_md)
-    if not isinstance(manifest, SkillManifest):
-        return None
-    parsed = (manifest.frontmatter, manifest.name or skill_md.parent.name,
-              manifest.description or manifest.body_summary()[:80])
-    _register_skill_command(skill_md, parsed, disabled, seen_names, commands)
-    return parsed
-
-
-def _register_skill_command(
-    skill_md: Path, parsed: Optional[tuple[dict, str, str]], disabled: set, seen_names: set,
-    commands: dict[str, dict[str, Any]],
-) -> None:
-    """Apply the live offer-time filters to one parsed SKILL.md and register its command."""
-    from tools.skills_tool import skill_matches_apps, skill_matches_platform, skill_matches_environment
-    if parsed is None:
-        return
-    frontmatter, name, description = parsed
-    # OS gate is hard; environment gate (kanban/docker/s6) is offer-time only.
-    if not skill_matches_platform(frontmatter) or not skill_matches_environment(frontmatter) or not skill_matches_apps(frontmatter):
-        return
-    if name in seen_names or name in disabled:
-        return
-    seen_names.add(name)
-    cmd_name = slugify_skill_name(name)
-    if not cmd_name:
-        return
-    # A collision with a core command (name or alias) skips auto-registration; the skill stays
-    # loadable via /skill <name>. The same predicate feeds the /skills + palette notes.
-    if skill_command_collision_note(name) is not None:
-        logger.warning("Skill %r generates slash command '/%s' which collides with a core Hermes command; "
-                       "skipping auto-registration. Use '/skill %s' instead.", name, cmd_name, name)
-        return
-    # Dedup on the slug too: "git_helper" and "git-helper" normalize the same.
-    # First-wins preserves project > local > external precedence.
-    cmd_key = f"/{cmd_name}"
-    if cmd_key in commands:
-        logger.warning("Skill %r maps to slash command %s already claimed by %r; keeping the first and skipping this one.",
-                       name, cmd_key, commands[cmd_key]["name"])
-        return
-    commands[cmd_key] = {"name": name, "description": description or f"Invoke the {name} skill",
-                         "skill_md_path": str(skill_md), "skill_dir": str(skill_md.parent)}
-
-
-def _profile_signature_from(signature: Optional[tuple]) -> Optional[tuple]:
-    """Strip project-tier roots from *signature* so workspaces under one profile share its cache."""
-    if not (isinstance(signature, tuple) and len(signature) == 3 and isinstance(signature[0], tuple)):
-        return None
-    from agent.skill_utils import TIER_PROJECT
-    from tools.skills_tool import skill_search_dirs
-    try:
-        roots, _ = skill_search_dirs()
-    except OSError:
-        return None
-    if len(roots) != len(signature[0]):
-        return None
-    global_roots = tuple(sig for (tier, _d), sig in zip(roots, signature[0]) if tier != TIER_PROJECT)
-    return (global_roots, signature[1], signature[2])
-
-
-def scan_skill_commands() -> dict[str, dict[str, Any]]:
-    """Scan skill dirs and return {"/skill-name": {name, description, skill_md_path, skill_dir}}.
-    Builds a local map and publishes once at the end: writing straight into the
-    global exposed partial results to overlapping scans, which then logged
-    bogus "already claimed" collisions against their own incumbents."""
-    if _skills_off():
-        return {}
-    platform, home, project = (
-        _resolve_skill_commands_platform(), _resolve_skill_commands_home(), _resolve_skill_commands_project(),
-    )
-    key = (platform, home, project)
-    # Taken BEFORE the scan: an install racing the scan moves it, so the next lookup rescans.
-    signature = _skill_dirs_signature()
-    profile_key = (platform, home)
-    profile_sig = _profile_signature_from(signature)
-    cached_profile: dict[str, Optional[tuple[dict, str, str]]] | None = None
-    if profile_sig is not None:
-        with _publish_lock:
-            # A direct scan_skill_commands() call on an already-fresh scope is an explicit rescan.
-            explicit_rescan = key in _skill_commands_by_key and _skill_commands_sig_by_key.get(key) == signature
-            if not explicit_rescan:
-                slot = _profile_skill_commands_by_key.get(profile_key)
-                if slot is not None and slot[0] == profile_sig:
-                    cached_profile = dict(slot[1])
-                    _profile_skill_commands_by_key.pop(profile_key, None)
-                    _profile_skill_commands_by_key[profile_key] = slot
+def _command_map(catalog, disabled: frozenset[str]) -> dict[str, dict[str, Any]]:
+    """``{"/slug": {name, description, skill_md_path, skill_dir}}`` for the skills a bare slash command can
+    name: the catalog's unique, offerable, enabled skills (a same-tier duplicate loads only by its exact
+    path via ``/skill a/one``). The offer gates (environment, required apps) are evaluated on every call
+    and key the memo, so an app that becomes available shows its skill; collisions log once per change."""
+    offered = tuple(entry for entry in catalog.entries
+                    if entry.status == "unique" and entry.name not in disabled and entry.record.offerable())
+    key = ("commands", tuple(map(id, offered)))
+    if key in catalog.views:
+        return catalog.views[key]
     commands: dict[str, dict[str, Any]] = {}
-    new_profile_entries: dict[str, Optional[tuple[dict, str, str]]] = {}
-    scan_ok = False
-    try:
-        from agent.skill_utils import TIER_PROJECT
-        from tools.skills_tool import _get_disabled_skill_names, _skill_catalog
-        disabled = _get_disabled_skill_names()
-        seen_names: set = set()
-        # Only names skill_view resolves to exactly this file get a /command: the shared catalog applies
-        # project > local > create_dir > external precedence (live profile dir, #67277) and leaves
-        # same-tier duplicates to their exact paths (`/skill a/one`), so a bare slug never guesses.
-        for entry in _skill_catalog():
-            if entry["status"] != "unique":
-                continue
-            path, path_str = Path(entry["path"]), str(entry["path"])
-            cacheable = profile_sig is not None and entry.get("tier") != TIER_PROJECT
-            try:
-                if cacheable and cached_profile is not None and path_str in cached_profile:
-                    _register_skill_command(path, cached_profile[path_str], disabled, seen_names, commands)
-                else:
-                    parsed = _scan_skill_md(path, disabled, seen_names, commands)
-                    if cacheable:
-                        new_profile_entries[path_str] = parsed
-            except Exception:
-                logger.debug("Skipping skill %s during command scan", path, exc_info=True)
-        scan_ok = True
-    except Exception:
-        logger.debug("Skill command scan failed", exc_info=True)
-    # Publish the scanned map atomically: a reader must see a consistent
-    # (key, map) pair. Only the publish/lookup pair is locked; the scan above
-    # (file I/O, deferred imports) stays outside it (#14536, #74574).
-    with _publish_lock:
-        if scan_ok and profile_sig is not None and (new_profile_entries or cached_profile is None):
-            existing = _profile_skill_commands_by_key.get(profile_key)
-            merged = dict(existing[1]) if (existing is not None and existing[0] == profile_sig) else {}
-            merged.update(new_profile_entries)
-            _profile_skill_commands_by_key.pop(profile_key, None)
-            _profile_skill_commands_by_key[profile_key] = (profile_sig, merged)
-            while len(_profile_skill_commands_by_key) > _MAX_CACHED_SCOPES:
-                _profile_skill_commands_by_key.pop(next(iter(_profile_skill_commands_by_key)), None)
-        _skill_commands_sig_by_key[key] = signature
-        _publish_scope(_skill_commands_by_key, key, commands)
+    for entry in offered:
+        name = entry.name
+        cmd_name = slugify_skill_name(name)
+        if not cmd_name:
+            continue
+        # A collision with a core command (name or alias) skips auto-registration; the skill stays
+        # loadable via /skill <name>. The same predicate feeds the /skills + palette notes.
+        if skill_command_collision_note(name) is not None:
+            logger.warning("Skill %r generates slash command '/%s' which collides with a core Hermes command; "
+                           "skipping auto-registration. Use '/skill %s' instead.", name, cmd_name, name)
+            continue
+        # "git_helper" and "git-helper" slug the same: the first in precedence order keeps it.
+        cmd_key = f"/{cmd_name}"
+        if cmd_key in commands:
+            logger.warning("Skill %r maps to slash command %s already claimed by %r; keeping the first and skipping this one.",
+                           name, cmd_key, commands[cmd_key]["name"])
+            continue
+        commands[cmd_key] = {"name": name, "description": entry.record.description or entry.record.summary[:80]
+                             or f"Invoke the {name} skill", "skill_md_path": str(entry.path), "skill_dir": str(entry.skill_dir)}
+    catalog.views[key] = commands
     return commands
 
 
-# The most scopes the change watcher signs per pass (each is one ~1 ms stat walk).
+# Scopes whose command map a client has seen: (platform, home, project) -> (signature, map). The change
+# watcher signs these scopes; /reload skills diffs against the map. Most recently used last.
+_published: OrderedDict[tuple, tuple[Optional[tuple], dict]] = OrderedDict()
+_last_interactive: OrderedDict[tuple, dict] = OrderedDict()
+_publish_lock = threading.Lock()
+# The most scopes the change watcher signs per pass, and the most scopes remembered.
 _MAX_WATCHED_SCOPES = 32
-# Scopes kept resident (LRU). Each distinct (platform, profile, project) keeps a whole command map; a
-# long-lived gateway visiting many repos would otherwise keep one per repo forever. An evicted scope
-# rescans on its next lookup, exactly as after /reload skills.
-_MAX_CACHED_SCOPES = 2 * _MAX_WATCHED_SCOPES
+_MAX_SCOPES = 2 * _MAX_WATCHED_SCOPES
+_reload_generation = 0
 
 
-# One recency order for every per-scope table: separate orders let a scope used recently in one table be
-# the oldest in another, so evicting by either dropped a live scope's /reload skills baseline.
-_scope_recency: dict[tuple, None] = {}
+def _remember(table: OrderedDict, key: tuple, value: Any) -> None:
+    """Caller holds ``_publish_lock``."""
+    table[key] = value
+    table.move_to_end(key)
+    while len(table) > _MAX_SCOPES:
+        table.popitem(last=False)
 
 
-def _publish_scope(table: Optional[dict], key: tuple, value: Any = None) -> None:
-    """Mark ``key`` most recently used (storing ``value`` in ``table`` unless it is None); past the cap,
-    the least recently used scope leaves every per-scope table together. Caller holds ``_publish_lock``."""
-    if table is not None:
-        table[key] = value
-    _scope_recency.pop(key, None)
-    _scope_recency[key] = None
-    while len(_scope_recency) > _MAX_CACHED_SCOPES:
-        stale = next(iter(_scope_recency))
-        for scoped in (_scope_recency, _skill_commands_by_key, _skill_commands_sig_by_key, _last_interactive_skill_commands_by_key):
-            scoped.pop(stale, None)
+def _scope_key() -> tuple:
+    return (_resolve_skill_commands_platform(), _resolve_skill_commands_home(), _resolve_skill_commands_project())
+
+
+def _skill_dirs_signature() -> Optional[tuple]:
+    """The current scope's change signature: the catalog key (roots and every SKILL.md's stat stamp), the
+    disabled set and the host OS. None when a root cannot be walked."""
+    from agent.skill_catalog import catalog_key
+    try:
+        return (catalog_key(), frozenset(get_disabled_skill_names()), sys.platform)
+    except OSError:
+        logger.debug("Skill dir signature failed", exc_info=True)
+        return None
+
+
+def get_skill_commands() -> dict[str, dict[str, Any]]:
+    """The slash-command map of the current scope (messaging platform, profile home, session project):
+    each sees its own ``platform_disabled`` / ``external_dirs`` / project skills, and a skill installed
+    from another terminal shows on the next call."""
+    if _skills_off():
+        return {}
+    from agent.skill_catalog import current_catalog
+    catalog = current_catalog()
+    disabled = frozenset(get_disabled_skill_names())
+    commands = _command_map(catalog, disabled)
+    key = _scope_key()
+    with _publish_lock:
+        _remember(_published, key, ((catalog.key, disabled, sys.platform), commands))
+        if key in _last_interactive:  # a scope in use keeps its /reload-skills baseline
+            _last_interactive.move_to_end(key)
+    return commands
+
+
+def published_skill_signature(key: tuple) -> Any:
+    """Signature the map for scope *key* was last served at (None when never served; no disk I/O)."""
+    with _publish_lock:
+        published = _published.get(key)
+    return published[0] if published else None
 
 
 def _recent_watched_scopes() -> list[tuple[str, Optional[str]]]:
-    """Up to ``_MAX_WATCHED_SCOPES`` unique ``(home, project)`` scopes, preferring most recently
-    used ones from ``_scope_recency`` and sorted for deterministic signature ordering."""
+    """Up to ``_MAX_WATCHED_SCOPES`` unique ``(home, project)`` scopes, most recently served first,
+    returned sorted for a deterministic signature."""
     with _publish_lock:
-        live = set(_skill_commands_by_key)
-        ordered = [k for k in reversed(_scope_recency) if k in live]
-        if len(ordered) < len(live):
-            seen_keys = set(ordered)
-            ordered.extend(k for k in _skill_commands_by_key if k not in seen_keys)
-    chosen: list[tuple[str, Optional[str]]] = []
-    seen_scopes: set[tuple[str, Optional[str]]] = set()
-    for _platform, home, project in ordered:
-        if not home:
-            continue
-        pair = (home, project)
-        if pair in seen_scopes:
-            continue
-        seen_scopes.add(pair)
-        chosen.append(pair)
-        if len(chosen) >= _MAX_WATCHED_SCOPES:
-            break
-    chosen.sort(key=lambda item: (item[0], "" if item[1] is None else item[1]))
-    return chosen
+        ordered = list(reversed(_published))
+    chosen = list(dict.fromkeys((home, project) for _platform, home, project in ordered if home))
+    return sorted(chosen[:_MAX_WATCHED_SCOPES], key=lambda item: (item[0], item[1] or ""))
 
 
 def published_scope_baseline_differs(home: str, project: Optional[str], live: Any) -> bool:
-    """Whether *live* (the watcher's signature for ``(home, project)``) differs from the baseline
-    the scope's command map was published at.
-
-    The change watcher only diffs scopes it already signed on its previous poll; a scope a client
-    fetched (publishing its map) just before a skill landed is new to the watcher, so the published
-    baseline is the only record of what that client saw. False when no baseline exists or any
-    baseline matches. Baselines published under another messaging platform carry that platform's
-    ``platform_disabled`` set, so only their tree and OS components are compared.
-    """
+    """Whether *live* (the watcher's signature for ``(home, project)``) differs from every signature a map
+    of that scope was served at. False when none was served. A map served under another messaging platform
+    carries that platform's ``platform_disabled`` set, so only its tree and OS parts are compared."""
     ambient = _resolve_skill_commands_platform()
     with _publish_lock:
-        baselines = [(platform, sig) for (platform, h, p), sig in _skill_commands_sig_by_key.items()
+        baselines = [(platform, sig) for (platform, h, p), (sig, _map) in _published.items()
                      if h == home and p == project and sig is not None]
     if not baselines:
         return False
     for platform, sig in baselines:
-        if platform == ambient:
-            if sig == live:
-                return False
-        elif (isinstance(sig, tuple) and isinstance(live, tuple) and len(sig) == len(live) == 3
-              and sig[0] == live[0] and sig[2] == live[2]):
+        if (sig == live) if platform == ambient else (isinstance(live, tuple) and sig[0] == live[0] and sig[2] == live[2]):
             return False
     return True
 
 
 def published_scopes_signature() -> tuple:
-    """Signature of every skill scope a session has resolved commands for, plus the ambient one.
-
-    One gateway serves sessions in several profiles and repos; each published ``(platform, home,
-    project)`` key names a scope whose roots (that profile's skills/external dirs, that repo's trusted
-    project skills) a viewer is looking at. The change watcher (``skills.changed``) compares this, so
-    an install in a session's repo B notifies viewers even when the gateway was launched in repo A.
-    Only command maps/catalogs refetch; a conversation's stored system prompt is never rebuilt.
-    """
+    """Signature of every scope a client has been served commands for, plus the ambient one. One gateway
+    serves sessions in several profiles and repos; the change watcher (``skills.changed``) compares this so
+    an install in a session's repo B notifies viewers even when the gateway was launched in repo A. Only
+    command maps refetch; a conversation's stored system prompt is never rebuilt."""
     from agent.runtime_cwd import reset_session_cwd, set_session_cwd
+    from agent.skill_catalog import walk_memo
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
-    from tools.skills_tool import root_signature_memo
-    scopes = _recent_watched_scopes()
-
-    # One memo for the whole pass: scopes of the same profile share that profile's skills root, and
-    # re-walking it per scope cost 27x the walk on a gateway serving many profiles (#146538).
-    with root_signature_memo():
+    with walk_memo():  # scopes of one profile share its roots: walk each root once per pass
         rows = [("", None, _skill_dirs_signature())]
-        for home, project in scopes:
+        for home, project in _recent_watched_scopes():
             home_token = set_hermes_home_override(home)
             # No project: an empty session cwd would fall back to the process cwd; "/" resolves no repo.
             cwd_token = set_session_cwd(project or os.path.sep)
@@ -635,67 +469,14 @@ def published_scopes_signature() -> tuple:
     return tuple(rows)
 
 
-def _skill_dirs_signature() -> Optional[tuple]:
-    """Stat-cheap change signature of every skill root (the catalog's own: the mtime and child names of
-    every directory the catalog walks, depth-bounded, plus the disabled set and the platform). None when
-    it cannot be computed (a root that cannot be stat'ed), which keeps the published map rather than
-    rescanning on every lookup. Any other error raises: the catalog scan itself takes the same signature
-    unguarded (``tools.skills_tool._skill_catalog``), and a swallowed bug would pin a stale map silently."""
-    from tools.skills_tool import _get_disabled_skill_names, skill_search_dirs, _skills_scan_signature
-    try:
-        roots, _active = skill_search_dirs()
-        return _skills_scan_signature([d for _tier, d in roots], _get_disabled_skill_names())
-    except OSError:
-        logger.debug("Skill dir signature failed", exc_info=True)
-        return None
-
-
-def get_skill_commands() -> dict[str, dict[str, Any]]:
-    """Return the current skill commands mapping (scan first if empty). Rescans
-    when the platform scope (one gateway serving Telegram and Discord) or the
-    active profile's home (Desktop profile switch) or the session's project root (two sessions in two
-    repos) changes, so each sees its own ``platform_disabled`` / ``external_dirs`` / project-skill view.
-
-    See #14536, #88023, #114359, #104849.
-    """
-    if _skills_off():
-        return {}
-    key = (_resolve_skill_commands_platform(), _resolve_skill_commands_home(), _resolve_skill_commands_project())
-    with _publish_lock:
-        cached = _skill_commands_by_key.get(key)
-        scanned_at = _skill_commands_sig_by_key.get(key)
-        if cached is not None:
-            _publish_scope(None, key)
-    if cached is not None:
-        # A skill installed or removed from another terminal moves the dir signature: rescan, so the
-        # long-lived gateway's palette and dispatch see it without /reload skills (CFG-8).
-        current = _skill_dirs_signature()
-        if current is None or scanned_at is None or current == scanned_at:
-            return cached
-    # Scan outside the lock — file I/O and deferred imports; concurrent scans
-    # are safe since each builds its own map.
-    return scan_skill_commands()
-
-
-# Plugin projection cache. The projection re-parses every plugin SKILL.md and sits on the
-# per-keystroke completion path (94 ms per Tab measured with 60 plugin skills), so it is reused
-# per profile home while its tag holds: the resolved Hermes home (plugin managers are home-keyed,
-# so profiles never share a registry) plus the registered qualified names (a plugin enable/disable/
-# install changes them). Bounded by ``_MAX_CACHED_SCOPES`` (LRU) so switching profiles A->B->A
-# stays warm instead of thrashing a single slot. ``reload_skills()`` drops it explicitly.
-_plugin_skill_commands_by_home: dict[str, tuple[tuple, dict[str, dict[str, Any]]]] = {}
-_reload_generation = 0
-
-
 def skill_commands_reload_generation() -> int:
     """Monotonic counter bumped on explicit skill/plugin-skill reloads."""
     return _reload_generation
 
 
-def published_skill_signature(key: tuple) -> Any:
-    """Published dir signature for *key* from memory (None when absent; zero disk I/O)."""
-    with _publish_lock:
-        return _skill_commands_sig_by_key.get(key)
+# Plugin skill projections per profile home, tagged with the registered qualified names: re-parsing every
+# plugin SKILL.md sits on the per-keystroke completion path.
+_plugin_skill_commands_by_home: OrderedDict[str, tuple[tuple, dict[str, dict[str, Any]]]] = OrderedDict()
 
 
 def invalidate_plugin_skill_commands() -> None:
@@ -707,12 +488,9 @@ def invalidate_plugin_skill_commands() -> None:
 
 
 def get_plugin_skill_commands() -> dict[str, dict[str, Any]]:
-    """Project enabled plugin skills into the interactive-only slash namespace (``/plugin:skill``).
-
-    Config disable lists (``skills.disabled``, ``plugins.disabled``) are applied on EVERY call, so a
-    config-only disable takes effect without a rescan.
-    """
-    from agent.skill_utils import get_disabled_skill_names
+    """Enabled plugin skills in the interactive-only slash namespace (``/plugin:skill``). The disable lists
+    (``skills.disabled``, ``plugins.disabled``) are applied on every call, so a config-only disable takes
+    effect without a rescan."""
     from hermes_cli.plugins import discover_plugins, get_plugin_manager
     from hermes_cli.plugins_content import plugin_skill_owners
     from hermes_cli.plugins_discovery import _get_disabled_plugins
@@ -722,32 +500,24 @@ def get_plugin_skill_commands() -> dict[str, dict[str, Any]]:
     manager = get_plugin_manager()
     metadata = manager.list_plugin_skill_metadata()
     home_key = str(get_hermes_home())
-    tag = (home_key, tuple(str(m.get("name") or "") for m in metadata))
+    tag = tuple(str(m.get("name") or "") for m in metadata)
     with _publish_lock:
         slot = _plugin_skill_commands_by_home.get(home_key)
-        is_fresh = slot is not None and slot[0] == tag
-        if is_fresh:
-            cached = slot[1]
-            _plugin_skill_commands_by_home.pop(home_key, None)
-            _plugin_skill_commands_by_home[home_key] = slot
-    if not is_fresh:
-        cached = _scan_plugin_skill_commands(manager, metadata, tag)
+    if slot is not None and slot[0] == tag:
+        cached = slot[1]
+    else:
+        cached = _scan_plugin_skill_commands(manager, metadata)
+        with _publish_lock:
+            _remember(_plugin_skill_commands_by_home, home_key, (tag, cached))
     disabled = get_disabled_skill_names()
     disabled_plugins = _get_disabled_plugins()
     if not disabled and not disabled_plugins:
         return cached
-    return {
-        key: info for key, info in cached.items()
-        if not (info["name"] in disabled or info["name"].split(":", 1)[1] in disabled
-                or plugin_skill_owners(manager, info["name"]) & disabled_plugins)
-    }
+    return {key: info for key, info in cached.items()
+            if not (plugin_skill_disabled(info["name"], disabled) or plugin_skill_owners(manager, info["name"]) & disabled_plugins)}
 
 
-def _scan_plugin_skill_commands(manager, metadata: list, tag: tuple) -> dict[str, dict[str, Any]]:
-    """Build the plugin skill projection and publish it with its tag atomically."""
-    from agent.skill_utils import SkillManifest
-    from tools.skills_tool import skill_matches_apps, skill_matches_environment, skill_matches_platform
-
+def _scan_plugin_skill_commands(manager, metadata: list) -> dict[str, dict[str, Any]]:
     commands: dict[str, dict[str, Any]] = {}
     for entry in metadata:
         qualified = str(entry.get("name") or "").strip()
@@ -757,11 +527,8 @@ def _scan_plugin_skill_commands(manager, metadata: list, tag: tuple) -> dict[str
         if skill_md is None or not skill_md.is_file():
             continue
         manifest = SkillManifest.read(skill_md)
-        if not isinstance(manifest, SkillManifest):
-            continue
-        parsed = manifest.frontmatter
         # Offer from the file we will actually load, not registration-time hints.
-        if not (skill_matches_platform(parsed) and skill_matches_environment(parsed) and skill_matches_apps(parsed)):
+        if not isinstance(manifest, SkillManifest) or not skill_offerable(manifest.frontmatter):
             continue
         key = f"/{qualified.lower()}"
         if skill_command_collision_note(qualified) is not None or key in commands:
@@ -773,11 +540,6 @@ def _scan_plugin_skill_commands(manager, metadata: list, tag: tuple) -> dict[str
             "skill_identifier": qualified, "skill_md_path": str(skill_md),
             "skill_dir": str(skill_md.parent), "source": "plugin",
         }
-    with _publish_lock:
-        _plugin_skill_commands_by_home.pop(tag[0], None)
-        _plugin_skill_commands_by_home[tag[0]] = (tag, commands)
-        while len(_plugin_skill_commands_by_home) > _MAX_CACHED_SCOPES:
-            _plugin_skill_commands_by_home.pop(next(iter(_plugin_skill_commands_by_home)), None)
     return commands
 
 
@@ -799,10 +561,9 @@ def get_interactive_skill_commands() -> dict[str, dict[str, Any]]:
     messaging/native command menus (plugin skills are CLI/TUI/desktop only)."""
     if _skills_off():
         return {}
-    identity = (_resolve_skill_commands_platform(), _resolve_skill_commands_home(), _resolve_skill_commands_project())
     commands = _merge_interactive_skill_commands(get_skill_commands(), get_plugin_skill_commands())
     with _publish_lock:
-        _publish_scope(_last_interactive_skill_commands_by_key, identity, dict(commands))
+        _remember(_last_interactive, _scope_key(), dict(commands))
     return commands
 
 
@@ -823,42 +584,24 @@ def command_snapshot(cmds: dict[str, dict[str, Any]]) -> dict[str, str]:
 
 
 def reload_skills() -> dict[str, Any]:
-    """Re-scan skill dirs and return a diff of the slash-command map (``added``
-    / ``removed`` / ``unchanged`` / ``total`` / ``commands``; descriptions are the
-    full frontmatter field). Does NOT invalidate the skills system-prompt cache:
-    skills are called by name, so ``/reload skills`` costs no cache reset. The
-    plugin projection is rebuilt too, so a plugin enabled/disabled/installed
-    since the last scan shows up without a restart."""
-    key = (_resolve_skill_commands_platform(), _resolve_skill_commands_home(), _resolve_skill_commands_project())
+    """Re-read the skill roots and return a diff of the slash-command map against what this scope last
+    showed (``added`` / ``removed`` / ``unchanged`` / ``total`` / ``commands``). The plugin projection is
+    rebuilt too, so a plugin enabled, disabled or installed since shows up without a restart. A stored
+    system prompt is never rebuilt: skills are called by name."""
+    from agent.skill_catalog import forget_catalogs
+    key = _scope_key()
     with _publish_lock:
-        before_commands = _last_interactive_skill_commands_by_key.get(key)
-        _publish_scope(None, key)
-    if before_commands is None:
-        # Preserve only a previously published view. A first-ever reload has
-        # no before-state, so discoveries correctly appear as additions.
-        with _publish_lock:
-            before_commands = dict(_skill_commands_by_key.get(key, {}))
-            cached_plugin = _plugin_skill_commands_by_home.get(key[1])
-            if cached_plugin is not None:
-                for command, info in cached_plugin[1].items():
-                    if command not in before_commands:
-                        before_commands[command] = info
-    before = command_snapshot(before_commands)
-    with _publish_lock:
-        # Clear the entire multi-slot cache: a skill edit could affect any
-        # platform/profile combination, so every cached identity must rescan.
-        _skill_commands_by_key.clear()
-        _skill_commands_sig_by_key.clear()
-        _profile_skill_commands_by_key.clear()
-    from tools.skills_tool import clear_skills_cache
-    clear_skills_cache()  # the scan reads the shared catalog; an explicit reload must not hit its TTL
+        before_commands = _last_interactive.get(key)
+        if before_commands is None:
+            published = _published.get(key)
+            before_commands = dict(published[1]) if published else {}
+            plugin_slot = _plugin_skill_commands_by_home.get(key[1])
+            for command, info in (plugin_slot[1] if plugin_slot else {}).items():
+                before_commands.setdefault(command, info)
+    forget_catalogs()
     invalidate_plugin_skill_commands()
-    new_commands = scan_skill_commands()
-    effective_commands = _merge_interactive_skill_commands(new_commands, get_plugin_skill_commands())
-    after = command_snapshot(effective_commands)
-    result = diff_command_snapshots(before, after)
-    with _publish_lock:
-        _publish_scope(_last_interactive_skill_commands_by_key, key, effective_commands)
+    effective_commands = get_interactive_skill_commands()
+    result = diff_command_snapshots(command_snapshot(before_commands), command_snapshot(effective_commands))
     result["commands"] = len(effective_commands)
     return result
 

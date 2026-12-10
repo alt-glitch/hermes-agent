@@ -11,7 +11,7 @@ from unittest.mock import patch
 from tools.skills_sync import (
     _get_bundled_dir,
     _read_manifest,
-    read_skill_name,
+    skill_name_of,
     _write_manifest,
     _discover_bundled_skills,
     dir_hash,
@@ -114,16 +114,16 @@ class TestReadSkillName:
         skill_md = tmp_path / "SKILL.md"
 
         skill_md.write_text("---\nname: audiocraft-audio-generation\n---\n# Skill")
-        assert read_skill_name(skill_md, "audiocraft") == "audiocraft-audio-generation"
+        assert skill_name_of(skill_md, "audiocraft") == "audiocraft-audio-generation"
 
         skill_md.write_text('---\nname: "serving-llms-vllm"\n---\n')
-        assert read_skill_name(skill_md, "vllm") == "serving-llms-vllm"
+        assert skill_name_of(skill_md, "vllm") == "serving-llms-vllm"
 
         skill_md.write_text("# Just a heading\nNo frontmatter here")
-        assert read_skill_name(skill_md, "my-skill") == "my-skill"
+        assert skill_name_of(skill_md, "my-skill") == "my-skill"
 
         skill_md.write_text("---\nname:\n---\n")
-        assert read_skill_name(skill_md, "fallback") == "fallback"
+        assert skill_name_of(skill_md, "fallback") == "fallback"
 
     def test_discover_uses_frontmatter_name(self, tmp_path):
         skill_dir = tmp_path / "category" / "audiocraft"

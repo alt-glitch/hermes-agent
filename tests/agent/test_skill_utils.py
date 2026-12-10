@@ -12,8 +12,9 @@ from agent.skill_utils import (
     parse_config_string_list,
     parse_frontmatter,
     resolve_skill_config_values,
-    skill_matches_platform,
+    skill_matches_platform_list,
 )
+from tests._fixtures.skills_root import skills_root_at
 
 
 
@@ -58,7 +59,6 @@ skills:
         return real_load(stream)
 
     monkeypatch.setenv("HERMES_HOME", str(hermes_home))
-    skill_utils._external_dirs_cache_clear()
     # The file config backend parses through utils.fast_safe_load.
     monkeypatch.setattr(utils, "fast_safe_load", counting_load)
 
@@ -431,16 +431,14 @@ class TestNormalizeSkillLookupName:
     def test_absolute_via_symlink_uses_lexical_relative_path(self, tmp_path, monkeypatch):
         from agent.skill_utils import normalize_skill_lookup_name
 
-        skills_dir = tmp_path / "skills"
-        skills_dir.mkdir()
+        from hermes_constants import get_skills_dir
         external = tmp_path / "external" / "my-skill"
         external.mkdir(parents=True)
-        link = skills_dir / "my-skill"
+        link = get_skills_dir() / "my-skill"
         try:
             link.symlink_to(external)
         except OSError:
             pytest.skip("Symlinks not supported")
-        monkeypatch.setattr("tools.skills_tool.SKILLS_DIR", skills_dir)
         assert normalize_skill_lookup_name(str(link)) == "my-skill"
 
 
@@ -497,8 +495,8 @@ class TestParseFrontmatterBOM:
         expected = sys.platform == "darwin"
         plain_fm, _ = parse_frontmatter(self.SKILL)
         bom_fm, _ = parse_frontmatter("\ufeff" + self.SKILL)
-        assert skill_matches_platform(plain_fm) is expected
-        assert skill_matches_platform(bom_fm) is expected
+        assert skill_matches_platform_list(plain_fm.get("platforms")) is expected
+        assert skill_matches_platform_list(bom_fm.get("platforms")) is expected
 
 
 

@@ -119,7 +119,7 @@ def activity_count(record: dict[str, Any]) -> int:
 def _read_bundled_names() -> set[str]:
     """Built-in names: ``.bundled_manifest`` ("name:hash" per line) plus the curator suppression list, which
     only ever records built-ins; a pruned built-in whose manifest entry an older sync cleaned after the
-    catalog dropped it is still not agent-authored (#95415). Empty if both are missing/unreadable."""
+    catalog dropped it is still not agent-authored. Empty if both are missing/unreadable."""
     lines = _read_lines(_skills_dir() / ".bundled_manifest", "Failed to read bundled manifest: %s")
     return {n for n in (line.split(":", 1)[0].strip() for line in lines) if n} | read_suppressed_names()
 
@@ -263,7 +263,7 @@ def _is_curator_managed_record(record: Any) -> bool:
     """``created_by`` is a curator-management OPT-IN flag, not proof of authorship (``curator adopt`` flips it);
     the key name is kept because it lives in every user's ``.usage.json``.
 
-    NAMING (issue #67140): the on-disk field is ``created_by``, which reads like provenance but is consumed
+    NAMING: the on-disk field is ``created_by``, which reads like provenance but is consumed
     as a **curator-management opt-in policy flag**. The two are not the same question:
     """
     return isinstance(record, dict) and (record.get("created_by") == "agent" or record.get("agent_created") is True)
@@ -366,7 +366,7 @@ def _locked_update(skill_name: str, op: Callable[[dict[str, Any]], Any], fail_lo
                    guard: Optional[Callable[[], bool]] = None) -> Any:
     """*op(data)* on the sidecar through ``update_store``, which saves only what *op* changed; *guard*
     runs before locking. None when the guard failed or anything raised (DEBUG-logged via *fail_log*):
-    a damaged sidecar refuses the write, since saving over it would erase the user's locks (#147986)."""
+    a damaged sidecar refuses the write, since saving over it would erase the user's locks."""
     try:
         if guard is not None and not guard():
             return None
@@ -395,7 +395,7 @@ def seed_record_if_missing(skill_name: str) -> None:
 def reanchor_clock(skill_name: str) -> None:
     """Start a skill's inactivity clock NOW, once. Telemetry writes a record the moment a bundled skill is
     seeded, so by the curator's first sight ``created_at`` can be months old and every never-used built-in
-    goes stale on that first pass (#79295); ``first_seen_at`` marks the clock as anchored so later runs age
+    goes stale on that first pass; ``first_seen_at`` marks the clock as anchored so later runs age
     it normally. A record the bug already marked stale is reactivated — the staleness was the artifact."""
     def _apply(rec: dict[str, Any]) -> None:
         rec["created_at"] = rec["first_seen_at"] = _now_iso()
@@ -543,11 +543,8 @@ def set_state(skill_name: str, state: str) -> None:
 
 
 def set_pinned(skill_name: str, pinned: bool) -> bool:
-    """False when the write did not land (not curation-eligible).
-
-    (skill not curation-eligible), True on success — so callers can report failure instead of a false
-    success (issue #92993).
-    """
+    """True when the write landed, False when it did not (the skill is not curation-eligible), so callers
+    can report failure instead of a false success."""
     return _set_field(skill_name, "pinned", bool(pinned))
 
 
@@ -569,7 +566,7 @@ def is_locked(skill_name: str) -> bool:
 def locked_skill_names(strict: bool = False) -> list[str]:
     """Names carrying ``locked: true``. Best-effort by default (a corrupt sidecar reads as []), because
     listings and curator rows must not break; *strict* re-raises instead, for the write guards, which
-    cannot read an unknown lock set as "nothing is locked" (#147986)."""
+    cannot read an unknown lock set as "nothing is locked"."""
     data = _load_usage_strict() if strict else load_usage()
     return sorted(name for name, rec in data.items() if rec.get("locked"))
 
@@ -726,7 +723,7 @@ def provenance(skill_name: str) -> str:
     """'hub' | 'bundled' | 'external' | 'agent'.
 
     'external' covers skills mounted from ``skills.external_dirs`` and absent from the local
-    store — externally authored, not learned from the user (#108032). 'agent' keeps covering
+    store — externally authored, not learned from the user. 'agent' keeps covering
     agent-authored AND local hand-made skills — the ones the user may edit/delete from the UI
     (external skills stay foreground-editable in place by design, commit 8c8fc6c1ec; the label
     split is about origin, not mutability)."""

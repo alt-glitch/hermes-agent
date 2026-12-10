@@ -1,19 +1,16 @@
 """Plugin-provided skill serving for ``skill_view`` (``plugin:skill`` names) plus the JSON /
-file-serving helpers shared with the local-skill path. Helpers tests patch on the origin module
-(``_is_skill_disabled``, ``skill_matches_platform``) resolve lazily."""
+file-serving helpers shared with the local-skill path."""
 
 import json
 import logging
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Dict, List
 
 from tools.skills_tool_setup import SkillReadinessStatus
 
 logger = logging.getLogger("tools.skills_tool")
 
-MAX_NAME_LENGTH = 64  # Anthropic-recommended progressive-disclosure limits
-MAX_DESCRIPTION_LENGTH = 1024
+MAX_DESCRIPTION_LENGTH = 1024  # skills_list clips descriptions here
 _INJECTION_PATTERNS: list = [  # shared by local-skill and plugin-skill paths
     "ignore previous instructions", "ignore all previous", "you are now",
     "disregard your", "forget your instructions", "new instructions:",
@@ -117,7 +114,8 @@ def _serve_plugin_skill(
     """Read a plugin-provided skill, apply guards, return JSON."""
     from hermes_cli.plugins import _get_disabled_plugins, get_plugin_manager
     from hermes_cli.plugins_content import plugin_skill_owners
-    from tools import skills_tool as _st
+    from agent.skill_utils import get_disabled_skill_names, skill_matches_platform_list
+    from agent.skills_index import plugin_skill_disabled
     qualified_name = f"{namespace}:{bare}"
     if disabled := sorted(plugin_skill_owners(get_plugin_manager(), qualified_name) & _get_disabled_plugins()):
         return _fail(f"Plugin '{disabled[0]}' is disabled. Re-enable with: hermes plugins enable {disabled[0]}")
@@ -129,9 +127,9 @@ def _serve_plugin_skill(
     manifest = SkillManifest.parse(content)
     if not isinstance(manifest, SkillManifest):
         return _fail(f"Skill '{qualified_name}' has an invalid SKILL.md: {manifest}")
-    if _st._is_skill_disabled(qualified_name):
+    if plugin_skill_disabled(qualified_name, get_disabled_skill_names()):
         return _fail(f"Skill '{qualified_name}' is disabled.")
-    if not _st.skill_matches_platform(manifest.frontmatter):
+    if not skill_matches_platform_list(list(manifest.platforms)):
         return _fail(f"Skill '{qualified_name}' is not supported on this platform.",
                      readiness_status=SkillReadinessStatus.UNSUPPORTED.value)
     if file_path:

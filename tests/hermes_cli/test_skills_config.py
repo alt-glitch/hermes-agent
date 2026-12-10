@@ -1,5 +1,8 @@
 """Tests for hermes_cli/skills_config.py and skills_tool disabled filtering."""
+import os
+from pathlib import Path
 from unittest.mock import patch
+from tests._fixtures.skills_root import skills_root_at
 
 
 # ---------------------------------------------------------------------------
@@ -38,35 +41,24 @@ class TestSaveDisabledSkills:
 
 
 # ---------------------------------------------------------------------------
-# _is_skill_disabled
+# get_disabled_skill_names — per-platform lists
 # ---------------------------------------------------------------------------
 
 class TestIsSkillDisabled:
+    def test_platform_disabled(self, tmp_path, monkeypatch):
+        (tmp_path / "config.yaml").write_text(
+            "skills:\n  disabled: [a/one]\n  platform_disabled:\n    telegram: [tg-skill]\n")
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        from agent.skill_utils import get_disabled_skill_names
+        assert get_disabled_skill_names(platform="telegram") == {"a/one", "tg-skill"}
+        assert get_disabled_skill_names(platform="cli") == {"a/one"}
 
-
-    @patch("hermes_cli.config.load_config")
-    def test_platform_disabled(self, mock_load):
-        mock_load.return_value = {"skills": {
-            "disabled": ["a/one"],
-            "platform_disabled": {"telegram": ["tg-skill"]}
-        }}
-        from tools.skills_tool import _is_skill_disabled
-        assert _is_skill_disabled("tg-skill", platform="telegram") is True
-        # Any of several identifiers (declared name, duplicate's load path) disables.
-        assert _is_skill_disabled("other", "tg-skill", platform="telegram") is True
-        assert _is_skill_disabled("dup-demo", "a/one", platform="cli") is True
-        assert _is_skill_disabled("other", "x", platform="telegram") is False
-
-
-
-    @patch("hermes_cli.config.load_config")
-    @patch.dict("os.environ", {"HERMES_PLATFORM": "discord"})
-    def test_env_var_platform(self, mock_load):
-        mock_load.return_value = {"skills": {
-            "platform_disabled": {"discord": ["discord-skill"]}
-        }}
-        from tools.skills_tool import _is_skill_disabled
-        assert _is_skill_disabled("discord-skill") is True
+    def test_env_var_platform(self, tmp_path, monkeypatch):
+        (tmp_path / "config.yaml").write_text("skills:\n  platform_disabled:\n    discord: [discord-skill]\n")
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        monkeypatch.setenv("HERMES_PLATFORM", "discord")
+        from agent.skill_utils import get_disabled_skill_names
+        assert get_disabled_skill_names() == {"discord-skill"}
 
 
 # ---------------------------------------------------------------------------
@@ -139,22 +131,15 @@ class TestGetDisabledSkillNames:
 # ---------------------------------------------------------------------------
 
 class TestFindAllSkillsFiltering:
-    @patch("tools.skills_tool._get_disabled_skill_names", return_value={"my-skill"})
-    @patch("tools.skills_tool.skill_matches_platform", return_value=True)
-    def test_disabled_skill_excluded(self, mock_platform, mock_disabled, tmp_path, monkeypatch):
+    def test_disabled_skill_excluded(self, tmp_path, monkeypatch):
         skill_dir = tmp_path / "my-skill"
         skill_dir.mkdir()
-        skill_md = skill_dir / "SKILL.md"
-        skill_md.write_text("---\nname: my-skill\ndescription: A test skill\n---\nContent")
-        # Point SKILLS_DIR at the real tempdir so iter_skill_index_files
-        # (which uses os.walk) can actually find the file.
-        import tools.skills_tool as _st
-        import agent.skill_utils as _su
-        monkeypatch.setattr(_st, "SKILLS_DIR", tmp_path)
-        monkeypatch.setattr(_su, "get_external_skills_dirs", list)
+        (skill_dir / "SKILL.md").write_text("---\nname: my-skill\ndescription: A test skill\n---\nContent")
+        skills_root_at(tmp_path)
+        (Path(os.environ["HERMES_HOME"]) / "config.yaml").write_text("skills:\n  disabled: [my-skill]\n")
         from tools.skills_tool import find_all_skills
-        skills = find_all_skills()
-        assert not any(s["name"] == "my-skill" for s in skills)
+        assert not any(s["name"] == "my-skill" for s in find_all_skills())
+        assert any(s["name"] == "my-skill" for s in find_all_skills(skip_disabled=True))
 
 
 # ---------------------------------------------------------------------------

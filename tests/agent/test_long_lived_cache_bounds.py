@@ -83,20 +83,19 @@ def test_codex_context_memos_keep_the_newest_128_tokens(monkeypatch):
     assert len(mm._codex_oauth_context_cache) == 128 and "tok1" in mm._codex_oauth_context_cache
 
 
-def test_skill_command_scopes_are_lru_bounded_and_recent_scope_stays_warm(monkeypatch):
-    import tools.skills_tool as st
-    project = {"value": "/repo/0"}
-    monkeypatch.setattr(sc, "_skill_commands_by_key", {})
-    monkeypatch.setattr(sc, "_skill_commands_sig_by_key", {})
-    monkeypatch.setattr(sc, "_last_interactive_skill_commands_by_key", {})
-    monkeypatch.setattr(sc, "_scope_recency", {})
+def _one_profile_many_projects(monkeypatch, project):
+    from collections import OrderedDict
+    monkeypatch.setattr(sc, "_published", OrderedDict())
+    monkeypatch.setattr(sc, "_last_interactive", OrderedDict())
     monkeypatch.setattr(sc, "_resolve_skill_commands_platform", lambda: "local")
     monkeypatch.setattr(sc, "_resolve_skill_commands_home", lambda: "/home/profile")
     monkeypatch.setattr(sc, "_resolve_skill_commands_project", lambda: project["value"])
-    monkeypatch.setattr(sc, "_skill_dirs_signature", lambda: ("sig",))
+
+
+def test_skill_command_scopes_are_lru_bounded_and_recent_scope_stays_warm(monkeypatch):
+    project = {"value": "/repo/0"}
+    _one_profile_many_projects(monkeypatch, project)
     monkeypatch.setattr(sc, "get_plugin_skill_commands", dict)
-    scans = []
-    monkeypatch.setattr(st, "_skill_catalog", lambda: scans.append(project["value"]) or [])
 
     for i in range(200):
         project["value"] = "/repo/0"  # the scope a live session keeps using
@@ -104,13 +103,9 @@ def test_skill_command_scopes_are_lru_bounded_and_recent_scope_stays_warm(monkey
         project["value"] = f"/repo/{i + 1}"
         sc.get_interactive_skill_commands()
 
-    for table in (sc._skill_commands_by_key, sc._skill_commands_sig_by_key, sc._last_interactive_skill_commands_by_key):
-        assert len(table) <= 2 * sc._MAX_WATCHED_SCOPES
+    for table in (sc._published, sc._last_interactive):
+        assert len(table) <= sc._MAX_SCOPES
         assert ("local", "/home/profile", "/repo/0") in table
-    assert scans.count("/repo/0") == 1  # never evicted, never rescanned
-
-    project["value"] = "/repo/1"  # long evicted: rescans on its next use, same map as before
-    assert sc.get_skill_commands() == {} and scans.count("/repo/1") == 2
 
 
 def test_async_aux_semaphores_do_not_outlive_their_event_loop(monkeypatch):
@@ -181,22 +176,15 @@ def test_heal_counters_are_lru_bounded_and_no_session_is_ever_renotified(monkeyp
 
 
 def test_skill_scope_used_through_dispatch_keeps_its_reload_baseline(monkeypatch):
-    import tools.skills_tool as st
     project = {"value": "/repo/live"}
-    for name in ("_skill_commands_by_key", "_skill_commands_sig_by_key", "_last_interactive_skill_commands_by_key", "_scope_recency"):
-        monkeypatch.setattr(sc, name, {}, raising=False)
-    monkeypatch.setattr(sc, "_resolve_skill_commands_platform", lambda: "local")
-    monkeypatch.setattr(sc, "_resolve_skill_commands_home", lambda: "/home/profile")
-    monkeypatch.setattr(sc, "_resolve_skill_commands_project", lambda: project["value"])
-    monkeypatch.setattr(sc, "_skill_dirs_signature", lambda: ("sig",))
+    _one_profile_many_projects(monkeypatch, project)
     monkeypatch.setattr(sc, "get_plugin_skill_commands", lambda: {"/plugin:stable": {"name": "plugin:stable", "description": "same"}})
-    monkeypatch.setattr(st, "_skill_catalog", list)
 
     sc.get_interactive_skill_commands()  # the live scope's palette view: its /reload-skills baseline
-    for i in range(sc._MAX_CACHED_SCOPES - 1):
+    for i in range(sc._MAX_SCOPES - 1):
         project["value"] = f"/repo/{i}"
         sc.get_interactive_skill_commands()
-    sc.reload_skills()  # another session's /reload-skills empties the command maps, not the baselines
+    sc.reload_skills()  # another session's /reload-skills
     project["value"] = "/repo/live"
     sc.get_skill_commands()  # the live session keeps dispatching
     project["value"] = "/repo/new"
@@ -205,4 +193,4 @@ def test_skill_scope_used_through_dispatch_keeps_its_reload_baseline(monkeypatch
     project["value"] = "/repo/live"
     result = sc.reload_skills()
     assert result["added"] == [] and result["unchanged"] == ["plugin:stable"]
-    assert ("local", "/home/profile", "/repo/0") not in sc._last_interactive_skill_commands_by_key
+    assert ("local", "/home/profile", "/repo/0") not in sc._last_interactive

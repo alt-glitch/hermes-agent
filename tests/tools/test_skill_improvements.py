@@ -13,6 +13,7 @@ from tools.skill_manager_tool import (
     _write_file,
     skill_manage,
 )
+from tests._fixtures.skills_root import skills_root_at
 
 
 SKILL_CONTENT = """\
@@ -39,7 +40,7 @@ class TestFuzzyPatchSkill:
     def setup_skills(self, tmp_path, monkeypatch):
         skills_dir = tmp_path / "skills"
         skills_dir.mkdir()
-        monkeypatch.setattr("tools.skills_tool.SKILLS_DIR", skills_dir)
+        skills_root_at(skills_dir)
         monkeypatch.setenv("HERMES_HOME", str(tmp_path))
         self.skills_dir = skills_dir
 

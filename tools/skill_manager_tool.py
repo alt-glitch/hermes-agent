@@ -17,13 +17,14 @@ import re
 import shutil
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Optional
 
 
 from utils import atomic_write_text, is_truthy_value
 from hermes_constants import get_default_hermes_root
 from hermes_cli.config import cfg_get
 from agent.skill_utils import (
+    AMBIGUOUS_SKILL_PREFIX,
     ManifestError,
     SkillManifest,
     extract_skill_description,
@@ -31,7 +32,6 @@ from agent.skill_utils import (
     is_excluded_skill_path,
     is_skill_description_truncated_for_prompt,
     iter_skill_index_files,
-    skill_name_of,
     SKILL_PROMPT_DESC_LIMIT)
 from tools.skill_manager_guards import (
     _background_review_delete_guard, _background_review_preflight, _background_review_read_before_write_guard,
@@ -42,7 +42,8 @@ from tools.skill_manager_batch import (
 from tools.skill_manager_scan import (
     _background_origin, _introduced_findings, _replaying_background_write, _scan_baseline)
 from tools.skills_guard import scan_skill, should_allow_install, format_scan_report
-from tools.skills_tool import _skills_dir
+from hermes_constants import get_skills_dir as _skills_dir
+from agent.skill_catalog import Ambiguous, SkillEntry, current_catalog
 from tools.skill_usage import _held_locks, skill_file_lock
 
 logger = logging.getLogger(__name__)
@@ -239,66 +240,11 @@ def _iter_skill_dirs(root: Path):
 
 
 def _find_skill(name: str) -> Optional[dict[str, Any]]:
-    """Find a skill (local skills dir, then skills.external_dirs) -> ``{"path": Path}`` | None.
-
-    Accepts the bare dir name (``axolotl``; matches category-nested skills too) and the
-    categorized relative path (``mlops/axolotl``) — the two forms skill_view resolves. The
-    categorized form matches RELATIVE to the local root only (relative_to raises for external dirs).
-
-    As a last resort the frontmatter ``name:`` is matched too, so the name ``skills list``
-    and the dashboard display (frontmatter name wins over the directory name there)
-    resolves everywhere instead of failing with a misleading "not found in active
-    profile" error when the two names diverge. Directory-name matches keep priority —
-    a frontmatter match is only considered after the whole scan found no
-    directory/categorized match, so one skill's frontmatter cannot shadow another
-    skill's directory. A display name held by two or more distinct skills resolves to
-    nothing: like skill_view's same-tier collision refusal, refusing to guess beats
-    silently mutating the wrong skill; the directory name still resolves."""
-    from agent.skill_utils import get_all_skills_dirs
-    local_root = None
-    if "/" in name or "\\" in name:
-        try:
-            local_root = _skills_dir().resolve()
-        except OSError:
-            logger.debug(
-                "skills dir resolve failed; categorized lookups fall back to the unresolved path",
-                exc_info=True)
-            local_root = _skills_dir()
-    display_matches: list[Path] = []
-    seen_display: set = set()
-    for skills_dir in get_all_skills_dirs():
-        if not skills_dir.exists():
-            continue
-        is_local = False
-        if local_root is not None:
-            try:
-                is_local = skills_dir.resolve() == local_root
-            except OSError:
-                is_local = skills_dir == local_root
-        for skill_dir in _iter_skill_dirs(skills_dir):
-            if skill_dir.name == name:
-                return {"path": skill_dir}
-            if local_root is not None and (
-                (is_local and skill_dir.relative_to(skills_dir).as_posix() == name)
-                or ((resolved := skill_dir.resolve()).is_relative_to(local_root)
-                    and resolved.relative_to(local_root).as_posix() == name)  # POSIX form
-            ):
-                return {"path": skill_dir}
-            if skill_name_of(skill_dir / "SKILL.md", "") == name:
-                key = skill_dir / "SKILL.md"
-                with suppress(Exception):
-                    key = key.resolve()
-                if key not in seen_display:
-                    seen_display.add(key)
-                    display_matches.append(skill_dir)
-    if len(display_matches) == 1:
-        return {"path": display_matches[0]}
-    if display_matches:
-        logger.warning(
-            "Skill display name '%s' is ambiguous (%d skills claim it: %s) — refusing to guess; "
-            "resolve it by directory name instead",
-            name, len(display_matches), "; ".join(str(p) for p in display_matches))
-    return None
+    """The skill *name* resolves to, exactly as skill_view resolves it (declared name, directory name or
+    root-relative path, over every tier) -> ``{"path": skill_dir}``, or None when nothing or several
+    same-tier skills answer to it."""
+    found = current_catalog().lookup(name)
+    return {"path": found.skill_dir} if isinstance(found, SkillEntry) else None
 
 
 def _find_skill_in_other_profiles(name: str) -> list[tuple[str, Path]]:
@@ -392,10 +338,13 @@ def _resolve_supporting_file(skill_dir: Path, file_path: str):
 def _locate_for_write(name: str, action: str, not_found_suffix: str = ""):
     """Find the skill; a delete also runs the background-review delete guard -> ``(skill_dir, None)``
     | ``(None, error_dict)``."""
-    existing = _find_skill(name)
-    if not existing:
+    found = current_catalog().lookup(name)
+    if isinstance(found, Ambiguous):
+        return None, _err(f"{AMBIGUOUS_SKILL_PREFIX}'{name}': use one of {', '.join(found.load_names)}. "
+                          "Different skills share this name in the same skills directory tier; refusing to guess.")
+    if found is None:
         return None, _err(_skill_not_found_error(name, not_found_suffix))
-    skill_dir = existing["path"]
+    skill_dir = found.skill_dir
     guard = _background_review_delete_guard(name, skill_dir) if action == "delete" else None
     return (None, guard) if guard else (skill_dir, None)
 
@@ -763,9 +712,6 @@ def _record_success(action, name, result, *, file_path, absorbed_into, task_id,
         _ledger.record_mutation(
             action, name, before=ledger_before if ledger_before is not None else [],
             after_root=_post["path"] if _post else None, evidence=_evidence)
-    with suppress(Exception):
-        from agent.prompt_builder import clear_skills_system_prompt_cache
-        clear_skills_system_prompt_cache(clear_snapshot=True)
     # Curator telemetry: only the background review fork marks a skill agent-created
     # (foreground creates belong to the user). A recoverable curator archive keeps its
     # record as STATE_ARCHIVED (`hermes curator status`/`restore`); only a hard delete forgets.

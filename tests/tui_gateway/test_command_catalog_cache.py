@@ -12,6 +12,7 @@ import tools.skills_tool as st
 from tests.waiting import wait_until
 from tui_gateway import command_discovery as cd
 from tui_gateway import server
+from tests._fixtures.skills_root import skills_root_at
 
 
 def _write_skill(skills_dir: Path, name: str) -> None:
@@ -46,12 +47,7 @@ def catalog_env(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "_hermes_home", str(home))
     monkeypatch.setattr(server, "_served_profile_homes", set())
     monkeypatch.setattr(server, "_cfg_cache", None)
-    monkeypatch.setattr(st, "SKILLS_DIR", skills_dir)
-    monkeypatch.setattr(sc, "_skill_commands_by_key", {})
-    monkeypatch.setattr(sc, "_skill_commands_sig_by_key", {})
-    monkeypatch.setattr(sc, "_profile_skill_commands_by_key", {})
-    monkeypatch.setattr(sc, "_scope_recency", {})
-    st.clear_skills_cache()
+    skills_root_at(skills_dir)
     _clear_catalog_cache()
 
     events: list[tuple[str, dict | None]] = []
@@ -81,14 +77,14 @@ def test_stale_catalog_returns_immediately_and_broadcasts_after_background_resca
 
     rescan_started = threading.Event()
     release_rescan = threading.Event()
-    real_scan = sc.scan_skill_commands
+    real_scan = sc.get_skill_commands
 
     def gated_scan():
         rescan_started.set()
         assert release_rescan.wait(timeout=2.0), "commands.catalog blocked inline on rescan instead of serving stale"
         return real_scan()
 
-    monkeypatch.setattr(sc, "scan_skill_commands", gated_scan)
+    monkeypatch.setattr(sc, "get_skill_commands", gated_scan)
 
     # Must return immediately with the cached palette WITHOUT waiting on gated_scan.
     stale = server.handle_request({"id": "2", "method": "commands.catalog", "params": {}})["result"]

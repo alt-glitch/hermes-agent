@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import pytest
+from tests._fixtures.skills_root import skills_root_at
 
 
 @pytest.fixture
@@ -20,18 +21,15 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(home))
 
     from agent import skill_utils as su
-    su._external_dirs_cache_clear()
 
     from tools import skills_tool
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", home / "skills")
+    skills_root_at(home / "skills")
     yield home
-    su._external_dirs_cache_clear()
 
 
 def _write_config(home: Path, body: str):
     (home / "config.yaml").write_text(body, encoding="utf-8")
     from agent import skill_utils as su
-    su._external_dirs_cache_clear()
 
 
 def _skill_md(name: str) -> str:

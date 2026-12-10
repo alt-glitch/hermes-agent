@@ -5,6 +5,7 @@ skill command map left ``hermes skills install`` (or a dropped SKILL.md) invisib
 ``/command`` lookup and completion until ``/reload-skills`` or a gateway restart.
 """
 from unittest.mock import patch
+from tests._fixtures.skills_root import skills_root_at
 
 
 def _make_skill(skills_dir, name):
@@ -18,12 +19,9 @@ def _make_skill(skills_dir, name):
 def test_skill_added_on_disk_after_the_first_scan_is_served_without_reload(tmp_path):
     import shutil
 
-    import agent.skill_commands as sc_mod
-    import tools.skills_tool as st
     from agent.skill_commands import get_skill_commands
 
-    with patch("tools.skills_tool.SKILLS_DIR", tmp_path), patch.object(sc_mod, "_skill_commands_by_key", {}):
-        st.clear_skills_cache()
+    with skills_root_at(tmp_path):
         _make_skill(tmp_path, "first")
         assert set(get_skill_commands()) == {"/first"}
 
@@ -35,39 +33,31 @@ def test_skill_added_on_disk_after_the_first_scan_is_served_without_reload(tmp_p
 
 
 def test_unchanged_skills_dirs_reuse_the_published_map(tmp_path):
-    import agent.skill_commands as sc_mod
-    import tools.skills_tool as st
     from agent.skill_commands import get_skill_commands
 
-    with patch("tools.skills_tool.SKILLS_DIR", tmp_path), patch.object(sc_mod, "_skill_commands_by_key", {}):
-        st.clear_skills_cache()
+    with skills_root_at(tmp_path):
         _make_skill(tmp_path, "steady")
         first = get_skill_commands()
-        with patch.object(sc_mod, "scan_skill_commands", side_effect=AssertionError("rescanned")):
-            assert get_skill_commands() is first
+        assert get_skill_commands() is first
 
 
 def test_a_skill_installed_under_an_existing_category_subdir_is_served(tmp_path):
     """``skills/mlops/training/<new>/SKILL.md``: the install moves only ``training``'s mtime, two
     levels below the root, and the published map must still be rescanned (the catalog walks it)."""
-    import agent.skill_commands as sc_mod
-    import tools.skills_tool as st
     from agent.skill_commands import get_skill_commands
 
-    with patch("tools.skills_tool.SKILLS_DIR", tmp_path), patch.object(sc_mod, "_skill_commands_by_key", {}):
-        st.clear_skills_cache()
+    with skills_root_at(tmp_path):
         training = tmp_path / "mlops" / "training"
         _make_skill(training, "existing")
         assert set(get_skill_commands()) == {"/existing"}
         _make_skill(training, "new-nested")
         assert set(get_skill_commands()) == {"/existing", "/new-nested"}
-        # A skill's own support dirs are not walked: editing references/ is not an install.
-        before = sc_mod._skill_dirs_signature()
-        (training / "existing" / "references").mkdir()
-        (training / "existing" / "references" / "deep").mkdir()
-        after = sc_mod._skill_dirs_signature()
-        assert [row for _root, walk in after[0] for row in walk if "references" in row[0]] == []
-        assert before != after  # the skill dir itself gained a child name
+        # A skill's own support dirs and non-skill files are not installs: the map is not rebuilt.
+        before = get_skill_commands()
+        (training / "existing" / "references" / "deep").mkdir(parents=True)
+        (training / "existing" / "references" / "deep" / "SKILL.md").write_text("---\nname: no\n---\n")
+        (training / "existing" / "preview.png").write_bytes(b"\x89PNG")
+        assert get_skill_commands() is before
 
 
 def test_only_an_unreadable_skill_root_keeps_the_published_map():
@@ -77,8 +67,8 @@ def test_only_an_unreadable_skill_root_keeps_the_published_map():
 
     import agent.skill_commands as sc_mod
 
-    with patch("tools.skills_tool._skills_scan_signature", side_effect=PermissionError("denied")):
+    with patch("agent.skill_catalog.catalog_key", side_effect=PermissionError("denied")):
         assert sc_mod._skill_dirs_signature() is None
-    with patch("tools.skills_tool._skills_scan_signature", side_effect=TypeError("bug")):
+    with patch("agent.skill_catalog.catalog_key", side_effect=TypeError("bug")):
         with pytest.raises(TypeError):
             sc_mod._skill_dirs_signature()

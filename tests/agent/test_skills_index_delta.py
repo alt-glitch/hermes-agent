@@ -35,8 +35,7 @@ def _turn(agent, prompt, history):
 
 def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    monkeypatch.setattr(pb, "get_disabled_skill_names", lambda *_: set())
-    pb.clear_skills_system_prompt_cache(clear_snapshot=True)
+    pb.clear_skills_system_prompt_cache()
     return tmp_path / "skills"
 
 

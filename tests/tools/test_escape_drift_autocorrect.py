@@ -10,6 +10,7 @@ import json
 import pytest
 
 from tools.escape_drift_autocorrect import AmbiguousEscapeDriftError, maybe_correct_escape_drift
+from tests._fixtures.skills_root import skills_root_at
 
 
 @pytest.fixture
@@ -77,7 +78,7 @@ def test_shared_correction_policy_across_tools(workdir, monkeypatch, engine, con
         target = skill_dir / "references" / "example.txt"
         target.parent.mkdir()
         target.write_text(content)
-        monkeypatch.setattr("tools.skills_tool.SKILLS_DIR", skill_dir.parent)
+        skills_root_at(skill_dir.parent)
         monkeypatch.setattr("agent.skill_utils.get_all_skills_dirs", lambda: [skill_dir.parent])
         result = json.loads(skill_manager_tool.skill_manage(
             action="patch", name="example", file_path=str(target.relative_to(skill_dir)),

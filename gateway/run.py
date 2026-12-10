@@ -2617,7 +2617,7 @@ def _strip_response_attachments_for_direct_send(response: str, adapter) -> str:
 
 def _skill_slug_from_frontmatter(skill_md: Path) -> tuple[str | None, str | None]:
     """Derive ``(slug, declared_name)`` from a SKILL.md; ``(None, None)`` if unreadable, rejected or nameless.
-    Matches ``scan_skill_commands``: the slug comes from frontmatter ``name:``, NOT the directory."""
+    Matches the slash-command map: the slug comes from frontmatter ``name:``, NOT the directory."""
     from agent.skill_commands import slugify_skill_name
     from agent.skill_utils import SkillManifest
     manifest = SkillManifest.read(skill_md)
@@ -2630,9 +2630,8 @@ def _check_unavailable_skill(command_name: str) -> str | None:
     """Hint when a command matches a skill that is disabled or optional-install only; else None."""
     normalized = command_name.lower().replace("_", "-")
     try:
-        from tools.skills_tool import _get_disabled_skill_names
-        from agent.skill_utils import get_all_skills_dirs, is_excluded_skill_path
-        disabled = _get_disabled_skill_names()
+        from agent.skill_utils import get_all_skills_dirs, get_disabled_skill_names, is_excluded_skill_path
+        disabled = get_disabled_skill_names()
 
         for skills_dir in get_all_skills_dirs():
             if not skills_dir.exists():
