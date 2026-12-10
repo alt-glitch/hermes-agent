@@ -20,6 +20,7 @@ from typing import Any, Optional
 from hermes_cli.process_identity import is_owner_death_supervisor, release_process_groups
 from hermes_constants import get_hermes_home
 from tools.context import is_interrupted
+from tools.mcp.lifecycle import State, Wake
 from tools.mcp.models import ServerSpec
 from tools.mcp.models import (
     _key_name,
@@ -28,7 +29,6 @@ from tools.mcp.models import (
     _resolve_server_key,
     _resolve_tool_timeout,
     _server_key,
-    mcp_server_enabled,
 )
 
 logger = logging.getLogger("tools.mcp.client")
@@ -153,56 +153,21 @@ def _run_on_mcp_loop(coro_or_factory, timeout: float = 30):
                 return future.result()
 
 
-def _signal_reconnect(server: Any) -> bool:
-    event = getattr(server, "_reconnect_event", None)
-    if event is None:
-        return False
+def wake(server: Any, kind: Wake) -> bool:
+    """Ask *server*'s run loop to wake for *kind*, from any thread. Its lifecycle decides on the
+    MCP loop whether the wake applies (a permanent park ignores a tool call's wake). False when the
+    loop is not running."""
     loop = _store.loop
-    if isinstance(event, asyncio.Event) and loop is not None and loop.is_running():
-        loop.call_soon_threadsafe(event.set)
-    else:
-        event.set()
-    return True
-
-
-def _can_proactively_wake(server: Any) -> bool:
-    if getattr(server, "_in_connect_attempt", False) is True:
+    if loop is None or not loop.is_running():
         return False
-    if isinstance(getattr(server, "_auth_park", None), tuple):
-        return False
-    if isinstance(getattr(server, "_header_auth_park", None), str):
-        return False
-    if getattr(server, "_park_quiet", False) is True:
-        return False
-    park_reason = getattr(server, "_park_reason", None)
-    return not (isinstance(park_reason, str) and "permanent" in park_reason)
-
-
-def _wake_if_disconnected(server: Any) -> bool:
-    """Wake a server task only if it is still disconnected and wake-eligible when the loop runs."""
-    event = getattr(server, "_reconnect_event", None)
-    if event is None:
-        return False
-
-    def _wake() -> None:
-        if getattr(server, "session", None) is not None and _server_is_ready(server):
-            return
-        if not _can_proactively_wake(server):
-            return
-        event.set()
-
-    loop = _store.loop
-    if isinstance(event, asyncio.Event) and loop is not None and loop.is_running():
-        loop.call_soon_threadsafe(_wake)
-    else:
-        _wake()
+    loop.call_soon_threadsafe(server.request_wake, kind)
     return True
 
 
 def reconnect_mcp_server(server_name: str) -> bool:
     with _store.lock:
         server = _store.servers.get(_resolve_server_key(server_name))
-    return server is not None and _signal_reconnect(server)
+    return server is not None and wake(server, Wake.EXPLICIT)
 
 
 def wake_disconnected_mcp_servers(*, timeout: float = 15.0) -> list[str]:
@@ -212,7 +177,7 @@ def wake_disconnected_mcp_servers(*, timeout: float = 15.0) -> list[str]:
         parked = [
             (_key_name(key), srv)
             for key, srv in _store.servers.items()
-            if _store.scope_keys.get(key) == scope and getattr(srv, "session", None) is None
+            if _store.scope_keys.get(key) == scope and srv.session is None
         ]
     if not parked:
         return []
@@ -230,15 +195,8 @@ def wake_disconnected_mcp_servers(*, timeout: float = 15.0) -> list[str]:
     return [name for name in results if name is not None]
 
 
-def _failure_seq(srv: Any) -> int:
-    seq = getattr(srv, "_connect_failure_seq", 0)
-    return seq if isinstance(seq, int) and not isinstance(seq, bool) else 0
-
-
 def _server_is_ready(srv: Any) -> bool:
-    ready = getattr(srv, "_ready", None)
-    is_set = getattr(ready, "is_set", None)
-    return bool(is_set()) if callable(is_set) else True
+    return srv._ready.is_set()
 
 
 def _wait_for_server_session_ready(
@@ -252,15 +210,14 @@ def _wait_for_server_session_ready(
     step = 0.05
     iterations = max(1, int(max(float(timeout), 0.0) / step))
     for i in range(iterations):
-        session = getattr(srv, "session", None)
+        session = srv.session
         if session is not None and session is not old_session and _server_is_ready(srv):
             return True
         if abort_event is not None and abort_event.is_set():
             return False
-        if stop_on_failure_after is not None and _failure_seq(srv) > stop_on_failure_after:
+        if stop_on_failure_after is not None and srv.lifecycle.failures > stop_on_failure_after:
             return False
-        shutdown = getattr(srv, "_shutdown_event", None)
-        if isinstance(shutdown, asyncio.Event) and shutdown.is_set():
+        if srv.lifecycle.state is State.CLOSED:
             return False
         if i < iterations - 1:
             time.sleep(step)
@@ -275,27 +232,21 @@ def _wake_if_disconnected_and_wait(
     timeout: float = 5.0,
     stop_on_failure: bool = True,
 ) -> bool:
-    """Conditional wake for on-demand revival: accept an already-ready session, join an
-    in-progress connect, refuse ineligible parks on the loop, and wake only transient parks."""
-    if getattr(srv, "session", None) is not None and _server_is_ready(srv):
+    """On-demand revival: accept a live session, join a connect in progress, else send an
+    ON_DEMAND wake and wait; a park that refuses it ends the wait at once."""
+    if srv.session is not None and _server_is_ready(srv):
         return True
     loop = _store.loop
     if loop is None or not loop.is_running():
         return False
-    start_failure_seq = _failure_seq(srv) if stop_on_failure else None
-    blocked = threading.Event()
+    start_failures = srv.lifecycle.failures if stop_on_failure else None
+    refused = threading.Event()
 
     def _wake() -> None:
-        if getattr(srv, "session", None) is not None and _server_is_ready(srv):
+        if srv.lifecycle.state in (State.LIVE, State.CONNECTING):
             return
-        if getattr(srv, "_in_connect_attempt", False) is True:
-            return
-        if not _can_proactively_wake(srv):
-            blocked.set()
-            return
-        reconnect_event = getattr(srv, "_reconnect_event", None)
-        if hasattr(reconnect_event, "set"):
-            reconnect_event.set()
+        if not srv.request_wake(Wake.ON_DEMAND):
+            refused.set()
 
     logger.info("MCP server '%s': %s requesting conditional wake", server_name, op_description)
     loop.call_soon_threadsafe(_wake)
@@ -303,8 +254,8 @@ def _wake_if_disconnected_and_wait(
         srv,
         old_session=None,
         timeout=timeout,
-        stop_on_failure_after=start_failure_seq,
-        abort_event=blocked,
+        stop_on_failure_after=start_failures,
+        abort_event=refused,
     )
 
 
@@ -316,29 +267,21 @@ def _signal_reconnect_and_wait(
     timeout: float = 15.0,
     stop_on_failure: bool = False,
 ) -> bool:
+    """Explicit reconnect: tear down the current session (if any) and wait for a newer one."""
     loop = _store.loop
     if loop is None or not loop.is_running():
         return False
-
-    old_session = (
-        getattr(srv, "session", None)
-        if (_server_is_ready(srv) and getattr(srv, "_in_connect_attempt", False) is not True)
-        else None
-    )
-    start_failure_seq = _failure_seq(srv) if stop_on_failure else None
+    connecting = srv.lifecycle.state is State.CONNECTING
+    old_session = srv.session if (_server_is_ready(srv) and not connecting) else None
+    start_failures = srv.lifecycle.failures if stop_on_failure else None
 
     def _request_reconnect() -> None:
-        if getattr(srv, "_in_connect_attempt", False) is True:
+        if srv.lifecycle.state is State.CONNECTING:
             return
-        cur_session = getattr(srv, "session", None)
-        if cur_session is not None and cur_session is not old_session and _server_is_ready(srv):
+        current = srv.session
+        if current is not None and current is not old_session and _server_is_ready(srv):
             return
-        ready = getattr(srv, "_ready", None)
-        if hasattr(ready, "clear"):
-            ready.clear()
-        reconnect_event = getattr(srv, "_reconnect_event", None)
-        if hasattr(reconnect_event, "set"):
-            reconnect_event.set()
+        srv.request_wake(Wake.EXPLICIT)
 
     logger.info("MCP server '%s': %s requesting transport reconnect", server_name, op_description)
     loop.call_soon_threadsafe(_request_reconnect)
@@ -346,7 +289,7 @@ def _signal_reconnect_and_wait(
         srv,
         old_session=old_session,
         timeout=timeout,
-        stop_on_failure_after=start_failure_seq,
+        stop_on_failure_after=start_failures,
     )
 
 
@@ -409,6 +352,10 @@ def _stop_mcp_loop(*, only_if_idle: bool = False) -> bool:
     with _store.lock:
         no_replacement_loop = _store.loop is None
     _get_oauth_manager().close(loop=loop, clear_entries=no_replacement_loop)
+    if no_replacement_loop:
+        with _store.lock:
+            # Every attempt owner ran on the stopped loop; a claim still here has no owner left.
+            _store.connecting.clear()
     _kill_orphaned_mcp_children(include_active=True)
     return True
 
@@ -545,6 +492,13 @@ def shutdown_mcp_servers(*, scope: Optional[str] = None, names: Optional[set] = 
         if names is not None:
             selected = [key for key in selected if _key_name(key) in names]
         servers_snapshot = [_store.servers[key] for key in selected]
+        # A server still connecting is stopped too: its claim is revoked (it will publish nothing)
+        # and stays until the attempt's owner removes it, so no second attempt starts meanwhile.
+        for key, claim in _store.connecting.items():
+            if (wildcard or _store.scope_keys.get(key) == scope) and (names is None or _key_name(key) in names):
+                claim.revoked = True
+                if claim.task is not None:
+                    servers_snapshot.append(claim.task)
         if names is not None:
             selected_status = set(selected)
         elif wildcard:
@@ -564,7 +518,6 @@ def shutdown_mcp_servers(*, scope: Optional[str] = None, names: Optional[set] = 
                         _store.orphaned_adopters.setdefault(adopter, set()).add(_key_name(key))
 
     def clear_selected_status():
-        _store.connecting.difference_update(selected_status)
         for key in selected_status:
             _store.connect_errors.pop(key, None)
             _store.scope_keys.pop(key, None)

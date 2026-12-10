@@ -24,6 +24,17 @@ if TYPE_CHECKING:
 logger = logging.getLogger("tools.mcp.client")
 
 
+@dataclass(eq=False)
+class ConnectClaim:
+    """The right to run the connect attempt for one key and to publish its server. Taken under
+    ``MCPRuntimeStore.lock`` before any attempt starts and removed only by the code that owns the
+    attempt, once it has ended, so a key never has two attempts. A shutdown revokes it: the
+    attempt stops and publishes nothing."""
+
+    task: Optional[MCPServerTask] = None
+    revoked: bool = False
+
+
 @dataclass
 class MCPRuntimeStore:
     """Single typed runtime state container owned by ``MCPManager`` (replaces 20 module globals)."""
@@ -32,7 +43,7 @@ class MCPRuntimeStore:
     scope_keys: dict[ServerKey, Optional[str]] = field(default_factory=dict)
     tool_scopes: dict[ServerKey, set[Optional[str]]] = field(default_factory=dict)
     adopted_identities: dict[ServerKey, dict[Optional[str], Optional[str]]] = field(default_factory=dict)
-    connecting: set[ServerKey] = field(default_factory=set)
+    connecting: dict[ServerKey, ConnectClaim] = field(default_factory=dict)
     connect_errors: dict[ServerKey, str] = field(default_factory=dict)
     orphaned_adopters: dict[str, set[str]] = field(default_factory=dict)
     lazy_configs: dict[ServerKey, dict[str, Any]] = field(default_factory=dict)
@@ -351,13 +362,13 @@ def _check_call_admission(server) -> None:
 
 _KEYED_LEDGERS = (
     "servers", "scope_keys", "tool_scopes", "adopted_identities",
-    "connect_errors",
+    "connecting", "connect_errors",
     "lazy_configs", "lazy_fingerprints", "lazy_tool_names",
     "connect_retry_after", "connect_failures", "error_counts",
     "breaker_opened_at", "errors_all_application", "trust_levels",
     "tool_read_only_hints", "cost_policies",
 )
-_KEYED_SETS = ("connecting", "parallel_safe")
+_KEYED_SETS = ("parallel_safe",)
 
 
 def rekey_unscoped_connections(scope: str) -> None:

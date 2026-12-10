@@ -17,11 +17,10 @@ from tools.mcp import schema as _schema
 from tools.mcp import transport as _transport
 from tools.mcp.schema import _UTILITY_CAPABILITY_ATTRS, _build_utility_schemas, _normalize_name_filter, matches_name_filter
 from tools.mcp.models import _key_name, _key_scope, _parse_boolish, _resolve_tool_timeout, mcp_server_enabled
-import time
 from contextlib import asynccontextmanager
 from functools import partial
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Optional
 
 from hermes_platform import declaration
 from tools.registry import invalidate_check_fn_cache, tool_error
@@ -39,7 +38,9 @@ from tools.mcp.errors import (
     _TOOL_CALL_STATUSES, _auth_error_detail, _is_auth_error, _is_session_expired_error, _is_ts_session_gate_error,
     _mcp_call_failed_message)
 from tools.mcp.errors import liveness_for
+from tools.mcp.lifecycle import State, Wake
 from tools.mcp.policy import (
+    CallAttempt,
     RetrySafety,
     _RefusedRetry,
     _StdioChildExited,
@@ -93,9 +94,9 @@ _SESSION_OUTCOME_UNCERTAIN_MSG = (
 
 
 def _acquire_call_server(server_name: str, tool_timeout: float):
-    """``(server, None)`` when a call may be dispatched, else ``(None, error)``. No session: a
-    reconnect may be completing, so wait briefly before a breaker strike; still down -> ask the
-    server task to rebuild (probing a dead transport would re-arm the breaker forever)."""
+    """``(server, None)`` when a call may be dispatched, else ``(None, error)``. No session but one
+    may come (connecting, or a park a call may revive): wake it and wait briefly before a breaker
+    strike. A park only a person or new credentials can lift answers at once."""
     from tools.mcp import manager as _discovery  # health: allow PLC0415 -- avoid handlers<->manager cycle
     not_connected = tool_error(f"MCP server '{server_name}' is not connected")
     from tools.mcp.errors import unavailable_details
@@ -115,16 +116,17 @@ def _acquire_call_server(server_name: str, tool_timeout: float):
             retry=current.retry,
         )
     server = _discovery._get_connected_server_for_call(server_name)
-    wait = min(5.0, float(tool_timeout or 5.0))
-    if server is not None and server.session is None and _loop._can_proactively_wake(server):
-        _loop._wake_if_disconnected(server)
-    if server and (server.session or _loop._wait_for_server_session_ready(server, timeout=wait)):
+    if server is not None and server.session is not None:
         return server, None
+    lifecycle = server.lifecycle if server is not None else None
+    coming = lifecycle is not None and (lifecycle.state is State.CONNECTING or lifecycle.accepts(Wake.ON_DEMAND))
+    if coming:
+        _loop.wake(server, Wake.ON_DEMAND)
+        if _loop._wait_for_server_session_ready(server, timeout=min(5.0, float(tool_timeout or 5.0))):
+            return server, None
     _models._bump_server_error(server_name)
-    if server and (
-        getattr(server, "_in_connect_attempt", False) is True
-        or (_loop._can_proactively_wake(server) and _loop._wake_if_disconnected(server))
-    ):
+    if coming:
+        _loop.wake(server, Wake.ON_DEMAND)
         return None, tool_error(f"MCP server '{server_name}' transport is down; reconnect requested. Do NOT retry this "
                                 f"tool immediately — give it a few seconds to come back.")
     return None, not_connected
@@ -140,7 +142,7 @@ def _lookup_reconnectable_server(server_name: str, require_loop: bool = False):
     from tools.mcp.models import _resolve_server_key
     with _store.lock:
         srv = _store.servers.get(_resolve_server_key(server_name))
-    ok = srv is not None and hasattr(srv, "_reconnect_event") and (_mcp_loop_running() or not require_loop)
+    ok = srv is not None and (_mcp_loop_running() or not require_loop)
     return srv if ok else None
 
 
@@ -282,14 +284,9 @@ def _handle_stdio_child_exited_and_retry(server_name: str, exc: Exception, retry
 
     A mid-call exit is ambiguous: the server may have applied a side effect before its
     response pipe disappeared. Reconnect for future calls but never replay that operation.
-    None means this is not our error. This function never spawns itself: it sets
-    ``_reconnect_event`` and waits, so spawn frequency stays governed by ``run()``'s rapid-drop
-    budget. A pre-dispatch retry whose child dies again reports and stops.
-
-    Why retrying here cannot hot-cycle respawns: this function never spawns anything. It sets
-    ``_reconnect_event`` (one signal, same as before) and waits for the server task to publish a fresh
-    session. Spawn frequency stays governed entirely by ``run()``'s rapid-drop budget, which parks a
-    transport that keeps dropping without proving healthy (#62212).
+    None means this is not our error. It never spawns anything itself: it wakes the server's run
+    loop and waits, so spawn frequency stays governed by the lifecycle's rapid-drop budget. A
+    pre-dispatch retry whose child dies again reports and stops.
     """
     if not isinstance(exc, _StdioChildExited):
         return None
@@ -304,7 +301,7 @@ def _handle_stdio_child_exited_and_retry(server_name: str, exc: Exception, retry
             reconnected = _loop._signal_reconnect_and_wait(
                 server_name, srv, op_description=op_description, timeout=_models._STDIO_RESPAWN_WAIT_SEC)
         else:
-            _loop._signal_reconnect(srv)
+            _loop.wake(srv, Wake.EXPLICIT)
     if not pre_dispatch:
         return _strike(
             server_name,
@@ -421,26 +418,17 @@ def _dispatch(server_name: str, server: Any, op: str, call, tool_timeout: float,
 @asynccontextmanager
 async def _track_inflight_rpc(server: Any, server_name: str, op: str, *, retry_safe: bool = True):
     """Register the running RPC so teardown can fail it fast. A deliberate teardown
-    (``_reconnecting`` set first) turns the cancel into a retryable RuntimeError; external
-    cancels propagate unchanged. Doubles without ``_inflight_tasks`` skip tracking.
-
-    Every user-visible request family wraps its RPC in this context (#48069 salvage). If a deliberate
-    reconnect/shutdown teardown cancels the task (``_fail_inflight_calls`` sets ``_reconnecting`` first),
-    the cancel is converted into a clean retryable RuntimeError instead of a raw CancelledError; external
-    cancels (caller timeout, user interrupt) propagate unchanged. ``retry_safe=False`` (a write-capable
-    ``tools/call``) words the error as outcome-uncertain instead of inviting a replay.
-    """
-    inflight, task = getattr(server, "_inflight_tasks", None), asyncio.current_task()
-    reasons = getattr(server, "_teardown_reasons", None)
-    tracked = task is not None and inflight is not None
-    if tracked:
+    (``_fail_inflight_calls`` records why before cancelling) becomes a RuntimeError naming it;
+    external cancels (caller timeout, user interrupt) propagate unchanged. ``retry_safe=False``
+    (a write-capable ``tools/call``) words the error as outcome-uncertain instead of inviting a replay."""
+    inflight, task = server._inflight_tasks, asyncio.current_task()
+    reasons = server._teardown_reasons
+    if task is not None:
         inflight.add(task)
     try:
         yield
     except asyncio.CancelledError:
-        reason = reasons.pop(task, None) if (task is not None and isinstance(reasons, dict)) else None
-        if reason is None and getattr(server, "_reconnecting", False):
-            reason = "reconnect"
+        reason = reasons.pop(task, None) if task is not None else None
         if reason == "shutdown":
             advice = ("the server is shutting down" if retry_safe else
                       "the server is shutting down and the request may already have been dispatched; "
@@ -452,9 +440,8 @@ async def _track_inflight_rpc(server: Any, server_name: str, op: str, *, retry_s
             raise RuntimeError(f"MCP {op} on '{server_name}' was aborted by a {reason} teardown; {advice}") from None
         raise
     finally:
-        if tracked:
+        if task is not None:
             inflight.discard(task)
-        if task is not None and isinstance(reasons, dict):
             reasons.pop(task, None)
 
 
@@ -757,26 +744,23 @@ def _make_tool_handler(server_name: str, tool_name: str, tool_timeout: float, *,
         turn_callbacks = capture_thread_callbacks()
 
         statuses: dict = {}
-        reached_server = False
+        attempt = CallAttempt(server_name, read_only=read_only)
 
         async def _call():
-            nonlocal reached_server
             statuses.clear()
             _TOOL_CALL_STATUSES.set(statuses)
             async with _tool_call_scope(server, parallel, turn_callbacks), _track_inflight_rpc(
                     server, server_name, op, retry_safe=read_only):
                 _check_call_admission(server)
-                prev_reached = reached_server
-                reached_server = True
+                earlier = attempt.send()
                 try:
                     result = await _call_tool_racing_stdio_death(
                         server, server_name, tool_name, args, _on_progress if report is not None else None)
                 except Exception as exc:
                     if _never_reached_server(exc) or 401 in statuses.values():
-                        reached_server = prev_reached
+                        attempt.unsend(earlier)
                     raise
-            if getattr(server, "_mark_session_proven", None) is not None:
-                server._mark_session_proven()
+            server._mark_session_proven()
             image_paths.clear()
             return _render_call_tool_result(result, server_name, image_paths, for_model=native_images)
 
@@ -797,7 +781,7 @@ def _make_tool_handler(server_name: str, tool_name: str, tool_timeout: float, *,
                 (_handle_stdio_child_exited_and_retry, auth, session_expired),
                 _on_failure, record_outcome=True)
         finally:
-            if not reached_server:
+            if not attempt.dispatched:
                 for charge in booked:
                     charge.refund()
         return _mcp_result_with_native_images(text, image_paths) if native_images and not _result_is_error(text) else text
@@ -889,7 +873,6 @@ def _render_prompt_list(all_prompts, server_name: str) -> dict:
 
 
 def _render_get_prompt(result, server_name: str) -> dict:
-    from tools.mcp import connection as _conn  # health: allow PLC0415 -- avoid connection<->handlers cycle
     messages = []
     for msg in getattr(result, "messages", []):
         entry = _pick(msg, ("role", "role"))

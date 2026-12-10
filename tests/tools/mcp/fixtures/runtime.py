@@ -11,6 +11,7 @@ from hermes_constants import reset_hermes_home_override, set_hermes_home_overrid
 from tests.waiting import wait_until
 from tools.mcp import models as mcp_models
 from tools.mcp.auth.coordinator import reset_manager_for_tests
+from tools.mcp.lifecycle import RECONNECT_BUDGET, State
 from tools.mcp.manager import discover_mcp_tools
 from tools.mcp.models import get_runtime_store
 from tools.mcp.runtime import reconnect_mcp_server, shutdown_mcp_servers
@@ -117,13 +118,14 @@ def force_park_http_server(
 ) -> None:
     """Force a connected MCP HTTP server into a transient parked state and wait for deregistration."""
     target_tool = tool_name or f"mcp__{server_name}__read_item"
-    task_obj._session_proven = False
-    task_obj._reconnect_retries = mcp_models._MAX_RECONNECT_RETRIES
+    # An unproven session whose rapid-drop budget is spent parks on the next drop.
+    task_obj.lifecycle.proven = False
+    task_obj.lifecycle.retries = RECONNECT_BUDGET
 
     def _trigger() -> None:
         assert reconnect_mcp_server(server_name)
         wait_until(
-            lambda: task_obj._was_parked
+            lambda: task_obj.lifecycle.state is State.PARKED
             and task_obj.session is None
             and registry.get_entry(target_tool) is None,
             timeout=5.0,

@@ -18,6 +18,7 @@ from tools import deferral as deferral_mod
 from tools import toolsets as ts_mod
 from tools.calls import handle_function_call
 from tools.deferral import resolve_underlying_call
+from tools.mcp.lifecycle import Park
 from tools.mcp import manager as mcp_manager
 from tools.mcp import models as mcp_models
 from tools.mcp.manager import register_mcp_servers, try_revive_parked_tool
@@ -65,7 +66,7 @@ def test_parked_tool_revives_on_demand_and_refuses_permanent_or_auth_parks() -> 
         assert registry.get_entry("mcp__revive__read_item") is None
         mcp_models._reset_server_error("revive")
 
-        task_obj._park_reason = "from parked state (permanent error)"
+        task_obj.lifecycle.park = Park.PERMANENT
         perm_via_bridge = json.loads(
             handle_function_call(
                 "tool_call",
@@ -76,16 +77,14 @@ def test_parked_tool_revives_on_demand_and_refuses_permanent_or_auth_parks() -> 
         assert "not a known tool name" not in perm_via_bridge["error"].lower()
         assert registry.get_entry("mcp__revive__read_item") is None
 
-        task_obj._header_auth_park = "bad-header-digest"
+        task_obj.lifecycle.park = Park.CREDENTIALS
         hdr_err = try_revive_parked_tool("mcp__revive__read_item")
         assert hdr_err is not None and "credential" in hdr_err.lower()
-        task_obj._header_auth_park = None
 
-        task_obj._auth_park = (object(), "stamp")
+        task_obj.lifecycle.park = Park.AUTH
         oauth_err = try_revive_parked_tool("mcp__revive__read_item")
         assert oauth_err is not None and "re-authentication" in oauth_err.lower()
-        task_obj._auth_park = None
-        task_obj._park_reason = "from parked state"
+        task_obj.lifecycle.park = Park.TRANSIENT
 
         with store.lock:
             old_scope = store.scope_keys.get(revive_key)
