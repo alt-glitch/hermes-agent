@@ -44,6 +44,7 @@ class Burst:
     first: float
     last: float
     last_len: int
+    attachments: list[str] = field(default_factory=list)
     absorbed: list[str] = field(default_factory=list)
     timer: asyncio.TimerHandle | None = None
 
@@ -84,11 +85,12 @@ class Bursts:
         return bool(self._held)
 
     async def hold(self, session: str, inbound: Inbound, target: ReplyTarget, request: str, text: str, *,
-                   settle: Settle | None, busy: Busy | None) -> None:
+                   settle: Settle | None, busy: Busy | None, attachments: tuple[str, ...] = ()) -> None:
         now = self._clock()
         burst = self._held.get(session)
         if burst is not None and burst.takes(inbound):
             burst.text = f"{burst.text}\n{text}" if burst.text else text
+            burst.attachments += attachments
             burst.absorbed.append(request)
             burst.last, burst.last_len = now, len(text)
             burst.settle, burst.busy = burst.settle or settle, burst.busy or busy
@@ -96,7 +98,8 @@ class Bursts:
             return
         if burst is not None:
             await self.release(session)
-        burst = Burst(session, sender_of(inbound), inbound, target, request, text, settle, busy, now, now, len(text))
+        burst = Burst(session, sender_of(inbound), inbound, target, request, text, settle, busy, now, now, len(text),
+                      list(attachments))
         self._held[session] = burst
         self._arm(burst)
 

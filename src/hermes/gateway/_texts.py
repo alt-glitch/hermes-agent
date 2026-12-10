@@ -34,6 +34,7 @@ PROVIDER_FAILED = ("⚠️ The AI model service kept failing. Use /retry to try 
                    "Details are in the gateway log (`hermes logs`).")
 DELIVERY_FAILED = ("⚠️ Message delivery failed after multiple attempts. Please try again — your request was "
                    "processed but the response could not be sent.")
+MEDIA_FAILED = "⚠️ Couldn't deliver the {kind} attachment."                     # gateway.errors.media_*
 SECRET_UNAVAILABLE = "🔒 This step needs a secret, which can only be entered in the Hermes app or terminal."
 CLARIFY_SKIP = 'Reply "skip" to skip this question.'
 APPROVED = "✅ Command approved. The agent is resuming..."

@@ -24,11 +24,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from hermes.gateway import _media
 from hermes.gateway import _texts as texts
 from hermes.gateway._egress import Lane, Reply
 from hermes.gateway._progress import Lines, parse_arguments
 from hermes.gateway.config import Streaming
-from hermes.gateway.types import Outcome, ReplyTarget
+from hermes.gateway.types import MediaKind, Outbound, Outcome, OutFile, ReplyTarget
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
 
@@ -212,11 +213,38 @@ class Feed:
         if not text or (has_calls and not self.runtime.display(served.target.chat.platform).interim):
             return
         await self._show_progress(served)   # the lines so far stay above what the model says next
-        reply = served.replies.setdefault(message.id, Reply(served.lane, served.target, key=message.id))
-        if await reply.show(text, final=True):
+        files, text = _media.directives(text, home=self.runtime.home.path)
+        caps = served.lane.caps
+        if text and len(served.lane.pieces(text)) > caps.max_parts and MediaKind.DOCUMENT in caps.files:
+            path = await asyncio.to_thread(_media.long_reply, self.runtime.home.path, text)
+            files.insert(0, _media.Directive(path, MediaKind.DOCUMENT))
+            text = ""
             served.shown = True
-        elif reply.failed:
-            await self._say(served, texts.DELIVERY_FAILED)
+        if text:
+            reply = served.replies.setdefault(message.id, Reply(served.lane, served.target, key=message.id))
+            if await reply.show(text, final=True):
+                served.shown = True
+            elif reply.failed:
+                await self._say(served, texts.DELIVERY_FAILED)
+        for directive in files:
+            caption = _media.LONG_REPLY_CAPTION if directive.path.name.startswith("reply-") and not text else None
+            if await self._send_file(served, directive, caption):
+                served.shown = True
+
+    async def _send_file(self, served: Served, directive: _media.Directive, caption: str | None) -> bool:
+        """One file as the platform sends that kind (a document where it has no such kind)."""
+        caps = served.lane.caps
+        kind = directive.kind if directive.kind in caps.files else MediaKind.DOCUMENT
+        if kind not in caps.files:
+            await self._say(served, texts.MEDIA_FAILED.format(kind=directive.kind.value))
+            return False
+        out = Outbound(served.target, key=f"file:{directive.path}", file=OutFile(str(directive.path), kind, caption))
+        result = await served.lane.write(lambda: served.lane.adapter.send(out), served.target.chat)
+        if result.outcome is not Outcome.OK:
+            log.warning("%s: sending %s failed: %s", served.target.chat.platform, directive.path, result.error)
+            await self._say(served, texts.MEDIA_FAILED.format(kind=kind.value))
+            return False
+        return True
 
     async def _prompt(self, prompt: Prompt) -> None:
         served = self.turns.get(prompt.turn)

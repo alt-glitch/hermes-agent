@@ -58,12 +58,15 @@ class Lane:
         """*text* in parts that each fit one message after rendering, numbered ` (i/n)` when there
         are several. Rendering can only grow a part (escapes), so a part that overflows is cut
         again on its own with a proportionally smaller budget."""
-        room = self.caps.max_len - INDICATOR_ROOM
-        parts = self._fit(text, room, room, 0) if text else [""]
-        parts = parts[: self.caps.max_parts]
+        parts = self.pieces(text)[: self.caps.max_parts]
         if indicators and len(parts) > 1:
             parts = [f"{part} ({i}/{len(parts)})" for i, part in enumerate(parts, 1)]
         return parts
+
+    def pieces(self, text: str) -> list[str]:
+        """*text* cut to fit, before the `max_parts` cap and the indicators."""
+        room = self.caps.max_len - INDICATOR_ROOM
+        return self._fit(text, room, room, 0) if text else [""]
 
     def _fit(self, text: str, budget: int, room: int, depth: int) -> list[str]:
         measure = self.caps.length.measure

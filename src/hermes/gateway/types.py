@@ -101,7 +101,9 @@ class Inbound:
     sent and grows with each edit the platform reports. Only provider-supplied fields are part of
     the identity; `at` is the platform's timestamp, never the local arrival time (GD-05).
     `addressed` is True when the message is for the bot: a DM, a mention, a reply to the bot, or a
-    command; in a group an unaddressed message may be ignored by policy.
+    command; in a group an unaddressed message may be ignored by policy. `reply_to`/`reply_text`
+    name the message this one answers and the text the user quoted (the platform's partial quote
+    when there is one); `reply_own` marks that message as the bot's own.
     """
 
     chat: ChatRef
@@ -113,6 +115,7 @@ class Inbound:
     media: tuple[MediaRef, ...] = ()
     reply_to: str | None = None
     reply_text: str | None = None
+    reply_own: bool = False
     addressed: bool = True
 
     @property
@@ -272,7 +275,8 @@ class AdapterCaps:
     `settle`: rapid messages are held and joined before they become a turn (None: each is sent at
     once). `drafts`: a reply can stream as a draft the user sees typing (`Adapter.draft`) before
     its final send. `command_prefix`: how users start a chat command here (`!` where `/` belongs to
-    the platform).
+    the platform). `inline_text_files`: a small text document's content goes into the model's text
+    (`main`'s Telegram did; elsewhere the model is told where the file is).
     """
 
     max_len: int
@@ -290,6 +294,7 @@ class AdapterCaps:
     settle: Settle | None = None
     drafts: bool = False
     command_prefix: str = "/"
+    inline_text_files: bool = False
 
     def __post_init__(self) -> None:
         if self.max_len < 16:

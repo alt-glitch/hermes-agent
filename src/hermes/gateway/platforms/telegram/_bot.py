@@ -1,6 +1,7 @@
 """The Telegram Bot API over HTTPS, with the standard library: one call, one parsed answer.
 
-`call` sends `POST <base>/bot<token>/<method>` with a JSON body and returns the API's envelope.
+`call` sends `POST <base>/bot<token>/<method>` with a JSON body (or, with *files*, a
+`multipart/form-data` upload) and returns the API's envelope.
 What can go wrong is told apart for the caller: the request never left (`NotSent`: safe to retry),
 it left and no answer came (`Lost`: a write's fate is unknown), or the API answered with an error
 (`Refused`, carrying `error_code`, `description` and `parameters.retry_after`). Proxies come from
@@ -13,6 +14,7 @@ import http.client
 import json
 import ssl
 import urllib.parse
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,8 +44,9 @@ class Bot:
         self.proxy = urllib.parse.urlsplit(proxy) if proxy else None
         self._context: ssl.SSLContext | None = None
 
-    async def call(self, method: str, params: dict[str, Any] | None = None, *, timeout: float = 20.0) -> Any:
-        return await asyncio.to_thread(self._call, method, params or {}, timeout)
+    async def call(self, method: str, params: dict[str, Any] | None = None, *, timeout: float = 20.0,
+                   files: dict[str, tuple[str, bytes]] | None = None) -> Any:
+        return await asyncio.to_thread(self._call, method, params or {}, timeout, files)
 
     async def download(self, file_path: str, limit: int, *, timeout: float = 60.0) -> bytes:
         return await asyncio.to_thread(self._download, file_path, limit, timeout)
@@ -74,17 +77,19 @@ class Bot:
                 self._context = ssl.create_default_context()
         return self._context
 
-    def _call(self, method: str, params: dict[str, Any], timeout: float) -> Any:
+    def _call(self, method: str, params: dict[str, Any], timeout: float,
+              files: dict[str, tuple[str, bytes]] | None = None) -> Any:
         conn = self._connection(timeout)
         path = f"{self.base.path}/bot{self.token}/{method}"
-        body = json.dumps(params).encode()
+        body, content_type = (json.dumps(params).encode(), "application/json") if not files else _multipart(params,
+                                                                                                             files)
         try:
             conn.connect()
         except OSError as error:
             conn.close()
             raise NotSent(f"{method}: {type(error).__name__}") from None
         try:
-            conn.request("POST", path, body=body, headers={"Content-Type": "application/json"})
+            conn.request("POST", path, body=body, headers={"Content-Type": content_type})
             response = conn.getresponse()
             raw = response.read()
         except (TimeoutError, ConnectionError, http.client.HTTPException, OSError) as error:
@@ -116,3 +121,18 @@ class Bot:
         if len(data) > limit:
             raise ValueError(f"the file is larger than {limit} bytes")
         return data
+
+
+def _multipart(params: dict[str, Any], files: dict[str, tuple[str, bytes]]) -> tuple[bytes, str]:
+    """The form the Bot API takes uploads in: each parameter a field (objects as JSON), each file a part."""
+    boundary = "hermes" + uuid.uuid4().hex
+    chunks: list[bytes] = []
+    for name, value in params.items():
+        text = value if isinstance(value, str) else json.dumps(value)
+        chunks.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{text}\r\n'.encode())
+    for name, (filename, data) in files.items():
+        safe = filename.replace('"', "_").replace("\r", "_").replace("\n", "_")
+        chunks.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{safe}"\r\n'
+                      "Content-Type: application/octet-stream\r\n\r\n".encode() + data + b"\r\n")
+    chunks.append(f"--{boundary}--\r\n".encode())
+    return b"".join(chunks), f"multipart/form-data; boundary={boundary}"

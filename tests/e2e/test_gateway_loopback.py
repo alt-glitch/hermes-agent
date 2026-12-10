@@ -42,9 +42,10 @@ class Chat:
         self.frames: list[dict[str, Any]] = []
         self.ids = iter(range(1, 10_000))
 
-    def send(self, text: str, *, chat: str = "c1", message: str | None = None) -> str:
+    def send(self, text: str, *, chat: str = "c1", message: str | None = None, **extra: Any) -> str:
         message = message or f"m{next(self.ids)}"
-        self.sock.sendall(json.dumps({"chat": chat, "user": "u1", "id": message, "text": text}).encode() + b"\n")
+        frame = {"chat": chat, "user": "u1", "id": message, "text": text, **extra}
+        self.sock.sendall(json.dumps(frame).encode() + b"\n")
         return message
 
     def _read(self, deadline: float) -> bool:
@@ -245,3 +246,48 @@ def test_typing_indicator_off_sends_no_typing(gateway) -> None:
     chat.send("go")
     chat.until(lambda f: f["op"] == "send" and f["text"] == "done")
     assert not [f for f in chat.frames if f["op"] == "typing"]
+
+
+def test_files_and_replies_reach_the_model_in_mains_words(gateway, tmp_path: Path) -> None:
+    """A document is saved to the media cache and named to the model; a voice note with no
+    speech-to-text says where the audio is; a reply quotes the message it answers."""
+    import base64
+
+    chat, log = gateway([{"text": "read it"}, {"text": "heard"}])
+    doc = {"kind": "document", "name": "notes.txt", "mime": "text/plain",
+           "data": base64.b64encode(b"line one").decode()}
+    chat.send("what is in this?", files=[doc], reply_to="7", reply_text="earlier words")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "read it")
+    text = last_user(model_calls(log)[0])
+    saved = sorted((tmp_path / "home" / "cache" / "documents").iterdir())
+    assert len(saved) == 1 and saved[0].name.startswith("doc_") and saved[0].name.endswith("_notes.txt")
+    assert saved[0].read_bytes() == b"line one" and saved[0].stat().st_mode & 0o777 == 0o600
+    assert text == ('[Replying to: "earlier words"]\n\n'
+                    f"[The user sent a text document: 'notes.txt'. It is saved at: {saved[0]}. Its content is not "
+                    "inlined here. Read the cached file yourself before answering when the user's request involves "
+                    "its contents.]\n\nwhat is in this?")
+    voice = {"kind": "voice", "mime": "audio/ogg", "data": base64.b64encode(b"OggS....").decode(), "duration": 3}
+    chat.send("", files=[voice])
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "heard")
+    audio = next((tmp_path / "home" / "cache" / "audio").iterdir())
+    assert last_user(model_calls(log)[1]) == (
+        f"[voice message could not be transcribed automatically; the audio is available at: {audio}]")
+
+
+def test_media_directives_send_files_and_a_long_reply_is_attached(gateway, tmp_path: Path) -> None:
+    """`MEDIA:<path>` in a reply sends the file as its kind and leaves the line out of the text; a
+    reply needing more messages than the platform allows is sent as `reply-<hex>.md` with `main`'s
+    caption."""
+    picture = tmp_path / "chart.png"
+    picture.write_bytes(b"\x89PNG\r\n\x1a\n")
+    long_text = "\n".join(f"line {i} " + "x" * 40 for i in range(40))
+    chat, _log = gateway([{"text": f"Here it is:\nMEDIA:{picture}"}, {"text": long_text}],
+                         "  max_len: 100\n")
+    chat.send("draw")
+    sent = chat.until(lambda f: f["op"] == "send" and "file" in f)
+    assert sent["file"] == {"path": str(picture), "kind": "image", "caption": None}
+    assert "Here it is:" in chat.said()
+    chat.send("long please")
+    attached = chat.until(lambda f: f["op"] == "send" and f.get("file", {}).get("kind") == "document")
+    assert attached["file"]["caption"] == "📎 Long reply: the full text is attached."
+    assert Path(attached["file"]["path"]).read_text() == long_text

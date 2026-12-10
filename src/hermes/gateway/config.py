@@ -144,6 +144,7 @@ class GatewaySettings:
     streaming: Streaming = field(default_factory=Streaming)
     write_sessions_json: bool = True
     busy_window: Busy = field(default_factory=Busy)
+    stt: bool = True
 
     @classmethod
     def parse(cls, tree: Mapping[str, Any], secrets: Mapping[str, str]) -> GatewaySettings:
@@ -170,6 +171,7 @@ class GatewaySettings:
                 transport=_transport(streaming.get("transport")),
             ),
             write_sessions_json=top("write_sessions_json", True),
+            stt=parse_bool(_mapping(tree.get("stt")).get("enabled", tree.get("stt_enabled")), default=True),
             busy_window=Busy(_number(display.get("busy_text_debounce_seconds"), 0.35, 0.0, 10.0),
                              _number(display.get("busy_text_hard_cap_seconds"), 1.0, 0.0, 30.0)),
         )

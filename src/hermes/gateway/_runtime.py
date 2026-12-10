@@ -15,7 +15,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hermes.gateway import _texts as texts
 from hermes.gateway._access import Access, Verdict
@@ -24,6 +24,7 @@ from hermes.gateway._display import Display
 from hermes.gateway._egress import Lane
 from hermes.gateway._feed import Feed, Retarget, Say
 from hermes.gateway._ledger import Ledger
+from hermes.gateway._media import Transcriber
 from hermes.gateway._routing import Route, Router
 from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
@@ -33,6 +34,7 @@ from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import (
     ApprovalAnswer,
     ApprovalPrompt,
+    AttachmentId,
     BusyMode,
     ClarifyAnswer,
     ClarifyPrompt,
@@ -123,6 +125,7 @@ class Runtime:
     pending: dict[str, Pending] = field(default_factory=dict)
     acked: dict[str, float] = field(default_factory=dict)
     order: dict[str, asyncio.Lock] = field(default_factory=dict)
+    transcribe: Transcriber | None = None
     bursts: Bursts = field(init=False)
 
     def __post_init__(self) -> None:
@@ -206,20 +209,36 @@ class Runtime:
 
     async def _text(self, served: Platform, route: Route, inbound: Inbound, target: ReplyTarget, request: str,
                     text: str) -> None:
-        """Send now, or hold to join what the same sender sends next (`_burst`)."""
+        """What the model is to receive (`_media.prepare`); sent now, or held to join what the same
+        sender sends next (`_burst`)."""
+        from hermes.gateway import _media
+
+        policy = self.router.policy
+        label = (_media.sender_label(inbound.sender.name, inbound.sender.id)
+                 if _media.shared(inbound, policy.group_per_user, policy.thread_per_user) else None)
+        prepared = await _media.prepare(inbound, text, served.adapter, self.home.path, label=label,
+                                        transcribe=self.transcribe, stt=self.settings.stt)
+        attachments = tuple(await asyncio.to_thread(self._attach, prepared.images))
+        text = prepared.text
         settle = served.adapter.caps.settle
         running = self.app.services.live.running(SessionId(route.session)) is not None
         busy = self.settings.busy_window if running and self.settings.busy_mode == "queue" else None
         if settle is None and busy is None:
             await self.bursts.release(route.session)
-            await self._send(route, inbound, target, [request], text, self.settings.busy_mode)
+            await self._send(route, inbound, target, [request], text, self.settings.busy_mode, attachments)
             return
-        await self.bursts.hold(route.session, inbound, target, request, text, settle=settle, busy=busy)
+        await self.bursts.hold(route.session, inbound, target, request, text, settle=settle, busy=busy,
+                               attachments=attachments)
+
+    def _attach(self, images: list[Any]) -> list[str]:
+        """Stage the turn's images as the session's attachments (the model sees each image)."""
+        attachments = self.app.services.attachments
+        return [str(attachments.add_path(str(path)).id) for path in images]
 
     async def _flush(self, burst: Burst) -> None:
         route = self.router.route(burst.head.chat, burst.head.sender, burst.head.message_id)
         await self._send(route, burst.head, burst.target, [burst.request, *burst.absorbed], burst.text,
-                         self.settings.busy_mode)
+                         self.settings.busy_mode, tuple(burst.attachments))
 
     async def replay(self) -> None:
         """Send again what an earlier process admitted whose turn never began (held in a burst, or
@@ -254,7 +273,7 @@ class Runtime:
                                              or texts.DECLINE))
 
     async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, requests: list[str], text: str,
-                    mode: BusyMode) -> None:
+                    mode: BusyMode, attachments: tuple[str, ...] = ()) -> None:
         """Hand *text* to the session as one request (the first of *requests*; the rest were joined
         into it), in the session's order."""
         from hermes.rpc.host import BusyElsewhere
@@ -267,7 +286,8 @@ class Runtime:
                 self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
             self.feed(route.session)
             send = Send(session=SessionId(route.session), request=RequestId(requests[0]), text=text, mode=mode,
-                        create=NewSession(source=inbound.chat.platform))
+                        create=NewSession(source=inbound.chat.platform),
+                        attachments=tuple(AttachmentId(a) for a in attachments))
             live, catalog = app.services.live, app.services.catalog
             try:
                 receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
