@@ -35,6 +35,7 @@ export class Inputs {
   /** Records of the inputs not confirmed yet, by request. */
   private readonly pending = new Map<RequestId, PendingInput>()
   private shells = 0
+  private sentQueued: QueuedInput[] = []
 
   constructor(private readonly app: App) {
     this.journal = new Journal(app.launch.home)
@@ -150,13 +151,28 @@ export class Inputs {
   private async send(request: RequestId, text: string, mode: BusyMode): Promise<void> {
     const session = this.app.session
     if (session === null) throw new Error('no session')
-    await this.app.backend.client.call('turn.send', {
+    const receipt = await this.app.backend.client.call('turn.send', {
       session,
       request,
       text,
       mode,
       create: this.app.create(),
     })
+    // Held until `queue.changed` shows it: an edit must see every row behind the one it edits.
+    if (receipt.status === 'queued' || receipt.status === 'steered')
+      this.sentQueued.push({ request, text, mode, attachments: [] })
+  }
+
+  /**
+   * The server's queue as this client knows it now: the last `queue.changed`, then what this
+   * client queued since that the event has not shown yet.
+   */
+  private queueView(): QueuedInput[] {
+    const server = this.queue.server
+    const seen = (request: RequestId): boolean =>
+      server.some(q => q.request === request) || this.app.transcript.turns().some(t => t.request === request)
+    this.sentQueued = this.sentQueued.filter(q => !seen(q.request))
+    return [...server, ...this.sentQueued]
   }
 
   // ---- the strip ---------------------------------------------------------------------------------
@@ -185,37 +201,40 @@ export class Inputs {
       await deliver(this.journal, app.launch.home, input, this.steps(input, [], false)).catch(() => undefined)
       return
     }
-    const server = this.queue.server
-    const at = server.findIndex(q => q.request === selected)
-    const target = server[at]
-    if (target === undefined) {
-      // It started while being edited: keep the edit as an unconfirmed input (main does the same).
-      this.keepUnconfirmed(session, text, null)
-      return
-    }
-    const after = server.slice(at + 1)
-    const renamed = new Map<RequestId, RequestId>(
-      [target, ...after].map(row => [row.request, newRequestId()]),
-    )
-    const idOf = (row: QueuedInput): RequestId => renamed.get(row.request) ?? row.request
-    for (const row of [target, ...after]) {
-      const body = row === target ? text : row.text
-      this.journal.save(
-        {
-          request: idOf(row),
-          session,
-          text: body,
-          display: body,
-          prepared: body,
-          createdAt: this.journal.stamp(),
-          replaces: row.request,
-        },
-        app.launch.home,
+    // The rows are read when the edit's turn in the outbox comes, after every earlier send.
+    await this.outbox.run(async () => {
+      const view = this.queueView()
+      const at = view.findIndex(q => q.request === selected)
+      const target = view[at]
+      if (target === undefined) {
+        // It started while being edited: keep the edit as an unconfirmed input (main does the same).
+        this.keepUnconfirmed(session, text, null)
+        return
+      }
+      const after = view.slice(at + 1)
+      const renamed = new Map<RequestId, RequestId>(
+        [target, ...after].map(row => [row.request, newRequestId()]),
       )
-    }
-    const result = await this.outbox.run(() => editInPlace(this.port(), target, after, text, idOf))
-    for (const row of result.started) this.journal.remove(idOf(row))
-    if (!result.applied) this.keepUnconfirmed(session, text, null)
+      const idOf = (row: QueuedInput): RequestId => renamed.get(row.request) ?? row.request
+      for (const row of [target, ...after]) {
+        const body = row === target ? text : row.text
+        this.journal.save(
+          {
+            request: idOf(row),
+            session,
+            text: body,
+            display: body,
+            prepared: body,
+            createdAt: this.journal.stamp(),
+            replaces: row.request,
+          },
+          app.launch.home,
+        )
+      }
+      const result = await editInPlace(this.port(), target, after, text, idOf)
+      for (const row of result.started) this.journal.remove(idOf(row))
+      if (!result.applied) this.keepUnconfirmed(session, text, null)
+    })
     app.render()
   }
 
