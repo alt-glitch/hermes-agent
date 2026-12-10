@@ -16,12 +16,14 @@ import urllib.parse
 from typing import Callable, Optional
 
 from utils.url_safety import (
+    AddressClass,
     _BLOCKED_HOSTNAMES,
     _authority_ambiguity,
     _is_always_blocked_ip,
     _is_declared_fake_ip,
     _parse_ip,
     _url_hostname,
+    classify_address,
     is_always_blocked_url,
     is_safe_url,
     normalize_url_for_request,
@@ -64,7 +66,7 @@ def _private_ip(host: str) -> Optional[bool]:
         return None
     if _is_declared_fake_ip(ip):
         return False
-    return ip.is_private or ip.is_loopback or ip.is_link_local or ip in _CGNAT
+    return classify_address(ip) is not AddressClass.PUBLIC
 
 
 def url_is_private(url: str) -> bool:
