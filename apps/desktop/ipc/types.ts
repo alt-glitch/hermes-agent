@@ -26,9 +26,43 @@ export interface BootFacts {
   readonly flags: { readonly local: boolean; readonly freshInstall: boolean }
 }
 
+/** Which window a renderer is, and what it shows; each kind is opened by main only. */
 export type WindowRole =
   | { readonly kind: 'main' }
+  /** One chat, no sidebar. */
   | { readonly kind: 'session'; readonly sessionId: string; readonly profile: ProfileId | null }
+  /** A peer of the main window showing the whole app (File > New Window). */
+  | { readonly kind: 'instance'; readonly profile: ProfileId | null }
+  /** A preview/browser tab popped out of a chat. */
+  | { readonly kind: 'browser'; readonly tabId: string }
+  /** The floating chat bar over other apps. */
+  | {
+      readonly kind: 'hud'
+      readonly sessionId: string | null
+      readonly profile: ProfileId | null
+      readonly windowing: HudWindowing
+    }
+  /** The small composer the global chord summons. */
+  | { readonly kind: 'quick-entry' }
+  /** The popped-out pet. */
+  | { readonly kind: 'pet' }
+  /** The wake-word cue at the top of the screen. */
+  | { readonly kind: 'wake' }
+
+export type WindowKind = WindowRole['kind']
+
+/**
+ * What the HUD's window system allows, known before the first paint. `clickThrough`: the window
+ * may let clicks fall through (X11 cannot turn that off again, so there the HUD stays solid).
+ * `drag`: `main` moves the window from `overlay.move`; `native` means the compositor owns moves
+ * (Wayland), so the page uses a CSS drag region. `cursorFeed`: main pushes `hud.cursor`, because
+ * a click-through window there hears no mouse moves.
+ */
+export interface HudWindowing {
+  readonly clickThrough: boolean
+  readonly drag: 'main' | 'native'
+  readonly cursorFeed: boolean
+}
 
 /** Why the backend is not available. `retryable` says whether "Try again" can help without a change. */
 export interface BackendFailure {

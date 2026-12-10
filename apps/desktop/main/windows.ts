@@ -1,19 +1,34 @@
 /**
- * The app's windows: the main window and session pop-outs. Owns their creation policy (sandboxed,
- * isolated, no Node), where they open, their reveal on first paint, the per-window shortcuts and
- * zoom, and the answer to "is this IPC sender one of our pages".
+ * The app's windows. Owns the one creation policy (sandboxed, isolated, no Node, our preload,
+ * shown on first paint; per-kind differences in `windows/kinds.ts`), the registry of which
+ * windows are ours and what each is, the per-window shortcuts and zoom, the messages between
+ * windows, and the answer to "is this IPC sender one of our pages".
+ *
+ * The main window and the pop-outs (session, instance, browser) live here; the HUD, quick entry,
+ * pet and wake cue have their own modules in `windows/`, which open their windows through `open`.
  */
 
 import { BrowserWindow, nativeTheme, screen } from 'electron'
-import type { BrowserWindowConstructorOptions, IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron'
+import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron'
 import { pathToFileURL } from 'node:url'
-import type { BootFacts, Caller, PayloadOf, ProfileId, PushName, WindowRole } from '@hermes/desktop-ipc'
+import type {
+  BootFacts,
+  Caller,
+  PayloadOf,
+  ProfileId,
+  PushName,
+  WindowKind,
+  WindowRole,
+} from '@hermes/desktop-ipc'
 import { BOOT_ARG } from '../preload/boot-arg.ts'
-import { defaultBounds, MAIN_MIN, restoredBounds, SESSION_MIN } from './geometry.ts'
+import { BROWSER_SIZE, cascaded, defaultBounds, restoredBounds } from './geometry.ts'
+import type { Bounds, Rect } from './geometry.ts'
 import { push } from './ipc.ts'
 import type { Logger } from './log.ts'
 import type { Settings } from './settings.ts'
 import { shortcutFor } from './shortcuts.ts'
+import { KINDS, windowOptions } from './windows/kinds.ts'
+import { WindowRegistry } from './windows/registry.ts'
 
 /** Where the renderer comes from: a dev server URL, or the built `index.html`. */
 export type RendererSource =
@@ -36,14 +51,30 @@ export interface WindowsDeps {
   readonly onZoom: (level: number) => void
 }
 
+/** Helper windows that render state the main window publishes. */
+export type Subscriber = 'pet' | 'quick-entry'
+
 const ZOOM_STEP = 0.1
 const REVEAL_FALLBACK_MS = 10_000
+const CLOSE_GRACE_MS = 1500
+const SESSION_SIZE = 900
+
+export const workAreas = (): Rect[] => screen.getAllDisplays().map(d => d.workArea)
+
+/** Brings a window to the front with the keyboard, restoring it if minimized. */
+export function focusWindow(window: BrowserWindow): void {
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+}
 
 export class Windows {
   readonly #deps: WindowsDeps
-  readonly #roles = new Map<number, WindowRole>()
+  readonly #registry = new WindowRegistry<BrowserWindow>()
+  readonly #published = new Map<Subscriber, string>()
   readonly #appUrlPrefix: string
   #main: BrowserWindow | null = null
+  #closing = false
 
   constructor(deps: WindowsDeps) {
     this.#deps = deps
@@ -57,18 +88,25 @@ export class Windows {
     return this.#main
   }
 
+  /** True once the quit has started closing every window: nothing may reopen or re-show one. */
+  get closing(): boolean {
+    return this.#closing
+  }
+
   /** Shows the main window, creating it if there is none. */
   showMain(): BrowserWindow {
     const existing = this.#main
     if (existing !== null && !existing.isDestroyed()) {
-      if (existing.isMinimized()) existing.restore()
-      existing.show()
-      existing.focus()
+      focusWindow(existing)
       return existing
     }
-    const window = this.#create({ kind: 'main' })
-    this.#main = window
     const saved = this.#deps.settings.window.get()
+    const bounds =
+      saved === null
+        ? defaultBounds(screen.getPrimaryDisplay().workArea)
+        : restoredBounds(saved, workAreas(), this.#deps.platform)
+    const window = this.open({ kind: 'main' }, bounds)
+    this.#main = window
     if (saved?.isMaximized) window.maximize()
     let timer: ReturnType<typeof setTimeout> | undefined
     const persist = (): void => {
@@ -98,18 +136,40 @@ export class Windows {
     return window
   }
 
+  /** One window per session and profile: opening it again brings the open one forward. */
   openSession(sessionId: string, profile: ProfileId | null): BrowserWindow {
-    for (const [id, role] of this.#roles) {
-      if (role.kind === 'session' && role.sessionId === sessionId && role.profile === profile) {
-        const window = BrowserWindow.fromId(id)
-        if (window !== null) {
-          window.show()
-          window.focus()
-          return window
-        }
-      }
-    }
-    return this.#create({ kind: 'session', sessionId, profile })
+    const open = this.#find(r => r.kind === 'session' && r.sessionId === sessionId && r.profile === profile)
+    if (open !== null) return open
+    const area = screen.getPrimaryDisplay().workArea
+    return this.open(
+      { kind: 'session', sessionId, profile },
+      { width: Math.min(SESSION_SIZE, area.width), height: Math.min(SESSION_SIZE, area.height) },
+    )
+  }
+
+  /** A peer of the main window, stepped off the window it was asked from. */
+  openInstance(profile: ProfileId | null, source: BrowserWindow | null): BrowserWindow {
+    const from = source !== null && !source.isDestroyed() ? source : this.#main
+    const bounds: Bounds =
+      from !== null && !from.isDestroyed()
+        ? cascaded(from.getBounds(), workAreas(), this.#deps.platform)
+        : defaultBounds(screen.getPrimaryDisplay().workArea)
+    return this.open({ kind: 'instance', profile }, bounds)
+  }
+
+  /** One window per browser tab; when it closes every window hears the tab id, to dock it again. */
+  openBrowser(tabId: string): BrowserWindow {
+    const open = this.#find(r => r.kind === 'browser' && r.tabId === tabId)
+    if (open !== null) return open
+    const area = screen.getPrimaryDisplay().workArea
+    const window = this.open(
+      { kind: 'browser', tabId },
+      { width: Math.min(BROWSER_SIZE.width, area.width), height: Math.min(BROWSER_SIZE.height, area.height) },
+    )
+    window.on('closed', () => {
+      if (!this.#closing) this.broadcast('window.browserClosed', tabId)
+    })
+    return window
   }
 
   /** The caller of an IPC event, if it is the top frame of one of our windows showing our page. */
@@ -117,7 +177,7 @@ export class Windows {
     const frame = event.senderFrame
     if (frame === null || frame.parent !== null) return null
     const window = BrowserWindow.fromWebContents(event.sender)
-    if (window === null || !this.#roles.has(window.id)) return null
+    if (window === null || !this.#registry.has(window.id)) return null
     return frame.url.startsWith(this.#appUrlPrefix) ? { windowId: window.id } : null
   }
 
@@ -127,11 +187,19 @@ export class Windows {
   }
 
   window(windowId: number): BrowserWindow | null {
-    return this.#roles.has(windowId) ? BrowserWindow.fromId(windowId) : null
+    return this.#registry.get(windowId)?.handle ?? null
+  }
+
+  roleOf(windowId: number): WindowRole | null {
+    return this.#registry.get(windowId)?.role ?? null
+  }
+
+  ofKind(kind: WindowKind): BrowserWindow[] {
+    return this.#registry.ofKind(kind).map(entry => entry.handle)
   }
 
   ids(): readonly number[] {
-    return [...this.#roles.keys()]
+    return this.#registry.live().map(entry => entry.handle.id)
   }
 
   pushTo<K extends PushName>(windowId: number, channel: K, payload: PayloadOf<K>): void {
@@ -140,52 +208,59 @@ export class Windows {
   }
 
   broadcast<K extends PushName>(channel: K, payload: PayloadOf<K>): void {
-    for (const id of this.#roles.keys()) this.pushTo(id, channel, payload)
+    for (const { handle } of this.#registry.live()) push(handle.webContents, channel, payload)
+  }
+
+  /** Passes JSON text from one of our windows to every other one; nothing from a stranger. */
+  relay(from: number, payload: string): void {
+    const role = this.roleOf(from)
+    if (role === null) return
+    for (const target of this.#registry.relayTargets(from)) {
+      push(target.webContents, 'window.relayed', { from: role.kind, payload })
+    }
+  }
+
+  /** Keeps the latest state for a helper kind and hands it to its windows now and on every load. */
+  publish(to: Subscriber, state: string): void {
+    this.#published.set(to, state)
+    for (const window of this.ofKind(to)) push(window.webContents, 'window.published', state)
   }
 
   applyZoom(level: number): void {
-    for (const id of this.#roles.keys()) this.window(id)?.webContents.setZoomLevel(level)
+    for (const { handle, role } of this.#registry.live()) {
+      if (KINDS[role.kind].zoom) handle.webContents.setZoomLevel(level)
+    }
+  }
+
+  /** Asks the page to close, and takes the window away if it has not let go within the grace. */
+  closeGracefully(window: BrowserWindow): void {
+    if (window.isDestroyed()) return
+    const deadline = setTimeout(() => {
+      if (!window.isDestroyed()) window.destroy()
+    }, CLOSE_GRACE_MS)
+    window.once('closed', () => clearTimeout(deadline))
+    window.close()
   }
 
   /** Closes every window for the quit; the main window's close policy no longer applies. */
   destroyAll(): void {
-    for (const id of this.#roles.keys()) {
-      const window = BrowserWindow.fromId(id)
-      if (window !== null) {
-        this.#persistGeometry(window)
-        window.destroy()
-      }
+    this.#closing = true
+    for (const { handle } of this.#registry.live()) {
+      this.#persistGeometry(handle)
+      handle.destroy()
     }
   }
 
-  #create(role: WindowRole): BrowserWindow {
-    const { platform, settings } = this.#deps
-    const isMain = role.kind === 'main'
-    const area = screen.getPrimaryDisplay().workArea
-    const saved = isMain ? settings.window.get() : null
-    const bounds =
-      saved === null
-        ? isMain
-          ? defaultBounds(area)
-          : { width: Math.min(900, area.width), height: Math.min(900, area.height) }
-        : restoredBounds(
-            saved,
-            screen.getAllDisplays().map(d => d.workArea),
-            platform,
-          )
-    const min = isMain ? MAIN_MIN : SESSION_MIN
-    const options: BrowserWindowConstructorOptions = {
+  /**
+   * Opens a window of `role` at `bounds` under the one creation policy. `onReveal` runs once the
+   * first paint is on screen (for `manual` kinds, when the owner shows it).
+   */
+  open(role: WindowRole, bounds: Bounds, onReveal?: (window: BrowserWindow) => void): BrowserWindow {
+    const policy = KINDS[role.kind]
+    const { platform } = this.#deps
+    const window = new BrowserWindow({
+      ...windowOptions(role.kind, platform, nativeTheme.shouldUseDarkColors),
       ...bounds,
-      minWidth: min.width,
-      minHeight: min.height,
-      title: 'Hermes',
-      show: false,
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#111111' : '#f7f7f7',
-      ...(platform === 'darwin'
-        ? { titleBarStyle: 'hidden' }
-        : platform === 'win32'
-          ? { titleBarStyle: 'hidden' }
-          : { frame: false }),
       webPreferences: {
         preload: this.#deps.preload,
         sandbox: true,
@@ -193,26 +268,77 @@ export class Windows {
         nodeIntegration: false,
         webviewTag: false,
         spellcheck: true,
+        backgroundThrottling: !policy.background,
         autoplayPolicy: 'no-user-gesture-required',
         additionalArguments: [`${BOOT_ARG}${encodeURIComponent(JSON.stringify(this.#deps.facts(role)))}`],
       },
-    }
-    const window = new BrowserWindow(options)
+    })
     const id = window.id
-    this.#roles.set(id, role)
-    this.#wire(window)
+    this.#registry.add(window, role)
+    if (policy.surface === 'overlay') this.#float(window, role.kind)
+    this.#wire(window, role)
     window.on('closed', () => {
-      this.#roles.delete(id)
+      this.#registry.remove(id)
       this.#deps.onWindowClosed(id)
     })
-    const reveal = (): void => {
-      if (!window.isDestroyed() && !window.isVisible()) window.show()
-    }
-    window.once('ready-to-show', reveal)
-    // A page that never paints must not leave an invisible app behind.
-    setTimeout(reveal, REVEAL_FALLBACK_MS).unref()
+    this.#reveal(window, role.kind, onReveal)
     void this.#load(window.webContents)
     return window
+  }
+
+  #find(match: (role: WindowRole) => boolean): BrowserWindow | null {
+    const entry = this.#registry.live().find(e => match(e.role))
+    if (entry === undefined) return null
+    focusWindow(entry.handle)
+    return entry.handle
+  }
+
+  #float(window: BrowserWindow, kind: WindowKind): void {
+    const { platform } = this.#deps
+    const policy = KINDS[kind]
+    window.setAlwaysOnTop(true, platform === 'darwin' ? 'floating' : 'screen-saver')
+    if (policy.allWorkspaces === 'always' || (policy.allWorkspaces === 'darwin' && platform === 'darwin')) {
+      try {
+        window.setVisibleOnAllWorkspaces(
+          true,
+          platform === 'darwin' ? { visibleOnFullScreen: true, skipTransformProcessType: true } : {},
+        )
+      } catch {
+        // Not every window manager has workspaces.
+      }
+    }
+    // Starting click-through matters: a transparent window whose page is slow or dead must not
+    // sit over the desktop eating clicks. Linux forwards no mouse moves to an ignoring window, so
+    // a window that must come back to life stays solid there.
+    if (policy.clickThrough === 'always' || (policy.clickThrough === 'forwarding' && platform !== 'linux')) {
+      window.setIgnoreMouseEvents(true, { forward: true })
+    }
+  }
+
+  #reveal(window: BrowserWindow, kind: WindowKind, onReveal?: (window: BrowserWindow) => void): void {
+    const policy = KINDS[kind]
+    if (policy.reveal === 'manual') {
+      if (onReveal !== undefined) window.once('ready-to-show', () => onReveal(window))
+      return
+    }
+    let shown = false
+    const reveal = (): void => {
+      if (shown || window.isDestroyed()) return
+      shown = true
+      if (policy.reveal === 'inactive') window.showInactive()
+      else focusWindow(window)
+      onReveal?.(window)
+    }
+    window.once('ready-to-show', reveal)
+    // A page that never paints must not leave an invisible app, or an invisible click trap, behind.
+    setTimeout(() => {
+      if (shown || window.isDestroyed()) return
+      if (policy.unpainted === 'show') reveal()
+      else {
+        this.#deps.log.warn('windows', `${kind} window never painted; closing it`)
+        window.destroy()
+      }
+    }, REVEAL_FALLBACK_MS).unref()
   }
 
   async #load(contents: WebContents): Promise<void> {
@@ -225,9 +351,10 @@ export class Windows {
     }
   }
 
-  #wire(window: BrowserWindow): void {
+  #wire(window: BrowserWindow, role: WindowRole): void {
     const contents = window.webContents
     const { platform, settings } = this.#deps
+    const policy = KINDS[role.kind]
     const state = (): void =>
       push(contents, 'window.changed', {
         focused: window.isFocused(),
@@ -244,7 +371,12 @@ export class Windows {
     ] as const) {
       window.on(event as 'focus', state)
     }
-    contents.on('did-finish-load', () => contents.setZoomLevel(settings.get().zoomLevel))
+    contents.on('did-finish-load', () => {
+      if (policy.zoom) contents.setZoomLevel(settings.get().zoomLevel)
+      const published =
+        role.kind === 'pet' || role.kind === 'quick-entry' ? this.#published.get(role.kind) : undefined
+      if (published !== undefined) push(contents, 'window.published', published)
+    })
     contents.on('found-in-page', (_event, result) =>
       push(contents, 'window.found', {
         matches: result.matches,
@@ -259,19 +391,27 @@ export class Windows {
       )
       if (action === null) return
       event.preventDefault()
-      if (action.kind === 'command') push(contents, 'app.command', action.command)
-      else if (action.kind === 'devtools') toggleDevTools(contents)
-      else if (action.kind === 'zoom') {
+      if (action.kind === 'command') {
+        if (action.command === 'close-tab' && policy.closeChord === 'window') this.closeGracefully(window)
+        else push(contents, 'app.command', action.command)
+      } else if (action.kind === 'devtools') toggleDevTools(contents)
+      else if (action.kind === 'zoom' && policy.zoom) {
         this.#deps.onZoom(action.step === 0 ? 0 : contents.getZoomLevel() + action.step * ZOOM_STEP)
       }
     })
     contents.on('zoom-changed', (_event, direction) => {
-      this.#deps.onZoom(contents.getZoomLevel() + (direction === 'in' ? ZOOM_STEP : -ZOOM_STEP))
+      if (policy.zoom)
+        this.#deps.onZoom(contents.getZoomLevel() + (direction === 'in' ? ZOOM_STEP : -ZOOM_STEP))
     })
-    // A crashed page reloads, but at most three times a minute, so a crash loop cannot spin.
+    // A crashed app page reloads, but at most three times a minute, so a crash loop cannot spin.
     const crashes: number[] = []
     contents.on('render-process-gone', (_event, details) => {
-      this.#deps.log.error('windows', 'renderer gone', { reason: details.reason, exitCode: details.exitCode })
+      this.#deps.log.error('windows', 'renderer gone', {
+        kind: role.kind,
+        reason: details.reason,
+        exitCode: details.exitCode,
+      })
+      if (!policy.reloadOnCrash) return
       const now = Date.now()
       crashes.push(now)
       while (crashes.length > 0 && (crashes[0] ?? now) < now - 60_000) crashes.shift()

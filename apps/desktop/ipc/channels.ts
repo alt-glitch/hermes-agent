@@ -28,6 +28,7 @@ import { invoke, out, path, profileId, push, send } from './define.ts'
 import { editChannels } from './features/edit.ts'
 import { preferencesChannels } from './features/preferences.ts'
 import { runtimeChannels } from './features/runtime.ts'
+import { windowChannels } from './features/windows.ts'
 
 const fileFilters = s.optional(
   s.array(
@@ -153,6 +154,7 @@ export const channels = {
   ...runtimeChannels,
   ...preferencesChannels,
   ...editChannels,
+  ...windowChannels,
 } as const
 
 export type Channels = typeof channels

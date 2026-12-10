@@ -3,7 +3,7 @@
  * to the lifecycle, and opens the first window. Runs only in the primary instance.
  */
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeTheme, session } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -40,6 +40,7 @@ import { KeepAwakeBlocker } from './keep-awake.ts'
 import { TrayMode } from './tray.ts'
 import { toggleDevTools, Windows } from './windows.ts'
 import type { RendererSource } from './windows.ts'
+import { windowFeatures } from './windows/features.ts'
 
 export interface Launches {
   /** Registers the handler for launches handed over by later starts (and macOS `open-url`). */
@@ -125,6 +126,7 @@ export async function start(
     },
     onZoom: level => void settings.set({ zoomLevel: level }).then(applySettings),
   })
+  const features = windowFeatures({ windows, settings, log, platform, globalShortcut })
   const tray = new TrayMode({
     platform,
     iconPath: join(appRoot, 'assets', platform === 'darwin' ? 'icon-mac.png' : 'icon.png'),
@@ -292,6 +294,7 @@ export async function start(
           ...runtimeHandlers(installer, () => void backends.get(backends.primary).retry()),
           ...preferencesHandlers(preferences, snapshot => windows.broadcast('prefs.changed', snapshot)),
           ...editing.handlers(),
+          ...features.handlers,
         },
       ),
       event => windows.trust(event),
@@ -332,6 +335,7 @@ export async function start(
   lifecycle.onTeardown('launch', () =>
     writeRecord(context.remedyPath, context.remedy.on({ kind: 'quit' }).record),
   )
+  lifecycle.onTeardown('shortcuts', () => features.chords.releaseAll())
   lifecycle.onTeardown('tray', () => tray.destroy())
   lifecycle.onTeardown('updates', () => updater.stop())
   lifecycle.onTeardown('log', () => log.flush())
@@ -367,6 +371,7 @@ export async function start(
   })
   if (app.isPackaged && !startup.skipProtocolRegistration) app.setAsDefaultProtocolClient('hermes')
   windows.showMain()
+  features.quickEntry.start()
   applySettings()
   // The menu goes in after the first window: AppKit can crash on a key equivalent with no window.
   if (platform === 'darwin') {
@@ -375,7 +380,7 @@ export async function start(
         menuTemplate({
           appName: identity.displayName,
           about: () => app.showAboutPanel(),
-          newWindow: () => windows.showMain(),
+          newWindow: () => void windows.openInstance(null, BrowserWindow.getFocusedWindow()),
           command: command => {
             const target = BrowserWindow.getFocusedWindow() ?? windows.main
             if (target !== null) windows.pushTo(target.id, 'app.command', command)
