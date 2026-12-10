@@ -52,6 +52,7 @@ from agent.codex_headers import (
 )
 from agent.codex_runtime import _codex_event_has_content
 from agent.sdk_transform_bypass import bypass_chat_sdk_request_transform
+from providers.table import canonical_id
 
 # `openai.OpenAI` is imported lazily (~240 ms cold); `OpenAI` below is a proxy
 # so in-module calls, `auxiliary_client.OpenAI` reads and
@@ -551,24 +552,6 @@ _LOCAL_SERVER_ALIASES = {
     "llama.cpp": "custom", "llama-cpp": "custom",
 }
 
-_ALIAS_TABLES: dict[str, tuple[int, dict[str, str]]] = {}  # home key -> (registry generation, table)
-
-
-def _provider_alias_table() -> dict[str, str]:
-    """The alias table the main provider path resolves against (hermes_cli.auth), per home and registry
-    generation: plugin aliases are per home. A hand-copied mirror rots silently (#106010); local-server
-    names stay in: they guard the /v1 tail and the custom-branch no-key-borrow rule."""
-    from providers import bound_registry_key
-    home, generation = bound_registry_key()
-    cached = _ALIAS_TABLES.get(home)
-    if cached is None or cached[0] != generation:
-        cached = (generation, dict(_LOCAL_SERVER_ALIASES))
-        with contextlib.suppress(Exception):
-            from hermes_cli.auth import _plugin_aliases
-            cached[1].update(_plugin_aliases())
-        _ALIAS_TABLES[home] = cached
-    return cached[1]
-
 def _normalize_aux_provider(provider: Optional[str]) -> str:
     normalized = (provider or "auto").strip().lower()
     if normalized.startswith("custom:"):
@@ -584,7 +567,7 @@ def _normalize_aux_provider(provider: Optional[str]) -> str:
         if not main_prov or main_prov in {"auto", "main"}:
             return "custom"
         normalized = main_prov
-    return _provider_alias_table().get(normalized, normalized)
+    return canonical_id(normalized)
 
 
 # Sentinel from _fixed_temperature_for_model(): callers strip ``temperature`` entirely.

@@ -109,12 +109,9 @@ def _normalize_provider_alias(provider_name: str) -> str:
     raw = (provider_name or "").strip().lower()
     if not raw:
         return raw
-    try:
-        from hermes_cli.models import normalize_provider
+    from hermes_cli.models import normalize_provider
 
-        return normalize_provider(raw)
-    except Exception:
-        return raw
+    return normalize_provider(raw)
 
 
 def _strip_matching_provider_prefix(model_name: str, target_provider: str) -> str:

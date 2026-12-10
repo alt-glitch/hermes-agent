@@ -283,6 +283,18 @@ def get_provider_profile(name: str) -> ProviderProfile | None:
     return profile
 
 
+def declared_name(key: str) -> str | None:
+    """The profile name a plugin registered under *key* (its name or a declared alias) for the bound
+    home, else None. Unlike :func:`get_provider_profile` a configured named custom provider does not
+    match: its name is its own identity, not an alias of ``custom``."""
+    if not _discovered:
+        _discover_providers()
+    layer, home, hkey = _bound_home_layer()
+    _refresh_home_layer(layer, home, hkey)
+    canonical = layer.aliases.get(key) or _ALIASES.get(key) or key
+    return canonical if canonical in layer.registry or canonical in _REGISTRY else None
+
+
 def _miss_recheck_due(layer: _HomeLayer, name: str) -> bool:
     """Whether a miss for *name* may force a plugin-dir check now: once per name per stamp TTL.
 

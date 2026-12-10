@@ -21,6 +21,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from providers.table import LOCAL_SERVER_NAMES, canonical_id
+
 logger = logging.getLogger(__name__)
 
 
@@ -367,35 +369,12 @@ _VISION_PROBES: tuple[tuple[str, Callable[..., Optional[bool]]], ...] = (
 )
 
 
-_NOUS_PROVIDER_ALIASES = frozenset({"nous", "nous-portal", "nousresearch"})
-
-
 def _canonical_provider(provider: str) -> str:
-    """Resolve config/CLI provider aliases (``claude-oauth``, ``aws-bedrock``, ``google-vertex``,
-    ``commandcode-claude``, ``nous-portal``, mixed case) to the canonical Hermes provider id so
-    downstream capability probes do not silently return unknown."""
-    clean = _clean_str(provider)
-    if not clean:
-        return ""
-    low = clean.lower()
-    if low in _NOUS_PROVIDER_ALIASES:
-        return "nous"
-    # Providers already mapped directly in models.dev (e.g. "openai", "google", "kimi") must stay
-    # exact rather than being redirected through aggregator aliases ("openai" -> "openrouter").
-    with suppress(Exception):
-        from agent.models_dev import PROVIDER_TO_MODELS_DEV
-
-        if low in PROVIDER_TO_MODELS_DEV:
-            return low
-    with suppress(Exception):
-        from providers import get_provider_profile
-
-        profile = get_provider_profile(clean)
-        # Never collapse local/runtime aliases (ollama, llamacpp, vllm) onto "custom":
-        # downstream probes (_probe_managed_runtime, _probe_ollama) dispatch on those names.
-        if profile is not None and profile.name and profile.name.lower() != "custom":
-            return profile.name.lower()
-    return low
+    """The canonical provider id (``providers.table.canonical_id``), case-insensitively. Local server
+    names (ollama, llamacpp, vllm, local) keep their own name: the managed-runtime and Ollama probes
+    dispatch on them, though requests reach those servers through ``custom``."""
+    low = _clean_str(provider).lower()
+    return low if low in LOCAL_SERVER_NAMES else canonical_id(low)
 
 
 def _lookup_supports_vision(
