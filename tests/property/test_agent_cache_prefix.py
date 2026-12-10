@@ -9,6 +9,7 @@ unknown names, misspelt names, deferred tools called by name, missing and malfor
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
 import os
 from pathlib import Path
@@ -74,7 +75,7 @@ def converse(tmp: Path, steps: list[dict]) -> list[dict]:
 def test_every_request_extends_the_previous_one(tmp_path_factory, steps: list[dict]) -> None:
     bodies = converse(tmp_path_factory.mktemp("prefix"), steps)
     first = bodies[0]
-    for n, (before, after) in enumerate(zip(bodies, bodies[1:]), start=2):
+    for n, (before, after) in enumerate(itertools.pairwise(bodies), start=2):
         assert json.dumps(after["tools"]) == json.dumps(first["tools"]), f"request {n}: tools[] bytes changed"
         assert after["messages"][0] == first["messages"][0], f"request {n}: system prompt changed"
         assert after["messages"][:len(before["messages"])] == before["messages"], f"request {n}: history rewritten"
