@@ -211,6 +211,22 @@ def pool_rows(document: dict[str, Any], provider: str) -> list[Any]:
     return rows
 
 
+def tidy_pool(document: dict[str, Any], provider: str, before: Mapping[str, Any]) -> None:
+    """Undo the empty list (and section) `pool_rows` made when nothing was put in it, so reading a
+    pool that has no rows never writes the file. *before*: `{"section": bool, "rows": bool}` as found."""
+    pool = document.get("credential_pool")
+    if not isinstance(pool, dict) or pool.get(provider) or before["rows"]:
+        return
+    pool.pop(provider, None)
+    if not pool and not before["section"]:
+        del document["credential_pool"]
+
+
+def pool_shape(document: Mapping[str, Any], provider: str) -> dict[str, bool]:
+    pool = document.get("credential_pool")
+    return {"section": isinstance(pool, dict), "rows": isinstance(pool, dict) and isinstance(pool.get(provider), list)}
+
+
 class AuthStore:
     """One `auth.json` and its lock. Reads take no lock (every write is an atomic replace); each
     write is one locked re-read, change and replace."""

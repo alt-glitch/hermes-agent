@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C
 
 NODES = (
     C(('logout',),
+      handler='hermes.cli.commands.auth:logout',
       help='Clear authentication for an inference provider',
       description='Remove stored credentials and reset provider config',
       arguments=(

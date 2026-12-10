@@ -1,19 +1,23 @@
 """OAuth logins: read a grant, and refresh it so its refresh token reaches the provider at most once.
 
-A grant lives in exactly one place: the provider's own login (`providers.<id>` in `auth.json`), or a
-pool row that holds its own pair (an extra account added with `hermes auth add`). `device_code` rows
-mirror the provider's login; they are rewritten in the same atomic write as the login and never read
+A grant lives in exactly one place: the provider's own login (`providers.<id>` in `auth.json`), a
+pool row that holds its own pair (an account added with `hermes auth add`), or a file a pool row
+stands for (Claude Code's `~/.claude/.credentials.json`, the Qwen CLI's `~/.qwen/oauth_creds.json`,
+Hermes' own `.anthropic_oauth.json`). Mirror rows (`device_code`, MiniMax's `oauth`) carry the login's
+pair for `main`'s readers; they are rewritten in the same atomic write as the login and never read
 as a source of tokens.
 
 `refresh` is the only writer of a pair (formal/oauth_refresh, OAuthRefreshNew.tla). Under the store's
-lock it re-reads the grant, writes an intent record naming the refresh token it is about to spend,
-POSTs, then commits the new pair and clears the intent in one write. A lock holder that finds an
-intent naming the token on file knows its writer died between the POST and the commit: the server
-may have rotated, the new pair is lost, so it records "sign in again" and never POSTs that token a
-second time (OAUTH-SINGLE-USE-REFRESH).
+lock (and a file grant's own lock, the one `main` takes) it re-reads the grant, writes an intent
+record naming the refresh token it is about to spend, POSTs, then commits the new pair and clears the
+intent. A lock holder that finds an intent naming the token on file knows its writer died between
+the POST and the commit: the server may have rotated, the new pair is lost, so it records "sign in
+again" and never POSTs that token a second time (OAUTH-SINGLE-USE-REFRESH). A file grant's pair is
+written to its file before the intent is cleared, so a crash between the two leaves a pair the
+intent does not name.
 
-Providers plug in as a `RefreshSpec`: where the pair is kept, how expiry is read, the token endpoint
-and client id, and one function that reads the endpoint's reply.
+Providers plug in as a `RefreshSpec` (`hermes.model.credentials.specs`): where the pair is kept, how
+expiry is read, the requests to send, and one function that reads the endpoint's reply.
 """
 from __future__ import annotations
 
@@ -24,12 +28,14 @@ import json
 import os
 import time
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from types import MappingProxyType
+from pathlib import Path
 from typing import Any, NoReturn
 from urllib.parse import urlencode
 
+from hermes.core.fs import MISSING, Corrupt, FileLock, read_json, write_secret
 from hermes.model.credentials.store import (
     LOCK_TIMEOUT,
     AuthSnapshot,
@@ -47,7 +53,7 @@ AUTH_ERROR = "last_auth_error"
 
 @dataclass(frozen=True, slots=True)
 class GrantRef:
-    """Which grant: the provider's own login (`row_id` None) or a pool row holding its own pair."""
+    """Which grant: the provider's own login (`row_id` None) or a pool row holding (or standing for) a pair."""
 
     provider: str
     row_id: str | None = None
@@ -92,6 +98,7 @@ class TokenRequest:
     headers: tuple[tuple[str, str], ...]
     body: bytes = field(repr=False)
     timeout: float
+    method: str = "POST"
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +106,16 @@ class TokenReply:
     status: int
     body: bytes = field(repr=False)
     headers: Mapping[str, str] = field(default_factory=dict)
+
+    def header(self, name: str) -> str:
+        wanted = name.lower()
+        return next((v for k, v in self.headers.items() if k.lower() == wanted), "")
+
+    def json(self) -> Any:
+        try:
+            return json.loads(self.body)
+        except ValueError:
+            return None
 
 
 Post = Callable[[TokenRequest], TokenReply]
@@ -121,6 +138,7 @@ class Refused:
     message: str
     terminal: bool                 # the grant is dead: sign in again
     retry_after: float | None = None
+    try_next: bool = False         # the token was provably not taken: send the spec's next request
 
 
 class RefreshError(Exception):
@@ -141,7 +159,7 @@ class RefreshUnavailable(RefreshError):
         self.retry_after = retry_after
 
 
-def _form_request(spec: RefreshSpec, refresh_token: str, user_agent: str, timeout: float) -> TokenRequest:
+def form_request(spec: RefreshSpec, refresh_token: str, user_agent: str, timeout: float) -> TokenRequest:
     fields = {"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": spec.client_id}
     if spec.form:
         body, kind = urlencode(fields).encode(), "application/x-www-form-urlencoded"
@@ -152,10 +170,37 @@ def _form_request(spec: RefreshSpec, refresh_token: str, user_agent: str, timeou
 
 
 @dataclass(frozen=True, slots=True)
+class Places:
+    """Where file grants live: the profile home, the account home, and the environment that may move them."""
+
+    home: Path
+    user_home: Path
+    environ: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class FileSite:
+    """A grant kept in a file a pool row stands for. `read` gives (access, refresh, expires epoch) from
+    the file's document; `write` puts new tokens into it in place; `owned`: the row also holds the pair."""
+
+    locate: Callable[[Places], Path | None]
+    read: Callable[[Mapping[str, Any]], tuple[str, str, float | None]]
+    write: Callable[[dict[str, Any], Tokens, float], None]
+    owned: bool = False
+    indent: int = 2
+    sort_keys: bool = False
+
+
+Build = Callable[["RefreshSpec", Mapping[str, Any], str, str, float, Post], tuple[TokenRequest, ...]]
+
+
+@dataclass(frozen=True, slots=True)
 class RefreshSpec:
     """One provider's refresh, as data plus the function that reads its reply. `tokens_key`: the
     login keeps its pair under `providers.<id>.<tokens_key>` (else flat on the login). `expiry`:
-    `jwt` (the access token's `exp`), `expires_at` (ISO text) or `expires_at_ms`."""
+    `jwt` (the access token's `exp`), or the field holding it (`expires_at` text, `expires_at_ms`).
+    `build`: the requests to send in order (from the grant's home), when one form request will not
+    do. `mirror`: the source of the rows that copy the login. `files`: row sources whose grant is a file."""
 
     provider: str
     token_url: str
@@ -165,23 +210,50 @@ class RefreshSpec:
     expiry: str = "jwt"
     skew: float = 120.0
     form: bool = True
-    request: Callable[[RefreshSpec, str, str, float], TokenRequest] = _form_request
+    request: Callable[[RefreshSpec, str, str, float], TokenRequest] = form_request
+    build: Build | None = None
+    mirror: str = "device_code"
+    files: Mapping[str, FileSite] = field(default_factory=dict)
+    skew_for: Callable[[str], float] | None = None
+    spent: tuple[str, ...] = ()        # fields beside the pair that die with it
+    expires: Callable[[Mapping[str, Any]], float | None] | None = None   # when `expiry` is a rule, not a field
+    after: Callable[[str, Mapping[str, Any], Places, float], None] | None = None   # "commit" | "dead"
+
+    def requests(self, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: float,
+                 post: Post) -> tuple[TokenRequest, ...]:
+        if self.build is not None:
+            return self.build(self, home, refresh_token, user_agent, timeout, post)
+        return (self.request(self, refresh_token, user_agent, timeout),)
+
+    def margin(self, access_token: str) -> float:
+        return self.skew_for(access_token) if self.skew_for else self.skew
 
 
-def jwt_expiry(token: str) -> float | None:
-    """The `exp` claim, read locally; the signature is the server's business, not ours."""
-    parts = token.split(".")
+def jwt_claims(token: str) -> dict[str, Any]:
+    """The payload of a JWT, read locally; the signature is the server's business, not ours."""
+    parts = token.split(".") if isinstance(token, str) else []
     if len(parts) != 3:
-        return None
+        return {}
     try:
         claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
     except (ValueError, binascii.Error):
-        return None
-    exp = claims.get("exp") if isinstance(claims, dict) else None
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+def jwt_expiry(token: str) -> float | None:
+    exp = jwt_claims(token).get("exp")
     return float(exp) if isinstance(exp, int | float) and not isinstance(exp, bool) else None
 
 
-def _oauth_error(body: Any) -> tuple[str, str]:
+def label_from_token(token: str, fallback: str) -> str:
+    """The account a token names (`email`, `preferred_username`, `upn`), else *fallback*."""
+    claims = jwt_claims(token)
+    found = (claims.get(k) for k in ("email", "preferred_username", "upn"))
+    return next((v.strip() for v in found if isinstance(v, str) and v.strip()), fallback)
+
+
+def oauth_error(body: Any) -> tuple[str, str]:
     """`{"error": {"code"|"type", "message"}}` (OpenAI) or `{"error": "...", "error_description"}` (RFC 6749)."""
     if not isinstance(body, dict):
         return "", ""
@@ -194,46 +266,16 @@ def _oauth_error(body: Any) -> tuple[str, str]:
     return "", ""
 
 
-def _json(raw: bytes) -> Any:
-    try:
-        return json.loads(raw)
-    except ValueError:
-        return None
-
-
-def read_codex(spec: RefreshSpec, reply: TokenReply) -> Tokens | Refused:
-    """auth.openai.com: 200 with a new access token and, when it rotates, a new refresh token."""
-    if reply.status == 429:
-        retry = reply.headers.get("Retry-After") or reply.headers.get("retry-after")
-        return Refused("codex_rate_limited", "Codex token refresh is rate limited.", False,
-                       float(retry) if retry and retry.strip().isdigit() else None)
-    body = _json(reply.body)
-    if reply.status != 200:
-        code, message = _oauth_error(body)
-        dead = code in ("invalid_grant", "invalid_token", "invalid_request", "refresh_token_reused") \
-            or reply.status in (401, 403)
-        return Refused(code or "codex_refresh_failed",
-                       message or f"Codex token refresh failed with status {reply.status}.", dead)
-    if not isinstance(body, dict):
-        # A 200 that is not JSON is a proxy's page, not the token endpoint's answer: keep the pair.
-        return Refused("codex_refresh_invalid_json", "Codex token refresh returned invalid JSON.", False)
-    access, rotated = body.get("access_token"), body.get("refresh_token")
-    if not isinstance(access, str) or not access.strip():
-        return Refused("codex_refresh_missing_access_token",
-                       "Codex token refresh response was missing access_token.", True)
-    return Tokens(access.strip(), rotated.strip() if isinstance(rotated, str) and rotated.strip() else "")
-
-
-CODEX = RefreshSpec(provider="openai-codex", token_url="https://auth.openai.com/oauth/token",
-                    client_id="app_EMoamEEZ73f0CkXaXp7hrann", read=read_codex, tokens_key="tokens")
-SPECS: Mapping[str, RefreshSpec] = MappingProxyType({CODEX.provider: CODEX})
+def z_time(now: float) -> str:
+    """`main`'s `last_refresh` stamp: UTC ISO-8601 with a `Z`."""
+    return datetime.fromtimestamp(now, UTC).isoformat().replace("+00:00", "Z")
 
 
 # Where a grant lives --------------------------------------------------------------------------
 
 
 def _home(document: Mapping[str, Any], ref: GrantRef) -> Any:
-    """The mapping that owns the grant: the login, or the pool row."""
+    """The mapping that owns the grant's record: the login, or the pool row."""
     if ref.row_id is None:
         providers = document.get("providers")
         return providers.get(ref.provider) if isinstance(providers, Mapping) else None
@@ -253,30 +295,51 @@ def _text(mapping: Any, key: str) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def read_grant(document: Mapping[str, Any], ref: GrantRef, spec: RefreshSpec) -> Grant | None:
+def site_of(spec: RefreshSpec, home: Any, ref: GrantRef) -> FileSite | None:
+    if ref.row_id is None or not isinstance(home, Mapping):
+        return None
+    return spec.files.get(_text(home, "source"))
+
+
+def read_file(path: Path | None) -> dict[str, Any] | None:
+    value = read_json(path) if path else MISSING
+    return value if value is not MISSING and not isinstance(value, Corrupt) and isinstance(value, dict) else None
+
+
+def read_grant(document: Mapping[str, Any], ref: GrantRef, spec: RefreshSpec, places: Places | None = None
+               ) -> Grant | None:
     home = _home(document, ref)
     if not isinstance(home, Mapping):
         return None
-    pair = _pair(home, ref, spec)
-    access, refresh_token = _text(pair, "access_token"), _text(pair, "refresh_token")
-    if spec.expiry == "jwt":
-        expires = jwt_expiry(access) if access else None
+    site = site_of(spec, home, ref)
+    if site is not None:
+        path = site.locate(places) if places else None
+        data = read_file(path)
+        access, refresh_token, expires = site.read(data) if data is not None else ("", "", None)
     else:
-        expires = epoch(pair.get(spec.expiry)) if isinstance(pair, Mapping) else None
-    intent = home.get(INTENT)
+        pair = _pair(home, ref, spec)
+        access, refresh_token = _text(pair, "access_token"), _text(pair, "refresh_token")
+        if spec.expires is not None and isinstance(pair, Mapping):
+            expires = spec.expires(pair)
+        elif spec.expiry == "jwt":
+            expires = jwt_expiry(access) if access else None
+        else:
+            expires = epoch(pair.get(spec.expiry)) if isinstance(pair, Mapping) else None
     marker = home.get(AUTH_ERROR)
     dead = (ref.row_id is not None and home.get("last_status") == RowStatus.DEAD) or (
         isinstance(marker, Mapping) and bool(marker.get("relogin_required")) and not refresh_token)
-    return Grant(ref, access, refresh_token, expires, _text(intent, "refresh_token"), dead)
+    return Grant(ref, access, refresh_token, expires, _text(home.get(INTENT), "refresh_token"), dead)
 
 
-def grant(snapshot: AuthSnapshot, ref: GrantRef) -> Grant | None:
-    spec = SPECS.get(ref.provider)
-    return read_grant(snapshot.data, ref, spec) if spec else None
+def specs() -> Mapping[str, RefreshSpec]:
+    from hermes.model.credentials.specs import SPECS
+
+    return SPECS
 
 
-def _z(now: float) -> str:
-    return datetime.fromtimestamp(now, UTC).isoformat().replace("+00:00", "Z")
+def grant(snapshot: AuthSnapshot, ref: GrantRef, places: Places | None = None) -> Grant | None:
+    spec = specs().get(ref.provider)
+    return read_grant(snapshot.data, ref, spec, places) if spec else None
 
 
 def _write_intent(document: dict[str, Any], ref: GrantRef, refresh_token: str, now: float) -> None:
@@ -284,47 +347,68 @@ def _write_intent(document: dict[str, Any], ref: GrantRef, refresh_token: str, n
                                     "at": iso_now(now)}
 
 
-def _mirrors(document: dict[str, Any], ref: GrantRef, old_access: str) -> list[dict[str, Any]]:
-    """`device_code` rows, and `manual:device_code` rows holding the login's own token (a legacy
-    alias): they carry the login's pair for `main`'s readers."""
+def _mirrors(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, old_access: str) -> list[dict[str, Any]]:
+    """Mirror rows, and `manual:<mirror>` rows holding the login's own token (a legacy alias): they
+    carry the login's pair for `main`'s readers."""
     if ref.row_id is not None:
         return []
     return [r for r in pool_rows(document, ref.provider) if isinstance(r, dict) and (
-        r.get("source") == "device_code"
-        or (r.get("source") == "manual:device_code" and old_access and r.get("access_token") == old_access))]
+        r.get("source") == spec.mirror
+        or (r.get("source") == f"manual:{spec.mirror}" and old_access and r.get("access_token") == old_access))]
+
+
+STATUS_FIELDS = ("last_status", "last_status_at", "last_error_code", "last_error_reason", "last_error_message",
+                 "last_error_reset_at")
 
 
 def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: Tokens, now: float) -> None:
     home = _home(document, ref)
+    site = site_of(spec, home, ref)
+    if site is not None:
+        # The file already holds the new pair; the row records the outcome (and the pair when it owns one).
+        if site.owned:
+            home.update(access_token=tokens.access_token, **({"refresh_token": tokens.refresh_token}
+                                                             if tokens.refresh_token else {}))
+        home.update(dict.fromkeys(STATUS_FIELDS), last_status="ok")
+        home.pop(INTENT, None)
+        return
     pair = _pair(home, ref, spec)
     if not isinstance(pair, dict) and spec.tokens_key:
         pair = home[spec.tokens_key] = {}
     old_access, old_refresh = _text(pair, "access_token"), _text(pair, "refresh_token")
     pair.update(tokens.extra, access_token=tokens.access_token, refresh_token=tokens.refresh_token or old_refresh)
-    home["last_refresh"] = _z(now)
+    if ref.row_id is not None:
+        home.update(dict.fromkeys(STATUS_FIELDS), last_status="ok")
+    if spec.tokens_key or ref.row_id is not None:
+        home["last_refresh"] = z_time(now)
     home.pop(INTENT, None)
     home.pop(AUTH_ERROR, None)
-    for row in _mirrors(document, ref, old_access):
-        row.update(dict.fromkeys(("last_status", "last_status_at", "last_error_code", "last_error_reason",
-                                  "last_error_message", "last_error_reset_at")),
-                   access_token=tokens.access_token, refresh_token=pair["refresh_token"], last_refresh=_z(now))
+    for row in _mirrors(document, ref, spec, old_access):
+        row.update(dict.fromkeys(STATUS_FIELDS), **{k: v for k, v in tokens.extra.items() if k in row},
+                   access_token=tokens.access_token, refresh_token=pair["refresh_token"])
+        if spec.tokens_key:
+            row["last_refresh"] = z_time(now)
 
 
 def _sign_in_again(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, code: str, message: str,
                    now: float) -> None:
-    """Drop the spent pair everywhere it is written and say so in `main`'s words."""
+    """Drop the spent pair everywhere it is written and say so in `main`'s words. A file another
+    program owns is left as it is: only the row leaves rotation."""
     home = _home(document, ref)
-    pair = _pair(home, ref, spec)
+    site = site_of(spec, home, ref)
+    pair = home if site is not None else _pair(home, ref, spec)
     old_access = _text(pair, "access_token")
-    if isinstance(pair, dict):
-        pair.pop("access_token", None)
-        pair.pop("refresh_token", None)
+    if isinstance(pair, dict) and (site is None or site.owned):
+        for name in ("access_token", "refresh_token", *spec.spent):
+            pair.pop(name, None)
     if ref.row_id is None:
         home[AUTH_ERROR] = {"provider": ref.provider, "code": code, "message": message,
                             "reason": "refresh_failure", "relogin_required": True, "at": iso_now(now)}
-    for row in _mirrors(document, ref, old_access) if ref.row_id is None else [home]:
-        row.pop("refresh_token", None)
-        row.update(access_token="", last_status=str(RowStatus.DEAD), last_status_at=now, last_error_code=401,
+    for row in _mirrors(document, ref, spec, old_access) if ref.row_id is None else [home]:
+        if site is None or site.owned:
+            row.pop("refresh_token", None)
+            row["access_token"] = ""
+        row.update(last_status=str(RowStatus.DEAD), last_status_at=now, last_error_code=401,
                    last_error_reason=code, last_error_message=message)
     home.pop(INTENT, None)
 
@@ -338,7 +422,8 @@ def urllib_post(request: TokenRequest) -> TokenReply:
     import urllib.error
     import urllib.request
 
-    outgoing = urllib.request.Request(request.url, data=request.body, headers=dict(request.headers), method="POST")
+    body = request.body if request.method != "GET" else None
+    outgoing = urllib.request.Request(request.url, data=body, headers=dict(request.headers), method=request.method)
     try:
         with urllib.request.urlopen(outgoing, timeout=request.timeout) as reply:
             return TokenReply(reply.status, reply.read(1 << 20), dict(reply.headers))
@@ -350,50 +435,105 @@ def urllib_post(request: TokenRequest) -> TokenReply:
         raise
 
 
+def default_places(store: AuthStore) -> Places:
+    return Places(store.path.parent, Path(os.environ.get("HOME") or Path.home()), dict(os.environ))
+
+
+def _lock_path(path: Path) -> Path:
+    # `main` locks a file through `<real path>` with its suffix swapped for `.lock`.
+    real = Path(os.path.realpath(path))
+    return real.with_suffix(".lock")
+
+
 def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force: bool = False,
             failed_access_token: str = "", clock: Callable[[], float] = time.time, timeout: float = 20.0,
-            user_agent: str = "hermes-cli") -> Grant:
+            user_agent: str = "hermes-cli", places: Places | None = None) -> Grant:
     """A live grant for *ref*: the stored one when it is fresh (or a peer already replaced the
     *failed_access_token* a request was refused with), else a refreshed one. Raises
-    `SignInRequired` or `RefreshUnavailable`. Waits for a peer's refresh rather than racing it."""
-    spec = SPECS.get(ref.provider)
+    `SignInRequired` or `RefreshUnavailable`. Waits for a peer's refresh rather than racing it.
+    *places*: where file grants live (default: this store's home and the account's)."""
+    spec = specs().get(ref.provider)
     if spec is None:
         raise SignInRequired(ref, "unsupported", f"{ref.provider} sign-ins are not refreshed by this build")
-    with store.lock(timeout + LOCK_TIMEOUT):
-        held = store.transact(lambda document: read_grant(document, ref, spec))
-        now = clock()
-        state = held.state(now, spec.skew) if held else GrantState.ABSENT
-        if held is None or state in (GrantState.ABSENT, GrantState.SIGN_IN_AGAIN):
-            raise SignInRequired(ref, "relogin_required", f"Sign in to {ref.provider} again.")
-        if state is GrantState.INTERRUPTED:
-            _declare(store, ref, spec, "refresh_interrupted",
-                            "A token refresh was interrupted before its result was saved.", now)
-        if state is GrantState.LIVE and not force and held.access_token != failed_access_token:
-            return held  # fresh, or a peer replaced the token the request was refused with
-        store.transact(lambda document: _write_intent(document, ref, held.refresh_token, now), now=now)
+    places = places or default_places(store)
+    with ExitStack() as held_locks:
+        held_locks.enter_context(store.lock(timeout + LOCK_TIMEOUT))
+        site = store.transact(lambda document: site_of(spec, _home(document, ref), ref))
+        path = site.locate(places) if site else None
+        if path is not None:
+            held_locks.enter_context(FileLock(_lock_path(path), timeout=timeout + LOCK_TIMEOUT))
+        return _refresh_locked(store, ref, spec, post, force, failed_access_token, clock, timeout, user_agent,
+                               places, site, path)
+
+
+def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Post, force: bool, failed: str,
+                    clock: Callable[[], float], timeout: float, user_agent: str, places: Places,
+                    site: FileSite | None, path: Path | None) -> Grant:
+    held = store.transact(lambda document: read_grant(document, ref, spec, places))
+    home = store.transact(lambda document: dict(_home(document, ref) or {}))
+    now = clock()
+    state = held.state(now, spec.margin(held.access_token)) if held else GrantState.ABSENT
+    if held is None or state in (GrantState.ABSENT, GrantState.SIGN_IN_AGAIN):
+        raise SignInRequired(ref, "relogin_required", f"Sign in to {ref.provider} again.")
+    if state is GrantState.INTERRUPTED:
+        _declare(store, ref, spec, "refresh_interrupted",
+                 "A token refresh was interrupted before its result was saved.", now)
+    if state is GrantState.LIVE and not force and held.access_token != failed:
+        return held  # fresh, or a peer replaced the token the request was refused with
+    try:
+        requests = spec.requests(home, held.refresh_token, user_agent, timeout, post)
+    except (OSError, ValueError) as error:
+        raise RefreshUnavailable(ref, "unreachable", f"The token endpoint could not be found: {error}") from error
+    store.transact(lambda document: _write_intent(document, ref, held.refresh_token, now), now=now)
+    outcome = _send(store, ref, spec, post, requests, now)
+    now = clock()
+    if isinstance(outcome, Tokens):
+        if site is not None and path is not None:
+            _write_file(site, path, outcome, now)
+        store.transact(lambda document: _commit(document, ref, spec, outcome, now), now=now)
+        committed = store.transact(lambda document: read_grant(document, ref, spec, places))
+        assert committed is not None
+        if spec.after is not None and ref.row_id is None:
+            spec.after("commit", store.transact(lambda document: dict(_home(document, ref) or {})), places, now)
+        return committed
+    if outcome.terminal:
+        _declare(store, ref, spec, outcome.code, outcome.message, now, places=places)
+    store.transact(lambda document: _home(document, ref).pop(INTENT, None), now=now)
+    raise RefreshUnavailable(ref, outcome.code, outcome.message, outcome.retry_after)
+
+
+def _send(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Post, requests: tuple[TokenRequest, ...],
+          now: float) -> Tokens | Refused:
+    """POST the requests in order until one is answered for good (`try_next` moves on)."""
+    outcome: Tokens | Refused = Refused("refresh_failed", "No token request was sent.", False)
+    for index, request in enumerate(requests):
         try:
-            reply = post(spec.request(spec, held.refresh_token, user_agent, timeout))
+            reply = post(request)
         except NotSent as error:
+            if index + 1 < len(requests):
+                continue
             store.transact(lambda document: _home(document, ref).pop(INTENT, None), now=now)
-            raise RefreshUnavailable(ref, "unreachable", f"{spec.token_url} is unreachable: {error}") from error
+            raise RefreshUnavailable(ref, "unreachable", f"{request.url} is unreachable: {error}") from error
         except Exception as error:
             # The request may have reached the server: its token is possibly spent.
-            _declare(store, ref, spec, "refresh_unconfirmed", f"The token refresh did not finish: {error}",
-                            now, error)
+            _declare(store, ref, spec, "refresh_unconfirmed", f"The token refresh did not finish: {error}", now, error)
         outcome = spec.read(spec, reply)
-        now = clock()
-        if isinstance(outcome, Tokens):
-            store.transact(lambda document: _commit(document, ref, spec, outcome, now), now=now)
-            committed = store.transact(lambda document: read_grant(document, ref, spec))
-            assert committed is not None
-            return committed
-        if outcome.terminal:
-            _declare(store, ref, spec, outcome.code, outcome.message, now)
-        store.transact(lambda document: _home(document, ref).pop(INTENT, None), now=now)
-        raise RefreshUnavailable(ref, outcome.code, outcome.message, outcome.retry_after)
+        if not (isinstance(outcome, Refused) and outcome.try_next and index + 1 < len(requests)):
+            return outcome
+    return outcome
+
+
+def _write_file(site: FileSite, path: Path, tokens: Tokens, now: float) -> None:
+    data = read_file(path) or {}
+    site.write(data, tokens, now)
+    text = json.dumps(data, indent=site.indent, ensure_ascii=False, sort_keys=site.sort_keys)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_secret(path, text)
 
 
 def _declare(store: AuthStore, ref: GrantRef, spec: RefreshSpec, code: str, message: str, now: float,
-             cause: BaseException | None = None) -> NoReturn:
+             cause: BaseException | None = None, *, places: Places | None = None) -> NoReturn:
     store.transact(lambda document: _sign_in_again(document, ref, spec, code, message, now), now=now)
+    if spec.after is not None and ref.row_id is None:
+        spec.after("dead", {}, places or default_places(store), now)
     raise SignInRequired(ref, code, f"{message} Sign in to {ref.provider} again.") from cause
