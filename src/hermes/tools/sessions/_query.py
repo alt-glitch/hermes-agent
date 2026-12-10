@@ -16,7 +16,7 @@ from typing import Literal
 Op = Literal["AND", "OR", "NOT"]
 _OPERATORS: dict[str, Op] = {"AND": "AND", "OR": "OR", "NOT": "NOT"}
 _MAX_CHARS = 2048
-_UNITS = re.compile(r'"([^"]*)"|([^\s"]+)')
+_UNITS = re.compile(r'"([^"\x00]*)"|([^\s"\x00]+)')  # SQLite reads a NUL as the end of the expression
 _CJK = ((0x4E00, 0x9FFF), (0x3400, 0x4DBF), (0x20000, 0x2A6DF), (0x3000, 0x303F), (0x3040, 0x309F),
         (0x30A0, 0x30FF), (0xAC00, 0xD7AF))
 
@@ -97,7 +97,7 @@ def parse(text: str) -> Query:
     """Balanced `"..."` is a phrase, an unmatched quote a separator, upper-case AND/OR/NOT between
     two terms an operator. A term with no character the tokenizer keeps is dropped, so it can never
     turn into an empty phrase that matches nothing."""
-    text = text[:_MAX_CHARS].encode("utf-8", "replace").decode("utf-8")  # lone surrogates cannot be bound
+    text = text[:_MAX_CHARS]
     terms: list[Term] = []
     ops: list[Op | None] = []
     pending: Op | None = None

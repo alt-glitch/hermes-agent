@@ -26,6 +26,7 @@ _EXCLUDE_CAP = 20
 
 
 def session_search(args: Mapping[str, Any], ctx: ToolContext) -> str:
+    args = {key: _bindable(value) for key, value in args.items()}
     session_id, profile = args.get("session_id"), args.get("profile")
     if isinstance(session_id, str) and "/" in session_id:  # an `@session:<profile>/<id>` link; ids hold no "/"
         named, _, ident = session_id.partition("/")
@@ -48,6 +49,13 @@ def session_search(args: Mapping[str, Any], ctx: ToolContext) -> str:
         return _dispatch(recall, args, session_id, profile)
     finally:
         db.close()
+
+
+def _bindable(value: Any) -> Any:
+    """Text SQLite can bind: a lone surrogate (valid in JSON, not in UTF-8) becomes `?`."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8")
+    return [_bindable(v) for v in value] if isinstance(value, list) else value
 
 
 def _profile_home(own: Home, raw: Any) -> Home | None:
