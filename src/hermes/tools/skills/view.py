@@ -15,6 +15,7 @@ from hermes.core.config.env import EnvFile
 from hermes.core.paths import is_within
 
 from hermes.tools.skills.settings import SkillSettings
+from hermes.tools.types import Provisioner
 
 logger = logging.getLogger(__name__)
 
@@ -268,7 +269,7 @@ def preprocess(content: str, skill_dir: Path, session_id: str, settings: SkillSe
     return content
 
 
-def ensure_deps(declared: Any) -> str | None:
+def ensure_deps(declared: Any, packages: Provisioner) -> str | None:
     """Loading a skill is its activation: ensure each ``deps:`` package now. A failure never blocks
     the skill; the note carries the remedy."""
     declared = [declared] if isinstance(declared, str) else declared
@@ -277,9 +278,7 @@ def ensure_deps(declared: Any) -> str | None:
     failed = []
     for dep in [str(d).strip() for d in declared if str(d).strip()]:
         try:
-            import pm
-
-            pm.ensure(dep)
+            packages.ensure(dep)
         except Exception as exc:  # any provisioning failure becomes the note, never a failed view
             failed.append(f"{dep}: {exc}")
     if not failed:

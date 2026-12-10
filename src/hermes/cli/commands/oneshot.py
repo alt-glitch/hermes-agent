@@ -1,15 +1,11 @@
-"""`hermes -z PROMPT`: one conversation turn on the new agent, only the reply on stdout.
-
-Until the `core` lead's `hermes.agent.oneshot` exists, importing this module fails on that
-name and the entry hands `-z` to the old code.
-"""
+"""`hermes -z PROMPT`: one conversation turn on the new agent, only the reply on stdout."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.agent.oneshot import run
-from hermes.agent.types import OneshotOptions
+from hermes.agent import OneshotOptions, run_oneshot
 from hermes.cli.context import Decline
 
 if TYPE_CHECKING:
@@ -26,10 +22,14 @@ def main(ctx: Context) -> int:
         raise Decline
     safe = bool(args.safe_mode)
     options = OneshotOptions(
-        model=args.model, provider=args.provider, reasoning=args.reasoning, toolsets=args.toolsets,
-        skills=tuple(args.skills or ()), usage_file=args.usage_file, yolo=bool(args.yolo),
+        model=args.model, provider=args.provider, reasoning=args.reasoning, toolsets=_split(args.toolsets),
+        skills=tuple(name for value in args.skills or () for name in _split(value) or ()), usage_file=args.usage_file, yolo=bool(args.yolo),
         accept_hooks=bool(args.accept_hooks), pass_session_id=bool(args.pass_session_id),
-        checkpoints=bool(args.checkpoints), safe_mode=safe,
+        checkpoints=bool(args.checkpoints),
         ignore_user_config=safe or bool(args.ignore_user_config) or ctx.environ.get("HERMES_IGNORE_USER_CONFIG") == "1",
         ignore_rules=safe or bool(args.ignore_rules))
-    return run(args.oneshot, ctx.home, options)
+    return run_oneshot(args.oneshot, ctx.home, options, environ=ctx.environ, cwd=Path.cwd())
+
+
+def _split(value: str | None) -> tuple[str, ...] | None:
+    return None if value is None else tuple(part.strip() for part in value.split(",") if part.strip())

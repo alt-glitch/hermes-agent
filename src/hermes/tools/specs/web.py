@@ -21,7 +21,7 @@ _BACKEND_KEYS = ("backend", "search_backend", "extract_backend")
 
 def _backend_available(ctx: SurfaceContext, name: str, web: dict[str, Any]) -> bool:
     if name == "ddgs":
-        return _host.extra_available("ddgs")
+        return _host.extra_available(ctx, "ddgs")
     if name == "tavily" and any(str(web.get(k) or "").strip().lower() == "tavily" for k in _BACKEND_KEYS):
         return True
     return any(_host.env(ctx, key) for key in _KEYED.get(name, ()))

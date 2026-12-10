@@ -57,17 +57,12 @@ def module_findable(name: str) -> bool:
         return False
 
 
-def extra_available(extra: str) -> bool:
-    """pm's own answer for an optional extra (its anchor importable, platform gate open)."""
-    from pm.extras import available
-
-    return bool(available(extra))
+def extra_available(ctx: SurfaceContext, extra: str) -> bool:
+    return ctx.packages.extra_available(extra)
 
 
-def extra_supported(extra: str) -> bool:
-    from pm.extras import extra_supported as supported
-
-    return bool(supported(extra))
+def extra_supported(ctx: SurfaceContext, extra: str) -> bool:
+    return ctx.packages.extra_supported(extra)
 
 
 def lazy_installs_allowed(ctx: SurfaceContext) -> bool:

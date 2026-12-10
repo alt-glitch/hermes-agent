@@ -27,6 +27,42 @@ def resolve_ref(ref: Ref) -> Callable[..., Any]:
     return getattr(importlib.import_module(module), name)
 
 
+class Provisioner(Protocol):
+    """Optional packages the tools may use (`pm`, the runtime provisioner, answers these)."""
+
+    def extra_available(self, extra: str) -> bool:
+        """The extra's packages are importable now. Cheap and side-effect free."""
+        ...
+
+    def extra_supported(self, extra: str) -> bool:
+        """The extra can be installed on this machine (its platform gate is open)."""
+        ...
+
+    def ensure(self, package: str) -> None:
+        """Install *package* now if it is missing; raises with the reason when it cannot."""
+        ...
+
+
+class ProvisioningUnavailable(Exception):
+    """Installing packages needs `pm`, which this build does not have yet."""
+
+
+@dataclass(frozen=True, slots=True)
+class NoProvisioner:
+    """The answers while `pm` is not in the tree: no extra is installed, every extra counts as
+    installable on this machine (no platform gate is known, which is `pm`'s own reading of a
+    missing gate), and installing fails with a plain message."""
+
+    def extra_available(self, extra: str) -> bool:
+        return False
+
+    def extra_supported(self, extra: str) -> bool:
+        return True
+
+    def ensure(self, package: str) -> None:
+        raise ProvisioningUnavailable(f"cannot install {package}: package provisioning is not in this build yet")
+
+
 @dataclass(frozen=True, slots=True)
 class SurfaceContext:
     """What a surface build may look at. Parsed once by the caller; renders and availability
@@ -40,6 +76,7 @@ class SurfaceContext:
     environ: Mapping[str, str]
     enabled_toolsets: tuple[str, ...] | None = None   # None = the platform's default toolset
     disabled_toolsets: tuple[str, ...] = ()
+    packages: Provisioner = NoProvisioner()
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +150,7 @@ class ToolContext:
     session_id: str
     platform: str
     state: ConversationState
+    packages: Provisioner = NoProvisioner()
 
 
 class Handler(Protocol):

@@ -1,7 +1,4 @@
-"""Types the agent package exposes to its callers, written by the `entry` lead before the `core`
-lead's package lands: `hermes.agent.oneshot.run(prompt, home, options) -> int` takes a
-`OneshotOptions` (the `hermes -z` flags, parsed once by the CLI).
-"""
+"""What a caller hands the agent to start work: the `hermes -z` flags, parsed once by the CLI."""
 
 from __future__ import annotations
 
@@ -10,16 +7,17 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True, slots=True)
 class OneshotOptions:
-    """What `hermes -z PROMPT` was asked for beyond the prompt and the profile home.
+    """What `hermes -z PROMPT` was asked for beyond the prompt, the home, the environment and the
+    working directory. None or empty means "not given": the profile's config decides.
 
-    None means "not given": the profile's config decides. `ignore_user_config` and `ignore_rules`
-    already fold in `--safe-mode` and `HERMES_IGNORE_USER_CONFIG=1`."""
+    `ignore_user_config` and `ignore_rules` already fold in `--safe-mode` and
+    `HERMES_IGNORE_USER_CONFIG=1`; `toolsets` and `skills` are already split on commas."""
 
     model: str | None = None
     provider: str | None = None
     reasoning: str | None = None
-    toolsets: str | None = None              # comma-separated, as typed
-    skills: tuple[str, ...] = ()             # each -s value, as typed (may hold commas)
+    toolsets: tuple[str, ...] | None = None
+    skills: tuple[str, ...] = ()
     usage_file: str | None = None
     yolo: bool = False
     accept_hooks: bool = False
@@ -27,4 +25,3 @@ class OneshotOptions:
     checkpoints: bool = False
     ignore_user_config: bool = False
     ignore_rules: bool = False
-    safe_mode: bool = False

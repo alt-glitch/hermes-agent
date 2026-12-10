@@ -12,13 +12,11 @@ migration toward one session authority) and nothing it prints depends on that da
 """
 from __future__ import annotations
 
-import os
 import sys
 import time
 import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -33,6 +31,7 @@ from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.prompt.types import PromptInputs
 from hermes.agent.transcript import RowMeta, Transcript
+from hermes.agent.types import OneshotOptions
 from hermes.agent.turn import Conversation, End, EndReason, Limits, run_turn
 from hermes.model.resolve import RouteError, RouteProblem, resolve
 from hermes.model.types import Route, Usage
@@ -48,23 +47,14 @@ class Unsupported(Exception):
     """The config needs something the new core does not serve yet; nothing was written."""
 
 
-@dataclass(frozen=True, slots=True)
-class OneshotOptions:
-    cwd: Path | None = None                        # default: the process's working directory
-    model: str | None = None                       # `-m` override of model.default
-    provider: str | None = None                    # `--provider` override of model.provider
-    reasoning: str | None = None                   # `--reasoning` override of agent.reasoning_effort
-    toolsets: tuple[str, ...] | None = None        # `-t`; None = the platform default
-    environ: Mapping[str, str] | None = None       # default: os.environ
-    started: float | None = field(default=None, compare=False)
-
-
-def run(prompt: str, home: Home, options: OneshotOptions = OneshotOptions()) -> int:
-    environ = _environ(home, options.environ if options.environ is not None else os.environ)
+def run(prompt: str, home: Home, options: OneshotOptions, *, environ: Mapping[str, str], cwd: Path) -> int:
+    """One turn on a new `oneshot` session; the reply on stdout. *environ* is the process
+    environment (the home's `.env` is applied over it here), *cwd* the conversation's directory."""
+    started = time.time()
+    environ = _environ(home, environ)
     config = ConfigStore(home.path).load(lookup=environ.get)
     route = _route(config, options, environ)
-    started = options.started if options.started is not None else time.time()
-    cwd = (options.cwd or Path.cwd()).resolve()
+    cwd = cwd.resolve()
     with ThreadPoolExecutor(2) as side:
         # The toolchain probe spawns Pythons (~0.25 s); it overlaps the skills sync, the surface
         # build and opening state.db instead of delaying the first request.
@@ -185,36 +175,3 @@ class _Sink:
             self.created = True
             return
         self.store.append(self.record.id, row, _delta(meta.usage))
-
-
-def main(argv: list[str]) -> int:
-    """`python -m hermes.agent.oneshot -z PROMPT` until the entry point routes `-z` here."""
-    from hermes.core.home import resolve as resolve_home
-    from hermes.core.home import set_process_home
-
-    if len(argv) != 2 or argv[0] not in ("-z", "--oneshot"):
-        sys.stderr.write("usage: python -m hermes.agent.oneshot -z PROMPT\n")
-        return 2
-    home = resolve_home(os.environ)
-    set_process_home(home)
-    code = run(argv[1], home)
-    if os.environ.get("HERMES_ASSERT_NEW") == "1":
-        code = _assert_new(code)
-    return code
-
-
-def _assert_new(code: int) -> int:
-    """Fail when any module of the old tree was imported: a `new` command runs in one tree."""
-    root = Path(__file__).resolve().parents[3]
-    new = {"hermes", "pm"}
-    old = {path.stem for path in root.iterdir()
-           if (path.suffix == ".py" or (path / "__init__.py").exists()) and path.stem not in new}
-    loaded = sorted(name for name in sys.modules if name.partition(".")[0] in old)
-    if loaded:
-        sys.stderr.write(f"HERMES_ASSERT_NEW: old modules loaded: {', '.join(loaded[:20])}\n")
-        return 70
-    return code
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

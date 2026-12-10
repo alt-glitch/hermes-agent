@@ -16,7 +16,7 @@ _KEYED_TTS = {"deepinfra": ("DEEPINFRA_API_KEY",), "gemini": ("GEMINI_API_KEY", 
 
 def image_generation_available(ctx: SurfaceContext) -> bool:
     """FAL with its SDK. The managed gateway and plugin image providers are not modelled."""
-    return bool(_host.env(ctx, "FAL_KEY")) and _host.extra_available("fal")
+    return bool(_host.env(ctx, "FAL_KEY")) and _host.extra_available(ctx, "fal")
 
 
 def _tts_provider(ctx: SurfaceContext) -> str:
@@ -30,7 +30,7 @@ def _ready_after_install(ctx: SurfaceContext, provider: str) -> bool:
     extra, key = _SDK_ON_DEMAND[provider]
     if key and not _host.env(ctx, key):
         return False
-    return _host.extra_supported(extra) and _host.lazy_installs_allowed(ctx)
+    return _host.extra_supported(ctx, extra) and _host.lazy_installs_allowed(ctx)
 
 
 def tts_available(ctx: SurfaceContext) -> bool:
@@ -44,7 +44,7 @@ def tts_available(ctx: SurfaceContext) -> bool:
         return True
     if provider in _SDK_ON_DEMAND:
         extra, key = _SDK_ON_DEMAND[provider]
-        installed = _host.extra_available(extra) and (not key or bool(_host.env(ctx, key)))
+        installed = _host.extra_available(ctx, extra) and (not key or bool(_host.env(ctx, key)))
         return installed or _ready_after_install(ctx, provider)
     return any(_host.env(ctx, key) for key in _KEYED_TTS.get(provider, ()))
 

@@ -42,9 +42,10 @@ _RUNTIME_CACHE_DIRS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", 
 
 
 def bundled_skills_dir(environ: Mapping[str, str]) -> Path:
-    """``HERMES_BUNDLED_SKILLS`` (package-manager wrappers), else the repo's ``skills/``."""
+    """``HERMES_BUNDLED_SKILLS`` (package-manager wrappers), else the checkout's ``skills/``
+    (``src/hermes/tools/skills/sync.py`` is five levels below it)."""
     override = environ.get("HERMES_BUNDLED_SKILLS", "").strip()
-    return Path(override) if override else Path(__file__).resolve().parents[3] / "skills"
+    return Path(override) if override else Path(__file__).resolve().parents[4] / "skills"
 
 
 def _is_runtime_cache(path: Path, skill_dir: Path) -> bool:

@@ -108,7 +108,7 @@ def _render(entry: SkillEntry, content: str, manifest: Manifest, settings: Skill
         "content": view.preprocess(content, skill_dir, ctx.session_id, settings),
         "path": _rel_path(entry.path, settings.local), "skill_dir": str(skill_dir),
         "linked_files": links or None, "usage_hint": _USAGE_HINT if links else None, **fields, **extras}
-    if deps_note := view.ensure_deps(fm.get("deps")):
+    if deps_note := view.ensure_deps(fm.get("deps"), ctx.packages):
         result["deps_note"] = deps_note
     if fm.get("compatibility"):
         result["compatibility"] = fm["compatibility"]
