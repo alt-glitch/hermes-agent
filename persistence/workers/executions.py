@@ -203,24 +203,8 @@ class WorkerExecutionRepository(WorkerSessionVerbs, WorkerCompressionRepository,
         """Operation ``execution.finish`` with payload ``{}``: the execution becomes terminal, its read receipts are compacted, its live descendants are retired (their rows ended ``agent_close``) and a child's own session row is ended."""
         ...
 
-    def record_usage(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, **usage: Unpack[WorkerMainUsage]) -> None:
-        """Operation ``usage.main``: ``source`` is set aside; the other keys must lie in :class:`WorkerMainUsage` within these bounds (counters ints in ``[0, 2**53]``, costs ``None`` or numbers in ``[0, 1e12]``, ``absolute`` a bool, text ``None`` or at most 4096 characters), else ``invalid_params``. The session's counters and route are updated as ``update_token_counts`` does (``absolute`` sets the counters and skips attribution). A ``prompt_cache_clock`` other than ``None`` replaces the stored clock with the owner's durable context generation stamped in: when the text decodes to a JSON object its ``generation`` key is set to ``UsageRepository.prompt_cache_generation`` at commit and the object re-encoded compactly, otherwise the text is stored as sent; the digest covers the clock as sent. Then ``source`` mapped through ``created_surface`` fills an unset ``created_source`` and the compression ancestors that share it."""
-        ...
-
     def record_auxiliary_usage(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, task: str, **usage: Unpack[WorkerAuxiliaryUsage]) -> None:
-        """Operation ``usage.auxiliary`` with payload ``dict(usage, task=task)``: keys within :class:`WorkerAuxiliaryUsage` plus a non-empty ``task``, bounded as ``record_usage`` (``invalid_params``). Only the attribution row of ``task`` is written (``api_call_count`` defaults to 1; a missing model is ``unknown``, missing billing fields stay unset)."""
-        ...
-
-    def acquire_turn_lease(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, lease: WorkerTurnLease) -> bool:
-        """Operation ``turn.acquire``: the turn lease of the session's conversation key for ``lease.holder`` until now + ``ttl_seconds``. An expired row, or one whose holder names a process this host proves dead, is reclaimed; a live row of the same holder answers True unchanged; another holder's live row answers False."""
-        ...
-
-    def renew_turn_lease(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, lease: WorkerTurnLease) -> bool:
-        """Operation ``turn.renew``: move the expiry of ``lease.holder``'s row on the conversation key to now + ``ttl_seconds``, expired or not; True when a row changed."""
-        ...
-
-    def cleanup_turn_lease(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, target_session_id: SessionId, holder: str) -> None:
-        """Operation ``turn.cleanup`` with payload ``{"target", "holder"}``: the target must be readable by the worker (its lineage root to tip plus its compression chain) and share the worker session's conversation key (``permission_denied``); then ``holder``'s turn lease on that key is deleted. The receipt is ``{"released": True}``."""
+        """Operation ``usage.auxiliary`` with payload ``dict(usage, task=task)``: keys within :class:`WorkerAuxiliaryUsage` plus a non-empty ``task``, bounded as operation ``usage.main`` (``invalid_params``). Only the attribution row of ``task`` is written (``api_call_count`` defaults to 1; a missing model is ``unknown``, missing billing fields stay unset)."""
         ...
 
     def verify_claim(self, *, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, adoption_secret: str) -> WorkerExecutionRecord:

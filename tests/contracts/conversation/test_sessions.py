@@ -956,7 +956,7 @@ def test_list_unlinked_telegram_sessions_admission_and_order(backend, scope_a, s
     s.touch_activity(SessionId("sfc-tg-1"), (T0 + timedelta(days=3650)).timestamp())
     # CONTRACT: before the topic tables exist the listing is unscoped: this user's telegram rows of any owner.
     assert {str(e.session.session_id) for e in s.list_unlinked_telegram_sessions(user_id="u1")} == {"sfc-tg-1", "sfc-tg-2", "sfc-tg-3", "sfc-tg-foreign"}
-    store_a.routing.prepare_topic_storage()
+    store_a.routing.enable_topic_mode(chat_id="c1", user_id="u1")
     listed = s.list_unlinked_telegram_sessions(user_id="u1")
     # CONTRACT: telegram rows of this user owned by the scope's profile, every visibility, freshest activity first, other users/sources/owners/scopes excluded.
     assert str(listed[0].session.session_id) == "sfc-tg-1"
@@ -987,7 +987,7 @@ def test_list_unlinked_telegram_sessions_lists_the_named_profile(backend, scope_
 
     # CONTRACT: before the topic tables exist a named profile changes nothing: the unscoped query lists every owner.
     assert listed(profile_name="work") == set(owners)
-    backend.open(scope_a).routing.prepare_topic_storage()
+    backend.open(scope_a).routing.enable_topic_mode(chat_id="c1", user_id="u1")
     # CONTRACT: a named profile lists that profile's rows of the same store, the stored owner compared with spaces trimmed and the name stripped.
     assert listed(profile_name="work") == listed(profile_name=" work ") == {"sfc-tgp-work", "sfc-tgp-padded"}
     # CONTRACT: ``default`` and a blank name list the rows stamped ``default`` and those with an unset or blank owner.

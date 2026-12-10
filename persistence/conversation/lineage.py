@@ -64,10 +64,6 @@ class LineageRepository(Protocol):
         """Clear the compression end stamp of a parent that has no continuation child and no live compression lease (an expired lease row is deleted), in one transaction; False with nothing written otherwise."""
         ...
 
-    def finalize_orphaned_compression_children(self) -> int:
-        """End with ``orphaned_compression`` every open continuation older than seven days that holds rows and never made an API call; returns the rows ended."""
-        ...
-
     def stamp_legacy_compression_chains(self) -> int:
         """Stamp the unset creation surface of compression-chain ancestors from their stamped continuations, in one idempotent transaction; returns the rows stamped."""
         ...

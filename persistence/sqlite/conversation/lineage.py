@@ -13,7 +13,7 @@ from persistence.conversation.sessions import SessionRecord
 
 from .._backend import SQLiteStore, register_repository
 from ._store.compression import (
-    finalize_orphaned_compression_sessions, get_compression_chain, get_compression_fallback_streak,
+    get_compression_chain, get_compression_fallback_streak,
     get_compression_ineffective_count, get_compression_lineage, get_compression_overload_streak,
     get_compression_recovery_deadline, get_compression_tip, get_tool_rotation_root, increment_compression_overload_streak,
     publish_compression_child, reopen_orphaned_compression_session, set_compression_fallback_streak,
@@ -75,11 +75,6 @@ class SQLiteLineageRepository:
         holder = self._store.holder()
         with refusals(holder, session_id):
             return reopen_orphaned_compression_session(holder, session_id)
-
-    def finalize_orphaned_compression_children(self) -> int:
-        holder = self._store.holder()
-        with refusals(holder):
-            return finalize_orphaned_compression_sessions(holder)
 
     def stamp_legacy_compression_chains(self) -> int:
         holder = self._store.holder()

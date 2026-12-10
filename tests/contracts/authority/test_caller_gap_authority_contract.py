@@ -1,18 +1,14 @@
-"""Contract cases for the authority operations ``legacy_adoption_scan``, ``pending_ledger_status``, ``mark_delegation_delivered``, ``replace_deferred_pick``, ``history_binding``, ``handoff_head`` and ``boot_session_ids``."""
+"""Contract cases for the authority operations ``legacy_adoption_scan``, ``pending_ledger_status``, ``replace_deferred_pick``, ``history_binding``, ``handoff_head`` and ``boot_session_ids``."""
 
 from __future__ import annotations
 
 import json
 
-import pytest
-
-from persistence import DelegationId, SessionId
+from persistence import SessionId
 from persistence.authority import runtime as rt
 from persistence.authority.bindings import LegacyAdoptionScan, local_session_id
-from persistence.authority.coordination import DeliveryState
 from persistence.conversation.sessions import NewSession
 from tests.contracts.authority.test_bindings_contract import _legacy, begin, make_binding
-from tests.contracts.authority.test_delegation_ledger_contract import NOW, complete, dispatch
 from tests.contracts.authority.test_owner_rule_contract import RULE
 
 
@@ -108,46 +104,6 @@ def test_pending_ledger_status_with_several_admissions_answers_one_of_them(backe
     store.admissions.claim(epoch=epoch, session_id="s-two")
     # QUIRK(no-order): the read defines no order, so which of two pending admissions answers is unspecified.
     assert status("s-two") in {"queued", "started"}
-
-
-# ── mark_delegation_delivered ─────────────────────────────────────────────
-
-
-@pytest.fixture
-def clock(monkeypatch):
-    now = [NOW]
-    monkeypatch.setattr("time.time", lambda: now[0])
-    return now
-
-
-def test_mark_delegation_delivered_stamps_once(backend, scope_a, clock):
-    store = backend.open(scope_a)
-    mark = store.coordination.mark_delegation_delivered
-    coord = store.coordination
-    did = dispatch(coord, "d-run")
-    clock[0] = NOW + 10
-    # CONTRACT: a pending row is delivered and stamped; a second call changes nothing; a missing row is False.
-    assert mark(delegation_id=did) is True
-    inflight = {row.delegation_id: row for row in coord.list_inflight_delegations()}[did]
-    assert inflight.updated_at == NOW + 10
-    assert coord.get_delegation(delegation_id=did).delivery_state is DeliveryState.DELIVERED
-    clock[0] = NOW + 20
-    assert mark(delegation_id=did) is False
-    assert {row.delegation_id: row for row in coord.list_inflight_delegations()}[did].updated_at == NOW + 10
-    assert mark(delegation_id=DelegationId("d-ghost")) is False
-
-
-def test_mark_delegation_delivered_ignores_a_held_claim(backend, scope_a, clock):
-    store = backend.open(scope_a)
-    mark = store.coordination.mark_delegation_delivered
-    coord = store.coordination
-    did = dispatch(coord, "d-claimed")
-    complete(coord, did)
-    assert coord.claim_delivery(delegation_id=did, claim_id="c1") is True
-    # CONTRACT: no claim check: a claimed completion is marked, and the claim can no longer complete it.
-    assert mark(delegation_id=did) is True
-    assert coord.get_delegation(delegation_id=did).delivery_state is DeliveryState.DELIVERED
-    assert coord.complete_delivery(delegation_id=did, claim_id="c1") is False
 
 
 # ── replace_deferred_pick ─────────────────────────────────────────────────

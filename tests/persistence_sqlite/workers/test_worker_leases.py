@@ -51,13 +51,13 @@ LIVE = _holder(os.getppid(), "live")
 LEASE = {"holder": "pid=1:turn", "ttl_seconds": 30.0}
 
 CASES = [
-    Case("acquire_turn_lease", _w("acquire_turn_lease", lease=WorkerTurnLease(**LEASE))),
-    Case("acquire_turn_lease_reclaims_a_dead_holder", _w("acquire_turn_lease", lease=WorkerTurnLease(**LEASE)),
+    Case("turn_acquire", _w("persist_operation", operation="turn.acquire", payload=LEASE)),
+    Case("turn_acquire_reclaims_a_dead_holder", _w("persist_operation", operation="turn.acquire", payload=LEASE),
          store_seed=_store_turn_lease(DEAD)),
-    Case("acquire_turn_lease_loses_to_a_live_holder", _w("acquire_turn_lease", lease=WorkerTurnLease(**LEASE)),
+    Case("turn_acquire_loses_to_a_live_holder", _w("persist_operation", operation="turn.acquire", payload=LEASE),
          store_seed=_store_turn_lease(LIVE)),
-    Case("renew_turn_lease", _w("renew_turn_lease", lease=WorkerTurnLease(**LEASE)), store_seed=_store_turn_lease("pid=1:turn")),
-    Case("cleanup_turn_lease", _w("cleanup_turn_lease", target_session_id=SESSION, holder="pid=1:turn"),
+    Case("turn_renew", _w("persist_operation", operation="turn.renew", payload=LEASE), store_seed=_store_turn_lease("pid=1:turn")),
+    Case("turn_cleanup", _w("persist_operation", operation="turn.cleanup", payload={"target": SESSION, "holder": "pid=1:turn"}),
          store_seed=_store_turn_lease("pid=1:turn")),
     Case("acquire_compression_lock", _w("acquire_compression_lock", lease=WorkerTurnLease(**LEASE))),
     Case("acquire_compression_lock_reclaims_a_dead_holder", _w("acquire_compression_lock", lease=WorkerTurnLease(**LEASE)),

@@ -20,7 +20,6 @@ from persistence.gateway.routing import (
     BARE_BILLING_PROVIDERS,
     END_REASON_SUPERSEDED_BY_REPAIR,
     PEER_RESET_END_REASONS,
-    TOPIC_SCHEMA_META_KEY,
     GatewayRuntime,
     NeverActivePrune,
     RoutingRepository,
@@ -735,27 +734,6 @@ def test_two_prunes_over_one_store_remove_every_candidate_once(backend, scope_a)
     assert max(r.routing_entries_deleted for r in results) == len(ids)
     assert all(0 <= r.routing_entries_deleted <= len(ids) for r in results)
     assert store_a.routing.load_routing_entries(routing_scope="ns") == {}
-
-
-# ── prepare_topic_storage ─────────────────────────────────────────────────────
-
-
-def test_prepare_topic_storage_is_idempotent_and_sets_the_schema_version(backend, scope_a, scope_b):
-    store_a = backend.open(scope_a)
-    store_b = backend.open(scope_b)
-    assert store_a.state_meta.get(TOPIC_SCHEMA_META_KEY) is None
-    store_a.routing.prepare_topic_storage()
-    assert store_a.state_meta.get(TOPIC_SCHEMA_META_KEY) == "3"
-    store_a.routing.prepare_topic_storage()
-    assert store_a.state_meta.get(TOPIC_SCHEMA_META_KEY) == "3"
-    assert store_b.state_meta.get(TOPIC_SCHEMA_META_KEY) is None
-    # The topic surface works after preparation; an implicit preparation by bind_topic sets the same version.
-    store_a.sessions.create(_new("gr-topic"))
-    store_a.routing.bind_topic(chat_id="c1", thread_id="t1", user_id="u", session_key="tg:c1:t1", session_id="gr-topic")
-    assert store_a.routing.get_topic_binding(chat_id="c1", thread_id="t1").session_id == "gr-topic"
-    store_b.sessions.create(_new("gr-topic"))
-    store_b.routing.bind_topic(chat_id="c1", thread_id="t1", user_id="u", session_key="tg:c1:t1", session_id="gr-topic")
-    assert store_b.state_meta.get(TOPIC_SCHEMA_META_KEY) == "3"
 
 
 # ── gateway_runtime (pure projection) ────────────────────────────────────────

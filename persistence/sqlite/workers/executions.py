@@ -44,7 +44,6 @@ from ._receipt import mutate_worker_execution
 
 __all__ = ["SQLiteWorkerExecutionRepository"]
 
-_MAIN_USAGE_KEYS = WorkerMainUsage.__required_keys__ | WorkerMainUsage.__optional_keys__
 _AUXILIARY_USAGE_KEYS = WorkerAuxiliaryUsage.__required_keys__ | WorkerAuxiliaryUsage.__optional_keys__
 _CREATE_KEYS = WorkerSessionCreate.__required_keys__ | WorkerSessionCreate.__optional_keys__
 _APPEND_OPTION_KEYS = TranscriptAppendOptions.__required_keys__ | TranscriptAppendOptions.__optional_keys__
@@ -165,25 +164,9 @@ class SQLiteWorkerExecutionRepository:
         self._persist('execution.finish', {}, epoch=epoch, execution_id=execution_id, session_id=session_id,
                       generation=generation, sequence=sequence)
 
-    def record_usage(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, **usage: Unpack[WorkerMainUsage]) -> None:
-        _key_set(usage, _MAIN_USAGE_KEYS)
-        self._value('usage.main', dict(usage), epoch, execution_id, session_id, generation, sequence)
-
     def record_auxiliary_usage(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, task: str, **usage: Unpack[WorkerAuxiliaryUsage]) -> None:
         _key_set(usage, _AUXILIARY_USAGE_KEYS)
         self._value('usage.auxiliary', dict(usage, task=task), epoch, execution_id, session_id, generation, sequence)
-
-    def acquire_turn_lease(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, lease: WorkerTurnLease) -> bool:
-        payload = {'holder': lease.holder, 'ttl_seconds': lease.ttl_seconds}
-        return bool(self._value('turn.acquire', payload, epoch, execution_id, session_id, generation, sequence))
-
-    def renew_turn_lease(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, lease: WorkerTurnLease) -> bool:
-        payload = {'holder': lease.holder, 'ttl_seconds': lease.ttl_seconds}
-        return bool(self._value('turn.renew', payload, epoch, execution_id, session_id, generation, sequence))
-
-    def cleanup_turn_lease(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, target_session_id: SessionId, holder: str) -> None:
-        self._persist('turn.cleanup', {'target': target_session_id, 'holder': holder}, epoch=epoch,
-                      execution_id=execution_id, session_id=session_id, generation=generation, sequence=sequence)
 
     def verify_claim(self, *, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, adoption_secret: str) -> WorkerExecutionRecord:
         with refused():

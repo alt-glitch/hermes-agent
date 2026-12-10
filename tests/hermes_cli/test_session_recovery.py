@@ -78,21 +78,13 @@ def _make_source(path: Path) -> dict[str, int]:
                 ),
             )
 
-        store.routing.prepare_topic_storage()
+        store.routing.enable_topic_mode(chat_id="chat-1", user_id="user-1")
         raw_holder(store)._execute_write(_seed_source_rows)
     return {"sessions": 3, "messages": 21}
 
 
 def _seed_source_rows(conn: sqlite3.Connection) -> None:
     _set_meta(conn, "goal:recovery-session-0", '{"status":"active"}')
-    conn.execute(
-        """
-        INSERT INTO telegram_dm_topic_mode (
-            chat_id, user_id, enabled, activated_at, updated_at
-        ) VALUES (?, ?, 1, ?, ?)
-        """,
-        ("chat-1", "user-1", 1.0, 2.0),
-    )
     conn.execute(
         """
         INSERT INTO telegram_dm_topic_bindings (

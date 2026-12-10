@@ -635,38 +635,6 @@ def _session_turn_lease_key_on_conn(holder: StoreHolder, conn, session_id: str) 
     return str(row[0]) if row is not None and row[0] else session_id
 
 
-def finalize_orphaned_compression_sessions(holder: StoreHolder) -> int:
-    """Mark orphaned compression continuations (parent ended by compression; child has
-    messages, no end_reason/ended_at, api_call_count=0, older than 7 days) as
-    ``orphaned_compression``. Non-destructive.
-
-    Fix for #20001.
-    """
-    cutoff = time.time() - 604800  # 7 days
-    return holder._write_rowcount(
-            """
-                UPDATE sessions
-                SET ended_at = ?,
-                    end_reason = 'orphaned_compression'
-                WHERE api_call_count = 0
-                  AND end_reason IS NULL
-                  AND ended_at IS NULL
-                  AND started_at < ?
-                  AND parent_session_id IS NOT NULL
-                  AND EXISTS (
-                      SELECT 1 FROM sessions p
-                      WHERE p.id = sessions.parent_session_id
-                        AND p.end_reason = 'compression'
-                        AND p.ended_at IS NOT NULL
-                  )
-                  AND EXISTS (
-                      SELECT 1 FROM messages m
-                      WHERE m.session_id = sessions.id
-                  )
-                """,
-            (time.time(), cutoff),
-    ) or 0
-
 
 def get_compression_chain(holder: ReadHolder, session_id: str) -> list[str]:
     """Walk the compression-continuation chain forward: root-first through the tip (``[session_id]``

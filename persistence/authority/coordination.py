@@ -571,10 +571,6 @@ class CoordinationRepository(SubagentLedger, Protocol):
         """Under this claim: delivery ``delivered`` with ``delivered_at`` stamped."""
         ...
 
-    def mark_delegation_delivered(self, *, delegation_id: DelegationId) -> bool:
-        """Delivery ``delivered`` with ``delivered_at`` and ``updated_at`` stamped now, unless already delivered; no claim check, a held claim stays stored. True when the row changed (agent/subagents/background.py:465-476)."""
-        ...
-
     def reopen_admitted_completion(self, *, delegation_id: DelegationId) -> Optional[PendingCompletion]:
         """One write: a delivered row with a spent budget becomes ``dropped`` (None); a delivered row with an event returns to ``pending`` and is returned, or dropped when older than 48 h (None)."""
         ...
@@ -661,10 +657,6 @@ class CoordinationRepository(SubagentLedger, Protocol):
 
     def has_replayable_completions(self) -> bool:
         """One read: whether :meth:`take_replayable_completions` has a row to return or drop."""
-        ...
-
-    def list_orphan_completion_owners(self, *, now: float) -> frozenset[RecordedOwner]:
-        """One read: the distinct owner stamps over the orphan-completion candidate predicate."""
         ...
 
     def list_orphan_completions(self, *, now: float) -> tuple[OrphanCompletion, ...]:

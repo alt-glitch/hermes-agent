@@ -607,12 +607,6 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
         with translated():
             return self._ledger_write(_do)
 
-    def mark_delegation_delivered(self, *, delegation_id: DelegationId) -> bool:
-        now = time.time()
-        return self._update_delivery(
-            """UPDATE async_delegations SET delivery_state='delivered', delivered_at=?, updated_at=?
-               WHERE delegation_id=? AND delivery_state!='delivered'""", (now, now, delegation_id))
-
     # Claim a pending completion for delivery (a stale claim is taken over); each claim spends one attempt.
     def claim_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
         now = time.time()
@@ -766,19 +760,6 @@ class SQLiteCoordinationRepository(DeliveryObligationVerbs, SubagentLedgerVerbs)
                    LIMIT 1""").fetchone()
         with translated():
             return self._ledger_read(_read) is not None
-
-    # The owner stamps of the completions ``sweep_orphaned_completions`` would consider.
-    def list_orphan_completion_owners(self, *, now: float) -> frozenset[RecordedOwner]:
-        def _read(conn):
-            return conn.execute("""SELECT DISTINCT owner_pid, owner_started_at
-                   FROM async_delegations
-                   WHERE state!='running' AND delivery_state='pending'
-                     AND event_json IS NOT NULL AND updated_at < ?
-                     AND (delivery_claim IS NULL OR delivery_claimed_at < ?)""",
-                (now - DELEGATION_ORPHAN_STALE_SECONDS, now - DELEGATION_CLAIM_STALE_SECONDS)).fetchall()
-        with translated():
-            rows = self._ledger_read(_read)
-        return frozenset(RecordedOwner(pid=pid, started_at=started) for pid, started in rows)
 
     def list_orphan_completions(self, *, now: float) -> tuple[OrphanCompletion, ...]:
         def _read(conn):

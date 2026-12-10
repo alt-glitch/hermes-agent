@@ -42,9 +42,10 @@ def test_the_digest_distinguishes_surrogate_pairs_and_absent_keys(backend, scope
     _append(store, epoch, "\U0001f600")
     with refused("admission_conflict"):
         _append(store, epoch, "\ud83d\ude00")
-    store.worker_executions.record_usage(**ident(epoch, sequence=2), input_tokens=1)
+    usage = dict(ident(epoch, sequence=2), operation="usage.main")
+    store.worker_executions.persist_operation(**usage, payload={"input_tokens": 1})
     with refused("admission_conflict"):
-        store.worker_executions.record_usage(**ident(epoch, sequence=2), input_tokens=1, output_tokens=0)
+        store.worker_executions.persist_operation(**usage, payload={"input_tokens": 1, "output_tokens": 0})
 
 
 def test_pre_store_checks_and_the_strict_sequence_are_invalid_params(backend, scope_a):

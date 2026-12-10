@@ -147,12 +147,12 @@ def test_orphan_sweep_takes_dead_owners_idle_rows(backend, scope_a, clock):
     assert coord.claim_delivery(delegation_id=claimed, claim_id="live-claim") is True
     complete(coord, fresh)
     clock[0] += 1
-    assert coord.list_orphan_completion_owners(now=clock[0]) == DEAD
+    assert frozenset(item.owner for item in coord.list_orphan_completions(now=clock[0])) == DEAD
     assert coord.sweep_orphaned_completions(now=clock[0], dead_owners=frozenset()) == ()
     swept = coord.sweep_orphaned_completions(now=clock[0], exclude_ids=frozenset({excluded}), dead_owners=DEAD)
     assert [item.delegation_id for item in swept] == [ready]
     assert coord.get_delegation(delegation_id=ready).delivery_state is DeliveryState.PENDING
-    assert coord.list_orphan_completion_owners(now=NOW) == frozenset()
+    assert coord.list_orphan_completions(now=NOW) == ()
 
 
 def test_orphan_candidates_name_their_rows_and_a_lost_copy_is_swept_whatever_its_owner(backend, scope_a, clock):

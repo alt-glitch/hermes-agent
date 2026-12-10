@@ -399,7 +399,7 @@ def _ready(backend, scope, rows):
 
 def test_orphan_sweep_takes_owners_as_data_and_skips_rows_changed_since_the_read(backend, scope_a, monkeypatch, clock):
     coord = _ready(backend, scope_a, [row("a"), row("b"), row("c"), row("live", owner_pid=LIVE_PID)])
-    dead = frozenset(o for o in coord.list_orphan_completion_owners(now=NOW) if o.pid == DEAD_PID)
+    dead = frozenset(item.owner for item in coord.list_orphan_completions(now=NOW) if item.owner.pid == DEAD_PID)
     assert dead == {RecordedOwner(pid=DEAD_PID, started_at=11)}
     assert coord.claim_delivery(delegation_id="b", claim_id="consumer") is True  # claimed after the owner read
     coord.record_delegation_dispatch(delegation_id="c", origin_session="k", origin_ui_session_id="", parent_session_id=None,
@@ -451,7 +451,6 @@ LEDGER_READS: dict[str, Callable[[Any], Any]] = {
     "get_delegation": lambda c: c.get_delegation(delegation_id="a"),
     "list_finished_delegations": lambda c: c.list_finished_delegations(origin_ui_session_id="ui-1"),
     "list_inflight_delegations": lambda c: c.list_inflight_delegations(),
-    "list_orphan_completion_owners": lambda c: c.list_orphan_completion_owners(now=NOW),
     "list_orphan_completions": lambda c: c.list_orphan_completions(now=NOW),
 }
 

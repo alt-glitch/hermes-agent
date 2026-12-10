@@ -2,7 +2,7 @@
 
 The routing index maps a session key to the gateway's ``SessionEntry`` JSON text, partitioned by ``routing_scope`` (the gateway passes its resolved sessions_dir so two stores sharing one database never share routing state). The store keeps the text as given and never interprets it beyond ``$.session_id``: the gateway serializes and parses entries. A store opened on the routing home holds the index every served profile shares; route fences written by ``fence_retired_routes`` and this store's own retirement markers make routing saves skip a retired route.
 
-The peer, origin, orphan and never-active verbs read and stamp the routing columns of the bound store's ``sessions`` rows. Topic rows are keyed by the ROUTED profile (``profile_name``, normalized by :func:`normalize_topic_profile_name`), a row label inside one store, never a store selector; topic tables are created only by ``prepare_topic_storage`` (run by ``enable_topic_mode`` and ``bind_topic``), and reads and cleanups on a store without them answer their empty value, and a topic read that meets a pre-v3 table an upgrade left behind runs prepare_topic_storage and reads again.
+The peer, origin, orphan and never-active verbs read and stamp the routing columns of the bound store's ``sessions`` rows. Topic rows are keyed by the ROUTED profile (``profile_name``, normalized by :func:`normalize_topic_profile_name`), a row label inside one store, never a store selector; topic tables are created only by the topic storage migration (run by ``enable_topic_mode`` and ``bind_topic``), and reads and cleanups on a store without them answer their empty value, and a topic read that meets a pre-v3 table an upgrade left behind runs the migration and reads again.
 
 Times are epoch-second floats.
 """
@@ -55,7 +55,7 @@ ORPHAN_ADOPTION_MAX_GAP_S = 900.0
 #: Billing buckets that are not routable provider identities.
 BARE_BILLING_PROVIDERS: frozenset[str] = frozenset({"auto", "custom"})
 
-#: The ``state_meta`` key ``prepare_topic_storage`` sets to ``"3"``.
+#: The ``state_meta`` key the topic storage migration sets to ``"3"``.
 TOPIC_SCHEMA_META_KEY = "telegram_dm_topic_schema_version"
 
 
@@ -282,10 +282,6 @@ class RoutingRepository(Protocol):
         """Drop every routing entry, in any routing scope, whose entry names one of ``session_ids``, in one write; returns how many were dropped. No matching entry: no write."""
         ...
 
-    def prepare_topic_storage(self) -> None:
-        """Create the topic-mode and topic-binding tables with their indexes and set :data:`TOPIC_SCHEMA_META_KEY` to ``"3"``, in one write; idempotent. Run on explicit ``/topic`` opt-in, never at startup."""
-        ...
-
     def enable_topic_mode(
         self,
         *,
@@ -295,7 +291,7 @@ class RoutingRepository(Protocol):
         has_topics_enabled: bool | None = None,
         allows_users_to_create_topics: bool | None = None,
     ) -> None:
-        """Run ``prepare_topic_storage``, then upsert the (profile, chat) mode row in a second write: enabled, ``user_id`` the enabling user, the capability flags as given (``None`` unchecked), ``activated_at`` kept from the first enable."""
+        """Run the topic storage migration, then upsert the (profile, chat) mode row in a second write: enabled, ``user_id`` the enabling user, the capability flags as given (``None`` unchecked), ``activated_at`` kept from the first enable."""
         ...
 
     def disable_topic_mode(self, *, chat_id: str, profile_name: str = "default", clear_bindings: bool = True) -> None:
@@ -319,7 +315,7 @@ class RoutingRepository(Protocol):
         expected_session_id: str | None = None,
         move_session: bool = False,
     ) -> bool:
-        """Run ``prepare_topic_storage``, then bind the (profile, chat, thread) to the session in a second write. A session already bound to another (profile, chat, thread) raises :class:`TopicAlreadyLinked`, unless ``move_session`` (a handoff moves the conversation) and that binding is in the same profile: it is dropped in the same write. Rebinding the same triple refreshes it (``linked_at`` kept); binding the triple to another session replaces the old session's binding. A session id with no row raises ``SessionRowMissing``. ``expected_session_id`` makes the bind a compare-and-swap inside that write: it goes through only while the triple's stored binding names that id, and an absent binding or one naming another session (a concurrent /new or /topic off that rebound or cleared the topic) returns ``False`` with nothing written. ``True`` otherwise."""
+        """Run the topic storage migration, then bind the (profile, chat, thread) to the session in a second write. A session already bound to another (profile, chat, thread) raises :class:`TopicAlreadyLinked`, unless ``move_session`` (a handoff moves the conversation) and that binding is in the same profile: it is dropped in the same write. Rebinding the same triple refreshes it (``linked_at`` kept); binding the triple to another session replaces the old session's binding. A session id with no row raises ``SessionRowMissing``. ``expected_session_id`` makes the bind a compare-and-swap inside that write: it goes through only while the triple's stored binding names that id, and an absent binding or one naming another session (a concurrent /new or /topic off that rebound or cleared the topic) returns ``False`` with nothing written. ``True`` otherwise."""
         ...
 
     # ── reads ───────────────────────────────────────────────────────────────

@@ -303,10 +303,6 @@ class SQLiteRoutingRepository:
         with translated():
             return self._delete_routing_entries_for_sessions({str(sid) for sid in session_ids})
 
-    def prepare_topic_storage(self) -> None:
-        with translated():
-            apply_telegram_topic_migration(self._store.holder())
-
     def enable_topic_mode(
         self, *, chat_id: str, user_id: str, profile_name: str = "default", has_topics_enabled: bool | None = None,
         allows_users_to_create_topics: bool | None = None,
