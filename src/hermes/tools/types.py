@@ -17,6 +17,7 @@ from hermes.model import Cancel
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.tools.ask import Asker
 
 # "package.module:function", imported on first use; plugins and MCP pass a callable instead.
 Ref = str | Callable[..., Any]
@@ -132,6 +133,10 @@ class ConversationState:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+def _quiet(_text: str) -> None:
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class ToolContext:
     """Everything a handler may use. Handlers read nothing ambient: no `os.environ`, no cwd."""
@@ -146,6 +151,8 @@ class ToolContext:
     packages: Provisioner = NoProvisioner()
     cancel: Cancel = field(default_factory=Cancel)   # set when the turn is interrupted
     turn: int = 0                      # which user turn of the conversation the call belongs to
+    ask: Asker | None = None           # put a question to the user; None when nobody can answer
+    progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
 
 
 class Handler(Protocol):

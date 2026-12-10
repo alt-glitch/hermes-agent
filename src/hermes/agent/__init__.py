@@ -1,12 +1,15 @@
 """The agent: one conversation, run one turn at a time.
 
-- `session`: `Session` (open or resume, `run_turn`, `interrupt`), `SessionOptions`.
+- `session`: `Session` (open or resume, `run_turn`, `steer`, `interrupt`), `SessionOptions`.
 - `events`: what a host hears while a turn runs (`Event`), and `TurnResult` / `EndReason`.
+- `questions`: questions to the user from inside a turn (`Ask`, `OpenQuestion`, opened / closed).
 - `transcript`: `Transcript`, the one owner of the one-result-per-tool-call rule.
 - `compaction`: when and how older rows are summarized in place (`CompactionPolicy`, `plan`).
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
 - `oneshot`: `run_oneshot`, the `hermes -z` driver.
 - `_turn`: the turn loop as an explicit state machine. `_open`: what opening reads and pins.
+
+The question and reply types are `hermes.tools`' (tools ask; they sit below the agent), re-exported.
 """
 
 from hermes.agent.compaction import CompactionPolicy
@@ -15,21 +18,41 @@ from hermes.agent.events import (
     EndReason,
     Event,
     EventSink,
+    MessageStarted,
     Retrying,
     RowStored,
     ToolFinished,
+    ToolProgress,
     ToolStarted,
     TurnEnded,
     TurnResult,
     UsageReported,
 )
 from hermes.agent.oneshot import run as run_oneshot
+from hermes.agent.questions import Ask, OpenQuestion, QuestionClosed, QuestionOpened
 from hermes.agent.session import Session, SessionBusy, SessionNotFound, SessionOptions
 from hermes.agent.transcript import IllegalAppend, Transcript
 from hermes.model import ReasoningDelta, TextDelta
+from hermes.tools import (
+    Approval,
+    ApprovalReply,
+    Clarify,
+    ClarifyQuestion,
+    ClarifyReply,
+    Decision,
+    NoReply,
+    Outcome,
+    Question,
+    Reply,
+    Secret,
+    SecretReply,
+)
 
 __all__ = [
-    "Compacted", "CompactionPolicy", "EndReason", "Event", "EventSink", "IllegalAppend", "ReasoningDelta",
-    "Retrying", "RowStored", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta", "ToolFinished",
-    "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UsageReported", "run_oneshot",
+    "Approval", "ApprovalReply", "Ask", "Clarify", "ClarifyQuestion", "ClarifyReply", "Compacted", "CompactionPolicy",
+    "Decision", "EndReason", "Event", "EventSink", "IllegalAppend", "MessageStarted", "NoReply", "OpenQuestion",
+    "Outcome", "Question", "QuestionClosed", "QuestionOpened", "ReasoningDelta", "Reply", "Retrying", "RowStored",
+    "Secret", "SecretReply", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta",
+    "ToolFinished", "ToolProgress", "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UsageReported",
+    "run_oneshot",
 ]

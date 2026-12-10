@@ -3,9 +3,10 @@ surface and the system prompt (`pin`), and the sink that stores each transcript 
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -165,7 +166,8 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None) -> MessageRecord
     return MessageRecord(
         role=row["role"], content=row.get("content"), timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),
-        tool_name=meta.call.name if meta and meta.call else None, finish_reason=meta.finish if meta else None)
+        tool_name=meta.call.name if meta and meta.call else None, finish_reason=meta.finish if meta else None,
+        uid=meta.uid if meta else None)
 
 
 def _delta(usage: Usage | None) -> UsageDelta | None:
@@ -181,14 +183,16 @@ class Sink:
     per row."""
 
     def __init__(self, store: SessionStore, session: SessionRecord, *, created: bool,
-                 stored: Callable[[Mapping[str, Any], int], None]) -> None:
+                 stored: Callable[[Mapping[str, Any], int, str], None]) -> None:
         self.store, self.session, self.created, self.stored = store, session, created, stored
 
     def __call__(self, row: Mapping[str, Any], meta: RowMeta) -> None:
+        if meta.uid is None:
+            meta = replace(meta, uid=uuid.uuid4().hex)
         message = record(row, meta)
         if self.created:
             message_id = self.store.append(self.session.id, message, _delta(meta.usage))
         else:
             message_id = self.store.create(self.session, message)
             self.created = True
-        self.stored(row, message_id)
+        self.stored(row, message_id, message.uid or "")

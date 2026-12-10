@@ -1,10 +1,12 @@
 """What a host hears while a turn runs, and how the turn ended.
 
-A host passes one `EventSink` to `Session.run_turn`; it is called on the thread running the turn,
-one event at a time, in order: deltas while the model streams, `ToolStarted` / `ToolFinished`
-around each call (every started call finishes, also when the turn is interrupted), `Retrying`
-before a backoff, `UsageReported` after each model call, `RowStored` as each row is committed,
-`Compacted` after a compaction, and `TurnEnded` last, exactly once.
+A host passes one `EventSink` to `Session.run_turn`; the session calls it one event at a time, in
+order (from the turn's thread, or from a tool's worker thread while a parallel round runs):
+`MessageStarted` before each model request, deltas while the model streams, `ToolStarted` /
+`ToolFinished` around each call (every started call finishes, also when the turn is interrupted)
+with `ToolProgress` and `QuestionOpened` / `QuestionClosed` between them, `Retrying` before a
+backoff, `UsageReported` after each model call, `RowStored` as each row is committed, `Compacted`
+after a compaction, and `TurnEnded` last, exactly once.
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.agent.questions import QuestionClosed, QuestionOpened
 from hermes.model import ReasoningDelta, TextDelta, ToolCall, Usage
 from hermes.tools import Status
 
@@ -35,6 +38,14 @@ class TurnResult:
 
 
 @dataclass(frozen=True, slots=True)
+class MessageStarted:
+    """A model request is about to go out; its reply is stored under `uid`
+    (`messages.message_uid`)."""
+
+    uid: str
+
+
+@dataclass(frozen=True, slots=True)
 class ToolStarted:
     call: ToolCall
 
@@ -44,6 +55,12 @@ class ToolFinished:
     call: ToolCall
     status: Status
     content: str                       # what the model is told
+
+
+@dataclass(frozen=True, slots=True)
+class ToolProgress:
+    call: ToolCall
+    text: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +82,7 @@ class RowStored:
 
     row: Mapping[str, Any]
     message_id: int
+    uid: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +99,6 @@ class TurnEnded:
     result: TurnResult
 
 
-Event = (TextDelta | ReasoningDelta | ToolStarted | ToolFinished | Retrying | UsageReported | RowStored
-         | Compacted | TurnEnded)
+Event = (MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress | ToolFinished | QuestionOpened
+         | QuestionClosed | Retrying | UsageReported | RowStored | Compacted | TurnEnded)
 EventSink = Callable[[Event], None]

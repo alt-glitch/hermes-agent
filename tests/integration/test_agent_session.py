@@ -20,6 +20,7 @@ from hermes.agent import (
     Compacted,
     EndReason,
     Event,
+    MessageStarted,
     RowStored,
     Session,
     SessionOptions,
@@ -72,6 +73,22 @@ def test_events_arrive_in_order_and_end_once(tmp_path: Path) -> None:
     assert "".join(e.text for e in events if isinstance(e, TextDelta)) == "All done here."
     finished = next(e for e in events if isinstance(e, ToolFinished))
     assert finished.status is Status.OK and '"output": "hi"' in finished.content
+
+
+def test_each_reply_is_stored_under_the_uid_announced_before_it(tmp_path: Path) -> None:
+    """A host keys streamed text by `MessageStarted.uid`; the stored row must carry the same uid,
+    and the user row the uid the host gave."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf hi"}}]}, {"text": "ok"}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="uids-1") as session:
+            session.run_turn("go", events.append, uid="user-row-1")
+        stored = sqlite3.connect(home.path / "state.db").execute(
+            "SELECT role, message_uid FROM messages WHERE session_id = 'uids-1' ORDER BY id").fetchall()
+    announced = [e.uid for e in events if isinstance(e, MessageStarted)]
+    assert [uid for role, uid in stored if role == "assistant"] == announced and len(announced) == 2
+    assert stored[0] == ("user", "user-row-1")
+    assert [e.uid for e in events if isinstance(e, RowStored)] == [uid for _role, uid in stored]
 
 
 def test_interrupt_cuts_a_waiting_request(tmp_path: Path) -> None:

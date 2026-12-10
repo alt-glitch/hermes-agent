@@ -56,6 +56,7 @@ class RowMeta:
     status: Status | None = None
     finish: str | None = None
     usage: Usage | None = None
+    uid: str | None = None             # `messages.message_uid`; the sink mints one when None
 
 
 # Called with each appended row before the next request can see it: a row is stored before
@@ -139,12 +140,12 @@ class Transcript:
     def pending(self) -> tuple[str, ...]:
         return self._round.open_ids() if self._round else ()
 
-    def append_user(self, text: str) -> None:
+    def append_user(self, text: str, *, uid: str | None = None) -> None:
         if self.pending():
             raise IllegalAppend("a user message cannot follow unanswered tool calls")
-        self._append({"role": "user", "content": text}, RowMeta())
+        self._append({"role": "user", "content": text}, RowMeta(uid=uid))
 
-    def append_assistant(self, turn: AssistantTurn) -> tuple[ToolCall, ...]:
+    def append_assistant(self, turn: AssistantTurn, *, uid: str | None = None) -> tuple[ToolCall, ...]:
         """Store the reply; its tool calls open a round. Returns the calls to run."""
         if self.pending():
             raise IllegalAppend("an assistant message cannot follow unanswered tool calls")
@@ -158,7 +159,7 @@ class Transcript:
         # The round opens before the row is stored: if storing fails, the turn's exit still
         # finds the calls open and answers each one.
         self._round = _Round(turn.tool_calls) if turn.tool_calls else None
-        self._append(message, RowMeta(finish=turn.finish.value, usage=turn.usage))
+        self._append(message, RowMeta(finish=turn.finish.value, usage=turn.usage, uid=uid))
         return turn.tool_calls
 
     def start(self, call_id: str) -> None:
