@@ -1,0 +1,267 @@
+/**
+ * Launches the real built app (Electron, `dist/main.js`) against the stand-in renderer and the
+ * stand-in backend, with a private user-data dir and Hermes home, and drives its pages over the
+ * DevTools protocol. Needs a display: run under `xvfb-run` (`just desktop e2e`).
+ */
+
+import { spawn, spawnSync } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { join } from 'node:path'
+
+export const ROOT = join(import.meta.dir, '..', '..')
+export const ELECTRON = join(ROOT, 'node_modules', 'electron', 'dist', 'electron')
+export const FIXTURE = join(import.meta.dir, 'fixture')
+export const RENDERER_URL = `file://${join(FIXTURE, 'index.html')}`
+export const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
+
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      server.close(() => resolve(typeof address === 'object' && address !== null ? address.port : 0))
+    })
+  })
+}
+
+export async function until<T>(
+  probe: () => T | null | undefined | Promise<T | null | undefined>,
+  ms: number,
+  what: string,
+): Promise<T> {
+  const deadline = Date.now() + ms
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- polling
+    const value = await probe()
+    if (value !== null && value !== undefined) return value
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
+    // oxlint-disable-next-line no-await-in-loop
+    await Bun.sleep(25)
+  }
+}
+
+/** A page of the running app, driven over the DevTools protocol. */
+export class Page {
+  readonly url: string
+  readonly #socket: WebSocket
+  readonly #pending = new Map<number, (message: Record<string, unknown>) => void>()
+  #next = 1
+
+  private constructor(url: string, socket: WebSocket) {
+    this.url = url
+    this.#socket = socket
+    socket.addEventListener('message', event => {
+      const message = JSON.parse(String(event.data)) as Record<string, unknown>
+      const id = message['id']
+      if (typeof id === 'number') this.#pending.get(id)?.(message)
+    })
+  }
+
+  static async open(webSocketDebuggerUrl: string, url: string): Promise<Page> {
+    const socket = new WebSocket(webSocketDebuggerUrl)
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true })
+      socket.addEventListener('error', reject, { once: true })
+    })
+    return new Page(url, socket)
+  }
+
+  /** Evaluates `expression` in the page (awaiting a promise) and returns its JSON value. */
+  async eval<T = unknown>(expression: string): Promise<T> {
+    const message = await this.#call('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    })
+    const result = message['result'] as {
+      result?: { value?: unknown }
+      exceptionDetails?: { exception?: { description?: string } }
+    }
+    if (result.exceptionDetails !== undefined) {
+      throw new Error(result.exceptionDetails.exception?.description ?? 'evaluation failed')
+    }
+    return result.result?.value as T
+  }
+
+  async #call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const id = this.#next++
+    const reply = new Promise<Record<string, unknown>>((resolve, reject) => {
+      this.#pending.set(id, resolve)
+      setTimeout(() => reject(new Error(`no reply to ${method}`)), 10_000).unref()
+    })
+    this.#socket.send(JSON.stringify({ id, method, params }))
+    try {
+      return await reply
+    } finally {
+      this.#pending.delete(id)
+    }
+  }
+
+  close(): void {
+    this.#socket.close()
+  }
+}
+
+export interface AppOptions {
+  readonly env?: Readonly<Record<string, string>>
+  readonly args?: readonly string[]
+  /** Reuse another launch's user-data dir and home (a second launch). */
+  readonly dir?: string
+}
+
+export class App {
+  readonly dir: string
+  readonly userData: string
+  readonly home: string
+  readonly cdpPort: number
+  readonly process: ChildProcess
+  readonly startedAt: number
+  output = ''
+  readonly exited: Promise<number | null>
+
+  constructor(dir: string, cdpPort: number, child: ChildProcess) {
+    this.dir = dir
+    this.userData = join(dir, 'user-data')
+    this.home = join(dir, 'home')
+    this.cdpPort = cdpPort
+    this.process = child
+    this.startedAt = performance.now()
+    child.stdout?.on('data', chunk => (this.output += String(chunk)))
+    child.stderr?.on('data', chunk => (this.output += String(chunk)))
+    this.exited = new Promise(resolve => {
+      child.once('exit', code => resolve(code))
+      // A process that never started never exits: report it as a failed run instead of hanging.
+      child.once('error', error => {
+        this.output += `spawn failed: ${String(error)}\n`
+        resolve(-1)
+      })
+    })
+  }
+
+  static async launch(options: AppOptions = {}): Promise<App> {
+    const dir = options.dir ?? mkdtempSync(join(TMP, 'e2e-'))
+    mkdirSync(join(dir, 'home'), { recursive: true })
+    const cdpPort = await freePort()
+    const child = spawn(ELECTRON, [ROOT, ...(options.args ?? [])], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        HERMES_DESKTOP_USER_DATA_DIR: join(dir, 'user-data'),
+        HERMES_HOME: join(dir, 'home'),
+        HERMES_DESKTOP_DEV_SERVER: RENDERER_URL,
+        HERMES_DESKTOP_HERMES: join(FIXTURE, 'hermes'),
+        HERMES_DESKTOP_CDP_PORT: String(cdpPort),
+        HERMES_DESKTOP_SKIP_QUIT_CONFIRM: '1',
+        STANDIN_DIR: join(dir, 'standin'),
+        ...options.env,
+      },
+    })
+    return new App(dir, cdpPort, child)
+  }
+
+  /** The DevTools targets of our pages (the stand-in renderer). */
+  async targets(): Promise<{ id: string; url: string; webSocketDebuggerUrl: string }[]> {
+    try {
+      const response = await fetch(`http://127.0.0.1:${this.cdpPort}/json/list`, {
+        signal: AbortSignal.timeout(2000),
+      })
+      const list = (await response.json()) as {
+        id: string
+        type: string
+        url: string
+        webSocketDebuggerUrl: string
+      }[]
+      return list.filter(target => target.type === 'page' && target.url.startsWith(RENDERER_URL))
+    } catch {
+      return []
+    }
+  }
+
+  /** Waits for the first page whose `window.hermes` exists, and opens it. */
+  async firstPage(ms = 20_000): Promise<Page> {
+    const target = await until(async () => (await this.targets())[0], ms, 'the first window')
+    const page = await Page.open(target.webSocketDebuggerUrl, target.url)
+    await until(
+      () => page.eval<boolean>('typeof window.hermes === "object" && Array.isArray(window.received)'),
+      ms,
+      'the bridge',
+    )
+    return page
+  }
+
+  /** Every process descended from the app's main process, right now. */
+  descendants(): number[] {
+    const parents = new Map<number, number>()
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/.test(entry)) continue
+      try {
+        const stat = readFileSync(`/proc/${entry}/stat`, 'utf8')
+        const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
+        parents.set(Number(entry), ppid)
+      } catch {
+        // Gone while we looked.
+      }
+    }
+    const root = this.process.pid ?? -1
+    const found: number[] = []
+    for (const pid of parents.keys()) {
+      for (let p = parents.get(pid); p !== undefined && p > 1; p = parents.get(p)) {
+        if (p === root) {
+          found.push(pid)
+          break
+        }
+      }
+    }
+    return found
+  }
+
+  async kill(): Promise<void> {
+    if (this.process.exitCode === null && this.process.signalCode === null) this.process.kill('SIGKILL')
+    await this.exited
+  }
+}
+
+export const alive = (pid: number): boolean => {
+  try {
+    const state = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.[0]
+    return state !== undefined && state !== 'Z'
+  } catch {
+    return false
+  }
+}
+
+/** Stops the detached stand-in backends a test started (they outlive the app by design). */
+export function stopStandins(dir: string): void {
+  const standin = join(dir, 'standin')
+  let names: string[] = []
+  try {
+    names = readdirSync(standin)
+  } catch {
+    return
+  }
+  for (const name of names.filter(n => n.startsWith('backend-'))) {
+    try {
+      const { pid } = JSON.parse(readFileSync(join(standin, name), 'utf8')) as { pid: number }
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+/** A real key chord on the test display (XTEST); DevTools-protocol keys skip main's shortcuts. */
+export function pressKeys(...keysyms: string[]): void {
+  const result = spawnSync('python3', ['-I', join(FIXTURE, 'xkey.py'), ...keysyms], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`xkey failed: ${result.stderr}`)
+}
+
+export function describeProcess(pid: number): string {
+  try {
+    return `${pid} ${readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').slice(0, 120)}`
+  } catch {
+    return `${pid} (gone)`
+  }
+}

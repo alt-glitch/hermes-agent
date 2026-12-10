@@ -1,0 +1,37 @@
+# The JavaScript workspace: the TypeScript apps and their shared packages.
+packages:
+  - apps/desktop
+  - apps/desktop/ipc
+  - apps/desktop/src
+  - packages/*
+
+engineStrict: true
+
+# `pnpm run` never installs; `just install` does.
+verifyDepsBeforeRun: false
+
+# Native modules are rebuilt in place for Electron; keep those writes out of the shared store.
+sideEffectsCache: false
+
+# A dependency build script nobody reviewed fails the install instead of being skipped.
+strictDepBuilds: true
+
+# Supply-chain gate: a version must have been public for 14 days (in minutes) before the lockfile
+# may resolve to it. Exemptions are exact `name@version`, one per line, with the reason inline.
+minimumReleaseAge: 20160
+minimumReleaseAgeExclude:
+  - electron@44.10.2  # CVE-2026-111497: 44.9.x bundles a vulnerable Node; main pins the same version
+  - tsrs@7.1.0-rc.3  # the operator's choice of type checker; rc.3 is the first that checks this tree
+  - '@tsrs/linux-x64-gnu@7.1.0-rc.3'  # tsrs platform binary, same release
+  - '@tsrs/linux-x64-musl@7.1.0-rc.3'  # tsrs platform binary, same release
+  - '@tsrs/linux-arm64-gnu@7.1.0-rc.3'  # tsrs platform binary, same release
+  - '@tsrs/linux-arm64-musl@7.1.0-rc.3'  # tsrs platform binary, same release
+  - '@tsrs/darwin-arm64@7.1.0-rc.3'  # tsrs platform binary, same release
+  - '@tsrs/darwin-x64@7.1.0-rc.3'  # tsrs platform binary, same release
+  - '@tsrs/win32-x64@7.1.0-rc.3'  # tsrs platform binary, same release
+  - '@tsrs/win32-arm64@7.1.0-rc.3'  # tsrs platform binary, same release
+
+# Build scripts reviewed one by one; anything not listed fails the install (strictDepBuilds).
+allowBuilds:
+  # Copies Squirrel.Windows vendor files; we ship MSIX, never Squirrel.
+  electron-winstaller: false

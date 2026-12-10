@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Hermes stand-in renderer</title>
+  </head>
+  <body>
+    <p id="kind"></p>
+    <script>
+      // A stand-in for the real renderer: shows which window it is and records every push.
+      window.received = []
+      document.getElementById('kind').textContent = window.hermes.boot.window.kind
+      for (const channel of [
+        'backend.changed',
+        'app.deepLink',
+        'app.command',
+        'window.changed',
+        'window.found',
+        'settings.changed',
+        'updates.changed',
+        'notify.clicked',
+      ]) {
+        window.hermes.on(channel, payload => window.received.push({ channel, payload }))
+      }
+    </script>
+  </body>
+</html>
