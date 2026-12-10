@@ -1,0 +1,1101 @@
+{
+ "arn-application-profile": {
+  "api_mode": "bedrock_converse",
+  "config": "",
+  "metadata_requests_before": [
+   "https://bedrock-runtime.eu-west-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-west-2%3A123456789012%3Aapplication-inference-profile%2Fa1b2c3d4e5f6/converse",
+   "https://bedrock-runtime.eu-west-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-west-2%3A123456789012%3Aapplication-inference-profile%2Fa1b2c3d4e5f6/converse",
+   "https://bedrock.us-west-2.amazonaws.com/inference-profiles/arn%3Aaws%3Abedrock%3Aus-west-2%3A123456789012%3Aapplication-inference-profile%2Fa1b2c3d4e5f6"
+  ],
+  "model": "arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/a1b2c3d4e5f6",
+  "region": "eu-west-1",
+  "request": {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.eu-west-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-west-2%3A123456789012%3Aapplication-inference-profile%2Fa1b2c3d4e5f6/converse-stream"
+  }
+ },
+ "arn-claude-system-cachepoint-rejected": {
+  "api_mode": "bedrock_converse",
+  "config": "",
+  "metadata_requests_before": [
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse",
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse"
+  ],
+  "model": "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "region": "us-east-1",
+  "rejection": {
+   "message": "The model returned the following errors: #/system/1: extraneous key [cachePoint] is not permitted",
+   "status": 400
+  },
+  "request": {
+   "body": {
+    "inferenceConfig": {
+     "maxTokens": 64000
+    },
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "cachePoint": {
+         "type": "default"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     },
+     {
+      "cachePoint": {
+       "type": "default"
+      }
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse-stream"
+  },
+  "retry": {
+   "body": {
+    "inferenceConfig": {
+     "maxTokens": 64000
+    },
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "cachePoint": {
+         "type": "default"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse-stream"
+  }
+ },
+ "arn-foundation-model": {
+  "api_mode": "bedrock_converse",
+  "config": "",
+  "metadata_requests_before": [
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A%3Afoundation-model%2Famazon.nova-pro-v1%3A0/converse",
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A%3Afoundation-model%2Famazon.nova-pro-v1%3A0/converse"
+  ],
+  "model": "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-pro-v1:0",
+  "region": "us-east-1",
+  "rejection": {
+   "message": "The model returned the following errors: #/toolConfig/tools/1: extraneous key [cachePoint] is not permitted",
+   "status": 400
+  },
+  "request": {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "cachePoint": {
+         "type": "default"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     },
+     {
+      "cachePoint": {
+       "type": "default"
+      }
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A%3Afoundation-model%2Famazon.nova-pro-v1%3A0/converse-stream"
+  },
+  "retry": {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "cachePoint": {
+         "type": "default"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     },
+     {
+      "cachePoint": {
+       "type": "default"
+      }
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A%3Afoundation-model%2Famazon.nova-pro-v1%3A0/converse-stream"
+  }
+ },
+ "arn-system-profile-claude": {
+  "api_mode": "bedrock_converse",
+  "config": "",
+  "metadata_requests_before": [
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse",
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse"
+  ],
+  "model": "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "region": "us-east-1",
+  "request": {
+   "body": {
+    "inferenceConfig": {
+     "maxTokens": 64000
+    },
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "cachePoint": {
+         "type": "default"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     },
+     {
+      "cachePoint": {
+       "type": "default"
+      }
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse-stream"
+  }
+ },
+ "claude-guardrail": {
+  "api_mode": "anthropic_messages",
+  "config": "bedrock:\n  guardrail:\n    guardrail_identifier: gr-abc123\n    guardrail_version: \"3\"\n    stream_processing_mode: async\n    trace: enabled\n",
+  "metadata_requests_before": [
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse",
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.anthropic.claude-sonnet-4-5-20250929-v1%3A0/converse"
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "region": "us-east-1",
+  "request": {
+   "body": {
+    "anthropic_version": "bedrock-2023-05-31",
+    "max_tokens": 64000,
+    "messages": [
+     {
+      "content": "list files",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "type": "ephemeral"
+        },
+        "id": "call_1",
+        "input": {
+         "command": "ls"
+        },
+        "name": "terminal",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "type": "ephemeral"
+        },
+        "content": "a.txt\nb.txt",
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       },
+       {
+        "cache_control": {
+         "type": "ephemeral"
+        },
+        "text": "thanks, now summarize",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "You are a test agent.",
+      "type": "text"
+     }
+    ],
+    "tool_choice": {
+     "type": "auto"
+    },
+    "tools": [
+     {
+      "description": "Run a shell command.",
+      "input_schema": {
+       "properties": {
+        "command": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "command"
+       ],
+       "type": "object"
+      },
+      "name": "terminal"
+     }
+    ]
+   },
+   "headers": {
+    "anthropic-beta": "interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14,context-1m-2025-08-07",
+    "content-type": "application/json",
+    "x-amzn-bedrock-guardrailidentifier": "gr-abc123",
+    "x-amzn-bedrock-guardrailversion": "3",
+    "x-amzn-bedrock-trace": "ENABLED"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke-with-response-stream"
+  }
+ },
+ "nova-cachepoint-rejected": {
+  "api_mode": "bedrock_converse",
+  "config": "",
+  "metadata_requests_before": [
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-pro-v1%3A0/converse",
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-pro-v1%3A0/converse"
+  ],
+  "model": "us.amazon.nova-pro-v1:0",
+  "region": "us-east-1",
+  "rejection": {
+   "message": "The model returned the following errors: #/toolConfig/tools/1: extraneous key [cachePoint] is not permitted",
+   "status": 400
+  },
+  "request": {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "cachePoint": {
+         "type": "default"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     },
+     {
+      "cachePoint": {
+       "type": "default"
+      }
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-pro-v1%3A0/converse-stream"
+  },
+  "retry": {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "cachePoint": {
+         "type": "default"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     },
+     {
+      "cachePoint": {
+       "type": "default"
+      }
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-pro-v1%3A0/converse-stream"
+  }
+ },
+ "nova-guardrail": {
+  "api_mode": "bedrock_converse",
+  "config": "bedrock:\n  guardrail:\n    guardrail_identifier: gr-abc123\n    guardrail_version: \"3\"\n    stream_processing_mode: async\n    trace: enabled\n",
+  "metadata_requests_before": [
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-pro-v1%3A0/converse",
+   "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-pro-v1%3A0/converse"
+  ],
+  "model": "us.amazon.nova-pro-v1:0",
+  "region": "us-east-1",
+  "rejection": {
+   "message": "The model returned the following errors: #/toolConfig/tools/1: extraneous key [cachePoint] is not permitted",
+   "status": 400
+  },
+  "request": {
+   "body": {
+    "guardrailConfig": {
+     "guardrailIdentifier": "gr-abc123",
+     "guardrailVersion": "3",
+     "streamProcessingMode": "async",
+     "trace": "enabled"
+    },
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "cachePoint": {
+         "type": "default"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     },
+     {
+      "cachePoint": {
+       "type": "default"
+      }
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-pro-v1%3A0/converse-stream"
+  },
+  "retry": {
+   "body": {
+    "guardrailConfig": {
+     "guardrailIdentifier": "gr-abc123",
+     "guardrailVersion": "3",
+     "streamProcessingMode": "async",
+     "trace": "enabled"
+    },
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "list files"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "toolUse": {
+         "input": {
+          "command": "ls"
+         },
+         "name": "terminal",
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "cachePoint": {
+         "type": "default"
+        }
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "toolResult": {
+         "content": [
+          {
+           "text": "a.txt\nb.txt"
+          }
+         ],
+         "toolUseId": "call_1"
+        }
+       },
+       {
+        "text": "thanks, now summarize"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You are a test agent."
+     },
+     {
+      "cachePoint": {
+       "type": "default"
+      }
+     }
+    ],
+    "toolConfig": {
+     "tools": [
+      {
+       "toolSpec": {
+        "description": "Run a shell command.",
+        "inputSchema": {
+         "json": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        },
+        "name": "terminal"
+       }
+      }
+     ]
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-pro-v1%3A0/converse-stream"
+  }
+ }
+}

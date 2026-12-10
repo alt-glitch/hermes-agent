@@ -5,7 +5,8 @@
   fallback, subagents).
 - `_reasoning`: `Reasoning`, its parsing and clamping, and each chat-completions reasoning dialect.
 - `_cache`: prompt-cache marker placement per layout.
-- `wire/`: per wire, a pure request builder and a stream accumulator; `build_request` dispatches.
+- `wire/`: per wire, a pure request builder and a stream accumulator; `build_request` dispatches;
+  `repair` reshapes a refused request the way `main` retries it.
 - `client`: `complete(route, request, environ)`, one streaming HTTP call.
 - `recovery`: `Caller`, one conversation's routes and the ladder steps that are the model layer's
   (wait, refresh, rotate, fall back); `Notice`s say what it did.
@@ -14,12 +15,23 @@
 - `fallback`: fallback chains and side-task routes read from config into `RouteRequest`s.
 - `metadata` + `models.toml`: context windows as data.
 - `inventory` + `catalog.toml`: the read-only view status, doctor and the pickers show (`inventory`).
+- `cache_tier`: the prompt-cache tier (5m / 1h under `auto`), the marker TTL per route, the keep-alive plan.
 - `cancel`: `Cancel`, the stop signal a caller sets from any thread.
 - `types`: `Route`, `ChatRequest`, `HttpRequest`, `AssistantTurn`, `ToolCall`, `Usage`, deltas.
 """
 
 from hermes.model._catalog import Provider, providers
 from hermes.model._reasoning import Reasoning, parse_reasoning
+from hermes.model.cache_tier import (
+    CacheTier,
+    KeepAlive,
+    keepalive_delay,
+    keepalive_request,
+    marker_ttl,
+    next_tier,
+    start_tier,
+    touched,
+)
 from hermes.model.cancel import Cancel, Cancelled
 from hermes.model.client import complete
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
@@ -54,7 +66,7 @@ from hermes.model.types import (
     ToolCall,
     Usage,
 )
-from hermes.model.wire import build_request
+from hermes.model.wire import Repaired, build_request, repair
 from hermes.model.wire.chat import canonical_arguments
 
 __all__ = [
@@ -63,6 +75,7 @@ __all__ = [
     "AssistantTurn",
     "AuthSnapshot",
     "AuthStore",
+    "CacheTier",
     "Caller",
     "Cancel",
     "Cancelled",
@@ -75,6 +88,7 @@ __all__ = [
     "Finish",
     "HttpRequest",
     "Inventory",
+    "KeepAlive",
     "ModelError",
     "Notice",
     "Provider",
@@ -84,6 +98,7 @@ __all__ = [
     "Reasoning",
     "ReasoningDelta",
     "Refreshed",
+    "Repaired",
     "Restored",
     "RetryPolicy",
     "Rotated",
@@ -106,10 +121,17 @@ __all__ = [
     "dropped_entries",
     "fallback_chain",
     "inventory",
+    "keepalive_delay",
+    "keepalive_request",
+    "marker_ttl",
     "models",
+    "next_tier",
     "parse_reasoning",
     "providers",
+    "repair",
     "resolve",
     "scoped_chain",
+    "start_tier",
+    "touched",
     "turn_request",
 ]

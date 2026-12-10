@@ -33,7 +33,7 @@ from hermes.model.types import (
     Usage,
     join,
 )
-from hermes.model.wire.chat import canonical_arguments, must_echo
+from hermes.model.wire.chat import canonical_arguments, fixed_sampling, must_echo, output_cap, reasoning_body
 
 VERSION = "2023-06-01"
 BETAS = ("interleaved-thinking-2025-05-14", "fine-grained-tool-streaming-2025-05-14")
@@ -214,7 +214,8 @@ def headers(route: Route) -> list[tuple[str, str]]:
         out.append(("Authorization", f"Bearer {key}"))
     else:
         out.append(("x-api-key", key))
-    out.append(("anthropic-beta", ",".join(betas)))
+    if not any(name.lower() == "anthropic-beta" for name, _ in route.headers):  # a repaired route names its own
+        out.append(("anthropic-beta", ",".join(betas)))
     if host == "api.kimi.com" or host.endswith("opencode.ai"):
         user_agent = f"HermesAgent/{route.client_version}"
         out += [("HTTP-Referer", "https://hermes-agent.nousresearch.com"), ("X-Title", "Hermes Agent"),
@@ -241,7 +242,8 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     messages = _shaped(route, request)
     system, converted = convert(messages, thinking_route(route), model)
     tools = convert_tools(request.tools)
-    max_tokens = request.max_tokens if request.max_tokens and request.max_tokens > 0 else output_limit(model)
+    cap = output_cap(route, request)
+    max_tokens = cap if cap and cap > 0 else output_limit(model)
     if oauth(route):
         system = _claude_code_identity(system, tools, converted)
     body: dict[str, Any] = {"model": model, "messages": converted, "max_tokens": max_tokens}
@@ -249,14 +251,22 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
         body["system"] = system
     if tools:
         if cache_layout(route) == "tools" and route.purpose is Purpose.MAIN:
-            tools[-1]["cache_control"] = _cache.marker()
+            tools[-1]["cache_control"] = _cache.marker(request.cache_ttl)
         body["tools"] = tools
         body["tool_choice"] = {"type": "auto"}
     reasoning = route.reasoning
     if reasoning is not None:
         body.update(thinking_fields(reasoning, model, max_tokens))
-    if request.temperature is not None and "temperature" not in body and not forbids_sampling(model):
+    if request.temperature is not None and "temperature" not in body and not forbids_sampling(model) \
+            and not fixed_sampling(route.model) and route.quirks.temperature != "omit":
         body["temperature"] = request.temperature
+    if route.purpose is Purpose.AUXILIARY:
+        # main's side-task client translates the setting itself and passes the provider's other
+        # reasoning body fields (Kimi's `thinking`) through over it.
+        dialect = reasoning_body(route, reasoning_rules.clamp_reasoning(reasoning))
+        body.update({k: v for k, v in dialect.items() if k not in ("reasoning", "reasoning_effort")})
+    if (schema := output_schema(request.response_format)) is not None:
+        body["output_config"] = {**body.get("output_config", {}), "format": {"type": "json_schema", "schema": schema}}
     if bedrock(route):
         return _bedrock(route, request, body, stream)
     if stream:
@@ -267,6 +277,18 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     timeouts = route.timeouts if request.timeout is None else Timeouts(route.timeouts.connect, request.timeout,
                                                                          request.timeout)
     return HttpRequest("POST", _url(route), tuple(out_headers), body, timeouts)
+
+
+def output_schema(response_format: Mapping[str, Any] | None) -> Any:
+    """The JSON schema an OpenAI `response_format` asks for, as Messages' `output_config.format` takes it
+    (a schema-less `json_object` is any object); None for anything else."""
+    if not isinstance(response_format, Mapping):
+        return None
+    kind = response_format.get("type")
+    if kind == "json_object":
+        return {"type": "object"}
+    spec = response_format.get("json_schema")
+    return spec["schema"] if kind == "json_schema" and isinstance(spec, Mapping) and "schema" in spec else None
 
 
 def bedrock(route: Route) -> bool:
@@ -295,7 +317,8 @@ def _shaped(route: Route, request: ChatRequest) -> list[dict[str, Any]]:
     layout = cache_layout(route)
     if layout and route.purpose is Purpose.MAIN:
         tool_layout = layout == "tools" and bool(request.tools)
-        messages = _cache.mark_native(messages, tool_layout=tool_layout, system_prefix=request.system_prefix)
+        messages = _cache.mark_native(messages, tool_layout=tool_layout, system_prefix=request.system_prefix,
+                                      ttl=request.cache_ttl)
     return messages
 
 
