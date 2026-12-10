@@ -177,7 +177,8 @@ SCENARIOS.update({  # slash commands, one scenario per handler group (hermes.cli
         "/reasoning hide", "/reasoning full", "/reasoning bogus"), ("snap", "after"))),
     "slash-after-turn": Scenario(
         (*TURN, *slash("/history", "/title", "/title Kiwi talk", "/title", "/resume", "/resume Kiwi talk"),
-         ("snap", "after"), *slash("/new now Fresh one", "/title"), ("snap", "new")),
+         ("snap", "after"), *slash("/new now Fresh one", "/title", "/history", "/resume", "/resume 1"),
+         ("snap", "new")),
         script=({"text": "Noted: kiwi."}, {"text": "Hello there, friend."}),
         prepare=("remember the word kiwi",), config=NO_CONFIRM),
     "slash-queue-busy": Scenario(  # typed while a slow tool runs: a spinner never lets the screen idle

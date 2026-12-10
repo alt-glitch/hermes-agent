@@ -1,7 +1,7 @@
 """From a typed `/line` to its reply: the registry names the command, the handler table runs it.
 
 Order for a name the registry does not have: a retired name answers what replaced it and runs
-nothing; a skill bundle or skill command (not in this build yet) says so; otherwise a unique prefix
+nothing; a quick command, skill bundle or skill command (not in this build yet) says so; otherwise a unique prefix
 of a command's name expands to it (an exact name wins, then the shortest, as completion does);
 otherwise the unknown-command lines. Handlers are imported only when chosen.
 """
@@ -9,7 +9,7 @@ otherwise the unknown-command lines. Handlers are imported only when chosen.
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from hermes.cli.slash.registry import SlashCommand, normalize, registry
 from hermes.cli.slash.reply import Call, Confirm, Host, Reply, Span, Tone
@@ -104,6 +104,9 @@ _CONFIRM_WORDS = {"1": "once", "o": "once", "y": "once", "yes": "once", "2": "al
 def _unregistered(word: str, host: Host) -> SlashCommand | Reply:
     """A skill or bundle command, else the command a unique prefix names, else why nothing ran."""
     typed = "/" + word.lower()
+    quick = host.config.get("quick_commands")
+    if isinstance(quick, Mapping) and (word in quick or word.lower() in quick):
+        return not_built(word)  # a quick command from config.yaml (exec or alias)
     extra: set[str] = set()
     if hasattr(host, "environ"):
         from hermes.cli.slash import _skills
