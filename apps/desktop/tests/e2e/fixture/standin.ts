@@ -19,10 +19,15 @@ mkdirSync(dir, { recursive: true })
 
 if (args[0] === 'serve') {
   const [, stateFile = '', token = ''] = args
+  // Started detached, like the real gateway; a test that loses track of it must not leave it
+  // running, so it exits after a minute with no request and no open socket.
+  let last = Date.now()
+  let open = 0
   const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
     fetch(request, srv) {
+      last = Date.now()
       const url = new URL(request.url)
       if (url.pathname === '/api/ws' && url.searchParams.get('token') === token && srv.upgrade(request))
         return undefined
@@ -31,12 +36,23 @@ if (args[0] === 'serve') {
       })
     },
     websocket: {
+      open() {
+        open += 1
+      },
+      close() {
+        open -= 1
+        last = Date.now()
+      },
       message(ws, message) {
+        last = Date.now()
         ws.send(message === 'ping' ? 'pong' : `echo:${String(message)}`)
       },
     },
   })
   writeFileSync(stateFile, JSON.stringify({ port: server.port, token, pid: process.pid }))
+  setInterval(() => {
+    if (open === 0 && Date.now() - last > 60_000) process.exit(0)
+  }, 5_000)
 } else {
   const profile = args[args.indexOf('--profile') + 1] ?? 'default'
   if (!(args.includes('gateway') && args.includes('ensure'))) {
