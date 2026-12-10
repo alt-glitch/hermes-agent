@@ -1,4 +1,4 @@
-"""`hermes sessions` read-only forms, differential: generated `state.db` files through the original
+"""`hermes sessions` read forms and changes, differential: generated `state.db` files through the original
 code and through new code.
 
 Each seed builds one home whose `state.db` holds real rows in the shared schema: sources and the
@@ -6,7 +6,8 @@ surfaces that created them, compression chains, /branch forks, reset continuatio
 archived, hidden and pinned rows, titles, workspaces, garbage timestamps, and user messages that
 carry compaction summaries. New code runs first and must write nothing but SQLite's own sidecar
 files; main runs after. stdout, stderr and exit code must be identical, and neither may change
-`state.db`.
+`state.db`. A change (rename, pin, unpin, delete) runs on two copies of one home, one per tree:
+the output and what each leaves in `state.db` and `sessions/` must be the same.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -51,6 +53,11 @@ USER_TEXTS = [
     f"carried prior text{MERGED}{SUMMARY} body", f"{PRIOR}\n  unwrapped prior{MERGED}  {SUMMARY}", f"{MERGED}{SUMMARY}",
     "[CONTEXT SUMMARY]: legacy summary only", "tab\there and a long tail " + "z" * 80, "x\x1ey joint",
 ]
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
 def marker(kind: str, parent: str) -> str | None:
@@ -118,6 +125,11 @@ def build(rng: random.Random, home: Path, now: float) -> None:
                                                      "hidden" if rng.random() < 0.1 else None))
     conn.execute("COMMIT")
     conn.close()
+    for sid in ids:
+        if rng.random() < 0.3:
+            for name in rng.sample([f"{sid}.json", f"{sid}.jsonl", f"session_{sid}.json", f"request_dump_{sid}_1.json",
+                                    f"request_dump_{sid}_.json", f"{sid}.txt"], 3):
+                write(home / "sessions" / name, "{}")
 
 
 def argv_for(rng: random.Random) -> list[str]:
@@ -126,7 +138,8 @@ def argv_for(rng: random.Random) -> list[str]:
         ["sessions", "list", "--source", rng.choice(["cli", "telegram", "desktop", "gui", "cron", "local", "nope"])],
         ["sessions", "list", "--limit", rng.choice(["0", "1", "2", "-1", "3"])],
         ["sessions", "list", "--workspace", rng.choice(["proj", "repo", "monorepo", "PROJ", "nomatch", "u/proj/s"])],
-        ["sessions", "list", "--all", "--limit", "2"], ["sessions", "stats"],
+        ["sessions", "list", "--all", "--limit", "2"], ["sessions", "stats"], ["sessions", "pinned"],
+        ["sessions", "pinned", "--json"],
     ])
 
 
@@ -167,3 +180,60 @@ def test_sessions_read_forms_match_original(seed: int, tmp_path: Path) -> None:
     assert new == old
     if (home / "state.db").exists():
         assert (home / "state.db").read_bytes() == before["h/state.db"], "main changed state.db"
+
+
+TITLES_TYPED = [["Fresh", "title"], ["Fix the build"], ["a" * 101], ["   "], ["\u200b"], ["two\nlines"], ["Bot Chat"],
+                ["  spaced   out  "], ["Ünïcode", "tïtle", "—", "中文标题"], ["tab\there"]]
+
+
+def change_argv(rng: random.Random, ids: list[str]) -> list[str]:
+    def pick() -> str:
+        if not ids or rng.random() < 0.15:
+            return rng.choice(["nope", "2026", "2026120"])
+        sid = rng.choice(ids)
+        return sid if rng.random() < 0.7 else sid[:rng.randint(4, len(sid) - 1)]
+
+    return rng.choice([
+        ["sessions", "rename", pick(), *rng.choice(TITLES_TYPED)],
+        ["sessions", "rename", pick(), *rng.choice(TITLES_TYPED)],
+        ["sessions", "pin", *[pick() for _ in range(rng.randint(1, 3))]],
+        ["sessions", "unpin", pick()],
+        ["sessions", "delete", pick(), "--yes"], ["sessions", "delete", pick(), "--yes"],
+        ["sessions", "delete", pick()],
+    ])
+
+
+def store_state(home: Path) -> tuple[list[tuple], list[tuple], list[str], list[str]]:
+    """What a change may touch, without what either tree stamps on open (profile, revisions)."""
+    if not (home / "state.db").exists():
+        return [], [], [], sorted(os.listdir(home / "sessions")) if (home / "sessions").is_dir() else []
+    conn = sqlite3.connect(home / "state.db")
+    try:
+        sessions = conn.execute("SELECT id, title, title_source, pinned, hidden, archived, parent_session_id"
+                                " FROM sessions ORDER BY id").fetchall()
+        messages = conn.execute("SELECT id, session_id FROM messages ORDER BY id").fetchall()
+        meta = [k for (k,) in conn.execute("SELECT key FROM state_meta WHERE key GLOB 'gateway.*' ORDER BY key")]
+    finally:
+        conn.close()
+    files = sorted(os.listdir(home / "sessions")) if (home / "sessions").is_dir() else []
+    return sessions, messages, meta, files
+
+
+@pytest.mark.parametrize("seed", range(int(os.environ.get("SESSIONS_DIFF_CASES", "40"))))
+def test_sessions_changes_match_original(seed: int, tmp_path: Path) -> None:
+    rng = random.Random(10_000 + seed)
+    base = tmp_path / "base" / "h"
+    base.mkdir(parents=True)
+    if rng.random() < 0.95:
+        build(rng, base, time.time())
+    ids = [r[0] for r in store_state(base)[0]]
+    argv = change_argv(rng, ids)
+    results = []
+    for new in (True, False):
+        case = tmp_path / ("new" if new else "old")
+        shutil.copytree(base, case / "h")
+        results.append((run(argv, case_env(case), new), store_state(case / "h")))
+    if results[0][0][2] == 69:  # a form this build does not have says so and changes nothing
+        assert results[0][1] == store_state(base)
+        pytest.skip(results[0][0][1].strip())
+    assert results[0] == results[1]
