@@ -9,9 +9,21 @@
  */
 
 import { afterEach, describe, expect, test } from 'bun:test'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { alive, App, describeProcess, Driver, stopStandins, TMP, until } from './harness.ts'
+import {
+  alive,
+  App,
+  describeProcess,
+  Driver,
+  FIXTURE,
+  freePort,
+  Page,
+  stopStandins,
+  TMP,
+  until,
+} from './harness.ts'
 import { git, makeRepository } from './rows/workspace.ts'
 
 let app: App | undefined
@@ -176,4 +188,55 @@ describe('workspace', () => {
     // The quit was the teardown, not a crash.
     expect(readFileSync(join(running.home, 'logs', 'desktop.log'), 'utf8')).toContain('running -> quitting')
   }, 60_000)
+
+  const packaged = join(import.meta.dir, '..', '..', 'release', 'linux-unpacked', 'Hermes')
+  test.skipIf(process.platform !== 'linux' || !existsSync(packaged))(
+    'packaged: the terminal host loads node-pty unpacked from the archive',
+    async () => {
+      const dir = mkdtempSync(join(TMP, 'packaged-'))
+      const port = await freePort()
+      const child = spawn(packaged, [`--remote-debugging-port=${port}`], {
+        stdio: 'ignore',
+        env: {
+          ...process.env,
+          HERMES_DESKTOP_USER_DATA_DIR: join(dir, 'user-data'),
+          HERMES_HOME: join(dir, 'home'),
+          HERMES_DESKTOP_HERMES: join(FIXTURE, 'hermes'),
+          HERMES_DESKTOP_SKIP_QUIT_CONFIRM: '1',
+          HERMES_DESKTOP_SHELL: '/bin/sh',
+          STANDIN_DIR: join(dir, 'standin'),
+        },
+      })
+      try {
+        const target = await until(
+          async () => {
+            const response = await fetch(`http://127.0.0.1:${port}/json/list`).catch(() => null)
+            const list = ((await response?.json()) ?? []) as { url: string; webSocketDebuggerUrl: string }[]
+            return list.find(t => t.url.endsWith('index.html'))
+          },
+          30_000,
+          'the packaged window',
+        )
+        const page = await Page.open(target.webSocketDebuggerUrl, target.url)
+        await until(() => page.eval<boolean>('Array.isArray(window.received) || null'), 10_000, 'the bridge')
+        const output = await page.eval<string>(`(async () => {
+          const started = await window.hermes.invoke('terminal.start', { cols: 80, rows: 24 })
+          if (!started.ok) return 'failed: ' + started.reason
+          window.hermes.send('terminal.attach', { id: started.id })
+          window.hermes.send('terminal.write', { id: started.id, data: 'echo packaged-$((40+2))\\n' })
+          for (let i = 0; i < 200; i += 1) {
+            const text = window.received.filter(r => r.channel === 'terminal.output').map(r => r.payload.data).join('')
+            if (text.includes('packaged-42')) return text
+            await new Promise(resolve => setTimeout(resolve, 50))
+          }
+          return 'no output'
+        })()`)
+        expect(output).toContain('packaged-42')
+        page.close()
+      } finally {
+        child.kill('SIGKILL')
+      }
+    },
+    60_000,
+  )
 })
