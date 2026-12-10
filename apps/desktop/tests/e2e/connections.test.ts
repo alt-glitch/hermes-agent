@@ -1,0 +1,236 @@
+/**
+ * Reaching a backend the way users do, end to end with stand-ins:
+ *
+ * - an existing user's v1 `connection.json` naming a remote gateway (the stand-in backend served
+ *   on its own) is imported and dialed; `--local` overrides it for one launch, and
+ *   `HERMES_DESKTOP_REMOTE_URL` overrides both;
+ * - an SSH host (the stand-in `ssh` runs the host's `gateway ensure` here and serves the forward):
+ *   the renderer dials the forwarded port with the host backend's token, and quitting leaves no
+ *   ssh process; a changed host key is a failure that stays until the user retries;
+ * - a remote gateway with OAuth and Hermes Cloud: the sign-in window completes against the
+ *   stand-in OAuth server, the backend becomes ready with the signed-in token, sign-out forgets it.
+ */
+
+import { afterEach, describe, expect, test } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { ConnectionsView, SignInResult } from '@hermes/desktop-ipc'
+import { alive, App, describeProcess, Driver, FIXTURE, stopStandins, TMP, until } from './harness.ts'
+import type { Page } from './harness.ts'
+import { startOAuthStandin } from './fixture/oauth-standin.ts'
+
+interface Connect {
+  ok: boolean
+  connection: { wsUrl: string; httpOrigin: string; token: string }
+  failure: { kind: string; message: string; retryable: boolean }
+}
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
+})
+
+function scratch(): string {
+  mkdirSync(TMP, { recursive: true })
+  const dir = mkdtempSync(join(TMP, 'e2e-conn-'))
+  mkdirSync(join(dir, 'home'), { recursive: true })
+  mkdirSync(join(dir, 'user-data'), { recursive: true })
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+async function launch(
+  options: Parameters<typeof App.launch>[0],
+): Promise<{ app: App; d: Driver; page: Page }> {
+  const app = await App.launch(options)
+  cleanups.push(async () => {
+    await app.kill()
+    stopStandins(app.dir)
+    stopStandins(join(app.dir, 'standin', 'remote'))
+  })
+  const page = await app.firstPage()
+  return { app, d: new Driver(app, page), page }
+}
+
+async function quit(app: App, page: Page): Promise<void> {
+  await page.eval(`window.hermes.send('app.quit')`)
+  expect(await app.exited).toBe(0)
+}
+
+/** A process's full argument list (describeProcess shortens it). */
+const commandLine = (pid: number): string[] => {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')
+  } catch {
+    return []
+  }
+}
+
+/** The renderer's own dial: rpc's subprotocols, one ping. */
+const ping = (page: Page, wsUrl: string, token: string): Promise<string> =>
+  page.eval<string>(`new Promise((resolve, reject) => {
+    const ws = new WebSocket(${JSON.stringify(wsUrl)}, ['hermes.wire.v1', 'hermes.token.' + ${JSON.stringify(token)}])
+    ws.onopen = () => ws.send('ping')
+    ws.onmessage = e => { resolve(String(e.data)); ws.close() }
+    ws.onerror = () => reject(new Error('websocket failed'))
+  })`)
+
+/** A remote gateway: the stand-in backend served on its own, as on another machine. */
+async function remoteGateway(dir: string): Promise<{ url: string; token: string }> {
+  const state = join(dir, 'remote-gateway.json')
+  const token = crypto.randomUUID()
+  const child = Bun.spawn(
+    [process.execPath, '--no-install', join(FIXTURE, 'standin.ts'), 'serve', state, token],
+    {
+      stdio: ['ignore', 'ignore', 'ignore'],
+    },
+  )
+  cleanups.push(() => child.kill('SIGKILL'))
+  const { port } = await until(
+    () => (existsSync(state) ? (JSON.parse(readFileSync(state, 'utf8')) as { port: number }) : null),
+    10_000,
+    'the remote gateway',
+  )
+  return { url: `http://127.0.0.1:${port}`, token }
+}
+
+const writeList = (dir: string, connections: unknown[], primary: string): void =>
+  writeFileSync(
+    join(dir, 'home', 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary,
+      connections: [{ id: 'local', kind: 'local', label: 'This device' }, ...connections],
+    }),
+  )
+
+describe('connections', () => {
+  test('an old connection.json gateway is dialed; --local and the environment override it', async () => {
+    const dir = scratch()
+    const remote = await remoteGateway(dir)
+    writeFileSync(
+      join(dir, 'user-data', 'connection.json'),
+      JSON.stringify({
+        mode: 'remote',
+        remote: { url: remote.url, authMode: 'token', token: { encoding: 'plain', value: remote.token } },
+      }),
+    )
+    const first = await launch({ dir })
+    const result = await first.d.invoke<Connect>('backend.connect', {})
+    expect(result.ok).toBe(true)
+    expect(result.connection.wsUrl).toBe(`${remote.url.replace('http', 'ws')}/api/ws`)
+    expect(result.connection.token).toBe(remote.token)
+    expect(await ping(first.page, result.connection.wsUrl, result.connection.token)).toBe('pong')
+    expect(await first.d.invoke('backend.status')).toMatchObject({ state: 'ready', target: 'remote' })
+    const view = await first.d.invoke<ConnectionsView>('connections.list')
+    expect(view.connections.find(c => c.id === view.primary)?.url).toBe(remote.url)
+    await quit(first.app, first.page)
+
+    const local = await launch({ dir, args: ['--local'] })
+    const onLocal = await local.d.invoke<Connect>('backend.connect', {})
+    expect(onLocal.ok).toBe(true)
+    expect(onLocal.connection.token).not.toBe(remote.token)
+    expect((await local.d.invoke<ConnectionsView>('connections.list')).override).toBe('local')
+    await quit(local.app, local.page)
+
+    const env = await launch({
+      dir,
+      args: ['--local'],
+      env: { HERMES_DESKTOP_REMOTE_URL: `${remote.url}/`, HERMES_DESKTOP_REMOTE_TOKEN: remote.token },
+    })
+    const onEnv = await env.d.invoke<Connect>('backend.connect', {})
+    expect(onEnv.connection.token).toBe(remote.token)
+    expect((await env.d.invoke<ConnectionsView>('connections.list')).override).toBe('env')
+    await quit(env.app, env.page)
+  }, 90_000)
+
+  test('an SSH host: the forwarded backend answers, and quitting stops every ssh process', async () => {
+    const dir = scratch()
+    writeList(dir, [{ id: 'box', kind: 'ssh', label: 'Box', host: 'alice@box.test' }], 'box')
+    const { app, d, page } = await launch({ dir, env: { PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}` } })
+    const result = await d.invoke<Connect>('backend.connect', {})
+    if (!result.ok) throw new Error(result.failure.message)
+    const host = JSON.parse(readFileSync(join(dir, 'standin', 'remote', 'backend-default.json'), 'utf8')) as {
+      port: number
+      token: string
+    }
+    expect(result.connection.token).toBe(host.token)
+    expect(new URL(result.connection.httpOrigin).port).not.toBe(String(host.port))
+    expect(await ping(page, result.connection.wsUrl, result.connection.token)).toBe('pong')
+    expect(await d.invoke('backend.status')).toMatchObject({ state: 'ready', target: 'ssh' })
+    const forwards = app
+      .descendants()
+      .filter(
+        pid => commandLine(pid).some(a => a.endsWith('ssh-standin.ts')) && commandLine(pid).includes('-L'),
+      )
+    expect(forwards.length).toBeGreaterThan(0)
+    await quit(app, page)
+    await until(
+      () => (forwards.some(alive) ? null : true),
+      5000,
+      `the ssh forward to stop (${forwards.filter(alive).map(describeProcess).join('; ')})`,
+    )
+  }, 60_000)
+
+  test('a changed SSH host key fails once, stays failed, and a retry asks ssh again', async () => {
+    const dir = scratch()
+    writeList(dir, [{ id: 'box', kind: 'ssh', label: 'Box', host: 'box.test' }], 'box')
+    const { d } = await launch({
+      dir,
+      env: { PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}`, STANDIN_SSH_FAIL: 'host-key' },
+    })
+    const runs = (): number =>
+      existsSync(join(dir, 'standin'))
+        ? readdirSync(join(dir, 'standin')).filter(n => n.startsWith('ssh-')).length
+        : 0
+    const failed = await d.invoke<Connect>('backend.connect', {})
+    expect(failed.ok).toBe(false)
+    expect(failed.failure).toMatchObject({ kind: 'host-key-changed', retryable: false })
+    expect(failed.failure.message).toContain('ssh-keygen -R box.test')
+    const after = runs()
+    expect((await d.invoke<Connect>('backend.connect', {})).failure.kind).toBe('host-key-changed')
+    expect(runs()).toBe(after)
+    expect(await d.invoke('backend.retry')).toMatchObject({
+      state: 'failed',
+      failure: { kind: 'host-key-changed' },
+    })
+    expect(runs()).toBe(after + 1)
+  }, 60_000)
+
+  test('OAuth: a gateway sign-in and Hermes Cloud sign-in through the window, and sign-out', async () => {
+    const server = startOAuthStandin()
+    cleanups.push(() => server.stop())
+    const dir = scratch()
+    writeList(dir, [{ id: 'gw', kind: 'remote', label: 'GW', url: server.url, authMode: 'oauth' }], 'gw')
+    const { d, page } = await launch({ dir, env: { HERMES_PORTAL_BASE_URL: server.url } })
+    const before = await d.invoke<Connect>('backend.connect', {})
+    expect(before.failure).toMatchObject({ kind: 'reauth' })
+
+    const signedIn = await d.invoke<SignInResult>('connections.signIn', { id: 'gw' })
+    if (!signedIn.ok) throw new Error(signedIn.message)
+    expect(signedIn.view.connections.find(c => c.id === 'gw')?.signedIn).toBe(true)
+    const tokens = JSON.parse(readFileSync(join(dir, 'home', 'gateway-connection-tokens.json'), 'utf8')) as {
+      tokens: Record<string, { accessToken: string; baseUrl: string }>
+    }
+    expect(tokens.tokens['gw']?.baseUrl).toBe(server.url)
+    await until(
+      async () => ((await d.invoke<{ state: string }>('backend.status')).state === 'ready' ? true : null),
+      10_000,
+      'the backend after the sign-in',
+    )
+    const after = await d.invoke<Connect>('backend.connect', {})
+    expect(after.connection.token).toBe(tokens.tokens['gw']?.accessToken ?? '')
+    expect(await ping(page, after.connection.wsUrl, after.connection.token)).toBe('pong')
+
+    const cloud = await d.invoke<SignInResult>('cloud.signIn')
+    if (!cloud.ok) throw new Error(cloud.message)
+    expect(cloud.view.cloud).toEqual({ signedIn: true, portal: server.url })
+    const stored = JSON.parse(readFileSync(join(dir, 'home', 'gateway-connection-tokens.json'), 'utf8')) as {
+      unbound: Record<string, { provider: string }>
+    }
+    expect(stored.unbound[server.url]?.provider).toBe('hermes-desktop')
+    expect((await d.invoke<ConnectionsView>('cloud.signOut')).cloud.signedIn).toBe(false)
+    const out = await d.invoke<ConnectionsView>('connections.signOut', { id: 'gw' })
+    expect(out.connections.find(c => c.id === 'gw')?.signedIn).toBe(false)
+  }, 60_000)
+})

@@ -46,12 +46,15 @@ export class Backends {
     return backend
   }
 
-  /** The target may have changed: dial the primary profile on whatever it is now. */
+  /**
+   * The target may have changed, or a sign-in may have fixed what failed: dial the primary
+   * profile again on whatever the target is now.
+   */
   retarget(): void {
     const key = this.#target().key
     for (const [profile, backend] of this.#byProfile) {
       if (backend.targetKey !== key) this.#byProfile.delete(profile)
     }
-    void this.get(this.primary).connect()
+    void this.get(this.primary).retry()
   }
 }
