@@ -1,3 +1,4 @@
+import json
 from io import StringIO
 from unittest.mock import patch
 
@@ -710,7 +711,7 @@ def test_install_by_name_resolves_to_the_skill_it_names(monkeypatch, tmp_path, i
     # The curator pruned it (prune_builtins on): suppressed from re-seeding and recorded archived.
     monkeypatch.setattr(skill_usage, "_prune_builtins_enabled", lambda: True)
     skill_usage._toggle_suppressed_name(name, add=True)
-    skill_usage.save_usage({name: {"state": skill_usage.STATE_ARCHIVED}})
+    skill_usage._usage_file().write_text(json.dumps({name: {"state": skill_usage.STATE_ARCHIVED}}), encoding="utf-8")
     # A symlinked category must not carry the restore out of the skills tree (the hub's guard).
     category = skill_usage._skills_dir() / dict(skills_sync._discover_bundled_skills(
         skills_sync._get_bundled_dir()))[name].parent.name
