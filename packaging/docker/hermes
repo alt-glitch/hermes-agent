@@ -1,0 +1,11 @@
+#!/bin/sh
+# `hermes` on the image's PATH. `docker exec` arrives as root: drop to the hermes user, so files
+# written under /opt/data stay the volume owner's. HERMES_DOCKER_EXEC_AS_ROOT=1 keeps root.
+launcher=/opt/hermes/bin/hermes
+if [ "$(id -u)" = 0 ]; then
+    case "${HERMES_DOCKER_EXEC_AS_ROOT:-}" in
+        1 | true | TRUE | True | yes | YES | Yes) ;;
+        *) HOME=/opt/data exec /command/s6-setuidgid hermes "$launcher" "$@" ;;
+    esac
+fi
+exec "$launcher" "$@"
