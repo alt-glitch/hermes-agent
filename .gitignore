@@ -10,6 +10,7 @@ node_modules/
 /.hermes/
 /.bytecode-fingerprint
 /apps/desktop/dist/
+/apps/tui/dist/
 /apps/desktop/release/
 /apps/desktop/build/
 .hermes-bootstrap-complete

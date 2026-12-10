@@ -16,6 +16,9 @@ Requests without tools (titles, summaries) get `aux_text` and consume nothing.
     {"text": "hello"}                                   a final assistant message
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
     {"status": 429, "error": "rate limited"}            an API error
+
+A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas)
+and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream).
 """
 
 import argparse
@@ -81,6 +84,9 @@ def stream_chunks(step: dict, model: str, seq: int) -> list[dict]:
                 "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
 
     chunks = [chunk({"role": "assistant", "content": ""})]
+    reasoning = step.get("reasoning") or ""
+    for start in range(0, len(reasoning), 7):
+        chunks.append(chunk({"reasoning_content": reasoning[start:start + 7]}))
     text = step.get("text") or ""
     for start in range(0, len(text), 7):  # several small deltas, to exercise stream assembly
         chunks.append(chunk({"content": text[start:start + 7]}))
@@ -142,7 +148,10 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "close")
             self.end_headers()
+            pause = float(step.get("chunk_delay") or 0)
             for item in stream_chunks(step, model, seq):
+                if pause:
+                    time.sleep(pause)
                 self.wfile.write(f"data: {json.dumps(item)}\n\n".encode())
                 self.wfile.flush()
             self.wfile.write(b"data: [DONE]\n\n")

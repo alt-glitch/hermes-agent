@@ -1,0 +1,30 @@
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      other: tool_call, tool_describe, tool_search            │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      (and 4 more toolsets…)                                  │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                              │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      ▸ Available Skills (39) in 10 categories                │  │
+ │  fake-model · Nous Research          20 tools · 39 skills · /help for commands               │  │
+ │  /home/dev/workspaces/_refs/tmp/tj…                                                          │  │
+ │  Session: <id>                                                                           │  │
+ │                                                                                              │  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯  ┃
+                                                                                                   ┃
+                                                                                                   ┃
+ ❯ delete it                                                                                       ┃
+                                                                                                   ┃
+ └─ ▾ Tool calls (1)                                                                               ┃
+   └─ ● <spin> Terminal("rm -rf /tmp/hermes-judge-nothing-here") (<dur>)                                 ┃
+
+ ╔════════════════════════════════════════════════════════════════════════════════════════════════╗
+ ║ ⚠ approval required · delete in root path                                                    │║
+ ║  rm -rf /tmp/hermes-judge-nothing-here                                                         ║
+ ║ ▸ 1. Allow once                                                                                ║
+ ║   2. Allow this session                                                                        ║
+ ║   3. Always allow                                                                              ║
+ ║   4. Deny                                                                                      ║
+ ║   5. No, and tell Hermes what to do instead                                                    ║
+ ║ ↑/↓ select · Enter confirm · 1-5 quick pick · Esc/Ctrl+C deny                                  ║
+ ╚════════════════════════════════════════════════════════════════════════════════════════════════╝
+
+
+
+ ─ <busy>… · <dur> │ fake model │ <dur> │ voice off │ 1 session ─ delete it
