@@ -18,6 +18,8 @@ SPECS: tuple[PlatformSpec, ...] = (
                  allowlist_silences_pairing=True),
     PlatformSpec(name="sms", label="SMS (Twilio)", factory="hermes.gateway.platforms.sms:create", env_prefix="SMS",
                  env=("TWILIO_ACCOUNT_SID",), tier="minimal", allowlist_silences_pairing=True),
+    PlatformSpec(name="ntfy", label="ntfy", factory="hermes.gateway.platforms.ntfy:create", env_prefix="NTFY",
+                 env=("NTFY_TOPIC",), tier=""),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
