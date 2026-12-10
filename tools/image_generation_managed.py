@@ -67,7 +67,7 @@ def managed_route(provider: Any, model_id: Any) -> Optional[str]:
 
 def _plugin_rows(name: str) -> list:
     """``list_models()`` of a registered image gen plugin; ``[]`` when unavailable."""
-    from tools.image_generation_tool import _get_plugin_provider
+    from tools.image_generation_selection import _get_plugin_provider
 
     try:
         provider = _get_plugin_provider(name)

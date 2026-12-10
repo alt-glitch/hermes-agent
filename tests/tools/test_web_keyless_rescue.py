@@ -22,6 +22,7 @@ from tools import web_tools
 from tools import web_tools_rescue
 from plugins.web import keyless_mcp
 from plugins.web.keenable.provider import KeenableWebSearchProvider
+from tools import web_tools_selection
 
 
 class _KeyedBoomProvider:
@@ -68,7 +69,7 @@ def _keyed_keenable_env(monkeypatch):
         "agent.web_search_provider.get_provider_env",
         lambda name: "kn-real" if name == "KEENABLE_API_KEY" else "",
     )
-    monkeypatch.setattr(web_tools, "_load_web_config", lambda: {"backend": "keenable"})
+    monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {"backend": "keenable"})
     monkeypatch.setattr(
         "agent.web_search_registry._keyless_tier_enabled", lambda: True
     )
@@ -116,7 +117,7 @@ class TestEligibility:
 
     def test_config_gate_disables(self, monkeypatch):
         monkeypatch.setattr(
-            web_tools, "_load_web_config",
+            web_tools_selection, "_load_web_config",
             lambda: {"backend": "keenable", "keyless_rescue": False},
         )
         assert web_tools_rescue._rescue_eligible(_KeyedBoomProvider()) is False
@@ -130,7 +131,7 @@ class TestEligibility:
 
 class TestSearchRescue:
     def _dispatch(self, monkeypatch, provider):
-        monkeypatch.setattr(web_tools, "_ensure_web_plugins_loaded", lambda: None)
+        monkeypatch.setattr(web_tools_selection, "_ensure_web_plugins_loaded", lambda: None)
         monkeypatch.setattr(
             "agent.web_search_registry.get_provider", lambda name: provider
         )
@@ -156,7 +157,7 @@ class TestSearchRescue:
         assert "connection reset" in out["data"]["backend_error"]
 
     def test_gateway_selected_firecrawl_failure_is_rescued(self, monkeypatch):
-        monkeypatch.setattr(web_tools, "_load_web_config", lambda: {"backend": "firecrawl"})
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {"backend": "firecrawl"})
         monkeypatch.setattr(
             "agent.web_search_provider.get_provider_env", lambda name: ""
         )
@@ -202,7 +203,7 @@ class TestSearchRescue:
 
     def test_no_rescue_when_disabled(self, monkeypatch):
         monkeypatch.setattr(
-            web_tools, "_load_web_config",
+            web_tools_selection, "_load_web_config",
             lambda: {"backend": "keenable", "keyless_rescue": False},
         )
         with patch.object(keyless_mcp, "search_with_failover") as ring:
@@ -213,7 +214,7 @@ class TestSearchRescue:
 
 class TestExtractRescue:
     async def _dispatch(self, monkeypatch, provider, urls):
-        monkeypatch.setattr(web_tools, "_ensure_web_plugins_loaded", lambda: None)
+        monkeypatch.setattr(web_tools_selection, "_ensure_web_plugins_loaded", lambda: None)
         monkeypatch.setattr(
             "agent.web_search_registry.get_provider", lambda name: provider
         )

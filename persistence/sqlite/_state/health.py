@@ -27,11 +27,8 @@ import threading
 from pathlib import Path
 from typing import Dict, Optional
 
-from persistence.sqlite._state.errors import (
-    classify_persistence_error,
-    is_malformed_schema_error,
-)
-from storage_errors import is_fts_scoped_corruption_error
+from persistence.core.errors import StorageFault
+from persistence.sqlite._state.errors import classify, is_malformed_schema_error
 
 logger = logging.getLogger("hermes_state_health")
 
@@ -51,9 +48,8 @@ def is_structural_corruption_error(exc: BaseException) -> bool:
     the FTS index, and not the malformed-schema case the web open path repairs."""
     return (
         isinstance(exc, sqlite3.DatabaseError)
-        and not is_fts_scoped_corruption_error(exc)
+        and classify(exc) is StorageFault.CORRUPT
         and not is_malformed_schema_error(exc)
-        and classify_persistence_error(exc) == "corrupt"
     )
 
 

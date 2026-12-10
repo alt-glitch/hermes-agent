@@ -13,7 +13,7 @@ from persistence.sqlite._schema_ddl import _sql_json_extract
 from persistence.sqlite.conversation._store.rules import (
     _sanitize_surrogates, coerce_epoch,
 )
-from persistence.sqlite.conversation._store.sql_common import _placeholders
+from persistence.sqlite._state.common import _placeholders
 
 
 logger = logging.getLogger("hermes_state")  # caplog tests pin the origin module's name

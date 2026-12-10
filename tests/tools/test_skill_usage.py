@@ -64,13 +64,8 @@ description: test skill
 
 
 
-def test_save_and_load_roundtrip(skills_home):
-    from tools.skill_usage import load_usage, save_usage
-    data = {"skill-a": {"use_count": 3, "state": "active"}}
-    save_usage(data)
-    loaded = load_usage()
-    assert loaded["skill-a"]["use_count"] == 3
-    assert loaded["skill-a"]["state"] == "active"
+def _write_usage(home: Path, data: dict) -> None:
+    (home / "skills" / ".usage.json").write_text(json.dumps(data), encoding="utf-8")
 
 
 def test_get_record_missing_returns_empty_record(skills_home):
@@ -185,7 +180,7 @@ def test_skill_event_is_not_emitted_when_usage_state_cannot_commit(
         "invoke_hook",
         lambda name, **kwargs: events.append(kwargs),
     )
-    monkeypatch.setattr(skill_usage, "save_usage", lambda data: False)
+    (skills_home / "skills" / ".usage.json").write_text("{", encoding="utf-8")  # damaged: the write refuses
 
     skill_usage.bump_use("private-skill-name")
 
@@ -228,7 +223,7 @@ def test_created_skill_does_not_inherit_stale_identity_or_continuity(
         "invoke_hook",
         lambda name, **kwargs: events.append(kwargs),
     )
-    skill_usage.save_usage({
+    _write_usage(skills_home, {
         "recreated": {
             "created_by": "agent",
             "use_count": 11,
@@ -269,7 +264,7 @@ def test_malformed_usage_counters_recover_without_losing_patch_reuse(
         "invoke_hook",
         lambda name, **kwargs: events.append(kwargs),
     )
-    skill_usage.save_usage({
+    _write_usage(skills_home, {
         "damaged": {
             "view_count": "not-a-number",
             "use_count": "not-a-number",

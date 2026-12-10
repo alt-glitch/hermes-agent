@@ -13,6 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
+import tools.image_generation_selection as image_selection
+
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -445,9 +447,9 @@ class TestManagedKreaRouting:
     """`_maybe_route_managed_model` only fires for Krea / Portal models in managed mode."""
 
     def test_no_route_when_model_not_krea(self, image_tool, monkeypatch):
-        monkeypatch.setattr(image_tool, "_read_configured_image_provider", lambda: None)
+        monkeypatch.setattr(image_selection, "_read_configured_image_provider", lambda: None)
         monkeypatch.setattr(
-            image_tool, "_read_configured_image_model", lambda: "fal-ai/flux-2/klein/9b"
+            image_selection, "_read_configured_image_model", lambda: "fal-ai/flux-2/klein/9b"
         )
         assert image_tool._maybe_route_managed_model("p", "square") is None
 
@@ -459,9 +461,9 @@ class TestManagedKreaRouting:
         from unittest.mock import MagicMock
         import json as _json
 
-        monkeypatch.setattr(image_tool, "_read_configured_image_provider", lambda: None)
+        monkeypatch.setattr(image_selection, "_read_configured_image_provider", lambda: None)
         monkeypatch.setattr(
-            image_tool,
+            image_selection,
             "_read_configured_image_model",
             lambda: "krea-2-large",
         )
@@ -507,8 +509,8 @@ class TestManagedPortalRouting:
         import json as _json
         from unittest.mock import MagicMock
 
-        monkeypatch.setattr(image_tool, "_read_configured_image_provider", lambda: "nous")
-        monkeypatch.setattr(image_tool, "_read_configured_image_model", lambda: "openai/gpt-5.4-image-2")
+        monkeypatch.setattr(image_selection, "_read_configured_image_provider", lambda: "nous")
+        monkeypatch.setattr(image_selection, "_read_configured_image_model", lambda: "openai/gpt-5.4-image-2")
         fake_provider = MagicMock(display_name="Nous Portal")
         fake_provider.generate.return_value = {"success": True, "image": "/tmp/x.png"}
         self._fake_registry(monkeypatch, fake_provider)
@@ -521,8 +523,8 @@ class TestManagedPortalRouting:
     def test_portal_model_without_plugin_errors_instead_of_billing_fal(self, image_tool, monkeypatch):
         import json as _json
 
-        monkeypatch.setattr(image_tool, "_read_configured_image_provider", lambda: "nous")
-        monkeypatch.setattr(image_tool, "_read_configured_image_model", lambda: "openai/gpt-5.4-image-2")
+        monkeypatch.setattr(image_selection, "_read_configured_image_provider", lambda: "nous")
+        monkeypatch.setattr(image_selection, "_read_configured_image_model", lambda: "openai/gpt-5.4-image-2")
         self._fake_registry(monkeypatch, None)
 
         out = image_tool._maybe_route_managed_model("a cat", "square")
@@ -623,8 +625,8 @@ class TestUpscaleDispatchForwarding:
         from unittest.mock import MagicMock
         import json as _json
 
-        monkeypatch.setattr(image_tool, "_read_configured_image_provider", lambda: "krea")
-        monkeypatch.setattr(image_tool, "_read_configured_image_model", lambda: None)
+        monkeypatch.setattr(image_selection, "_read_configured_image_provider", lambda: "krea")
+        monkeypatch.setattr(image_selection, "_read_configured_image_model", lambda: None)
         fake_provider = MagicMock()
         fake_provider.generate.return_value = {"success": True, "image": "/tmp/x.png"}
         monkeypatch.setattr(
@@ -641,8 +643,8 @@ class TestUpscaleDispatchForwarding:
     def test_dispatch_omits_upscale_when_unset(self, image_tool, monkeypatch):
         from unittest.mock import MagicMock
 
-        monkeypatch.setattr(image_tool, "_read_configured_image_provider", lambda: "krea")
-        monkeypatch.setattr(image_tool, "_read_configured_image_model", lambda: None)
+        monkeypatch.setattr(image_selection, "_read_configured_image_provider", lambda: "krea")
+        monkeypatch.setattr(image_selection, "_read_configured_image_model", lambda: None)
         fake_provider = MagicMock()
         fake_provider.generate.return_value = {"success": True, "image": "/tmp/x.png"}
         monkeypatch.setattr(

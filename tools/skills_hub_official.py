@@ -2,12 +2,12 @@
 
 import logging
 from pathlib import Path, PurePosixPath
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Optional
 
 from agent.skill_utils import is_excluded_skill_path
 from tools.skills_hub_github import GitHubAuth, GitHubSource, _skip_bundle_file, _tree_members
 from tools.skills_hub_models import (
-    SkillBundle, SkillMeta, SkillSource, _hermes_tags, _matches_query, _memo_json, _parse_frontmatter, hub,
+    SkillBundle, SkillMeta, SkillSource, _hermes_tags, _matches_query, _memo_json, _parse_frontmatter,
 )
 
 logger = logging.getLogger("tools.skills_hub")
@@ -371,7 +371,7 @@ class HermesIndexSource(SkillSource):
         else:
             # skills.sh rows carry the slug as ``path``; when no build resolved it, find the skill in
             # the repo tree (a slug-named dir, a lone generic ``skills/``, or the repo root) instead
-            # of reporting a live skill as a stale entry (#130129). A concrete GitHub path that is
+            # of reporting a live skill as a stale entry. A concrete GitHub path that is
             # gone stays gone: never substitute whatever skill remains in that repo.
             found = skills_sh and repo and slug and (
                 github._find_skill_in_repo_tree(repo, slug) or github._find_repo_root_skill(repo))

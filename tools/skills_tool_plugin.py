@@ -1,19 +1,16 @@
 """Plugin-provided skill serving for ``skill_view`` (``plugin:skill`` names) plus the JSON /
-file-serving helpers shared with the local-skill path. Helpers tests patch on the origin module
-(``_is_skill_disabled``, ``_parse_frontmatter``, ``skill_matches_platform``) resolve lazily."""
+file-serving helpers shared with the local-skill path."""
 
 import json
 import logging
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Dict, List
 
 from tools.skills_tool_setup import SkillReadinessStatus
 
 logger = logging.getLogger("tools.skills_tool")
 
-MAX_NAME_LENGTH = 64  # Anthropic-recommended progressive-disclosure limits
-MAX_DESCRIPTION_LENGTH = 1024
+MAX_DESCRIPTION_LENGTH = 1024  # skills_list clips descriptions here
 _INJECTION_PATTERNS: list = [  # shared by local-skill and plugin-skill paths
     "ignore previous instructions", "ignore all previous", "you are now",
     "disregard your", "forget your instructions", "new instructions:",
@@ -40,18 +37,6 @@ def _truncate_description(description: str) -> str:
     if len(description) <= MAX_DESCRIPTION_LENGTH:
         return description
     return description[: MAX_DESCRIPTION_LENGTH - 3] + "..."
-
-
-def _safe_frontmatter(path: Path | None = None, *, content: str | None = None) -> dict[str, Any]:
-    """Frontmatter of *path* (or of *content*), ``{}`` on any read/parse failure.
-    Parses via ``tools.skills_tool._parse_frontmatter`` so test patches are honored."""
-    from tools import skills_tool as _st
-    with suppress(Exception):
-        text = content if content is not None else (_read_skill_text(path) if path is not None else None)
-        if text is None:
-            return {}
-        return _st._parse_frontmatter(text)[0]
-    return {}
 
 
 def _available_skill_files(skill_dir: Path) -> dict[str, list[str]]:
@@ -129,7 +114,8 @@ def _serve_plugin_skill(
     """Read a plugin-provided skill, apply guards, return JSON."""
     from hermes_cli.plugins import _get_disabled_plugins, get_plugin_manager
     from hermes_cli.plugins_content import plugin_skill_owners
-    from tools import skills_tool as _st
+    from agent.skill_utils import get_disabled_skill_names, skill_matches_platform_list
+    from agent.skills_index import plugin_skill_disabled
     qualified_name = f"{namespace}:{bare}"
     if disabled := sorted(plugin_skill_owners(get_plugin_manager(), qualified_name) & _get_disabled_plugins()):
         return _fail(f"Plugin '{disabled[0]}' is disabled. Re-enable with: hermes plugins enable {disabled[0]}")
@@ -137,10 +123,13 @@ def _serve_plugin_skill(
         content = _read_skill_text(skill_md)
     except Exception as e:
         return _fail(f"Failed to read skill '{qualified_name}': {e}")
-    parsed_frontmatter = _safe_frontmatter(content=content)
-    if _st._is_skill_disabled(qualified_name):
+    from agent.skill_utils import SkillManifest
+    manifest = SkillManifest.parse(content)
+    if not isinstance(manifest, SkillManifest):
+        return _fail(f"Skill '{qualified_name}' has an invalid SKILL.md: {manifest}")
+    if plugin_skill_disabled(qualified_name, get_disabled_skill_names()):
         return _fail(f"Skill '{qualified_name}' is disabled.")
-    if not _st.skill_matches_platform(parsed_frontmatter):
+    if not skill_matches_platform_list(list(manifest.platforms)):
         return _fail(f"Skill '{qualified_name}' is not supported on this platform.",
                      readiness_status=SkillReadinessStatus.UNSUPPORTED.value)
     if file_path:
@@ -159,7 +148,7 @@ def _serve_plugin_skill(
         namespace, bare)
     return _json({
         "success": True, "name": qualified_name, "content": banner + rendered_content,
-        "description": _truncate_description(str(parsed_frontmatter.get("description", ""))),
+        "description": _truncate_description(manifest.description),
         "linked_files": _plugin_skill_linked_files(skill_md.parent),
         "readiness_status": SkillReadinessStatus.AVAILABLE.value,
         "skill_dir": str(skill_md.parent)})

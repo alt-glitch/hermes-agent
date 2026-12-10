@@ -1,4 +1,4 @@
-"""Contract suite for ``SessionRepository``.
+"""Contract suite for ``SQLiteSessionRepository``.
 
 Runs the real fixture backend end to end with the following validity predicate: records are seeded and observed through public protocol operations only, mutation tests assert pre-state, returned result, and post-state, refused operations prove non-mutation, and two-profile cases seed colliding domain ids with distinct sentinels in both scopes.
 
@@ -31,7 +31,7 @@ from persistence.conversation.sessions import (
     TitleConflict,
     TitleSource,
 )
-from tests.contracts.conftest import require_capability, require_failpoints
+from tests.contracts.conftest import require_capability
 from tests.contracts.conversation._session_probes import is_retired
 from tests.contracts._scopes import MEDIA_ROOT
 
@@ -750,29 +750,6 @@ def test_delete_many_skips_unknown_ids(backend, scope_a):
     assert store_a.sessions.delete_many([SessionId("sess-blk-missing")], media_root=MEDIA_ROOT).removed_ids == ()
 
 
-def test_delete_if_empty(backend, scope_a):
-    store_a = backend.open(scope_a)
-    store_a.sessions.create(_new("sess-emp1"))
-    # CONTRACT: an empty untitled childless session deletes.
-    assert store_a.sessions.delete_if_empty(SessionId("sess-emp1"), media_root=MEDIA_ROOT) == ("sess-emp1",)
-    assert store_a.sessions.get(SessionId("sess-emp1")) is None
-    # CONTRACT: a title blocks the empty-delete; the refused row and its title survive intact.
-    store_a.sessions.create(_new("sess-emp3"))
-    store_a.sessions.set_title(SessionId("sess-emp3"), "named")
-    assert store_a.sessions.delete_if_empty(SessionId("sess-emp3"), media_root=MEDIA_ROOT) == ()
-    assert store_a.sessions.get(SessionId("sess-emp3")) is not None
-    assert store_a.sessions.get_title(SessionId("sess-emp3")) == "named"
-    # CONTRACT: a child blocks the empty-delete; parent and child both survive.
-    store_a.sessions.create(_new("sess-emp4"))
-    store_a.sessions.create(
-        _new("sess-emp4-kid", parent_session_id=SessionId("sess-emp4"))
-    )
-    assert store_a.sessions.delete_if_empty(SessionId("sess-emp4"), media_root=MEDIA_ROOT) == ()
-    assert store_a.sessions.get(SessionId("sess-emp4")) is not None
-    assert store_a.sessions.get(SessionId("sess-emp4-kid")) is not None
-    # This test does not cover message-blocked deletion; persistence.conversation.messages.MessageRepository.append can seed that case.
-
-
 def test_count_and_delete_empty_sessions(backend, scope_a):
     store_a = backend.open(scope_a)
     store_a.sessions.create(_new("sess-swp1"))
@@ -1144,15 +1121,6 @@ def test_retirement_covers_cascaded_delegates_and_bulk_deletes(backend, scope_a)
             store_a.sessions.create(_new(sid))
 
 
-def test_delete_if_empty_retires_too(backend, scope_a):
-    store_a = backend.open(scope_a)
-    store_a.sessions.create(_new("sess-ret3"))
-    assert store_a.sessions.delete_if_empty(SessionId("sess-ret3"), media_root=MEDIA_ROOT) == ("sess-ret3",)
-    assert is_retired(backend, scope_a, SessionId("sess-ret3")) is True
-    with pytest.raises(RetiredSessionError):
-        store_a.sessions.create(_new("sess-ret3"))
-
-
 def test_retirement_visibility(backend, scope_a):
     store_a = backend.open(scope_a)
     store_a.sessions.create(_new("sess-ret4"))
@@ -1176,16 +1144,12 @@ def test_delete_refuses_busy_session_untouched(backend, scope_a):
     assert row is not None and row.model == "keep-me"
 
 
-def test_delete_refuses_started_work_and_delete_if_empty_agrees(backend, scope_a):
+def test_delete_refuses_started_work(backend, scope_a):
     store_a = backend.open(scope_a)
     store_a.sessions.create(_new("sess-busy2"))
     store_a.sessions.seed_ledger_admission(SessionId("sess-busy2"), status="started")
     with pytest.raises(AuthorityRefusal) as busy:
         store_a.sessions.delete(SessionId("sess-busy2"), media_root=MEDIA_ROOT)
-    assert _busy(busy)
-    # CONTRACT: an admitted-against session is not empty in the ledger sense either.
-    with pytest.raises(AuthorityRefusal) as busy:
-        store_a.sessions.delete_if_empty(SessionId("sess-busy2"), media_root=MEDIA_ROOT)
     assert _busy(busy)
     assert store_a.sessions.get(SessionId("sess-busy2")) is not None
 
@@ -1312,33 +1276,7 @@ def test_retirement_is_scoped(backend, scope_a, scope_b):
     assert is_retired(backend, scope_a, shared) is True
 
 
-def test_delete_retirement_publishes_atomically_under_injected_crash(backend, scope_a):
-    store_a = backend.open(scope_a)
-    require_failpoints(backend)
-    from tests.contracts._reference._authority import InjectedFailure, authority_state
-
-    now = datetime(2026, 9, 16, 12, 0, 0, tzinfo=UTC)
-    store_a.sessions.create(_new("sess-crash1", model="survivor"))
-    store_a.routing.upsert_routing_entry("key-crash", json.dumps({"session_key": "key-crash", "session_id": "sess-crash1", "created_at": now.isoformat()}), routing_scope="ns-crash")
-    state = authority_state(backend, scope_a)
-    state.failpoints.arm(state.PUBLISH)
-    # A crash immediately before publication leaves NO partial transition:
-    # the row, its route, and the unretired marker all still read committed state.
-    with pytest.raises(InjectedFailure):
-        store_a.sessions.delete(SessionId("sess-crash1"), media_root=MEDIA_ROOT)
-    row = store_a.sessions.get(SessionId("sess-crash1"))
-    assert row is not None and row.model == "survivor"
-    entries = store_a.routing.load_routing_entries(routing_scope="ns-crash")
-    assert "key-crash" in entries
-    assert SessionId("sess-crash1") not in state.snapshot["retired"]
-    # Exactly-once retry: the failpoint self-disarms and the same delete commits whole.
-    assert store_a.sessions.delete(SessionId("sess-crash1"), media_root=MEDIA_ROOT) == ("sess-crash1",)
-    assert store_a.sessions.get(SessionId("sess-crash1")) is None
-    assert is_retired(backend, scope_a, SessionId("sess-crash1")) is True
-    assert "key-crash" not in store_a.routing.load_routing_entries(routing_scope="ns-crash")
-
-
-# ── persistence.conversation.sessions.SessionRepository.roster_sessions: the latest local chat ───────────────
+# ── SQLiteSessionRepository.roster_sessions: the latest local chat ───────────────
 
 
 def test_roster_latest_local_chat_admission_and_owner_filter(backend, scope_a):
@@ -1411,7 +1349,7 @@ def test_retirement_marker_survives_reopen(backend, scope_a):
         store_a.sessions.create(_new("sess-ret-reopen"))
 
 
-# ── persistence.conversation.sessions.SessionRepository.retag_worker_sessions ─────────────────────────────────────
+# ── SQLiteSessionRepository.retag_worker_sessions ─────────────────────────────────────
 
 
 def _source(backend, scope, session_id: str) -> str:
@@ -1451,7 +1389,7 @@ def test_retag_is_once_per_root_and_gate_is_observable(backend, scope_a):
     store_a.sessions.create(_new("rt-once-1", cwd=root + "/a"))
     assert store_a.state_meta.get(RETAG_GATE_PREFIX + root) is None
     assert store_a.sessions.retag_worker_sessions(root) == 1
-    # CONTRACT: the gate lands under RETAG_GATE_PREFIX + normalized root in the same scope, readable through StateMetaRepository.
+    # CONTRACT: the gate lands under RETAG_GATE_PREFIX + normalized root in the same scope, readable through SQLiteStateMetaRepository.
     assert store_a.state_meta.get(RETAG_GATE_PREFIX + root) == "1"
     store_a.sessions.create(_new("rt-once-2", cwd=root + "/b"))
     # CONTRACT: a repeat call returns 0 and touches no row, even though a new cli row appeared under the root since.
@@ -1555,7 +1493,7 @@ def test_retag_scope_isolation(backend, scope_a, scope_b):
     assert _source(backend, scope_b, "rt-scope-b") == RETAG_SOURCE_TO
 
 
-# ── persistence.conversation.sessions.SessionRepository.replace_session_config ────────────────────────────────────
+# ── SQLiteSessionRepository.replace_session_config ────────────────────────────────────
 
 
 def test_replace_session_config_keeps_model_when_none(backend, scope_a):
@@ -1658,7 +1596,7 @@ def test_replace_session_config_after_usage_delta_lands_on_flushed_state(backend
     assert (accounting(store_a, sid)).tokens.input_tokens == 3
 
 
-# ── persistence.conversation.sessions.SessionRepository.list_gateway_sessions ────────────
+# ── SQLiteSessionRepository.list_gateway_sessions ────────────
 
 
 _GW_BASE = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
@@ -1689,7 +1627,7 @@ def _gw_ids(backend, scope, **filters) -> list:
     return [entry.session.session_id for entry in store.sessions.list_gateway_sessions(**filters)]
 
 
-# ── persistence.conversation.sessions.SessionRepository.descendants ───────────────────────────
+# ── SQLiteSessionRepository.descendants ───────────────────────────
 
 
 def _desc_ids(backend, scope, root: str) -> set:

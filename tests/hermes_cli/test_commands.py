@@ -6,6 +6,7 @@ from prompt_toolkit.document import Document
 from hermes_cli.commands import COMMAND_REGISTRY, COMMANDS_BY_CATEGORY, CommandDef, GATEWAY_KNOWN_COMMANDS, command_desktop_meta, gateway_help_lines, infer_argument_mode, resolve_command
 from hermes_cli.commands_completion import SlashCommandAutoSuggest, SlashCommandCompleter
 from hermes_cli.commands_platforms import (_CMD_NAME_LIMIT, _SLACK_RESERVED_COMMANDS, _SLACK_VIA_HERMES_ONLY, _clamp_command_names, _sanitize_telegram_name, discord_skill_commands_by_category, slack_app_manifest, slack_native_slashes, slack_subcommand_map, telegram_bot_commands, telegram_menu_commands)
+from tests._fixtures.skills_root import skills_root_at
 
 
 def _completions(completer: SlashCommandCompleter, text: str):
@@ -598,7 +599,7 @@ class TestGatewaySkillCollector:
         }
         with (
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
-            patch("tools.skills_tool.SKILLS_DIR", skills_dir),
+            skills_root_at(skills_dir),
             patch("agent.skill_utils.get_external_skills_dirs", return_value=[]),
         ):
             entries, hidden = _collect_gateway_skill_entries(
@@ -626,7 +627,7 @@ class TestGatewaySkillCollector:
         }
         with (
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
-            patch("tools.skills_tool.SKILLS_DIR", skills_dir),
+            skills_root_at(skills_dir),
             patch("hermes_cli.plugins.get_plugin_commands", return_value={"plug": {"description": "p"}}),
         ):
             entries, hidden = _collect_gateway_skill_entries(
@@ -690,7 +691,7 @@ class TestTelegramMenuCommands:
 
         with (
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
-            patch("tools.skills_tool.SKILLS_DIR", local_dir),
+            skills_root_at(local_dir),
             patch(
                 "agent.skill_utils.get_external_skills_dirs",
                 return_value=[external_dir],
@@ -731,7 +732,7 @@ class TestTelegramMenuCommands:
         }
         with (
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
-            patch("tools.skills_tool.SKILLS_DIR", tmp_path / "skills"),
+            skills_root_at(tmp_path / "skills"),
         ):
             (tmp_path / "skills").mkdir(exist_ok=True)
             menu, _ = telegram_menu_commands(max_commands=100)
@@ -764,7 +765,7 @@ class TestTelegramMenuCommands:
         }
         with (
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
-            patch("tools.skills_tool.SKILLS_DIR", tmp_path / "skills"),
+            skills_root_at(tmp_path / "skills"),
         ):
             (tmp_path / "skills").mkdir(exist_ok=True)
             menu, _ = telegram_menu_commands(max_commands=100)
@@ -812,7 +813,7 @@ class TestTelegramMenuCommands:
             patch("hermes_cli.commands_platforms.telegram_bot_commands", return_value=fake_core),
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
             patch("hermes_cli.plugins.get_plugin_commands", return_value=fake_plugins),
-            patch("tools.skills_tool.SKILLS_DIR", local_dir),
+            skills_root_at(local_dir),
             patch("hermes_cli.commands_platforms._telegram_command_menu_config", return_value=menu_cfg),
         ):
             menu, hidden = telegram_menu_commands(max_commands=len(fake_core))
@@ -852,7 +853,7 @@ class TestTelegramMenuCommands:
         with (
             patch("hermes_cli.commands_platforms.telegram_bot_commands", return_value=fake_core),
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
-            patch("tools.skills_tool.SKILLS_DIR", local_dir),
+            skills_root_at(local_dir),
             patch("hermes_cli.commands_platforms._telegram_command_menu_config", return_value=menu_cfg),
         ):
             menu, hidden = telegram_menu_commands(max_commands=2)
@@ -888,7 +889,7 @@ class TestTelegramMenuCommands:
         with (
             patch("hermes_cli.commands_platforms.telegram_bot_commands", return_value=fake_core),
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
-            patch("tools.skills_tool.SKILLS_DIR", local_dir),
+            skills_root_at(local_dir),
             patch("hermes_cli.commands_platforms._telegram_command_menu_config", return_value=menu_cfg),
         ):
             menu, hidden = telegram_menu_commands(max_commands=1)
@@ -916,7 +917,7 @@ class TestTelegramMenuCommands:
         with (
             patch("hermes_cli.plugins.get_plugin_commands", return_value=fake_plugins),
             patch("agent.skill_commands.get_skill_commands", return_value={}),
-            patch("tools.skills_tool.SKILLS_DIR", local_dir),
+            skills_root_at(local_dir),
             patch("hermes_cli.commands_platforms._telegram_command_menu_config", return_value=menu_cfg),
         ):
             menu, hidden = telegram_menu_commands(max_commands=1)
@@ -941,7 +942,7 @@ class TestTelegramMenuCommands:
         with (
             patch("hermes_cli.plugins.get_plugin_commands", return_value=fake_plugins),
             patch("agent.skill_commands.get_skill_commands", return_value={}),
-            patch("tools.skills_tool.SKILLS_DIR", local_dir),
+            skills_root_at(local_dir),
         ):
             menu, _hidden = telegram_menu_commands(max_commands=100)
 
@@ -1014,7 +1015,7 @@ class TestDiscordSkillCommandsByCategory:
         monkeypatch.setenv("HERMES_HOME", str(tmp_path))
         with (
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
-            patch("tools.skills_tool.SKILLS_DIR", tmp_path / "skills"),
+            skills_root_at(tmp_path / "skills"),
         ):
             categories, _uncategorized, hidden = discord_skill_commands_by_category(
                 reserved_names=set(),
@@ -1071,7 +1072,7 @@ class TestDiscordSkillCommandsByCategory:
         monkeypatch.setenv("HERMES_HOME", str(tmp_path))
         with (
             patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds),
-            patch("tools.skills_tool.SKILLS_DIR", local_skills_dir),
+            skills_root_at(local_skills_dir),
             patch(
                 "agent.skill_utils.get_external_skills_dirs",
                 return_value=[external_dir],

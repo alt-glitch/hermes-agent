@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from persistence.sqlite.conversation._store.sql_common import _placeholders
+from persistence.sqlite._state.common import _placeholders
 from persistence.sqlite.conversation._store.tool_preview import build_tool_preview_select
 
 

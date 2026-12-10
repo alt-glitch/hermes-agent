@@ -29,9 +29,8 @@ conn.close()
 @pytest.fixture
 def delete_mode_db(tmp_path, monkeypatch) -> Path:
     import sqlite_support
-    monkeypatch.setattr(sqlite_support, "resolve_journal_mode", lambda: "delete")
     db = tmp_path / "state.db"
-    handle = StoreHolder(db)
+    handle = StoreHolder(db, options=sqlite_support.DatabaseOptions(journal_mode="delete", journal_mode_explicit=True))
     sid = create_session(handle, str(uuid.uuid4()), "cli")
     append_message(handle, sid, role="user", content="seed")
     handle.close()

@@ -44,6 +44,35 @@ class _RefusedRetry(str):
     pass
 
 
+class ReplayRefused(RuntimeError):
+    pass
+
+
+@dataclass
+class CallAttempt:
+    """One model tool call, at most once on the server for a write-capable tool: a recovery may
+    resend the request only while no earlier send can have reached the server, or when the tool is
+    read-only. Every resend goes through :meth:`send`, so no recovery path can replay a write."""
+
+    server_name: str
+    read_only: bool
+    dispatched: bool = False
+
+    def send(self) -> bool:
+        """Mark a send; returns the earlier mark for :meth:`unsend`."""
+        if self.dispatched and not self.read_only:
+            raise ReplayRefused(
+                f"MCP server '{self.server_name}': refusing to resend a write-capable call whose earlier "
+                "request may already have run"
+            )
+        earlier, self.dispatched = self.dispatched, True
+        return earlier
+
+    def unsend(self, earlier: bool) -> None:
+        """The send provably never reached the server (auth refused it, the child was already dead)."""
+        self.dispatched = earlier
+
+
 class _StdioChildExited(RuntimeError):
     def __init__(self, message: str, *, in_flight: bool):
         super().__init__(message)

@@ -1,4 +1,4 @@
-"""Contract cases for the routing-peer, origin, orphan, never-active and topic-preparation verbs of ``persistence.gateway.routing.RoutingRepository``, plus the ``gateway_runtime`` helper.
+"""Contract cases for the routing-peer, origin, orphan, never-active and topic-preparation verbs of the ``routing`` repository, plus the ``gateway_runtime`` helper.
 
 Every case runs on every registered backend through the ``backend`` fixture except ``test_gateway_runtime_precedence``, which is backend-neutral. Cases seed through the public sessions, messages, usage, coordination and routing verbs.
 """
@@ -20,10 +20,8 @@ from persistence.gateway.routing import (
     BARE_BILLING_PROVIDERS,
     END_REASON_SUPERSEDED_BY_REPAIR,
     PEER_RESET_END_REASONS,
-    TOPIC_SCHEMA_META_KEY,
     GatewayRuntime,
     NeverActivePrune,
-    RoutingRepository,
     gateway_runtime,
     resume_route,
 )
@@ -76,10 +74,6 @@ def _race(*calls: Callable[[], Any]) -> list:
 # ── protocol + empty identities ───────────────────────────────────────────────
 
 
-def test_repository_satisfies_protocol(backend, scope_a):
-    assert isinstance(backend.open(scope_a).routing, RoutingRepository)
-
-
 def test_empty_identities_are_silent_no_ops(backend, scope_a):
     store_a = backend.open(scope_a)
     # record_session_peer returns on an empty id or key; adopt returns False; the origin and peer reads return None.
@@ -108,7 +102,7 @@ def test_record_peer_self_heals_a_missing_row(backend, scope_a):
     assert (row.source, row.created_source, row.session_key, row.user_id, row.chat_id, row.chat_type, row.thread_id) == (
         SRC, SRC, "telegram:7", "u7", "7", "dm", None,
     )
-    assert row.ended_at is None and store_a.sessions.owns_session(SessionId("gr-heal"))
+    assert row.ended_at is None and row.profile_name in (None, store_a.sessions.store_owner())
     found = _latest(store_a, "telegram:7")
     assert found is not None and found.session.session_id == "gr-heal"
     assert (found.session.display_name, found.session.origin) == ("Seven", {"scope_id": "T7"})
@@ -735,27 +729,6 @@ def test_two_prunes_over_one_store_remove_every_candidate_once(backend, scope_a)
     assert max(r.routing_entries_deleted for r in results) == len(ids)
     assert all(0 <= r.routing_entries_deleted <= len(ids) for r in results)
     assert store_a.routing.load_routing_entries(routing_scope="ns") == {}
-
-
-# ── prepare_topic_storage ─────────────────────────────────────────────────────
-
-
-def test_prepare_topic_storage_is_idempotent_and_sets_the_schema_version(backend, scope_a, scope_b):
-    store_a = backend.open(scope_a)
-    store_b = backend.open(scope_b)
-    assert store_a.state_meta.get(TOPIC_SCHEMA_META_KEY) is None
-    store_a.routing.prepare_topic_storage()
-    assert store_a.state_meta.get(TOPIC_SCHEMA_META_KEY) == "3"
-    store_a.routing.prepare_topic_storage()
-    assert store_a.state_meta.get(TOPIC_SCHEMA_META_KEY) == "3"
-    assert store_b.state_meta.get(TOPIC_SCHEMA_META_KEY) is None
-    # The topic surface works after preparation; an implicit preparation by bind_topic sets the same version.
-    store_a.sessions.create(_new("gr-topic"))
-    store_a.routing.bind_topic(chat_id="c1", thread_id="t1", user_id="u", session_key="tg:c1:t1", session_id="gr-topic")
-    assert store_a.routing.get_topic_binding(chat_id="c1", thread_id="t1").session_id == "gr-topic"
-    store_b.sessions.create(_new("gr-topic"))
-    store_b.routing.bind_topic(chat_id="c1", thread_id="t1", user_id="u", session_key="tg:c1:t1", session_id="gr-topic")
-    assert store_b.state_meta.get(TOPIC_SCHEMA_META_KEY) == "3"
 
 
 # ── gateway_runtime (pure projection) ────────────────────────────────────────

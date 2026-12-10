@@ -4,7 +4,7 @@ gateway's history-mount check."""
 
 from persistence.core.errors import AuthorityRefusal
 
-from .._schema_ddl import _non_continuation_child_sql
+from .._schema_ddl import continuation_edge_sql
 
 
 _ENDED_ROW_SQL = "SELECT ended_at, end_reason FROM sessions WHERE id = ?"
@@ -61,18 +61,14 @@ def require_idle(holder, conn, session_ids):
 
 
 def _continuation_edges(conn, sid):
-    """One both-direction compression step from *sid*: its continuation children and its
-    compression parent. Fork markers are matched against the edge's parent id (the
-    ``_non_continuation_child_sql`` rule), never by presence: a continuation copies its parent's
-    ``model_config``, so an inherited ``_branched_from``/``_delegate_from`` naming an older row
-    does not make it a fork, and a delegate's continuation published by a canonical ``compress``
-    carries no marker at all."""
-    edge = _non_continuation_child_sql('child.', 'parent.id')
+    """One both-direction compression step from *sid*: its continuation children and its compression parent, by
+    the one continuation relation."""
+    edge = continuation_edge_sql('child', 'parent')
     rows = conn.execute(
         'SELECT child.id FROM sessions parent JOIN sessions child ON child.parent_session_id=parent.id '
-        "WHERE parent.id=? AND parent.end_reason='compression'\n" + edge
-        + ' UNION SELECT parent.id FROM sessions child JOIN sessions parent ON parent.id=child.parent_session_id '
-        "WHERE child.id=? AND parent.end_reason='compression'\n" + edge, (sid, sid)).fetchall()
+        f'WHERE parent.id=? AND {edge}'
+        ' UNION SELECT parent.id FROM sessions child JOIN sessions parent ON parent.id=child.parent_session_id '
+        f'WHERE child.id=? AND {edge}', (sid, sid)).fetchall()
     return [row[0] for row in rows]
 
 

@@ -14,7 +14,7 @@ from typing import Any
 
 def is_local_server(base_url: Any, provider: Any) -> bool:
     """A local or LAN HTTP server: one request slot, Ollama/llama.cpp probes, local-server copy."""
-    from agent.model_metadata import is_local_endpoint
+    from providers.metadata import is_local_endpoint
     from hermes_cli.runtime_provider_backends import _is_external_process_provider
 
     return bool(base_url) and is_local_endpoint(str(base_url)) and not _is_external_process_provider(str(provider or ""))
@@ -22,7 +22,7 @@ def is_local_server(base_url: Any, provider: Any) -> bool:
 
 def waits_like_local(base_url: Any, provider: Any) -> bool:
     """Silent for minutes before the first token, so the stream detectors use the local ceiling."""
-    from agent.model_metadata import is_local_endpoint
+    from providers.metadata import is_local_endpoint
     from hermes_cli.runtime_provider_backends import _is_external_process_provider
 
     return _is_external_process_provider(str(provider or "")) or (bool(base_url) and is_local_endpoint(str(base_url)))

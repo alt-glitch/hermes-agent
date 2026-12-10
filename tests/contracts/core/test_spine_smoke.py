@@ -2,7 +2,7 @@
 
 Checks that shared symbols import from ``persistence``, identifiers pass through payloads, pages and structured errors without conversion, timestamps round-trip through ISO strings, scope and paging primitives enforce the tested invariants, and errors carry their structured fields. The shared fixture assembles a real backend and checks isolation between two scopes routed through the same provider instance.
 
-Cross-capability sharing is exercised with the core types rather than capability records. The two-scope test uses the reference backend's scoped-storage surface directly. Isolation checks through public capability protocols belong to their capability suites; nothing here counts as that coverage.
+Cross-capability sharing is exercised with the core types rather than capability records. The two-scope test goes through the ``state_meta`` key-value store. Isolation checks through public capability protocols belong to their capability suites; nothing here counts as that coverage.
 """
 
 from __future__ import annotations

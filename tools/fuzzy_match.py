@@ -324,6 +324,7 @@ STRATEGIES: list[tuple[str, Callable[[str, str], list[Span]]]] = [
 # Matches from these only *approximately* resemble old_string — fine for one
 # unique replacement, never safe under replace_all.
 SIMILARITY_STRATEGIES = frozenset({"block_anchor", "context_aware"})
+_EXACT_STRATEGY = STRATEGIES[:1]
 _PRECISE_STRATEGIES = [entry for entry in STRATEGIES if entry[0] not in SIMILARITY_STRATEGIES]
 _SIMILARITY_TIER = [entry for entry in STRATEGIES if entry[0] in SIMILARITY_STRATEGIES]
 _WHOLE_LINE_STRATEGIES = [entry for entry in STRATEGIES if entry[0] == "line_trimmed"]
@@ -408,6 +409,13 @@ def fuzzy_find_and_replace(content: str, old_string: str, new_string: str,
             "old_string is only whitespace — provide non-blank text to match. Set it "
             "to the exact existing text the replacement should replace (read the file "
             "first if unsure). Do not re-send this call unchanged.")
+    if old_string in content:
+        # A verbatim occurrence is the edit as asked: new_string is spliced byte for byte.
+        # Every repair below guesses at mis-escaped arguments and runs only without one.
+        if old_string == new_string:
+            return content, 0, None, IDENTICAL_STRINGS_ERROR
+        return _run_strategy_chain(content, old_string, new_string, replace_all, _EXACT_STRATEGY)
+
     # All consumers, including validation and approval previews, must use the
     # same correction policy before a fuzzy strategy can match ambiguous text.
     from tools.escape_drift_autocorrect import AmbiguousEscapeDriftError, maybe_correct_escape_drift
@@ -422,24 +430,32 @@ def fuzzy_find_and_replace(content: str, old_string: str, new_string: str,
     # gutter paste, a single numbered line included, is stripped BEFORE any similarity
     # strategy sees it: a `41|` prefix barely moves per-line similarity, so context_aware
     # would accept the raw paste and write the prefixes into the file.
-    result = _run_strategy_chain(content, old_string, new_string, replace_all, _PRECISE_STRATEGIES)
+    notes: list[str] = []
+    result = _run_strategy_chain(content, old_string, new_string, replace_all, _PRECISE_STRATEGIES, notes)
     stripped = None if result else _gutter_stripped_old(content, old_string)
     if result is None and stripped is not None:
-        result = _gutter_recovery(content, *stripped, new_string, replace_all, correction_notes)
+        result = _gutter_recovery(content, *stripped, new_string, replace_all, notes)
     elif result is None:
-        result = _run_strategy_chain(content, old_string, new_string, replace_all, _SIMILARITY_TIER)
+        result = _run_strategy_chain(content, old_string, new_string, replace_all, _SIMILARITY_TIER, notes)
     if result is None:
         _note_edit_match(None, "no_match")
         return content, 0, None, "Could not find a match for old_string in the file" + (
             GUTTER_MISS_SUFFIX if stripped is not None else "")
-    if result[3] is None and correction_note and correction_notes is not None:
-        correction_notes.append(correction_note)
+    if result[3] is None and correction_notes is not None:
+        correction_notes.extend([*notes, correction_note] if correction_note else notes)
     return result
 
 
+ESCAPE_REPAIR_NOTE = (
+    "escape repair: old_string matched only after normalization and the matched region holds real "
+    "tab/CR characters, so new_string's literal \\t/\\r sequences were written as those characters.")
+
+
 def _run_strategy_chain(content: str, old_string: str, new_string: str, replace_all: bool,
-                        strategies: list[tuple[str, Callable[[str, str], list[Span]]]]) -> Optional[tuple]:
-    """Apply the first strategy in ``strategies`` that matches; None when none does."""
+                        strategies: list[tuple[str, Callable[[str, str], list[Span]]]],
+                        notes: Optional[list[str]] = None) -> Optional[tuple]:
+    """Apply the first strategy in ``strategies`` that matches; None when none does.
+    An exact match splices ``new_string`` verbatim; any other match may repair it and says so in ``notes``."""
     for strategy_name, strategy_fn in strategies:
         matches = strategy_fn(content, old_string)
         if not matches:
@@ -467,7 +483,11 @@ def _run_strategy_chain(content: str, old_string: str, new_string: str, replace_
             if drift_err:
                 return content, 0, None, drift_err
 
-        effective_new = _maybe_unescape_new_string(new_string, content, matches, old_string)
+        effective_new = new_string
+        if strategy_name != "exact":
+            effective_new = _maybe_unescape_new_string(new_string, content, matches, old_string)
+            if effective_new != new_string and notes is not None:
+                notes.append(ESCAPE_REPAIR_NOTE)
         new_content = _apply_replacements(
             content, matches, effective_new,
             old_string=old_string if strategy_name != "exact" else None,
@@ -536,7 +556,7 @@ def _gutter_stripped_old(content: str, old_string: str) -> Optional[tuple[str, l
 
 
 def _gutter_recovery(content: str, stripped_old: str, strategies: list, new_string: str,
-                     replace_all: bool, correction_notes: Optional[list[str]]) -> Optional[tuple]:
+                     replace_all: bool, notes: list[str]) -> Optional[tuple]:
     """Match a gutter-stripped old_string; None when no precise strategy matches.
 
     Only the exact/normalizing strategies may match the stripped text: a similarity
@@ -552,9 +572,10 @@ def _gutter_recovery(content: str, stripped_old: str, strategies: list, new_stri
         stripped_new = new_string
     if stripped_old == stripped_new:
         return content, 0, None, IDENTICAL_STRINGS_ERROR
-    result = _run_strategy_chain(content, stripped_old, stripped_new, replace_all, strategies)
-    if result and result[3] is None and correction_notes is not None:
-        correction_notes.append(GUTTER_STRIPPED_NOTE)
+    chain_notes: list[str] = []
+    result = _run_strategy_chain(content, stripped_old, stripped_new, replace_all, strategies, chain_notes)
+    if result and result[3] is None:
+        notes.extend([GUTTER_STRIPPED_NOTE, *chain_notes])
     return result
 
 

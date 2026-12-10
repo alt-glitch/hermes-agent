@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from tools import web_tools_selection
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -780,8 +781,8 @@ async def test_blocklisted_url_reference_explains_policy_refusal(tmp_path: Path,
         pytest.fail("Blocklisted @url reference reached the extraction provider")
 
     monkeypatch.setattr(web_tools, "async_is_safe_url", allow_public)
-    monkeypatch.setattr(web_tools, "_get_extract_backend", lambda: "test")
-    monkeypatch.setattr(web_tools, "_ensure_web_plugins_loaded", lambda: None)
+    monkeypatch.setattr(web_tools_selection, "_get_extract_backend", lambda: "test")
+    monkeypatch.setattr(web_tools_selection, "_ensure_web_plugins_loaded", lambda: None)
     monkeypatch.setattr(web_tools, "_resolve_extract_provider", lambda _backend: (Provider(), None))
     monkeypatch.setattr("tools.web_tools_extract._dispatch_extract", forbid_provider_dispatch)
 

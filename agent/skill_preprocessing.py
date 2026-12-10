@@ -115,11 +115,11 @@ def _is_community_hub_skill(skill_dir: Path | None) -> bool:
     if skill_dir is None:
         return False
     try:
+        from hermes_constants import get_skills_dir
         from tools.skills_hub import HubLockFile
-        from tools.skills_tool import _skills_dir
 
         target = skill_dir.resolve()
-        locks = {HubLockFile().path.resolve(): _skills_dir().resolve()}
+        locks = {HubLockFile().path.resolve(): get_skills_dir().resolve()}
         for root in target.parents:
             if root.name == "skills" and (root / ".hub" / "lock.json").is_file():
                 locks.setdefault((root / ".hub" / "lock.json").resolve(), root)

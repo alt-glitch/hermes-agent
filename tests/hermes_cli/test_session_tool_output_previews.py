@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
+import re
 from pathlib import Path
+from typing import Any, Mapping, Sequence
 
 import pytest
 from aiohttp import web
@@ -17,11 +20,112 @@ from gateway.config import PlatformConfig
 from gateway.drain_control import RESTART_WAIT_REASON, restart_wait_read
 from gateway.platforms.api_server import APIServerAdapter
 from hermes_constants import get_hermes_home
-from persistence.conversation.messages import NewMessage
+from persistence.conversation.messages import (
+    CONTENT_JSON_PREFIX,
+    GENERIC_LARGE_TEXT_TOOL_NAMES,
+    TOOL_PREVIEW_ENVELOPE_FAMILIES,
+    WHOLE_CARD_TOOL_NAMES,
+    NewMessage,
+)
 from persistence_assembly import open_persistence, profile_scope
+from session_rules.turns import tool_call_id_variants, tool_result_id_variants
 from tests.fixtures.storage_holder import raw_holder
 from tests.fixtures.storage_read import transcript_rows
 from tests.fixtures.storage_seed import seed_session
+
+# The agent-delivery command (``hermes -p <agent> chat -q "Message from ..."``); SQLite matches it with LIKE.
+_DELIVERY_COMMAND_RE = re.compile(r"-p\s+.*chat.*-q\s+.*Message from", re.IGNORECASE | re.DOTALL)
+
+
+def apply_tool_preview_python(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    limit: int,
+    extra_whole_tool_names: frozenset[str] = frozenset(),
+) -> list[dict[str, Any]]:
+    """A Python oracle of the SQLite tool-output preview (``persistence/sqlite/conversation/_store/tool_preview.py``) over decoded row dicts: both read the policy tables in ``persistence.conversation.messages``."""
+    if type(limit) is not int or limit <= 0:
+        raise ValueError("tool_preview_chars must be a positive int")
+    whole_names = WHOLE_CARD_TOOL_NAMES | frozenset(extra_whole_tool_names)
+    generic_names = frozenset(GENERIC_LARGE_TEXT_TOOL_NAMES)
+
+    out: list[dict[str, Any]] = []
+    for idx, row in enumerate(rows):
+        msg = dict(row)
+        content = msg.get("content")
+        tool_name = msg.get("tool_name") or ""
+        if (
+            msg.get("role") != "tool"
+            or not isinstance(content, str)
+            or len(content) <= limit
+            or content.startswith(CONTENT_JSON_PREFIX)
+            or not tool_name
+            or tool_name in whole_names
+            or "MEDIA:" in content
+        ):
+            out.append(msg)
+            continue
+
+        # Agent-delivery terminal call: the issuing call is the nearest earlier assistant row.
+        call_id = msg.get("tool_call_id")
+        if tool_name == "terminal" and call_id:
+            issuer = next((prev for prev in reversed(rows[:idx]) if prev.get("role") == "assistant"), None)
+            calls = issuer.get("tool_calls") if issuer else None
+            elements = calls if isinstance(calls, list) else list(calls.values()) if isinstance(calls, dict) else []
+            result_ids = tool_result_id_variants(call_id)
+            if any(
+                isinstance(call, dict)
+                and tool_call_id_variants(call) & result_ids
+                and _DELIVERY_COMMAND_RE.search(json.dumps(call))
+                for call in elements
+            ):
+                out.append(msg)
+                continue
+
+        # Plugin-media non-generic tool followed later in its turn by an assistant MEDIA: attachment.
+        if tool_name not in generic_names:
+            turn_rest = itertools.takewhile(lambda nxt: nxt.get("role") != "user", rows[idx + 1:])
+            if any(
+                nxt.get("role") == "assistant"
+                and isinstance(nxt.get("content"), str)
+                and "MEDIA:" in nxt["content"]
+                for nxt in turn_rest
+            ):
+                out.append(msg)
+                continue
+
+        msg["content"] = _slice_content_python(content, limit, tool_name)
+        msg["content_truncated"] = True
+        msg["content_bytes"] = len(content.encode("utf-8"))
+        msg["content_chars"] = len(content)
+        out.append(msg)
+    return out
+
+
+def _slice_content_python(content: str, limit: int, tool_name: str) -> str:
+    """Slice one tool output like the SQLite envelope projection (``ltrim`` strips spaces only, as in SQLite)."""
+    family = next((f for f in TOOL_PREVIEW_ENVELOPE_FAMILIES if tool_name in f[0]), None)
+    if family is None or not content.lstrip(" ").startswith("{"):
+        return content[:limit]
+    try:
+        parsed = json.loads(content)
+    except ValueError:
+        return content[:limit]
+    _names, body_keys, scalar_keys = family
+    if not isinstance(parsed, dict) or not any(isinstance(parsed.get(k), str) for k in body_keys):
+        return content[:limit]
+    both_std = isinstance(parsed.get("stdout"), str) and isinstance(parsed.get("stderr"), str)
+    rebuilt: dict[str, Any] = {}
+    for key in body_keys:
+        if isinstance(parsed.get(key), str):
+            rebuilt[key] = parsed[key][:max(limit // 2, 1) if both_std and key in ("stdout", "stderr") else limit]
+    for key, cap in (("error", limit), *((k, 256) for k in scalar_keys)):
+        value = parsed.get(key)
+        if isinstance(value, (bool, int, float)):
+            rebuilt[key] = value
+        elif isinstance(value, str):
+            rebuilt[key] = value[:cap]
+    return json.dumps(rebuilt, separators=(",", ":"), ensure_ascii=False)
 
 
 def _append_batch(store, session_id, messages):
@@ -486,10 +590,8 @@ def test_compacted_lineage_and_plugin_media_assistant_reference_stay_correct(pre
 def test_full_only_tool_results_are_found_by_their_turn_not_row_id_distance(preview_client, gap):
     """Row ids are global to the profile store, so other chats' rows (or a long turn) can sit between a
     result and the row that makes it full-only. An agent-delivery result whose call was issued earlier
-    in its turn, and a plugin result whose MEDIA: reply comes later in its turn, stay whole on both
-    backends; a MEDIA: reply in a later turn does not count."""
-    from tests.contracts._reference.conversation._tool_preview import apply_tool_preview_python
-
+    in its turn, and a plugin result whose MEDIA: reply comes later in its turn, stay whole in SQLite and
+    the oracle; a MEDIA: reply in a later turn does not count."""
     db, client, _ = preview_client
     seed_session(db, "busy-other", "desktop")
     pad = "W" * 5000
@@ -531,13 +633,13 @@ def test_full_only_tool_results_are_found_by_their_turn_not_row_id_distance(prev
     resp = client.get("/api/sessions/preview-sess/messages?limit=500&order=latest&tool_preview_chars=2048")
     assert resp.status_code == 200
     sqlite_rows = {m["tool_call_id"]: m for m in resp.json()["messages"] if m["role"] == "tool"}
-    reference_rows = {
+    oracle_rows = {
         m["tool_call_id"]: m
         for m in apply_tool_preview_python(transcript_rows(db, "preview-sess"), limit=2048)
         if m["role"] == "tool"
     }
 
-    for backend, by_call in (("sqlite", sqlite_rows), ("reference", reference_rows)):
+    for backend, by_call in (("sqlite", sqlite_rows), ("oracle", oracle_rows)):
         assert by_call["c-deliver"]["content"] == delivery, backend
         assert by_call["c-plug"]["content"] == plugin_json, backend
         assert "content_truncated" not in by_call["c-deliver"] and "content_truncated" not in by_call["c-plug"], backend
@@ -546,9 +648,7 @@ def test_full_only_tool_results_are_found_by_their_turn_not_row_id_distance(prev
 
 def test_tool_results_without_a_name_stay_whole(preview_client):
     """A row with no tool_name (written before results carried one) can't be told apart from a card such
-    as a patch diff, which a raw-text cut would break, so both backends send it whole."""
-    from tests.contracts._reference.conversation._tool_preview import apply_tool_preview_python
-
+    as a patch diff, which a raw-text cut would break, so SQLite and the oracle send it whole."""
     db, client, _ = preview_client
     diff = json.dumps({"success": True, "diff": "+" + "x" * 6000, "files_modified": ["a.py"]})
     _append_batch(db, "preview-sess", [
@@ -561,9 +661,9 @@ def test_tool_results_without_a_name_stay_whole(preview_client):
     resp = client.get("/api/sessions/preview-sess/messages?limit=120&order=latest&tool_preview_chars=2048")
     assert resp.status_code == 200
     sqlite_row = next(m for m in resp.json()["messages"] if m.get("tool_call_id") == "c-patch")
-    reference_row = next(m for m in apply_tool_preview_python(transcript_rows(db, "preview-sess"), limit=2048)
+    oracle_row = next(m for m in apply_tool_preview_python(transcript_rows(db, "preview-sess"), limit=2048)
                          if m.get("tool_call_id") == "c-patch")
-    for backend, row in (("sqlite", sqlite_row), ("reference", reference_row)):
+    for backend, row in (("sqlite", sqlite_row), ("oracle", oracle_row)):
         assert not row.get("tool_name"), backend
         assert row["content"] == diff and "content_truncated" not in row, backend
 
@@ -579,12 +679,10 @@ def test_tool_results_without_a_name_stay_whole(preview_client):
 ])
 def test_agent_delivery_keeps_only_its_own_result_whole(preview_client, delivery_ids, deliver_id, ls_id):
     """A delivery issued beside an ordinary terminal call in one assistant message keeps only the
-    delivery's result whole; the ordinary command's long output is still previewed, on both backends.
+    delivery's result whole; the ordinary command's long output is still previewed, in SQLite and the oracle.
     The call is found by its pairing ids (``call_id``, ``id``, ``response_item_id`` and either half of a
     bridged ``call_id|response_item_id``), so one id that prefixes another (``call_1`` and ``call_10``)
     never borrows the delivery's exemption."""
-    from tests.contracts._reference.conversation._tool_preview import apply_tool_preview_python
-
     db, client, _ = preview_client
     delivery = json.dumps({"output": "Reply " + "R" * 5000 + "\nsession_id: s-2", "exit_code": 0})
     listing = json.dumps({"output": "L" * 5000, "exit_code": 0})
@@ -603,21 +701,19 @@ def test_agent_delivery_keeps_only_its_own_result_whole(preview_client, delivery
     resp = client.get("/api/sessions/preview-sess/messages?limit=120&order=latest&tool_preview_chars=2048")
     assert resp.status_code == 200
     sqlite_rows = {m["tool_call_id"]: m for m in resp.json()["messages"] if m["role"] == "tool"}
-    reference_rows = {
+    oracle_rows = {
         m["tool_call_id"]: m
         for m in apply_tool_preview_python(transcript_rows(db, "preview-sess"), limit=2048)
         if m["role"] == "tool"
     }
-    for backend, by_call in (("sqlite", sqlite_rows), ("reference", reference_rows)):
+    for backend, by_call in (("sqlite", sqlite_rows), ("oracle", oracle_rows)):
         assert by_call[deliver_id]["content"] == delivery and "content_truncated" not in by_call[deliver_id], backend
         assert by_call[ls_id]["content_truncated"] is True, backend
 
 
-def test_reference_backend_previews_every_tool_envelope_like_sqlite(preview_client):
-    """The in-memory reference is the storage contract's oracle, so its preview of a row must equal the
-    SQLite one: the same envelope families sliced in place, every other tool cut as raw text."""
-    from tests.contracts._reference.conversation._tool_preview import apply_tool_preview_python
-
+def test_python_oracle_previews_every_tool_envelope_like_sqlite(preview_client):
+    """The Python preview oracle must equal the SQLite preview of a row: the same envelope families
+    sliced in place, every other tool cut as raw text."""
     db, client, _ = preview_client
     long = "L" * 6000
     cases = {
@@ -652,7 +748,7 @@ def test_reference_backend_previews_every_tool_envelope_like_sqlite(preview_clie
     resp = client.get("/api/sessions/preview-sess/messages?limit=120&order=latest&tool_preview_chars=2048")
     assert resp.status_code == 200
     sqlite_rows = {m["tool_call_id"]: comparable(m) for m in resp.json()["messages"] if m["role"] == "tool"}
-    reference_rows = {
+    oracle_rows = {
         m["tool_call_id"]: comparable(m)
         for m in apply_tool_preview_python(transcript_rows(db, "preview-sess"), limit=2048)
         if m["role"] == "tool"
@@ -661,4 +757,4 @@ def test_reference_backend_previews_every_tool_envelope_like_sqlite(preview_clie
     assert set(sqlite_rows) == set(cases)
     for cid in cases:
         assert sqlite_rows[cid][1] is True, cid
-        assert reference_rows[cid] == sqlite_rows[cid], cid
+        assert oracle_rows[cid] == sqlite_rows[cid], cid

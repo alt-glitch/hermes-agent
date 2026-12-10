@@ -32,6 +32,11 @@ from tools.file_tools import (
 )
 
 
+def _mtime(path: str) -> int:
+    """The mtime the file tools pass the registry for a host file (``HostDisk.mtime``)."""
+    return os.stat(path).st_mtime_ns
+
+
 def _tmp_file(content: str = "initial\n") -> str:
     fd, path = tempfile.mkstemp(prefix="hermes_file_state_test_", suffix=".txt")
     with os.fdopen(fd, "w") as f:
@@ -61,16 +66,16 @@ class FileStateRegistryUnitTests(unittest.TestCase):
 
     def test_record_read_then_check_stale_returns_none(self):
         p = self._mk()
-        file_state.record_read("A", p)
-        self.assertIsNone(file_state.check_stale("A", p))
+        file_state.record_read("A", p, _mtime(p))
+        self.assertIsNone(file_state.check_stale("A", p, _mtime(p)))
 
     def test_sibling_write_flags_other_agent_as_stale(self):
         p = self._mk()
-        file_state.record_read("A", p)
+        file_state.record_read("A", p, _mtime(p))
         # Simulate sibling writing this file later
         time.sleep(0.01)  # ensure ts ordering across resolution
-        file_state.note_write("B", p)
-        warn = file_state.check_stale("A", p)
+        file_state.note_write("B", p, _mtime(p))
+        warn = file_state.check_stale("A", p, _mtime(p))
         self.assertIsNotNone(warn)
         self.assertIn("B", warn)
         self.assertIn("sibling", warn.lower())
@@ -159,7 +164,7 @@ class FileStateRegistryUnitTests(unittest.TestCase):
     def test_clear_file_ops_cache_releases_task_state(self):
         p = self._mk()
         task_id = "finished-task"
-        file_state.record_read(task_id, p)
+        file_state.record_read(task_id, p, _mtime(p))
 
         from tools import file_tools_read_tracking as rt
 
@@ -177,21 +182,21 @@ class FileStateRegistryUnitTests(unittest.TestCase):
         claims so the next run of the same job (fresh ``cron:<job>:<uuid>`` id) can write
         the same scratch path without a "modified by sibling subagent" refusal."""
         p = self._mk()
-        file_state.note_write("cron:JOB:run1", p)
+        file_state.note_write("cron:JOB:run1", p, _mtime(p))
         file_state.get_registry().forget_task("cron:JOB:run1")
 
-        self.assertIsNone(file_state.check_stale("cron:JOB:run2", p))
+        self.assertIsNone(file_state.check_stale("cron:JOB:run2", p, _mtime(p)))
         # A sibling that has NOT ended still triggers the guard.
-        file_state.note_write("subagent-1-live", p)
-        self.assertIn("sibling subagent 'subagent-1-live'", file_state.check_stale("cron:JOB:run2", p))
+        file_state.note_write("subagent-1-live", p, _mtime(p))
+        self.assertIn("sibling subagent 'subagent-1-live'", file_state.check_stale("cron:JOB:run2", p, _mtime(p)))
 
     def test_agent_close_forgets_every_task_id_it_ran(self):
         """``AIAgent.close()`` receives the session_id, but file tools key the registry by
         the per-turn task_id (cron ``cron:<job>:<uuid>``, subagent ``subagent-N-xxxx``).
         close() must release the file state of every task id the agent ran."""
         p = self._mk()
-        file_state.record_read("cron:JOB:run1", p)
-        file_state.note_write("cron:JOB:run1", p)
+        file_state.record_read("cron:JOB:run1", p, _mtime(p))
+        file_state.note_write("cron:JOB:run1", p, _mtime(p))
         with patch("run_agent.AIAgent.__init__", return_value=None):
             from run_agent import AIAgent
             agent = AIAgent.__new__(AIAgent)
@@ -205,15 +210,15 @@ class FileStateRegistryUnitTests(unittest.TestCase):
                 agent.close()
 
         self.assertEqual(file_state.known_reads("cron:JOB:run1"), [])
-        self.assertIsNone(file_state.check_stale("cron:JOB:run2", p))
+        self.assertIsNone(file_state.check_stale("cron:JOB:run2", p, _mtime(p)))
 
     def test_kill_switch_env_var(self):
         p = self._mk()
         os.environ["HERMES_DISABLE_FILE_STATE_GUARD"] = "1"
         try:
-            file_state.record_read("A", p)
-            file_state.note_write("B", p)
-            self.assertIsNone(file_state.check_stale("A", p))
+            file_state.record_read("A", p, _mtime(p))
+            file_state.note_write("B", p, _mtime(p))
+            self.assertIsNone(file_state.check_stale("A", p, _mtime(p)))
             self.assertEqual(file_state.known_reads("A"), [])
             self.assertEqual(
                 file_state.writes_since("A", 0.0, [p]),

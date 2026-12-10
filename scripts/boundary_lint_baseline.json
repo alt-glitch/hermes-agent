@@ -95,7 +95,8 @@
     "plugins/image_gen/fal/__init__.py plugins.image_gen._common.catalog_rows": 1,
     "plugins/image_gen/fal/__init__.py tools.image_generation_catalog.DEFAULT_MODEL": 1,
     "plugins/image_gen/fal/__init__.py tools.image_generation_catalog.FAL_MODELS": 1,
-    "plugins/image_gen/fal/__init__.py tools.image_generation_tool": 3,
+    "plugins/image_gen/fal/__init__.py tools.image_generation_selection.check_fal_api_key": 1,
+    "plugins/image_gen/fal/__init__.py tools.image_generation_tool": 2,
     "plugins/image_gen/krea/__init__.py plugins.image_gen._common.ErrorFn": 1,
     "plugins/image_gen/krea/__init__.py plugins.image_gen._common.HttpFailure": 1,
     "plugins/image_gen/krea/__init__.py plugins.image_gen._common.StaticImageGenProvider": 1,
@@ -609,7 +610,7 @@
     "plugins/web/perplexity/provider.py tools.managed_tool_gateway.resolve_free_search_gateway": 1,
     "plugins/web/perplexity/provider.py tools.tool_backend_helpers.NOUS_MANAGED_PROVIDER": 1,
     "plugins/web/perplexity/provider.py tools.tool_backend_helpers.selection_error": 1,
-    "plugins/web/perplexity/provider.py tools.web_tools._managed_web_search": 2,
+    "plugins/web/perplexity/provider.py tools.web_tools_selection._managed_web_search": 2,
     "plugins/web/searxng/provider.py plugins.web._common.BaseWebSearchProvider": 1,
     "plugins/web/searxng/provider.py plugins.web._common.http_get_json": 1,
     "plugins/web/searxng/provider.py plugins.web._common.provider_env": 1,
@@ -651,7 +652,7 @@
     "tools/browser_session_cloud.py plugins.browser.browserbase.provider": 1,
     "tools/image_generation_managed.py plugins.image_gen.krea": 1,
     "tools/image_generation_tool.py plugins.image_gen.krea": 3,
-    "tools/web_tools.py plugins.web.firecrawl.provider": 1,
-    "tools/web_tools_rescue.py plugins.web.firecrawl.provider": 1
+    "tools/web_tools_rescue.py plugins.web.firecrawl.provider": 1,
+    "tools/web_tools_selection.py plugins.web.firecrawl.provider": 1
   }
 }

@@ -203,11 +203,6 @@ def _run_profile_create_entry(root: Path, index: RepoIndex) -> tuple[int, str]:
     return mod.run_check(read_text=index.file_text_strict, parse_ast=index.parse_ast)
 
 
-def _run_tool_discovery(root: Path, index: RepoIndex) -> tuple[int, str]:
-    mod = _load_script(root, "_hermes_guard_tool_discovery", "scripts/check_tool_discovery.py")
-    return mod.run_check(tracked=index.tracked_py(), read_text=index.file_text, parse_ast=index.parse_ast)
-
-
 def _run_packaged_imports(root: Path, index: RepoIndex) -> tuple[int, str]:
     mod = _load_script(root, "_hermes_guard_packaged_imports", "scripts/check_packaged_imports.py")
     return mod.run_check(
@@ -241,7 +236,6 @@ IN_PROCESS_GUARDS: dict[str, Callable[[Path, RepoIndex], tuple[int, str]]] = {
     "config-writers": _run_config_writers,
     "config-readers": _run_config_readers,
     "profile-create-entry": _run_profile_create_entry,
-    "tool-discovery": _run_tool_discovery,
     "packaged-imports": _run_packaged_imports,
     "os-marker-fakes": _run_os_marker_fakes,
     "desktop-design-tokens": _run_desktop_design_tokens,
@@ -261,7 +255,6 @@ _COST_ORDER = (
     "os-marker-fakes",
     "shims",
     "profile-create-entry",
-    "tool-discovery",
 )
 _COST_RANK = {name: i for i, name in enumerate(_COST_ORDER)}
 

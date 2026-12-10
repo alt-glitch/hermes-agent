@@ -349,6 +349,11 @@ def capture(prefix: str, out: Path, only: set[str], jobs: int) -> None:
             run_turn(prefix, "warm", *TURN_CASES["terminal"], home)
             for args in WARM_CASES:
                 hermes.run(shlex.split(args))
+            # The background gateway a conversation starts creates kanban.db late in its boot,
+            # so whether the snapshot saw it depended on machine load. Create it on purpose,
+            # then stop the gateway so nothing writes while the snapshot is taken.
+            hermes.run(["kanban", "list"])
+            stop_daemons(run)
         if "db" in only:
             capture_db(hermes, out / "db")
         if "home" in only:

@@ -14,6 +14,7 @@ from tools.skill_manager_tool import (
     _validate_content_size,
     skill_manage,
 )
+from tests._fixtures.skills_root import skills_root_at
 
 
 @pytest.fixture(autouse=True)
@@ -21,7 +22,7 @@ def isolate_skills(tmp_path, monkeypatch):
     """Redirect SKILLS_DIR to a temp directory."""
     skills_dir = tmp_path / "skills"
     skills_dir.mkdir()
-    monkeypatch.setattr("tools.skills_tool.SKILLS_DIR", skills_dir)
+    skills_root_at(skills_dir)
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     return skills_dir
 

@@ -1,4 +1,4 @@
-"""Contract cases for the read verbs of ``persistence.gateway.hosted_rooms.HostedRoomAttachmentRepository`` (``read``, ``describe``, ``read_range``, ``read_viewer``) and for ``append_user_event``, the gateway composition over the attachment verbs and ``HostedRoomRepository.append_event``.
+"""Contract cases for the read verbs of ``SQLiteHostedRoomAttachmentRepository`` (``read``, ``describe``, ``read_range``, ``read_viewer``) and for ``append_user_event``, the gateway composition over the attachment verbs and ``SQLiteHostedRoomRepository.append_event``.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs. The cases pin the committed-row checks with their messages in their order, the frozen recipient set, the published-owner rule for room-visible rows, the viewer authority fence, and the compensation and crash cover of a failed publication.
 """

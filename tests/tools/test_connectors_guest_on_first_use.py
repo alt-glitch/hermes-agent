@@ -15,6 +15,7 @@ import pytest
 
 from hermes_cli import anon_auth
 from tests.hermes_cli.anon_portal import install_portal
+from tests._fixtures.tool_schemas import served
 
 
 @pytest.fixture
@@ -66,14 +67,13 @@ def test_first_hosted_action_creates_one_connectors_only_guest(nas, monkeypatch)
 
 
 def test_tool_search_without_an_identity_sends_nothing(nas, monkeypatch):
-    from tools.connectors.tool import MANAGE_CONNECTIONS_SCHEMA
     from tools.deferral import dispatch_tool_search
 
     def no_client(**_):
         raise AssertionError("no gateway client may be built before an identity exists")
 
     monkeypatch.setattr("tools.connectors.gateway.client.ConnectorClient", no_client)
-    tool_defs = [{"type": "function", "function": MANAGE_CONNECTIONS_SCHEMA}]
+    tool_defs = [{"type": "function", "function": served("manage_connections")}]
 
     result = json.loads(dispatch_tool_search({"queries": ["gmail send email"]}, current_tool_defs=tool_defs))
 

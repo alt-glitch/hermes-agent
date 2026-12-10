@@ -225,7 +225,7 @@ class PendingApproval(OpenModel):
 
 
 class MessageReaction(OpenModel):
-    """One persisted reaction row (``MessageRepository.set_reaction``); ``seen`` is
+    """One persisted reaction row (``SQLiteMessageRepository.set_reaction``); ``seen`` is
     stamped once announced."""
 
     emoji: str

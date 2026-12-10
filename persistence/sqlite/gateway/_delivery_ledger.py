@@ -1,4 +1,4 @@
-"""The delivery-obligation verbs of the SQLite ``CoordinationRepository``: the ``delivery_obligations`` rows of the
+"""The delivery-obligation verbs of the SQLite ``SQLiteCoordinationRepository``: the ``delivery_obligations`` rows of the
 bound profile's ``state.db``, each verb one transaction on the store's writer.
 
 The ledger creates its own table: before a verb's transaction, the table step runs on the store's writer outside any

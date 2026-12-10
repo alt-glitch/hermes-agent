@@ -19,7 +19,6 @@ from ..core.errors import Conflict
 
 __all__ = [
     "ProfileIdentityCollision",
-    "ProfileIdentityRepository",
     "ProfilePurgeCounts",
     "ProfileRekeyCounts",
     "profile_namespace",
@@ -80,14 +79,3 @@ class ProfilePurgeCounts:
         return _present(self)
 
 
-@runtime_checkable
-class ProfileIdentityRepository(Protocol):
-    """Profile identity rewrite and purge inside the handle's store."""
-
-    def rekey_profile(self, old_name: str, new_name: str) -> ProfileRekeyCounts:
-        """Rewrite ``old_name``'s identity to ``new_name`` in one write: owner tags (sessions, heartbeats, delivery obligations, topic tables), the ``agent:<old>:`` namespace on session keys (sessions, delivery obligations, topic bindings, routing entries with the payload's ``session_key``), and the ``profile`` field of session origins and routing payload origins. API binding and local creation receipts move too, each counted once when it changed: the top-level ``route`` and ``entry['session_key']`` leave the old namespace, ``entry['origin']['profile']`` names the new profile, and ``profile_id``, the ids and the lineage stay as stored; a receipt that does not decode as an object is left alone. Both receipt counts are present whenever the names are valid. Empty or equal stripped names return empty counts with no write. A collision raises ``ProfileIdentityCollision`` before anything is written. Idempotent: a repeated rename counts zero."""
-        ...
-
-    def purge_profile(self, profile: str) -> ProfilePurgeCounts:
-        """Settle ``profile``'s identity in one write: delete its routing entries (every routing scope), heartbeat rows, topic-mode rows and topic bindings (owner tag OR key namespace); mark its non-terminal delivery obligations ``abandoned``; never touch session rows. An empty stripped name returns empty counts with no write. Idempotent: a second purge counts zero."""
-        ...

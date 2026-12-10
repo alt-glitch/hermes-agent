@@ -1,4 +1,4 @@
-"""Contract cases for the routing-index and Telegram DM topic verbs of ``persistence.gateway.routing.RoutingRepository``.
+"""Contract cases for the routing-index and Telegram DM topic verbs of ``SQLiteRoutingRepository``.
 
 Every case runs on every registered backend through the ``backend`` fixture and seeds through public verbs.
 """

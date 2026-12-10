@@ -5,6 +5,7 @@ import os
 from unittest.mock import patch
 
 import pytest
+from tests._fixtures.skills_root import skills_root_at
 
 
 @pytest.fixture
@@ -72,7 +73,7 @@ class TestExternalSkillsInFindAll:
         local_skills = hermes_home / "skills"
         with (
             patch.dict(os.environ, {"HERMES_HOME": str(hermes_home)}),
-            patch("tools.skills_tool.SKILLS_DIR", local_skills),
+            skills_root_at(local_skills),
         ):
             from tools.skills_tool import find_all_skills
             skills = find_all_skills()
@@ -92,7 +93,7 @@ class TestExternalSkillsInFindAll:
         )
         with (
             patch.dict(os.environ, {"HERMES_HOME": str(hermes_home)}),
-            patch("tools.skills_tool.SKILLS_DIR", local_skills),
+            skills_root_at(local_skills),
         ):
             from tools.skills_tool import find_all_skills
             skills = find_all_skills()
@@ -109,7 +110,7 @@ class TestExternalSkillView:
         local_skills = hermes_home / "skills"
         with (
             patch.dict(os.environ, {"HERMES_HOME": str(hermes_home)}),
-            patch("tools.skills_tool.SKILLS_DIR", local_skills),
+            skills_root_at(local_skills),
         ):
             from tools.skills_tool import skill_view
             result = json.loads(skill_view("my-external-skill"))

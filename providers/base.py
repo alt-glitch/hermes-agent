@@ -24,6 +24,10 @@ logger = logging.getLogger(__name__)
 # Sentinel for "omit temperature entirely" (Kimi: server manages it)
 OMIT_TEMPERATURE = object()
 
+# App attribution read by OpenRouter-style dashboards (X-Title is the app name, HTTP-Referer its
+# site). Providers that show usage per app (OpenRouter, Vercel, Fireworks, Kimi, OpenCode) get it.
+ATTRIBUTION_HEADERS: Mapping[str, str] = {"HTTP-Referer": "https://hermes-agent.nousresearch.com", "X-Title": "Hermes Agent"}
+
 
 class PKCESession(Protocol):
     """In-flight browser PKCE sign-in returned by ``ProviderProfile.start_pkce_login``.

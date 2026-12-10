@@ -21,6 +21,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from providers.table import LOCAL_SERVER_NAMES, canonical_id
+
 logger = logging.getLogger(__name__)
 
 
@@ -255,7 +257,7 @@ def _should_probe_ollama_vision(provider: str, base_url: str, api_key: str = "")
     if not base_url:
         return False
     try:
-        from agent.model_metadata import detect_local_server_type
+        from providers.metadata import detect_local_server_type
         from agent.process_transport import is_local_server
 
         # Forward the key: an unauthorized probe can never produce a positive verdict.
@@ -311,7 +313,7 @@ def _probe_models_dev(provider: str, model: str, cfg: Optional[dict[str, Any]]) 
         # A Codex ``-900k`` id is a Hermes-side alias of its base slug; the catalog only knows the
         # base, so look that up. The runtime model id stays untouched (the transport owns wire
         # normalization); only the context budget needs evidence that the base extends (#102189).
-        from agent.model_metadata import strip_codex_context_variant_suffix
+        from providers.metadata import strip_codex_context_variant_suffix
 
         model = strip_codex_context_variant_suffix(model)
     # Keep the 3-argument call when no alias rewrite or inline model_overrides is present;
@@ -352,7 +354,7 @@ def _probe_ollama(provider: str, model: str, cfg: Optional[dict[str, Any]]) -> O
     api_key = _resolve_inference_api_key(cfg, provider)
     if not _should_probe_ollama_vision(provider, base_url, api_key=api_key):
         return None
-    from agent.model_metadata import query_ollama_supports_vision
+    from providers.metadata import query_ollama_supports_vision
 
     return query_ollama_supports_vision(model, base_url, api_key=api_key)
 
@@ -367,35 +369,12 @@ _VISION_PROBES: tuple[tuple[str, Callable[..., Optional[bool]]], ...] = (
 )
 
 
-_NOUS_PROVIDER_ALIASES = frozenset({"nous", "nous-portal", "nousresearch"})
-
-
 def _canonical_provider(provider: str) -> str:
-    """Resolve config/CLI provider aliases (``claude-oauth``, ``aws-bedrock``, ``google-vertex``,
-    ``commandcode-claude``, ``nous-portal``, mixed case) to the canonical Hermes provider id so
-    downstream capability probes do not silently return unknown."""
-    clean = _clean_str(provider)
-    if not clean:
-        return ""
-    low = clean.lower()
-    if low in _NOUS_PROVIDER_ALIASES:
-        return "nous"
-    # Providers already mapped directly in models.dev (e.g. "openai", "google", "kimi") must stay
-    # exact rather than being redirected through aggregator aliases ("openai" -> "openrouter").
-    with suppress(Exception):
-        from agent.models_dev import PROVIDER_TO_MODELS_DEV
-
-        if low in PROVIDER_TO_MODELS_DEV:
-            return low
-    with suppress(Exception):
-        from providers import get_provider_profile
-
-        profile = get_provider_profile(clean)
-        # Never collapse local/runtime aliases (ollama, llamacpp, vllm) onto "custom":
-        # downstream probes (_probe_managed_runtime, _probe_ollama) dispatch on those names.
-        if profile is not None and profile.name and profile.name.lower() != "custom":
-            return profile.name.lower()
-    return low
+    """The canonical provider id (``providers.table.canonical_id``), case-insensitively. Local server
+    names (ollama, llamacpp, vllm, local) keep their own name: the managed-runtime and Ollama probes
+    dispatch on them, though requests reach those servers through ``custom``."""
+    low = _clean_str(provider).lower()
+    return low if low in LOCAL_SERVER_NAMES else canonical_id(low)
 
 
 def _lookup_supports_vision(

@@ -17,6 +17,7 @@ import pytest
 
 import hermes_cli.auth as auth_mod
 from hermes_cli.auth import AuthError
+from providers.creds import store as creds_store
 
 
 def _jwt(expires_in: float) -> str:
@@ -82,7 +83,7 @@ def test_a_failed_save_does_not_make_the_sync_replay_the_spent_token(tmp_path, m
         return {"access_token": _jwt(7200), "refresh_token": refresh_token + "-next"}
 
     monkeypatch.setattr(auth_mod, "refresh_codex_oauth_pure", refresh_once)
-    real_write = auth_mod.atomic_json_write
+    real_write = creds_store.atomic_json_write
     failing = {"on": False}
 
     def disk_full(*args, **kwargs):
@@ -131,7 +132,7 @@ def test_a_deferred_refresh_never_deadlocks_a_pool_lock_holder_waiting_for_the_s
             disk_full["once"] = gap == "disk_full"  # the refresher's next write is its early save
         return {"access_token": _jwt(7200), "refresh_token": refresh_token + "-next"}
 
-    real_write = auth_mod.atomic_json_write
+    real_write = creds_store.atomic_json_write
 
     def maybe_full(*args, **kwargs):
         if disk_full["once"]:
@@ -140,15 +141,17 @@ def test_a_deferred_refresh_never_deadlocks_a_pool_lock_holder_waiting_for_the_s
         return real_write(*args, **kwargs)
 
     monkeypatch.setattr(auth_mod, "refresh_codex_oauth_pure", slow_refresh)
-    monkeypatch.setattr(auth_mod, "atomic_json_write", maybe_full)
-    contended, real_contention = threading.Event(), auth_mod._is_lock_contention
+    monkeypatch.setattr(creds_store, "atomic_json_write", maybe_full)
+    contended, real_lock = threading.Event(), creds_store._kernel_lock
 
-    def noting_contention(exc):  # a thread is polling for the store lock the refresher holds
-        if hit := real_contention(exc):
+    def noting_contention(handle, acquire):  # a thread is polling for the store lock the refresher holds
+        try:
+            real_lock(handle, acquire)
+        except OSError:
             contended.set()
-        return hit
+            raise
 
-    monkeypatch.setattr(auth_mod, "_is_lock_contention", noting_contention)
+    monkeypatch.setattr(creds_store, "_kernel_lock", noting_contention)
     from agent.credential_pool import load_pool
     pool, peer = load_pool("openai-codex"), load_pool("openai-codex")
     picked, errors = [], []
@@ -163,7 +166,11 @@ def test_a_deferred_refresh_never_deadlocks_a_pool_lock_holder_waiting_for_the_s
         with pool._lock:
             picked.append(peer._refresh_entry(peer._find(lambda e: e.id == "m"), force=True))
 
-    waiter_fn = peer_force_refresh if gap == "peer_rotates" else select
+    def holder_waits_for_store():  # a pick takes no store lock, so a pool write stands in for the holder
+        with pool._lock:
+            pool._persist()
+
+    waiter_fn = {"peer_rotates": peer_force_refresh, "disk_full": holder_waits_for_store}.get(gap, select)
     refresher, waiter = threading.Thread(target=select, daemon=True), threading.Thread(target=waiter_fn, daemon=True)
     refresher.start()
     assert posting.wait(5)  # the deferred refresh holds the store lock across its POST

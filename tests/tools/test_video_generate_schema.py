@@ -15,12 +15,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-import tools.video_generation_tool as vt
-from tools.video_generation_tool import (
-    _build_dynamic_video_schema,
-)
+import tools.video_generation_selection as vt
 
-# Every axis _build_dynamic_video_schema reads from capabilities().
+# Every axis the video_generate render reads from capabilities().
 CAPABILITY_AXES = (
     "modalities",
     "aspect_ratios",
@@ -33,6 +30,7 @@ CAPABILITY_AXES = (
     "supports_upscale",
     "max_reference_images",
 )
+from tests._fixtures.tool_schemas import rendered
 
 # Per-family keys the FAL provider's capabilities() resolution reads.
 FAL_FAMILY_KEYS = ("durations", "aspect_ratios", "resolutions", "audio",
@@ -144,7 +142,7 @@ class TestDynamicParamGating(unittest.TestCase):
                           return_value=_Prov()), \
              patch.object(vt, "_read_configured_video_model",
                           return_value="m1"):
-            return _build_dynamic_video_schema()
+            return rendered("video_generate")
 
     def test_full_featured_backend_gets_all_params(self):
         schema = self._schema_with({
@@ -190,7 +188,7 @@ class TestDynamicParamGating(unittest.TestCase):
 
     def test_no_provider_serves_prompt_only(self):
         with patch.object(vt, "_resolve_active_provider", return_value=None):
-            schema = _build_dynamic_video_schema()
+            schema = rendered("video_generate")
         self.assertEqual(sorted(schema["parameters"]["properties"]), ["prompt"])
 
 

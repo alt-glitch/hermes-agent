@@ -589,7 +589,7 @@ async def bulk_delete_sessions_endpoint(body: BulkDeleteSessions):
     """Delete every session in ``body.ids`` in one transaction (POST: many
     clients refuse a DELETE body).
 
-    Per ``SessionRepository.delete_many``: unknown ids are skipped (``deleted``
+    Per ``SQLiteSessionRepository.delete_many``: unknown ids are skipped (``deleted``
     reports what really happened), children are orphaned, active/archived rows
     ARE deleted (hand-picked), on-disk cleanup is left to the next prune.
 
@@ -656,7 +656,7 @@ async def delete_empty_sessions_endpoint(profile: Optional[str] = None):
 
     "Empty" means NO ``messages`` rows at all — a rewound/compacted chat reads
     ``message_count == 0`` while its soft-archived rows are the only transcript
-    copy (see ``SessionRepository.delete_empty``).
+    copy (see ``SQLiteSessionRepository.delete_empty``).
 
     * Active sessions are skipped (``ended_at IS NULL``) so a live agent isn't yanked mid-handshake. *
     Archived sessions are skipped — the user explicitly chose to keep those rows. * Children of deleted

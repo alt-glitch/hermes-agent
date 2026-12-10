@@ -18,6 +18,7 @@ import types
 import pytest
 
 from tests.tools.conftest import register_all_web_providers
+from tools import web_tools_selection
 
 
 def _install_fake_ddgs(monkeypatch, *, text_results=None, text_raises=None, text_sleep=None):
@@ -230,25 +231,25 @@ class TestDDGSProcessIsolation:
 class TestDDGSBackendWiring:
     def test_is_backend_available_true_when_package_importable(self, monkeypatch):
         from tools import web_tools
-        monkeypatch.setattr(web_tools, "_ddgs_package_importable", lambda: True)
-        assert web_tools._is_backend_available("ddgs") is True
+        monkeypatch.setattr(web_tools_selection, "_ddgs_package_importable", lambda: True)
+        assert web_tools_selection._is_backend_available("ddgs") is True
 
 
     def test_auto_detect_picks_ddgs_as_last_resort(self, monkeypatch):
         from tools import web_tools
-        monkeypatch.setattr(web_tools, "_load_web_config", dict)
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", dict)
         for key in ("FIRECRAWL_API_KEY", "FIRECRAWL_API_URL", "PARALLEL_API_KEY",
                     "EXA_API_KEY", "SEARXNG_URL", "BRAVE_SEARCH_API_KEY", "KEENABLE_API_KEY"):
             monkeypatch.delenv(key, raising=False)
-        monkeypatch.setattr(web_tools, "_is_tool_gateway_ready", lambda: False)
-        monkeypatch.setattr(web_tools, "_ddgs_package_importable", lambda: True)
-        assert web_tools._get_backend() == "ddgs"
+        monkeypatch.setattr(web_tools_selection, "_is_tool_gateway_ready", lambda: False)
+        monkeypatch.setattr(web_tools_selection, "_ddgs_package_importable", lambda: True)
+        assert web_tools_selection._get_backend() == "ddgs"
 
     def test_check_web_api_key_true_when_ddgs_configured(self, monkeypatch):
         from tools import web_tools
-        monkeypatch.setattr(web_tools, "_load_web_config", lambda: {"backend": "ddgs"})
-        monkeypatch.setattr(web_tools, "_ddgs_package_importable", lambda: True)
-        assert web_tools.check_web_api_key() is True
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {"backend": "ddgs"})
+        monkeypatch.setattr(web_tools_selection, "_ddgs_package_importable", lambda: True)
+        assert web_tools_selection.check_web_api_key() is True
 
 
 # ---------------------------------------------------------------------------
@@ -270,9 +271,9 @@ class TestDDGSSearchOnlyErrors:
         import asyncio
         from tools import web_tools
 
-        monkeypatch.setattr(web_tools, "_load_web_config", lambda: {"backend": "ddgs"})
-        monkeypatch.setattr(web_tools, "_ddgs_package_importable", lambda: True)
-        monkeypatch.setattr(web_tools, "_is_tool_gateway_ready", lambda: False)
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {"backend": "ddgs"})
+        monkeypatch.setattr(web_tools_selection, "_ddgs_package_importable", lambda: True)
+        monkeypatch.setattr(web_tools_selection, "_is_tool_gateway_ready", lambda: False)
         async def _allow_ssrf(_url: str) -> bool:
             return True
 

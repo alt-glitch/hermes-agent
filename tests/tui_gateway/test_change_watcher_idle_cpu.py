@@ -4,7 +4,7 @@ Regression tests for #165447 and #163930:
 - Slow signature probes must stamp completion time (not start time) and apply cost-aware backoff
   so a multi-second walk never spins back-to-back on every 0.5 s loop tick.
 - Unchanged ``skills.changed`` polls back off while idle and reset immediately on a real change.
-- Publishing a new ``(home, project)`` scope in ``_skill_commands_by_key`` without any skill
+- Publishing a new ``(home, project)`` scope's command map without any skill
   changing on disk must not broadcast a spurious ``skills.changed`` event.
 - Repeated ticks over an unchanged served-profile set reuse resolved home paths instead of
   calling ``Path.resolve()`` on every 0.5 s tick.
@@ -12,13 +12,14 @@ Regression tests for #165447 and #163930:
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from pathlib import Path
 
 import pytest
 
 import agent.skill_commands as sc
-import tools.skills_tool as st
 from tui_gateway import server
+from tests._fixtures.skills_root import skills_root_at
 
 
 @pytest.fixture()
@@ -146,10 +147,9 @@ def test_publishing_a_new_scope_without_skill_changes_does_not_broadcast_skills_
     that scope addition must not broadcast ``skills.changed`` to every connected client."""
     home, events = isolated_watcher
     monkeypatch.setenv("HERMES_HOME", str(home))
-    monkeypatch.setattr(st, "SKILLS_DIR", home / "skills")
-    monkeypatch.setattr(sc, "_skill_commands_by_key", {})
-    monkeypatch.setattr(sc, "_skill_commands_sig_by_key", {})
-    monkeypatch.setattr(sc, "_scope_recency", {})
+    skills_root_at(home / "skills")
+    monkeypatch.setattr(sc, "_published", OrderedDict())
+    monkeypatch.setattr(sc, "_last_interactive", OrderedDict())
     monkeypatch.setattr(server, "_CHANGE_WATCHES", {"skills.changed": server._CHANGE_WATCHES["skills.changed"]})
 
     repo_b = tmp_path / "repo-b"
@@ -163,7 +163,7 @@ def test_publishing_a_new_scope_without_skill_changes_does_not_broadcast_skills_
     assert events == []
 
     # A new session publishes repo_b's scope, with zero disk changes.
-    sc._skill_commands_by_key[("local", str(home), str(repo_b))] = {}
+    _publish_repo_scope(home, repo_b, monkeypatch)
     server._broadcast_watched_changes(now=10.0)
     assert events == []
 
@@ -200,7 +200,6 @@ def test_explicit_now_follows_the_live_backoff_rules(isolated_watcher, monkeypat
 def _publish_repo_scope(home, repo, monkeypatch):
     """Stand in for an open TUI fetching *repo*'s catalog: publishes its scope and baseline sig."""
     from agent.runtime_cwd import reset_session_cwd, set_session_cwd
-    st.clear_skills_cache()
     token = set_session_cwd(str(repo))
     try:
         return sc.get_skill_commands()
@@ -212,10 +211,9 @@ def _publish_repo_scope(home, repo, monkeypatch):
 def repo_b_scope(isolated_watcher, monkeypatch, tmp_path):
     home, events = isolated_watcher
     monkeypatch.setenv("HERMES_HOME", str(home))
-    monkeypatch.setattr(st, "SKILLS_DIR", home / "skills")
-    monkeypatch.setattr(sc, "_skill_commands_by_key", {})
-    monkeypatch.setattr(sc, "_skill_commands_sig_by_key", {})
-    monkeypatch.setattr(sc, "_scope_recency", {})
+    skills_root_at(home / "skills")
+    monkeypatch.setattr(sc, "_published", OrderedDict())
+    monkeypatch.setattr(sc, "_last_interactive", OrderedDict())
     monkeypatch.setattr(server, "_CHANGE_WATCHES", {"skills.changed": server._CHANGE_WATCHES["skills.changed"]})
     repo_a, repo_b = tmp_path / "repo-a", tmp_path / "repo-b"
     for repo in (repo_a, repo_b):

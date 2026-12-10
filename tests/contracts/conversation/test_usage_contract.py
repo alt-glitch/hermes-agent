@@ -1,6 +1,6 @@
-"""Contract suite for the ``UsageRepository`` capability.
+"""Contract suite for the ``SQLiteUsageRepository`` capability.
 
-Backend cases run the real fixture backend end to end: session rows come from the fixture's seeding seam, accounting is written through ``queue_usage`` and observed through the usage reads and the session row (``SessionRepository.get``). The record-validation case constructs records without calling the backend. Assertions cover inclusion AND exclusion; the concurrency test collects every outcome and asserts the exact-sum partition.
+Backend cases run the real fixture backend end to end: session rows come from the fixture's seeding seam, accounting is written through ``queue_usage`` and observed through the usage reads and the session row (``SQLiteSessionRepository.get``). The record-validation case constructs records without calling the backend. Assertions cover inclusion AND exclusion; the concurrency test collects every outcome and asserts the exact-sum partition.
 
 The contract offers no absolute write. The QUIRKs (COALESCE fill, first-accounted-route replacement, ghost-session upsert, cost-only attribution gate) are documented in the persistence/conversation/usage.py module docstring.
 """

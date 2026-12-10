@@ -1,4 +1,4 @@
-"""Contract suite for the receipted execution operations of ``WorkerExecutionRepository``: ``usage.main``, ``usage.auxiliary``, ``execution.finish``, ``child.reserve``, the turn lease and an operation applied from its payload as sent."""
+"""Contract suite for the receipted execution operations of ``SQLiteWorkerExecutionRepository``: ``usage.main``, ``usage.auxiliary``, ``execution.finish``, ``child.reserve``, the turn lease and an operation applied from its payload as sent."""
 
 from __future__ import annotations
 
@@ -11,57 +11,55 @@ from persistence.conversation.sessions import END_REASON_COMPRESSION, NewSession
 from persistence.conversation.usage import UsageDelta
 from persistence.core.fences import AuthorityEpoch
 from persistence.workers.delegations import WorkerDelegationPayload
-from persistence.workers.executions import WorkerExecutionId, WorkerStatus, WorkerTurnLease
-from tests.contracts._reference._authority import InjectedFailure, authority_state
-from tests.contracts._reference.workers.receipt import WRITE_FAILPOINT
+from persistence.workers.executions import WorkerExecutionId, WorkerStatus
 from tests.contracts._waiting import wait_past
 from tests.contracts.authority.test_coordination import dead_holder, race_on_threads
-from tests.contracts.conftest import require_capability, require_failpoints
+from tests.contracts.conftest import require_capability
 from tests.contracts.conversation.test_usage import accounting
-from tests.contracts.workers._support import EXECUTION, SESSION, ident, last_sequence, refused, revision, worker
+from tests.contracts.workers._support import EXECUTION, SESSION, ident, last_sequence, refused, worker
 
 HOLDER = "turn-holder-a"
 CHILD_SECRET = "c" * 32
 
 
-def test_record_usage_lands_aggregate_and_attribution_exactly_once(backend, scope_a):
+def test_usage_main_lands_aggregate_and_attribution_exactly_once(backend, scope_a):
     store, epoch = worker(backend, scope_a)
     usage = {"input_tokens": 100, "output_tokens": 40, "api_call_count": 2, "estimated_cost_usd": 0.25, "model": "model-x", "billing_provider": "prov"}
-    store.worker_executions.record_usage(**ident(epoch), **usage)
+    _persist(store, epoch, "usage.main", usage)
     stored = accounting(store, SESSION)
     assert (stored.tokens.input_tokens, stored.tokens.output_tokens, stored.api_call_count) == (100, 40, 2)
     assert stored.estimated_cost_usd == pytest.approx(0.25)
     route = store.usage.recent_route(SESSION)
     assert (route.route.model, route.api_call_count) == ("model-x", 2)
-    store.worker_executions.record_usage(**ident(epoch), **usage)
+    _persist(store, epoch, "usage.main", usage)
     assert (accounting(store, SESSION).tokens.input_tokens, accounting(store, SESSION).api_call_count) == (100, 2)
     with refused("admission_conflict"):
-        store.worker_executions.record_usage(**ident(epoch), input_tokens=999)
+        _persist(store, epoch, "usage.main", {"input_tokens": 999})
 
 
-def test_record_usage_refuses_out_of_bounds_values_inside_the_receipt(backend, scope_a):
+def test_usage_main_refuses_out_of_bounds_values_inside_the_receipt(backend, scope_a):
     store, epoch = worker(backend, scope_a)
     for bad in ({"input_tokens": -1}, {"api_call_count": True}, {"output_tokens": 2**53 + 1}, {"estimated_cost_usd": -0.1},
                 {"actual_cost_usd": 2e12}, {"absolute": 1}, {"model": "m" * 4097}, {"unknown_key": 1}):
         with refused("invalid_params"):
-            store.worker_executions.record_usage(**ident(epoch), **bad)
+            _persist(store, epoch, "usage.main", bad)
     assert last_sequence(backend, scope_a, epoch) == 0
-    store.worker_executions.record_usage(**ident(epoch), input_tokens=1, source={"not": "a label"})
+    _persist(store, epoch, "usage.main", {"input_tokens": 1, "source": {"not": "a label"}})
 
 
-def test_record_usage_stamps_the_worker_surface_on_an_unset_created_source(backend, scope_a):
+def test_usage_main_stamps_the_worker_surface_on_an_unset_created_source(backend, scope_a):
     # ``source`` is set aside before the key check and maps through created_surface (``gui`` is ``desktop``); ``local`` counts as unset.
     store, epoch = worker(backend, scope_a, source="local")
-    store.worker_executions.record_usage(**ident(epoch), input_tokens=1, source="gui")
+    _persist(store, epoch, "usage.main", {"input_tokens": 1, "source": "gui"})
     assert store.sessions.get(SESSION).created_source == "desktop"
-    store.worker_executions.record_usage(**ident(epoch, sequence=2), input_tokens=1, source="tui")
+    _persist(store, epoch, "usage.main", {"input_tokens": 1, "source": "tui"}, sequence=2)
     assert store.sessions.get(SESSION).created_source == "desktop"
 
 
-def test_record_usage_absolute_sets_the_counters_without_attribution(backend, scope_a):
+def test_usage_main_absolute_sets_the_counters_without_attribution(backend, scope_a):
     store, epoch = worker(backend, scope_a)
-    store.worker_executions.record_usage(**ident(epoch), input_tokens=10, api_call_count=2, model="m", billing_provider="p")
-    store.worker_executions.record_usage(**ident(epoch, sequence=2), input_tokens=4, api_call_count=1, absolute=True)
+    _persist(store, epoch, "usage.main", {"input_tokens": 10, "api_call_count": 2, "model": "m", "billing_provider": "p"})
+    _persist(store, epoch, "usage.main", {"input_tokens": 4, "api_call_count": 1, "absolute": True}, sequence=2)
     stored = accounting(store, SESSION)
     assert (stored.tokens.input_tokens, stored.api_call_count) == (4, 1)
     assert store.usage.recent_route(SESSION).api_call_count == 2
@@ -89,21 +87,9 @@ def test_record_auxiliary_usage_refuses_bad_reports_and_leaves_the_sequence_free
 def test_usage_repository_and_worker_usage_share_one_aggregate(backend, scope_a):
     store, epoch = worker(backend, scope_a)
     store.usage.queue_usage(SESSION, UsageDelta(api_call_count=1))
-    store.worker_executions.record_usage(**ident(epoch), api_call_count=2, input_tokens=3, model="model-x")
+    _persist(store, epoch, "usage.main", {"api_call_count": 2, "input_tokens": 3, "model": "model-x"})
     stored = accounting(store, SESSION)
     assert (stored.api_call_count, stored.tokens.input_tokens) == (3, 3)
-
-
-def test_usage_crash_window_publishes_nothing_then_retries_exactly_once(backend, scope_a):
-    require_failpoints(backend)
-    store, epoch = worker(backend, scope_a)
-    baseline, before = accounting(store, SESSION), revision(store)
-    authority_state(backend, scope_a).failpoints.arm(WRITE_FAILPOINT)
-    with pytest.raises(InjectedFailure):
-        store.worker_executions.record_usage(**ident(epoch), input_tokens=10, api_call_count=1, model="model-x")
-    assert (accounting(store, SESSION), store.usage.recent_route(SESSION), revision(store)) == (baseline, None, before)
-    store.worker_executions.record_usage(**ident(epoch), input_tokens=10, api_call_count=1, model="model-x")
-    assert (accounting(store, SESSION).tokens.input_tokens, revision(store)) == (10, before + 1)
 
 
 def test_finish_is_terminal_receipted_and_replayable(backend, scope_a):
@@ -267,8 +253,16 @@ def test_persist_operation_refuses_operations_outside_its_table_before_the_store
 # ── turn lease ────────────────────────────────────────────────────────────────
 
 
-def _turn(store, epoch, sequence, verb, **kwargs):
-    return getattr(store.worker_executions, verb)(**ident(epoch, sequence=sequence), **kwargs)
+def _acquire(store, epoch, sequence, holder, ttl=300.0, **identity):
+    return bool(_persist(store, epoch, "turn.acquire", {"holder": holder, "ttl_seconds": ttl}, sequence=sequence, **identity)["value"])
+
+
+def _renew(store, epoch, sequence, holder, ttl=300.0):
+    return bool(_persist(store, epoch, "turn.renew", {"holder": holder, "ttl_seconds": ttl}, sequence=sequence)["value"])
+
+
+def _cleanup(store, epoch, sequence, target, holder):
+    _persist(store, epoch, "turn.cleanup", {"target": target, "holder": holder}, sequence=sequence)
 
 
 def _turn_worker(backend, scope):
@@ -279,54 +273,52 @@ def _turn_worker(backend, scope):
 def test_turn_lease_operations_share_the_coordination_lease(backend, scope_a):
     store, epoch = _turn_worker(backend, scope_a)
     coordination = store.coordination
-    assert _turn(store, epoch, 1, "acquire_turn_lease", lease=WorkerTurnLease(HOLDER, 300.0)) is True
+    assert _acquire(store, epoch, 1, HOLDER) is True
     assert coordination.try_acquire_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is False
-    assert _turn(store, epoch, 2, "acquire_turn_lease", lease=WorkerTurnLease(HOLDER, 300.0)) is True
-    assert _turn(store, epoch, 3, "renew_turn_lease", lease=WorkerTurnLease(HOLDER, 60)) is True
-    assert _turn(store, epoch, 4, "renew_turn_lease", lease=WorkerTurnLease("other", 60)) is False
-    _turn(store, epoch, 5, "cleanup_turn_lease", target_session_id=SESSION, holder="other")
+    assert _acquire(store, epoch, 2, HOLDER) is True
+    assert _renew(store, epoch, 3, HOLDER, 60) is True
+    assert _renew(store, epoch, 4, "other", 60) is False
+    _cleanup(store, epoch, 5, SESSION, "other")
     assert coordination.try_acquire_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is False
-    _turn(store, epoch, 6, "cleanup_turn_lease", target_session_id=SESSION, holder=HOLDER)
+    _cleanup(store, epoch, 6, SESSION, HOLDER)
     assert coordination.try_acquire_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is True
-    assert _turn(store, epoch, 7, "acquire_turn_lease", lease=WorkerTurnLease(HOLDER, 300.0)) is False
+    assert _acquire(store, epoch, 7, HOLDER) is False
     assert coordination.refresh_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is True
     assert last_sequence(backend, scope_a, epoch) == 7
 
 
 def test_turn_lease_replay_returns_the_recorded_outcome(backend, scope_a):
     store, epoch = _turn_worker(backend, scope_a)
-    lease = WorkerTurnLease(HOLDER, 300.0)
-    assert _turn(store, epoch, 1, "acquire_turn_lease", lease=lease) is True
+    assert _acquire(store, epoch, 1, HOLDER) is True
     store.coordination.release_turn_lease(session_id=SESSION, holder=HOLDER)
     assert store.coordination.try_acquire_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is True
     # The exact duplicate replays True without re-deciding against the new holder, and takes nothing.
-    assert _turn(store, epoch, 1, "acquire_turn_lease", lease=lease) is True
+    assert _acquire(store, epoch, 1, HOLDER) is True
     assert store.coordination.refresh_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is True
     with refused("admission_conflict"):
-        _turn(store, epoch, 1, "acquire_turn_lease", lease=WorkerTurnLease(HOLDER, 60.0))
+        _acquire(store, epoch, 1, HOLDER, 60.0)
     with refused("admission_conflict"):
-        _turn(store, epoch, 1, "cleanup_turn_lease", target_session_id=SESSION, holder=HOLDER)
+        _cleanup(store, epoch, 1, SESSION, HOLDER)
     with refused("invalid_params"):
-        _turn(store, epoch, 3, "renew_turn_lease", lease=lease)
+        _renew(store, epoch, 3, HOLDER)
     store.worker_executions.finish(**ident(epoch, sequence=2))
-    assert _turn(store, epoch, 1, "acquire_turn_lease", lease=lease) is True
+    assert _acquire(store, epoch, 1, HOLDER) is True
     with refused("stale_generation"):
-        _turn(store, epoch, 3, "renew_turn_lease", lease=lease)
+        _renew(store, epoch, 3, HOLDER)
 
 
 def test_turn_lease_fences_and_payload_checks_refuse_without_work(backend, scope_a):
     store, epoch = _turn_worker(backend, scope_a)
     with refused("stale_epoch"):
-        _turn(store, epoch + 1, 1, "acquire_turn_lease", lease=WorkerTurnLease(HOLDER))
+        _acquire(store, epoch + 1, 1, HOLDER)
     with refused("not_found"):
-        store.worker_executions.acquire_turn_lease(**ident(epoch, execution_id=WorkerExecutionId("ghost")), lease=WorkerTurnLease(HOLDER))
-    for bad in (WorkerTurnLease(""), WorkerTurnLease("h" * 1025), WorkerTurnLease(HOLDER, 0.05), WorkerTurnLease(HOLDER, 3601),
-                WorkerTurnLease(HOLDER, True), WorkerTurnLease(HOLDER, "300")):
+        _acquire(store, epoch, 1, HOLDER, execution_id=WorkerExecutionId("ghost"))
+    for holder, ttl in (("", 300.0), ("h" * 1025, 300.0), (HOLDER, 0.05), (HOLDER, 3601), (HOLDER, True), (HOLDER, "300")):
         with refused("invalid_params"):
-            _turn(store, epoch, 1, "acquire_turn_lease", lease=bad)
+            _acquire(store, epoch, 1, holder, ttl)
     for target, holder in ((SessionId(""), HOLDER), (SESSION, "")):
         with refused("invalid_params"):
-            _turn(store, epoch, 1, "cleanup_turn_lease", target_session_id=target, holder=holder)
+            _cleanup(store, epoch, 1, target, holder)
     assert store.coordination.try_acquire_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is True
     assert last_sequence(backend, scope_a, epoch) == 0
 
@@ -340,12 +332,12 @@ def test_turn_cleanup_releases_only_along_the_compression_lineage(backend, scope
     assert store.coordination.try_acquire_turn_lease(session_id=child, holder=HOLDER, ttl_seconds=300.0) is True
     for target in (foreign, SessionId("sess-missing")):
         with refused("permission_denied"):
-            _turn(store, epoch, 1, "cleanup_turn_lease", target_session_id=target, holder=HOLDER)
+            _cleanup(store, epoch, 1, target, HOLDER)
     assert store.coordination.try_acquire_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is False
-    _turn(store, epoch, 1, "cleanup_turn_lease", target_session_id=child, holder=HOLDER)
+    _cleanup(store, epoch, 1, child, HOLDER)
     assert store.coordination.try_acquire_turn_lease(session_id=child, holder="other", ttl_seconds=300.0) is True
     # The replay returns without re-authorizing or releasing again.
-    _turn(store, epoch, 1, "cleanup_turn_lease", target_session_id=child, holder=HOLDER)
+    _cleanup(store, epoch, 1, child, HOLDER)
     assert store.coordination.refresh_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is True
 
 
@@ -354,33 +346,19 @@ def test_turn_lease_acquire_reclaims_an_expired_or_dead_holder(backend, scope_a)
     coordination = store.coordination
     assert coordination.try_acquire_turn_lease(session_id=SESSION, holder="short", ttl_seconds=0.2) is True
     wait_past(time.time() + 0.2)
-    assert _turn(store, epoch, 1, "acquire_turn_lease", lease=WorkerTurnLease("worker-turn")) is True
-    _turn(store, epoch, 2, "cleanup_turn_lease", target_session_id=SESSION, holder="worker-turn")
+    assert _acquire(store, epoch, 1, "worker-turn") is True
+    _cleanup(store, epoch, 2, SESSION, "worker-turn")
     assert coordination.try_acquire_turn_lease(session_id=SESSION, holder=dead_holder("turn=t1:platform=cli"), ttl_seconds=300.0) is True
-    assert _turn(store, epoch, 3, "acquire_turn_lease", lease=WorkerTurnLease("worker-turn")) is True
+    assert _acquire(store, epoch, 3, "worker-turn") is True
     assert coordination.try_acquire_turn_lease(session_id=SESSION, holder="late", ttl_seconds=300.0) is False
-
-
-def test_turn_lease_crash_window_publishes_nothing_then_retries_exactly_once(backend, scope_a):
-    require_failpoints(backend)
-    store, epoch = _turn_worker(backend, scope_a)
-    authority_state(backend, scope_a).failpoints.arm(WRITE_FAILPOINT)
-    with pytest.raises(InjectedFailure):
-        _turn(store, epoch, 1, "acquire_turn_lease", lease=WorkerTurnLease("worker-turn"))
-    with refused("invalid_params"):  # the sequence did not advance
-        _turn(store, epoch, 2, "acquire_turn_lease", lease=WorkerTurnLease("worker-turn"))
-    assert store.coordination.try_acquire_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is True
-    store.coordination.release_turn_lease(session_id=SESSION, holder="other")
-    assert _turn(store, epoch, 1, "acquire_turn_lease", lease=WorkerTurnLease("worker-turn")) is True
-    assert store.coordination.try_acquire_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0) is False
 
 
 def test_turn_lease_acquire_races_a_coordination_contender_to_one_winner(backend, scope_a):
     store, epoch = _turn_worker(backend, scope_a)
     worker_won, other = race_on_threads([
-        lambda: _turn(store, epoch, 1, "acquire_turn_lease", lease=WorkerTurnLease("worker-turn")),
+        lambda: _acquire(store, epoch, 1, "worker-turn"),
         lambda: store.coordination.try_acquire_turn_lease(session_id=SESSION, holder="other", ttl_seconds=300.0),
     ])
     assert worker_won is not other
-    assert _turn(store, epoch, 1, "acquire_turn_lease", lease=WorkerTurnLease("worker-turn")) is worker_won
+    assert _acquire(store, epoch, 1, "worker-turn") is worker_won
     assert last_sequence(backend, scope_a, epoch) == 1

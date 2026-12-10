@@ -191,7 +191,7 @@ async def test_discovery_authorizes_before_scanning(tmp_path, monkeypatch):
 
     def forbidden(*args, **kwargs):
         pytest.fail('unauthorized request reached discovery')
-    monkeypatch.setattr(skill_commands, 'scan_skill_commands', forbidden)
+    monkeypatch.setattr(skill_commands, 'get_skill_commands', forbidden)
     monkeypatch.setattr(plugins, 'get_plugin_commands', forbidden)
     authority = SimpleNamespace(instance_id='owned', profile_id=str(tmp_path), events={})
     for identity in ({}, {'user_id': 'reader', 'capabilities': []},

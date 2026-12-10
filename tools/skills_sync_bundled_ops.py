@@ -97,8 +97,8 @@ def ensure_bundled_skill(name: str) -> dict:
     # SKILL.md counts as present too.
     skill_md = dest / "SKILL.md"
     active = next((md.parent for md in ss._iter_active_skill_mds()
-                   if ss.read_skill_name(md, md.parent.name) == name), None) or (
-        dest if skill_md.is_file() and ss.read_skill_name(skill_md, name) == name else None)
+                   if ss.skill_name_of(md, md.parent.name) == name), None) or (
+        dest if skill_md.is_file() and ss.skill_name_of(skill_md, name) == name else None)
     if active is not None or name in ss._build_external_skill_index():
         return {"ok": True, "action": "present", "path": active, "message": ""}
     try:  # the hub's containment check: a symlinked category must not carry the copy out of skills/

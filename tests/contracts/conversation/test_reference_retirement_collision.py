@@ -31,7 +31,7 @@ def test_worker_tombstone_collision_rolls_back_retirement(backend, scope_a, reus
         store_a.admissions.cancel(epoch=epoch, admission_id=admission.admission_id)
         worker = dict(epoch=epoch, execution_id=execution_id, session_id=sid, generation=0)
         store_a.worker_executions.register(**worker, kind=WorkerKind.COMPUTE, adoption_secret="adoption-" + sid)
-        store_a.worker_executions.record_usage(**worker, sequence=1, input_tokens=1)
+        store_a.worker_executions.persist_operation(**worker, sequence=1, operation="usage.main", payload={"input_tokens": 1})
         store_a.worker_executions.finish(**worker, sequence=2)
         if sid == "new-session" and reuse:
             before = _evidence(store_a, sid, worker, admission.admission_id)
@@ -42,7 +42,7 @@ def test_worker_tombstone_collision_rolls_back_retirement(backend, scope_a, reus
                 assert _evidence(store_a, sid, worker, admission.admission_id) == before
                 assert before[1] == {"text": sid}
                 # Both receipts are still stored: their exact retries replay without re-applying.
-                store_a.worker_executions.record_usage(**worker, sequence=1, input_tokens=1)
+                store_a.worker_executions.persist_operation(**worker, sequence=1, operation="usage.main", payload={"input_tokens": 1})
                 store_a.worker_executions.finish(**worker, sequence=2)
                 assert store_a.sessions.get(sid).input_tokens == 1
         else:

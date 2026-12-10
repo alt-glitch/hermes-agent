@@ -29,6 +29,7 @@ from tests.gateway.fixtures.storage_handles import close_storage_handles, storag
 from agent.subagents import background as ad
 from tui_gateway import server
 from tui_gateway.transport import bind_transport, reset_transport
+from tests._fixtures.skills_root import skills_root_at
 
 
 _NO_LEDGER_WORK = types.SimpleNamespace(pending_ledger_status=lambda _key: None)  # no ledger holds work
@@ -3140,10 +3141,9 @@ def test_expand_skill_invocation_for_replay_round_trips_the_projection(
         "---\nname: worktree-kickoff\ndescription: Spin up a worktree\n---\n\n"
         "# kickoff\n\nSPIN UP A WORKTREE, never the primary checkout.\n"
     )
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", skills_dir)
+    skills_root_at(skills_dir)
     monkeypatch.setattr(skill_utils, "get_external_skills_dirs", lambda *a, **k: [])
-    monkeypatch.setattr(skill_commands, "_skill_commands_by_key", {})
-    skill_commands.scan_skill_commands()
+    skill_commands.get_skill_commands()
 
     expanded = server._expand_skill_invocation_for_replay(
         "/worktree-kickoff fix it", "task-1"
@@ -3158,7 +3158,6 @@ def test_expand_skill_invocation_for_replay_leaves_ordinary_text_alone(monkeypat
     from agent import skill_utils
 
     monkeypatch.setattr(skill_utils, "get_external_skills_dirs", lambda *a, **k: [])
-    monkeypatch.setattr(skill_commands, "_skill_commands_by_key", {})
 
     assert server._expand_skill_invocation_for_replay("just words", "t") == "just words"
     # A core slash command is not a skill — nothing to expand.
@@ -3186,11 +3185,9 @@ def _two_repo_project_skill_sessions(tmp_path, monkeypatch) -> tuple[Path, Path]
     (home / "config.yaml").write_text(
         f"skills:\n  external_dirs: []\n  trusted_project_dirs: ['{repo_a}', '{repo_b}']\n")
     monkeypatch.setenv("HERMES_HOME", str(home))
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", home / "skills")
+    skills_root_at(home / "skills")
     monkeypatch.setattr(skill_utils, "_skills_cfg", lambda: {
         "external_dirs": [], "trusted_project_dirs": [str(repo_a), str(repo_b)]})
-    skill_utils._external_dirs_cache_clear()
-    monkeypatch.setattr(skill_commands, "_skill_commands_by_key", {})
     # Launch shape: process cwd and TERMINAL_CWD both point at a non-project dir (the resolved placeholder).
     elsewhere = tmp_path / "home-dir"
     elsewhere.mkdir()

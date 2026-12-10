@@ -12,24 +12,24 @@ import threading
 
 
 def watch_file_lock_contention(monkeypatch) -> threading.Event:
-    """An event set when any thread is refused by ``hermes_cli.auth._file_lock``.
+    """An event set when any thread is refused by ``providers.creds.store.file_lock``.
 
-    ``_file_lock`` retries a non-blocking ``_kernel_lock`` while another holder has the file, so the
+    ``file_lock`` retries a non-blocking ``_kernel_lock`` while another holder has the file, so the
     first contention error is the proof that a second writer is waiting."""
-    from hermes_cli import auth
+    from providers.creds import store
 
     contended = threading.Event()
-    real_kernel_lock = auth._kernel_lock
+    real_kernel_lock = store._kernel_lock
 
     def kernel_lock(lock_file, acquire):
         try:
             return real_kernel_lock(lock_file, acquire)
         except OSError as exc:
-            if acquire and auth._is_lock_contention(exc):
+            if acquire and exc.errno in store._CONTENTION:
                 contended.set()
             raise
 
-    monkeypatch.setattr(auth, "_kernel_lock", kernel_lock)
+    monkeypatch.setattr(store, "_kernel_lock", kernel_lock)
     return contended
 
 

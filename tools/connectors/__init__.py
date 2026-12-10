@@ -14,7 +14,6 @@ import importlib
 # name -> module owning it: the single source of truth for __all__ and __getattr__.
 _LAZY_EXPORTS: dict[str, str] = {
     "CONNECTOR_BATCH_SENTINEL": "tools.connectors.gateway.names",
-    "MANAGE_CONNECTIONS_SCHEMA": "tools.connectors.tool",
     "connector_describe": "tools.connectors.gateway.bridge",
     "connector_search_hits": "tools.connectors.gateway.bridge",
     "connectors_available": "tools.connectors.gateway.config",

@@ -920,7 +920,6 @@ async def test_handoff_into_bound_dm_topic_rebinds_the_topic(tmp_path):
 @pytest.mark.asyncio
 async def test_auto_generated_title_renames_bound_telegram_topic(tmp_path):
     db = storage_handle(tmp_path)
-    db.routing.prepare_topic_storage()
     seed_session(db, "sess-topic", "telegram", user_id="208214988")
     db.routing.bind_topic(
         chat_id="208214988",

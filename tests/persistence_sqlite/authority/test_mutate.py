@@ -1,4 +1,4 @@
-"""``SessionRuntimeRepository.mutate`` and ``prepare_mutation`` on SQLite: a value that is no command refuses
+"""``SQLiteSessionRuntimeRepository.mutate`` and ``prepare_mutation`` on SQLite: a value that is no command refuses
 ``invalid_params``, the branch publish reads a route's profile as the shared key parser does, and each command and the
 prepare are one write transaction that a failure right after its first mutating statement leaves unchanged.
 """

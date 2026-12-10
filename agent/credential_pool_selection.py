@@ -3,16 +3,19 @@
 early-reopen quota probe that may lift a cooldown during selection."""
 from __future__ import annotations
 
+import atexit
 import contextlib
 import importlib
 import logging
 import random
 import threading
+import weakref
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, TYPE_CHECKING, TypeVar
 
 from hermes_constants import get_hermes_home
+from providers.creds import store as creds_store
 
 
 def _unavailable_probe_atomic_write(_path: str | Path, _size: int = 0) -> None:
@@ -62,10 +65,34 @@ def borrowed_pool_root(provider: str) -> Optional[Path]:
     return None
 
 
+_unflushed: weakref.WeakSet[Any] = weakref.WeakSet()
+_flush_registered = False
+
+
+def _flush_at_exit(pool: Any) -> None:
+    """Remember *pool* as holding use counts auth.json has not seen; one atexit hook writes them all."""
+    global _flush_registered
+    _unflushed.add(pool)
+    if not _flush_registered:
+        _flush_registered = True
+        atexit.register(_flush_counts)
+
+
+def _flush_counts() -> None:
+    for pool in list(_unflushed):
+        try:
+            pool._persist()
+        except Exception:  # exit path: a busy or unwritable store loses only counters
+            logger.debug("credential pool %s: could not flush use counts at exit", pool.provider, exc_info=True)
+    _unflushed.clear()
+
+
 class CredentialPoolSelectionMixin:
     # The store's view of each row this pool owns, as last read or written (id -> health stamp), or None while it holds
     # rows it does not own (a profile reading the root's pool through the fallback), whose membership it never decides.
     _store_seen: Optional[dict] = None
+    # ``providers.creds.store.signature()`` when this pool last read or wrote the store.
+    _seen_signature: Optional[tuple] = None
 
     @contextlib.contextmanager
     def _store_synced(self, *, counters: bool = False) -> Iterator[None]:
@@ -85,6 +112,7 @@ class CredentialPoolSelectionMixin:
             return
         with _auth_store_lock():
             self._adopt_store_rows(_entry_ids(read_credential_pool(self.provider)), counters=counters)
+            self._seen_signature = creds_store.signature()
             yield
 
     @contextlib.contextmanager
@@ -301,6 +329,8 @@ class CredentialPoolSelectionMixin:
         """After a write: take the rows the store overrode with a peer's newer token pair."""
         from agent.credential_pool import PooledCredential
         from hermes_cli import auth as auth_mod
+        _unflushed.discard(self)
+        self._seen_signature = creds_store.signature()
         rows = auth_mod._entry_ids(written)
         read_fingerprints = getattr(self._persisted_token_pairs, "fingerprints", {})
         self._persisted_token_pairs = auth_mod._token_pairs_by_id(written)
@@ -337,13 +367,12 @@ class CredentialPoolSelectionMixin:
         self, *, model: Optional[str] = None, endpoint_url: Optional[str] = None,
     ) -> tuple[Optional[PooledCredential], list[PooledCredential]]:
         with self._lock:
-            if self._store_seen is None:
-                return self._select_unlocked(model=model, endpoint_url=endpoint_url)
-            # Refresh due tokens first (network, outside the store lock), then pick and record the pick
-            # in one store transaction, so runtimes resolving at once each see the others' uses.
-            self._available_entries(clear_expired=True, refresh=True, model=model)
-            with self._store_synced(counters=True):
-                return self._select_unlocked(model=model, endpoint_url=endpoint_url)
+            # A pick writes nothing (use counts flush with the next status write or at exit), so the store
+            # is re-read only when another writer changed it since this pool last looked.
+            if self._store_seen is not None and creds_store.signature() != self._seen_signature:
+                with self._store_synced():
+                    pass
+            return self._select_unlocked(model=model, endpoint_url=endpoint_url)
 
     def _select_unlocked(
         self, *, refresh: bool = True, count: bool = True, model: Optional[str] = None,
@@ -450,19 +479,17 @@ class CredentialPoolSelectionMixin:
         return available[0]
 
     def _record_pick(self, entry: PooledCredential, available: list[PooledCredential], *, count: bool = True) -> PooledCredential:
+        """Count the pick (``least_used``'s baseline) and move the round-robin order, in memory only: a model
+        call never waits on a disk write. The counts reach auth.json with the pool's next write or at exit."""
         from agent.credential_pool import STRATEGY_ROUND_ROBIN
-        # Count the selection under every strategy: the counter is ``least_used``'s baseline. A pool
-        # that owns its rows saves it now, so the next runtime (a new chat, a one-shot run) starts from
-        # it; a borrowed pool keeps it in memory rather than copying the root's rows into the profile.
         if count:
             entry = self._adopt(entry, persist=False, request_count=entry.request_count + 1)
-        rotate = self._strategy == STRATEGY_ROUND_ROBIN and len(available) > 1
-        if rotate:
+            if self._store_seen is not None:  # a borrowed pool keeps root's rows out of the profile
+                _flush_at_exit(self)
+        if self._strategy == STRATEGY_ROUND_ROBIN and len(available) > 1:
             rotated = [candidate for candidate in self._entries if candidate.id != entry.id]
             rotated.append(replace(entry, priority=len(self._entries) - 1))
             self._entries = [replace(candidate, priority=idx) for idx, candidate in enumerate(rotated)]
-        if rotate or (count and self._store_seen is not None):
-            self._persist()
             entry = self._find(lambda candidate: candidate.id == entry.id) or entry
         self._current_id = entry.id
         return entry

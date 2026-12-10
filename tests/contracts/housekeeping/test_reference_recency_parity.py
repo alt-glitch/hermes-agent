@@ -7,7 +7,6 @@ import pytest
 from persistence.conversation.messages import NewMessage
 from persistence.conversation.sessions import NewSession
 from persistence.housekeeping.maintenance import PruneCriteria
-from tests.contracts._reference.conversation import sessions
 from tests.contracts._scopes import MEDIA_ROOT
 
 
@@ -17,7 +16,6 @@ def test_archive_and_prune_use_activity(backend, scope_a, monkeypatch, touch):
     now = datetime(2027, 1, 15, 8, tzinfo=UTC)
     old = now - timedelta(days=10)
     monkeypatch.setattr("time.time", lambda: old.timestamp())
-    monkeypatch.setattr(sessions, "_now", lambda: old)
     store_a.sessions.create(NewSession("recency", "cli"))
     store_a.messages.append("recency", NewMessage("user", "old", timestamp=old.timestamp()))
     if touch:
@@ -37,7 +35,6 @@ def test_started_at_is_only_the_fallback_when_no_activity_or_message_stamp_exist
     now = datetime(2027, 1, 15, 8, tzinfo=UTC)
     old, started = now - timedelta(days=10), now - timedelta(hours=1)
     monkeypatch.setattr("time.time", lambda: started.timestamp())
-    monkeypatch.setattr(sessions, "_now", lambda: started)
     store_a.sessions.create(NewSession("imported-history", "cli"))
     store_a.sessions.create(NewSession("no-messages", "cli"))
     monkeypatch.setattr("time.time", lambda: old.timestamp())

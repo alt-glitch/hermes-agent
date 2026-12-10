@@ -1,4 +1,4 @@
-"""Contract cases for ``persistence.gateway.hosted_rooms.HostedRoomPeerRepository``: room links, grant revocations, owed and held grant revokes, peer reservations and remote-run receipts.
+"""Contract cases for ``SQLiteHostedRoomPeerRepository``: room links, grant revocations, owed and held grant revokes, peer reservations and remote-run receipts.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs. The cases pin the link cap, the revocation fence (``expires_at`` and ``revoked_before`` only grow), the reservation ranking (a newer epoch, or the same epoch under another gateway, outranks a claim), and the receipt replay rule.
 """

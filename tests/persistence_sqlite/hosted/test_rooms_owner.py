@@ -1,4 +1,4 @@
-"""The ``HostedRoomRepository`` verbs on the bound profile's ``state.db`` with no placement: owner claims and reads, the owner claim inside ``create_room``, transport bindings, the two member-session verbs and the hosted member check, under a real ``runtime_epoch``."""
+"""The ``SQLiteHostedRoomRepository`` verbs on the bound profile's ``state.db`` with no placement: owner claims and reads, the owner claim inside ``create_room``, transport bindings, the two member-session verbs and the hosted member check, under a real ``runtime_epoch``."""
 
 from __future__ import annotations
 

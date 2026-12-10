@@ -1,4 +1,4 @@
-"""Contract cases for the subagent-record verbs of the delegation ledger (``persistence.authority.subagents.SubagentLedger`` on ``CoordinationRepository``).
+"""Contract cases for the subagent-record verbs of the delegation ledger (``SQLiteCoordinationRepository`` on ``SQLiteCoordinationRepository``).
 
 Rows are seeded through ``put_subagent`` and every write is read back through ``get_subagent``. Times are injected through ``now``; ``updated_at`` anchors are the values a seeding write stamped.
 """

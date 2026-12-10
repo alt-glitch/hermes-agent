@@ -1,4 +1,4 @@
-"""Contract cases for the conversation reads ``LineageRepository.is_compression_child``, ``SessionRepository.records_created_surface`` and ``SessionRepository.last_active``, and the ``last_active`` the listings carry."""
+"""Contract cases for the conversation reads ``SQLiteLineageRepository.is_compression_child``, ``SQLiteSessionRepository.records_created_surface`` and ``SQLiteSessionRepository.last_active``, and the ``last_active`` the listings carry."""
 
 from __future__ import annotations
 

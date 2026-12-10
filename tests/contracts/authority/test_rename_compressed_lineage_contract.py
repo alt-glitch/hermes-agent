@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from persistence import CapabilityUnsupported, FenceStale, StaleFenceKind
+from persistence import FenceStale, StaleFenceKind
 from persistence.authority import runtime as rt
 from persistence.authority.bindings import local_session_id
 from persistence.conversation.sessions import CANONICAL_BOT_CHAT_TITLE, END_REASON_COMPRESSION, NewSession, SessionQuery, TitleSource
@@ -119,11 +119,6 @@ def test_a_rotating_compress_moves_the_name_to_the_new_segment(backend, scope_a)
     snapshot = store.runtime.prepare_mutation(epoch, **fence)
     values = {"in_place": False, "messages": [{"role": "user", "content": "hi"}], "summary": "s"}
     compress = dict(fence, prepared=rt.PreparedMutation(snapshot, values), owner=None)
-    if getattr(backend, "refuses_rotating_publication", False):
-        # Reference limit: past its fence the reference refuses the publication itself (module docstring of mutation_commands).
-        with pytest.raises(CapabilityUnsupported):
-            store.runtime.mutate(epoch, **compress)
-        pytest.skip("backend does not declare rotating publications: the fence ran, the publication refused CapabilityUnsupported")
     child = store.runtime.mutate(epoch, **compress).result["target_session_id"]
     # CONTRACT: a rotation moves the conversation's name onto its live segment.
     assert (store.sessions.get(child).title, store.sessions.get(sid).title) == ("Named chat", None)

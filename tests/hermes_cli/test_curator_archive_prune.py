@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 
@@ -57,7 +58,7 @@ def test_purge_ages_an_archive_from_when_it_was_archived(tmp_path, monkeypatch):
     # A stale archived_at (left by a manual un-archive + re-archive) must not beat the fresh mtime.
     usage = skill_usage.load_usage()
     usage["old-helper"]["archived_at"] = "2000-01-01T00:00:00+00:00"
-    assert skill_usage.save_usage(usage)
+    (tmp_path / "skills" / ".usage.json").write_text(json.dumps(usage), encoding="utf-8")
 
     assert curator_cli._cmd_purge(_ns(days=30, dry_run=False, yes=True)) == 0
     assert (tmp_path / "skills" / ".archive" / "old-helper" / "SKILL.md").is_file()
@@ -93,7 +94,7 @@ def test_purge_prefers_recorded_archived_at_over_a_stale_dir_mtime(tmp_path, mon
     usage = skill_usage.load_usage()
     usage["huggingface-accelerate"] = {
         "state": skill_usage.STATE_ARCHIVED, "archived_at": usage["legacy"]["archived_at"]}
-    assert skill_usage.save_usage(usage)
+    (tmp_path / "skills" / ".usage.json").write_text(json.dumps(usage), encoding="utf-8")
 
     assert curator_cli._cmd_purge(_ns(days=30, dry_run=False, yes=True)) == 0
     assert (archived / "SKILL.md").is_file()

@@ -9,6 +9,7 @@ process recorded meanwhile.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import textwrap
@@ -40,10 +41,10 @@ _WRITER = textwrap.dedent("""
 
 
 def _seed(lock: HubLockFile, names: list[str]) -> None:
-    lock.save({"version": 1, "installed": {
+    lock.path.write_text(json.dumps({"version": 1, "installed": {
         name: {"source": "github", "identifier": f"o/r/{name}", "install_path": name, "files": ["SKILL.md"]}
         for name in names
-    }})
+    }}))
 
 
 def test_concurrent_processes_keep_every_install_and_tap(tmp_path):
@@ -73,7 +74,7 @@ def test_reader_mid_save_sees_complete_hub_state(tmp_path):
     lock = HubLockFile(lock_path)
     taps = TapsManager(taps_path)
     _seed(lock, ["alpha", "beta"])
-    taps.save([{"repo": "o/one", "path": "skills/"}])
+    taps_path.write_text(json.dumps({"taps": [{"repo": "o/one", "path": "skills/"}]}))
     seen = []
 
     with observe_file_writes(lambda: seen.append((sorted(HubLockFile(lock_path).load()["installed"]),

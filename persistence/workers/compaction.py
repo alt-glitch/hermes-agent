@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 __all__ = [
     "WorkerArchiveResult",
     "WorkerCompaction",
-    "WorkerCompactionVerbs",
     "WorkerCompressionPublication",
     "WorkerPublishResult",
 ]
@@ -98,17 +97,3 @@ class WorkerPublishResult:
     annotations: tuple[RowAnnotation, ...]
 
 
-class WorkerCompactionVerbs(Protocol):
-    """The worker's row-carrying compression writes on its session ``session_id``."""
-
-    def compact_transcript(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, compaction: WorkerCompaction) -> WorkerArchiveResult:
-        """``compression.archive``: the owner's in-place compaction (``archive_and_compact``) on the worker's session. Checks before it: the rows; ``carried_messages`` a list of dicts; ``covered_ids`` positive ints; ``unresolved_held`` and ``held_for_cas`` lists of dicts; both watermarks non-negative ints; a non-None ``lock_holder`` within the text bound; patch keys within the sidecar set; ``tail_count`` a non-negative int. A lost compression lease is :class:`persistence.CompressionInProgress` and a rewritten ``held_for_cas`` row :class:`persistence.HeldRowRewritten`; both commit nothing."""
-        ...
-
-    def publish_compression_child(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, publication: WorkerCompressionPublication) -> WorkerPublishResult:
-        """``compression.publish``: ``child_session_id`` and ``compression_lock_holder`` within the text bound, both watermarks non-negative ints, ``require_compression_lease`` True, ``require_lease_refresh`` a bool, ``lease_ttl_seconds`` in ``[0.1, 3600]``, the rows; a non-None ``source``, ``cwd`` or ``profile_name`` unequal to the parent's, a lineage marker unequal to the parent's, or an existing child id is ``permission_denied``; no registered or running worker on the parent is ``stale_generation``. In one transaction: the owner's publication body (lease refresh and check, :class:`persistence.CompressionBusy`; the parent's closure, :class:`persistence.CompressionPublishRefused`; the child row and its rows), the goal, heartbeat and loop state moved to the child, the child's runtime generation set to the worker's, the worker moved onto the child, and its started or unknown admissions whose lineage ends at the parent extended by the child. An identical replay addressed to the parent after the move resolves through the recorded assignment."""
-        ...
-
-    def append_compression_transcript(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, messages: Sequence[WorkerMessage], compression_lock_holder: str | None, turn_lease_holder: str | None, turn_lease_ttl_seconds: float) -> WorkerAppendResult:
-        """``compression.append``: the rows; non-None holders within the text bound; ``turn_lease_ttl_seconds`` in ``[0.1, 3600]``; then the transcript append under the compression lock and the turn lease (``TurnLeaseLost``, ``CompressionInProgress``, ``CompressionClosed``, ``CompressionBusy``). Backend lease reclaim: a stale compression lock or turn lease whose holder process is dead is deleted inside the append guard."""
-        ...

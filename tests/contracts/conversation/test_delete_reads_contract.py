@@ -1,6 +1,6 @@
 """Contract cases for what a session delete leaves readable.
 
-Seeding uses public protocol operations only (``sessions.create``, ``messages.append``, ``usage.queue_usage``), and assertions read back through ``messages.read_transcript`` and ``usage.usage_totals`` after ``persistence.conversation.sessions.SessionRepository.delete``.
+Seeding uses public protocol operations only (``sessions.create``, ``messages.append``, ``usage.queue_usage``), and assertions read back through ``messages.read_transcript`` and ``usage.usage_totals`` after ``SQLiteSessionRepository.delete``.
 """
 
 from __future__ import annotations

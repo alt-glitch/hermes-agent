@@ -13,6 +13,54 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 
+@dataclass(frozen=True, slots=True)
+class FileStat:
+    """What a backend reports about one path at one instant.
+
+    ``exists`` is None when the backend could not answer. ``version`` is ``(st_dev, st_ino, size,
+    mtime, ctime, sha256 digest)`` of a regular file, None for anything else or when the backend
+    lacks the tools to compute it; two versions compare equal only when taken from the same backend.
+    """
+    exists: Optional[bool]
+    version: Optional[tuple] = None
+
+    @property
+    def metadata(self) -> Optional[tuple]:
+        return None if self.version is None else self.version[:-1]
+
+    @property
+    def mtime(self) -> Optional[int]:
+        return None if self.version is None else self.version[3]
+
+
+_VERSION_LINE = re.compile(r"F (\d+) (\d+) (\d+) (\d+) (\d+) ([0-9a-f]{64})")
+
+
+def parse_file_stat(line: Optional[str]) -> FileStat:
+    """A ``FileStat`` from one ``FILE_STAT_SCRIPT`` reply line (``M``, ``E`` or ``F <fields>``)."""
+    if line == "M":
+        return FileStat(False)
+    if line is None or not line.startswith(("E", "F")):
+        return FileStat(None)
+    match = _VERSION_LINE.fullmatch(line)
+    if match is None:
+        return FileStat(True)
+    *ints, digest = match.groups()
+    return FileStat(True, (*map(int, ints), bytes.fromhex(digest)))
+
+
+# Shell body answering ``FileStat`` for the path in ``$p``: ``M`` (absent), ``E`` (an entry that is not
+# a regular file, a dangling link included) or ``F dev ino size mtime ctime sha256``; a backend without
+# GNU/busybox ``stat -c`` or a sha256 tool prints a short ``F`` line, which parses as "version unknown".
+FILE_STAT_SCRIPT = (
+    'if [ -f "$p" ]; then '
+    "v=$(stat -L -c '%d %i %s %Y %Z' -- \"$p\" 2>/dev/null); "
+    'if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum < "$p" 2>/dev/null); '
+    'elif command -v shasum >/dev/null 2>&1; then h=$(shasum -a 256 < "$p" 2>/dev/null); else h=; fi; '
+    'echo "F $v ${h%% *}"; '
+    'elif [ -e "$p" ] || [ -L "$p" ]; then echo E; else echo M; fi')
+
+
 @dataclass
 class ReadResult:
     """Result from reading a file."""

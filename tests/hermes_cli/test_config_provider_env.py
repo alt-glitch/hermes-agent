@@ -185,7 +185,7 @@ _SAFE_CATALOG = """
     else:
         _bind_worker_config({})
     import providers
-    providers._BUNDLED_PLUGINS_DIR = Path(sys.argv[2])
+    providers._bundled_plugin_dirs = lambda: sorted(d for d in Path(sys.argv[2]).iterdir() if d.is_dir())
     import hermes_cli.config as cfg
     present = "MARKPLUG_API_KEY" in cfg.OPTIONAL_ENV_VARS
     print(json.dumps({"present": present}))

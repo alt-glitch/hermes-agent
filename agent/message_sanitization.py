@@ -8,6 +8,7 @@ characters that would crash ``json.dumps`` in the OpenAI SDK or be rejected upst
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 import json
 import logging
 import re
@@ -17,6 +18,7 @@ from typing import Any, Callable, Iterable, NamedTuple
 from agent.agent_runtime_helpers_placeholders import _INTERRUPTED_PLACEHOLDER, hidden_interrupt_placeholder_row
 from agent.message_metadata import DB_ROW_SNAPSHOT
 from agent.vision_message_prep import _provider_model_key
+from providers.wire.args import canonical as canonical_args, repair as repair_args
 from session_rules.turns import _tc_field, coalesce_tool_call_id
 from session_rules.turns import _IMAGE_PART_TYPES
 
@@ -157,81 +159,15 @@ def sanitize_outbound_kwargs(agent: Any, api_kwargs: dict) -> None:
         _sanitize_structure_non_ascii(api_kwargs)
 
 
-def _escape_invalid_chars_in_json_strings(raw: str) -> str:
-    """Escape literal control chars (0x00-0x1F) inside JSON string values as ``\\uXXXX``
-    (for llama.cpp-style output mixing control chars with other malformations)."""
-    out: list[str] = []
-    in_string = False
-    i = 0
-    while i < len(raw):
-        ch = raw[i]
-        if in_string and ch == "\\" and i + 1 < len(raw):
-            out.append(raw[i:i + 2])
-            i += 2
-            continue
-        if ch == '"':
-            in_string = not in_string
-        out.append(f"\\u{ord(ch):04x}" if in_string and ord(ch) < 0x20 else ch)
-        i += 1
-    return "".join(out)
-
-
 # When a repair rewrites arguments to "{}", the WARNING log is the last surviving copy of
 # content that can hold real user data (a truncated write_file), so bound it generously.
 _FULL_ARGS_LOG_BOUND = 100_000
 
 
-def _loads_ok(text: str) -> bool:
-    try:
-        json.loads(text)
-        return True
-    except json.JSONDecodeError:
-        return False
-
-
-_JSON_CLOSERS = {"{": "}", "[": "]"}
-
-
-def _rebalance_json_closers(raw: str) -> str | None:
-    """Close a JSON prefix's open braces/brackets in stack order, ignoring delimiters
-    inside string values (``{"code": "}"}`` keeps one open brace, not a balanced
-    document). A closer that does not match the stack top but does match a deeper opener
-    gets the missing inner closers inserted BEFORE it: ``{"a": [{"b": 1}}`` → the model
-    dropped the ``]`` and let the neighbouring ``}`` close in its place, so the counts
-    balance and nothing can be appended. ``None`` when the text ends inside an
-    unterminated string — that content is unrecoverable and must not be guessed.
-    """
-    out: list[str] = []
-    stack: list[str] = []
-    in_string = False
-    i, n = 0, len(raw)
-    while i < n:
-        ch = raw[i]
-        if in_string:
-            if ch == "\\":
-                out.append(raw[i:i + 2])
-                i += 2
-                continue
-            if ch == '"':
-                in_string = False
-        elif ch == '"':
-            in_string = True
-        elif ch in _JSON_CLOSERS:
-            stack.append(ch)
-        elif ch in "}]" and ch in (_JSON_CLOSERS[o] for o in stack):
-            while _JSON_CLOSERS[stack[-1]] != ch:
-                out.append(_JSON_CLOSERS[stack.pop()])
-            stack.pop()
-        out.append(ch)
-        i += 1
-    if in_string:
-        return None
-    return "".join(out) + "".join(_JSON_CLOSERS[ch] for ch in reversed(stack))
-
-
 def _repair_tool_call_arguments(raw_args: str, tool_name: str = "?") -> str:
-    """Repair malformed tool_call argument JSON (truncation, trailing commas, Python ``None``,
-    control chars); ``"{}"`` if unrepairable so the request succeeds. Repairs log at WARNING."""
+    """Repair malformed tool_call argument JSON (trailing commas, missing closers after a finished
+    value, Python ``None``, control chars); ``"{}"`` if unrepairable so the request succeeds.
+    Repairs log at WARNING."""
     raw_stripped = raw_args.strip() if isinstance(raw_args, str) else ""
 
     if not raw_stripped:
@@ -242,43 +178,22 @@ def _repair_tool_call_arguments(raw_args: str, tool_name: str = "?") -> str:
         logger.warning("Sanitized Python-None tool_call arguments for %s", tool_name)
         return "{}"
 
-    # Pass 0: strict=False accepts literal control chars inside strings (the most common
-    # local-model case) and re-serialises to wire-valid JSON.
+    # strict=False accepts literal control chars inside strings (the most common local-model
+    # case); number tokens stay as written, so 1e400 never becomes the invalid Infinity.
     try:
-        reserialised = json.dumps(json.loads(raw_stripped, strict=False), separators=(",", ":"))
+        reserialised = canonical_args(raw_stripped, sort_keys=False, strict=False)
         if reserialised != raw_stripped:
             logger.warning("Repaired unescaped control chars in tool_call arguments for %s", tool_name)
         return reserialised
-    except (json.JSONDecodeError, TypeError, ValueError):
+    except ValueError:
         pass
 
-    # Passes 2-4: strip trailing commas, close unclosed structures, trim excess closers
-    # (bounded). Bracket counting is string-aware: delimiters inside string values
-    # ({"code": "}"}) are not structure, and the closers land in stack order — a truncated
-    # {"items": [{"n": 1}, {"n": 2 needs "}]}" appended, and a misnested
-    # {"a": [{"b": 1}, {"c": 2}} needs "]" inserted before the misplaced "}".
-    fixed = re.sub(r",\s*([}\]])", r"\1", raw_stripped)
-    fixed = _rebalance_json_closers(fixed) or fixed
-    for _ in range(50):
-        if _loads_ok(fixed) or not (
-            (fixed.endswith('}') and fixed.count('}') > fixed.count('{'))
-            or (fixed.endswith(']') and fixed.count(']') > fixed.count('['))
-        ):
-            break
-        fixed = fixed[:-1]
-
-    if _loads_ok(fixed):
+    # Commas before closers, missing or misnested closers, control chars: only repairs that leave
+    # every key, string and number as written (providers.wire.args).
+    fixed = repair_args(raw_stripped)
+    if fixed is not None:
         logger.warning("Repaired malformed tool_call arguments for %s: %s → %s", tool_name, raw_stripped[:80], fixed[:80])
         return fixed
-
-    # Pass 5: escape control chars inside strings (strict=False alone fails when other
-    # malformations are present too), then retry.
-    escaped = _escape_invalid_chars_in_json_strings(fixed)
-    if escaped != fixed and _loads_ok(escaped):
-        logger.warning(
-            "Repaired control-char-laced tool_call arguments for %s: %s → %s", tool_name, raw_stripped[:80], escaped[:80],
-        )
-        return escaped
 
     logger.warning(
         "Unrepairable tool_call arguments for %s — replaced with empty object (was: %s)",
@@ -511,7 +426,6 @@ def strip_internal_markup(text: str | None) -> str | None:
 
 __all__ = [
     "_SURROGATE_RE",
-    "_escape_invalid_chars_in_json_strings",
     "_messages_carry_images",
     "_repair_tool_call_arguments",
     "_sanitize_messages_non_ascii",
@@ -813,17 +727,17 @@ def stale_thinking_reaches_wire(api_mode: Any, provider: Any, model: Any, base_u
 def _orphaned_tool_calls(messages: list[Any], i: int) -> bool:
     """True when assistant row *i* has a tool call whose result is not in the tool rows right after it:
     the converter strips that ``tool_use`` and so invalidates the turn's signed thinking."""
-    from agent.anthropic_message_convert import _sanitize_tool_id
+    from agent.anthropic_message_convert import _raw_tool_id
 
-    ids = {_sanitize_tool_id(tc.get("id") or "") for tc in messages[i].get("tool_calls") or [] if isinstance(tc, dict)}
-    if not ids:
+    calls = Counter(_raw_tool_id(tc.get("id")) for tc in messages[i].get("tool_calls") or [] if isinstance(tc, dict))
+    if not calls:
         return False
-    results: set = set()
+    results: Counter = Counter()
     for row in messages[i + 1:]:
         if not (isinstance(row, dict) and row.get("role") == "tool"):
             break
-        results.add(_sanitize_tool_id(row.get("tool_call_id") or ""))
-    return bool(ids - results)
+        results[_raw_tool_id(row.get("tool_call_id"))] += 1
+    return bool(calls - results)
 
 
 def _anthropic_thinking_fate(messages: list[Any]) -> list[str]:

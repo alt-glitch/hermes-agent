@@ -200,12 +200,12 @@ def test_boundary_guardrails_reject_invalid_slug_raw_secrets_mcp_remote_non_loop
 
 
 def test_messaging_approval_buttons_cron_fail_closed_and_prompt_cache_invariance():
-    from tools.schemas import _compute_tool_definitions
+    from tools import surface
     from tools.terminal_tool import set_approval_callback
 
     with reset_mcp_state(), RunningFakeHttpMcpServer() as srv:
         before_tools = json.dumps(
-            _compute_tool_definitions(enabled_toolsets=["connections"], quiet_mode=True),
+            list(surface.build(["connections"]).tools),
             sort_keys=True,
         )
 
@@ -254,7 +254,7 @@ def test_messaging_approval_buttons_cron_fail_closed_and_prompt_cache_invariance
         assert all(c["allow_permanent"] is False and c["allow_session"] is False for c in seen_calls)
 
         after_tools = json.dumps(
-            _compute_tool_definitions(enabled_toolsets=["connections"], quiet_mode=True),
+            list(surface.build(["connections"]).tools),
             sort_keys=True,
         )
         assert after_tools == before_tools

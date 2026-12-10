@@ -21,6 +21,7 @@ import pytest
 from gateway.config import GatewayConfig, Platform, PlatformConfig
 from gateway.platforms.event import MessageEvent
 from gateway.session import SessionEntry, SessionSource, build_session_key
+from tests._fixtures.skills_root import skills_root_at
 
 
 def _make_source() -> SessionSource:
@@ -97,9 +98,8 @@ def skills_env(tmp_path, monkeypatch):
     skills_dir = tmp_path / "skills"
     skills_dir.mkdir()
     import tools.skills_tool as skills_tool_module
-    monkeypatch.setattr(skills_tool_module, "SKILLS_DIR", skills_dir)
+    skills_root_at(skills_dir)
     import agent.skill_commands as skill_commands_mod
-    skill_commands_mod._skill_commands_by_key = {}
     return skills_dir
 
 

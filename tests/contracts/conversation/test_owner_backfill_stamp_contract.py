@@ -1,6 +1,6 @@
 """Contract cases for the owner backfill's two forms: ``backfill_session_owners()`` stamps the store's own profile, ``backfill_session_owners(stamp=...)`` stamps the owner the caller names, including on a store outside the profile tree, which has no owner of its own.
 
-Rows without an owner are created on the ownerless store or planted through the raw row seam; the rule is the ``SessionRepository.backfill_session_owners`` docstring.
+Rows without an owner are created on the ownerless store or planted through the raw row seam; the rule is the ``SQLiteSessionRepository.backfill_session_owners`` docstring.
 """
 
 from __future__ import annotations

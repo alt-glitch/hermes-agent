@@ -12,6 +12,7 @@ import pytest
 from agent import auxiliary_client as ac
 from agent import auxiliary_error_policy as aux_errors
 from agent.error_classifier import FailoverReason, classify_api_error
+from providers.errors import PAYMENT_ERROR
 
 
 class _Err(Exception):
@@ -30,7 +31,7 @@ def test_openrouter_limit_403_is_billing_for_main_loop_and_aux_ladder(body):
     # The aux ladder decides from the same verdict (one classifier, no drift).
     verdict = aux_errors.classify_attempt(exc, "openrouter")
     assert aux_errors.benches_provider(verdict)
-    assert aux_errors.fallback_label(aux_errors.Failure(exc, verdict)) == aux_errors.PAYMENT_ERROR
+    assert aux_errors.fallback_label(aux_errors.Failure(exc, verdict)) == PAYMENT_ERROR
 
 
 def test_absent_credentials_quarantine_is_debug_and_names_the_real_reason(caplog):

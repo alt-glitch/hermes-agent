@@ -13,11 +13,8 @@ pytest.importorskip("fastapi")
 def client(monkeypatch, _isolate_hermes_home):
     from starlette.testclient import TestClient
 
-    import hermes_state
     from hermes_cli.web_server import _SESSION_HEADER_NAME, _SESSION_TOKEN, app
-    from hermes_constants import get_hermes_home
 
-    monkeypatch.setitem(hermes_state.__dict__, "DEFAULT_DB_PATH", get_hermes_home() / "state.db")
     with TestClient(app, headers={_SESSION_HEADER_NAME: _SESSION_TOKEN}) as client:
         yield client
 

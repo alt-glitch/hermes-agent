@@ -18,6 +18,7 @@ from terminal_backends.credential_files import (
     register_credential_file,
     register_credential_files,
 )
+from tests._fixtures.skills_root import skills_root_at
 
 
 @pytest.fixture(autouse=True)
@@ -821,7 +822,7 @@ class TestSkillDeclaredAgentState:
         skill.write_text("---\nname: demo\ndescription: d\nrequired_credential_files:\n"
                          + "".join(f"  - {json.dumps(e)}\n" for e in declared) + "---\nBody\n")
         monkeypatch.setenv("HERMES_HOME", str(home))
-        monkeypatch.setattr("tools.skills_tool.SKILLS_DIR", home / "skills")
+        skills_root_at(home / "skills")
 
         result = json.loads(skill_view("demo"))
         sandbox: dict[str, bytes] = {}

@@ -49,6 +49,7 @@ __all__ = [
     "SessionRowMissing",
     "SessionWriteGuarded",
     "StaleFenceKind",
+    "StorageFault",
     "StoreContention",
     "StoreQuarantined",
     "StoreReplaced",
@@ -59,11 +60,31 @@ __all__ = [
     "busy_refusal",
 ]
 
+class StorageFault(Enum):
+    """Why a storage operation failed, as the user is told: ``cause`` is the classification's bucket (one of
+    :data:`PERSISTENCE_ERROR_CAUSES`) and ``code`` the stable string a GUI keys its notice on. A full disk shares the
+    ``disk`` cause with an unwritable one, so the guidance about writability still applies, and differs by code."""
+
+    LOCKED = ("locked", "storage_locked")
+    COMPRESSION = ("compression", "storage_busy")
+    COMPRESSION_CLOSED = ("compression_closed", "storage_session_rotated")
+    TURN_LEASE = ("turn_lease", "storage_busy")
+    CORRUPT = ("corrupt", "storage_corrupt")
+    FTS_INDEX = ("fts_index", "storage_index_corrupt")
+    REPLACED = ("replaced", "storage_replaced")
+    DELETED_WAL = ("deleted_wal", "storage_replaced")
+    DISK_FULL = ("disk", "disk_full")
+    DISK = ("disk", "storage_readonly")
+    SESSION_ROW_MISSING = ("session_row_missing", "storage_session_missing")
+    UNKNOWN = ("unknown", "storage_unavailable")
+
+    def __init__(self, cause: str, code: str) -> None:
+        self.cause = cause
+        self.code = code
+
+
 # Every bucket of the store's error classification; consumers enumerate this tuple.
-PERSISTENCE_ERROR_CAUSES = (
-    "locked", "compression", "compression_closed", "turn_lease", "corrupt", "fts_index",
-    "replaced", "deleted_wal", "disk", "session_row_missing", "unknown",
-)
+PERSISTENCE_ERROR_CAUSES = tuple(dict.fromkeys(fault.cause for fault in StorageFault))
 
 
 class PersistenceError(Exception):

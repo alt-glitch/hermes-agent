@@ -1,4 +1,4 @@
-"""Contract suite for ``UsageAnalytics`` (persistence/conversation/usage.py): the dashboard usage reads and the insights reads.
+"""Contract suite for ``SQLiteUsageAnalytics`` (persistence/conversation/usage.py): the dashboard usage reads and the insights reads.
 
 Seeds go through public verbs (``sessions.create``, ``usage.queue_usage`` then ``flush_usage``, ``usage.record_auxiliary_usage``, ``messages.append``) and the session row-dict seam (``started_at``, one NULL ``tool_call_count`` cell). Where the read defines no total order the rows compare as a multiset.
 """

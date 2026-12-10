@@ -32,7 +32,8 @@ def _child(coord, sid: str, unit: str, *, state=SubagentState.RESUMABLE, **docum
 def _delivered(coord, did: str) -> DelegationId:
     delegation_id = dispatch(coord, did)
     complete(coord, delegation_id)
-    assert coord.mark_delegation_delivered(delegation_id=delegation_id)
+    assert coord.claim_delivery(delegation_id=delegation_id, claim_id="c")
+    assert coord.complete_delivery(delegation_id=delegation_id, claim_id="c")
     return delegation_id
 
 

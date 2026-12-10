@@ -14,8 +14,9 @@ import pytest
 
 from agent.codex_runtime import run_codex_app_server_turn
 from agent.transports.codex_event_projector import CodexEventProjector
-from hermes_state import SessionDB
+from persistence_assembly import open_persistence, profile_scope
 from run_agent import AIAgent
+from tests.fixtures.storage_seed import seed_session
 
 _SECRET = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 _THOUGHT = f"I will use the token {_SECRET} to call the API."
@@ -50,11 +51,11 @@ def _tool_then_reply_turn() -> SimpleNamespace:
 
 def _run(tmp_path, turn) -> tuple[dict, list[tuple]]:
     db_path = tmp_path / "state.db"
-    db = SessionDB(db_path)
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     try:
-        db.create_session(session_id="s1", source="cli", model="codex")
+        seed_session(db, "s1", "cli", model="codex")
         agent = AIAgent(api_key="test-key", base_url="https://openrouter.ai/api/v1", quiet_mode=True,
-                        skip_context_files=True, skip_memory=True, session_db=db, session_id="s1")
+                        skip_context_files=True, skip_memory=True, session_db=db, persistence=db, session_id="s1")
         agent._session_db_created = True
         agent._codex_session = MagicMock()
         agent._codex_session.run_turn.return_value = turn
@@ -104,12 +105,11 @@ def test_final_reply_with_a_secret_stays_the_visible_final_row(tmp_path, monkeyp
     monkeypatch.setattr("agent.redact._REDACT_ENABLED", True, raising=False)
     turn = _projected_turn({"type": "agentMessage", "id": "a0", "text": "Checking."},
                            {"type": "agentMessage", "id": "a1", "text": _REPLY})
-    db_path = tmp_path / "state.db"
-    db = SessionDB(db_path)
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     try:
-        db.create_session(session_id="s1", source="cli", model="codex")
+        seed_session(db, "s1", "cli", model="codex")
         agent = AIAgent(api_key="test-key", base_url="https://openrouter.ai/api/v1", quiet_mode=True,
-                        skip_context_files=True, skip_memory=True, session_db=db, session_id="s1")
+                        skip_context_files=True, skip_memory=True, session_db=db, persistence=db, session_id="s1")
         agent._session_db_created = True
         agent._codex_session = MagicMock()
         agent._codex_session.run_turn.return_value = turn

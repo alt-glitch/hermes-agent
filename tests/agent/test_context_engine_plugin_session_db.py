@@ -1,13 +1,11 @@
-"""A plugin context engine binds the deprecated ``hermes_state.SessionDB`` over the agent's profile, the object main
-handed it as ``session_db``, and gets the agent's store as ``persistence`` in each hook that accepts that keyword; the
-built-in compressor keeps the agent's store handle."""
+"""A plugin context engine binds the agent's store handle as ``session_db`` and gets it again as ``persistence`` in each
+hook that accepts that keyword; the built-in compressor keeps the agent's store handle."""
 
 import warnings
 from unittest.mock import patch
 
 import pytest
 
-import hermes_state
 from agent.context_engine import ContextEngine
 from agent.conversation_compression import _adopt_live_compression_child
 from persistence_assembly import open_persistence, profile_scope
@@ -16,7 +14,7 @@ from tests.fixtures.storage_seed import seed_messages, seed_session
 
 
 class _PluginEngine(ContextEngine):
-    """A plugin engine that reads its bound session through main's ``SessionDB.get_session``."""
+    """A plugin engine that reads its bound session through the store handle it is given."""
 
     def __init__(self):
         super().__init__()
@@ -37,7 +35,7 @@ class _PluginEngine(ContextEngine):
         return messages
 
     def bind_session_state(self, session_db=None, session_id=""):
-        self.bound.append((session_db, session_db.get_session(session_id)))
+        self.bound.append((session_db, session_db.sessions.get(session_id)))
 
     def on_session_start(self, session_id, **kwargs):
         self.started.append((session_id, kwargs))
@@ -73,26 +71,21 @@ def store():
     handle.close()
 
 
-def test_a_plugin_engine_binds_the_deprecated_session_db_and_reads_mains_answer(monkeypatch, store):
-    monkeypatch.setattr(hermes_state, "_warned", False)
+def test_a_plugin_engine_binds_the_agents_store_and_is_not_warned(store):
     engine = _PluginEngine()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         agent = _agent(store, "s1", engine)
-    [warning] = [w for w in caught if w.category is DeprecationWarning]
-    text = str(warning.message)
-    assert f"{__name__}._PluginEngine" in text and "persistence=" in text and "v0.27.0" in text
     try:
+        assert [w for w in caught if w.category is DeprecationWarning] == []
         [(session_db, row)] = engine.bound
-        assert isinstance(session_db, hermes_state.SessionDB)
-        assert row == store.sessions.get("s1").as_session_row()
-        assert (row["id"], row["source"], row["model"], row["title"]) == ("s1", "cli", "m1", "alpha plan")
+        assert session_db is store
+        assert (row.session_id, row.source, row.model, row.title) == ("s1", "cli", "m1", "alpha plan")
     finally:
         agent.close()
 
 
-def test_compression_adoption_hands_a_plugin_engine_the_same_session_db(monkeypatch, store):
-    monkeypatch.setattr(hermes_state, "_warned", True)
+def test_compression_adoption_hands_a_plugin_engine_the_same_session_db(store):
     store.sessions.end("s1", "compression")
     seed_session(store, "s1-child", "cli", parent_session_id="s1")
     seed_messages(store, "s1-child", {"role": "user", "content": "compacted tail"})
@@ -105,13 +98,12 @@ def test_compression_adoption_hands_a_plugin_engine_the_same_session_db(monkeypa
         assert child == "s1-child"
         assert kwargs["session_db"] is session_db
         assert kwargs["persistence"] is store
-        assert kwargs["session_db"].get_session("s1-child")["parent_session_id"] == "s1"
+        assert kwargs["session_db"].sessions.get("s1-child").parent_session_id == "s1"
     finally:
         agent.close()
 
 
 def test_compression_adoption_binds_an_engine_without_on_session_start_with_the_agents_store(monkeypatch, store):
-    monkeypatch.setattr(hermes_state, "_warned", True)
     store.sessions.end("s1", "compression")
     seed_session(store, "s1-child", "cli", parent_session_id="s1")
     seed_messages(store, "s1-child", {"role": "user", "content": "compacted tail"})
@@ -120,52 +112,34 @@ def test_compression_adoption_binds_an_engine_without_on_session_start_with_the_
     agent = _agent(store, "s1", engine)
     try:
         assert _adopt_live_compression_child(agent, store, "s1", store)
-        assert engine.bound[-1][1]["id"] == "s1-child"
+        assert engine.bound[-1][1].session_id == "s1-child"
         assert engine.stores[-1] is store
     finally:
         agent.close()
 
 
-def test_a_plugin_engine_whose_hooks_take_persistence_is_not_warned(monkeypatch, store):
-    monkeypatch.setattr(hermes_state, "_warned", False)
-    engine = _StorePluginEngine()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        agent = _agent(store, "s1", engine)
-    try:
-        assert [w for w in caught if w.category is DeprecationWarning] == []
-        assert hermes_state._warned is False
-        assert isinstance(engine.bound[0][0], hermes_state._SessionDB)
-    finally:
-        agent.close()
-
-
-def test_a_plugin_engine_whose_bind_names_persistence_gets_the_agents_store(monkeypatch, store):
-    monkeypatch.setattr(hermes_state, "_warned", True)
+def test_a_plugin_engine_whose_bind_names_persistence_gets_the_agents_store(store):
     engine = _StorePluginEngine()
     agent = _agent(store, "s1", engine)
     try:
         [(session_db, row)] = engine.bound
-        assert isinstance(session_db, hermes_state.SessionDB)
+        assert session_db is store
         assert engine.stores == [store]
-        assert row == store.sessions.get("s1").as_session_row()
+        assert row == store.sessions.get("s1")
     finally:
         agent.close()
 
 
-def test_the_built_in_compressor_keeps_the_agents_store_handle(monkeypatch, store):
-    monkeypatch.setattr(hermes_state, "_warned", False)
+def test_the_built_in_compressor_keeps_the_agents_store_handle(store):
     agent = _agent(store, "s1")
     try:
         assert agent.context_compressor._session_db is store
         assert agent.context_compressor._persistence is store
-        assert hermes_state._warned is False
     finally:
         agent.close()
 
 
-def test_a_reset_rebinds_a_plugin_engine_to_the_same_session_db(monkeypatch, store):
-    monkeypatch.setattr(hermes_state, "_warned", True)
+def test_a_reset_rebinds_a_plugin_engine_to_the_same_session_db(store):
     seed_session(store, "s2", "cli", model="m2")
     engine = _PluginEngine()
     agent = _agent(store, "s1", engine)
@@ -174,13 +148,12 @@ def test_a_reset_rebinds_a_plugin_engine_to_the_same_session_db(monkeypatch, sto
         agent.session_id = "s2"
         agent.reset_session_state()
         assert engine.bound[-1][0] is session_db
-        assert engine.bound[-1][1]["model"] == "m2"
+        assert engine.bound[-1][1].model == "m2"
     finally:
         agent.close()
 
 
-def test_a_reset_hands_a_plugin_engine_whose_bind_names_persistence_the_agents_store(monkeypatch, store):
-    monkeypatch.setattr(hermes_state, "_warned", True)
+def test_a_reset_hands_a_plugin_engine_whose_bind_names_persistence_the_agents_store(store):
     seed_session(store, "s2", "cli", model="m2")
     engine = _StorePluginEngine()
     agent = _agent(store, "s1", engine)
@@ -189,22 +162,17 @@ def test_a_reset_hands_a_plugin_engine_whose_bind_names_persistence_the_agents_s
         agent.session_id = "s2"
         agent.reset_session_state()
         assert engine.bound[-1][0] is session_db
-        assert engine.bound[-1][1]["model"] == "m2"
+        assert engine.bound[-1][1].model == "m2"
         assert engine.stores == [store, store]
     finally:
         agent.close()
 
 
-def test_the_plugin_engines_session_db_closes_with_the_agent(monkeypatch, store):
-    monkeypatch.setattr(hermes_state, "_warned", True)
+def test_closing_the_agent_leaves_the_store_its_plugin_engine_bound_open(store):
     engine = _PluginEngine()
     agent = _agent(store, "s1", engine)
-    [(session_db, _row)] = engine.bound
-    closes = []
-    monkeypatch.setattr(session_db, "close", lambda close=session_db.close: closes.append(close()))
     agent.close()
     agent.close()
-    assert closes == [None]
     assert store.sessions.get("s1") is not None
 
 
@@ -217,25 +185,25 @@ def test_a_plugin_engine_reads_the_profiles_store_wherever_the_provider_keeps_it
         agent = _agent(store, "s1", engine)
         try:
             [(_session_db, row)] = engine.bound
-            assert row is not None and row["model"] == "m1"
+            assert row is not None and row.model == "m1"
         finally:
             agent.close()
 
 
-def test_a_plugin_engine_subclassing_the_built_in_compressor_binds_the_deprecated_session_db(store):
+def test_a_plugin_engine_subclassing_the_built_in_compressor_binds_the_agents_store(store):
     from agent.context_compressor import ContextCompressor
 
     class _SubclassEngine(ContextCompressor):
         def bind_session_state(self, session_db=None, session_id="", **kwargs):
-            self.bound = (session_db, session_db.get_session(session_id))
+            self.bound = (session_db, session_db.sessions.get(session_id))
             super().bind_session_state(session_db, session_id, **kwargs)
 
     engine = _SubclassEngine(model="test-model", quiet_mode=True, config_context_length=40960, provider="test")
     agent = _agent(store, "s1", engine)
     try:
         session_db, row = engine.bound
-        assert isinstance(session_db, hermes_state.SessionDB)
-        assert row["model"] == "m1"
+        assert session_db is store
+        assert row.model == "m1"
     finally:
         agent.close()
 

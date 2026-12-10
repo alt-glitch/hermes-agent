@@ -8,7 +8,7 @@ from persistence.sqlite._holder import StoreHolder
 from persistence.sqlite.conversation._store.messages import append_message
 from persistence.sqlite.conversation._store.search import (
     _contains_cjk,
-    _sanitize_fts5_query,
+    parse_query,
     search_messages,
     search_sessions_by_id,
 )
@@ -80,23 +80,24 @@ class TestFTS5Search:
         assert all("context" in row and row["context"] for row in default)
 
     def test_sanitize_fts5_query_strips_dangerous_chars(self):
-        """Unit test for the _sanitize_fts5_query function."""
-        s = _sanitize_fts5_query
-        assert s('hello world') == 'hello world'
+        """Unit test for the query parser's FTS5 rendering."""
+        def s(query):
+            return parse_query(query).render()
+        assert s('hello world') == '"hello" "world"'
         assert '+' not in s('C++')
-        assert '"' not in s('"unterminated')
+        assert s('"unterminated') == '"unterminated"'
         assert '(' not in s('(problem')
         assert '{' not in s('{test}')
         # Dangling operators removed
-        assert s('hello AND') == 'hello'
-        assert s('OR world') == 'world'
+        assert s('hello AND') == '"hello"'
+        assert s('OR world') == '"world"'
         # Leading bare * removed
         assert s('***') == ''
         # Valid prefix kept
-        assert s('deploy*') == 'deploy*'
+        assert s('deploy*') == '"deploy"*'
         # Colon (FTS5 column-filter operator) stripped, both terms preserved
         assert ':' not in s('TODO: fix')
-        assert s('TODO: fix').split() == ['TODO', 'fix']
+        assert s('TODO: fix') == '"TODO" "fix"'
         assert ':' not in s('error:timeout')
 
     def test_long_search_query_is_capped_and_does_not_crash(self, db):
@@ -279,11 +280,8 @@ class TestSessionIdSearch:
 
 
 class TestFts5SanitizerCharacterClass:
-    """Every character FTS5 rejects outside a quoted phrase must be stripped.
-
-    A survivor reaches MATCH raw and raises, which the execute site swallows
-    into zero results — so the search silently finds nothing rather than
-    erroring. Assertions run the sanitized text against a real FTS5 table.
+    """The rendered query always parses: user characters reach MATCH only inside quoted
+    strings. Assertions run the rendered text against a real FTS5 table.
     """
 
     @staticmethod
@@ -300,7 +298,7 @@ class TestFts5SanitizerCharacterClass:
 
     @staticmethod
     def _sanitize(query):
-        return _sanitize_fts5_query(query)
+        return parse_query(query).render()
 
     @pytest.mark.parametrize(
         "query",
@@ -325,7 +323,7 @@ class TestFts5SanitizerCharacterClass:
         conn.execute("SELECT count(*) FROM t WHERE t MATCH ?", (sanitized,)).fetchone()
 
     def test_plain_terms_are_untouched(self):
-        assert self._sanitize("hello world").split() == ["hello", "world"]
+        assert self._sanitize("hello world") == '"hello" "world"'
 
     def test_quoted_phrase_survives(self):
         assert '"exact phrase"' in self._sanitize('"exact phrase"')

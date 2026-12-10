@@ -571,7 +571,7 @@ def atomic_yaml_write(path: str | Path, data: Any, *, default_flow_style: bool =
 
 def _config_key_path(data: Any, key_path: str) -> tuple[str, ...]:
     """A dotted key as the path it names in *data*: escaped dots stay in a key, and an existing
-    literal dotted key (model ids like ``glm-5.3``) wins over splitting (#91607)."""
+    literal dotted key (model ids like ``glm-5.3``) wins over splitting."""
     # health: allow HX018 -- the config writer's key grammar; it moves with hermes config set
     from hermes_cli.config import _greedy_literal_match, _split_key_path
 
@@ -629,7 +629,7 @@ def atomic_roundtrip_yaml_save(path: str | Path, new_state: dict, *,
     *new_state* are deleted ("explicit absence"); a caller that read the file first rebases its
     edits onto the current file under the same lock (``hermes_cli.config_backend.ReadTree``).
     ``extra_content_on_create`` (commented example blocks) is appended only when the file is
-    being created (#92554)."""
+    being created."""
     # health: allow HX018 -- the config writer's guards; they move with save_config
     from hermes_cli.config import require_readable_config_before_write
     # health: allow HX018 -- the config writer's guards; they move with save_config

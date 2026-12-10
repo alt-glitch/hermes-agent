@@ -456,8 +456,8 @@ class AIAgent(
         if (engine is not None and hasattr(engine, "bind_session_state") and target_session_id
                 and target_session_id != getattr(engine, "_session_id", "")):
             try:
-                from agent.conversation_compression import context_engine_persistence, context_engine_session_db
-                engine.bind_session_state(context_engine_session_db(self, getattr(self, "_session_db", None)),
+                from agent.conversation_compression import context_engine_persistence
+                engine.bind_session_state(getattr(self, "_session_db", None),
                                           target_session_id, **context_engine_persistence(
                                               engine.bind_session_state, getattr(self, "persistence", None)))
             except Exception as exc:
@@ -1010,8 +1010,6 @@ class AIAgent(
             _quietly(forget_message_token_memo, (session_messages, getattr(self, "_cached_system_prompt", None),
                                                  getattr(self, "_cached_system_prompt_static", None)))
         _quietly(self._trim_process_memory)
-        from agent.conversation_compression import close_context_engine_session_db
-        _quietly(close_context_engine_session_db, self)
         _quietly(self._finalize_owned_session_row)
 
     # -- close()/release_clients() phases -------------------------------------------------------------

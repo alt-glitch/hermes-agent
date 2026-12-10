@@ -6,6 +6,7 @@ from threading import Thread
 
 import pytest
 import httpx
+from tools import web_tools_selection
 
 
 @pytest.fixture
@@ -110,7 +111,7 @@ def test_only_managed_search_may_use_billed_fallback(
         if result["success"]:
             assert result["data"]["fallback_from"] == "managed_primary"
             assert "local test outage" in result["data"]["backend_error"]
-            assert web_tools._get_extract_backend() == selection.get("extract_backend", "firecrawl")
+            assert web_tools_selection._get_extract_backend() == selection.get("extract_backend", "firecrawl")
     for path, headers, body in local_gateway:
         if path != "/v2/search":
             managed = path == "/perplexity/search"

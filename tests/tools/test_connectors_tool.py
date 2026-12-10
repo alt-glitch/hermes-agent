@@ -8,7 +8,8 @@ import json
 from unittest.mock import patch
 
 
-from tools.connectors.tool import MANAGE_CONNECTIONS_SCHEMA, manage_connections
+from tools.connectors.tool import manage_connections
+from tests._fixtures.tool_schemas import served
 
 
 class FakeClient:
@@ -90,7 +91,7 @@ def test_gateway_failure_is_a_model_actionable_error():
 
 
 def test_mcp_actions_belong_to_mcp_targets_only():
-    enum = MANAGE_CONNECTIONS_SCHEMA["parameters"]["properties"]["action"]["enum"]
+    enum = served("manage_connections")["parameters"]["properties"]["action"]["enum"]
     assert {"install", "enable", "disable", "remove", "authorize"} <= set(enum)
 
     out = json.loads(manage_connections({"action": "enable", "connectors": ["linear"]}))
@@ -124,21 +125,11 @@ def _session_tool_names(enabled_toolsets, *, connectors, disabled_toolsets=None)
     check_fn, not about how many MCP servers the developer running the suite
     happens to have configured.
     """
-    from tools.schemas import _compute_tool_definitions
-    from tools.registry import invalidate_check_fn_cache
+    from tools import surface
 
     with patch("tools.connectors.gateway.config.connectors_available",
                return_value=connectors):
-        invalidate_check_fn_cache()
-        try:
-            defs = _compute_tool_definitions(
-                enabled_toolsets=enabled_toolsets,
-                disabled_toolsets=disabled_toolsets,
-                quiet_mode=True,
-                skip_tool_search_assembly=True,
-            )
-        finally:
-            invalidate_check_fn_cache()
+        defs = surface.build(enabled_toolsets, disabled_toolsets, defer=False).tools
     return {d["function"]["name"] for d in defs}
 
 

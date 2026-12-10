@@ -1,5 +1,5 @@
 """Desktop's Archive is ``PATCH /api/sessions/{id}`` -> ``session.mutate`` operation ``sidebar``, a
-runtime mutation that never goes through ``SessionRepository.set_archived``. It must retire the canonical
+runtime mutation that never goes through ``SQLiteSessionRepository.set_archived``. It must retire the canonical
 Bot Chat's name the same way, live or already reaped, or the next bot click resolves the archived row and
 hangs on "Waking up" (#139779)."""
 import pytest

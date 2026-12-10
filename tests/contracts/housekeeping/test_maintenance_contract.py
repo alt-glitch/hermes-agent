@@ -1,4 +1,4 @@
-"""Contract suite for ``persistence.housekeeping.maintenance.SessionMaintenance``: logical export and import, prune, idle archive and the read-only probes.
+"""Contract suite for ``SQLiteSessionMaintenance``: logical export and import, prune, idle archive and the read-only probes.
 
 Runs the real fixture backend end to end. Sessions and transcripts enter through ``import_sessions`` (export dicts) or the sessions and messages repositories; each observation uses a different public operation than the one that seeded the state.
 """

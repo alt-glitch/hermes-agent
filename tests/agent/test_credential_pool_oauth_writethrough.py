@@ -31,6 +31,7 @@ from agent.credential_pool import (
 )
 from hermes_cli import auth as A
 from hermes_cli import auth_codex
+from providers.creds import store as creds_store
 
 
 def _write_store(path, store):
@@ -110,7 +111,7 @@ def test_global_write_through_preserves_concurrent_root_update(
     def paused_helper_load(path=None):
         store = real_auth_load(path)
         if threading.current_thread().name == "profile-write-through":
-            target_holder = A._auth_lock_holder_for(root_path)
+            target_holder = creds_store.holder_for(root_path)
             if getattr(target_holder, "depth", 0) > 0:
                 helper_has_target_lock.set()
             helper_loaded.set()

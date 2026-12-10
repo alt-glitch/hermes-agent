@@ -1,4 +1,4 @@
-"""``SessionBindingRepository`` on SQLite: the local reservation, the untracked-compression adoption, the local ``/new``
+"""``SQLiteSessionBindingRepository`` on SQLite: the local reservation, the untracked-compression adoption, the local ``/new``
 reset, the idle end and the boot hand-off of receipts a messaging lane took over each open exactly one write
 transaction, which a failure right after its first mutating statement leaves unchanged. The reservation's ``created``
 is True only when its own write inserted the receipt.

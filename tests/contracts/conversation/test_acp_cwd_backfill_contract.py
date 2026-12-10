@@ -1,4 +1,4 @@
-"""Contract cases for ``SessionRepository.backfill_acp_session_cwds`` (the ``persistence/conversation/sessions.py`` docstring).
+"""Contract cases for ``SQLiteSessionRepository.backfill_acp_session_cwds`` (the ``persistence/conversation/sessions.py`` docstring).
 
 Every case runs both registered backends, seeds through public protocol operations only and observes through ``sessions.get``.
 """

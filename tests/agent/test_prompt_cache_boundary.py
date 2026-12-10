@@ -28,6 +28,7 @@ from agent.prompt_caching import (
     strip_anthropic_cache_control,
 )
 from agent.skill_commands import _SINGLE_SKILL_INSTRUCTION
+from tests._fixtures.skills_root import skills_root_at
 
 MARKER = {"type": "ephemeral"}
 
@@ -56,11 +57,10 @@ def _write_skill(skills_dir, name, body=SKILL_BODY):
 def skills(tmp_path, monkeypatch):
     skills_dir = tmp_path / "skills"
     _write_skill(skills_dir, "triage")
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", skills_dir)
-    monkeypatch.setattr(skill_commands, "_skill_commands_by_key", {})
+    skills_root_at(skills_dir)
     monkeypatch.setattr(skill_bundles, "_bundles_cache", {})
     monkeypatch.setattr(skill_bundles, "_bundles_cache_mtime", None)
-    skill_commands.scan_skill_commands()
+    skill_commands.get_skill_commands()
     return skills_dir
 
 

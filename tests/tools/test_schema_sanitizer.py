@@ -13,6 +13,7 @@ from tools.schema_sanitizer import (
     sanitize_tool_schemas,
     strip_pattern_and_format,
 )
+from tests._fixtures.tool_schemas import served
 
 
 def _tool(name: str, parameters: dict) -> dict:
@@ -610,16 +611,15 @@ def _walk_schema(node):
 
 def test_clarify_schema_has_no_unbounded_repetition_keyword():
     """The clarify schema must not carry a length bound llama.cpp's grammar converter rejects."""
-    from tools.clarify_tool import CLARIFY_SCHEMA
-    for node in _walk_schema(CLARIFY_SCHEMA["parameters"]):
+    for node in _walk_schema(served("clarify")["parameters"]):
         for key in ("maxLength", "minLength"):
             assert node.get(key, 0) < 2000, f"{key}={node[key]} breaks llama.cpp grammar parsing"
 
 
 def test_registered_tool_schemas_stay_inside_llama_cpp_repetition_limit():
     """No built-in tool may ship a length/count bound of 2000+ (llama.cpp rejects the whole request)."""
-    import model_tools
-    from tools.registry import registry
+    from tools.registry import discover_builtin_tools, registry
+    discover_builtin_tools()
     offenders = []
     for name in registry.get_all_tool_names():
         entry = registry.get_entry(name)

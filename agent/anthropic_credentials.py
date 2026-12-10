@@ -205,9 +205,9 @@ def _append_spent_rotation_sidecar(source_path: Path, fingerprints: list) -> Non
 
 
 def _fingerprint(secret: Any) -> Optional[str]:
-    from agent.credential_persistence import fingerprint_secret_value
+    from providers.creds.store import fingerprint
     value = str(secret or "").strip()
-    return fingerprint_secret_value(value) if value else None
+    return fingerprint(value) if value else None
 
 
 def mark_rotation_consumed_uncommitted(*secrets: Any, source_path: Optional[Path] = None) -> None:

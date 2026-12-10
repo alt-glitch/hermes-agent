@@ -108,7 +108,7 @@ def _render_state_db_stats(stats: dict, holders=None, host_note: str = "") -> li
 
 
 def _memory_store_flags(hermes_home: Path) -> tuple:
-    from tools.memory_tool import get_builtin_memory_store_flags
+    from tools.specs.agent import get_builtin_memory_store_flags
     return get_builtin_memory_store_flags({"memory": _doctor_memory_config(hermes_home)})
 
 

@@ -25,6 +25,7 @@ from tools import skills_tool
 from persistence.conversation.sessions import SessionQuery, SessionWindow
 from persistence_assembly import open_persistence, profile_scope
 from tests.fixtures.storage_seed import seed_messages, seed_session
+from tests._fixtures.skills_root import skills_root_at
 
 SKILL_BODY = (
     "Kick off a task in a fresh isolated git worktree instead of the current checkout. "
@@ -46,9 +47,8 @@ def _install_skill(tmp_path, monkeypatch, name="work", body=SKILL_BODY):
     (skill_dir / "SKILL.md").write_text(
         f"---\nname: {name}\ndescription: Description for {name}\n---\n\n# {name}\n\n{body}\n"
     )
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", skills_dir)
-    monkeypatch.setattr(skill_commands, "_skill_commands_by_key", {})
-    skill_commands.scan_skill_commands()
+    skills_root_at(skills_dir)
+    skill_commands.get_skill_commands()
     return skills_dir
 
 

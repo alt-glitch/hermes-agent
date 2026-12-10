@@ -606,4 +606,7 @@ if __name__ == "__main__":
     boot_marker = os.environ.get("FAKE_MCP_BOOT_MARKER")
     if boot_marker:
         Path(boot_marker).write_text(str(os.getpid()), encoding="utf-8")
+    if boot_log := os.environ.get("FAKE_MCP_BOOT_LOG"):
+        with open(boot_log, "a", encoding="utf-8") as log:
+            log.write(f"{os.getpid()}\n")
     build_stdio_server().run(transport="stdio")

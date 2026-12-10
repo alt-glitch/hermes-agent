@@ -82,7 +82,7 @@ def held_message(message: dict[str, Any]) -> HeldMessage:
 def commit_compaction(
     session_db: Any, persistence: Any, session_id: str, compacted_messages: list[dict[str, Any]], **kwargs: Any,
 ) -> None:
-    """``archive_and_compact(session_id, compacted_messages, **kwargs)``: ``MessageRepository.compact`` on the
+    """``archive_and_compact(session_id, compacted_messages, **kwargs)``: ``SQLiteMessageRepository.compact`` on the
     storage interface handle *persistence*, which stamps each dict with the row state the commit gave it as
     the store's own writer does, else the method of *session_db*, a client of the file's owner. Held dicts
     become held records; a ``None`` ``covered_ids`` keeps the watermark path."""

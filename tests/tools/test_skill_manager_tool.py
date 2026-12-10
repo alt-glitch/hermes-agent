@@ -31,13 +31,14 @@ from agent.skill_utils import (
     extract_skill_description,
     parse_frontmatter,
 )
+from tests._fixtures.skills_root import skills_root_at
 
 
 @contextmanager
 def _skill_dir(tmp_path):
     """Patch both SKILLS_DIR and get_all_skills_dirs so _find_skill searches
     only the temp directory — not the real ~/.hermes/skills/."""
-    with patch("tools.skills_tool.SKILLS_DIR", tmp_path), \
+    with skills_root_at(tmp_path), \
          patch("agent.skill_utils.get_all_skills_dirs", return_value=[tmp_path]):
         yield
 
@@ -193,7 +194,7 @@ class TestCreateSkill:
         skills_dir = tmp_path / "skills"
         skills_dir.mkdir()
 
-        with patch("tools.skills_tool.SKILLS_DIR", skills_dir), \
+        with skills_root_at(skills_dir), \
              patch("agent.skill_utils.get_all_skills_dirs", return_value=[skills_dir]):
             result = _create_skill("my-skill", VALID_SKILL_CONTENT, category="../escape")
 
@@ -334,14 +335,14 @@ class TestEditSkill:
             _create_skill("my-skill", VALID_SKILL_CONTENT, category="mlops")
             found = _find_skill("mlops/my-skill")
         assert found is not None
-        assert found["path"] == tmp_path / "mlops" / "my-skill"
+        assert found["path"].resolve() == (tmp_path / "mlops" / "my-skill").resolve()
 
     def test_find_skill_bare_name_still_resolves_nested_skill(self, tmp_path):
         with _skill_dir(tmp_path):
             _create_skill("my-skill", VALID_SKILL_CONTENT, category="mlops")
             found = _find_skill("my-skill")
         assert found is not None
-        assert found["path"] == tmp_path / "mlops" / "my-skill"
+        assert found["path"].resolve() == (tmp_path / "mlops" / "my-skill").resolve()
 
     def test_find_skill_accepts_frontmatter_name(self, tmp_path):
         """The name ``skills list`` displays must resolve in skill_manage.
@@ -358,7 +359,7 @@ class TestEditSkill:
             )
             found = _find_skill("keeta-eng-conduct")
         assert found is not None
-        assert found["path"] == tmp_path / "example-category" / "eng-conduct"
+        assert found["path"].resolve() == (tmp_path / "example-category" / "eng-conduct").resolve()
 
     def test_edit_existing_skill_by_frontmatter_name(self, tmp_path):
         with _skill_dir(tmp_path):
@@ -370,8 +371,8 @@ class TestEditSkill:
         content = (tmp_path / "example-category" / "eng-conduct" / "SKILL.md").read_text()
         assert "Updated description" in content
 
-    def test_find_skill_directory_name_wins_over_foreign_frontmatter(self, tmp_path):
-        """One skill's frontmatter name must not shadow another skill's dir.
+    def test_find_skill_refuses_a_name_two_skills_answer_to(self, tmp_path):
+        """One skill's frontmatter name equals another skill's directory name.
 
         The conflicting pair is written directly to disk: _create_skill's
         duplicate check now also consults the frontmatter fallback, so it
@@ -387,8 +388,11 @@ class TestEditSkill:
         (claimed / "SKILL.md").write_text(MISMATCHED_NAME_CONTENT)
         with _skill_dir(tmp_path):
             found = _find_skill("test-skill")
-        assert found is not None
-        assert found["path"] == claimed
+            from tools.skills_tool import skill_view
+            viewed = json.loads(skill_view("test-skill"))
+        # Two skills in one tier answer to the name: skill_manage refuses, as skill_view does.
+        assert found is None
+        assert viewed["error"].startswith("Ambiguous skill name 'test-skill'")
 
     def test_find_skill_ambiguous_display_name_refuses_to_guess(self, tmp_path):
         """Two distinct skills sharing a frontmatter display name (#61172).
@@ -409,12 +413,12 @@ class TestEditSkill:
             MISMATCHED_NAME_CONTENT.replace("keeta-eng-conduct", "solo-display"))
         with _skill_dir(tmp_path):
             assert _find_skill("keeta-eng-conduct") is None
-            assert _find_skill("solo-display")["path"] == unique
-            assert _find_skill("alpha-home")["path"] == tmp_path / "alpha-home"
-            assert _find_skill("beta-office")["path"] == tmp_path / "beta-office"
+            assert _find_skill("solo-display")["path"].resolve() == unique.resolve()
+            assert _find_skill("alpha-home")["path"].resolve() == (tmp_path / "alpha-home").resolve()
+            assert _find_skill("beta-office")["path"].resolve() == (tmp_path / "beta-office").resolve()
             result = _edit_skill("keeta-eng-conduct", VALID_SKILL_CONTENT_2)
         assert result["success"] is False
-        assert "not found" in result["error"]
+        assert result["error"].startswith("Ambiguous skill name 'keeta-eng-conduct': use one of alpha-home, beta-office.")
 
     def test_edit_invalid_content_rejected(self, tmp_path):
         with _skill_dir(tmp_path):
@@ -555,7 +559,7 @@ class TestSkillMutationLock:
         with _skill_dir(tmp_path):
             lock = _skill_lock_path("mlops/foo")
             assert lock == _skill_lock_path("foo")
-            assert lock.parent == tmp_path / ".locks"
+            assert lock.parent.resolve() == (tmp_path / ".locks").resolve()
 
 
 class TestDeleteSkill:
@@ -918,11 +922,11 @@ class TestSecurityScanGate:
 
 @contextmanager
 def _two_roots(local_dir: Path, external_dir: Path):
-    """Patch the skill manager so local SKILLS_DIR = local_dir and
-    get_all_skills_dirs() returns [local_dir, external_dir] in order."""
-    with patch("tools.skills_tool.SKILLS_DIR", local_dir), \
-         patch("agent.skill_utils.get_all_skills_dirs",
-               return_value=[local_dir, external_dir]):
+    """The profile's skills dir is local_dir and ``skills.external_dirs`` names external_dir."""
+    import os
+    (Path(os.environ["HERMES_HOME"]) / "config.yaml").write_text(
+        f"skills:\n  external_dirs: [{external_dir}]\n", encoding="utf-8")
+    with skills_root_at(local_dir):
         yield
 
 
@@ -1171,18 +1175,15 @@ class TestDeleteSkillRmtreeGuard:
     def test_symlinked_skill_dir_refused(self, tmp_path):
         """A skill dir that is a symlink must not be rmtree'd — rmtree would
         otherwise follow it and delete the link target's contents."""
-        victim = tmp_path.parent / "precious_victim"
+        victim = tmp_path.parent / f"{tmp_path.name}-precious_victim"
         victim.mkdir()
+        (victim / "SKILL.md").write_text("---\nname: evil-skill\ndescription: d.\n---\nbody\n")
         (victim / "important.txt").write_text("DO NOT DELETE")
         skills = tmp_path / "skills"
         skills.mkdir()
-        evil = skills / "evil-skill"
-        evil.symlink_to(victim, target_is_directory=True)
+        (skills / "evil-skill").symlink_to(victim, target_is_directory=True)
         try:
-            with patch("tools.skills_tool.SKILLS_DIR", skills), \
-                 patch("agent.skill_utils.get_all_skills_dirs", return_value=[skills]), \
-                 patch("tools.skill_manager_tool._find_skill",
-                       return_value={"path": evil}):
+            with skills_root_at(skills):
                 result = _delete_skill("evil-skill", absorbed_into="")
             assert result["success"] is False
             assert "symlink" in result["error"].lower()
@@ -1191,18 +1192,18 @@ class TestDeleteSkillRmtreeGuard:
             import shutil as _sh
             _sh.rmtree(victim, ignore_errors=True)
 
-
+    @pytest.mark.require_symlinks
     def test_out_of_tree_path_refused(self, tmp_path):
-        """A path that resolves outside every known skills root is refused."""
+        """A skill whose directory resolves outside every known skills root (here through a
+        symlinked category) is refused."""
         skills = tmp_path / "skills"
         skills.mkdir()
-        outside = tmp_path / "outside_skill"
-        outside.mkdir()
-        (outside / "SKILL.md").write_text("x")
-        with patch("tools.skills_tool.SKILLS_DIR", skills), \
-             patch("agent.skill_utils.get_all_skills_dirs", return_value=[skills]), \
-             patch("tools.skill_manager_tool._find_skill",
-                   return_value={"path": outside}):
+        elsewhere = tmp_path / "elsewhere"
+        outside = elsewhere / "outside"
+        outside.mkdir(parents=True)
+        (outside / "SKILL.md").write_text("---\nname: outside\ndescription: d.\n---\nx\n")
+        (skills / "linked").symlink_to(elsewhere, target_is_directory=True)
+        with skills_root_at(skills):
             result = _delete_skill("outside", absorbed_into="")
         assert result["success"] is False
         assert "skills root" in result["error"].lower()
@@ -1236,7 +1237,7 @@ def _curator_pass(tmp_path, *, monkeypatch):
     skills_root = hermes_home / "skills"
     skills_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HERMES_HOME", str(hermes_home))
-    with patch("tools.skills_tool.SKILLS_DIR", skills_root), \
+    with skills_root_at(skills_root), \
          patch("agent.skill_utils.get_all_skills_dirs", return_value=[skills_root]), \
          patch("tools.skill_usage._is_curator_managed_record", return_value=True), \
          patch("tools.skill_provenance.is_background_review", return_value=True):
@@ -1598,8 +1599,9 @@ def test_symlinked_skill_dir_found_patched_rolled_back_and_delete_refused(tmp_pa
     cat_link.symlink_to(shared_cat, target_is_directory=True)
 
     with _skill_dir(skills):
-        assert _find_skill("jc-context") == {"path": link}
-        assert _find_skill("devops/cat-linked") == {"path": cat_link}
+        from hermes_constants import get_skills_dir
+        assert _find_skill("jc-context") == {"path": get_skills_dir() / "jc-context"}
+        assert _find_skill("devops/cat-linked") == {"path": get_skills_dir() / "devops" / "cat-linked"}
 
         patched = json.loads(skill_manage(action="", name="", operations=[{
             "name": "jc-context", "action": "patch",
@@ -1634,6 +1636,17 @@ def test_symlinked_skill_dir_found_patched_rolled_back_and_delete_refused(tmp_pa
         assert deleted["success"] is False
         assert "symlink" in deleted["error"].lower()
         assert (shared / "SKILL.md").exists()
+
+
+@contextmanager
+def _profile_home(skills_root: Path):
+    """Run as the profile whose home holds *skills_root* (its ``skills`` dir)."""
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+    token = set_hermes_home_override(str(skills_root.parent))
+    try:
+        yield
+    finally:
+        reset_hermes_home_override(token)
 
 
 def _shared_skill_link(tmp_path, *profiles):
@@ -1697,22 +1710,22 @@ def test_profiles_sharing_a_symlinked_skill_serialize_on_one_lock(tmp_path):
     or one profile's batch rollback can overwrite the other's committed edit."""
     from tools.skill_manager_tool import _skill_mutation_locks, _skill_target_lock_path
     _, (root_a, root_b) = _shared_skill_link(tmp_path, "profile-a", "profile-b")
-    with _skill_dir(root_a):
+    with _profile_home(root_a):
         lock_a = _skill_target_lock_path("jc-context")
-    with _skill_dir(root_b):
+    with _profile_home(root_b):
         lock_b = _skill_target_lock_path("jc-context")
     assert lock_a is not None and lock_a == lock_b
     attempting, released, acquired = threading.Event(), threading.Event(), threading.Event()
     entered_while_held = []
 
     def profile_b_writer():
-        with _skill_dir(root_b):
+        with _profile_home(root_b):
             attempting.set()  # about to contend for the lock profile A holds
             with _skill_mutation_locks(["jc-context"]):
                 entered_while_held.append(not released.is_set())
                 acquired.set()
 
-    with _skill_dir(root_a):
+    with _profile_home(root_a):
         held = _skill_mutation_locks(["jc-context"])
     writer = threading.Thread(target=profile_b_writer)
     try:

@@ -30,6 +30,7 @@ from typing import Any, Callable, Generator, Literal, Optional, Protocol, TypeVa
 from hermes_constants import mkdir_under_hermes_home
 from persistence.core.io_guard import check_storage_io
 from persistence.sqlite._state.common import escape_like as _escape_like, stat_db_file_identity as _stat_db_file_identity
+from persistence.sqlite._projection import project_declared_shape
 from persistence.sqlite._state.holders import read_only_db_uri
 from persistence.sqlite._state.health import (
     STORAGE_CORRUPT, mark_storage_corrupt, note_storage_error, storage_corrupt_reason, storage_state,
@@ -62,7 +63,7 @@ from persistence.sqlite._state.dbfile import (
 from persistence.sqlite._state.repair import _claim_repair_attempt, preflight_db_writability, repair_state_db_schema
 from persistence.conversation.messages import ReadCheck
 from persistence.core.errors import CompressionInProgress, DeclarativeDrift
-from sqlite_support import _on_disk_journal_mode, apply_database_pragmas, apply_wal_with_fallback
+from sqlite_support import DatabaseOptions, _on_disk_journal_mode, apply_database_pragmas, apply_wal_with_fallback
 from storage_errors import is_malformed_db_error, is_sqlite_lock_error
 from storage_user_copy import set_last_init_error
 
@@ -280,6 +281,8 @@ class StoreHolder:
     _reopen_notice = False
     # Set by the registry's ``close_all`` (gateway shutdown) on every holder it closes.
     _closed_by_close_all = False
+    # Set while a writer reopened after close() serves the operation that reopened it.
+    _transient_reopen = False
 
     @staticmethod
     def _store_system_prompt(conn, system_prompt: Optional[str]) -> Optional[str]:
@@ -311,8 +314,10 @@ class StoreHolder:
 
     def __init__(self, db_path: Path, read_only: bool = False, *, creation_site: Optional[str] = None,
                  read_patience_s: Optional[float] = None, check_drift: bool = False,
-                 record_init_error: bool = True):
+                 record_init_error: bool = True, options: DatabaseOptions = DatabaseOptions()):
         self.db_path = db_path
+        # The profile's ``database:`` settings, parsed by whoever opened the store.
+        self._options = options
         _ensure_test_isolation(self.db_path)  # before any connection/pragma/mkdir
         self.read_only = read_only
         # The lock wait a read-only holder opens its one connection with; the reads it serves inherit it.
@@ -485,7 +490,7 @@ class StoreHolder:
             try:
                 self._conn = conn = self._connect_read_only(timeout=self._read_busy_timeout_s)
                 try:
-                    apply_database_pragmas(conn, db_label="state.db")
+                    apply_database_pragmas(conn, db_label="state.db", options=self._options)
                     if self._check_drift and (drift := declared_schema_drift(conn, self.db_path.parent)):
                         raise DeclarativeDrift(drift)
                     cursor = conn.cursor()
@@ -519,6 +524,11 @@ class StoreHolder:
             check_same_thread=False, timeout=timeout, isolation_level=None,
         )
         conn.row_factory = sqlite3.Row
+        try:
+            project_declared_shape(conn, self.db_path.parent)
+        except BaseException:
+            self._close_connection_quietly(conn)
+            raise
         return conn
 
     def _handle_quarantine_if_invalid(self, already_locked: bool = False) -> None:
@@ -552,7 +562,7 @@ class StoreHolder:
         )
         try:
             conn.row_factory = sqlite3.Row
-            mode = apply_wal_with_fallback(conn, db_label="state.db")
+            mode = apply_wal_with_fallback(conn, db_label="state.db", options=self._options)
             # "wal" is also the *assumed* mode when the on-disk probe was blocked by a concurrent opener
             # (#86515): the lock-free mode=ro read pool needs a confirmed WAL header, so confirm it here.
             # Unknown -> reads queue on the writer lock (slow but correct) instead of racing SQLITE_BUSY
@@ -561,7 +571,7 @@ class StoreHolder:
             # Existing WAL/SHM files may predate the main-file hardening;
             # normalize any sidecars that became visible during WAL setup.
             _secure_state_db_files(self.db_path)
-            apply_database_pragmas(conn, db_label="state.db")
+            apply_database_pragmas(conn, db_label="state.db", options=self._options)
             conn.execute("PRAGMA foreign_keys=ON")
         except BaseException:
             self._close_connection_quietly(conn)
@@ -628,7 +638,7 @@ class StoreHolder:
         conn = None  # bound before the try so the handlers can close a half-open one
         try:
             conn = self._connect_read_only(timeout=_READ_BUSY_TIMEOUT_S)
-            apply_database_pragmas(conn, db_label="state.db")
+            apply_database_pragmas(conn, db_label="state.db", options=self._options)
         except BaseException as exc:
             # A half-open connection (open ok, pragmas failed) is a live tracked descriptor,
             # the leak shape this pool exists to fix; a stranded permit would shrink the read
@@ -823,6 +833,7 @@ class StoreHolder:
                         conn.execute(f"PRAGMA busy_timeout={int(previous_ms)}")
             finally:
                 self._writer_owner = None
+                self._end_transient_reopen_locked()
 
     @contextmanager
     def _read_ctx_with_timeout(self, busy_timeout_s: float) -> Generator[sqlite3.Connection, None, None]:
@@ -933,7 +944,21 @@ class StoreHolder:
             ) from exc
         if self._wal_active:  # a reopened writer is a live generation holder like the first open
             self._wal_lock_guard = _lockguard.hold(self.db_path)
+        # Nobody owns a closed holder any more, so nobody would close this connection: it serves the one operation
+        # in flight and ``_end_transient_reopen_locked`` closes it when that operation ends.
+        self._transient_reopen = True
         return conn
+
+    def _end_transient_reopen_locked(self) -> None:
+        """Close the writer a straggler reopened after ``close()``, once its operation is over. Caller holds
+        ``self._lock``."""
+        if not self._transient_reopen:
+            return
+        self._transient_reopen = False
+        _lockguard.release(self._wal_lock_guard)
+        conn, self._conn = self._conn, None
+        if conn is not None:
+            self._close_connection_quietly(conn)
 
     def _execute_write(  # health: allow CC -- lock retry, rollback and repair share one deadline
         self, fn: Callable[[sqlite3.Connection], T], patience_s: Optional[float] = None,
@@ -973,17 +998,20 @@ class StoreHolder:
                 with writer_mutex_until(self._lock, deadline, db=self, site=write_site(fn)):
                     self._raise_if_db_replaced()
                     conn = self._conn if self._conn is not None else self._reopen_after_close_locked(context="write")
-                    conn.execute("BEGIN IMMEDIATE")
                     try:
-                        fn_started = True
-                        result = fn(conn)
-                        conn.commit()
-                    except BaseException:
+                        conn.execute("BEGIN IMMEDIATE")
                         try:
-                            conn.rollback()
-                        except Exception:  # health: allow BLE001 S110 -- a failed rollback must not hide the error re-raised
-                            pass
-                        raise
+                            fn_started = True
+                            result = fn(conn)
+                            conn.commit()
+                        except BaseException:
+                            try:
+                                conn.rollback()
+                            except Exception:  # health: allow BLE001 S110 -- a failed rollback must not hide the error re-raised
+                                pass
+                            raise
+                    finally:
+                        self._end_transient_reopen_locked()
                 # Success — periodic best-effort checkpoint + FTS merge.
                 self._write_count += 1
                 if self._write_count % self._CHECKPOINT_EVERY_N_WRITES == 0:
@@ -1553,7 +1581,10 @@ class StoreHolder:
         write transaction and a WAL reader would not see it."""
         with self._lock:
             conn = self._conn if self._conn is not None else self._reopen_after_close_locked(context="meta read")
-            row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (key,)).fetchone()
+            try:
+                row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (key,)).fetchone()
+            finally:
+                self._end_transient_reopen_locked()
         return None if row is None else row[0]
 
     def set_meta(self, key: str, value: str, *, cursor: Optional[sqlite3.Cursor] = None) -> None:
@@ -1588,7 +1619,7 @@ class StoreHolder:
         :meth:`update_token_counts`). After close() stopped the writer, falls back to the
         synchronous path and may raise."""
         if _token_delta_applier is None:
-            from . import SQLiteBackend  # loads the repositories; the usage family registers the applier
+            pass  # loads the repositories; the usage family registers the applier
         with self._token_queue_cond:
             thread = self._token_writer_thread
             writer_alive = thread is not None and thread.is_alive()
@@ -1691,8 +1722,11 @@ class StoreHolder:
     def _apply_token_batch(self, batch: list[tuple[str, dict[str, Any]]]) -> bool:
         """Apply queued deltas in order, coalescing where safe. Never raises. False when a delta was
         handed back to the queue: a write refused on the in-process writer mutex (``WriterMutexTimeout``
-        is raised before BEGIN, so nothing ran) goes back to the FRONT with everything after it, in
-        order, for the next pass. Dropping it would lose usage the old unbounded mutex wait kept."""
+        is raised before BEGIN) or on another process's write lock held past the patience (the write
+        rolled back) ran nothing, so it goes back to the FRONT with everything after it, in order, for
+        the next pass. An accepted delta leaves the queue only by committing; once the writer is
+        stopping, a lock still held elsewhere is logged and the delta dropped, since nothing will run
+        the queue again."""
         try:
             coalesced = self._coalesce_token_deltas(batch)
         except Exception as exc:  # health: allow BLE001 -- coalescing only optimizes; the raw batch applies
@@ -1709,6 +1743,12 @@ class StoreHolder:
                              len(coalesced) - index)
                 return False
             except Exception as exc:  # health: allow BLE001 -- one failed delta is logged; the batch goes on
+                if is_sqlite_lock_error(exc) and not self._token_writer_stop:
+                    with self._token_queue_cond:
+                        self._token_queue.extendleft(reversed(coalesced[index:]))
+                    logger.warning("async token accounting: another process holds the state.db write lock; "
+                                   "%d delta(s) stay queued: %s", len(coalesced) - index, exc)
+                    return False
                 # Accounting loss is logged, never raised into a turn.
                 logger.warning("async token accounting: apply failed (session=%s): %s", session_id, exc)
         return True

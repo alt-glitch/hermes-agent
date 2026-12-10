@@ -1,7 +1,7 @@
-"""Dual-backend contract parity for cursor-paged transcript reads (HADESK-354).
+"""Contract cases for cursor-paged transcript reads (HADESK-354).
 
-Every case runs against both SQLite and the in-memory reference backend through
-public ``MessageRepository`` / ``LineageRepository`` operations only.
+Every case runs against the SQLite backend through public ``SQLiteMessageRepository`` /
+``SQLiteLineageRepository`` operations only.
 """
 
 from __future__ import annotations
@@ -279,7 +279,7 @@ def test_three_segment_lineage_cursor_walk_matches_full_display_order_with_mid_s
 
     reconstructed = [c for chunk in reversed(chunks) for c in chunk]
     assert reconstructed == expected
-    # Negative limit / offset on multi-segment lineage matches across SQLite and reference backends.
+    # Negative limit / offset on a multi-segment lineage.
     neg_limit = store.messages.read_transcript(
         S3, TranscriptRead(view=TranscriptView.DISPLAY, limit=-1, offset=0, latest=True, include_lineage=True),
     )

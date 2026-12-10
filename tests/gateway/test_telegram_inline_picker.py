@@ -20,6 +20,7 @@ from plugins.platforms.telegram.inline_picker import (
     collect_inline_catalog,
     filter_catalog,
 )
+from tests._fixtures.skills_root import skills_root_at
 
 # ---------------------------------------------------------------------------
 # Logic module — no PTB required
@@ -133,7 +134,7 @@ class TestCollectInlineCatalog:
         # _collect_gateway_skill_entries import it from tools.skills_tool).
         from tools import skills_tool
 
-        monkeypatch.setattr(skills_tool, "SKILLS_DIR", skills)
+        skills_root_at(skills)
         catalog = collect_inline_catalog()
         got = {i["name"] for i in catalog}
         # Late-alphabet skill that the capped menu would trim is present.

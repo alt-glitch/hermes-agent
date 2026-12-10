@@ -62,7 +62,7 @@ def remember_catalog(cache_key: str, entries: list[Any]) -> None:
 
 def _fresh_catalog(access_token: str, base_url: str) -> tuple | None:
     """This credential's catalog record once it is fresh, else None."""
-    from agent import model_metadata as metadata
+    from providers.metadata import codex as metadata
     key = metadata._codex_oauth_token_fingerprint(access_token, base_url)
     cached = _catalogs.get(key)
     if cached is None or time.time() - cached[1] >= _TTL:
@@ -76,13 +76,13 @@ def _fresh_catalog(access_token: str, base_url: str) -> tuple | None:
 
 
 def _tiers_for_model(access_token: str, base_url: str, model: str) -> frozenset[str] | None:
-    from agent import model_metadata as metadata
+    from providers.metadata import codex as metadata
     cached = _fresh_catalog(access_token, base_url)
     return None if cached is None else cached[0].get(metadata.strip_codex_context_variant_suffix(model))
 
 
 def _cyber_programs_for_model(access_token: str, base_url: str, model: str) -> frozenset[str] | None:
-    from agent import model_metadata as metadata
+    from providers.metadata import codex as metadata
     cached = _fresh_catalog(access_token, base_url)
     return None if cached is None else cached[2].get(metadata.strip_codex_context_variant_suffix(model))
 
@@ -116,7 +116,7 @@ def codex_account_offers_tier(
     token = _account_catalog_token(access_token)
     if token is None:
         return None
-    from agent.model_metadata import _bare_codex_slug
+    from providers.metadata.codex import _bare_codex_slug
     supported = _tiers_for_model(token, base, _bare_codex_slug(str(model or "")))
     return None if supported is None else tier in supported
 
@@ -135,7 +135,7 @@ def daybreak_offered(model: Any, *, provider: Any = None, base_url: Any = None, 
     token = _account_catalog_token(access_token)
     if token is None:
         return False
-    from agent.model_metadata import _bare_codex_slug
+    from providers.metadata.codex import _bare_codex_slug
     programs = _cyber_programs_for_model(token, base, _bare_codex_slug(str(model or "")))
     return bool(programs) and DAYBREAK_PROGRAM in programs
 
@@ -166,7 +166,7 @@ def extended_context_window(model: Any, *, provider: Any = None, base_url: Any =
     """The budget a ``-900k`` pick resolves to on this account (the picker's toggle label), or None when this
     account's catalog gives it no larger window than the base, the route is not the subscription, or it is unread."""
     from agent.codex_headers import CODEX_AUX_BASE_URL, is_official_codex_base_url
-    from agent import model_metadata as metadata
+    from providers.metadata import codex as metadata
     from hermes_cli.models import normalize_provider
     base = str(base_url or "").strip() or CODEX_AUX_BASE_URL
     if not provider or normalize_provider(provider) != "openai-codex" or not is_official_codex_base_url(base):

@@ -24,6 +24,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional
 from persistence import ProfileScope, StorageHealth
 from persistence.core.admin import PHYSICAL_ADMIN, AdminUnsupported, ProfileRepairAdmin, StoreAdmin
 from persistence.core.backend import PersistenceStore
+from sqlite_support import DatabaseOptions, process_database_options
 
 __all__ = [
     "Persistence",
@@ -165,30 +166,29 @@ def store_owner_name(profile_dir: Path) -> Optional[str]:
     return None
 
 
-def _provider_for_home(home: Path) -> str:
-    """The configured ``persistence.provider`` for ``home``: the process config for the current home, the target's own
-    ``config.yaml`` for another one. An absent section or file means ``sqlite``."""
+def _profile_config(home: Path) -> Mapping[str, Any]:
+    """The config that governs the store in ``home``: the process config for the current home, the target's own
+    ``config.yaml`` for another one (an unreadable or missing file reads as empty)."""
     from hermes_constants import get_hermes_home, hermes_home_key
 
-    section: Any = None
     if hermes_home_key(home) == hermes_home_key(get_hermes_home()):
         from hermes_cli.config import load_config_readonly
 
-        section = load_config_readonly().get("persistence")
-    else:
-        config_path = home / "config.yaml"
-        # No ``exists()`` pre-check: the read already raises ``FileNotFoundError`` into the ``except`` below,
-        # which means the default provider — one stat instead of two per call on a ~590/min path.
-        from utils import load_yaml_file_readonly
+        return load_config_readonly()
+    # No ``exists()`` pre-check: the read already raises ``FileNotFoundError`` into the ``except`` below, one stat
+    # instead of two on a path the change watcher takes several times a second per served home.
+    from utils import load_yaml_file_readonly
 
-        try:
-            # mtime-cached: the change watcher calls this several times a second across every served home,
-            # and an unchanged profile must not re-parse its YAML each time (#159451).
-            loaded = load_yaml_file_readonly(config_path)
-        except Exception:  # health: allow BLE001 -- an unreadable or missing foreign config means the default
-            loaded = None
-        if isinstance(loaded, dict):
-            section = loaded.get("persistence")
+    try:
+        loaded = load_yaml_file_readonly(home / "config.yaml")  # mtime-cached
+    except Exception:  # health: allow BLE001 -- an unreadable or missing foreign config means the defaults
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _provider_for_home(home: Path) -> str:
+    """The configured ``persistence.provider`` for ``home``; an absent section or file means ``sqlite``."""
+    section = _profile_config(home).get("persistence")
     provider = "sqlite"
     if isinstance(section, dict) and section.get("provider"):
         provider = str(section["provider"])
@@ -199,6 +199,16 @@ def _provider_for_home(home: Path) -> str:
     return provider
 
 
+def _database_options(home: Path) -> DatabaseOptions:
+    """``home``'s ``database:`` settings: the process's own (merged config, explicit-mode read from the file) for
+    the current home, the target's ``config.yaml`` for another, so a served profile opens with its own."""
+    from hermes_constants import get_hermes_home, hermes_home_key
+
+    if hermes_home_key(home) == hermes_home_key(get_hermes_home()):
+        return process_database_options()
+    return DatabaseOptions.from_config(_profile_config(home))
+
+
 def _assemble(provider: str, stores: Mapping[str, Path], *, read_only: bool = False,
               read_patience_s: Optional[float] = None, check_drift: bool = False,
               record_init_error: bool = True) -> Any:
@@ -206,8 +216,9 @@ def _assemble(provider: str, stores: Mapping[str, Path], *, read_only: bool = Fa
     if provider == "sqlite":
         from persistence.sqlite import SQLiteBackend
 
-        return SQLiteBackend(stores, read_only=read_only, read_patience_s=read_patience_s, check_drift=check_drift,
-                             record_init_error=record_init_error)
+        options = {key: _database_options(Path(path).parent) for key, path in stores.items()}
+        return SQLiteBackend(stores, options=options, read_only=read_only, read_patience_s=read_patience_s,
+                             check_drift=check_drift, record_init_error=record_init_error)
     raise ValueError(f"unknown persistence provider {provider!r}")
 
 

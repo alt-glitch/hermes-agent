@@ -17,6 +17,7 @@ import hashlib
 import json
 import logging
 import secrets
+import stat
 import time
 from abc import ABC, abstractmethod
 from typing import Optional, Dict
@@ -25,7 +26,7 @@ from pathlib import Path
 from tools.binary_extensions import has_binary_extension
 from agent.file_safety import get_write_denied_error
 from tools.file_operations_common import (
-    ExecuteResult, PatchResult, ReadResult, SearchResult, WriteResult,
+    FILE_STAT_SCRIPT, ExecuteResult, FileStat, PatchResult, ReadResult, SearchResult, WriteResult, parse_file_stat,
     _UTF8_BOM, _detect_line_ending, _has_bom, _normalize_line_endings, _strip_bom,
     _strip_terminal_fence_leaks, filename_match_key, normalize_read_pagination,
     normalize_search_pagination)
@@ -161,6 +162,46 @@ _BYTES_SENTINEL_PREFIX = "__HERMES_RB_"
 # target - reached via the write path's per-path lock, among others - can't
 # exhaust memory; callers that need a slice should use the paginated read.
 _RAW_READ_MAX_BYTES = 50 * 1024 * 1024
+
+
+_IDENTITY_PREFIX = "__HERMES_ID__ "
+_STAT_PREFIX = "__HERMES_ST__ "
+
+
+def _last_line(segment: str) -> Optional[str]:
+    lines = _strip_terminal_fence_leaks(segment).strip().splitlines()
+    return lines[-1].strip() if lines else None
+
+
+def _needs_directory(path: str) -> bool:
+    """A trailing ``/`` or ``/.`` names a directory: never the same entry as the file without it."""
+    return bool(re.search(r"/\.?/*$", path)) and path.strip("/.") != ""
+
+
+def _identity_from_stat(fields: list[str]) -> Optional[str]:
+    """``i:<dev>:<ino>`` from ``[dev, ino, nlink, mode]`` of a regular file with one entry, else None."""
+    if len(fields) != 4 or not all(f.isdigit() for f in fields[:3]):
+        return None
+    try:
+        mode = int(fields[3], 16)  # GNU/busybox ``%f``: the raw mode in hex
+    except ValueError:
+        return None
+    if not stat.S_ISREG(mode) or fields[2] != "1":
+        return None
+    return f"i:{fields[0]}:{fields[1]}"
+
+
+def _local_identity(full: str) -> str:
+    """``overlay_keys`` for a path on this host."""
+    if _needs_directory(full):
+        return "p:" + os.path.realpath(full) + "/"
+    try:
+        st = os.stat(full)
+    except (OSError, ValueError):
+        st = None
+    if st is not None and stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+        return f"i:{st.st_dev}:{st.st_ino}"
+    return "p:" + os.path.realpath(full)
 
 
 class _TooLarge(ExecuteResult):
@@ -337,7 +378,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
         callers then fall back to the text heuristic.
 
         Wrapping the sample in base64 lets the original bytes survive the transport, so binary detection can
-        happen at the byte layer where it is well-defined (#80308 and friends). Fenced like the
+        happen at the byte layer where it is well-defined. Fenced like the
         byte-exact read below: this sample is the binary-admission gate in FRONT of that read, so
         backend noise decoded into it decides whether a file is editable at all.
         """
@@ -562,6 +603,60 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
                     return expand_result.stdout.strip() + path[1 + len(username):]
         return path
 
+    def probe_file(self, path: str) -> FileStat:
+        """``FileStat`` of *path* as this backend sees it, in one round trip."""
+        result = self._exec(f"p={self._escape_shell_arg(self._expand_path(path))}; "
+                            f"printf '{_STAT_PREFIX}'; {FILE_STAT_SCRIPT}")
+        lines = [line[len(_STAT_PREFIX):].strip() for line in _strip_terminal_fence_leaks(result.stdout or "").splitlines()
+                 if line.startswith(_STAT_PREFIX)]
+        return parse_file_stat(lines[0] if len(lines) == 1 else None)
+
+    def overlay_keys(self, paths) -> dict[str, str]:
+        """One key per file the backend opens, for each spelling in *paths* (``~`` and mount paths
+        expanded as every operation expands them).
+
+        An existing file with a single directory entry is keyed by ``(st_dev, st_ino)``, so
+        symlinked, ``..`` and case-variant spellings meet; anything else by its real path. Hard links
+        stay apart: an atomic write replaces one entry and leaves the other. A trailing ``/`` needs a
+        directory, so it never shares a file's key. Local files are stat'ed here; a remote backend
+        answers for all paths in one round trip, and a path it cannot answer for keeps its lexical key.
+        """
+        expanded = {p: self._expand_path(p) for p in paths}
+        if sys.platform != "win32" and self._lsp_local_only():
+            return {p: _local_identity(self._native_path(e)) for p, e in expanded.items()}
+        answers = self._remote_identities(list(expanded.values()))
+        env = self.env
+        cwd = getattr(env, "cwd", None) or self.cwd
+        cwd = cwd if isinstance(cwd, str) else ""
+        from tools.patch_parser import lexical_overlay_key
+        return {p: answers.get(e) or lexical_overlay_key(e, env, cwd) for p, e in expanded.items()}
+
+    def _remote_identities(self, paths: list[str]) -> dict[str, str]:
+        """``{path: key}`` from the backend's own ``stat``/``realpath`` for each path it could answer."""
+        targets = [p for p in dict.fromkeys(paths) if not _needs_directory(p)]
+        if not targets:
+            return {}
+        args = " ".join(self._escape_shell_arg(p) for p in targets)
+        result = self._exec(
+            f"for p in {args}; do "
+            "s=$(stat -L -c '%d %i %h %f' -- \"$p\" 2>/dev/null) || s=; "
+            "r=$(realpath -m -- \"$p\" 2>/dev/null || readlink -f -- \"$p\" 2>/dev/null) || r=; "
+            f"printf '{_IDENTITY_PREFIX}%s\\t%s\\n' \"$s\" \"$r\"; done",
+            cwd=None)
+        rows = [line[len(_IDENTITY_PREFIX):] for line in _strip_terminal_fence_leaks(result.stdout or "").splitlines()
+                if line.startswith(_IDENTITY_PREFIX)]
+        if len(rows) != len(targets):
+            return {}
+        keys = {}
+        for path, row in zip(targets, rows):
+            stat_fields, _, real = row.partition("\t")
+            key = _identity_from_stat(stat_fields.split())
+            if key is None and real.startswith("/"):
+                key = "p:" + real
+            if key is not None:
+                keys[path] = key
+        return keys
+
     def _escape_shell_arg(self, arg: str, translate_path: bool = True) -> str:
         """Escape a string for safe use in shell commands.
 
@@ -627,7 +722,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
             # best-effort — a perms-copy failure must not abort the write (the file then lands at mktemp's
             # 0600, same as pre-fix). - brand-new targets get `chmod "=rw"` — the POSIX who-less symbolic
             # form, which sets rw minus the process umask (e.g. 0644 under umask 022) instead of mktemp's
-            # hardcoded 0600 (#70856). Deliberately NOT shell arithmetic on `$(umask)`: zsh (reachable via
+            # hardcoded 0600. Deliberately NOT shell arithmetic on `$(umask)`: zsh (reachable via
             # _find_bash's $SHELL fallback) parses leading-zero constants as decimal and silently computes a
             # garbage mode, while `chmod "=rw"` is spec-identical in bash/dash/ash/zsh and degrades to 0600
             # (pre-fix behavior) if an exotic chmod rejects it. - `trap ... EXIT` guarantees the temp is
@@ -649,7 +744,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
             '[ -n "$m" ] && chmod "$m" "$tmp" 2>/dev/null || true; '
             "fi; "
             'cat > "$tmp"; '
-            # new file: umask-default perms instead of mktemp's 0600 (#70856). Runs AFTER cat so a
+            # new file: umask-default perms instead of mktemp's 0600. Runs AFTER cat so a
             # write-masking umask can't EACCES the stream; quoted "=rw" so zsh doesn't =word-expand it.
             'if [ ! -e "$t" ]; then chmod "=rw" "$tmp" 2>/dev/null || true; fi; '
             'mv -f "$tmp" "$t"; '
@@ -887,16 +982,16 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
                 "read_file: compound probe reply for %s has no sentinel "
                 "(exit %s, %d chars); falling back to sequential probes",
                 path, probe.exit_code, len(output))
-            return self._read_file_sequential(path, offset, limit)
+            return self._read_file_sequential_dated(path, offset, limit)
 
         segments = _split_segments(output, sentinel)
-        if probe.exit_code != 0 or len(segments) != 6:
+        if probe.exit_code != 0 or len(segments) != 8:
             logger.debug(
                 "read_file: compound probe for %s returned exit %s with %d "
-                "segments (want 6); falling back to sequential probes",
+                "segments (want 8); falling back to sequential probes",
                 path, probe.exit_code, len(segments))
-            return self._read_file_sequential(path, offset, limit)
-        size_seg, sample_seg, page_seg, wc_seg, tail_seg, status_seg = segments
+            return self._read_file_sequential_dated(path, offset, limit)
+        before_seg, size_seg, sample_seg, page_seg, wc_seg, tail_seg, after_seg, status_seg = segments
 
         status = _strip_terminal_fence_leaks(status_seg).split()
         try:
@@ -905,7 +1000,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
             logger.debug(
                 "read_file: compound probe for %s has unparseable status %r; "
                 "falling back to sequential probes", path, status_seg[-40:])
-            return self._read_file_sequential(path, offset, limit)
+            return self._read_file_sequential_dated(path, offset, limit)
 
         try:
             file_size = int(_strip_terminal_fence_leaks(size_seg).strip())
@@ -935,9 +1030,24 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
             total_lines = 0
         tail_flag = _strip_terminal_fence_leaks(tail_seg).strip()
         file_ends_with_newline = tail_flag == "1" if tail_flag in ("0", "1") else None
-        return self._assemble_read_result(
+        result = self._assemble_read_result(
             read_output, offset=offset, end_line=end_line, total_lines=total_lines,
             file_size=file_size, file_ends_with_newline=file_ends_with_newline)
+        if not self._lsp_local_only():  # a host file is versioned by the host's own stat, not the shell's
+            before, after = (parse_file_stat(_last_line(seg)) for seg in (before_seg, after_seg))
+            result._snapshot = before.version if before == after else None
+        return result
+
+    def _read_file_sequential_dated(self, path: str, offset: int, limit: int) -> ReadResult:
+        """``_read_file_sequential`` with a remote file's ``FileStat`` taken before and after, which dates
+        the page as the compound probe's own two stat lines do."""
+        if self._lsp_local_only():
+            return self._read_file_sequential(path, offset, limit)
+        before = self.probe_file(path)
+        result = self._read_file_sequential(path, offset, limit)
+        if before.version is not None and self.probe_file(path) == before:
+            result._snapshot = before.version
+        return result
 
     def _native_read_enabled(self) -> bool:
         """Whether ``read_file`` and ``search_files`` may bypass the shell: only POSIX + a backend whose
@@ -1055,10 +1165,11 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
 
     def _read_probe_cmd(self, path: str, offset: int, end_line: int,
                         line_clamp_bytes: int, sentinel: str) -> str:
-        """One shell command answering every question ``read_file`` asks: six
-        segments each closed by a ``sentinel`` line — byte size, base64 of the first
-        1000 bytes, the ``sed | cut`` page, ``wc -l``, whether the last byte is a
-        newline, then the base64 and page pipeline statuses. Probes run only inside
+        """One shell command answering every question ``read_file`` asks: eight
+        segments each closed by a ``sentinel`` line — the file's ``FileStat`` line, byte size,
+        base64 of the first 1000 bytes, the ``sed | cut`` page, ``wc -l``, whether the last byte
+        is a newline, the ``FileStat`` line again (equal lines date the page), then the base64 and
+        page pipeline statuses. Probes run only inside
         ``[ -f ]`` (stat-not-open, like ``_probe_regular_file``) so a FIFO/device never
         reaches ``head``/``sed``. A missing path echoes ``MISSING_SENTINEL`` (a compound
         command only reports its last status). Every stage silences stderr: the local
@@ -1067,13 +1178,15 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
         arg = self._escape_shell_arg(path)
         mark = f"echo {sentinel}"
         return (
-            f"if [ -f {arg} ]; then "
+            f"p={arg}; if [ -f {arg} ]; then "
+            f"{FILE_STAT_SCRIPT}; {mark}; "
             f"wc -c < {arg} 2>/dev/null; {mark}; "
             f"head -c 1000 {arg} 2>/dev/null | base64 2>/dev/null; __hs=$?; {mark}; "
             f"sed -n '{offset},{end_line}p' {arg} 2>/dev/null"
             f" | cut -b1-{line_clamp_bytes} 2>/dev/null; __hr=$?; {mark}; "
             f"wc -l < {arg} 2>/dev/null; {mark}; "
             f"tail -c 1 {arg} 2>/dev/null | wc -l; {mark}; "
+            f"{FILE_STAT_SCRIPT}; {mark}; "
             f'echo "$__hs $__hr"; '
             f"elif [ -e {arg} ] || [ -L {arg} ]; then echo {NOT_REGULAR_SENTINEL}; "
             f"else echo {MISSING_SENTINEL}; fi")
@@ -1170,7 +1283,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
         the ambiguous-silence guards never drift apart. ``file_ends_with_newline`` is
         None when the caller could not tell (artifact left alone, as before)."""
         # ``wc -l`` counts newlines, not lines: a nonempty file whose last byte
-        # is not a newline holds one more line than the count (#3907). Adjust
+        # is not a newline holds one more line than the count. Adjust
         # here — the single choke point — so total_lines, truncation, and the
         # past-EOF guard agree on every read path (compound, sequential, native).
         if file_size > 0 and file_ends_with_newline is False:
@@ -1290,7 +1403,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
                               _too_large=isinstance(failed, _TooLarge))
         # V4A writes this back, so no display cleanup (nothing has emitted the __HERMES_FENCE_ wrapper it
         # targets since d684d7ee7e; it can only eat the file's own escape bytes), and surrogateescape
-        # so write_file's encode restores any byte past the sample that UTF-8 cannot decode (#79178).
+        # so write_file's encode restores any byte past the sample that UTF-8 cannot decode.
         # Strip a leading BOM (a phantom U+FEFF defeats an exact first-line match);
         # write_file re-probes disk and restores it.
         raw_content, _ = _strip_bom(data.decode("utf-8", "surrogateescape"))
@@ -1660,7 +1773,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
         if data is None:
             return PatchResult(error=(failed.cwd_error if failed is not None else None) or f"Failed to read file: {path}")
         # Every line the replacement does not touch is written back, so read the exact bytes;
-        # surrogateescape lets write_file restore any byte UTF-8 cannot decode (#79178).
+        # surrogateescape lets write_file restore any byte UTF-8 cannot decode.
         # Match and diff on BOM-stripped content (a phantom U+FEFF defeats an exact
         # first-line match); the raw read becomes write_file's pre_content.
         raw_content = data.decode("utf-8", "surrogateescape")

@@ -348,9 +348,10 @@ def is_path_reference(value: str) -> bool:
 def should_redact_assignment(key: str, value: str, *, check_keyword: bool) -> bool:
     """The shared gate for ``KEY=value``-shaped pairs: references, literals and earlier masks stay;
     a credential-naming key masks any literal, a weak one (``token``, ``key``) only opaque values."""
-    # A value opening with a block mask was masked already: the private key spanned lines, so
-    # the rest of its line was never part of the value (a second pass must read as the first).
-    if is_env_lookup(value) or is_mask(value) or value.startswith(("«redacted", BLOCK_TEXT)):
+    # A block mask glued into a value was masked already: the private key spanned lines, so what
+    # follows it on the line was never part of the value (a second pass must read as the first).
+    value = value.partition(BLOCK_TEXT[:9])[0]
+    if not value or is_env_lookup(value) or is_mask(value) or value.startswith("«redacted"):
         return False
     if value.lower() in _CONFIG_LITERALS:
         return False

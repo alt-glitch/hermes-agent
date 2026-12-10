@@ -6,6 +6,7 @@ import time
 from unittest.mock import patch
 import pytest
 from hermes_cli.profile_env import invalidate_env_file_cache
+from tools import web_tools_selection
 
 
 @pytest.fixture(autouse=True)
@@ -264,8 +265,8 @@ class TestWebExtractSecretExfil:
 
         web_search_registry._reset_for_tests()
         web_search_registry.register_provider(FakeExtractProvider())
-        monkeypatch.setattr(web_tools, "_ensure_web_plugins_loaded", lambda: None)
-        monkeypatch.setattr(web_tools, "_get_extract_backend", lambda: "fake-extract")
+        monkeypatch.setattr(web_tools_selection, "_ensure_web_plugins_loaded", lambda: None)
+        monkeypatch.setattr(web_tools_selection, "_get_extract_backend", lambda: "fake-extract")
         monkeypatch.setattr(web_tools, "async_is_safe_url", allow_url)
 
         try:

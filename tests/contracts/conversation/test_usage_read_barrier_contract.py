@@ -1,6 +1,6 @@
 """Contract cases for the usage read barrier: the exact session readers drain queued usage first, except on a thread running an event loop, where they never wait for the usage writer and read the committed totals.
 
-The writer is held only on SQLite, whose holder applies queued deltas on a writer thread; the reference applies a delta inside ``queue_usage``, so its barrier is always met and the case checks the same outcome without a held writer.
+The SQLite holder applies queued deltas on a writer thread, so the case holds that writer inside its first apply.
 """
 
 from __future__ import annotations
@@ -12,18 +12,14 @@ import time
 from persistence.conversation.sessions import NewSession, SessionQuery, SessionWindow
 from persistence.conversation.usage import TokenCounts, UsageDelta
 from persistence.core.identity import SessionId
+from persistence.sqlite import _holder
 
 SID = SessionId("usage-barrier")
 
 
-def _hold_usage_writer(backend_name: str, monkeypatch) -> tuple[threading.Event, threading.Event]:
-    """``(entered, release)``: on SQLite the holder's writer blocks inside its first apply, as behind another connection's write lock, until ``release`` is set; on the reference nothing is held and ``entered`` is already set."""
+def _hold_usage_writer(monkeypatch) -> tuple[threading.Event, threading.Event]:
+    """``(entered, release)``: the holder's writer blocks inside its first apply, as behind another connection's write lock, until ``release`` is set."""
     entered, release = threading.Event(), threading.Event()
-    if backend_name != "sqlite":
-        entered.set()
-        return entered, release
-    from persistence.sqlite import _holder
-
     apply = _holder._token_delta_applier
 
     def held(holder, session_id, kwargs):
@@ -35,10 +31,10 @@ def _hold_usage_writer(backend_name: str, monkeypatch) -> tuple[threading.Event,
     return entered, release
 
 
-def test_reads_on_an_event_loop_never_wait_for_queued_usage(backend, backend_name, scope_a, monkeypatch):
+def test_reads_on_an_event_loop_never_wait_for_queued_usage(backend, scope_a, monkeypatch):
     store = backend.open(scope_a)
     store.sessions.create(NewSession(SID, "telegram", session_key="agent:main:telegram:dm:barrier"))
-    entered, release = _hold_usage_writer(backend_name, monkeypatch)
+    entered, release = _hold_usage_writer(monkeypatch)
     try:
         store.usage.queue_usage(SID, UsageDelta(tokens=TokenCounts(input_tokens=7), api_call_count=1))
         assert entered.wait(timeout=10)

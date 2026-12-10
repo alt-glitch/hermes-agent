@@ -4,7 +4,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Optional
 from urllib.parse import quote
 
 import httpx
@@ -78,7 +78,7 @@ class GitHubAuth:
         self._cached_token: Optional[str] = None
         self._cached_method: Optional[str] = None
         self._app_token_expiry: float = 0
-        # Credentials GitHub answered 401 to: skipped from then on so the chain falls through (#98725).
+        # Credentials GitHub answered 401 to: skipped from then on so the chain falls through.
         self._rejected_tokens: set = set()
         self._rejected_methods: set = set()
         self.rejected: list[str] = []  # human labels, for the install error
@@ -309,7 +309,7 @@ class GitHubSource(SkillSource):
             if complete is None:
                 return None
             # A bundle with a transiently failed blob fetch must not record the tree sha: the
-            # update check would otherwise see "same revision" and never re-fetch the gap (#101454).
+            # update check would otherwise see "same revision" and never re-fetch the gap.
             revision = (pinned_ref or tree[0]) if complete else ""
         else:
             for rel_path in referenced:
@@ -371,7 +371,7 @@ class GitHubSource(SkillSource):
         for rel_path in sorted(referenced):
             # A SKILL.md-linked support path that isn't in the tree is a dangling link — a repo-only dev
             # tool, prose over-match, or a file the author forgot to push. Warn and install without it
-            # rather than aborting the whole install (#66760/#90081): the skill body still works, and the
+            # rather than aborting the whole install: the skill body still works, and the
             # gap is visible in the log. A referenced path that IS in the tree but as a symlink (or any
             # non-regular entry) stays a hard rejection — that shape is an escape attempt, not a forgotten
             # file.
@@ -441,7 +441,7 @@ class GitHubSource(SkillSource):
         if repo in self._tree_cache:
             return self._tree_cache[repo]
         # Misses are cached too: within one command a truncated/unreachable tree stays that way,
-        # and the update check now probes the tree before every fetch (#101454).
+        # and the update check now probes the tree before every fetch.
         self._tree_cache[repo] = None
         repo_data = self._github_json(f"{_API}/{repo}")
         if repo_data is None:
