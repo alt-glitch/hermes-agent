@@ -11,7 +11,8 @@
 - `credentials/`: `auth.json` (`AuthStore`), the credential pool, OAuth refresh, `credential_for`.
 - `errors` + `errors.toml`: why a call failed (`Reason`) and the recovery ladder (`Action`s), one table.
 - `fallback`: fallback chains and side-task routes read from config into `RouteRequest`s.
-- `metadata` + `models.toml`: context windows as data.
+- `metadata` + `models.toml`: context windows as data; `context_probe`: one cached catalog request per
+  endpoint, run after the first reply, kept in `context_length_cache.yaml`.
 - `cache_tier`: the prompt-cache tier (5m / 1h under `auto`), the marker TTL per route, the keep-alive plan.
 - `cancel`: `Cancel`, the stop signal a caller sets from any thread.
 - `types`: `Route`, `ChatRequest`, `HttpRequest`, `AssistantTurn`, `ToolCall`, `Usage`, deltas.
@@ -31,6 +32,7 @@ from hermes.model.cache_tier import (
 )
 from hermes.model.cancel import Cancel, Cancelled
 from hermes.model.client import complete
+from hermes.model.context_probe import cached_windows, probe_context
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
 from hermes.model.errors import Action, Classified, ModelError, Reason, classify
 from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
@@ -89,6 +91,7 @@ __all__ = [
     "Usage",
     "auxiliary_request",
     "build_request",
+    "cached_windows",
     "canonical_arguments",
     "classify",
     "complete",
@@ -100,6 +103,7 @@ __all__ = [
     "marker_ttl",
     "next_tier",
     "parse_reasoning",
+    "probe_context",
     "providers",
     "repair",
     "resolve",
