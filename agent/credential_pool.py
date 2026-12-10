@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from hermes_constants import OPENROUTER_BASE_URL
+from providers.creds import store as creds_store
 from hermes_cli.config import load_env
 from agent.secret_scope import get_secret as _get_secret, get_secret_str
 from hermes_cli.auth_plugin_providers import plugin_refresh_hook
@@ -1905,7 +1906,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
         and the model cooldowns it kept), else None. The two come as one: a marker adopted without them makes a
         later reconcile read the reset as already seen and keep the model cooldowns it cleared (#148937)."""
         try:
-            row = persisted_row(read_credential_pool(self.provider), entry.id)
+            row = persisted_row(self._stored_rows(), entry.id)
             cleared = _parse_absolute_timestamp(row.get("status_cleared_at"))
         except Exception as exc:
             logger.debug("Pool entry %s: could not read reset marker: %s", entry.id, exc)
@@ -1913,6 +1914,16 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
         if not cleared or cleared <= (entry.last_status_at or 0.0):
             return None
         return {"status_cleared_at": cleared, **{f: row.get(f) or None for f in ("model_cooldowns", "model_cooldown_kinds")}}
+
+    def _stored_rows(self) -> list[Any]:
+        """This pool's rows as auth.json holds them, re-read only when the file changed (a cooling row is
+        checked on every availability probe)."""
+        root = creds_store.root_auth_path() if self._store_seen is None else None  # borrowed rows live in root's file
+        signature = (creds_store.signature(), creds_store.signature(root) if root else None)
+        cached = getattr(self, "_rows_cache", None)
+        if cached is None or cached[0] != signature or signature[0] is None:
+            cached = self._rows_cache = (signature, read_credential_pool(self.provider))
+        return cached[1]
 
     def _resync_stale_entry(self, entry: PooledCredential) -> PooledCredential:
         """Re-read an exhausted/DEAD singleton-seeded entry from its token authority.
@@ -2840,6 +2851,7 @@ def load_pool(provider: str) -> CredentialPool:
     pool = CredentialPool(provider, entries)
     pool._persisted_token_pairs = auth_mod._token_pairs_by_id(raw_entries)
     pool._store_seen = seen_in_store(raw_entries) if _profile_owns_pool_provider(provider) else None  # rows it owns
+    pool._seen_signature = creds_store.signature()
     if changed:
         pool._persist(removed_ids=sorted(disk_ids - {entry.id for entry in entries}))
     # Remember the root's borrowed rows so a later ``add_entry`` in this
