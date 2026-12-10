@@ -529,3 +529,105 @@ DIALECTS: Mapping[str, Dialect] = {
     "nested": nested, "ai_gateway": ai_gateway, "nous": nous, "openrouter": openrouter,
     "legacy_nested": legacy_nested, "kimi_host": kimi_host, "tokenhub_host": tokenhub_host,
 }
+
+
+# Responses wire vocabularies ---------------------------------------------------------------------
+# OpenAI's own Responses origins (api.openai.com, the ChatGPT Codex backend) validate the level per
+# model generation; xAI per Grok generation. Both reject `minimal`, which clamps to `low`.
+
+CODEX_GPT56 = ("none", "low", "medium", "high", "xhigh", "max")
+CODEX_LEGACY = ("none", "low", "medium", "high", "xhigh")
+CODEX_ASTRA = ("low", "medium", "high", "xhigh", "max")  # no off switch: `none` and `minimal` 400
+ASTRA_MODELS = frozenset({"gpt-6-astra", "gpt-6-astra-900k"})
+GPT62_MODELS = frozenset({"gpt-6.2-astra", "gpt-6.2-sol"})
+GPT6_TIER_PREFIXES = ("gpt-6-sol", "gpt-6-luna")
+NO_OFF_TIER_PREFIXES = ("gpt-6.1-sol",)
+DAYBREAK_MODELS = frozenset({"gpt-daybreak-blue-latest", "gpt-daybreak-blue-latest-900k"})
+XAI_GROK46 = ("low", "medium", "high", "xhigh")
+XAI_LEGACY = ("low", "medium", "high")
+# Grok models that take a level at all; any other Grok 400s on `reasoning.effort`.
+GROK_EFFORT_PREFIXES = ("grok-3-mini", "grok-4.20-multi-agent", "grok-4.3", "grok-4.5", "grok-4.6")
+# api.openai.com families that read `reasoning.context: all_turns`; o-series and gpt-5.1..5.3 400 on it.
+ALL_TURNS_FAMILIES = ("gpt-5.4", "gpt-5.5", "gpt-5.6", "gpt-6")
+# Chat-era OpenAI families that 400 on any `reasoning` field (`ft:<base>:...` inherits its base).
+_OPENAI_NO_REASONING = re.compile(r"^(?:ft:)?(?:gpt-3\.5|gpt-4(?![0-9])|chatgpt-)")
+
+
+def is_astra(model: str) -> bool:
+    return _flat(model) in ASTRA_MODELS
+
+
+def is_gpt62(model: str) -> bool:
+    return _flat(model).removesuffix("-900k") in GPT62_MODELS
+
+
+def codex_efforts(model: str) -> tuple[str, ...]:
+    """The levels an OpenAI or Codex Responses model accepts: `max` from gpt-5.6 and the gpt-6 tiers on."""
+    flat = _flat(model)
+    if is_astra(model) or is_gpt62(model) or flat.startswith(NO_OFF_TIER_PREFIXES):
+        return CODEX_ASTRA
+    if "gpt-5.6" in flat or flat.startswith(GPT6_TIER_PREFIXES) or flat in DAYBREAK_MODELS:
+        return CODEX_GPT56
+    return CODEX_LEGACY
+
+
+def grok_efforts(model: str) -> tuple[str, ...]:
+    name = _flat(model).replace("_", "-")
+    return XAI_GROK46 if name == "grok-4.6" or name.startswith("grok-4.6-") else XAI_LEGACY
+
+
+def grok_takes_effort(model: str) -> bool:
+    return _flat(model).startswith(GROK_EFFORT_PREFIXES)
+
+
+def openai_rejects_reasoning(model: str) -> bool:
+    return _OPENAI_NO_REASONING.match(_flat(model)) is not None
+
+
+def all_turns_family(model: str) -> str | None:
+    """The family of *model* that renders replayed reasoning from earlier turns, if any."""
+    name = model.strip().lower()
+    return next((f for f in ALL_TURNS_FAMILIES if name == f or name.startswith((f + "-", f + "."))), None)
+
+
+def responses_vocabulary(model: str, *, codex: bool, openai_origin: bool, official: bool) -> tuple[str, ...]:
+    """The levels a Responses route accepts; empty when the model takes no reasoning field at all."""
+    if not codex and openai_origin and openai_rejects_reasoning(model):
+        return ()
+    if is_astra(model) and not (codex or official):
+        return CODEX_LEGACY  # Astra's ladder is OpenAI's own; a relay serving the id keeps the old one
+    return codex_efforts(model)
+
+
+def responses_reasoning(reasoning: Reasoning | None, model: str, supported: tuple[str, ...], *, xai: bool,
+                        all_turns: bool, include: list[str]) -> dict[str, Any]:
+    """`reasoning` and `include` for the conversation: unset is `medium`, clamped (never raised) onto
+    *supported*. Off goes out as `effort: none` where the vocabulary has it, since an omitted field
+    leaves the model's default effort on; xAI has no off level, so off sends nothing there."""
+    enabled = reasoning is None or reasoning.enabled
+    effort = reasoning.effort if reasoning is not None and reasoning.enabled and reasoning.effort else "medium"
+    if not supported:
+        enabled, effort = False, ""
+    elif not enabled:
+        effort = "none" if "none" in supported else ""
+    else:
+        effort = clamp(effort, supported) or effort
+    if xai:
+        if not enabled:
+            return {}
+        return {"include": include, **({"reasoning": {"effort": effort}} if grok_takes_effort(model) else {})}
+    if enabled:
+        # Without `all_turns` gpt-5.4+ drops the reasoning replayed from earlier user turns.
+        return {"reasoning": {"effort": effort, "summary": "auto", **({"context": "all_turns"} if all_turns else {})},
+                "include": include}
+    return {"include": [], **({"reasoning": {"effort": "none"}} if effort == "none" else {})}
+
+
+def side_task_reasoning(reasoning: Reasoning | None, supported: tuple[str, ...], *, xai: bool) -> dict[str, Any]:
+    """A side task states its reasoning or sends none."""
+    if reasoning is None:
+        return {}
+    if supported and reasoning.enabled:
+        return {"reasoning": {"effort": clamp(reasoning.effort or "medium", supported), "summary": "auto"},
+                "include": ["reasoning.encrypted_content"]}
+    return {"reasoning": {"effort": "none"}} if "none" in supported and not xai else {}

@@ -222,6 +222,14 @@ def _sanitize(message: Mapping[str, Any], keys: frozenset[str], pad: bool, mistr
         out[R] = text
     if RD not in keys:
         out.pop(RD, None)
+    elif isinstance(out.get(RD), list):
+        # Responses items (encrypted reasoning, compaction) mean nothing to a chat endpoint.
+        details = [d for d in out[RD] if not (isinstance(d, Mapping) and d.get("type") in ("reasoning", "compaction")
+                                              and d.get("encrypted_content"))]
+        if details:
+            out[RD] = details
+        else:
+            out.pop(RD)
     calls = out.get("tool_calls")
     if "tool_calls" in out and not calls:
         out.pop("tool_calls")

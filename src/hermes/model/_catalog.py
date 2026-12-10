@@ -59,8 +59,11 @@ class Provider:
     cache_markers: str = ""
     prompt_cache_key: bool = False
     forwards_max_tokens: bool = False
+    aux_model: str = ""
     rule_wire: bool = False
     rules: tuple[Rule, ...] = ()
+    responses: str = ""
+    cache_retention: str = ""
 
     def for_model(self, model: str) -> Provider:
         """This row with every rule matching *model* applied, in order; `rule_wire` notes a wire a

@@ -89,6 +89,7 @@ class ChatRequest:
     temperature: float | None = None
     timeout: float | None = None
     extra_body: Mapping[str, Any] | None = None
+    system_prefix: str | None = None   # the session-stable head of the system prompt (its own cache breakpoint)
 
 
 def join(endpoint: Endpoint, suffix: str) -> str:
@@ -162,3 +163,6 @@ class AssistantTurn:
     usage: Usage | None = None
     reasoning: str | None = None
     truncated: tuple[str, ...] = ()
+    # Opaque reasoning the provider wants back on the next request (Anthropic signed thinking blocks,
+    # Responses encrypted reasoning items). Stored on the assistant row as `reasoning_details`.
+    reasoning_details: tuple[Mapping[str, Any], ...] = ()

@@ -15,10 +15,11 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
+from hermes.model import wire
 from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify
 from hermes.model.types import AssistantTurn, ChatRequest, Delta, HttpRequest, Route
-from hermes.model.wire import build_request, chat
+from hermes.model.wire._sse import Decoder
 
 MAX_ERROR_BODY = 64 * 1024
 
@@ -27,8 +28,8 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
              on_delta: Callable[[Delta], None] | None = None, cancel: Cancel | None = None) -> AssistantTurn:
     """Send one chat request and fold its stream into a turn. Raises `ModelError`, or `Cancelled`
     when *cancel* is set while the request is in flight (the connection is cut at once)."""
-    accumulator = chat.Accumulator()
-    for event in _post_events(route, build_request(route, request), environ, cancel or Cancel()):
+    accumulator = wire.accumulator(route, request)
+    for event in _post_events(route, wire.build_request(route, request), environ, cancel or Cancel()):
         for delta in accumulator.feed(event):
             if on_delta is not None:
                 on_delta(delta)
@@ -69,10 +70,11 @@ def _cut(connection: http.client.HTTPConnection) -> None:
 
 def _http_error(response: http.client.HTTPResponse) -> Any:
     raw = response.read(MAX_ERROR_BODY).decode("utf-8", "replace")
-    message = raw
+    message, code = raw, ""
     try:
         error = json.loads(raw).get("error")
         message = error.get("message", raw) if isinstance(error, dict) else str(error or raw)
+        code = str(error.get("code") or error.get("type") or "") if isinstance(error, dict) else ""
     except (ValueError, AttributeError):
         pass
     retry = response.getheader("retry-after")
@@ -80,32 +82,26 @@ def _http_error(response: http.client.HTTPResponse) -> Any:
         retry_after = float(retry) if retry else None
     except ValueError:
         retry_after = None
-    return classify(response.status, message, retry_after)
+    return classify(response.status, message, retry_after, code=code)
 
 
 def _sse(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
-    """`data:` lines of an event stream; a read failure mid-stream is a timeout-class error."""
-    while True:
+    """The stream's events; a read failure mid-stream is a timeout-class error, an error event raises."""
+    decoder = Decoder()
+    while not decoder.done:
         try:
-            line = response.readline()
+            chunk = response.read1(65536)
         except (OSError, http.client.HTTPException) as error:
             raise ModelError(classify(None, f"stream interrupted: {error}")) from error
-        if not line:
-            return
-        text = line.decode("utf-8", "replace").strip()
-        if not text.startswith("data:"):
-            continue
-        data = text[5:].strip()
-        if data == "[DONE]":
-            return
-        try:
-            event = json.loads(data)
-        except ValueError:
-            continue
-        if isinstance(event, dict) and isinstance(event.get("error"), dict):
-            raise ModelError(classify(None, str(event["error"].get("message") or event["error"])))
-        if isinstance(event, dict):
+        events = decoder.feed(chunk) if chunk else decoder.close()
+        for event in events:
+            if isinstance(event.get("error"), dict):
+                error = event["error"]
+                code = str(error.get("code") or error.get("type") or "")
+                raise ModelError(classify(None, str(error.get("message") or error), code=code))
             yield event
+        if not chunk:
+            return
 
 
 def _connect(endpoint: Endpoint, timeout: float, environ: Mapping[str, str]) -> http.client.HTTPConnection:

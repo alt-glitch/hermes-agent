@@ -45,12 +45,9 @@ STREAM_KEYS = ("stream", "stream_options")
 # Cells this build does not produce yet; each must fail (strict), so a cell that starts matching
 # has to leave this list.
 PENDING: frozenset[str] = frozenset({
-    # Anthropic Messages wire (slice M2); side tasks there translate `main`'s chat kwargs first.
-    "anthropic", "base-url:kimi-coding", "bedrock", "commandcode-anthropic", "minimax", "minimax-cn",
-    "minimax-oauth", "opencode-zen", "tencent-tokenplan", "aux:kimi-coding",
-    # Responses wire (slice M3).
-    "azure-foundry", "meta-ai", "openai-api", "openai-codex", "router", "xai", "xai-oauth",
-    "aux:custom-direct-openai-moa",
+    # Side tasks on the Messages and Responses wires: `main` records its chat-shaped keyword arguments
+    # before its adapter translates them, so the recorded cell is not what goes over the network.
+    "aux:kimi-coding", "aux:custom-direct-openai-moa",
     # A plugin hook rewriting messages is code; provider rows are data (no such hook here).
     "compat:profile-prepared",
 })
@@ -66,11 +63,15 @@ def _cells() -> dict[str, dict[str, Any]]:
     return cells
 
 
-def _project(kwargs: Mapping[str, Any]) -> dict[str, Any]:
-    """SDK keyword arguments as the network sees them."""
+def _project(kwargs: Mapping[str, Any], *, bedrock_messages: bool = False) -> dict[str, Any]:
+    """SDK keyword arguments as the network sees them. Anthropic's Bedrock client moves the model into
+    the URL and adds the Bedrock API version (`anthropic.lib.bedrock._client._prepare_options`)."""
     body = {k: v for k, v in kwargs.items() if k not in ("timeout", "extra_headers", "extra_body")
             and not k.startswith("_")}
     body.update(kwargs.get("extra_body") or {})
+    if bedrock_messages:
+        body.pop("model", None)
+        body["anthropic_version"] = "bedrock-2023-05-31"
     for key in [k for k in body if k.startswith("__bedrock_")]:
         body.pop(key)
     out: dict[str, Any] = {"body": body, "headers": dict(kwargs.get("extra_headers") or {})}
@@ -126,7 +127,8 @@ def _rows(key: str, cell: Mapping[str, Any]) -> list[tuple[str, dict[str, Any], 
     for label, kwargs in cell.items():
         if label in META:
             continue
-        want = _project(kwargs)
+        bedrock_messages = cell.get("api_mode") == "anthropic_messages" and "bedrock-runtime." in cell["base_url"]
+        want = _project(kwargs, bedrock_messages=bedrock_messages)
         route_request = _request(provider, cell["model"], cell["base_url"], REASONING[label])
         rows.append((label, want, _ours(route_request, ChatRequest(MESSAGES, TOOLS, session_id=SESSION,
                                                                     max_tokens=max_tokens), want)))
@@ -175,7 +177,8 @@ def _compat_rows(cell: Mapping[str, Any]) -> list[tuple[str, dict[str, Any], dic
            "legacy-lookalike": "https://api.openai.com.attacker.example/v1"}.get(case, "https://llm.example.com/v1")
     model = {"family-cap": "gpt-5-test", "legacy-gpt5": "gpt-5-test", "nonleading-system": "gpt-5-test",
              "legacy-codex": "my-codex-model"}.get(case, "my-model")
-    messages: tuple[dict[str, Any], ...] = ({"role": "system", "content": "stable"}, {"role": "user", "content": "hello"})
+    messages: tuple[dict[str, Any], ...] = (
+        {"role": "system", "content": "stable"}, {"role": "user", "content": "hello"})
     if case == "nonleading-system":
         messages = ({"role": "user", "content": "hello"}, {"role": "system", "content": "later"})
     max_tokens = 123 if (case.endswith("-cap") and case != "profile-default-cap") or case.endswith("-hook") else None

@@ -29,6 +29,11 @@
 #   cache_markers  claude_kimi | claude_kimi_qwen | qwen: Anthropic-style cache_control on the OpenAI wire
 #   prompt_cache_key  true: the endpoint takes a content-addressed `prompt_cache_key`
 #   forwards_max_tokens  true: auxiliary calls send their output cap
+#   aux_model      the cheap model side tasks (titles, summaries) use when they follow this provider
+#   responses      codex | xai: the Responses backend this endpoint is (`hermes.model.wire.responses`):
+#                  codex = the ChatGPT Codex backend (typed text parts, session headers, no output cap),
+#                  xai = xAI (Grok effort vocabulary, cache key only with a conversation, conv-id header)
+#   cache_retention  the Responses `prompt_cache_retention` the endpoint needs for cache hits ("24h")
 #   [[<id>.rule]]  model = "<regex on the lowercased id>" plus any field above, first match wins
 
 [nous]
@@ -53,6 +58,7 @@ base_url = "https://chatgpt.com/backend-api/codex"
 base_url_env = "HERMES_CODEX_BASE_URL"
 auth = "oauth_external"
 models = "strip_vendor"
+responses = "codex"
 
 [openai-api]
 display = "OpenAI API"
@@ -69,6 +75,7 @@ base_url = "https://cli-chat-proxy.grok.com/v1"
 base_url_env = "HERMES_XAI_BASE_URL"
 auth = "oauth_external"
 models = "strip_own"
+responses = "xai"
 
 [qwen-oauth]
 display = "Qwen OAuth"
@@ -93,6 +100,7 @@ reasoning = "lmstudio"
 
 [zai]
 display = "Z.AI / GLM"
+aux_model = "glm-4.5-flash"
 wire = "chat"
 base_url = "https://api.z.ai/api/paas/v4"
 base_url_env = "GLM_BASE_URL"
@@ -103,6 +111,7 @@ reasoning = "zai"
 
 [kimi-coding]
 display = "Kimi / Moonshot"
+aux_model = "kimi-k2-turbo-preview"
 wire = "chat"
 base_url = "https://api.moonshot.ai/v1"
 base_url_env = "KIMI_BASE_URL"
@@ -116,6 +125,7 @@ headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "H
 
 [kimi-coding-cn]
 display = "Kimi / Moonshot (China)"
+aux_model = "kimi-k2-turbo-preview"
 wire = "chat"
 base_url = "https://api.moonshot.cn/v1"
 keys = ["KIMI_CN_API_KEY"]
@@ -128,6 +138,7 @@ headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "H
 
 [stepfun]
 display = "StepFun Step Plan"
+aux_model = "step-3.5-flash"
 wire = "chat"
 base_url = "https://api.stepfun.ai/step_plan/v1"
 base_url_env = "STEPFUN_BASE_URL"
@@ -143,6 +154,7 @@ models = "strip_own"
 
 [gmi]
 display = "GMI Cloud"
+aux_model = "google/gemini-3.1-flash-lite-preview"
 wire = "chat"
 base_url = "https://api.gmi-serving.com/v1"
 base_url_env = "GMI_BASE_URL"
@@ -159,6 +171,7 @@ reasoning = "actual"
 
 [minimax]
 display = "MiniMax"
+aux_model = "MiniMax-M3"
 wire = "anthropic"
 base_url = "https://api.minimax.io/anthropic"
 base_url_env = "MINIMAX_BASE_URL"
@@ -169,6 +182,7 @@ reasoning = "minimax_openai"
 
 [minimax-oauth]
 display = "MiniMax (OAuth · minimax.io)"
+aux_model = "MiniMax-M2.7"
 wire = "anthropic"
 base_url = "https://api.minimax.io/anthropic"
 auth = "oauth_minimax"
@@ -177,6 +191,7 @@ reasoning = "minimax_openai"
 
 [anthropic]
 display = "Anthropic"
+aux_model = "claude-haiku-4-5-20251001"
 wire = "anthropic"
 base_url = "https://api.anthropic.com"
 base_url_env = "ANTHROPIC_BASE_URL"
@@ -204,6 +219,7 @@ reasoning = "dashscope"
 
 [minimax-cn]
 display = "MiniMax (China)"
+aux_model = "MiniMax-M3"
 wire = "anthropic"
 base_url = "https://api.minimaxi.com/anthropic"
 base_url_env = "MINIMAX_CN_BASE_URL"
@@ -214,6 +230,7 @@ reasoning = "minimax_openai"
 
 [deepseek]
 display = "DeepSeek"
+aux_model = "deepseek-flash"
 wire = "chat"
 base_url = "https://api.deepseek.com/v1"
 base_url_env = "DEEPSEEK_BASE_URL"
@@ -231,6 +248,7 @@ keys = ["XAI_API_KEY"]
 hosts = ["api.x.ai"]
 models = "strip_own"
 headers = { User-Agent = "{user_agent}" }
+responses = "xai"
 
 [nvidia]
 display = "NVIDIA NIM"
@@ -245,6 +263,7 @@ forwards_max_tokens = true
 
 [ai-gateway]
 display = "Vercel AI Gateway"
+aux_model = "google/gemini-3-flash"
 wire = "chat"
 base_url = "https://ai-gateway.vercel.sh/v1"
 base_url_env = "AI_GATEWAY_BASE_URL"
@@ -257,6 +276,7 @@ headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "H
 
 [opencode-zen]
 display = "OpenCode Zen"
+aux_model = "gemini-3-flash"
 wire = "chat"
 base_url = "https://opencode.ai/zen/v1"
 base_url_env = "OPENCODE_ZEN_BASE_URL"
@@ -277,6 +297,7 @@ wire = "responses"
 
 [opencode-go]
 display = "OpenCode Go"
+aux_model = "glm-5"
 wire = "chat"
 base_url = "https://opencode.ai/zen/go/v1"
 base_url_env = "OPENCODE_GO_BASE_URL"
@@ -312,6 +333,7 @@ max_tokens = 131072
 
 [kilocode]
 display = "Kilo Code"
+aux_model = "google/gemini-3.6-flash"
 wire = "chat"
 base_url = "https://api.kilo.ai/api/gateway"
 base_url_env = "KILOCODE_BASE_URL"
@@ -354,6 +376,7 @@ keys = ["TOKENPLAN_API_KEY"]
 
 [ollama-cloud]
 display = "Ollama Cloud"
+aux_model = "nemotron-3-nano:30b"
 wire = "chat"
 base_url = "https://ollama.com/v1"
 base_url_env = "OLLAMA_BASE_URL"
@@ -377,6 +400,7 @@ wire = "anthropic"
 
 [vertex]
 display = "Google Vertex AI"
+aux_model = "google/gemini-3.6-flash"
 wire = "chat"
 base_url = ""
 auth = "vertex"
@@ -427,6 +451,7 @@ reasoning = "dashscope"
 
 [commandcode]
 display = "CommandCode"
+aux_model = "deepseek/deepseek-v4-flash"
 wire = "chat"
 base_url = "https://api.commandcode.ai/provider/v1"
 base_url_env = "COMMANDCODE_BASE_URL"
@@ -438,6 +463,7 @@ reasoning = "deepseek"
 
 [commandcode-anthropic]
 display = "CommandCode (Anthropic)"
+aux_model = "claude-haiku-4-5-20251001"
 wire = "anthropic"
 base_url = "https://api.commandcode.ai/provider/v1"
 base_url_env = "COMMANDCODE_ANTHROPIC_BASE_URL"
@@ -445,6 +471,7 @@ keys = ["COMMANDCODE_API_KEY"]
 
 [deepinfra]
 display = "DeepInfra"
+aux_model = "deepseek-ai/DeepSeek-V4-Flash"
 wire = "chat"
 base_url = "https://api.deepinfra.com/v1/openai"
 base_url_env = "DEEPINFRA_BASE_URL"
@@ -453,6 +480,7 @@ reasoning = "deepinfra"
 
 [fireworks]
 display = "Fireworks AI"
+aux_model = "accounts/fireworks/models/glm-5p2"
 wire = "chat"
 base_url = "https://api.fireworks.ai/inference/v1"
 keys = ["FIREWORKS_API_KEY"]
@@ -462,14 +490,17 @@ headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "H
 
 [meta-ai]
 display = "Meta AI"
+aux_model = "muse-spark-1.2-contributor"
 wire = "responses"
 base_url = "https://api.meta.ai/v1"
 base_url_env = "META_BASE_URL"
 keys = ["MODEL_API_KEY", "META_API_KEY", "META_MODEL_API_KEY"]
 max_tokens = 16384
+cache_retention = "24h"
 
 [nebius-token-factory]
 display = "Nebius Token Factory"
+aux_model = "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B"
 wire = "chat"
 base_url = "https://api.tokenfactory.nebius.com/v1"
 base_url_env = "NEBIUS_BASE_URL"
@@ -479,6 +510,7 @@ reasoning = "nebius"
 
 [novita]
 display = "NovitaAI"
+aux_model = "deepseek/deepseek-v3-0324"
 wire = "chat"
 base_url = "https://api.novita.ai/openai/v1"
 base_url_env = "NOVITA_BASE_URL"
@@ -487,6 +519,7 @@ hosts = ["novita.ai"]
 
 [router]
 display = "Ramp Router"
+aux_model = "gpt-5.4-mini"
 wire = "responses"
 base_url = "https://api.router.com/v1"
 base_url_env = "RAMP_ROUTER_BASE_URL"
