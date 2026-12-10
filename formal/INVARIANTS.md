@@ -6,6 +6,17 @@ counterexample reproduced on the real baseline code at 770108ef16, model-only, o
 verdict on the NEW design, and the generative property test that should guard the rewrite's code.
 Run all models with `formal/run.sh`.
 
+## Summary
+
+42 invariants in 12 models (`formal/run.sh`: all 12 as expected in 41 s from a clean shell).
+Old design: 36 broken by a TLC counterexample that a replay reproduced on the real baseline code;
+none is model-only; 4 hold (`AtMostOneOpenRun`, `NoLiveTakeover`, `GcKeepsInUse`,
+`NoSpawnAfterQuit`); 2 are checked on the new design only (`CrashedHolderReclaimed`,
+`NoLoginLostToRefresh`). New design: 41 hold; `NoLoginLostToRefresh` fails by design
+(`OAuthRefreshNew_Limit.cfg`, a crash between POST and commit of a single-use refresh token
+loses the rotated pair in any design; the new design says "sign in again" instead of
+re-POSTing).
+
 | Invariant | Model | Bug class | Old design | New design | Property test |
 |---|---|---|---|---|---|
 | `NoResurrection`: after a delete, only a create brings `profiles/p` back | `profile_lifecycle` | PP-03 | reproduced on real code (a stale raw writer re-makes the home inside create's window; create then fails for good) | holds | PP-03 Hypothesis state machine over `ProfileStore` (create, delete, rename, bind, write, raw mkdir): `exists(profiles/n)` implies `n`'s latest event is a create |
@@ -50,3 +61,36 @@ Run all models with `formal/run.sh`.
 | `QuitStopsEveryChild`: once the app process has quit, no child it spawned is still running | `desktop_lifecycle` | T20, T19 | reproduced on real code (`runGatewayEnsure` spawns `hermes gateway ensure` outside any registry; the app exits while the client runs on and starts the gateway 2 s later) | holds (one child registry that quit drains) | fast-check `fc.commands` over the app lifecycle with a fake `ChildRegistry`: at quit every child is stopped exactly once and none is alive |
 | `QuitIsOneWay`: once the quit teardown has begun, the app is never back in the running state | `desktop_lifecycle` | T19 | reproduced on real code (quit with an SSH backend, a turn starts during the SSH teardown, the re-entered quit's "still working" prompt resets the quit flags and Cancel leaves an open app that refuses every backend start with "Hermes Desktop is quitting."; `main.ts` quit path evaluated from the baseline source with Electron stubbed) | holds (`running -> quitting -> quit`, checked by every respawn path) | same `fc.commands`: the phase never returns to running once teardown starts |
 | `NoSpawnAfterQuit`: no child is spawned after the quit teardown has begun | `desktop_lifecycle` | T19, T20 | holds (the aborted lifecycle signal refuses new spawns) | holds | same `fc.commands`: spawn is refused unless the phase is running |
+
+## What ARCHITECTURE.md must add for the new designs to hold
+
+Each model's `## Design rule` maps its new design to ARCHITECTURE.md; these are the elements the
+models need that ARCHITECTURE.md does not yet name (subsystem leads build to them):
+
+| Element | Layer | Required by | Rule |
+|---|---|---|---|
+| `Lease` = kernel lock on a never-unlinked file, with a fencing token | 0 `proc` | `gateway_delivery`, `pm_generation`, `cron_occurrence`, `kanban_claim` | the kernel lock is the only liveness authority; `ProcessId` (pid + start time) is for display and signals, never lock validity; acquire bumps the token and every write after acquire is conditional on it |
+| `Home` carries the profile's generation | 0 `home` | `profile_lifecycle` | every profile-tree write goes through a handle bound to one life of the name; a raw path cannot tell two lives apart |
+| `Transcript` exit rules | 3 `agent` | `turn_tool_pairing` | a synthetic result's wording comes from the call's execution state, never the exit path; a store failure ends the turn through the same scope exit; a stop does not wait for running tools and their late results replace nothing |
+| `ToolSurface` / `PromptSnapshot` persistence | 2, 3 | `cache_prefix` | pinned at the first request and stored with the session; restart and resume read the stored bytes; live availability changes only what `tool_search` reads; session kind is a frozen field |
+| Store rules | 1 `persistence` | `persistence_authority` | a projection never reads a table without its own sync trigger; repair claims its attempt with `atomic_write` before spending it; `schema_version` is stamped only when every backfill marker exists; busy is one typed outcome |
+| Session `Inbox`, busy owner token, generation-checked egress, per-session writer | 4 `gateway` | `gateway_session` | one ordered typed inbox per session and no agent-side buffer; busy is a CAS token released only by its owner; every egress write carries its generation; seq stamp, replay ring and socket write are one locked step |
+| Admission row owns its reply; per-adapter `resolve(key)` | 4 `gateway` | `gateway_delivery` | a redelivery never adds a second waiter; every egress write has an idempotency key and ends acked, refused or unknown |
+| cron `runs` table | 4 `cron` | `cron_occurrence` | the job store is a SQLite table keyed by id; "already fired" lives only in `runs` (`UNIQUE(job_id, scheduled_instant)`); every trigger is one `claim` call |
+| kanban run lease | 4 (kanban) | `kanban_claim` | a run is a lease row; every liveness decision and terminal booking is one CAS on `(run_id, token)`; the breaker stores its effective limit with the trip |
+| `GrantStore`, `PoolStore` | 0 `config` (beside `ConfigStore`) | `oauth_refresh` | one file per grant; `refresh()` is its only writer (lock, re-read, intent record, POST, commit); pool status changes are per-row `apply(entry_id, op)` with a version, never snapshot write-back |
+| `Generation` family with one collector; the code tree is a generation | 1 `pm` | `pm_generation` | build a complete sibling, switch one selection record (`atomic_write`); in use = selected or leased; one `pm gc` over every registered family root |
+| Restart obligation ledger | 4 (update) | `pm_obligation` | one append-only ledger keyed by `(gateway id, ProcessId)`, written before a pause takes effect; only a recorded successor `ProcessId` started after the commit closes an entry |
+| App lifecycle phase and child registry | 5 `apps/desktop` | `desktop_lifecycle` | quit is one-way `running -> quitting -> quit`, checked by every respawn path; every spawned child (backend, `gateway ensure`, SSH) is in one registry that quit drains; the primary holds a kernel-released exclusive lock for its whole life (an abstract-namespace Unix socket on Linux) and breaks a stale `SingletonLock` only while holding it |
+
+## Not modeled
+
+- Desktop backend ensure idempotence (holds in the old code: the gateway's `flock` keeps one
+  owner per profile and Electron merges concurrent dials) and onboarding/first-run at most once
+  (no counterexample found; a pool dial may run the installer without the first-run gate,
+  `main.ts:10776`, suspected, not verified). See `desktop_lifecycle/README.md`.
+- Cron catch-up policy (CRON-6), manual run-now (CRON-7) and repeat slots (CRON-9); cron liveness
+  ("a job never wedges"). See `cron_occurrence/README.md`.
+- PM-02's ZIP swap and staged copies, PM-03's store entries and tool pins, PM-04 user edits.
+- C08 (persistence) is left to a property test; AC10 shape F (mid-round compress) is reproduced at
+  function level only.
