@@ -1,8 +1,9 @@
 """Tool Search: deferrable tools leave `tools[]` and are reached through three bridge tools,
 tool_search (BM25 over the catalog), tool_describe (schemas) and tool_call (invoke).
 
-The catalog is the surface's own reachable definitions, so it is as stable as the pinned surface.
-Local tools only: connector (`connectors__*`) search and MCP servers are not part of this build.
+The catalog is the surface's own reachable definitions plus the tools that became reachable after
+it was built (MCP tools of servers that connected late): `tools[]` never changes, the catalog may
+grow. Hosted connector (`connectors__*`) search is not part of this build.
 Every string here is what the model reads, in the wording it has always been given.
 """
 from __future__ import annotations
@@ -53,6 +54,7 @@ class Surface(Protocol):
     @property
     def search(self) -> SearchConfig: ...
     def toolset_of(self, name: str) -> str | None: ...
+    def extra(self) -> tuple[Mapping[str, Any], ...]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,8 +306,9 @@ def _stems(text: str) -> list[str]:
 
 
 def catalog(surface: Surface) -> list[Entry]:
-    """What the bridge reaches: the deferred tools, and any reachable tool the pinned list lacks."""
-    return [Entry.of(d, surface.toolset_of(name)) for d in surface.reachable
+    """What the bridge reaches: the deferred tools, any reachable tool the pinned list lacks, and the
+    tools that became reachable after the surface was built."""
+    return [Entry.of(d, surface.toolset_of(name)) for d in (*surface.reachable, *surface.extra())
             if (name := fn_name(d)) not in NAMES and (name in surface.deferred or name not in surface.names)]
 
 

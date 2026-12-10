@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
     from hermes.tools.ask import Asker
+    from hermes.tools.mcp import Hub
 
 # "package.module:function", imported on first use; plugins and MCP pass a callable instead.
 Ref = str | Callable[..., Any]
@@ -81,6 +82,7 @@ class SurfaceContext:
     disabled_toolsets: tuple[str, ...] = ()
     packages: Provisioner = NoProvisioner()
     assume_available: bool = False     # inspection only: every availability check passes
+    mcp: Hub | None = None             # the profile's MCP servers; None offers no MCP tools
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +171,10 @@ Guardian = Callable[[str, str], str]
 """`(system, user) -> answer`: one call to the auxiliary `approval` model. Raising, or an answer
 other than APPROVE/DENY, escalates to a person."""
 
+Sampler = Callable[[str, list[tuple[str, str]], int, str | None], tuple[str, str]]
+"""`(system, [(role, text)], max_tokens, model or None) -> (reply text, model used)`: one call to the
+auxiliary `mcp` model on behalf of an MCP server (`sampling/createMessage`). Raising refuses it."""
+
 
 def _quiet(_text: str) -> None:
     pass
@@ -197,6 +203,8 @@ class ToolContext:
                                        # (False: one-shot runs, cron, a kanban worker)
     programmatic: bool = False         # an execute_code script made the call: code reads the result, not
                                        # the model (no read dedup or char budget, the page's plain `text`)
+    mcp: Hub | None = None             # the profile's MCP servers (manage_connections); None: none here
+    sampler: Sampler | None = None     # answers an MCP server's sampling request; None refuses it
 
 
 class Handler(Protocol):
