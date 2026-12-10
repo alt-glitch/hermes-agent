@@ -151,22 +151,37 @@ def test_websocket_refuses_a_wrong_token_and_serves_the_right_one(home: Path, ws
         assert [s["id"] for s in replies[2]["result"]["sessions"]] == ["s001", "s000"]
 
 
-def test_ensure_starts_one_server_and_reuses_it(home: Path) -> None:
+def test_ensure_starts_one_server_and_attach_hands_out_single_use_tickets(home: Path) -> None:
+    """The desktop's start contract through the real `hermes` command: `gateway ensure --json`
+    prints a credential-free verdict and reuses one detached server; `gateway attach --start --json`
+    adds a ticket that opens exactly one WebSocket (offered as the second subprotocol)."""
     env = environ(home)
-    first = json.loads(subprocess.run([sys.executable, "-m", "hermes.rpc", "--ensure"], env=env, capture_output=True,
-                                      text=True, timeout=60, check=True).stdout)
+    hermes = str(Path(sys.executable).with_name("hermes"))
+
+    def run(*argv: str) -> tuple[dict[str, Any], int]:
+        done = subprocess.run([hermes, "--profile", "default", "gateway", *argv], env=env, capture_output=True,
+                              text=True, timeout=60, check=False)
+        return json.loads(done.stdout.strip().splitlines()[-1]), done.returncode
+
+    first, code = run("ensure", "--json")
     record = json.loads((home / "rpc" / "endpoint.json").read_text())
     try:
-        assert first["state"] == "ready", first
+        assert code == 0 and first == {"state": "ready", "reason_code": None, "endpoint": first["endpoint"]}, first
+        assert record["token"] not in json.dumps(first)
         assert (home / "rpc" / "endpoint.json").stat().st_mode & 0o777 == 0o600
-        second = json.loads(subprocess.run([sys.executable, "-m", "hermes.rpc", "--ensure"], env=env,
-                                           capture_output=True, text=True, timeout=60, check=True).stdout)
-        assert second == first
-        with connect(first["endpoint"]["ws_url"], subprotocols=[SUBPROTOCOL, f"hermes.token.{first['token']}"],  # type: ignore[list-item]
-                     open_timeout=5) as socket:
+        assert run("ensure", "--json") == (first, 0)
+        attached, code = run("attach", "--start", "--json")
+        assert code == 0 and attached["endpoint"] == first["endpoint"]
+        assert attached["url"] == first["endpoint"]["ws_url"]
+        assert attached["protocols"] == [SUBPROTOCOL, f"hermes.token.{attached['ticket']}"]
+        with connect(attached["url"], subprotocols=attached["protocols"], open_timeout=5) as socket:
             socket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
                                     "params": {"protocol": 1, "client": "test"}}))
             assert json.loads(socket.recv(timeout=5))["result"]["pid"] == record["process"]["pid"]
+        with pytest.raises(InvalidStatus):  # a ticket opens one socket only
+            connect(attached["url"], subprotocols=attached["protocols"], open_timeout=5)
+        assert run("ensure", "--timeout", "never") == (
+            {"state": "inaccessible", "reason_code": "invalid_invocation", "endpoint": None}, 2)
     finally:
         os.kill(record["process"]["pid"], signal.SIGTERM)
         time.sleep(0.2)

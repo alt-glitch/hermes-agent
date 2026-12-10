@@ -17,6 +17,7 @@ from hermes.rpc.acp import _ask, _session, _tools
 from hermes.rpc.types import (
     ApprovalPrompt,
     ClarifyPrompt,
+    ClarifyQuestion,
     Message,
     MessageId,
     PromptId,
@@ -168,9 +169,12 @@ def test_an_approval_card_matches_main(main: dict[str, Any]) -> None:
 
 @requires_baseline
 def test_a_clarifying_question_matches_main_as_a_form_and_as_a_card(main: dict[str, Any]) -> None:
-    prompt = ClarifyPrompt(id=PromptId("p1"), turn=TurnId("t"), question="Which?", choices=("a", "b"))
-    assert _ask.clarify("S", prompt, form=True).params == main["form"]
-    assert _ask.clarify("S", prompt, form=False).params == main["card"]
+    prompt = ClarifyPrompt(id=PromptId("p1"), turn=TurnId("t"),
+                           questions=(ClarifyQuestion(id="q0", question="Which?", choices=("a", "b")),))
+    (form,) = _ask.clarify("S", prompt, form=True)
+    (card,) = _ask.clarify("S", prompt, form=False)
+    assert form.params == main["form"]
+    assert card.params == main["card"]
 
 
 @requires_baseline

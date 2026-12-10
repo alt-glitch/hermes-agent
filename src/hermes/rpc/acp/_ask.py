@@ -6,11 +6,13 @@ suggested answers plus Skip (the one dialog every editor renders). A card is sho
 tool call; once settled it is closed `completed` (allowed) or `failed` (anything else), so it does
 not stay pending in the transcript.
 
+A clarify prompt holds one to five questions; each is put to the editor in turn and the answers
+go back together.
+
 A dismissed card or a lost editor is not an answer: the question stays open for another client.
 """
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -23,6 +25,7 @@ from hermes.rpc.types import (
     ApprovalPrompt,
     ClarifyAnswer,
     ClarifyPrompt,
+    ClarifyQuestion,
 )
 
 type Json = Any
@@ -62,27 +65,34 @@ def _read_approval(options: tuple[dict[str, Json], ...]) -> Callable[[Json], Ans
     return read
 
 
-def _read_card(answers: dict[str, str]) -> Callable[[Json], Answer | None]:
+def _answered(qid: str, value: str | tuple[str, ...]) -> ClarifyAnswer:
+    return ClarifyAnswer(answers={qid: value})
+
+
+def _read_card(qid: str, answers: dict[str, str]) -> Callable[[Json], Answer | None]:
     def read(reply: Json) -> Answer | None:
         chosen = _chosen(reply)
         # A dismissed card is the Skip a form decline sends; only an unknown option is no answer.
         if chosen is None:
-            return ClarifyAnswer(text="") if _outcome(reply) == "cancelled" else None
+            return _answered(qid, "") if _outcome(reply) == "cancelled" else None
         text = answers.get(chosen)
-        return None if text is None else ClarifyAnswer(text=text)
+        return None if text is None else _answered(qid, text)
 
     return read
 
 
-def _read_form(reply: Json) -> Answer | None:
-    if not isinstance(reply, dict) or reply.get("action") not in ("accept", "decline", "cancel"):
-        return None
-    if reply["action"] != "accept":
-        return ClarifyAnswer(text="")
-    value = (reply.get("content") or {}).get("answer")
-    if isinstance(value, list) and all(isinstance(item, str) for item in value):
-        return ClarifyAnswer(text=json.dumps(value, ensure_ascii=False))
-    return ClarifyAnswer(text=value) if isinstance(value, str) else None
+def _read_form(qid: str) -> Callable[[Json], Answer | None]:
+    def read(reply: Json) -> Answer | None:
+        if not isinstance(reply, dict) or reply.get("action") not in ("accept", "decline", "cancel"):
+            return None
+        if reply["action"] != "accept":
+            return _answered(qid, "")
+        value = (reply.get("content") or {}).get("answer")
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            return _answered(qid, tuple(value))
+        return _answered(qid, value) if isinstance(value, str) else None
+
+    return read
 
 
 def approval(session: str, prompt: ApprovalPrompt) -> Question:
@@ -105,22 +115,38 @@ def _offered(option: str, choices: tuple[str, ...]) -> bool:
     return option in ("allow_once", "deny") or not once_only
 
 
-def clarify(session: str, prompt: ClarifyPrompt, *, form: bool) -> Question:
+def clarify(session: str, prompt: ClarifyPrompt, *, form: bool) -> tuple[Question, ...]:
+    """One dialog per question, asked in order; each reads into an answer for its own id."""
+    return tuple(_clarify_one(session, prompt, q, form=form, card=f"clarify-{prompt.id}" + (f"-{q.id}" if i else ""))
+                 for i, q in enumerate(prompt.questions))
+
+
+def _clarify_one(session: str, prompt: ClarifyPrompt, q: ClarifyQuestion, *, form: bool, card: str) -> Question:
     if form:
-        schema: dict[str, Json] = {"type": "string", "enum": list(prompt.choices)} if prompt.choices \
-            else {"type": "string"}
-        return Question(ELICITATION, {"sessionId": session, "mode": "form", "message": prompt.question,
+        schema: dict[str, Json] = {"type": "string", "enum": list(q.choices)} if q.choices else {"type": "string"}
+        if q.choices and q.multi_select:
+            schema = {"type": "array", "items": schema}
+        return Question(ELICITATION, {"sessionId": session, "mode": "form", "message": q.question,
                                       "requestedSchema": {"type": "object", "properties": {"answer": schema},
-                                                          "required": ["answer"]}}, _read_form)
-    options = tuple({"optionId": f"choice-{i}", "kind": "allow_once", "name": c} for i, c in enumerate(prompt.choices))
+                                                          "required": ["answer"]}}, _read_form(q.id))
+    options = tuple({"optionId": f"choice-{i}", "kind": "allow_once", "name": c} for i, c in enumerate(q.choices))
     options += ({"optionId": SKIP, "kind": "reject_once", "name": "Skip"},)
-    answers = {f"choice-{i}": c for i, c in enumerate(prompt.choices)} | {SKIP: ""}
-    card = f"clarify-{prompt.id}"
-    call = {"toolCallId": card, "title": prompt.question, "kind": "other", "status": "pending",
-            "content": [text_content(prompt.question)],
-            "rawInput": {"question": prompt.question, "choices": list(prompt.choices)}}
+    answers = {f"choice-{i}": c for i, c in enumerate(q.choices)} | {SKIP: ""}
+    call = {"toolCallId": card, "title": q.question, "kind": "other", "status": "pending",
+            "content": [text_content(q.question)], "rawInput": {"question": q.question, "choices": list(q.choices)}}
     return Question(PERMISSION, {"sessionId": session, "toolCall": call, "options": list(options)},
-                    _read_card(answers), card, options)
+                    _read_card(q.id, answers), card, options)
+
+
+def merged(answers: list[Answer]) -> Answer:
+    """The answers of one prompt's dialogs as its one answer (clarify answers join by question id)."""
+    if len(answers) == 1 or not all(isinstance(a, ClarifyAnswer) for a in answers):
+        return answers[0]
+    joined: dict[str, str | tuple[str, ...] | None] = {}
+    for answer in answers:
+        assert isinstance(answer, ClarifyAnswer)
+        joined.update(answer.answers)
+    return ClarifyAnswer(answers=joined)
 
 
 def closed_card(question: Question, reply: Json) -> dict[str, Json] | None:

@@ -146,7 +146,7 @@ def _entry_models(entry: Mapping[str, Any]) -> tuple[ModelEntry, ...]:
 
 
 def _names(value: Any) -> list[str]:
-    from hermes.tools.skills.settings import string_list
+    from hermes.tools.skills import string_list
 
     return string_list(value)
 

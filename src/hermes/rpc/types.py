@@ -10,6 +10,7 @@ the user pressed Enter; a tool call has one `ToolCallId` from the model's reques
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal, NewType
 
@@ -164,13 +165,25 @@ class ApprovalPrompt:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ClarifyQuestion:
+    id: str
+    """The key its answer comes back under (`q0`, `q1`, ...)."""
+    question: str
+    choices: tuple[str, ...] = ()
+    """Suggested answers, best first; the user may also type a free answer. Empty: free text only."""
+    multi_select: bool = False
+    """The user may pick several choices."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ClarifyPrompt:
+    """One to five questions asked together; answered together with a `ClarifyAnswer`."""
+
     kind: Literal["clarify"] = "clarify"
     id: PromptId
     turn: TurnId
-    question: str
-    choices: tuple[str, ...] = ()
-    """Suggested answers; the user may also type a free answer."""
+    call: ToolCallId | None = None
+    questions: tuple[ClarifyQuestion, ...]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -181,6 +194,7 @@ class SecretPrompt:
     kind: Literal["secret"] = "secret"
     id: PromptId
     turn: TurnId
+    call: ToolCallId | None = None
     name: str
     description: str
 
@@ -199,7 +213,9 @@ class ApprovalAnswer:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ClarifyAnswer:
     kind: Literal["clarify"] = "clarify"
-    text: str
+    answers: Mapping[str, str | tuple[str, ...] | None]
+    """By question id: a choice or free text (several for a multi-select question); null skips
+    the question; a missing id leaves it unanswered."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

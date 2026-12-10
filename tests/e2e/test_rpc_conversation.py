@@ -244,3 +244,137 @@ def test_a_client_that_drops_mid_turn_resumes_from_its_cursor_with_nothing_lost_
     for closing in (back_socket, stale_socket):
         closing.close()
     assert chat_requests(log) == 1
+
+
+CLARIFY_TURN = [{"tool_calls": [{"name": "clarify", "arguments": {"questions": [
+    {"question": "Which colour?", "choices": ["red", "blue"]}, {"question": "Why?"}]}}]},
+    {"text": "Red it is."}]
+
+
+def _requests(log: Path) -> list[dict[str, Any]]:
+    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+
+
+def test_a_question_reaches_the_client_and_its_answer_reaches_the_model(stdio: Any) -> None:
+    peer, log = stdio(CLARIFY_TURN)
+    peer.call("session.follow", {"session": "chat-q"})
+    peer.call("turn.send", {"session": "chat-q", "request": "q-1", "text": "Pick a colour.", "create": {}})
+    prompt = peer.until("prompt.opened")["event"]["prompt"]
+    assert prompt["kind"] == "clarify" and prompt["call"] == peer.until("tool.started", since=0)["event"]["call"]
+    assert [(q["id"], q["question"], q["choices"]) for q in prompt["questions"]] == [
+        ("q0", "Which colour?", ["red (Recommended)", "blue"]), ("q1", "Why?", [])]
+    state = peer.call("session.follow", {"session": "chat-q", "epoch": "stale"})  # a late client sees it open
+    assert state["head"] >= 1 and peer.events[-1]["event"]["state"]["prompts"][0]["id"] == prompt["id"]
+
+    answer = {"kind": "clarify", "answers": {"q0": "red (Recommended)", "q1": None}}
+    assert peer.call("turn.respond", {"session": "chat-q", "prompt": prompt["id"], "answer": answer})["accepted"]
+    again = peer.call("turn.respond", {"session": "chat-q", "prompt": prompt["id"], "answer": answer})
+    assert again == {"accepted": False}
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    closed = [e["event"] for e in peer.events if e["event"]["kind"] == "prompt.closed"]
+    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "answered"}]
+
+    result = json.loads(_requests(log)[1]["messages"][-1]["content"])
+    assert [(r["status"], r["user_response"]) for r in result["responses"]] == [("answered", "red"), ("skipped", None)]
+
+
+def test_an_interrupt_withdraws_the_open_question_and_the_tool_hears_it_was_cancelled(stdio: Any) -> None:
+    peer, _log = stdio(CLARIFY_TURN[:1])
+    peer.call("session.follow", {"session": "chat-w"})
+    peer.call("turn.send", {"session": "chat-w", "request": "w-1", "text": "Ask me.", "create": {}})
+    prompt = peer.until("prompt.opened")["event"]["prompt"]
+    peer.call("turn.interrupt", {"session": "chat-w"})
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "interrupted"
+    closed = [e["event"] for e in peer.events if e["event"]["kind"] == "prompt.closed"]
+    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "withdrawn"}]
+    late = peer.call("turn.respond", {"session": "chat-w", "prompt": prompt["id"],
+                                      "answer": {"kind": "clarify", "answers": {"q0": "red"}}})
+    assert late == {"accepted": False}
+    rows = peer.call("sessions.messages", {"session": "chat-w"})["messages"]
+    tool = next(m for m in rows if m["role"] == "tool")
+    assert json.loads(tool["parts"][0]["content"])["outcome"] == "cancelled"
+
+
+def test_two_servers_on_one_profile_never_run_two_turns_in_one_session(world: Any) -> None:
+    """`formal/gateway_session` OneBusyOwner across processes: while one server runs a turn in a
+    session, the other refuses a send to it as `busy` and admits nothing; once the turn ends (or its
+    server dies) the other runs it, and the first server's next turn sees the rows the second wrote."""
+    home, log = world([{"delay": 2.0, "text": "First, slowly."}, {"text": "Second, from B."},
+                       {"text": "Third, back in A."}, {"delay": 30.0, "text": "Never finished."}, {"text": "Rescued."}])
+    procs: list[subprocess.Popen[bytes]] = []
+
+    def server() -> Peer:
+        proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environ(home), cwd=home)
+        procs.append(proc)
+        assert proc.stdin is not None and proc.stdout is not None
+        stdin, stdout = proc.stdin, proc.stdout
+
+        def send(text: str) -> None:
+            stdin.write(text.encode() + b"\n")
+            stdin.flush()
+
+        peer = Peer(send, lambda timeout: stdout.readline().decode())
+        peer.call("hello", {"protocol": 1, "client": "e2e"})
+        return peer
+
+    def refused(peer: Peer, params: dict[str, Any]) -> dict[str, Any]:
+        ident = peer.request("turn.send", params)
+        peer.pump(lambda: ident in peer.replies)
+        return peer.replies.pop(ident)["error"]
+
+    try:
+        a, b = server(), server()
+        a.call("session.follow", {"session": "shared"})
+        b.call("session.follow", {"session": "shared"})
+        a.call("turn.send", {"session": "shared", "request": "a1", "text": "one", "create": {}})
+        a.until("turn.started")
+        error = refused(b, {"session": "shared", "request": "b1", "text": "two"})
+        assert error["data"]["kind"] == "busy" and f"pid {procs[0].pid}" in error["message"]
+        assert refused(b, {"session": "shared", "request": "b1", "text": "two", "create": {}})["data"]["kind"] == "busy"
+        assert a.until("turn.finished")["event"]["outcome"] == "answered"
+
+        assert b.call("turn.send", {"session": "shared", "request": "b1", "text": "two"})["status"] == "started"
+        assert b.until("turn.finished")["event"]["outcome"] == "answered"
+        a.call("turn.send", {"session": "shared", "request": "a2", "text": "three"})
+        assert a.until("turn.finished", since=len(a.events))["event"]["outcome"] == "answered"
+        sent = [m.get("content") for m in _requests(log)[2]["messages"]]
+        assert sent[-3:] == ["two", "Second, from B.", "three"]  # A resumed what B wrote
+
+        a.call("turn.send", {"session": "shared", "request": "a3", "text": "four"})
+        a.until("turn.started", since=len(a.events))
+        assert refused(b, {"session": "shared", "request": "b2", "text": "five"})["data"]["kind"] == "busy"
+        procs[0].kill()  # the holder dies mid-turn: the kernel frees its lease at once
+        procs[0].wait(timeout=10)
+        mark = len(b.events)
+        assert b.call("turn.send", {"session": "shared", "request": "b2", "text": "five"})["status"] == "started"
+        finished = b.until("turn.finished", since=mark)["event"]
+        assert finished["outcome"] == "answered", (finished, [e["event"] for e in b.events[mark:]])
+        users = [m["id"] for m in b.call("sessions.messages", {"session": "shared"})["messages"] if m["role"] == "user"]
+        assert users == ["a1", "b1", "a2", "a3", "b2"]
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_a_steer_sent_during_a_tool_joins_the_running_turn_under_its_request_id(stdio: Any) -> None:
+    peer, log = stdio([{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 1; echo slept"}}]},
+                       {"text": "Done, and noted."}])
+    peer.call("session.follow", {"session": "chat-s"})
+    first = peer.call("turn.send", {"session": "chat-s", "request": "s-1", "text": "Sleep.", "create": {}})
+    peer.until("tool.started")
+    steered = peer.call("turn.send", {"session": "chat-s", "request": "s-2", "text": "Also say noted.",
+                                      "mode": "steer"})
+    assert steered["status"] == "steered"
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    assert [e["event"]["turn"] for e in peer.events if e["event"]["kind"] == "turn.started"] == [first["turn"]]
+    committed = [e["event"]["message"] for e in peer.events if e["event"]["kind"] == "message.committed"]
+    assert [m["role"] for m in committed] == ["assistant", "tool", "user", "assistant"]
+    assert committed[2]["id"] == "s-2" and "Also say noted." in committed[2]["parts"][0]["text"]
+    sent = _requests(log)[1]["messages"]
+    assert sent[-1]["role"] == "user" and "Also say noted." in sent[-1]["content"]
+    again = peer.call("turn.send", {"session": "chat-s", "request": "s-2", "text": "Also say noted.",
+                                    "mode": "steer"})
+    assert again["duplicate"] and chat_requests(log) == 2

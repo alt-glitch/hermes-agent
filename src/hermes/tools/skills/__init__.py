@@ -8,4 +8,15 @@
 - `view`: what skill_view adds (linked files, readiness, preprocessing, `deps:`).
 - `_usage`: the `.usage.json` counters and the per-conversation repeat-view stub.
 - `tools`: the `skills_list` and `skill_view` handlers.
+
+For settings screens (rpc, cli): the catalog a host lists and switches skills in, read through the
+same resolution `skill_view` uses. `sync` imports these modules already, so this costs nothing.
 """
+
+from hermes.tools.skills._catalog import TIER_LOCAL, Ambiguous, Catalog, SkillEntry, load_catalog
+from hermes.tools.skills._settings import ESSENTIAL_SKILLS, SkillSettings, string_list
+
+__all__ = [
+    "ESSENTIAL_SKILLS", "TIER_LOCAL", "Ambiguous", "Catalog", "SkillEntry", "SkillSettings", "load_catalog",
+    "string_list",
+]
