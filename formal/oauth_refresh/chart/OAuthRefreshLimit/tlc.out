@@ -1,0 +1,70 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -4266229216875271078 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 143337] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/wt/formal/formal/oauth_refresh/OAuthRefreshNew.tla
+Parsing file /tmp/statechart-w3ffF8/statechart-Cr0iIh/tmp-verdict-1/tlc-16988397349271401386/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module OAuthRefreshNew
+Linting of module OAuthRefreshNew
+Starting... (2026-12-10 15:25:32)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 15:25:32.
+Error: Invariant NoLoginLostToRefresh is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ pending = FALSE
+/\ rt = [A |-> 0, B |-> 0]
+/\ live = 0
+/\ posts = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ lock = "none"
+/\ crashes = 0
+/\ committed = 0
+/\ pc = [A |-> "idle", B |-> "idle"]
+/\ got = [A |-> 0, B |-> 0]
+/\ relogin = FALSE
+/\ grant = 0
+
+State 2: <LocksAndWritesIntent("A") line 64, col 3 to line 69, col 71 of module OAuthRefreshNew>
+/\ pending = TRUE
+/\ rt = [A |-> 0, B |-> 0]
+/\ live = 0
+/\ posts = (0 :> 0 @@ 1 :> 0 @@ 2 :> 0)
+/\ lock = "A"
+/\ crashes = 0
+/\ committed = 0
+/\ pc = [A |-> "intent", B |-> "idle"]
+/\ got = [A |-> 0, B |-> 0]
+/\ relogin = FALSE
+/\ grant = 0
+
+State 3: <Posts("A") line 88, col 3 to line 96, col 72 of module OAuthRefreshNew>
+/\ pending = TRUE
+/\ rt = [A |-> 0, B |-> 0]
+/\ live = 1
+/\ posts = (0 :> 1 @@ 1 :> 0 @@ 2 :> 0)
+/\ lock = "A"
+/\ crashes = 0
+/\ committed = 0
+/\ pc = [A |-> "posted", B |-> "idle"]
+/\ got = [A |-> 1, B |-> 0]
+/\ relogin = FALSE
+/\ grant = 0
+
+State 4: <ProcessCrashes("A") line 116, col 3 to line 120, col 75 of module OAuthRefreshNew>
+/\ pending = TRUE
+/\ rt = [A |-> 0, B |-> 0]
+/\ live = 1
+/\ posts = (0 :> 1 @@ 1 :> 0 @@ 2 :> 0)
+/\ lock = "none"
+/\ crashes = 1
+/\ committed = 0
+/\ pc = [A |-> "crashed", B |-> "idle"]
+/\ got = [A |-> 1, B |-> 0]
+/\ relogin = FALSE
+/\ grant = 0
+
+9 states generated, 9 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 4.
+Finished in 00s at (2026-12-10 15:25:32)
+
