@@ -112,8 +112,9 @@ def surface(setup: Setup) -> ToolSurface:
     return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
 
 
-def pin(setup: Setup, session_id: str, cwd: Path, started: float) -> Pinned:
-    """Build the tool surface and the system prompt for a conversation started at *started*."""
+def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | None = None) -> Pinned:
+    """Build the tool surface and the system prompt for a conversation started at *started*, as
+    of *now* (a rebuild at a compaction; None: the start)."""
     options = setup.options
     with ThreadPoolExecutor(2) as side:
         # The toolchain probe spawns Pythons (~0.13 s); it overlaps the skills sync and the
@@ -127,7 +128,8 @@ def pin(setup: Setup, session_id: str, cwd: Path, started: float) -> Pinned:
             session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
             Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
                    skip_context_files=options.ignore_rules or options.child is not None,
-                   skip_memory=options.child is not None, toolchain=probe.result() if probe else ""))
+                   skip_memory=options.child is not None, toolchain=probe.result() if probe else "",
+                   now=Instant(now) if now is not None else None))
         return Pinned(tools, snapshot.text, version.result())
 
 
@@ -172,12 +174,14 @@ def wire(message: MessageRecord) -> dict[str, Any]:
     return row
 
 
-def record(row: Mapping[str, Any], meta: RowMeta | None = None) -> MessageRecord:
+def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool = False) -> MessageRecord:
+    usage = meta.usage if meta else None
     return MessageRecord(
         role=row["role"], content=row.get("content"), timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),
         tool_name=meta.call.name if meta and meta.call else None, finish_reason=meta.finish if meta else None,
-        uid=meta.uid if meta else None)
+        uid=meta.uid if meta else None,
+        token_count=usage.prompt_tokens + usage.completion_tokens if usage else None, summary=summary)
 
 
 def _delta(usage: Usage | None) -> UsageDelta | None:

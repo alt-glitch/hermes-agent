@@ -15,7 +15,9 @@ Requests without tools (titles, summaries) get `aux_text` and consume nothing.
 
 Usage reports 10 prompt tokens by default; `serve(..., measured=True)` (`--measured`) reports a
 deterministic size instead (UTF-8 bytes of the request's messages and tools over four), so an
-agent's context accounting sees a conversation grow as it would against a real provider.
+agent's context accounting sees a conversation grow as it would against a real provider. With
+`prefix_tokens=N` the system row and tools[] count as N tokens whatever their bytes, so two agents
+whose prompts differ see the same counts for the same conversation.
 
     {"text": "hello"}                                   a final assistant message
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
@@ -32,9 +34,11 @@ from pathlib import Path
 
 
 class Script:
-    def __init__(self, steps: list[dict], log: Path, aux_text: str, measured: bool = False) -> None:
+    def __init__(self, steps: list[dict], log: Path, aux_text: str, measured: bool = False,
+                 prefix_tokens: int | None = None) -> None:
         self.steps = steps
         self.measured = measured
+        self.prefix_tokens = prefix_tokens
         self.log = log
         self.aux_text = aux_text
         self.lock = threading.Lock()
@@ -66,9 +70,12 @@ class Script:
             return step, self.turns
 
 
-def prompt_tokens(body: dict, measured: bool) -> int:
+def prompt_tokens(body: dict, measured: bool, prefix_tokens: int | None = None) -> int:
     if not measured:
         return 10
+    if prefix_tokens is not None:
+        rows = json.dumps({"messages": (body.get("messages") or [])[1:], "tools": None}, ensure_ascii=False)
+        return len(rows.encode("utf-8")) // 4 + prefix_tokens
     size = json.dumps({"messages": body.get("messages"), "tools": body.get("tools")}, ensure_ascii=False)
     return len(size.encode("utf-8")) // 4
 
@@ -146,7 +153,7 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             if delay := step.get("delay"):
                 time.sleep(delay)
             model = body.get("model", "fake-model")
-            prompt = prompt_tokens(body, script.measured)
+            prompt = prompt_tokens(body, script.measured, script.prefix_tokens)
             if not body.get("stream"):
                 self.send_json(200, completion(step, model, seq, prompt))
                 return
@@ -166,8 +173,9 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0,
-          measured: bool = False) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler_for(Script(steps, log, aux_text, measured)))
+          measured: bool = False, prefix_tokens: int | None = None) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", port),
+                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
