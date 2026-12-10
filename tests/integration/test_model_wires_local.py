@@ -101,7 +101,8 @@ def test_chat_completions_round_trip(chat_server: StandIn) -> None:
     assert sent["headers"]["Authorization"] == "Bearer sk-1"
     assert sent["body"]["stream"] is True and sent["body"]["reasoning_effort"] == "medium"
     assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "think é"
-    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("call_1", "terminal", '{"command":"ls"}')]
+    # The provider's argument text is kept as written; requests send it back in canonical form.
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("call_1", "terminal", '{"command": "ls"}')]
     assert turn.usage is not None and turn.usage.total_tokens == 17
 
 
