@@ -36,6 +36,7 @@ ATTEMPTS = 3
 DEAD_FOR = 3600.0
 POSSIBLE_DUPLICATE = "(possible duplicate) "
 _INDICATOR = re.compile(r" \(\d+/\d+\)$")
+INDICATOR_ROOM = 12   # " (12/20)" and the rendering of the indicator
 
 
 class Lane:
@@ -54,19 +55,27 @@ class Lane:
         return self.caps.length.measure(self.adapter.render(text))
 
     def cut(self, text: str, *, indicators: bool = True) -> list[str]:
-        """*text* in parts that each fit one message after rendering. Rendering can only grow a
-        part (escapes), so a part that overflows is cut again with a proportionally smaller budget."""
-        limit = self.caps.max_len
-        budget = limit
-        for _ in range(6):
-            parts = split_message(text, budget, len_fn=self.caps.length.measure) if text else [""]
-            worst = max(self.measure(part) for part in parts)
-            if worst <= limit:
-                break
-            budget = max(64, int(budget * limit / worst) - 8)
-        if not indicators and len(parts) > 1:
-            parts = [_INDICATOR.sub("", part) for part in parts]
-        return parts[: self.caps.max_parts]
+        """*text* in parts that each fit one message after rendering, numbered ` (i/n)` when there
+        are several. Rendering can only grow a part (escapes), so a part that overflows is cut
+        again on its own with a proportionally smaller budget."""
+        room = self.caps.max_len - INDICATOR_ROOM
+        parts = self._fit(text, room, room, 0) if text else [""]
+        parts = parts[: self.caps.max_parts]
+        if indicators and len(parts) > 1:
+            parts = [f"{part} ({i}/{len(parts)})" for i, part in enumerate(parts, 1)]
+        return parts
+
+    def _fit(self, text: str, budget: int, room: int, depth: int) -> list[str]:
+        measure = self.caps.length.measure
+        out: list[str] = []
+        for part in (_INDICATOR.sub("", p) for p in split_message(text, max(budget, 32), len_fn=measure)):
+            size = self.measure(part)
+            if size <= room or depth >= 5 or budget <= 64:
+                out.append(part)
+            else:  # cut it so that, at this part's own expansion, each piece fits
+                raw = measure(part)
+                out += self._fit(part, max(64, int(min(budget, raw) * room / size) - 8), room, depth + 1)
+        return out
 
     def dead(self, chat: ChatRef) -> bool:
         until = self._dead.get((chat.platform, chat.chat_id))
