@@ -145,7 +145,7 @@ def test_close_kills_all_but_persisting_processes_and_results_outlive_it(tmp_pat
     assert not pid_alive(ProcessId.read(plain["pid"]) or ProcessId(plain["pid"]))
     survivor = ProcessId.read(kept["pid"])
     assert survivor is not None and pid_alive(survivor)
-    os.kill(kept["pid"], 9)
+    assert manage(ctx, action="kill", session_id=kept["session_id"])["status"] == "killed"   # still ours to end
     later = _context(tmp_path)          # the same conversation resumed by a new process
     answer = manage(later, action="poll", session_id=plain["session_id"])
     assert (answer["status"], answer["completion_reason"], answer["termination_source"]) == (
