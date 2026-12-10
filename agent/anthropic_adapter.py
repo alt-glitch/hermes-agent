@@ -15,6 +15,8 @@ from contextlib import suppress
 from copy import copy as _shallow_copy
 from typing import Any, Dict, List, Optional
 
+from providers.base import ATTRIBUTION_HEADERS
+
 from utils import normalize_proxy_env_vars
 
 from agent.anthropic_credentials import _is_oauth_token, anthropic_route_is_oauth, is_native_anthropic_host
@@ -407,7 +409,7 @@ def _beta_header(betas: list) -> dict[str, str]:
 def _attribution_headers() -> dict[str, str]:
     """Same client-attribution set sent to OpenRouter / Vercel AI Gateway / Fireworks."""
     return {
-        "HTTP-Referer": "https://hermes-agent.nousresearch.com", "X-Title": "Hermes Agent",
+        **ATTRIBUTION_HEADERS,
         "User-Agent": f"HermesAgent/{get_version_info().base_version}",
     }
 
