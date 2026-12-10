@@ -56,9 +56,19 @@ class UsageReported:
 
 
 @dataclass(frozen=True, slots=True)
+class Compacted:
+    """Older rows were summarized and replaced; the next request has a new prompt prefix."""
+
+    tokens_before: int                 # the estimate that triggered it
+    tokens_after: int
+    rows_summarized: int
+
+
+@dataclass(frozen=True, slots=True)
 class TurnEnded:
     result: TurnResult
 
 
-Event = TextDelta | ReasoningDelta | ToolStarted | ToolFinished | Retrying | UsageReported | TurnEnded
+Event = (TextDelta | ReasoningDelta | ToolStarted | ToolFinished | Retrying | UsageReported | Compacted
+         | TurnEnded)
 EventSink = Callable[[Event], None]

@@ -3,12 +3,15 @@
 - `session`: `Session` (open or resume, `run_turn`, `interrupt`), `SessionOptions`.
 - `events`: what a host hears while a turn runs (`Event`), and `TurnResult` / `EndReason`.
 - `transcript`: `Transcript`, the one owner of the one-result-per-tool-call rule.
+- `compaction`: when and how older rows are summarized in place (`CompactionPolicy`, `plan`).
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
 - `oneshot`: `run_oneshot`, the `hermes -z` driver.
-- `_turn`: the turn loop as an explicit state machine.
+- `_turn`: the turn loop as an explicit state machine. `_open`: what opening reads and pins.
 """
 
+from hermes.agent.compaction import CompactionPolicy
 from hermes.agent.events import (
+    Compacted,
     EndReason,
     Event,
     EventSink,
@@ -25,7 +28,7 @@ from hermes.agent.transcript import IllegalAppend, Transcript
 from hermes.model import ReasoningDelta, TextDelta
 
 __all__ = [
-    "EndReason", "Event", "EventSink", "IllegalAppend", "ReasoningDelta", "Retrying", "Session", "SessionBusy",
-    "SessionNotFound", "SessionOptions", "TextDelta", "ToolFinished", "ToolStarted", "Transcript", "TurnEnded",
-    "TurnResult", "UsageReported", "run_oneshot",
+    "Compacted", "CompactionPolicy", "EndReason", "Event", "EventSink", "IllegalAppend", "ReasoningDelta",
+    "Retrying", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta", "ToolFinished",
+    "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UsageReported", "run_oneshot",
 ]

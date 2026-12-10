@@ -12,6 +12,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 
 from hermes.store.db import SCHEMA_VERSION, Database
@@ -71,6 +72,25 @@ class SessionStore:
     def append(self, session_id: str, message: MessageRecord, usage: UsageDelta | None = None) -> int:
         """One row, and the usage of the model call that produced it, in one transaction."""
         return self.db.write(lambda conn: _insert_message(conn, session_id, message, usage))
+
+    def replace_active(self, session_id: str, rows: Sequence[MessageRecord], system_prompt: str,
+                       tool_surface: str) -> None:
+        """Compaction in place, in one transaction: the active rows are archived (`compacted`, kept
+        for display and search), *rows* become the active history, and the session points at its
+        new prompt and tools[]."""
+        prompt_hash, tools_hash = text_hash(system_prompt), text_hash(tool_surface)
+
+        def change(conn: sqlite3.Connection) -> None:
+            conn.execute("UPDATE messages SET active = 0, compacted = 1 WHERE session_id = ? AND active = 1",
+                         (session_id,))
+            for row in rows:
+                _insert_message(conn, session_id, row, None)
+            conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
+                             [(prompt_hash, system_prompt), (tools_hash, tool_surface)])
+            conn.execute("UPDATE sessions SET system_prompt_hash = ?, tool_names = ? WHERE id = ?",
+                         (prompt_hash, tools_hash, session_id))
+
+        self.db.write(change)
 
     def end(self, session_id: str, reason: str, at: float) -> bool:
         """Mark the session ended; the first reason wins. False when it had already ended."""

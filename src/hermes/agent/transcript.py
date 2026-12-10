@@ -9,7 +9,7 @@ path was. A result that arrives after that is refused (formal/turn_tool_pairing,
 from __future__ import annotations
 
 import enum
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -92,6 +92,16 @@ class Transcript:
         transcript.close_open("the session was interrupted before the tool returned")
         transcript._sink = sink
         return transcript
+
+    def replace(self, system: str, rows: Sequence[Mapping[str, Any]]) -> None:
+        """Compaction's commit: a new system prompt and rows, between requests only (no open round).
+        The caller stores the same rows in the same step, so the sink is not called."""
+        if self.pending():
+            raise IllegalAppend("a compaction cannot run while tool calls are unanswered")
+        restored = Transcript.restore(system, rows)
+        if list(restored.messages) != [dict(row) for row in rows]:
+            raise IllegalAppend("the compacted rows are not a valid conversation")
+        self.system, self._messages = system, list(restored._messages)
 
     def _restore_reply(self, row: Mapping[str, Any]) -> None:
         calls = tuple(ToolCall(str(c.get("id") or ""), str((c.get("function") or {}).get("name") or ""),

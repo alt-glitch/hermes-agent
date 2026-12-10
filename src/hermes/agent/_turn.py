@@ -11,7 +11,9 @@ import enum
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from typing import Protocol
 
+from hermes.agent.compaction import Anchor
 from hermes.agent.events import EndReason, EventSink, Retrying, ToolFinished, ToolStarted, TurnResult, UsageReported
 from hermes.agent.transcript import Transcript
 from hermes.model import (
@@ -55,10 +57,22 @@ class Limits:
     max_backoff: float = 30.0
 
 
-@dataclass(frozen=True, slots=True)
+class Compactor(Protocol):
+    """Compaction as the loop sees it: whether a request is due for it, and running it (the
+    transcript is replaced in place; the new surface is returned, None when nothing changed)."""
+
+    @property
+    def max_attempts(self) -> int: ...
+
+    def due(self, request: ChatRequest) -> bool: ...
+
+    def run(self) -> ToolSurface | None: ...
+
+
+@dataclass(slots=True)
 class Turn:
     """Everything one turn reads. The surface and the prompt inside the transcript are pinned by
-    the session and never rebuilt here."""
+    the session; only a compaction replaces them, between requests."""
 
     route: Route
     surface: ToolSurface
@@ -68,6 +82,8 @@ class Turn:
     limits: Limits
     emit: EventSink
     cancel: Cancel
+    anchor: Anchor
+    compactor: Compactor | None = None
 
 
 @dataclass(slots=True)
@@ -75,6 +91,7 @@ class _State:
     api_calls: int = 0
     retries: int = 0
     truncation_retried: bool = False
+    overflow_compactions: int = 0
     calls: tuple[ToolCall, ...] = ()
 
 
@@ -116,11 +133,13 @@ def _request(turn: Turn, state: _State) -> Outcome:
     limit = turn.limits.max_iterations
     if limit is not None and state.api_calls >= limit:
         return TurnResult(EndReason.BUDGET, error=f"reached the limit of {limit} model calls")
-    request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
+    request = _request_for(turn)
     try:
         reply = complete(turn.route, request, turn.environ, on_delta=turn.emit, cancel=turn.cancel)
     except ModelError as error:
         classified = error.classified
+        if classified.action is Action.COMPRESS and _compact_after_overflow(turn, state):
+            return Restart(classified.reason.value, 0.0)
         if classified.action is Action.RETRY and state.retries < turn.limits.max_retries:
             state.retries += 1
             delay = classified.retry_after if classified.retry_after is not None else 2.0 ** state.retries
@@ -130,9 +149,34 @@ def _request(turn: Turn, state: _State) -> Outcome:
         return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}")
     state.api_calls += 1
     state.retries = 0
+    outcome = _intake(turn, state, reply)
     if reply.usage is not None:
+        # The count covers the request and the reply, which `_intake` has just appended.
+        turn.anchor.tokens = reply.usage.prompt_tokens + reply.usage.completion_tokens
+        turn.anchor.rows = len(turn.transcript.wire())
+        turn.anchor.awaiting = False
         turn.emit(UsageReported(reply.usage))
-    return _intake(turn, state, reply)
+    return outcome
+
+
+def _request_for(turn: Turn) -> ChatRequest:
+    """The next request; compacted first when it would cross the trigger."""
+    request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
+    if turn.compactor is not None and turn.compactor.due(request) and (surface := turn.compactor.run()):
+        turn.surface = surface
+        request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
+    return request
+
+
+def _compact_after_overflow(turn: Turn, state: _State) -> bool:
+    if turn.compactor is None or state.overflow_compactions >= turn.compactor.max_attempts:
+        return False
+    surface = turn.compactor.run()
+    if surface is None:
+        return False
+    state.overflow_compactions += 1
+    turn.surface = surface
+    return True
 
 
 def _intake(turn: Turn, state: _State, reply: AssistantTurn) -> Outcome:
