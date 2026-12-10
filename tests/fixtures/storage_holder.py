@@ -248,7 +248,7 @@ def chain_cap():
 
 def holder_open_seam():
     """``(registry, name)``: the backend's store registry module and the name of its per-path holder open
-    (``name(path)`` builds the holder on a ``state.db`` the process has not opened yet, running the schema setup),
+    (``name(path, options)`` builds the holder on a ``state.db`` the process has not opened yet, running the schema setup),
     for a spy patched where the registry looks it up."""
     from persistence.sqlite import _registry
     return _registry, "_open_holder"

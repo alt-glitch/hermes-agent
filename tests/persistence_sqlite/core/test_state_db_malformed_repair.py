@@ -35,7 +35,7 @@ _REPO_ROOT = str(Path(repair_module.__file__).parents[3])
 
 
 def _build_healthy_db(db_path: Path) -> str:
-    db = StoreHolder(db_path)
+    db = StoreHolder(db_path, options=sqlite_support.process_database_options())
     sid = create_session(db, str(uuid.uuid4()), "cli")
     for i in range(5):
         append_message(db, sid, role="user", content=f"hello world {i}")

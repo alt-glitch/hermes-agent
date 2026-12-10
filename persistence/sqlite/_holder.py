@@ -63,7 +63,7 @@ from persistence.sqlite._state.dbfile import (
 from persistence.sqlite._state.repair import _claim_repair_attempt, preflight_db_writability, repair_state_db_schema
 from persistence.conversation.messages import ReadCheck
 from persistence.core.errors import CompressionInProgress, DeclarativeDrift
-from sqlite_support import _on_disk_journal_mode, apply_database_pragmas, apply_wal_with_fallback
+from sqlite_support import DatabaseOptions, _on_disk_journal_mode, apply_database_pragmas, apply_wal_with_fallback
 from storage_errors import is_malformed_db_error, is_sqlite_lock_error
 from storage_user_copy import set_last_init_error
 
@@ -312,8 +312,10 @@ class StoreHolder:
 
     def __init__(self, db_path: Path, read_only: bool = False, *, creation_site: Optional[str] = None,
                  read_patience_s: Optional[float] = None, check_drift: bool = False,
-                 record_init_error: bool = True):
+                 record_init_error: bool = True, options: DatabaseOptions = DatabaseOptions()):
         self.db_path = db_path
+        # The profile's ``database:`` settings, parsed by whoever opened the store.
+        self._options = options
         _ensure_test_isolation(self.db_path)  # before any connection/pragma/mkdir
         self.read_only = read_only
         # The lock wait a read-only holder opens its one connection with; the reads it serves inherit it.
@@ -486,7 +488,7 @@ class StoreHolder:
             try:
                 self._conn = conn = self._connect_read_only(timeout=self._read_busy_timeout_s)
                 try:
-                    apply_database_pragmas(conn, db_label="state.db")
+                    apply_database_pragmas(conn, db_label="state.db", options=self._options)
                     if self._check_drift and (drift := declared_schema_drift(conn, self.db_path.parent)):
                         raise DeclarativeDrift(drift)
                     cursor = conn.cursor()
@@ -558,7 +560,7 @@ class StoreHolder:
         )
         try:
             conn.row_factory = sqlite3.Row
-            mode = apply_wal_with_fallback(conn, db_label="state.db")
+            mode = apply_wal_with_fallback(conn, db_label="state.db", options=self._options)
             # "wal" is also the *assumed* mode when the on-disk probe was blocked by a concurrent opener
             # (#86515): the lock-free mode=ro read pool needs a confirmed WAL header, so confirm it here.
             # Unknown -> reads queue on the writer lock (slow but correct) instead of racing SQLITE_BUSY
@@ -567,7 +569,7 @@ class StoreHolder:
             # Existing WAL/SHM files may predate the main-file hardening;
             # normalize any sidecars that became visible during WAL setup.
             _secure_state_db_files(self.db_path)
-            apply_database_pragmas(conn, db_label="state.db")
+            apply_database_pragmas(conn, db_label="state.db", options=self._options)
             conn.execute("PRAGMA foreign_keys=ON")
         except BaseException:
             self._close_connection_quietly(conn)
@@ -634,7 +636,7 @@ class StoreHolder:
         conn = None  # bound before the try so the handlers can close a half-open one
         try:
             conn = self._connect_read_only(timeout=_READ_BUSY_TIMEOUT_S)
-            apply_database_pragmas(conn, db_label="state.db")
+            apply_database_pragmas(conn, db_label="state.db", options=self._options)
         except BaseException as exc:
             # A half-open connection (open ok, pragmas failed) is a live tracked descriptor,
             # the leak shape this pool exists to fix; a stranded permit would shrink the read

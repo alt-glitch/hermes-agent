@@ -6,6 +6,7 @@ Opening a connection with the journal-mode policy (WAL, its DELETE fallbacks and
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import logging
 import os
@@ -15,7 +16,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Iterable, Optional
+from typing import Any, Callable, Iterable, Mapping, Optional
 
 from hermes_constants import get_hermes_home
 from storage_errors import is_sqlite_lock_error
@@ -162,17 +163,52 @@ def _database_has_content(conn: sqlite3.Connection) -> bool:
         return False
 
 
-def resolve_journal_mode() -> str:
-    """The configured ``database.journal_mode`` (``wal`` default; ``delete`` for filesystems without WAL-safe
-    durability: macOS virtiofs, NFS, SMB). Invalid values fail safe to ``wal``."""
+_PRAGMA_KEYS = ("cache_size", "mmap_size", "temp_store", "wal_autocheckpoint", "journal_size_limit")
+
+
+@dataclasses.dataclass(frozen=True)
+class DatabaseOptions:
+    """The ``database:`` section of a profile's config.yaml, parsed once by whoever opens the store.
+
+    ``journal_mode`` is ``wal`` (default) or ``delete`` (filesystems without WAL-safe durability: macOS virtiofs,
+    NFS, SMB); an invalid value fails safe to ``wal``. ``journal_mode_explicit`` says the operator's own file names
+    a mode, which keeps a new store on a network filesystem from starting in DELETE on its own. ``pragmas`` are the
+    raw sizing values in apply order and ``synchronous`` the raw durability level, both checked when applied."""
+
+    journal_mode: str = "wal"
+    journal_mode_explicit: bool = False
+    pragmas: tuple[tuple[str, Any], ...] = ()
+    synchronous: Any = None
+
+    @classmethod
+    def from_config(cls, config: Any) -> DatabaseOptions:
+        database = config.get("database") if isinstance(config, Mapping) else None
+        if not isinstance(database, Mapping):
+            return cls()
+        raw = database.get("journal_mode")
+        mode = raw.strip().lower() if isinstance(raw, str) else ""
+        return cls(journal_mode=mode if mode in ("wal", "delete") else "wal", journal_mode_explicit=isinstance(raw, str),
+                   pragmas=tuple((key, database[key]) for key in _PRAGMA_KEYS if database.get(key) is not None),
+                   synchronous=database.get("synchronous"))
+
+
+def process_database_options() -> DatabaseOptions:
+    """Options from the process's own config (defaults and managed overlay merged in); whether a journal mode was
+    chosen is read from the operator's own file, since the merged config always carries the default. An
+    unreadable config means the defaults with the mode counted as chosen, so WAL is kept rather than guessed."""
     try:
-        from hermes_cli.config import load_config_readonly
-        database = (load_config_readonly() or {}).get("database", {})
-        raw = database.get("journal_mode", "wal") if isinstance(database, dict) else "wal"
+        from hermes_cli.config import load_config_readonly, read_raw_config_readonly
+        from hermes_cli.config_read_errors import FailedConfigRead
+        merged, raw = load_config_readonly(), read_raw_config_readonly()
     except Exception:  # health: allow BLE001 -- an unreadable config means the WAL default
-        return "wal"
-    mode = raw.strip().lower() if isinstance(raw, str) else ""
-    return mode if mode in ("wal", "delete") else "wal"
+        return DatabaseOptions(journal_mode_explicit=True)
+    explicit = isinstance(raw, FailedConfigRead) or DatabaseOptions.from_config(raw).journal_mode_explicit
+    return dataclasses.replace(DatabaseOptions.from_config(merged), journal_mode_explicit=explicit)
+
+
+def resolve_journal_mode() -> str:
+    """The process config's ``database.journal_mode``: ``wal`` or ``delete``."""
+    return process_database_options().journal_mode
 
 
 def routed_sessions_setting(key: str, env_var: str) -> Any:
@@ -233,27 +269,11 @@ _network_fs_new_store_warned_paths: set[str] = set()
 _network_fs_new_store_warned_lock = threading.Lock()
 
 
-def _journal_mode_explicitly_configured() -> bool:
-    """Whether the operator's own config.yaml sets ``database.journal_mode`` (the merged config always carries
-    the ``wal`` default, so it cannot tell "chose WAL" from "never chose"). An unreadable config counts as
-    configured, so the caller keeps the long-standing WAL default rather than guessing."""
-    try:
-        from hermes_cli.config import read_raw_config_readonly
-        from hermes_cli.config_read_errors import FailedConfigRead
-        raw = read_raw_config_readonly()
-    except Exception:  # health: allow BLE001 -- import/read failure keeps the WAL default (same as resolve_journal_mode)
-        return True
-    if isinstance(raw, FailedConfigRead):
-        return True
-    database = (raw or {}).get("database")
-    return isinstance(database, dict) and isinstance(database.get("journal_mode"), str)
-
-
-def _network_fs_new_store_mode(conn: sqlite3.Connection) -> bool:
+def _network_fs_new_store_mode(conn: sqlite3.Connection, options: DatabaseOptions) -> bool:
     """True when a database this connection is about to put into WAL sits on a network filesystem and the
     operator never chose a journal mode: the caller then leaves it in its current (rollback) mode."""
     db_file = _connection_db_file(conn)
-    if not db_file or not _path_on_network_fs(db_file) or _journal_mode_explicitly_configured():
+    if not db_file or not _path_on_network_fs(db_file) or options.journal_mode_explicit:
         return False
     _log_once("network_fs_new_store", db_file)
     return True
@@ -342,7 +362,36 @@ def _verify_configured_delete(actual: str) -> str:
     return actual
 
 
-def apply_wal_with_fallback(conn: sqlite3.Connection, *, db_label: str = "state.db", require_wal: bool = False) -> str:
+def _mode_while_config_busy(conn: sqlite3.Connection, *, db_label: str, require_wal: bool) -> Optional[str]:
+    """While a config writer holds its lock, the mode an initialized database already has, kept so a config write
+    cannot hold up its work (config-driven transitions wait); else None."""
+    config_module = sys.modules.get("hermes_cli.config")
+    if getattr(getattr(config_module, "__spec__", None), "_initializing", False):
+        config_module = None
+    config_lock = getattr(config_module, "_CONFIG_LOCK", None)
+    acquired = config_lock is not None and config_lock.acquire(blocking=False)
+    try:
+        if config_lock is not None and not acquired:
+            # A config writer cannot hold up work on an initialized database.
+            # Preserve its observed mode; defer configuration-driven transitions.
+            current_mode = _on_disk_journal_mode(conn)
+            if current_mode == "wal":
+                if is_sqlite_wal_reset_vulnerable():
+                    return _apply_delete_for_wal_reset_bug(conn, db_label=db_label)
+                _apply_wal_companions(conn)
+                return "wal"
+            if current_mode == "delete" and not require_wal and _database_has_content(conn):
+                if is_sqlite_wal_reset_vulnerable():
+                    _log_wal_reset_bug_once(db_label, kept_wal=False)
+                return "delete"
+        return None
+    finally:
+        if acquired:
+            config_lock.release()
+
+
+def apply_wal_with_fallback(conn: sqlite3.Connection, *, db_label: str = "state.db", require_wal: bool = False,
+                            options: Optional[DatabaseOptions] = None) -> str:
     """Set ``journal_mode=WAL`` on ``conn``, falling back to DELETE on failure.
 
     Returns the mode actually set — or, when the read-only mode probe is blocked by a concurrent opener, ``"wal"``
@@ -365,29 +414,11 @@ def apply_wal_with_fallback(conn: sqlite3.Connection, *, db_label: str = "state.
     still documents the WAL-reset bug as real through 3.51.2 with serious consequences. Until a fixed
     runtime is delivered, keep new databases out of WAL.
     """
-    config_module = sys.modules.get("hermes_cli.config")
-    if getattr(getattr(config_module, "__spec__", None), "_initializing", False):
-        config_module = None
-    config_lock = getattr(config_module, "_CONFIG_LOCK", None)
-    acquired = config_lock is not None and config_lock.acquire(blocking=False)
-    try:
-        if config_lock is not None and not acquired:
-            # A config writer cannot hold up work on an initialized database.
-            # Preserve its observed mode; defer configuration-driven transitions.
-            current_mode = _on_disk_journal_mode(conn)
-            if current_mode == "wal":
-                if is_sqlite_wal_reset_vulnerable():
-                    return _apply_delete_for_wal_reset_bug(conn, db_label=db_label)
-                _apply_wal_companions(conn)
-                return "wal"
-            if current_mode == "delete" and not require_wal and _database_has_content(conn):
-                if is_sqlite_wal_reset_vulnerable():
-                    _log_wal_reset_bug_once(db_label, kept_wal=False)
-                return "delete"
-        configured = resolve_journal_mode()
-    finally:
-        if acquired:
-            config_lock.release()
+    if options is None:
+        if (settled := _mode_while_config_busy(conn, db_label=db_label, require_wal=require_wal)) is not None:
+            return settled
+        options = process_database_options()
+    configured = options.journal_mode
 
     # Vulnerable SQLite: never enable WAL on non-WAL files (configured mode resolved first so an explicit DELETE
     # request is still verified).
@@ -432,7 +463,7 @@ def apply_wal_with_fallback(conn: sqlite3.Connection, *, db_label: str = "state.
     # Network filesystem, journal mode never configured: do not ENABLE WAL (see _NETWORK_FS_FSTYPES). No pragma
     # is issued at all, so a fresh file stays in SQLite's default DELETE and an existing rollback-journal file
     # keeps its mode; an on-disk WAL file returned above. require_wal callers still get WAL.
-    if not require_wal and _network_fs_new_store_mode(conn):
+    if not require_wal and _network_fs_new_store_mode(conn, options):
         return current_mode or "delete"
     return _enable_wal(conn, db_label, require_wal, current_mode)
 
@@ -764,22 +795,19 @@ def _apply_synchronous_pragma(conn: sqlite3.Connection, raw_value: Any, *, db_la
         conn.execute(f"PRAGMA synchronous={level}")
 
 
-def apply_database_pragmas(conn: sqlite3.Connection, *, db_label: str = "state.db") -> None:
+def apply_database_pragmas(conn: sqlite3.Connection, *, db_label: str = "state.db",
+                           options: Optional[DatabaseOptions] = None) -> None:
     """Apply optional performance and WAL-sizing PRAGMAs from ``config.yaml``.
 
     Journal mode is NOT handled here (owned by :func:`apply_wal_with_fallback`). ``database:`` keys: ``cache_size``
     (negative = KiB, positive = pages), ``mmap_size`` (bytes, 0 = off), ``temp_store`` (0-3), ``wal_autocheckpoint``
     (pages), ``journal_size_limit`` (bytes), ``synchronous`` (unset leaves the compile-time default, which differs
     between bundled/distro/Homebrew builds). Best-effort: failures are ignored so DB init never breaks on a
-    malformed section. Applied to ALL connection types: writer, read_only, WAL readers."""
-    try:
-        from hermes_cli.config import cfg_get, load_config_readonly  # local: avoids a circular import
-        cfg = load_config_readonly()
-    except Exception:
-        return
-    for pragma_name in ("cache_size", "mmap_size", "temp_store", "wal_autocheckpoint", "journal_size_limit"):
-        if (raw_value := cfg_get(cfg, "database", pragma_name, default=None)) is None:
-            continue
+    malformed section. Applied to ALL connection types: writer, read_only, WAL readers. Without ``options`` the
+    process config's are read."""
+    if options is None:
+        options = process_database_options()
+    for pragma_name, raw_value in options.pragmas:
         try:
             value = int(str(raw_value).strip())
         except (TypeError, ValueError):
@@ -788,8 +816,8 @@ def apply_database_pragmas(conn: sqlite3.Connection, *, db_label: str = "state.d
         with contextlib.suppress(sqlite3.OperationalError):
             conn.execute(f"PRAGMA {pragma_name}={value}")
     # Last: sizing pragmas cannot change durability (see _apply_synchronous_pragma).
-    if (raw_synchronous := cfg_get(cfg, "database", "synchronous", default=None)) is not None:
-        _apply_synchronous_pragma(conn, raw_synchronous, db_label=db_label)
+    if options.synchronous is not None:
+        _apply_synchronous_pragma(conn, options.synchronous, db_label=db_label)
 
 
 def _version_tuple(parts: Iterable[object]) -> tuple[int, int, int]:

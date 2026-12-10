@@ -318,7 +318,7 @@ def test_real_db_openers_honor_configured_delete(monkeypatch, tmp_path):
         lambda conn: conn.execute("PRAGMA journal_mode").fetchone()[0].lower()
     )
 
-    session_db = StoreHolder(db_path=tmp_path / "state.db")
+    session_db = StoreHolder(db_path=tmp_path / "state.db", options=sqlite_support.process_database_options())
     try:
         observed["session_db"] = session_db._conn.execute(
             "PRAGMA journal_mode"

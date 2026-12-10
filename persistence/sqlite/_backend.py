@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, Mapping, Optional
 
 from persistence.core.errors import StorageFault
+from sqlite_support import DatabaseOptions
 from persistence.sqlite._state.errors import (
     DeletedWalGenerationError, StateDbCorruptError, StateDbReplacedError, _is_no_more_rows, classify,
     is_malformed_schema_error, sqlite_result_code,
@@ -167,11 +168,11 @@ def _store_executor() -> ThreadPoolExecutor:
 
 @contextmanager
 def _home_bound(home: Path) -> Generator[None, None, None]:
-    """``home`` as the current Hermes home while a store opens, so the opening reads that profile's configuration
-    (``database.*`` connection settings among it), as main's open under the served profile's scope does. A folder
-    without a ``config.yaml`` has no settings of its own and is left unbound: reading the configuration under a
-    bound home sets that folder up as a Hermes home (``sessions/``, ``logs/``, ``SOUL.md`` and the rest). Only the
-    home moves: a bound scope, its secrets and its terminal policy stay the caller's."""
+    """``home`` as the current Hermes home while a store opens. The connection settings arrive parsed; what still
+    reads the home during an open is the repair path (its journal-mode reapply and the profile selector in the
+    commands its errors print), which must name the served profile, not the launch one. A folder without a
+    ``config.yaml`` is left unbound: binding it sets it up as a Hermes home (``sessions/``, ``logs/``, ``SOUL.md``).
+    Only the home moves: a bound scope, its secrets and its terminal policy stay the caller's."""
     from hermes_constants import get_hermes_home, hermes_home_key
     from hermes_scope import push_state
 
@@ -188,14 +189,17 @@ class SQLiteBackend:
     """Every store one assembly was built for; ``open(scope)`` binds a handle to one of them. See the module
     docstring."""
 
-    def __init__(self, stores: Mapping[str, Path], *, read_only: bool = False,
-                 read_patience_s: Optional[float] = None, check_drift: bool = False,
+    def __init__(self, stores: Mapping[str, Path], *, options: Optional[Mapping[str, DatabaseOptions]] = None,
+                 read_only: bool = False, read_patience_s: Optional[float] = None, check_drift: bool = False,
                  record_init_error: bool = True) -> None:
-        """``stores`` maps each served ``hermes_home_key`` to its ``state.db`` path. ``read_patience_s`` is the lock
-        wait each read-only holder opens its connection with; None keeps the holder's default. With ``check_drift`` a
-        read-only holder's open raises ``DeclarativeDrift`` for a store that lacks a declared table or column. With
-        ``record_init_error`` False a read-only holder's failed open is not recorded as the process's last init error."""
+        """``stores`` maps each served ``hermes_home_key`` to its ``state.db`` path, ``options`` the same keys to the
+        connection settings the caller parsed from that profile's config (a key without one opens with the
+        defaults). ``read_patience_s`` is the lock wait each read-only holder opens its connection with; None keeps
+        the holder's default. With ``check_drift`` a read-only holder's open raises ``DeclarativeDrift`` for a store
+        that lacks a declared table or column. With ``record_init_error`` False a read-only holder's failed open is not
+        recorded as the process's last init error."""
         self._stores = {key: Path(path) for key, path in stores.items()}
+        self._options = dict(options or {})
         self.read_only = read_only
         self._read_patience_s = read_patience_s
         self._check_drift = check_drift
@@ -255,11 +259,13 @@ class SQLiteBackend:
                 return held
             if current is not None and (self.read_only or not reacquire):
                 return current
+        options = self._options.get(key, DatabaseOptions())
         with translated(), _home_bound(path.parent):
             fresh = (StoreHolder(path, read_only=True, read_patience_s=self._read_patience_s,
-                                 check_drift=self._check_drift, record_init_error=self._record_init_error)
+                                 check_drift=self._check_drift, record_init_error=self._record_init_error,
+                                 options=options)
                      if self.read_only
-                     else _registry.acquire(path))
+                     else _registry.acquire(path, options))
         with self._lock:
             current = self._holders.get(key)
             closed = self._closed
