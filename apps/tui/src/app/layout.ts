@@ -10,6 +10,7 @@ import type { Line } from '../text/styled'
 import { composer, scrollbar, statusRule, type StatusFacts } from '../view/chrome'
 import { banner, sessionPanel } from '../view/intro'
 import { approvalCard, clarifyPanel, palette, picker } from '../view/overlays'
+import { queueStrip, shellGlyph } from '../view/queue'
 import { RowsView, spinnerFrame } from '../view/rows'
 import type { App } from './app'
 
@@ -80,6 +81,8 @@ export function draw(app: App, frame: Frame): void {
   const ui = app.promptUi
   const bottom: Line[] = []
   let cursor: { row: number; col: number } | null = null
+  /** Rows of `bottom` above the composer's first line. */
+  let above = 3
   const rule = statusRule(theme, statusFacts(app, now), cols, app.launch.userHome)
   if (prompt?.kind === 'approval' && ui !== null) {
     bottom.push(...approvalCard(theme, { prompt, selected: ui.selected }, cols - 2), rule)
@@ -108,9 +111,21 @@ export function draw(app: App, frame: Frame): void {
     const hint: Line = app.draft.hasChip
       ? [{ text: '  Ctrl+P expand paste to read / edit', style: { fg: theme.muted } }]
       : []
-    bottom.push([], [], rule, ...view.lines)
+    // `!cmd` swaps the prompt glyph for `$` (main's shell prompt).
+    if (app.draft.text().startsWith('!') && view.lines[0] !== undefined)
+      view.lines[0] = [shellGlyph(theme), ...view.lines[0].slice(1)]
+    const strip = queueStrip(theme, app.inputs.queue.shown(), app.inputs.queue.editIndex(), cols)
+    const backtrack = app.hint()
+    above = strip.length + 3
+    bottom.push(
+      ...strip,
+      backtrack === null ? [] : [{ text: backtrack, style: { fg: theme.muted } }],
+      [],
+      rule,
+      ...view.lines,
+    )
     if (hint.length > 0) bottom.push(hint)
-    cursor = { row: rows - bottom.length + 3 + view.cursor.row, col: 1 + view.cursor.col }
+    cursor = { row: rows - bottom.length + above + view.cursor.row, col: 1 + view.cursor.col }
   }
   const viewport = Math.max(1, rows - bottom.length)
   const content = [
@@ -149,7 +164,7 @@ export function draw(app: App, frame: Frame): void {
     const rowsOfPalette = app.paletteRows()
     if (rowsOfPalette.length > 0) {
       const box = palette(theme, rowsOfPalette, app.paletteSelected, Math.max(28, cols - 2))
-      const composerTop = rows - (bottom.length - 3)
+      const composerTop = rows - (bottom.length - above)
       placeLines(frame, Math.max(0, composerTop - box.length), 1, box, cols - 1)
     }
   }

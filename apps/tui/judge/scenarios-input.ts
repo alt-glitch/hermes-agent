@@ -18,7 +18,8 @@ const CTRL_Y = '\x19'
 export const INPUT_SCENARIOS: readonly Scenario[] = [
   {
     name: 'queue',
-    about: 'two messages typed while a held reply runs fill the queued strip; Up edits, Esc cancels; the queue drains',
+    about:
+      'two messages typed while a held reply runs fill the queued strip; Up edits, Esc cancels; the queue drains',
     size: [100, 30],
     config: 'display:\n  busy_input_mode: queue\n',
     model: [{ text: 'First answer.', delay: 9 }, { text: 'Second answer.' }, { text: 'Third answer.' }],
