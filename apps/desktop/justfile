@@ -18,3 +18,15 @@ e2e: build
 # Run the app from the working tree.
 start: build
     {{ electron }} .
+
+# Differential tests against main's own code; set HERMES_MAIN to a main checkout.
+differential:
+    bun --no-install test tests/differential
+
+# Launch to first window, main against this app: needs a launcher for main's built copy.
+bench main_launcher runs='5':
+    xvfb-run -a bun --no-install scripts/bench-launch.ts {{ main_launcher }} {{ runs }}
+
+# Package for this platform (pass e.g. --linux --dir); the renderer must be built first.
+package *args: build
+    bun --no-install scripts/package.ts {{ args }}
