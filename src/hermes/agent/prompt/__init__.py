@@ -9,7 +9,6 @@
 - `_memory`: the frozen MEMORY.md / USER.md snapshot.
 - `_tail`: platform hint, active-profile line, session block.
 - `environment`: runtime environment block and the Python toolchain probe.
-- `_threats`: the injection scanner for text entering the prompt.
 - `_texts`: the fixed prose the model reads.
 - `types`: `PromptInputs`, `PromptSection`, `PromptSnapshot`.
 

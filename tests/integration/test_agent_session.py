@@ -192,3 +192,19 @@ def test_a_long_conversation_compacts_in_place_and_resumes_compacted(tmp_path: P
     carrier = next(m for m in after if m["role"] == "user" and m["content"].startswith("[CONTEXT COMPACTION"))
     assert "--- END OF CONTEXT SUMMARY" in carrier["content"]
     assert archived > 0 and active == len(kept)
+
+
+def test_the_todo_list_survives_a_resume(tmp_path: Path) -> None:
+    """todo_list is deferred on the stock surface: called by its own name it runs through the
+    tool_call bridge; a resumed session reads back the list the first one wrote."""
+    todos = [{"id": "1", "content": "write the tests", "status": "in_progress"}]
+    steps = [{"tool_calls": [{"name": "todo_list", "arguments": {"todos": todos}}]}, {"text": "Planned."},
+             {"tool_calls": [{"name": "todo_list", "arguments": {}}]}, {"text": "Still planned."}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as first:
+            assert first.run_turn("plan").text == "Planned."
+            session_id = first.id
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert again.run_turn("what is left?").text == "Still planned."
+            last_tool = [m for m in again.transcript.messages if m["role"] == "tool"][-1]
+    assert "write the tests" in last_tool["content"] and "in_progress" in last_tool["content"]

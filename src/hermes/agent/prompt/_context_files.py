@@ -15,8 +15,8 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-from hermes.agent.prompt import _threats as threats
 from hermes.agent.prompt.facts import Facts
+from hermes.tools import threats
 
 logger = logging.getLogger(__name__)
 

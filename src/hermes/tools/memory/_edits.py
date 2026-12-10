@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.tools import threats
 from hermes.tools.memory._files import DELIMITER
 
 PATCH_DROP_HINT = ("To drop text inside an entry, patch a longer span that contains it; "
@@ -56,10 +57,7 @@ def usage(entries: Sequence[str], limit: int) -> str:
 def threat(content: str) -> str | None:
     """Why *content* may not enter the system prompt, or None. Memory is shown in every future
     session, so the strict scope applies."""
-    # The scanner belongs to the prompt package (it also screens context files); imported on use.
-    from hermes.agent.prompt import _threats
-
-    found = _threats.scan(content, "strict")
+    found = threats.scan(content, "strict")
     if not found:
         return None
     if found[0].startswith("invisible_unicode_"):

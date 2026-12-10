@@ -5,9 +5,9 @@ import logging
 import re
 
 from hermes.agent.prompt import _texts as texts
-from hermes.agent.prompt import _threats as threats
 from hermes.agent.prompt._context_files import read_text, truncate
 from hermes.agent.prompt.facts import Facts
+from hermes.tools import threats
 
 logger = logging.getLogger(__name__)
 

@@ -7,7 +7,9 @@
 - `dispatch`: `normalize` (the name the transcript records) and `run_tool` (one call, one result).
 - `bridge`: tool_search / tool_describe / tool_call over the deferred tools.
 - `specs/`: each family's spec rows, availability checks and per-surface renders; schemas as JSON.
-- `files/`, `exec/`, `skills/`: the handler families.
+- `threats`: the injection screen for text that enters the system prompt (context files, SOUL.md,
+  memory entries).
+- `files/`, `exec/`, `skills/`, `todo/`, `memory/`: the handler families.
 """
 
 from hermes.tools.dispatch import normalize
