@@ -122,7 +122,9 @@ def build_skills_system_prompt(
                    if e.status != "shadowed" and not e.is_disabled(disabled) and e.record.offerable()
                    and _skill_should_show(e.record.conditions, available_tools, available_toolsets, platform)]
         by_category: dict[str, list[tuple[str, str]]] = {}
-        for entry in (e for e in visible if e.load_name):
+        for entry in visible:
+            if not entry.load_name:
+                continue
             desc = clip_skill_description(entry.record.index_description(), limit)
             if entry.root.tier == TIER_PROJECT:
                 desc = f"[project] {desc}".strip()
@@ -141,7 +143,8 @@ def build_skills_system_prompt(
 
 def _render_skills_index(
     skills_by_category: dict[str, list[tuple[str, str]]],
-    compact_categories: frozenset[str] | None, available_tools: set[str] | None, unloadable: list[str] = (),
+    compact_categories: frozenset[str] | None, available_tools: set[str] | None,
+    unloadable: tuple[str, ...] | list[str] = (),
 ) -> str:
     """Render the ## Skills block; "" when there is nothing to list. *unloadable* names (different skills
     sharing a name AND relative path within one tier) get a rename note instead of a row skill_view would refuse."""
