@@ -1,0 +1,43 @@
+---
+title: "The 12:00 occurrence of one hourly cron job"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: pending
+    lg1: ran
+    lg2: settled
+  }
+  class lg0 blue
+  class lg1 teal
+  class lg2 tan
+  s0: 12:00 not claimed
+  s1: 12:00 claimed, worker queued
+  s2: 12:00 claimed, lease lapsed (holder dead or silent)
+  s3: 12:00 running
+  s4: 12:00 re-claimed, the first worker fenced out
+  s5: 12:00 running, lease lapsed
+  s6: 12:00 done
+  s7: 12:00 outcome unknown, never re-run
+  [*] --> s0
+  s0 --> s1: a dispatcher inserts the (job, 12:00) row
+  s1 --> s2: the holder's process dies or five minutes pass
+  s1 --> s3: the worker's start matches its token
+  s2 --> s1: another dispatcher reclaims the lapsed lease (token + 1) or the holder renews its lease
+  s2 --> s4: another dispatcher reclaims the lapsed lease (token + 1)
+  s2 --> s3: the worker's start matches its token
+  s3 --> s5: the holder's process dies or five minutes pass
+  s3 --> s6: the run finishes (write matches its token)
+  s4 --> s1: the holder's process dies or the fenced worker's start matches no row and it stops
+  s4 --> s3: the worker's start matches its token
+  s5 --> s7: the silent run is settled unknown
+  s5 --> s3: the holder renews its lease
+  s5 --> s6: the run finishes (write matches its token)
+  s4 --> s2: the fenced worker's start matches no row and it stops
+  class s0 blue
+  class s1 blue
+  class s2 blue
+  class s3 teal
+  class s4 blue
+  class s5 teal
+  class s6 tan
+  class s7 tan

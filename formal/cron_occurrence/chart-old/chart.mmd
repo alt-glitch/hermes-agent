@@ -1,0 +1,41 @@
+---
+title: "The 12:00 occurrence of one hourly cron job"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: pending
+    lg1: ran
+    lg2: broken
+    lg3: Breaks OneRunPerOccurrence
+    lg4: Path to the OneRunPerOccurrence bug
+  }
+  class lg0 blue
+  class lg1 teal
+  class lg2 pink
+  class lg3 breaks
+  class lg4 bugPath
+  s0: 12:00 due, not dispatched
+  s1: 12:00 dispatched, not started
+  s2: 12:00 running (the twin record still says 12:00)
+  s3: 12:00 ran once (the twin record still says 12:00)
+  s4: 12:00 has started twice
+  [*] --> s0
+  s0 --> s1: the external provider fires or the misfire sweep fires an overdue record
+  s0 --> s0: five minutes pass
+  s1 --> s0: a process crashes
+  s1 --> s2: run_job starts
+  s2 --> s3: the run finishes (mark_job_run) or a process crashes
+  s3 --> s3: the misfire sweep fires an overdue record
+  s3 --> s4: run_job starts
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 blue
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 teal
+  class s2 bugPath
+  class s3 teal
+  class s3 bugPath
+  class s4 pink
+  class s4 breaks
+  class s4 bugPath

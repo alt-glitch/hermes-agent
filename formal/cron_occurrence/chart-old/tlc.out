@@ -1,0 +1,258 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -6534578266455071637 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 162960] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/wt/formal/formal/cron_occurrence/CronOccurrenceOld.tla
+Parsing file /tmp/statechart-jMX98P/statechart-FEBQAA/tmp-verdict-1/tlc-1928580563588661570/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module CronOccurrenceOld
+Linting of module CronOccurrenceOld
+Starting... (2026-12-10 15:29:00)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 15:29:00.
+Error: Invariant OneRunPerOccurrence is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ now = 0
+/\ runs = ( 0 :> 0 @@
+  1 :> 0 @@
+  2 :> 0 @@
+  3 :> 0 @@
+  4 :> 0 @@
+  5 :> 0 @@
+  6 :> 0 @@
+  7 :> 0 @@
+  8 :> 0 @@
+  9 :> 0 @@
+  10 :> 0 @@
+  11 :> 0 @@
+  12 :> 0 @@
+  13 :> 0 @@
+  14 :> 0 @@
+  15 :> 0 )
+/\ done = {}
+/\ next = <<0, 0>>
+/\ tickLock = "none"
+/\ scan = [A |-> [slot |-> <<0, 0>>, ph |-> "idle", due |-> <<FALSE, FALSE>>]]
+/\ crashes = 0
+/\ alive = [A |-> TRUE]
+/\ claim = [by |-> <<"nobody", 0>>, at |-> 0]
+/\ swept = [A |-> {}]
+/\ pend = [by |-> <<"nobody", 0>>, at |-> 0, slot |-> 0]
+/\ inc = [A |-> 1]
+/\ disp = [A |-> [slot |-> 0, ph |-> "idle", lost |-> FALSE]]
+
+State 2: <ProviderFires("A") line 172, col 3 to line 175, col 78 of module CronOccurrenceOld>
+/\ now = 0
+/\ runs = ( 0 :> 0 @@
+  1 :> 0 @@
+  2 :> 0 @@
+  3 :> 0 @@
+  4 :> 0 @@
+  5 :> 0 @@
+  6 :> 0 @@
+  7 :> 0 @@
+  8 :> 0 @@
+  9 :> 0 @@
+  10 :> 0 @@
+  11 :> 0 @@
+  12 :> 0 @@
+  13 :> 0 @@
+  14 :> 0 @@
+  15 :> 0 )
+/\ done = {}
+/\ next = <<12, 0>>
+/\ tickLock = "none"
+/\ scan = [A |-> [slot |-> <<0, 0>>, ph |-> "idle", due |-> <<FALSE, FALSE>>]]
+/\ crashes = 0
+/\ alive = [A |-> TRUE]
+/\ claim = [by |-> <<"A", 1>>, at |-> 0]
+/\ swept = [A |-> {}]
+/\ pend = [by |-> <<"nobody", 0>>, at |-> 0, slot |-> 0]
+/\ inc = [A |-> 1]
+/\ disp = [A |-> [slot |-> 0, ph |-> "claimed", lost |-> FALSE]]
+
+State 3: <RunStarts("A") line 194, col 3 to line 201, col 84 of module CronOccurrenceOld>
+/\ now = 0
+/\ runs = ( 0 :> 1 @@
+  1 :> 0 @@
+  2 :> 0 @@
+  3 :> 0 @@
+  4 :> 0 @@
+  5 :> 0 @@
+  6 :> 0 @@
+  7 :> 0 @@
+  8 :> 0 @@
+  9 :> 0 @@
+  10 :> 0 @@
+  11 :> 0 @@
+  12 :> 0 @@
+  13 :> 0 @@
+  14 :> 0 @@
+  15 :> 0 )
+/\ done = {}
+/\ next = <<12, 0>>
+/\ tickLock = "none"
+/\ scan = [A |-> [slot |-> <<0, 0>>, ph |-> "idle", due |-> <<FALSE, FALSE>>]]
+/\ crashes = 0
+/\ alive = [A |-> TRUE]
+/\ claim = [by |-> <<"A", 1>>, at |-> 0]
+/\ swept = [A |-> {}]
+/\ pend = [by |-> <<"nobody", 0>>, at |-> 0, slot |-> 0]
+/\ inc = [A |-> 1]
+/\ disp = [A |-> [slot |-> 0, ph |-> "running", lost |-> FALSE]]
+
+State 4: <RunFinishes("A") line 213, col 3 to line 221, col 72 of module CronOccurrenceOld>
+/\ now = 0
+/\ runs = ( 0 :> 1 @@
+  1 :> 0 @@
+  2 :> 0 @@
+  3 :> 0 @@
+  4 :> 0 @@
+  5 :> 0 @@
+  6 :> 0 @@
+  7 :> 0 @@
+  8 :> 0 @@
+  9 :> 0 @@
+  10 :> 0 @@
+  11 :> 0 @@
+  12 :> 0 @@
+  13 :> 0 @@
+  14 :> 0 @@
+  15 :> 0 )
+/\ done = {0}
+/\ next = <<12, 0>>
+/\ tickLock = "none"
+/\ scan = [A |-> [slot |-> <<0, 0>>, ph |-> "idle", due |-> <<FALSE, FALSE>>]]
+/\ crashes = 0
+/\ alive = [A |-> TRUE]
+/\ claim = [by |-> <<"nobody", 0>>, at |-> 0]
+/\ swept = [A |-> {}]
+/\ pend = [by |-> <<"nobody", 0>>, at |-> 0, slot |-> 0]
+/\ inc = [A |-> 1]
+/\ disp = [A |-> [slot |-> 0, ph |-> "idle", lost |-> FALSE]]
+
+State 5: <ClockTicks line 242, col 3 to line 245, col 91 of module CronOccurrenceOld>
+/\ now = 1
+/\ runs = ( 0 :> 1 @@
+  1 :> 0 @@
+  2 :> 0 @@
+  3 :> 0 @@
+  4 :> 0 @@
+  5 :> 0 @@
+  6 :> 0 @@
+  7 :> 0 @@
+  8 :> 0 @@
+  9 :> 0 @@
+  10 :> 0 @@
+  11 :> 0 @@
+  12 :> 0 @@
+  13 :> 0 @@
+  14 :> 0 @@
+  15 :> 0 )
+/\ done = {0}
+/\ next = <<12, 0>>
+/\ tickLock = "none"
+/\ scan = [A |-> [slot |-> <<0, 0>>, ph |-> "idle", due |-> <<FALSE, FALSE>>]]
+/\ crashes = 0
+/\ alive = [A |-> TRUE]
+/\ claim = [by |-> <<"nobody", 0>>, at |-> 0]
+/\ swept = [A |-> {}]
+/\ pend = [by |-> <<"nobody", 0>>, at |-> 0, slot |-> 0]
+/\ inc = [A |-> 1]
+/\ disp = [A |-> [slot |-> 0, ph |-> "idle", lost |-> FALSE]]
+
+State 6: <ClockTicks line 242, col 3 to line 245, col 91 of module CronOccurrenceOld>
+/\ now = 2
+/\ runs = ( 0 :> 1 @@
+  1 :> 0 @@
+  2 :> 0 @@
+  3 :> 0 @@
+  4 :> 0 @@
+  5 :> 0 @@
+  6 :> 0 @@
+  7 :> 0 @@
+  8 :> 0 @@
+  9 :> 0 @@
+  10 :> 0 @@
+  11 :> 0 @@
+  12 :> 0 @@
+  13 :> 0 @@
+  14 :> 0 @@
+  15 :> 0 )
+/\ done = {0}
+/\ next = <<12, 0>>
+/\ tickLock = "none"
+/\ scan = [A |-> [slot |-> <<0, 0>>, ph |-> "idle", due |-> <<FALSE, FALSE>>]]
+/\ crashes = 0
+/\ alive = [A |-> TRUE]
+/\ claim = [by |-> <<"nobody", 0>>, at |-> 0]
+/\ swept = [A |-> {}]
+/\ pend = [by |-> <<"nobody", 0>>, at |-> 0, slot |-> 0]
+/\ inc = [A |-> 1]
+/\ disp = [A |-> [slot |-> 0, ph |-> "idle", lost |-> FALSE]]
+
+State 7: <SweepVisits("A",2) line 181, col 3 to line 186, col 71 of module CronOccurrenceOld>
+/\ now = 2
+/\ runs = ( 0 :> 1 @@
+  1 :> 0 @@
+  2 :> 0 @@
+  3 :> 0 @@
+  4 :> 0 @@
+  5 :> 0 @@
+  6 :> 0 @@
+  7 :> 0 @@
+  8 :> 0 @@
+  9 :> 0 @@
+  10 :> 0 @@
+  11 :> 0 @@
+  12 :> 0 @@
+  13 :> 0 @@
+  14 :> 0 @@
+  15 :> 0 )
+/\ done = {0}
+/\ next = <<14, 0>>
+/\ tickLock = "none"
+/\ scan = [A |-> [slot |-> <<0, 0>>, ph |-> "idle", due |-> <<FALSE, FALSE>>]]
+/\ crashes = 0
+/\ alive = [A |-> TRUE]
+/\ claim = [by |-> <<"A", 1>>, at |-> 2]
+/\ swept = [A |-> {2}]
+/\ pend = [by |-> <<"nobody", 0>>, at |-> 0, slot |-> 0]
+/\ inc = [A |-> 1]
+/\ disp = [A |-> [slot |-> 0, ph |-> "claimed", lost |-> FALSE]]
+
+State 8: <RunStarts("A") line 194, col 3 to line 201, col 84 of module CronOccurrenceOld>
+/\ now = 2
+/\ runs = ( 0 :> 2 @@
+  1 :> 0 @@
+  2 :> 0 @@
+  3 :> 0 @@
+  4 :> 0 @@
+  5 :> 0 @@
+  6 :> 0 @@
+  7 :> 0 @@
+  8 :> 0 @@
+  9 :> 0 @@
+  10 :> 0 @@
+  11 :> 0 @@
+  12 :> 0 @@
+  13 :> 0 @@
+  14 :> 0 @@
+  15 :> 0 )
+/\ done = {0}
+/\ next = <<14, 0>>
+/\ tickLock = "none"
+/\ scan = [A |-> [slot |-> <<0, 0>>, ph |-> "idle", due |-> <<FALSE, FALSE>>]]
+/\ crashes = 0
+/\ alive = [A |-> TRUE]
+/\ claim = [by |-> <<"A", 1>>, at |-> 2]
+/\ swept = [A |-> {2}]
+/\ pend = [by |-> <<"nobody", 0>>, at |-> 0, slot |-> 0]
+/\ inc = [A |-> 1]
+/\ disp = [A |-> [slot |-> 0, ph |-> "running", lost |-> FALSE]]
+
+339 states generated, 199 distinct states found, 67 states left on queue.
+The depth of the complete state graph search is 8.
+Finished in 00s at (2026-12-10 15:29:01)
+
