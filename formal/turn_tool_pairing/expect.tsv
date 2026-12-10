@@ -1,0 +1,5 @@
+TurnPairingOld.tla TurnPairingOld.cfg fail:EveryCallAnsweredOnce
+TurnPairingOld.tla TurnPairingOld_PersistFail.cfg fail:ValidPrefixAtExit
+TurnPairingOld.tla TurnPairingOld_MidRoundCompress.cfg fail:EveryCallAnsweredOnce
+TurnPairingNew.tla TurnPairingNew.cfg pass
+TurnPairingNew.tla TurnPairingNewChart.cfg pass
