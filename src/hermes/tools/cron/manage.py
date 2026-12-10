@@ -1,0 +1,310 @@
+"""The `cronjob_manage` tool: create, list, update, pause, resume, remove, run and cancel cron jobs.
+
+Every action reads and writes `<home>/cron/jobs.json` the way `main` does, so `main`'s scheduler and
+`hermes cron` read what this writes. Answers are `main`'s, key for key: a success body is indented
+JSON, a refusal the one-line error envelope.
+
+This build has no scheduler of its own. `run` therefore hands the job to the scheduler serving
+this home (the gateway's ticker) by stamping it due now, which is how `main` queues a run for a
+gateway; with no scheduler running it says so instead of running the job in the turn.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import uuid
+from collections.abc import Mapping
+from datetime import datetime, tzinfo
+from typing import Any
+
+from hermes.tools.cron import _checks, _ledger, _scan, _schedule, _store, _view
+from hermes.tools.cron import _update as _update_mod
+from hermes.tools.cron._call import Call
+from hermes.tools.cron._schedule import Schedule
+from hermes.tools.cron._store import AmbiguousReference, StoreError
+from hermes.tools.dispatch import tool_error
+from hermes.tools.types import ToolContext
+
+NOT_RUNNABLE = "Job is paused/disabled; resume it before running."
+_CLAIM_TTL_SECONDS = 300
+_SKIP_MISSED, _RESUMED_AT, _RESTORE = "skip_missed_on_resume", "skip_missed_resumed_at", "manual_run_restore_at"
+QUEUED_NOTE = ("The job was queued for the running scheduler's next tick (within a minute); it runs in its own "
+               "fresh session and its outcome is recorded on the job (cronjob(action='list')). Do not wait or "
+               "poll — just continue.")
+NO_SCHEDULER = ("This job cannot run now: no scheduler is running for this profile, and jobs run only in the "
+                "gateway's scheduler. Start the gateway (hermes gateway install / hermes gateway start) — its "
+                "ticker runs the job on schedule, and a run requested then starts within a minute.")
+
+
+def _dumps(payload: dict[str, Any]) -> str:
+    return json.dumps(payload, indent=2)
+
+
+def _refuse(message: str) -> str:
+    return tool_error(message, success=False)
+
+
+def cronjob_manage(args: Mapping[str, Any], ctx: ToolContext) -> str:
+    call = Call.of(args, ctx)
+    action = str(args.get("action") or "")
+    verb = action.strip().lower()
+    try:
+        if verb == "create":
+            return _create(call)
+        if verb == "list":
+            return _list(call)
+        job_id = call.a["job_id"]
+        if not job_id:
+            return _refuse(f"job_id is required for action '{verb}'")
+        try:
+            record = call.store.read().resolve(str(job_id))
+        except AmbiguousReference as error:
+            return _dumps({"success": False, "error": str(error), "matches": [
+                {"id": m["id"], "name": m.get("name"), "schedule": m.get("schedule_display"),
+                 "next_run_at": m.get("next_run_at")} for m in error.matches]})
+        if record is None:
+            return _dumps({"success": False, "error": f"Job with ID or name '{job_id}' not found. Use "
+                           "cronjob(action='list') to inspect jobs."})
+        handler = _ACTIONS.get(verb)
+        if handler is None:
+            return _refuse(f"Unknown cron action '{action}'")
+        return handler(call, _store.view(record))
+    except (ValueError, StoreError, OSError) as error:
+        return _refuse(str(error))
+
+
+# --- create ------------------------------------------------------------------------------------
+
+
+def _create_refusal(c: Call, deliver: str | None, failure: str | None, skills: list[str]) -> str | None:
+    a = c.a
+    if not a["schedule"]:
+        return "schedule is required for create"
+    if a["no_agent"] and not a["script"]:
+        return ("create with no_agent=True requires a script — the script is the job. In no_agent mode the LLM is "
+                "skipped entirely: prompt and skills are ignored, non-empty stdout is delivered verbatim, empty "
+                "stdout sends nothing (watchdog pattern), and a non-zero exit or timeout sends an error alert.")
+    if not a["no_agent"] and not a["prompt"] and not skills:
+        return "create requires either prompt or at least one skill"
+    return ((a["prompt"] and _scan.scan_prompt(str(a["prompt"])))
+            or (a["script"] and _checks.script_path(str(a["script"]), c.ctx.home))
+            or (a["monitor_script"] and _checks.script_path(str(a["monitor_script"]), c.ctx.home))
+            or _checks.bot_chat(deliver, c.ctx.home) or _checks.bot_chat(failure, c.ctx.home)
+            or _checks.inbox_for_script(bool(a["no_agent"]), deliver, failure)
+            or (a["context_from"] and c.missing_ref(a["context_from"])) or None)
+
+
+def _create(c: Call) -> str:
+    a, environ = c.a, c.ctx.environ
+    deliver, failure = _checks.deliver_param(a["deliver"]), _checks.deliver_param(a["failure_deliver"])
+    skills = _store.skills(a["skill"], a["skills"])
+    if refusal := _create_refusal(c, deliver, failure, skills):
+        return _refuse(refusal)
+    record = _new_record(c, deliver, failure, skills)
+    with c.store.editing() as jobs:
+        jobs.add(record)
+    message = " ".join(filter(None, (
+        f"Cron job '{record['name']}' created.",
+        "Created PAUSED — resume to schedule, or explicitly run now." if not record["enabled"] else None,
+        _view.local_notice(record, deliver, environ))))
+    result = {"success": True, "job_id": record["id"], "name": record["name"], "skill": record["skill"],
+              "skills": record["skills"], "schedule": record["schedule_display"], "repeat": _view.repeat_text(record),
+              "deliver": record["deliver"], "next_run_at": record["next_run_at"], "job": _view.summary(record),
+              "message": message, **_view.liveness(c.ctx.home)}
+    if notes := _view.guidance(record, deliver):
+        result["guidance"] = notes
+    return _dumps(result)
+
+
+def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[str]) -> dict[str, Any]:
+    a, paused = c.a, c.a["paused"]
+    if not isinstance(paused, bool):
+        raise ValueError("paused must be a boolean.")
+    if a["paused_reason"] is not None and not isinstance(a["paused_reason"], str):
+        raise ValueError("paused_reason must be a string.")
+    if a["paused_reason"] is not None and not paused:
+        raise ValueError("paused_reason requires paused=True.")
+    zone_name = _checks.timezone(a["timezone"])
+    now = c.now()
+    schedule = _schedule.parse(str(a["schedule"]), c.job_zone(zone_name), now)
+    times = _checks.repeat_times(a["repeat"])
+    times = 1 if schedule.kind == "once" and times is None else times
+    first = schedule.run_at if schedule.kind == "once" else None
+    origin = _view.origin(c.ctx.environ, c.ctx.async_delivery, first, now)
+    script = _checks.optional_text(a["script"])
+    knobs = {"enabled_toolsets": _checks.toolsets(a["enabled_toolsets"]),
+             "workdir": _checks.workdir(_checks.optional_text(a["workdir"]), c.ctx.environ),
+             "grace_minutes": _checks.grace_minutes(a["grace_minutes"]),
+             "catch_up": _checks.tristate(a["catch_up"], "catch_up", "use the default"),
+             "wrap_response": _checks.tristate(c.wrap_response(), "wrap_response", "inherit cron.wrap_response")}
+    monitor_script, monitor_url = _checks.optional_text(a["monitor_script"]), _checks.optional_text(a["monitor_url"])
+    _checks.mode(monitor_script, monitor_url, bool(a["no_agent"]), script)
+    _checks.schedule_knobs(schedule.kind, zone_name, knobs["grace_minutes"])
+    prompt = _store.text(a["prompt"]).strip()
+    if not prompt and not script and not skills:
+        raise ValueError(_update_mod.EMPTY_PAYLOAD)
+    if _scan.lifecycle_command(prompt, c.ctx.home.path / "scripts" / script if script else None):
+        raise ValueError(_scan.LIFECYCLE_REFUSAL)
+    label = prompt or (skills[0] if skills else None) or (script if a["no_agent"] else None) or "cron job"
+    provider, model = c.main_pin() if a["pinned"] else (None, None)
+    next_run = _first_run(schedule, c.job_zone(zone_name), now)
+    stamp = c.now().isoformat()
+    refs = a["context_from"] if a["continuity"] is None else _checks.continuity(a["context_from"], a["continuity"])
+    refs = [refs] if isinstance(refs, str) else refs
+    record: dict[str, Any] = {
+        "id": uuid.uuid4().hex[:12], "name": a["name"] or label[:50].strip(), "prompt": prompt, "skills": skills,
+        "skill": skills[0] if skills else None, "model": model, "provider": provider, "base_url": None,
+        "script": script, "no_agent": bool(a["no_agent"]), "monitor_script": monitor_script,
+        "monitor_url": monitor_url, "monitor_state": None,
+        "context_from": (_checks.str_list(refs) or None) if isinstance(refs, list) else None,
+        "schedule": schedule.to_json(), "schedule_display": schedule.display,
+        "repeat": {"times": times, "completed": 0}, "enabled": not paused,
+        "state": "paused" if paused else "scheduled", "paused_at": stamp if paused else None,
+        "paused_reason": ((a["paused_reason"] or "").strip() or "Created paused; awaiting operator approval.")
+        if paused else None,
+        "created_at": stamp, "next_run_at": None if paused else next_run, "last_run_at": None, "last_status": None,
+        "last_error": None, "last_delivery_error": None, "last_delivery_unverified": None, "last_failure": None,
+        "failure_streak": 0, "deliver": c.session_deliver(deliver) or ("origin" if origin else "local"),
+        "origin": origin, "enabled_toolsets": knobs["enabled_toolsets"], "workdir": knobs["workdir"],
+    }
+    optional = {"attach_to_session": a["attach_to_session"] if isinstance(a["attach_to_session"], bool) else None,
+                "failure_deliver": _checks.optional_text(c.session_deliver(failure)),
+                "timezone": zone_name, "grace_minutes": knobs["grace_minutes"], "catch_up": knobs["catch_up"],
+                "wrap_response": knobs["wrap_response"]}
+    record.update({k: v for k, v in optional.items() if v is not None})
+    return record
+
+
+def _first_run(schedule: Schedule, zone: tzinfo, now: datetime) -> str | None:
+    """A one-shot outside the grace window is refused: stored, it would never fire."""
+    next_run = _schedule.next_run(schedule, zone, now)
+    if next_run is None and schedule.kind == "once":
+        raise ValueError(f"Requested one-shot time {schedule.run_at} is more than "
+                         f"{_schedule.ONESHOT_GRACE_SECONDS}s in the past and cannot be scheduled.")
+    return next_run
+
+
+# --- list, remove, pause, resume, run, cancel ---------------------------------------------------
+
+
+def _list(c: Call) -> str:
+    records = c.store.read().records()
+    if not c.a["include_disabled"]:
+        records = [r for r in records if r.get("enabled", True)]
+    jobs = [_view.summary(_store.view(r)) for r in records]
+    result: dict[str, Any] = {"success": True, "count": len(jobs), "jobs": jobs}
+    if jobs:
+        result.update(_view.liveness(c.ctx.home, plural=True))
+    return _dumps(result)
+
+
+def _remove(c: Call, job: dict[str, Any]) -> str:
+    job_id = job["id"]
+    if any(sep in job_id for sep in "/\\") or job_id in (".", ".."):
+        raise ValueError(f"Invalid cron job id for output path: {job_id!r}")
+    with c.store.editing() as jobs:
+        if jobs.find(job_id) is None:
+            return _refuse(f"Failed to remove job '{job_id}'")
+        jobs.drop(job_id)
+    if (live := _ledger.live_execution(c.store.cron_dir, job_id)) is not None:
+        _ledger.request_cancel(c.store.cron_dir, str(live["id"]), "job removed while running")
+    shutil.rmtree(c.store.output_dir(job_id), ignore_errors=True)
+    _ledger.clear_notepad(c.store.cron_dir, job_id)
+    return _dumps({"success": True, "message": f"Cron job '{job['name']}' removed.",
+                   "removed_job": {"id": job_id, "name": job["name"], "schedule": job.get("schedule_display")}})
+
+
+def _state(c: Call, job: dict[str, Any]) -> dict[str, Any]:
+    return {"success": True, "job": _view.summary(job)}
+
+
+def _pause(c: Call, job: dict[str, Any]) -> str:
+    if _store.terminal(job) and not _store.recoverable_error(job):
+        raise ValueError(f"Cannot pause '{job.get('name', job['id'])}': it has finished and has no scheduled runs "
+                         "left.")
+    updated = c.change(job["id"], {"enabled": False, "state": "paused", "paused_at": c.now().isoformat(),
+                                     "paused_reason": c.a["reason"]})
+    return _dumps(_state(c, updated))
+
+
+def _resume(c: Call, job: dict[str, Any]) -> str:
+    schedule, zone = Schedule.from_json(job.get("schedule")), c.job_zone(job.get("timezone"))
+    now, skip_missed = c.now(), bool(job.get(_SKIP_MISSED))
+    stored = _schedule.instant(job.get("next_run_at"), zone)
+    if schedule is not None and schedule.kind != "once" and not skip_missed and stored is not None and stored <= now:
+        nxt = job["next_run_at"]  # a slot missed while paused stays due; the scheduler's catch-up rule decides
+    else:
+        nxt = _schedule.next_run(schedule, zone, now) if schedule else None
+    due = _schedule.instant(nxt, zone)
+    if schedule is not None and schedule.kind == "once" and (nxt is None or (skip_missed and due and due <= now)):
+        raise ValueError(f"Cannot resume: one-shot time {schedule.run_at} is in the past (grace window: "
+                         f"{0 if skip_missed else _schedule.ONESHOT_GRACE_SECONDS}s) and will never fire.")
+    updates = {"enabled": True, "state": "scheduled", "paused_at": None, "paused_reason": None, "next_run_at": nxt}
+    if skip_missed:
+        updates |= {_SKIP_MISSED: None, _RESUMED_AT: now.isoformat()}
+    return _dumps(_state(c, c.change(job["id"], updates)))
+
+
+def _claim_live(job: dict[str, Any], c: Call) -> bool:
+    claim = job.get("fire_claim")
+    at = _schedule.instant(claim.get("at"), c.zone) if isinstance(claim, dict) else None
+    return at is not None and 0 <= (c.now() - at).total_seconds() < _CLAIM_TTL_SECONDS
+
+
+def _run(c: Call, job: dict[str, Any]) -> str:
+    """Stamp the job due now for the scheduler serving this home, as `main`'s `trigger_job` does: the
+    slot it replaces is kept in `manual_run_restore_at`, and `manual_run_prompt` rides one fire."""
+    extra = c.a["prompt"] or None
+    if extra and (blocked := _scan.scan_prompt(str(extra))):
+        return _refuse(blocked)
+    raw = c.store.read().find(job["id"]) or job  # the stored flags, not the derived state
+    skipped = (NOT_RUNNABLE if not _store.runnable(raw) or (_store.terminal(raw) and not _store.recoverable_error(raw))
+               else "Job is already being fired by the scheduler; not run again." if _claim_live(raw, c) else None)
+    if skipped:
+        shown = {**_view.summary(job), "executed": False, "execution_success": False, "execution_skipped": skipped}
+        return _dumps({"success": True, "job": shown})
+    if not _view.scheduler_alive(c.ctx.home):
+        return _dumps({"success": False, "error": NO_SCHEDULER})
+    stamp = c.now().isoformat()
+    queued = job.get("manual_run_at") is not None and job.get("manual_run_at") == job.get("next_run_at") and \
+        _RESTORE in job
+    updates = {"enabled": True, "state": "scheduled", "paused_at": None, "paused_reason": None, "next_run_at": stamp,
+               "manual_run_at": stamp, _RESTORE: job.get(_RESTORE) if queued else job.get("next_run_at"),
+               "manual_run_prompt": extra}
+    if job.get(_SKIP_MISSED):
+        updates[_SKIP_MISSED] = None
+    return _dumps({"success": True, "job": _view.summary(c.change(job["id"], updates)), "note": QUEUED_NOTE})
+
+
+def _cancel(c: Call, job: dict[str, Any]) -> str:
+    """Stops the job's live run; its schedule is untouched."""
+    live = _ledger.live_execution(c.store.cron_dir, job["id"])
+    if live is None:
+        outcome: dict[str, Any] = {"success": True, "cancelled": False, "execution_id": None,
+                                   "detail": "No run of this job is in flight — nothing to cancel."}
+    else:
+        _ledger.request_cancel(c.store.cron_dir, str(live["id"]), c.a["reason"])
+        outcome = {"success": True, "cancelled": True, "execution_id": live["id"], "status": live.get("status"),
+                   "pid": live.get("pid"), "detail": "Cancel requested; the run stops at its next cancel check."}
+    return _dumps({"job": _view.summary(job), **outcome})
+
+
+def _update(c: Call, job: dict[str, Any]) -> str:
+    updates = _update_mod.updates_for(c, job)
+    if isinstance(updates, str):
+        return _refuse(updates)
+    if not updates:
+        return _refuse("No updates provided.")
+    effective = {**job, **updates}
+    if blocked := _checks.inbox_for_script(bool(effective.get("no_agent")), effective.get("deliver"),
+                                           effective.get("failure_deliver")):
+        return _refuse(blocked)
+    updated = c.change(job["id"], updates, _update_mod.merger(c, job["id"]))
+    result = {"success": True, "job": _view.summary(updated)}
+    if notes := _view.guidance(updated, _checks.deliver_param(c.a["deliver"])):
+        result["guidance"] = notes
+    return _dumps(result)
+
+
+_ACTIONS = {"remove": _remove, "update": _update, "run": _run, "run_now": _run, "trigger": _run,
+            "pause": _pause, "resume": _resume, "cancel": _cancel}
