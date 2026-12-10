@@ -82,10 +82,10 @@ def running(tree: Mapping[str, Any], env: Mapping[str, str]) -> frozenset[str]:
     """The shared-prefix platforms a home runs: switched on in its config.yaml (either nesting), or,
     with no switch there, every enabling key set (non-blank) in its `.env`."""
     found = set()
-    gateway = tree.get("gateway") if isinstance(tree.get("gateway"), dict) else {}
+    gateway: Mapping[str, Any] = tree["gateway"] if isinstance(tree.get("gateway"), dict) else {}
     for pid, (_, enabling) in _SHARED.items():
         switch = None
-        for section in (tree.get("platforms"), gateway.get("platforms")):  # type: ignore[union-attr]
+        for section in (tree.get("platforms"), gateway.get("platforms")):
             block = section.get(pid) if isinstance(section, dict) else None
             if isinstance(block, dict) and "enabled" in block:
                 switch = bool(block["enabled"])
@@ -98,8 +98,7 @@ def running(tree: Mapping[str, Any], env: Mapping[str, str]) -> frozenset[str]:
 def config_paths(tree: Mapping[str, Any]) -> list[tuple[str, ...]]:
     """Where a config.yaml holds platform identity: `platforms`, each platform's own block and the
     multiplexer's settings, at the top and under `gateway`, in the old order."""
-    gateway = tree.get("gateway") if isinstance(tree.get("gateway"), dict) else {}
-    assert isinstance(gateway, dict)
+    gateway: Mapping[str, Any] = tree["gateway"] if isinstance(tree.get("gateway"), dict) else {}
     paths: list[tuple[str, ...]] = [("platforms",)] if "platforms" in tree else []
     paths += [("gateway", "platforms")] if "platforms" in gateway else []
     for key in _OWNER_KEYS:

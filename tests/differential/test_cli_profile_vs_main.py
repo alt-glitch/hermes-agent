@@ -333,10 +333,12 @@ def reset(case: Path, pristine: Path) -> None:
 
 
 def both(tmp_path: Path, prepare, argv: list[str], *, env: dict[str, str] | None = None, stdin: str = "",
-         normalize=None) -> tuple[tuple, Tree]:
+         normalize=None, copies: tuple[str, str] | None = None) -> tuple[tuple, Tree]:
     """Run *argv* through new code and main from the same prepared home; assert they agree. Returns new code's
     output and the entries it changed. *normalize* maps (output, tree) before comparing (for values that
-    differ by nature: random ids, times)."""
+    differ by nature: random ids, times). *copies* is (source, clone) for a clone: what main's startup wrote
+    into the source is also left out where the clone copied it, and main's setup of the source home (the
+    skeleton folders, a config backup, the home's mode) is left out while new code must not touch it."""
     import shutil
 
     case, pristine = tmp_path / "case", tmp_path / "pristine"
@@ -353,14 +355,27 @@ def both(tmp_path: Path, prepare, argv: list[str], *, env: dict[str, str] | None
     noise = {k for k, v in tree(case).items() if start.get(k) != v}  # added or changed (the home's mode)
     reset(case, pristine)
     old_out = run_in(case, argv, False, env=env, stdin=stdin)
+    if copies is not None:
+        noise |= {copies[1] + k[len(copies[0]):] for k in noise if k == copies[0] or k.startswith(copies[0] + "/")}
     old_tree = {k: v for k, v in tree(case).items() if k not in noise}
     new_tree = {k: v for k, v in new_tree.items() if k not in noise}
+    if copies is not None:
+        def setup(key: str) -> bool:
+            inside = key == copies[0] or key.startswith(copies[0] + "/")
+            # The clone and its parents below the source (`profiles/`) are the create's own.
+            clone = key.startswith(copies[1]) or (key != copies[0] and copies[1].startswith(key + "/"))
+            return inside and not clone and (key not in start or start[key][0] == "dir")
+        assert all(new_tree.get(k) == start.get(k) for k in new_tree if setup(k)), "new code wrote into the source"
+        old_tree = {k: v for k, v in old_tree.items() if not setup(k)}
+        new_tree = {k: v for k, v in new_tree.items() if not setup(k)}
     if normalize is not None:
         new_out, new_tree = normalize(new_out, new_tree)
         old_out, old_tree = normalize(old_out, old_tree)
     assert new_out == old_out
     changed = {k: v for k, v in new_tree.items() if start.get(k) != v}
-    assert changed == {k: v for k, v in old_tree.items() if start.get(k) != v}
+    main_changed = {k: v for k, v in old_tree.items() if start.get(k) != v}
+    differing = sorted(k for k in {*changed, *main_changed} if changed.get(k) != main_changed.get(k))
+    assert changed == main_changed, [(k, changed.get(k), main_changed.get(k)) for k in differing]
     assert set(new_tree) == set(old_tree), "entries added or removed differ"
     return new_out, changed
 
@@ -822,6 +837,7 @@ def files(base: str, spec: dict[str, str | bytes]):
             path = case / base / relative
             if isinstance(content, str) and content.startswith("->"):
                 path.parent.mkdir(parents=True, exist_ok=True)
+                path.unlink(missing_ok=True)
                 path.symlink_to(content[2:].replace("<case>", str(case)))
             else:
                 write(path, content)
@@ -1089,3 +1105,154 @@ def test_profile_import_of_a_file_that_is_not_an_archive(tmp_path: Path) -> None
     _, err, code = run_in(case, ["profile", "import", "junk.tgz"], False)
     assert (code, "tarfile.ReadError: not a gzip file" in err) == (1, True)
     assert not (case / "h" / "profiles").exists()
+
+
+# --- clones ----------------------------------------------------------------------------------------------
+#
+# A source home with everything a clone takes, edits or leaves behind: config with platform sections and the
+# multiplexer's flags, keys and bot lines, skills with caches, memories, history, runtime records, bot state.
+
+SOURCE = {
+    "config.yaml": "# mine\nmodel:\n  default: x   # pinned\n  provider: openai\nagent:\n  max_turns: 7\n"
+                   "platforms:\n  telegram:\n    enabled: true\ndiscord:\n  token: d\n"
+                   "gateway:\n  multiplex_profiles: true\n  platforms:\n    slack: {}\nupdate:\n  installs: [a]\n",
+    ".env": "OPENAI_API_KEY=sk-1\nTELEGRAM_BOT_TOKEN=1:a\nEMAIL_PASSWORD=p\nGATEWAY_ALLOW_ALL_USERS=true\n# c\n",
+    "SOUL.md": "source soul\n", "skills/a/one/SKILL.md": "s\n", "skills/a/one/__pycache__/m.pyc": b"\0",
+    "skills/a/one/x.tmp": "t", "skills/link": "->a", "memories/MEMORY.md": "m\n", "memories/USER.md": "u\n",
+    "memories/notes.md": "n\n", "sessions/x.json": "{}", "logs/agent.log": "l\n", "cron/jobs.json": "[]",
+    "pairing/p.json": "{}", "telegram_state.json": "{}", "platforms/x": "x", "gateway.pid": "1",
+    "processes.json": "{}", "notes.txt": "keep\n", "import-sync.json": "{}", "checkpoints/x": "c",
+    "gateway-connections.json": "{}", "runtime/provider-plugins/p": "p", "runtime/keep": "k",
+    "bot-desktop/env": "e", "bot-desktop/keep": "k", "hermes-agent/x": "repo", "node/x": "n",
+}
+PLAIN_SOURCE = {"config.yaml": "model: gpt-4o\n", ".env": "OPENAI_API_KEY=sk-1\n", "SOUL.md": "s\n"}
+
+
+def modes(spec: dict[str, int]):
+    def step(case: Path) -> None:
+        for relative, mode in spec.items():
+            (case / relative).chmod(mode)
+
+    return step
+
+
+CLONE = {
+    "--clone of the launch profile": (home_where(home_with(), files("h", SOURCE)),
+                                      ["profile", "create", "work", "--clone"]),
+    "--clone-all of the launch profile": (home_where(home_with(), files("h", SOURCE)),
+                                          ["profile", "create", "work", "--clone-all"]),
+    "--clone keeping channels": (home_where(home_with(), files("h", SOURCE)),
+                                 ["profile", "create", "work", "--clone", "--clone-channels", "--no-alias"]),
+    "--clone-all keeping channels": (home_where(home_with(), files("h", SOURCE)),
+                                     ["profile", "create", "work", "--clone-all", "--clone-channels", "--no-alias"]),
+    "--clone-from a named profile": (home_where(home_with("coder"), files("h/profiles/coder", SOURCE)),
+                                     ["profile", "create", "work", "--clone-from", " Coder ", "--no-alias"]),
+    "--clone-all from a named profile": (home_where(home_with("coder"), files("h/profiles/coder", SOURCE)),
+                                         ["profile", "create", "work", "--clone-all", "--clone-from", "coder"]),
+    "--clone-from default inside a profile": (home_where(home_with("coder"), files("h", PLAIN_SOURCE)),
+                                              ["-p", "coder", "profile", "create", "work", "--clone-from", "default"]),
+    "--clone inside a profile": (home_where(home_with("coder"), files("h/profiles/coder", PLAIN_SOURCE)),
+                                 ["-p", "coder", "profile", "create", "work", "--clone", "--no-alias"]),
+    "--clone-from a missing profile": (home_with(), ["profile", "create", "work", "--clone-from", "nope"]),
+    "--clone-from an invalid name": (home_with(), ["profile", "create", "work", "--clone-from", "a b"]),
+    "--clone onto a taken name": (home_with("work"), ["profile", "create", "work", "--clone-from", "nope"]),
+    "--clone with only bot keys": (home_where(home_with(), files("h", {".env": "TELEGRAM_BOT_TOKEN=1\n"})),
+                                   ["profile", "create", "work", "--clone", "--no-alias"]),
+    "--clone-from a profile with only bot keys": (
+        home_where(home_with("coder"), env_file("A=1\nSLACK_BOT_TOKEN=x\n"),
+                   files("h/profiles/coder", {".env": "DISCORD_BOT_TOKEN=1\n"})),
+        ["profile", "create", "work", "--clone-from", "coder", "--no-alias"]),
+    "--clone with sync imports and a description": (
+        home_where(home_with(), files("h", SOURCE)),
+        ["profile", "create", "work", "--clone", "--sync-imports", "--description", "A clone.", "--no-alias"]),
+    "--clone of an unstamped config, loose modes": (
+        home_where(home_with(root_config="agent:\n  max_turns: 3\n"), files("h", {".env": "A=1\n"}),
+                   modes({"h/config.yaml": 0o666, "h/.env": 0o644})),
+        ["profile", "create", "work", "--clone", "--no-alias"]),
+    "--clone-all, loose modes": (home_where(home_with(), files("h", {".env": "A=1\n", "skills/s/SKILL.md": "s"}),
+                                            modes({"h/config.yaml": 0o666, "h/.env": 0o644, "h/skills": 0o775})),
+                                 ["profile", "create", "work", "--clone-all", "--no-alias"]),
+    "--clone of a home with no config": (lambda case: write(case / "h" / ".env", "A=1\n"),
+                                         ["profile", "create", "work", "--clone", "--no-alias"]),
+    "--clone, email run as a channel": (
+        home_where(home_with(), files("h", {".env": "EMAIL_ADDRESS=a\nEMAIL_IMAP_HOST=i\nEMAIL_PASSWORD=p\n"
+                                                    "EMAIL_SMTP_HOST=s\nTWILIO_AUTH_TOKEN=t\nHASS_TOKEN=h\n"})),
+        ["profile", "create", "work", "--clone", "--no-alias"]),
+    "--clone, symlinked files": (home_where(home_with(), files("w", {"real.env": "A=1\nSLACK_BOT_TOKEN=s\n"}),
+                                            files("h", {".env": "-><case>/w/real.env"})),
+                                 ["profile", "create", "work", "--clone-all", "--no-alias"]),
+    "--clone of a current config, loose mode": (
+        home_where(home_with(root_config="model: m\n_config_version: 57\n"), modes({"h/config.yaml": 0o666})),
+        ["profile", "create", "work", "--clone", "--no-alias"]),
+    "--clone of a config holding only channels": (
+        home_with(root_config="platforms:\n  telegram: {}\n_config_version: 57\n"),
+        ["profile", "create", "work", "--clone", "--no-alias"]),
+    "--clone-all of a config holding only channels": (
+        home_with(root_config="\ufeff# top\r\nslack:\r\n  x: 1\r\nupdate:\r\n  installs: [a]\r\n  channel: beta\r\n"),
+        ["profile", "create", "work", "--clone-all", "--no-alias"]),
+    "--clone of a commented config": (
+        home_with(root_config="# head\n\nmodel:  # the model\n  default: m\n\n# before\ngateway:\n"
+                              "  multiplex_profiles: true   # mine\n  port: 9\nprofile_routes:\n  - a\n"),
+        ["profile", "create", "work", "--clone", "--no-alias"]),
+    "--clone-all of a named profile with links": (
+        home_where(home_with("coder"), files("w", {"cfg.yaml": "model: c\nplatforms: {}\n", "soul": "linked\n"}),
+                   files("h/profiles/coder", {"config.yaml": "-><case>/w/cfg.yaml", "SOUL.md": "->../../../w/soul",
+                                              "skills/s/SKILL.md": "s\n", "plugins/p/plugin.yaml": "name: p\n",
+                                              "whatsapp/session": "x", "slack_tokens.json": "{}"})),
+        ["profile", "create", "work", "--clone-all", "--clone-from", "coder", "--no-alias"]),
+    "--clone-from a deleted name": (home_where(home_with(), lambda c: tomb(c, "coder", b"deleted\n")),
+                                    ["profile", "create", "work", "--clone-from", "coder"]),
+    "--clone-from a half-deleted profile": (home_where(home_with("coder"), lambda c: tomb(c, "coder", b"incomplete\n")),
+                                            ["profile", "create", "work", "--clone-from", "coder", "--no-alias"]),
+}
+
+
+@pytest.mark.parametrize("case", CLONE)
+def test_profile_clone_matches_original(case: str, tmp_path: Path) -> None:
+    """Main also sets up the source home it reads (skeleton folders, the home's mode, a config backup) when it
+    is not the launch home; new code leaves the source as it was (an intended difference)."""
+    prepare, argv = CLONE[case]
+    named = argv[argv.index("--clone-from") + 1].strip().lower() if "--clone-from" in argv else None
+    launch = argv[argv.index("-p") + 1] if "-p" in argv else "default"
+    source = named or launch
+    where = "h" if source == "default" else f"h/profiles/{source}"
+    both(tmp_path, prepare, argv, normalize=without_main_internals, copies=(where, "h/profiles/work"))
+
+
+CLONE_NOT_BUILT = {  # each says so on stderr, exits 69 and writes nothing
+    "--clone-all of logins": (home_where(home_with(), files("h", {"auth.json": "{}"})),
+                              ["profile", "create", "work", "--clone-all"]),
+    "--clone-all of a vault": (home_where(home_with(), files("h", {"vault/x": "v"})),
+                               ["profile", "create", "work", "--clone-all"]),
+    "--clone of plugins": (home_where(home_with(), files("h", {"plugins/p/plugin.yaml": "name: p\n"})),
+                           ["profile", "create", "work", "--clone"]),
+    "--clone of a memory provider": (home_with(root_config="memory:\n  provider: honcho\n"),
+                                     ["profile", "create", "work", "--clone"]),
+    "--clone-from inheriting the launch model": (
+        home_where(home_with("coder", root_config="model:\n  default: m\n  provider: openai\n"),
+                   files("h/profiles/coder", {"config.yaml": "agent: {}\n"})),
+        ["profile", "create", "work", "--clone-from", "coder"]),
+    "--clone-from inheriting launch voice settings": (
+        home_where(home_with("coder", root_config="tts:\n  provider: edge\n")),
+        ["profile", "create", "work", "--clone-from", "coder"]),
+    "--clone of a .env naming another variable": (home_where(home_with(), env_file("A=${B}\n")),
+                                                  ["profile", "create", "work", "--clone"]),
+    "--clone with --isolated-auth and logins": (home_where(home_with(), files("h", {"auth.json": "{}"})),
+                                                ["profile", "create", "work", "--clone", "--isolated-auth"]),
+    "--clone of a profile's own logins": (
+        home_where(home_with("coder"), files("h/profiles/coder", {"auth.json": "{}"})),
+        ["profile", "create", "work", "--clone-from", "coder"]),
+}
+
+
+@pytest.mark.parametrize("name", CLONE_NOT_BUILT)
+def test_clone_forms_not_built_say_so_and_write_nothing(name: str, tmp_path: Path) -> None:
+    prepare, argv = CLONE_NOT_BUILT[name]
+    case = tmp_path / "case"
+    for part in ("h", "u", "w"):
+        (case / part).mkdir(parents=True)
+    prepare(case)
+    before = tree(case)
+    _, err, code = run_in(case, argv, True)
+    assert (code, "not in this build" in err) == (69, True)
+    assert tree(case) == before
