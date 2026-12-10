@@ -58,21 +58,6 @@ def terminal_backend(ctx: Settings) -> str:
     return terminal_setting(ctx, "backend", "TERMINAL_ENV", "local")
 
 
-_SANDBOXES = frozenset({"modal", "daytona", "vercel_sandbox", "singularity"})
-
-
-def terminal_isolated(ctx: Settings) -> bool:
-    """Commands cannot touch the host: a cloud sandbox, or docker with no host path mounted."""
-    backend = terminal_backend(ctx)
-    if backend in _SANDBOXES:
-        return True
-    if backend != "docker":
-        return False
-    mounts = section(ctx, "terminal").get("docker_volumes") or env(ctx, "TERMINAL_DOCKER_VOLUMES")
-    mount_cwd = parse_bool(terminal_setting(ctx, "docker_mount_cwd_to_workspace",
-                                            "TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE", "false"), False)
-    return not mounts and not mount_cwd
-
 
 def which(ctx: SurfaceContext, name: str) -> str | None:
     return platform.which(name, platform.Search.for_child(ctx.environ, parent=ctx.environ))

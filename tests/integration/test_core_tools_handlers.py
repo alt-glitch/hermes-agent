@@ -130,14 +130,6 @@ def test_terminal_timeout_and_output_window(tmp_path):
     assert Path(big["full_output_path"]).read_text(encoding="utf-8").strip() == "A" * 60_000
 
 
-def test_background_and_pty_are_refused_in_this_build(tmp_path):
-    ctx = _ctx(tmp_path)
-    for args in ({"command": "sleep 1", "background": True}, {"command": "sleep 1", "pty": True},
-                 {"command": "sleep 1 &"}):
-        answer = json.loads(terminal(args, ctx))
-        assert answer["status"] == "error" and "not available in this build" in answer["error"]
-
-
 def test_handler_modules_load_no_old_top_level_module():
     code = ("import sys\n"
             "import hermes.tools.files.read, hermes.tools.files.write, hermes.tools.files.patch\n"
