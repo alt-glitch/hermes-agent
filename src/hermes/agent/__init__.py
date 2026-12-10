@@ -15,6 +15,7 @@ The question and reply types are `hermes.tools`' (tools ask; they sit below the 
 from hermes.agent.compaction import CompactionPolicy
 from hermes.agent.events import (
     Compacted,
+    CompletionReady,
     EndReason,
     Event,
     EventSink,
@@ -52,6 +53,7 @@ from hermes.tools import (
 
 __all__ = [
     "Approval", "ApprovalReply", "Ask", "Clarify", "ClarifyQuestion", "ClarifyReply", "Compacted", "CompactionPolicy",
+    "CompletionReady",
     "Decision", "EndReason", "Event", "EventSink", "IllegalAppend", "MessageStarted", "NoReply", "OpenQuestion",
     "Outcome", "Question", "QuestionClosed", "QuestionOpened", "ReasoningDelta", "Reply", "Retrying", "RowStored",
     "Secret", "SecretReply", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta",

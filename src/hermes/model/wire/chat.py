@@ -106,7 +106,10 @@ class Accumulator:
             if finish is Finish.LENGTH and (canonical is None or not text.strip()):
                 truncated.append(call.id)
                 continue
-            complete.append(ToolCall(call.id, call.name, canonical if canonical is not None else text))
+            # A valid call keeps the model's own text (key order is content: a schema it wrote is quoted
+            # back as written); whoever replays it resends `canonical_arguments` of it.
+            complete.append(ToolCall(call.id, call.name, (text if text.strip() else "{}") if canonical is not None
+                                     else text))
         return AssistantTurn(text="".join(self.text), tool_calls=tuple(complete), finish=finish, usage=self.usage,
                              reasoning="".join(self.reasoning) or None, truncated=tuple(truncated))
 

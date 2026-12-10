@@ -101,10 +101,15 @@ def _route(config: Config, options: SessionOptions, environ: Mapping[str, str]) 
 def surface(setup: Setup) -> ToolSurface:
     """Sync the bundled skills first: the skills index and the skill tools read the home's copy."""
     sync_bundled_skills(setup.home, config=setup.config, environ=setup.environ)
-    options = setup.options
-    return build_surface(SurfaceContext(
-        platform=options.platform, model=setup.route.model, provider=setup.route.provider, oneshot=options.oneshot,
-        config=setup.config, environ=setup.environ, enabled_toolsets=options.toolsets, packages=setup.packages))
+    options, child = setup.options, setup.options.child
+    built = build_surface(SurfaceContext(
+        platform=child.surface_platform if child else options.platform, model=setup.route.model,
+        provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
+        enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
+        packages=setup.packages))
+    if child is None:
+        return built
+    return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
 
 
 def pin(setup: Setup, session_id: str, cwd: Path, started: float) -> Pinned:
@@ -121,7 +126,8 @@ def pin(setup: Setup, session_id: str, cwd: Path, started: float) -> Pinned:
             model=setup.route.model, provider=setup.route.provider, platform=options.platform,
             session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
             Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
-                   skip_context_files=options.ignore_rules, toolchain=probe.result() if probe else ""))
+                   skip_context_files=options.ignore_rules or options.child is not None,
+                   skip_memory=options.child is not None, toolchain=probe.result() if probe else ""))
         return Pinned(tools, snapshot.text, version.result())
 
 
@@ -145,8 +151,12 @@ def _code_version() -> str:
         return "0.0.0"
 
 
-def limits(config: Config) -> Limits:
+def limits(config: Config, options: SessionOptions) -> Limits:
+    """`agent.max_turns`; a delegated child's budget is its own (`delegation.max_iterations`)."""
     raw = config.get("agent.max_turns")
+    if options.child is not None:
+        return Limits(max_iterations=options.child.max_iterations,
+                      max_retries=parse_int(config.get("agent.api_max_retries"), 3, lo=0))
     unlimited = raw is None or str(raw).strip().lower() in ("none", "unlimited", "inf")
     cap = 0 if unlimited else parse_int(raw, 0)
     return Limits(max_iterations=cap if cap > 0 else None,

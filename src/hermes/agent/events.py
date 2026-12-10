@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.agent.questions import QuestionClosed, QuestionOpened
-from hermes.model import ReasoningDelta, TextDelta, ToolCall, Usage
+from hermes.model import Classified, ReasoningDelta, TextDelta, ToolCall, Usage
 from hermes.tools import Status
 
 
@@ -35,6 +35,7 @@ class TurnResult:
     error: str = ""                    # why it ended otherwise, one line
     api_calls: int = 0
     unsent_steers: tuple[str, ...] = ()   # steers the turn ended before delivering, oldest first
+    failure: Classified | None = None  # MODEL_ERROR: the provider's classified error
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,10 +96,18 @@ class Compacted:
 
 
 @dataclass(frozen=True, slots=True)
+class CompletionReady:
+    """A background delegation finished and its result waits for `Session.completions` (sent to the
+    running turn's sink, or to the `Session.on_completion` listener between turns)."""
+
+    delegation_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class TurnEnded:
     result: TurnResult
 
 
 Event = (MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress | ToolFinished | QuestionOpened
-         | QuestionClosed | Retrying | UsageReported | RowStored | Compacted | TurnEnded)
+         | QuestionClosed | Retrying | UsageReported | RowStored | Compacted | CompletionReady | TurnEnded)
 EventSink = Callable[[Event], None]

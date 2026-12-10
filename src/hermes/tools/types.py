@@ -154,6 +154,8 @@ class ToolContext:
     turn: int = 0                      # which user turn of the conversation the call belongs to
     ask: Asker | None = None           # put a question to the user; None when nobody can answer
     progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
+    # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
+    delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
 
 
 class Handler(Protocol):

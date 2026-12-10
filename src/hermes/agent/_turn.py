@@ -12,7 +12,7 @@ import re
 import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from hermes.agent.compaction import Anchor
@@ -130,6 +130,7 @@ class _State:
     truncation_retried: bool = False
     overflow_compactions: int = 0
     calls: tuple[ToolCall, ...] = ()
+    sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
 
 
 def run_turn(turn: Turn, text: str, uid: str | None = None) -> TurnResult:
@@ -185,7 +186,8 @@ def _request(turn: Turn, state: _State) -> Outcome:
             delay = min(delay, turn.limits.max_backoff)
             turn.emit(Retrying(classified.reason.value, delay, state.retries))
             return Restart(classified.reason.value, delay)
-        return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}")
+        return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}",
+                          failure=classified)
     state.api_calls += 1
     state.retries = 0
     outcome = _intake(turn, state, reply, uid)
@@ -254,7 +256,11 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcom
         return TurnResult(EndReason.TRUNCATED, error="the model's tool call was cut off twice")
     # Name repair and the deferred-tool rewrite change what is stored and resent, so they run
     # before the reply enters the transcript, never after.
-    calls = tuple(_canonical(normalize(call, turn.surface)) for call in reply.tool_calls)
+    normalized = tuple(normalize(call, turn.surface) for call in reply.tool_calls)
+    # The transcript resends the canonical form; the handler reads the arguments as written (key
+    # order is content: an output_schema is quoted back to a child as the model wrote it).
+    state.sent = {call.id: call.arguments for call in normalized}
+    calls = tuple(_canonical(call) for call in normalized)
     state.calls = turn.transcript.append_assistant(replace(reply, tool_calls=calls), uid=uid)
     if state.calls:
         return Continue(Phase.TOOLS)
@@ -274,7 +280,7 @@ def _tools(turn: Turn, state: _State) -> Outcome:
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
         with ThreadPoolExecutor(max_workers=min(len(calls), 8)) as pool:
-            outcomes = list(pool.map(lambda call: run_tool(call, turn.surface, _context(turn, call)), calls))
+            outcomes = list(pool.map(lambda call: _run(turn, state, call), calls))
         for call, outcome in zip(calls, outcomes, strict=True):
             _answer(turn, call, outcome)
     else:
@@ -283,9 +289,14 @@ def _tools(turn: Turn, state: _State) -> Outcome:
                 break  # the turn's exit answers the calls that never started
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
-            _answer(turn, call, run_tool(call, turn.surface, _context(turn, call)))
+            _answer(turn, call, _run(turn, state, call))
     state.calls = ()
     return Continue(Phase.REQUEST)
+
+
+def _run(turn: Turn, state: _State, call: ToolCall) -> ToolOutcome:
+    written = replace(call, arguments=state.sent.get(call.id, call.arguments))
+    return run_tool(written, turn.surface, _context(turn, call))
 
 
 def _context(turn: Turn, call: ToolCall) -> ToolContext:

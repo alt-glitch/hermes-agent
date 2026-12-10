@@ -27,15 +27,21 @@ def available() -> bool:
     return BSH.exists() and MAIN_BIN.exists()
 
 
-def run(side: str, root: Path, prompt: str, steps: list[dict], config: str = "",
+def run(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, list[dict]], config: str = "",
         prepare: Callable[[Path], None] | None = None) -> tuple[str, list[dict]]:
-    """*side* is "main" or "ours"; *prepare* fills the working directory first."""
+    """*side* is "main" or "ours"; *prepare* fills the working directory first. *steps* as a mapping
+    gives each conversation its own script (`routed_provider`: delegated children)."""
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     home.mkdir(parents=True)
     work.mkdir(parents=True)
     if prepare is not None:
         prepare(work)
-    server = fake_provider.serve(steps, log, "Fake title", measured=True)
+    if isinstance(steps, dict):
+        from tests.differential import routed_provider
+
+        server = routed_provider.serve(steps, log, "Fake title", measured=True)
+    else:
+        server = fake_provider.serve(steps, log, "Fake title", measured=True)
     port = server.server_address[1]
     try:
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
