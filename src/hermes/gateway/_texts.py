@@ -14,6 +14,7 @@ RESET_NEW = "✨ New session started!"                                          
 RESET_TITLED = "✨ New session started: {title}"                                 # gateway.reset.header_titled
 QUEUED = "⏳ Queued for the next turn. I'll respond once the current task finishes."   # busy.queued_*
 STEERED = "⏩ Steered into current run. Your message arrives after the next tool call."  # busy.steered_*
+REDIRECTED = "↪ Redirected current run. I'll adjust using your correction."   # busy.redirected_*
 INTERRUPTING = "⚡ Interrupting current task. I'll respond to your message shortly."     # busy.interrupting_*
 QUEUE_USAGE = "Usage: /queue <prompt>"                                           # gateway.queue.usage
 QUEUED_CMD = "Queued for the next turn."                                         # gateway.queue.queued

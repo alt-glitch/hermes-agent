@@ -11,7 +11,8 @@ Rules: a chat sends a new message; a chat sends two or three messages in a row (
 waited for between them); the platform redelivers one it sent before; a chat sends /stop;
 a parked turn finishes; a profile's process restarts (a new runtime and a new adapter over the same
 home), after which the platform replays every message it ever sent (Telegram keeps undelivered
-updates; a webhook retries). The busy mode is drawn per run (queue, steer, interrupt).
+updates; a webhook retries). The busy mode is drawn per run (queue, steer, interrupt, and interrupt
+with an agent that takes the message into the running turn, `main`'s redirect).
 
 Invariants: no message id starts a second turn; a `/stop` answers at most once, also when the
 platform replays it after a restart; within a chat turns start in arrival order; a
@@ -57,11 +58,14 @@ CHATS = ("a", "b")
 
 
 class Agent:
-    """The scripted engine of one profile; its record survives restarts (the world's memory)."""
+    """The scripted engine of one profile; its record survives restarts (the world's memory).
+    With *redirects*, a message sent in interrupt mode joins the running turn (`main`'s redirect):
+    the turn answers every message it took."""
 
-    def __init__(self, home: Path, record: World) -> None:
+    def __init__(self, home: Path, record: World, *, redirects: bool = False) -> None:
         self.db = open_state(home)
         self.world = record
+        self.redirects = redirects
 
     def run(self, job: Job, host: Host) -> Ended:
         world = self.world
@@ -70,6 +74,18 @@ class Agent:
             world.starts[job.text] += 1
             gate = world.gates.setdefault(job.text, threading.Event())
             world.in_body += 1
+        taken: list[str] = [job.text]
+        if self.redirects:
+            def redirect(text: str, _uid: str) -> bool:
+                with world.lock:
+                    if job.cancel.is_set or job.text not in world.waiting:
+                        return False
+                    world.started.append((job.session, text))
+                    world.starts[text] += 1
+                    taken.append(text)
+                    return True
+
+            job.redirect.set(redirect)
         try:
             store = SessionStore(self.db)
             now = time.time()
@@ -97,13 +113,14 @@ class Agent:
                     return Ended("interrupted")
             with world.lock:
                 world.waiting.discard(job.text)
-            answer = f"echo:{job.text}"
+                answered = "\n".join(taken)
+            answer = f"echo:{answered}"
             uid = f"a-{job.request}"
             store.append(job.session, MessageRecord(role="assistant", content=answer, timestamp=time.time(), uid=uid))
             host.committed(Message(id=MessageId(uid), role="assistant", parts=(TextPart(text=answer),),
                                    created_at=time.time()))
             with world.lock:
-                world.answered.add(job.text)
+                world.answered.add(answered)
             return Ended("answered")
         finally:
             with world.lock:
@@ -127,6 +144,8 @@ class World:
 
 class Profile:
     def __init__(self, name: str, root: Path, mode: str) -> None:
+        self.redirects = mode == "redirect"
+        mode = "interrupt" if mode == "redirect" else mode
         self.name = name
         self.path = root / name
         self.path.mkdir()
@@ -140,7 +159,7 @@ class Profile:
         self.settled_answers: set[str] = set()
 
     async def boot(self) -> None:
-        self.agent = Agent(self.path, self.world)
+        self.agent = Agent(self.path, self.world, redirects=self.redirects)
         adapter = LoopbackAdapter(bot="bot")
         self.adapters.append(adapter)
         self.running = await start(self.home, self.environ, self.tree, {"loopback": {}}, engine=self.agent,
@@ -191,7 +210,7 @@ def _inbound(profile: str, chat: str, message: str, text: str) -> Inbound:
 
 
 class GatewaySessions(RuleBasedStateMachine):
-    @initialize(mode=st.sampled_from(["queue", "steer", "interrupt"]))
+    @initialize(mode=st.sampled_from(["queue", "steer", "interrupt", "redirect"]))
     def boot(self, mode: str) -> None:
         self.dir = tempfile.TemporaryDirectory()
         self.loop = asyncio.new_event_loop()
@@ -394,4 +413,18 @@ def test_a_turn_stopped_before_it_began_shows_nothing() -> None:
     machine.boot(mode="interrupt")
     machine.burst(profile="p0", chat="a", size=3, crash=False)
     machine.nothing_of_a_stopped_turn_reaches_the_chat()
+    machine.teardown()
+
+
+def test_interrupt_mode_redirects_the_running_turn() -> None:
+    """`main`'s interrupt mode with an agent that takes the message: one turn answers both
+    messages, once, and nothing runs twice."""
+    machine = GatewaySessions()
+    machine.boot(mode="redirect")
+    machine.send(profile="p0", chat="a")
+    machine.send(profile="p0", chat="a")
+    machine.release(profile="p0")
+    profile = machine.profiles["p0"]
+    assert [text for _session, text in profile.world.started] == ["p0/a/1", "p0/a/2"]
+    assert profile.shown() == ["echo:p0/a/1\np0/a/2"]
     machine.teardown()

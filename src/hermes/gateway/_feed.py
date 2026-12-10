@@ -49,6 +49,14 @@ class Say:
     done: asyncio.Future[None] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Retarget:
+    """The running turn took a later message into itself (redirect): its writes answer that one."""
+
+    turn: str
+    target: ReplyTarget
+
+
 @dataclass(slots=True)
 class Served:
     """One served turn."""
@@ -77,7 +85,7 @@ class Feed:
         self.runtime = runtime
         self.session = session
         self.streaming = streaming
-        self.queue: asyncio.Queue[ev.Event | Say] = asyncio.Queue()
+        self.queue: asyncio.Queue[ev.Event | Say | Retarget] = asyncio.Queue()
         self.turns: dict[str, Served] = {}
         self.messages: dict[str, str] = {}      # message id -> turn id
         self.fenced: set[str] = set()
@@ -88,7 +96,7 @@ class Feed:
     def start(self) -> None:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
 
-    def push(self, item: ev.Event | Say) -> None:
+    def push(self, item: ev.Event | Say | Retarget) -> None:
         self.queue.put_nowait(item)
 
     async def _run(self) -> None:
@@ -107,7 +115,12 @@ class Feed:
             if isinstance(item, Say) and item.done is not None and not item.done.done():
                 item.done.set_result(None)
 
-    async def _handle(self, item: ev.Event | Say) -> None:
+    async def _handle(self, item: ev.Event | Say | Retarget) -> None:
+        if isinstance(item, Retarget):
+            served = self.turns.get(item.turn)
+            if served is not None:
+                served.target = item.target
+            return
         if not isinstance(item, Say):
             for listener in list(self.listeners):
                 listener(item)

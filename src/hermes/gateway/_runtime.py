@@ -22,7 +22,7 @@ from hermes.gateway._access import Access, Verdict
 from hermes.gateway._burst import Burst, Bursts
 from hermes.gateway._display import Display
 from hermes.gateway._egress import Lane
-from hermes.gateway._feed import Feed, Say
+from hermes.gateway._feed import Feed, Retarget, Say
 from hermes.gateway._ledger import Ledger
 from hermes.gateway._routing import Route, Router
 from hermes.gateway.adapter import Command
@@ -276,6 +276,9 @@ class Runtime:
                 return
         if receipt.duplicate or receipt.status == "started":
             return
+        if receipt.status == "redirected" and receipt.turn is not None:
+            # The running turn now answers this message: its reply quotes it (`main`, #115001).
+            self.feed(route.session).push(Retarget(str(receipt.turn), target))
         await self._ack(route.session, target, receipt.status, mode)
 
     async def _ack(self, session: str, target: ReplyTarget, status: str, mode: BusyMode) -> None:
@@ -284,7 +287,8 @@ class Runtime:
         now = time.monotonic()
         if now - self.acked.get(session, -ACK_EVERY) < ACK_EVERY:
             return
-        text = texts.STEERED if status == "steered" else texts.INTERRUPTING if mode == "interrupt" else None
+        text = (texts.STEERED if status == "steered" else texts.REDIRECTED if status == "redirected"
+                else texts.INTERRUPTING if mode == "interrupt" else None)
         if text is None:  # `main` never acks queued text: the reply follows in order
             return
         self.acked[session] = now

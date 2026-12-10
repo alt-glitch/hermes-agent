@@ -115,8 +115,15 @@ class AgentEngine:
             def stop() -> None:
                 opened.session.interrupt(job.cancel.reason or "interrupted")
 
-            with job.cancel.on_cancel(stop):
-                result = opened.session.run_turn(job.text, relay, uid=job.request)
+            # `Session.redirect` is asked of the agent lead (plans/agent.md, "Asked by gateway"); a
+            # session without it is interrupted and the message runs next, as before.
+            redirect = getattr(opened.session, "redirect", None)
+            job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
+            try:
+                with job.cancel.on_cancel(stop):
+                    result = opened.session.run_turn(job.text, relay, uid=job.request)
+            finally:
+                job.redirect.set(None)
             host.steers_returned(relay.pushed)
             opened.last = self.catalog.last_message(opened.session.id)
         finally:
