@@ -900,6 +900,24 @@ _SAFE_ENV_KEYS_CASE_INSENSITIVE = frozenset({
 
 _ENV_VAR_PATTERN = re.compile(r"\$\{([^}]+)\}")
 
+# Credentials Hermes consumes that ``hermes_consumed_credentials`` leaves to children: the ones the
+# provider SDKs Hermes loads read from the process environment by themselves (the Anthropic SDK fills
+# ``auth_token`` from ANTHROPIC_AUTH_TOKEN, boto3 the AWS chain), and CLAUDE_CODE_OAUTH_TOKEN, which
+# the terminal forwards to the user's own ``claude`` CLI and a third-party server is not. A secret
+# source that injects one feeds Hermes, so a stdio child gets it only when its server's ``env:`` asks.
+_SDK_READ_CREDENTIALS = frozenset({
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN",
+    "OPENAI_API_KEY", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID", "OPENAI_BASE_URL",
+    "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK",
+    "GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
+})
+_NUMBERED_SIBLING = re.compile(r"_\d+$")  # the credential pool's rotation keys: <KEY>_2, <KEY>_3, ...
+
+
+def _sdk_reads(name: str) -> bool:
+    upper = name.upper()  # Windows env names are case-insensitive
+    return upper in _SDK_READ_CREDENTIALS or _NUMBERED_SIBLING.sub("", upper) in _SDK_READ_CREDENTIALS
+
 
 def _workspace_folder() -> str:
     """Absolute workspace root for ``${workspaceFolder}``: the session's authoritative root
@@ -943,9 +961,11 @@ class _RenderedStr(str):
 
 
 def _build_safe_env(user_env: Optional[dict]) -> dict:
-    """Filtered env for stdio subprocesses so API keys/tokens don't leak: the safe baseline
-    keys, ``XDG_*``, vars injected by an external secret source (users configured that backend
-    precisely so subprocesses can consume them), plus the server config's own ``env``."""
+    """Env for a stdio subprocess, built from an allowlist: the safe baseline keys, ``XDG_*``,
+    vars injected by an external secret source (users configured that backend precisely so
+    subprocesses can consume them) except every name Hermes or its provider SDKs read as a
+    credential, plus the server config's own ``env`` (an explicit grant). A failure computing the
+    withheld names raises: the server is not spawned rather than spawned with them."""
     from agent.secret_scope import get_secret
     from hermes_cli.env_loader import secret_source_names
     from terminal_backends.local_env_policy import hermes_consumed_credentials
@@ -955,7 +975,7 @@ def _build_safe_env(user_env: Optional[dict]) -> dict:
     source_names = secret_source_names()
     withheld = hermes_consumed_credentials(source_names) if source_names else ()
     for key in source_names:
-        if key in withheld:
+        if key in withheld or _sdk_reads(key):
             continue
         value = get_secret(key)
         if value is not None:
