@@ -4,7 +4,8 @@ blocklist, and a standard-library HTTP client that enforces both on every hop an
 - `_address`: `AddressClass` and `classify(ip)` (TS18: one predicate for every URL consumer).
 - `_policy`: `UrlPolicy` (parsed per call from config and environment), `Refusal`, `Blocked`,
   `normalize_url`, `hostname`.
-- `_secrets`: `url_carries_secret` (a URL that would hand a credential to whoever serves it).
+- `_secrets`: `url_carries_secret` (a URL that would hand a credential to whoever serves it),
+  `held_secrets` and `exact_redactor` (the profile's own secret values, masked before any cut).
 - `_website`: `WebsitePolicy` and its `Block`, with `main`'s refusal wording.
 - `_http`: `Http` (request, download), `Response`, `HttpError`, `TooLarge`, `multipart`, `Part`.
 """
@@ -12,11 +13,29 @@ blocklist, and a standard-library HTTP client that enforces both on every hop an
 from hermes.tools.net._address import AddressClass, classify, parse_ip
 from hermes.tools.net._http import USER_AGENT, Http, HttpError, Part, Response, TooLarge, multipart
 from hermes.tools.net._policy import HTTP_SCHEMES, Blocked, Refusal, UrlPolicy, hostname, normalize_url
-from hermes.tools.net._secrets import url_carries_secret
+from hermes.tools.net._secrets import exact_redactor, held_secrets, url_carries_secret
 from hermes.tools.net._website import Block, WebsitePolicy
 
 __all__ = [
-    "HTTP_SCHEMES", "USER_AGENT", "AddressClass", "Block", "Blocked", "Http", "HttpError", "Part", "Refusal",
-    "Response", "TooLarge", "UrlPolicy", "WebsitePolicy", "classify", "hostname", "multipart", "normalize_url",
-    "parse_ip", "url_carries_secret",
+    "HTTP_SCHEMES",
+    "USER_AGENT",
+    "AddressClass",
+    "Block",
+    "Blocked",
+    "Http",
+    "HttpError",
+    "Part",
+    "Refusal",
+    "Response",
+    "TooLarge",
+    "UrlPolicy",
+    "WebsitePolicy",
+    "classify",
+    "exact_redactor",
+    "held_secrets",
+    "hostname",
+    "multipart",
+    "normalize_url",
+    "parse_ip",
+    "url_carries_secret",
 ]

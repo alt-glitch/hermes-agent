@@ -9,11 +9,11 @@ profile's own secret values.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from functools import cache
 from urllib.parse import unquote
 
-from hermes.core.redact import VENDOR_PATTERNS
+from hermes.core.redact import VENDOR_PATTERNS, Redactor, RedactPolicy, is_secret_field_name, key_has_secret_keyword
 
 _HEAD = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://([^/?#]*)[^?#]*")
 _WORD_CHUNK = re.compile(r"[a-z]{2,20}|[0-9]{2,4}")
@@ -85,3 +85,16 @@ def url_carries_secret(url: str, held: Iterable[str] = ()) -> bool:
     """True when *url* (raw or percent-decoded) embeds an API key or token."""
     values = tuple(held)
     return any(_form_carries(form, values) for form in (url, unquote(url)))
+
+
+def held_secrets(environ: Mapping[str, str]) -> tuple[str, ...]:
+    """The profile's own credential values (variables named like a key, token or password; 8+ chars):
+    what an output must never show, even as a fragment a cut left behind (TS11)."""
+    return tuple(sorted({v.strip() for k, v in environ.items()
+                         if (is_secret_field_name(k) or key_has_secret_keyword(k)) and len(v.strip()) >= _HELD_MIN},
+                        key=len, reverse=True))
+
+
+def exact_redactor(environ: Mapping[str, str]) -> Redactor:
+    """Masks only the profile's own secret values (a page's example tokens stay readable)."""
+    return Redactor(RedactPolicy(enabled=False), exact_secrets=held_secrets(environ))
