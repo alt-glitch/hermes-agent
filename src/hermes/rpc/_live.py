@@ -428,7 +428,7 @@ class TurnHost:
         self._emit(ev.ToolFinished(call=call, is_error=is_error, result=result))
 
     def committed(self, message: Message) -> None:
-        self._emit(ev.MessageCommitted(message=message))
+        self._emit(ev.MessageCommitted(message=message, turn=self.claim.turn))
 
     def phase(self, phase: TurnPhase) -> None:
         self._emit(ev.TurnPhaseChanged(turn=self.claim.turn, phase=phase))

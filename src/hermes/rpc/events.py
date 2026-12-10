@@ -117,6 +117,8 @@ class MessageCommitted:
 
     kind: Literal["message.committed"] = "message.committed"
     message: Message
+    turn: TurnId | None = None
+    """The turn that wrote it; null for a row stored outside a turn (a branch copy, an import)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
