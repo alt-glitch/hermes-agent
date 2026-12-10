@@ -254,7 +254,7 @@ _CEILING_TIERS = ("5m", "1h")
 def _route_names(provider: str, base_url: str) -> list[str]:
     """Canonical provider names a route answers to: the configured name, then the provider whose
     host serves ``base_url`` (a ``custom`` endpoint at the Nous Portal is the Nous route)."""
-    from agent.model_metadata import _infer_provider_from_url
+    from providers.metadata import infer_provider_from_url as _infer_provider_from_url
     from providers import get_provider_profile
 
     names: list[str] = []
@@ -277,7 +277,7 @@ def catalog_cache_markers(provider: str, base_url: str = "", model: str = "", ap
     """Whether the route's ``/models`` catalog prices ``model`` with a cache-write rate (explicit
     ``cache_control`` caching), on a provider that declares ``prompt_cache_markers_from_catalog``.
     None when the route declares nothing, or its catalog (or the model's row) is unavailable."""
-    from agent.model_metadata import fetch_endpoint_model_metadata
+    from providers.metadata import fetch_endpoint_model_metadata
     from providers import get_provider_profile
 
     profile = next((p for p in map(get_provider_profile, _route_names(provider, base_url))

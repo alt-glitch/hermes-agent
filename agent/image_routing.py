@@ -257,7 +257,7 @@ def _should_probe_ollama_vision(provider: str, base_url: str, api_key: str = "")
     if not base_url:
         return False
     try:
-        from agent.model_metadata import detect_local_server_type
+        from providers.metadata import detect_local_server_type
         from agent.process_transport import is_local_server
 
         # Forward the key: an unauthorized probe can never produce a positive verdict.
@@ -313,7 +313,7 @@ def _probe_models_dev(provider: str, model: str, cfg: Optional[dict[str, Any]]) 
         # A Codex ``-900k`` id is a Hermes-side alias of its base slug; the catalog only knows the
         # base, so look that up. The runtime model id stays untouched (the transport owns wire
         # normalization); only the context budget needs evidence that the base extends (#102189).
-        from agent.model_metadata import strip_codex_context_variant_suffix
+        from providers.metadata import strip_codex_context_variant_suffix
 
         model = strip_codex_context_variant_suffix(model)
     # Keep the 3-argument call when no alias rewrite or inline model_overrides is present;
@@ -354,7 +354,7 @@ def _probe_ollama(provider: str, model: str, cfg: Optional[dict[str, Any]]) -> O
     api_key = _resolve_inference_api_key(cfg, provider)
     if not _should_probe_ollama_vision(provider, base_url, api_key=api_key):
         return None
-    from agent.model_metadata import query_ollama_supports_vision
+    from providers.metadata import query_ollama_supports_vision
 
     return query_ollama_supports_vision(model, base_url, api_key=api_key)
 

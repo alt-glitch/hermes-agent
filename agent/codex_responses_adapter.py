@@ -89,7 +89,7 @@ _CROSS_ISSUER_WARN_EMITTED = False
 def _wire_model_identity(model: Any) -> Optional[str]:
     """Canonical Responses wire model stamped on encrypted reasoning: blobs are sealed to the issuing
     model too, so a same-endpoint model switch must not replay them (HTTP 400)."""
-    from agent.model_metadata import strip_codex_context_variant_suffix
+    from providers.metadata import strip_codex_context_variant_suffix
 
     return str(strip_codex_context_variant_suffix(model or "")).strip() or None
 
@@ -857,7 +857,7 @@ def estimate_native_responses_preflight_tokens(
     items = _native_responses_replay_items(agent, messages)
     if items is None:
         return None
-    from agent.model_metadata import estimate_request_tokens_rough
+    from providers.metadata import estimate_request_tokens_rough
     return estimate_request_tokens_rough(items, system_prompt=system_prompt or "", tools=tools)
 
 

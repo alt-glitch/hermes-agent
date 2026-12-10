@@ -123,7 +123,7 @@ def _merge_unique(primary: list[str], secondary: list[str], key=lambda m: str(m)
 
 def _custom_provider_ssl_context(base_url: str):
     """Use the same trust decision for urllib catalogs and HTTPX metadata/chat."""
-    from agent.model_metadata_http import resolve_verify
+    from providers.metadata import resolve_verify
 
     verify = resolve_verify(base_url)
     if verify is True:
@@ -1231,7 +1231,7 @@ def _strip_vendor_prefix(model_id: str) -> str:
 
 def model_supports_fast_mode(model_id: Optional[str], *, provider: Optional[str] = None, base_url: Optional[str] = None) -> bool:
     """Whether to expose /fast for this model; a Bedrock-only one only on the route its request builder tiers."""
-    from agent.model_metadata import is_grok_46_family
+    from providers.metadata import is_grok_46_family
     if model_id in BEDROCK_ULTRAFAST_ROUTES:
         return normalize_provider(provider) == "bedrock" and bedrock_fast_mode_overrides(model_id, base_url, "ultrafast") is not None
     return (
@@ -1242,8 +1242,8 @@ def model_supports_fast_mode(model_id: Optional[str], *, provider: Optional[str]
 
 def _is_anthropic_fast_model(model_id: Optional[str]) -> bool:
     """Accepts the Anthropic Fast Mode ``speed`` param (Opus 4.8 / Opus 5 / Opus 5.5 only) —
-    deliberately NOT a general "fast model" check. The list lives in ``agent.model_metadata``."""
-    from agent.model_metadata import is_anthropic_fast_mode_model
+    deliberately NOT a general "fast model" check. The list lives in ``providers.metadata``."""
+    from providers.metadata import is_anthropic_fast_mode_model
 
     return is_anthropic_fast_mode_model(model_id)
 
@@ -1253,7 +1253,7 @@ def _fast_mode_route_supported(
     """Only the first-party endpoint that bills for fast mode may receive its params."""
     from urllib.parse import urlparse
 
-    from agent.model_metadata import is_grok_46_family
+    from providers.metadata import is_grok_46_family
 
     if _is_anthropic_fast_model(model_id):
         allowed = {"anthropic": "api.anthropic.com"}
@@ -1272,7 +1272,7 @@ def _fast_mode_route_supported(
 
 def model_supports_ultrafast(model_id: Optional[str]) -> bool:
     """OpenAI Ultrafast (``service_tier: "ultrafast"``) is published per model, not per family."""
-    from agent.model_metadata import strip_codex_context_variant_suffix
+    from providers.metadata import strip_codex_context_variant_suffix
 
     base = _strip_vendor_prefix(strip_codex_context_variant_suffix(str(model_id or ""))).split(":")[0]
     return base in _OPENAI_ULTRAFAST_MODELS

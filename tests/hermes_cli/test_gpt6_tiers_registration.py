@@ -71,7 +71,7 @@ def test_openrouter_omits_disable_the_openai_ladder_rejects(monkeypatch):
 
 
 def test_gpt61_sol_900k_is_opt_in_exact_and_billed_as_the_base():
-    from agent.model_metadata import is_codex_context_variant
+    from providers.metadata import is_codex_context_variant
     from agent.usage_pricing import _OFFICIAL_DOCS_PRICING
 
     ids = _finalize_codex_models(["gpt-6.1-sol"])  # what live discovery hands the picker
@@ -90,6 +90,6 @@ def test_gpt61_sol_900k_is_opt_in_exact_and_billed_as_the_base():
 def test_gpt61_tier_mates_share_the_codex_offline_default():
     """Regression for #155735: Sol and Terra publish the same 500K default on the Codex catalog,
     so with discovery unavailable they must resolve alike, not 272K vs 500K."""
-    from agent.model_metadata import _resolve_codex_oauth_context_length_with_source as resolve
+    from providers.metadata.codex import _resolve_codex_oauth_context_length_with_source as resolve
 
     assert resolve("gpt-6.1-sol") == resolve("gpt-6.1-terra") == (500_000, "fallback")

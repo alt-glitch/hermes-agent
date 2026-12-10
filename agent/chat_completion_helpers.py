@@ -41,7 +41,7 @@ from agent.reasoning_effort import clamp_config_to_levels
 from agent.turn_context import substitute_api_content
 from agent.request_compat import apply_stream_policy, request_compat_inputs, resolve_request_compat
 # Never fingerprint a remote endpoint: Ollama-compat routes misidentify and 401 without a key (#89863).
-from agent.model_metadata import is_local_endpoint
+from providers.metadata import is_local_endpoint
 from agent.process_transport import waits_like_local
 from providers.wire.args import Complete as ArgsComplete, assemble as assemble_args
 from session_rules.turns import flatten_message_text
@@ -1903,7 +1903,7 @@ def _update_fallback_context_compressor(agent) -> None:
     compressor = getattr(agent, "context_compressor", None)
     if not compressor:
         return
-    from agent.model_metadata import get_model_context_length
+    from providers.metadata import get_model_context_length
     fb_context_length = get_model_context_length(
         agent.model, base_url=agent.base_url,
         api_key=agent.api_key if isinstance(agent.api_key, str) else "",  # callable (Entra ID) → probes need str
