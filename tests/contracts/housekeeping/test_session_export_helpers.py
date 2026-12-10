@@ -1,4 +1,4 @@
-"""``hermes_cli.session_export``'s store-side helpers over the reference backend: ``export_timings``, ``to_legacy_export_dict`` and ``assert_exports_safe``.
+"""``hermes_cli.session_export``'s store-side helpers over the SQLite backend: ``export_timings``, ``to_legacy_export_dict`` and ``assert_exports_safe``.
 
 Every expectation is what ``main`` gives in the same scenario (its export timings, the ``export_session`` / ``export_session_lineage`` dicts and ``SessionDB.assert_exports_safe``).
 """

@@ -1,6 +1,6 @@
 """Shared fixtures for the persistence contract suites.
 
-Tests requesting ``backend_name``, directly or through fixtures, run against each registered assembled backend by parametrization; backend-neutral tests do not. The in-memory reference backend (``tests/contracts/_reference/``) registers here; every other backend registers through the same ``register_backend`` hook from a ``_<name>_backend.py`` module in this folder, loaded when present. The registry is typed against ``AssembledBackend`` (declared capabilities plus named repository attributes), not against the reference implementation, so a registering backend never has to subclass the test fixture.
+Tests requesting ``backend_name``, directly or through fixtures, run against each registered assembled backend by parametrization; backend-neutral tests do not. The product has one backend, SQLite, registered as ``sqlite`` through the ``register_backend`` hook from ``_sqlite_backend.py`` (every ``_<name>_backend.py`` module in this folder is loaded). The registry is typed against ``AssembledBackend`` (declared capabilities plus named repository attributes), so a registering backend never has to subclass a test fixture.
 
 Fixtures provided:
 
@@ -27,7 +27,6 @@ import pytest
 
 from persistence import ProfileScope
 from persistence.core.backend import PersistenceBackend
-from tests.contracts._reference import open_reference_backend
 from tests.contracts._scopes import profile_scope
 
 
@@ -54,18 +53,11 @@ def register_backend(name: str, factory: BackendFactory) -> None:
     _BACKEND_FACTORIES[name] = factory
 
 
-register_backend("in_memory", open_reference_backend)
-
 _CONTRACTS_DIR = Path(__file__).parent
 
 # Each backend registration module beside this file: its ``register(register_backend, scopes)`` registers the backend over the two test scopes when the tree holds it.
 for _module in sorted(_CONTRACTS_DIR.glob("_*_backend.py")):
     importlib.import_module(f"tests.contracts.{_module.stem}").register(register_backend, _SCOPES)
-
-
-def registered_backend_factory(name: str) -> Optional[BackendFactory]:
-    """The factory registered under ``name``, or ``None``, read without touching the private registry."""
-    return _BACKEND_FACTORIES.get(name)
 
 
 # nodeid -> backend name, built at collection time from exact callspec params
@@ -383,24 +375,3 @@ def require_capability(backend: AssembledBackend, capability: str) -> None:
     """Skip (never silently pass) a capability-gated test when the backend does not declare the capability."""
     if not getattr(backend.capabilities, capability):
         pytest.skip(f"backend does not declare capability {capability!r}")
-
-
-def require_fenced_config_patch(backend: AssembledBackend) -> None:
-    """Skip a same-transition fenced model-config-patch case on backends whose lease fence is check-then-write: they declare ``fenced_config_patch`` False; the reference declares True."""
-    if not getattr(backend, "fenced_config_patch", False):
-        pytest.skip(
-            "backend does not declare fenced_config_patch: its lease fence is "
-            "check-then-write, not the same-transition fence"
-        )
-
-
-def require_failpoints(backend: AssembledBackend) -> None:
-    """Skip a reference-atomicity crash case on backends without injectable failpoints.
-
-    Only the reference backend exposes the staged-mutation injection seam; a backend without it proves crash consistency through its own transactions instead.
-    """
-    if not getattr(backend, "injectable_failpoints", False):
-        pytest.skip(
-            "backend does not declare injectable_failpoints: crash-window "
-            "injection is the reference backend's surface"
-        )

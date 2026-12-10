@@ -1,4 +1,4 @@
-"""Session and usage regressions shared by the reference and SQLite backends."""
+"""Session and usage regressions."""
 
 from datetime import datetime, UTC
 

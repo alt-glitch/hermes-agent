@@ -31,7 +31,7 @@ from persistence.conversation.sessions import (
     TitleConflict,
     TitleSource,
 )
-from tests.contracts.conftest import require_capability, require_failpoints
+from tests.contracts.conftest import require_capability
 from tests.contracts.conversation._session_probes import is_retired
 from tests.contracts._scopes import MEDIA_ROOT
 
@@ -1274,32 +1274,6 @@ def test_retirement_is_scoped(backend, scope_a, scope_b):
     store_b.sessions.create(_new(str(shared), model="b-life"))
     assert store_b.sessions.get(shared).model == "b-life"
     assert is_retired(backend, scope_a, shared) is True
-
-
-def test_delete_retirement_publishes_atomically_under_injected_crash(backend, scope_a):
-    store_a = backend.open(scope_a)
-    require_failpoints(backend)
-    from tests.contracts._reference._authority import InjectedFailure, authority_state
-
-    now = datetime(2026, 9, 16, 12, 0, 0, tzinfo=UTC)
-    store_a.sessions.create(_new("sess-crash1", model="survivor"))
-    store_a.routing.upsert_routing_entry("key-crash", json.dumps({"session_key": "key-crash", "session_id": "sess-crash1", "created_at": now.isoformat()}), routing_scope="ns-crash")
-    state = authority_state(backend, scope_a)
-    state.failpoints.arm(state.PUBLISH)
-    # A crash immediately before publication leaves NO partial transition:
-    # the row, its route, and the unretired marker all still read committed state.
-    with pytest.raises(InjectedFailure):
-        store_a.sessions.delete(SessionId("sess-crash1"), media_root=MEDIA_ROOT)
-    row = store_a.sessions.get(SessionId("sess-crash1"))
-    assert row is not None and row.model == "survivor"
-    entries = store_a.routing.load_routing_entries(routing_scope="ns-crash")
-    assert "key-crash" in entries
-    assert SessionId("sess-crash1") not in state.snapshot["retired"]
-    # Exactly-once retry: the failpoint self-disarms and the same delete commits whole.
-    assert store_a.sessions.delete(SessionId("sess-crash1"), media_root=MEDIA_ROOT) == ("sess-crash1",)
-    assert store_a.sessions.get(SessionId("sess-crash1")) is None
-    assert is_retired(backend, scope_a, SessionId("sess-crash1")) is True
-    assert "key-crash" not in store_a.routing.load_routing_entries(routing_scope="ns-crash")
 
 
 # ── persistence.conversation.sessions.SessionRepository.roster_sessions: the latest local chat ───────────────

@@ -37,7 +37,7 @@ def _open_sqlite_backend(scopes: Sequence[ProfileScope]) -> Iterator[ContractSQL
         home = root / "profiles" / scope.name
         home.mkdir(parents=True, exist_ok=True)
         stores[scope.hermes_home_key] = home / "state.db"
-    # The backend's folder is the Hermes root while it is open: the store derives its owner profile from its path under that root, as the reference derives it from its own.
+    # The backend's folder is the Hermes root while it is open: the store derives its owner profile from its path under that root.
     previous = os.environ.get("HERMES_HOME")
     os.environ["HERMES_HOME"] = str(root)
     backend = ContractSQLiteBackend(stores, root=root)

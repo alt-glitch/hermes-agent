@@ -8,7 +8,7 @@ from persistence.conversation.messages import NewMessage, ReplaceMode, Transcrip
 from persistence.conversation.search import SearchSort
 from persistence.conversation.sessions import NewSession
 from tests.contracts._concurrency import run_concurrently
-from tests.contracts.conversation.test_messages import totals
+from tests.contracts.conversation.test_messages import _carrier, totals
 
 SEEDED = datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
 STAMP = SEEDED.timestamp()
@@ -142,13 +142,12 @@ def test_delivery_turn_fence_checks_conversation_and_keeps_replays(backend, scop
 @pytest.mark.parametrize("separated", [False, True])
 def test_ordinal_rewind_uses_repaired_user_turns(backend, scope_a, separated):
     store_a = backend.open(scope_a)
-    from tests.contracts._reference.conversation._turn_policy import composite_carrier
     from persistence import RewindRefused
     from persistence.conversation.messages import RewindTargetUnavailable
 
     repo = backend.open(scope_a).messages
     store_a.sessions.create(NewSession("ordinal", "test"))
-    carrier = composite_carrier("old task", "REAL ASK")
+    carrier = _carrier()
     repo.append("ordinal", NewMessage("user", "prefix", STAMP))
     if separated:
         repo.append("ordinal", NewMessage("assistant", "previous answer", STAMP))

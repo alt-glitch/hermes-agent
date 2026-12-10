@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from persistence import AuthorityRefusal, CapabilityUnsupported, FenceStale, ProofRejected, StaleFenceKind
+from persistence import AuthorityRefusal, FenceStale, ProofRejected, StaleFenceKind
 from persistence.authority import runtime as rt
 from persistence.authority.bindings import local_session_id
 from persistence.conversation.messages import NewMessage
@@ -221,12 +221,6 @@ def test_reset_branch_and_compress_run_their_fences_first(backend, scope_a):
     with pytest.raises(AuthorityRefusal, match="^session_busy$"):
         store.runtime.mutate(epoch, principal_id="p", session_id=sid, request_id="b", expected_revision=0, expected_generation=0, command=rt.Branch(), owner=None)
     reset = dict(principal_id="p", session_id=sid, request_id="r", expected_revision=0, expected_generation=0, command=rt.Reset(), owner=None)
-    if getattr(backend, "refuses_rotating_publication", False):
-        # Reference limit: past their fences the reference refuses the publication itself (module docstring of mutation_commands).
-        with pytest.raises(CapabilityUnsupported):
-            store.runtime.mutate(epoch, **reset)
-        assert not store.runtime.has_mutation_receipt("p", sid, "r")
-        pytest.skip("backend does not declare rotating publications: the fences ran, the publication refused CapabilityUnsupported")
     # CONTRACT: queued input does not hold a reset; it publishes a fresh child of the target.
     outcome = store.runtime.mutate(epoch, **reset)
     child = outcome.result["target_session_id"]

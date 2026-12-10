@@ -11,9 +11,6 @@ from persistence.authority.coordination import DELEGATION_MAX_DELIVERY_ATTEMPTS,
 from persistence.conversation.sessions import NewSession
 from persistence.workers.delegations import WorkerDelegationChild, WorkerDelegationClaim, WorkerDelegationCompletion, WorkerDelegationDispatch, WorkerDelegationView
 from persistence.workers.executions import WorkerExecutionId
-from tests.contracts._reference._authority import InjectedFailure, authority_state
-from tests.contracts._reference.workers.receipt import WRITE_FAILPOINT
-from tests.contracts.conftest import require_failpoints
 from tests.contracts.workers._support import EXECUTION, SESSION, begin_epoch, ident, refused, register, require_workers
 
 PID = 4242
@@ -352,18 +349,6 @@ def test_drop_ends_delivery(backend, scope_a):
 
 
 # ── crash window and isolation ────────────────────────────────────────────────
-
-
-def test_dispatch_crash_window_publishes_nothing(backend, scope_a):
-    require_failpoints(backend)
-    worker = LedgerWorker(backend, scope_a, seed_delegations(backend, scope_a))
-    authority_state(backend, scope_a).failpoints.arm(WRITE_FAILPOINT)
-    with pytest.raises(InjectedFailure):
-        worker.dispatch(sequence=1)
-    with refused("not_found"):
-        worker.pending_event()
-    worker.dispatch(sequence=1)
-    assert worker.read(sequence=2).state == "running"
 
 
 def test_delegations_are_scope_isolated(backend, scope_a, scope_b):

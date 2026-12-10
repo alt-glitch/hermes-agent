@@ -1,4 +1,4 @@
-"""Compression lock boundaries shared by the reference and SQLite backends."""
+"""Compression lock boundaries."""
 
 def test_holder_is_visible_at_exact_expiry(backend, scope_a, monkeypatch):
     monkeypatch.setattr("time.time", lambda: 1000.0)

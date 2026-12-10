@@ -1,6 +1,6 @@
 """Contract cases for agent persistence operations.
 
-Cases using the shared backend fixture run against every registered backend (the reference and the SQLite adapter). The related legacy cases live in ``tests/characterization/test_l3d_seam_verbs.py``, using the public ``SessionDB`` surface. Protocol cases assert observable outcomes: cases checking non-mutation compare re-read state, and race cases assert the full partition of contender results. The quarantine case selects SQLite and replaces its connection; usage-input and artifact-layout cases do not use a backend.
+Cases using the shared backend fixture run against the SQLite backend. The related legacy cases live in ``tests/characterization/test_l3d_seam_verbs.py``, using the public ``SessionDB`` surface. Protocol cases assert observable outcomes: cases checking non-mutation compare re-read state, and race cases assert the full partition of contender results. The quarantine case selects SQLite and replaces its connection; usage-input and artifact-layout cases do not use a backend.
 """
 
 from __future__ import annotations
