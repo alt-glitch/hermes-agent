@@ -260,6 +260,7 @@ hosts = ["integrate.api.nvidia.com"]
 max_tokens = 16384
 prepare = "strip_tool_name"
 forwards_max_tokens = true
+headers = { X-BILLING-INVOKE-ORIGIN = "HermesAgent" }
 
 [ai-gateway]
 display = "Vercel AI Gateway"
@@ -565,6 +566,7 @@ supports_reasoning = "openrouter_catalog"
 session_body = true
 cache_markers = "claude_kimi"
 forwards_max_tokens = true
+headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "Hermes Agent", X-OpenRouter-Categories = "productivity,cli-agent" }
 
 
 # Endpoints reached by URL alone (no provider named: `hermes-agent --base-url`, library callers).

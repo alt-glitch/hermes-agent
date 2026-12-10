@@ -47,6 +47,7 @@ class RouteRequest:
     config: Mapping[str, Any] = field(default_factory=dict)
     client_version: str = "0.0.0"
     local_runtime: bool = False        # the endpoint is the llama-server Hermes manages
+    headers: tuple[tuple[str, str], ...] = ()   # the user's own (`model.default_headers`, `extra_headers`)
 
     @classmethod
     def from_section(cls, section: Any, agent_section: Mapping[str, Any] | None = None, **overrides: Any
@@ -64,8 +65,20 @@ class RouteRequest:
             "base_url": str(values.get("base_url") or "").strip(),
             "api_key": str(values.get("api_key") or "").strip(),
             "reasoning": parse_reasoning(raw),
+            "headers": _user_headers(values),
         }
         return cls(**{**fields, **overrides})
+
+
+def _user_headers(section: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    """`default_headers`, then its alias `extra_headers` over it (the user's win over the provider's)."""
+    merged: dict[str, tuple[str, str]] = {}
+    for key in ("default_headers", "extra_headers"):
+        value = section.get(key)
+        for name, text in (value.items() if isinstance(value, Mapping) else ()):
+            if str(name).strip() and text is not None:
+                merged[str(name).strip().lower()] = (str(name).strip(), str(text))
+    return tuple(merged.values())
 
 
 def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog | None = None) -> Route:
@@ -90,7 +103,9 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     if reasoning is None and purpose is Purpose.MAIN and quirks.default_effort:
         reasoning = Reasoning(True, quirks.default_effort)
     user_agent = f"{USER_AGENT}/{request.client_version}"
-    headers = tuple((name, value.replace("{user_agent}", user_agent)) for name, value in quirks.headers.items())
+    own = {name.lower() for name, _ in request.headers}
+    headers = tuple((name, value.replace("{user_agent}", user_agent)) for name, value in quirks.headers.items()
+                    if name.lower() not in own) + request.headers
     local = _is_local(endpoint)
     return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire,
                  api_key=Secret(request.api_key or _env_key(row, endpoint, environ)), reasoning=reasoning,
