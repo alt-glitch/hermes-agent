@@ -5,6 +5,7 @@ is read here (not yet: English only).
 """
 from __future__ import annotations
 
+import functools
 from collections.abc import Sequence
 
 STOPPED = "⚡ Stopped. You can continue this session."                          # gateway.stop.stopped
@@ -12,6 +13,30 @@ NO_ACTIVE = "No active task to stop."                                           
 RESET_EXISTING = "✨ Session reset! Starting fresh."                             # gateway.reset.header_default
 RESET_NEW = "✨ New session started!"                                            # gateway.reset.header_new
 RESET_TITLED = "✨ New session started: {title}"                                 # gateway.reset.header_titled
+RESTARTING = ("♻ Restarting gateway. If you aren't notified within 60 seconds, restart from the console with "
+              "`hermes gateway restart`.")                                         # gateway.restart.restarting
+RESTARTED = "♻ Gateway restarted successfully. Your session continues."           # gateway.notify.restarted
+ONLINE = "♻️ Gateway online — Hermes is back and ready."                          # gateway.notify.online
+SHUTTING_DOWN = ("⚠️ Hermes is shutting down — your current task will be interrupted. When it is back online, send "
+                 "any message and I'll try to pick up where we left off.")
+RESTARTING_NOTICE = ("⚠️ Hermes is restarting — your current task will be interrupted. Send any message after the "
+                     "restart and I'll try to resume where you left off.")
+NO_HOME = ("📬 No home channel is set for {platform}. A home channel is where Hermes delivers cron job results and "
+           "cross-platform messages.\n\nType {sethome_cmd} to make this chat your home channel, or ignore to skip.")
+DESTRUCTIVE_OPTOUT = ("\n\n\u2139\ufe0f Future /clear, /new, /reset, and /undo will run without confirmation. "
+                      "Re-enable via `approvals.destructive_slash_confirm: true` in config.yaml.")
+DESTRUCTIVE_OPTOUT_FAILED = ("\n\n⚠️ Could not save that preference (config.yaml is not writable), so /clear, /new, "
+                             "/reset, and /undo will ask again next time. To silence it permanently, set "
+                             "`approvals.destructive_slash_confirm: false` in config.yaml.")
+BUSY_STATUS = ("**Busy input mode: `{mode}`\nMessages while busy: _{behavior}_\nChange with `/busy queue`, `/busy "
+               "steer`, or `/busy interrupt`.")
+BUSY_UNKNOWN = "Unknown mode `{arg}`. Use `/busy queue`, `/busy steer`, or `/busy interrupt`."
+BUSY_SAVE_FAILED = "Busy input mode could not be saved to config. Mode unchanged."
+BUSY_SET = "Busy input mode set to **`{mode}`** (saved).\n_{behavior}_"
+SETHOME_OK = ("✅ Home channel set to **{name}** (ID: {chat_id}).\nCron jobs and cross-platform messages will be "
+              "delivered here.")
+SETHOME_FAILED = "Failed to save home channel: {error}"
+STATUS_HEADER = "📊 **Hermes Gateway Status**"
 QUEUED = "⏳ Queued for the next turn. I'll respond once the current task finishes."   # busy.queued_*
 STEERED = "⏩ Steered into current run. Your message arrives after the next tool call."  # busy.steered_*
 REDIRECTED = "↪ Redirected current run. I'll adjust using your correction."   # busy.redirected_*
@@ -37,6 +62,7 @@ DELIVERY_FAILED = ("⚠️ Message delivery failed after multiple attempts. Plea
 MEDIA_FAILED = "⚠️ Couldn't deliver the {kind} attachment."                     # gateway.errors.media_*
 SECRET_UNAVAILABLE = "🔒 This step needs a secret, which can only be entered in the Hermes app or terminal."
 CLARIFY_SKIP = 'Reply "skip" to skip this question.'
+APPROVAL_EXPIRED = "⌛ Approval expired"                                          # platform.telegram.approval
 APPROVED = "✅ Command approved. The agent is resuming..."
 DENIED = "❌ Command denied."
 NO_PENDING_APPROVE = "No pending command to approve."
@@ -69,6 +95,13 @@ def approval_card(command: str, reason: str) -> str:
             "for the rest of this session, `/approve always` to allow it permanently, or `/deny` to cancel.\n")
 
 
+def approval_buttons_card(command: str, reason: str) -> str:
+    """The approval card where the platform has buttons (`main`'s Telegram card, as Markdown)."""
+    why = (reason or "dangerous command")[:500]
+    return ("⚠️ **Hermes wants to run a command that needs your OK**\n\n```\n" + command + "\n```\n\n"
+            f"Why it was flagged: {why}\n\nIf you don't answer within 5 minutes it will NOT run.")
+
+
 def clarify_card(question: str, choices: Sequence[str]) -> str:
     lines = [f"❓ {question}"]
     if choices:
@@ -76,3 +109,26 @@ def clarify_card(question: str, choices: Sequence[str]) -> str:
         lines.append("Reply with the number, the option text, or your own answer.")
     lines.append(CLARIFY_SKIP)
     return "\n".join(lines)
+
+
+def reset_tip() -> str:
+    """`main`'s `/new` footer: one of the startup tips (`locales/en.yaml` `tips.tNNN`), at random."""
+    import random
+
+    tip = random.choice(_tips()) if _tips() else ""
+    return f"\n✦ Tip: {tip}" if tip else ""
+
+
+@functools.cache
+def _tips() -> tuple[str, ...]:
+    """The English tips, read once from the locale catalog shipped beside the package."""
+    from pathlib import Path
+
+    catalog = Path(__file__).resolve().parents[3] / "locales" / "en.yaml"
+    try:
+        from hermes.core.config.yaml import parse
+
+        tips = parse(catalog.read_text(encoding="utf-8")).get("tips")
+    except Exception:
+        return ()
+    return tuple(str(v) for v in tips.values()) if isinstance(tips, dict) else ()

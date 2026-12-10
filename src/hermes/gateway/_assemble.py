@@ -112,7 +112,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     router = Router(Routes(routing.db or app.services.state, sessions=app.services.state), scope, home.profile.name,
                     KeyPolicy(settings.group_sessions_per_user, settings.thread_sessions_per_user),
                     mirror=Path(scope) / "sessions.json" if settings.write_sessions_json else None)
-    runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app)
+    runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
+                      tree=tree)
     forward.bind(runtime)
     for spec in platforms.SPECS:
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix)
@@ -152,7 +153,8 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree
     store = PairingStore(home.path)
     access = Access.build(configured, spec.env_prefix, approved=lambda user: store.is_approved(spec.name, user))
     return Platform(settings=configured, adapter=adapter, lane=Lane(adapter), access=access,
-                    stranger=_stranger_policy(tree, configured, spec, access),
+                    stranger=_stranger_policy(tree, configured, spec, access), home_env=spec.home_env,
+                    label=spec.label,
                     display=_display.resolve(user, spec.name, spec.tier, spec.display))
 
 

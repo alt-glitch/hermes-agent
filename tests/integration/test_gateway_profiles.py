@@ -50,7 +50,7 @@ def _configure(home: Path, model_port: int, *, loopback: bool) -> None:
     home.mkdir(parents=True, exist_ok=True)
     config = (f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{model_port}/v1\n")
     if loopback:
-        config += "loopback:\n  port: 0\n"
+        config += "loopback:\n  port: 0\n  home_channel: home\n"
     (home / "config.yaml").write_text(config)
     (home / ".env").write_text("OPENAI_API_KEY=sk-fake\nLOOPBACK_ALLOW_ALL_USERS=true\n")
 

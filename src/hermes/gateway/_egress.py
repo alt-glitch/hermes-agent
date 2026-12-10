@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 from hermes.core.text import split_message
 from hermes.gateway.adapter import Adapter
-from hermes.gateway.types import ChatRef, Outbound, Outcome, ReplyTarget, SendResult
+from hermes.gateway.types import Buttons, ChatRef, Outbound, Outcome, ReplyTarget, SendResult
 
 log = logging.getLogger("hermes.gateway.egress")
 
@@ -126,6 +126,8 @@ class Reply:
     uncertain: bool = False        # a send of this reply may have landed unseen: later parts are marked
     failed: bool = False
     silent: bool = False           # no notification (progress lines, as `main`'s "important" mode)
+    buttons: Buttons = ()          # under the last part
+    wanted: int = 0
 
     async def show(self, text: str, *, final: bool) -> bool:
         """Make the chat show *text* as this reply. True when every part is known to be shown."""
@@ -133,6 +135,7 @@ class Reply:
         if not final and not caps.edit:
             return False
         wanted = self.lane.cut(text, indicators=final)
+        self.wanted = len(wanted)
         for index, want in enumerate(wanted):
             if not await self._part(index, want, final=final):
                 if final:
@@ -199,5 +202,6 @@ class Reply:
 
     def _out(self, text: str, index: int) -> Outbound:
         reply_to = self.target.reply_to if index == 0 else None
+        last = index == self.wanted - 1
         return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}",
-                        silent=self.silent)
+                        silent=self.silent, buttons=self.buttons if last else ())

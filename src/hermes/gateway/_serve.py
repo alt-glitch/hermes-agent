@@ -71,6 +71,7 @@ class Process:
     stop: asyncio.Event = field(default_factory=asyncio.Event)
     code: int = EXIT_OK
     reason: str = ""
+    requester: dict[str, Any] | None = None    # the chat that asked for `/restart`
 
 
 def profile_environ(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
@@ -194,7 +195,17 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         write_state(process.home, "running", host.platform_states(), reason=host.reason, parked=host.parked,
                     served=served if len(served) > 1 else [])
 
-    host = Host(process.home, environ, multiplex=multiplex, port=port, publish=publish, reason=reason)
+    def restart(profile: str, chat: Any) -> None:
+        if process.stop.is_set():
+            return
+        log.info("Restart requested from %s chat %s", chat.platform, chat.chat_id)
+        process.requester = {"profile": profile, "platform": chat.platform, "chat_id": chat.chat_id,
+                             "chat_type": chat.chat_type.value, "thread_id": chat.thread_id}
+        process.code, process.reason = EXIT_RESTART, "restart"
+        process.stop.set()
+
+    host = Host(process.home, environ, multiplex=multiplex, port=port, publish=publish, reason=reason,
+                restart=restart)
     await host.start()
     listener = await _listen(host)
     _signals(asyncio.get_running_loop(), process)
@@ -217,6 +228,7 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         log.info("Stopping gateway...")
         if listener is not None:
             listener.close()
+        await host.notify_stopping(restart=process.code == EXIT_RESTART, homes=process.requester is None)
         await host.stop()
         log.info("Gateway stopped")
         _final_state(process)
@@ -246,8 +258,10 @@ def _final_state(process: Process) -> None:
     the next process's "restarted" notice."""
     home = process.home
     if process.code == EXIT_RESTART:
-        write_json(home.path / ".restart_pending.json", {"requested_at": time.time(), "via_service": True,
-                                                         "detached": False})
+        marker: dict[str, Any] = {"requested_at": time.time(), "via_service": True, "detached": False}
+        if process.requester is not None:
+            marker["requester"] = process.requester
+        write_json(home.path / ".restart_pending.json", marker)
         write_state(home, "stopped", {}, exit_reason="Gateway restart requested", restart=True)
     elif process.code == EXIT_FAILED and process.reason == "signal":
         log.info("Gateway stopped by an unexpected signal — persisting gateway_state=running so container_boot "

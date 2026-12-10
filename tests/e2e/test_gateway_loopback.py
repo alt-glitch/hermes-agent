@@ -92,7 +92,7 @@ def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Chat, Path]]]:
         servers.append(server)
         (home / "config.yaml").write_text(
             f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
-            f"loopback:\n  port: 0\n{config}")
+            f"loopback:\n  port: 0\n  home_channel: home\n{config}")
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake\nLOOPBACK_ALLOW_ALL_USERS=true\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
         env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
@@ -203,8 +203,13 @@ def test_stop_then_new(gateway, tmp_path: Path) -> None:
         time.sleep(0.02)
     chat.send("/stop")
     chat.until(lambda f: f["op"] == "send" and f["text"] == "⚡ Stopped. You can continue this session.")
-    chat.send("/new")
-    chat.until(lambda f: f["op"] == "send" and f["text"] == "✨ Session reset! Starting fresh.")
+    chat.send("/new")   # idle: `main` asks first (approvals.destructive_slash_confirm), with buttons
+    card = chat.until(lambda f: f["op"] == "send" and f["text"].startswith("⚠️ **Confirm /new**"))
+    assert [[label for label, _data in row] for row in card["buttons"]] == [
+        ["✅ Approve Once", "🔒 Always Approve"], ["❌ Cancel"]]
+    chat.send(card["buttons"][0][0][1])   # the platform hands a pressed button's data back as text
+    chat.until(lambda f: f["op"] == "send" and f["text"].startswith(
+        "✨ Session reset! Starting fresh.\n\n◆ Model: `fake-model`\n◆ Provider: custom\n✦ Tip: "))
     chat.send("hello again")
     chat.until(lambda f: f["op"] == "send" and f["text"] == "after new")
     chat.drain(3.5)
@@ -291,3 +296,38 @@ def test_media_directives_send_files_and_a_long_reply_is_attached(gateway, tmp_p
     attached = chat.until(lambda f: f["op"] == "send" and f.get("file", {}).get("kind") == "document")
     assert attached["file"]["caption"] == "📎 Long reply: the full text is attached."
     assert Path(attached["file"]["path"]).read_text() == long_text
+
+
+def test_home_channel_nudge_sethome_and_busy(gateway, tmp_path: Path) -> None:
+    """With no home channel, a new conversation's first turn starts with `main`'s nudge; `/sethome`
+    saves this chat as the home (config.yaml and `.env`) and the nudge stops; `/busy` reports and
+    saves the busy input mode."""
+    chat, _log = gateway([{"text": "one"}, {"text": "two"}], "display:\n  busy_input_mode: interrupt\n")
+    config = tmp_path / "home" / "config.yaml"
+    config.write_text(config.read_text().replace("  home_channel: home\n", ""))
+    # the gateway read its config at boot; a fresh process sees the change
+    chat.send("/busy")
+    chat.until(lambda f: f["op"] == "send" and f["text"].startswith("**Busy input mode: `interrupt`"))
+    chat.send("/busy queue")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == ("Busy input mode set to **`queue`** (saved).\n"
+                                                            "_Messages will be queued for the next turn while Hermes "
+                                                            "is busy._"))
+    assert "busy_input_mode: queue" in config.read_text()
+    chat.send("/sethome")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == (
+        "✅ Home channel set to **c1** (ID: c1).\nCron jobs and cross-platform messages will be delivered here."))
+    assert "LOOPBACK_HOME_CHANNEL=c1" in (tmp_path / "home" / ".env").read_text()
+    assert "chat_id: c1" in config.read_text()
+
+
+def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> None:
+    """`/restart` exits 75 (a service manager restarts it); the next process tells the chat that
+    asked."""
+    chat, _log = gateway([{"text": "ok"}])
+    chat.send("/restart")
+    chat.until(lambda f: f["op"] == "send" and f["text"].startswith("♻ Restarting gateway."))
+    marker = tmp_path / "home" / ".restart_pending.json"
+    deadline = time.monotonic() + 20
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert json.loads(marker.read_text())["requester"]["chat_id"] == "c1"

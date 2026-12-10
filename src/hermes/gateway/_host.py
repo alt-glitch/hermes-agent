@@ -85,7 +85,8 @@ class Host:
     """The served profiles of one process; *multiplex* False serves the launch profile alone."""
 
     def __init__(self, launch: Home, environ: Mapping[str, str], *, multiplex: bool, port: int,
-                 publish: Callable[[Host], None], reason: str | None = None) -> None:
+                 publish: Callable[[Host], None], reason: str | None = None,
+                 restart: Callable[[str, Any], None] | None = None) -> None:
         self.launch = launch
         self.environ = environ
         self.multiplex = multiplex
@@ -95,7 +96,9 @@ class Host:
         self.parked: dict[str, str] = {}
         self.claimed: dict[tuple[str, str], str] = {}
         self.reason = reason              # why this process serves one profile only (None: it serves all)
+        self.restart = restart
         self._watch: asyncio.Task[None] | None = None
+        self._notices: asyncio.Task[None] | None = None
 
     # --- the served set ------------------------------------------------------------------------
 
@@ -124,9 +127,69 @@ class Host:
         return [launch, *rest] if launch in self.scopes else rest
 
     async def start(self) -> None:
+        from hermes.core.fs import read_json
+
+        marker = self.launch.path / ".restart_pending.json"
+        pending = read_json(marker)
+        with contextlib.suppress(OSError):
+            marker.unlink()
         await self._serve(self.launch.profile.name, launch=True)
         await self.reconcile(force=True)
         self._watch = asyncio.create_task(self._watcher(), name="profiles")
+        if isinstance(pending, dict) and time.time() - float(pending.get("requested_at", 0) or 0) < 1800:
+            self._notices = asyncio.create_task(self._back_online(pending), name="restart-notices")
+
+    async def _back_online(self, pending: Mapping[str, Any]) -> None:
+        """After a restart: "restarted" to the chat that asked, "online" to each home channel that
+        wants restart notices (`main`'s `gateway_restart_notification`, default on)."""
+        from hermes.gateway import _texts as texts
+        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget
+
+        requester = pending.get("requester") if isinstance(pending.get("requester"), Mapping) else None
+        for name, scope in list(self.scopes.items()):
+            runtime = scope.running.runtime
+            for platform, served in runtime.platforms.items():
+                for _ in range(300):   # until the adapter has connected (30 s)
+                    if served.identity is not None:
+                        break
+                    await asyncio.sleep(0.1)
+                if served.identity is None:
+                    continue
+                asked = None
+                if requester and requester.get("profile") == name and requester.get("platform") == platform:
+                    asked = ChatRef(platform, str(requester["chat_id"]), ChatType(requester.get("chat_type", "dm")),
+                                    thread_id=requester.get("thread_id"))
+                    await runtime.say(None, ReplyTarget(asked), texts.RESTARTED)
+                home = served.settings.home_channel
+                if home is not None and served.settings.restart_notice and (asked is None or
+                                                                           asked.chat_id != home.chat_id):
+                    await runtime.say(None, ReplyTarget(ChatRef(platform, home.chat_id, ChatType.DM,
+                                                                thread_id=home.thread_id)), texts.ONLINE)
+
+    async def notify_stopping(self, *, restart: bool, homes: bool) -> None:
+        """Each chat whose turn is running hears that it will be interrupted (and, unless the stop
+        was asked for from a chat, each home channel too)."""
+        from hermes.gateway import _texts as texts
+        from hermes.gateway.types import ChatRef, ChatType, ReplyTarget
+
+        text = texts.RESTARTING_NOTICE if restart else texts.SHUTTING_DOWN
+        for scope in self.scopes.values():
+            runtime = scope.running.runtime
+            told: set[tuple[str, str]] = set()
+            for feed in list(runtime.feeds.values()):
+                for served in list(feed.turns.values()):
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(runtime.say(None, served.target, text), 5)
+                    told.add((served.target.chat.platform, served.target.chat.chat_id))
+            if not told or not homes:
+                continue
+            for platform, served_platform in runtime.platforms.items():
+                home = served_platform.settings.home_channel
+                if home is None or not served_platform.settings.restart_notice or (platform, home.chat_id) in told:
+                    continue
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(runtime.say(None, ReplyTarget(ChatRef(platform, home.chat_id, ChatType.DM,
+                                                                                 thread_id=home.thread_id)), text), 5)
 
     async def reconcile(self, *, force: bool = False) -> None:
         """Bring the served set in line with the root: serve new profiles, drop gone and parked
@@ -197,7 +260,10 @@ class Host:
 
         try:
             running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
-                                        routing=routing, skip=self._duplicate(name))
+                                  routing=routing, skip=self._duplicate(name))
+            if self.restart is not None:
+                hook = self.restart
+                running.runtime.restart = lambda chat: hook(name, chat)
         except Exception:
             if lease is not None:
                 lease.release()
@@ -249,6 +315,8 @@ class Host:
                 store.set(("gateway", "multiplex_profiles"), True)
 
     async def stop(self) -> None:
+        if self._notices is not None:
+            self._notices.cancel()
         if self._watch is not None:
             self._watch.cancel()
             with contextlib.suppress(asyncio.CancelledError):

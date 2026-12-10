@@ -29,7 +29,7 @@ from hermes.gateway import _texts as texts
 from hermes.gateway._egress import Lane, Reply
 from hermes.gateway._progress import Lines, parse_arguments
 from hermes.gateway.config import Streaming
-from hermes.gateway.types import MediaKind, Outbound, Outcome, OutFile, ReplyTarget
+from hermes.gateway.types import Button, Buttons, MediaKind, Outbound, Outcome, OutFile, ReplyTarget
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
 
@@ -48,6 +48,7 @@ class Say:
     target: ReplyTarget
     text: str
     done: asyncio.Future[None] | None = None
+    buttons: Buttons = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,10 +127,10 @@ class Feed:
             for listener in list(self.listeners):
                 listener(item)
         match item:
-            case Say(target, text):
+            case Say(target, text, _done, buttons):
                 lane = self.runtime.lane(target.chat.platform)
                 if lane is not None:
-                    await Reply(lane, target, key=f"say:{time.monotonic_ns()}").show(text, final=True)
+                    await Reply(lane, target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text, final=True)
             case ev.TurnStarted(turn=turn, request=request):
                 self._turn_started(turn, request)
             case ev.MessageStarted(turn=turn, message=message):
@@ -252,6 +253,11 @@ class Feed:
             return
         self.prompts[prompt.id] = (prompt, served.target)
         match prompt:
+            case ApprovalPrompt() if served.lane.caps.buttons:
+                labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}
+                row = [Button(labels[c], f"ea:{c}:{prompt.id}") for c in prompt.choices if c in labels]
+                await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title),
+                                buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
             case ApprovalPrompt():
                 await self._say(served, texts.approval_card(prompt.detail, prompt.title))
             case ClarifyPrompt():
@@ -283,8 +289,9 @@ class Feed:
         elif outcome == "answered" and not served.shown:
             await self._say(served, texts.EMPTY_REPLY)
 
-    async def _say(self, served: Served, text: str) -> None:
-        await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}").show(text, final=True)
+    async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
+        await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,
+                                                                                                        final=True)
 
     def _next_flush(self) -> float | None:
         dues = [s.progress_at + PROGRESS_EVERY for s in self.turns.values() if s.progress_due]
