@@ -1,0 +1,56 @@
+# What the user is told when a model call is given up, in `main`'s words (agent/turn_failure_copy.py).
+# `hermes.model.failures.failure_text` fills the fields: {label} the provider's display name, {model},
+# {attempts}, {home} the shown HERMES_HOME, {relogin} the sign-in command, {prefix_hint}.
+
+next_steps_retry = "Wait a minute and send /retry, or switch models with /model."
+backup_hint = "To avoid this in future, add a backup provider with `hermes fallback add`."
+billing = "Billing or credits exhausted: {summary}"
+
+[exhausted]
+default = "{label} didn't answer after {attempts} attempts"
+rate_limit = "{label} rate-limited every one of {attempts} attempts"
+upstream_rate_limit = "{label} rate-limited every one of {attempts} attempts"
+overloaded = "{label} reported it was overloaded on all {attempts} attempts"
+server_error = "{label} returned a server error on all {attempts} attempts"
+timeout = "{label} didn't respond in time on any of {attempts} attempts"
+
+[exhausted_first_attempt]
+rate_limit = "{label} is rate-limiting requests right now"
+upstream_rate_limit = "{label} is rate-limiting requests right now"
+
+[auth]
+oauth = "{label} rejected your sign-in, so the model can't be reached. Sign in again: `{relogin}`."
+api_key = "{label} rejected your API key, so the model can't be reached. Update it in Settings → Providers, or run `hermes setup` in a terminal."
+
+[rejected]
+default = "{label} rejected the request and retrying won't help. Pick another model with /model, or check the details in `{home}/logs/agent.log`."
+reasoning_configuration = "{label} rejected the configured reasoning level for {model}. Choose an available reasoning effort in the session/model settings or the relevant auxiliary task's reasoning_effort setting."
+model_not_found = "Model '{model}' isn't available on {label}. Pick a different model with /model (or `hermes model` in a terminal).{prefix_hint}"
+format_error = "{label} rejected this request as malformed, so the model didn't answer. Start a clean session with /new or switch models with /model; if it keeps happening, run `hermes doctor`."
+role_alternation = "{label} requires user and assistant turns to strictly alternate and rejected this conversation's shape. Start a clean session with /new or switch models with /model."
+ssl_cert_verification = "Hermes couldn't verify {label}'s security certificate, so the connection was refused. This is usually a corporate proxy or an outdated certificate store on this computer — see the terminal or `{home}/logs/agent.log` for the exact fix, or try another provider with /model."
+provider_policy_blocked = "{label} refused this request because of a policy on your account (its data/privacy settings, or a block the model's upstream provider placed on the account), so the model didn't answer and retrying won't help. Check the account with the provider, or switch models with /model."
+data_policy_denied = "This chat holds a result from a connected app, and Hermes only sends that to models that do not train on your data. '{model}' on {label} may train on it, so nothing was sent. Switch to a no-training model with /model, or start a new chat with /new; retrying here is refused the same way."
+upstream_blocked = "A firewall/CDN in front of {label} blocked the request before it reached the model, so your key is probably fine. Set a custom User-Agent via the provider's extra_headers, check the proxy/WAF rules, or switch providers with /model."
+region_blocked = "{label} doesn't serve requests from the region this one came from, so '{model}' can't be reached from here; your key is fine. Switch to a provider that serves your region with /model (or route through one that does)."
+guardrail_blocked = "{label}'s prompt-injection guardrail rejected this request before it reached any model, so the key is fine — a scanner judged the request payload (tool output is scanned too, not just what you type), and retrying won't help. On OpenRouter: Workspaces → Guardrails → set Prompt injection detection to Redact or Flag, or allowlist the phrase under Settings → Privacy; the matched pattern names are in the error details."
+content_policy_blocked = "{label}'s safety filter refused this request, so the model didn't answer. That message has been left out of this conversation, so you're not stuck — just ask something else and you can keep going. Rewording it, removing any sensitive attachments, or switching models with /model can also help. If a later message is refused too, start a new chat with /new (in a Bot Chat, Archive it from its tab menu)."
+
+# Where each provider takes payment (agent/billing_links.py): slug = [label, url, hosts...].
+[billing_links]
+openai = ["OpenAI", "https://platform.openai.com/settings/organization/billing", "api.openai.com"]
+anthropic = ["Anthropic", "https://console.anthropic.com/settings/billing", "api.anthropic.com"]
+openrouter = ["OpenRouter", "https://openrouter.ai/settings/credits", "openrouter.ai"]
+xai = ["xAI", "https://console.x.ai/team/default/billing", "api.x.ai"]
+xai-oauth = ["xAI", "https://console.x.ai/team/default/billing"]
+deepseek = ["DeepSeek", "https://platform.deepseek.com/top_up", "api.deepseek.com"]
+groq = ["Groq", "https://console.groq.com/settings/billing", "api.groq.com"]
+mistral = ["Mistral", "https://console.mistral.ai/billing", "api.mistral.ai"]
+together = ["Together AI", "https://api.together.ai/settings/billing", "api.together.ai", "api.together.xyz"]
+fireworks = ["Fireworks AI", "https://fireworks.ai/account/billing", "fireworks.ai"]
+perplexity = ["Perplexity", "https://www.perplexity.ai/settings/api", "perplexity.ai"]
+google = ["Google AI", "https://aistudio.google.com/app/billing", "generativelanguage.googleapis.com"]
+gemini = ["Google AI", "https://aistudio.google.com/app/billing"]
+cohere = ["Cohere", "https://dashboard.cohere.com/billing"]
+moonshot = ["Moonshot AI", "https://platform.moonshot.ai/console/pay"]
+nvidia = ["NVIDIA", "https://build.nvidia.com/settings/billing"]

@@ -20,6 +20,7 @@ from hermes.agent.events import (
     EventSink,
     MessageStarted,
     Retrying,
+    RouteChanged,
     ToolFinished,
     ToolProgress,
     ToolStarted,
@@ -31,14 +32,16 @@ from hermes.agent.transcript import Transcript
 from hermes.model import (
     Action,
     AssistantTurn,
+    Caller,
     Cancel,
     Cancelled,
     ChatRequest,
     ModelError,
-    Route,
+    Notice,
     ToolCall,
     Usage,
-    complete,
+    Waiting,
+    failure_text,
 )
 from hermes.tools import ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
 
@@ -114,7 +117,7 @@ class Turn:
     """Everything one turn reads. The surface and the prompt inside the transcript are pinned by
     the session; only a compaction replaces them, between requests."""
 
-    route: Route
+    caller: Caller                     # the conversation's routes; recovers what the model layer owns
     surface: ToolSurface
     transcript: Transcript
     tools: ToolContext
@@ -125,12 +128,28 @@ class Turn:
     compactor: Compactor | None = None
     inbox: Inbox | None = None
     asking: Asking | None = None       # None: no host can answer a question
+    session_id: str | None = None      # sticky routing and cache keys on the provider's side
+    system_prefix: str | None = None   # the stable head of the system prompt (its own cache breakpoint)
+    home: str = "~/.hermes"            # HERMES_HOME as the user sees it, for failure messages
+    profile: str = ""
+
+    def chat(self, messages: tuple, tools: tuple) -> ChatRequest:
+        return ChatRequest(messages, tools, session_id=self.session_id, system_prefix=self.system_prefix)
+
+    def call(self, request: ChatRequest) -> AssistantTurn:
+        """One model call; the model layer waits, refreshes, rotates and falls back as needed."""
+        return self.caller.complete(request, on_delta=self.emit, on_notice=self.notice, cancel=self.cancel)
+
+    def notice(self, notice: Notice) -> None:
+        if isinstance(notice, Waiting) and not notice.cycle:
+            self.emit(Retrying(notice.reason.value, notice.delay, notice.attempt))
+            return
+        self.emit(RouteChanged(notice, notice.text()))
 
 
 @dataclass(slots=True)
 class _State:
     api_calls: int = 0
-    retries: int = 0
     truncation_retried: bool = False
     calls: tuple[ToolCall, ...] = ()
     sent: dict[str, str] = field(default_factory=dict)   # call id -> arguments as the model wrote them
@@ -178,23 +197,17 @@ def _request(turn: Turn, state: _State) -> Outcome:
     uid = uuid.uuid4().hex
     turn.emit(MessageStarted(uid))
     try:
-        reply = complete(turn.route, request, turn.environ, on_delta=turn.emit, cancel=turn.cancel)
+        reply = turn.call(request)
     except ModelError as error:
+        # The model layer has waited, refreshed, rotated and fallen back; COMPRESS and ABORT are ours.
         classified = error.classified
         if classified.action is Action.COMPRESS and turn.compactor is not None \
                 and (surface := turn.compactor.overflow()) is not None:
             turn.surface = surface
             return Restart(classified.reason.value, 0.0)
-        if classified.action is Action.RETRY and state.retries < turn.limits.max_retries:
-            state.retries += 1
-            delay = classified.retry_after if classified.retry_after is not None else 2.0 ** state.retries
-            delay = min(delay, turn.limits.max_backoff)
-            turn.emit(Retrying(classified.reason.value, delay, state.retries))
-            return Restart(classified.reason.value, delay)
-        return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}",
-                          failure=classified)
+        return TurnResult(EndReason.MODEL_ERROR, text=failure_text(error, home=turn.home, profile=turn.profile),
+                          error=f"{classified.reason.value}: {classified.message}", failure=classified)
     state.api_calls += 1
-    state.retries = 0
     outcome = _intake(turn, state, reply, uid)
     if reply.usage is not None:
         if turn.compactor is not None:  # the count covers the request and the reply `_intake` appended
@@ -211,11 +224,11 @@ def _request_for(turn: Turn, state: _State) -> ChatRequest:
     if turn.inbox is not None and after_tools:
         for text in turn.inbox.take():
             turn.transcript.append_user(f"{STEER_OPEN}\n{text}\n{STEER_CLOSE}")
-    request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
+    request = turn.chat(turn.transcript.wire(), turn.surface.tools)
     site = "post_tool" if after_tools else "pre_api" if state.api_calls else "preflight"
     if turn.compactor is not None and (surface := turn.compactor.before(request, site)) is not None:
         turn.surface = surface
-        request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
+        request = turn.chat(turn.transcript.wire(), turn.surface.tools)
     return request
 
 
@@ -224,12 +237,12 @@ def _budget_summary(turn: Turn, limit: int) -> TurnResult:
     answer in words; an empty reply is asked again once. Its text is the turn's answer."""
     error = f"reached the limit of {limit} model calls"
     turn.transcript.append_user(BUDGET_SUMMARY_REQUEST)
-    request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
+    request = turn.chat(turn.transcript.wire(), turn.surface.tools)
     for _attempt in range(2):
         uid = uuid.uuid4().hex
         turn.emit(MessageStarted(uid))
         try:
-            reply = complete(turn.route, request, turn.environ, on_delta=turn.emit, cancel=turn.cancel)
+            reply = turn.call(request)
         except ModelError:
             return TurnResult(EndReason.BUDGET, text=BUDGET_NO_SUMMARY.format(limit=limit), error=error)
         if not reply.text.strip():

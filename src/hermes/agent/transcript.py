@@ -172,6 +172,14 @@ class Transcript:
         if len({call.id for call in turn.tool_calls}) != len(turn.tool_calls):
             raise IllegalAppend("tool call ids must be unique within a reply")
         message: dict[str, Any] = {"role": "assistant", "content": turn.text}
+        # As `main` stores a reply: the reasoning text (also as `reasoning_content`, which thinking
+        # endpoints refuse a replay without) and the opaque reasoning the provider wants back.
+        # Each wire decides what of it the next request carries.
+        if turn.reasoning:
+            message["reasoning"] = turn.reasoning
+            message["reasoning_content"] = turn.reasoning
+        if turn.reasoning_details:
+            message["reasoning_details"] = [dict(detail) for detail in turn.reasoning_details]
         if turn.tool_calls:
             message["tool_calls"] = [{"id": call.id, "type": "function",
                                       "function": {"name": call.name, "arguments": call.arguments}}

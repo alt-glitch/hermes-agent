@@ -23,7 +23,17 @@ from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.home import Home
 from hermes.core.scalars import parse_int
-from hermes.model import AuthSnapshot, AuthStore, Route, RouteRequest, Usage, resolve
+from hermes.model import (
+    AuthSnapshot,
+    AuthStore,
+    Caller,
+    RetryPolicy,
+    Route,
+    RouteRequest,
+    Usage,
+    fallback_chain,
+    resolve,
+)
 from hermes.store import MessageRecord, SessionRecord, SessionStore, UsageDelta, open_state
 from hermes.tools import (
     ConversationState,
@@ -59,6 +69,7 @@ class Pinned:
     surface: ToolSurface
     prompt: str
     version: str                       # the code identity recorded with the tools[] pin
+    prefix: str | None = None          # the prompt's stable tier: its own cache breakpoint on the Messages wire
 
     @property
     def tools_document(self) -> str:
@@ -130,7 +141,7 @@ def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | N
                    skip_context_files=options.ignore_rules or options.child is not None,
                    skip_memory=options.child is not None, toolchain=probe.result() if probe else "",
                    now=Instant(now) if now is not None else None))
-        return Pinned(tools, snapshot.text, version.result())
+        return Pinned(tools, snapshot.text, version.result(), snapshot.tier("stable") or None)
 
 
 def scratch(home: Home) -> Path:
@@ -151,6 +162,26 @@ def _code_version() -> str:
         return metadata.version("hermes-agent")
     except metadata.PackageNotFoundError:
         return "0.0.0"
+
+
+def caller(setup: Setup, limits: Limits) -> Caller:
+    """The conversation's way to the model: its route, the fallback chain (a child's own scoped
+    chain is the delegation's business), the credential store, and the retry budget."""
+    config = setup.config.data
+    chain = () if setup.options.child else fallback_chain(config, setup.environ)
+    policy = RetryPolicy.from_config(config)
+    policy = RetryPolicy(max(limits.max_retries, 1), policy.recovery_cycles)
+    return Caller(setup.route, setup.environ, store=AuthStore.at(setup.home.path), chain=chain, policy=policy,
+                  config=config)
+
+
+def shown_home(setup: Setup) -> str:
+    """HERMES_HOME as messages name it: `~/...` under the account home, else in full."""
+    account = setup.environ.get("HOME") or str(Path.home())
+    try:
+        return "~/" + setup.home.path.relative_to(account).as_posix()
+    except ValueError:
+        return str(setup.home.path)
 
 
 def limits(config: Config, options: SessionOptions) -> Limits:

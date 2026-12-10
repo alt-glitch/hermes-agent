@@ -16,6 +16,10 @@ from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
 from hermes.model import RouteError
 
+FAILED_TURN_NOTICE = "Your request was not processed. Send it again if you still want me to carry it out."
+PARTIAL_FAILED_TURN_NOTICE = ("This turn did not complete. Some actions may already have run; verify their effects "
+                              "before resending.")
+
 # Flags whose feature has no code in this build yet; running without it would quietly do less.
 _NOT_YET = (("skills", "--skills"), ("usage_file", "--usage-file"), ("checkpoints", "--checkpoints"),
             ("accept_hooks", "--accept-hooks"))
@@ -38,5 +42,11 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         sys.stdout.write(result.text + "\n")
         sys.stdout.flush()
         return 0
+    if result.reason is EndReason.MODEL_ERROR and result.text:
+        # As `main`: the failure in words on stdout, then the turn's boundary notice; exit 2.
+        notice = PARTIAL_FAILED_TURN_NOTICE if result.api_calls else FAILED_TURN_NOTICE
+        sys.stdout.write(f"{result.text}\n\n{notice}\n")
+        sys.stdout.flush()
+        return 2
     sys.stderr.write(f"hermes: {result.error or result.reason.value}\n")
     return 130 if result.reason is EndReason.INTERRUPTED else 1
