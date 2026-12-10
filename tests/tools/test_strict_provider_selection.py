@@ -100,7 +100,7 @@ class TestReadSelection:
 
 class TestImageFalStrictSelection:
     def test_nous_selection_routes_managed_even_with_fal_key(self):
-        from tools import image_generation_tool as it
+        from tools import image_generation_selection as it
 
         with patch.object(it, "read_selection", return_value="nous"), \
              patch.object(it, "fal_key_is_configured", return_value=True), \
@@ -109,7 +109,7 @@ class TestImageFalStrictSelection:
         gw.assert_called_once_with("fal-queue")
 
     def test_nous_selection_unentitled_raises_selection_error(self):
-        from tools import image_generation_tool as it
+        from tools import image_generation_selection as it
 
         with patch.object(it, "read_selection", return_value="nous"), \
              patch.object(it, "fal_key_is_configured", return_value=True), \
@@ -120,7 +120,7 @@ class TestImageFalStrictSelection:
         assert "hermes tools" in str(exc.value)
 
     def test_fal_selection_missing_key_errors_without_managed_call(self):
-        from tools import image_generation_tool as it
+        from tools import image_generation_selection as it
 
         with patch.object(it, "read_selection", return_value="fal"), \
              patch.object(it, "fal_key_is_configured", return_value=False), \
@@ -133,7 +133,7 @@ class TestImageFalStrictSelection:
         assert "hermes tools" in str(exc.value)
 
     def test_fal_selection_with_key_routes_direct(self):
-        from tools import image_generation_tool as it
+        from tools import image_generation_selection as it
 
         with patch.object(it, "read_selection", return_value="fal"), \
              patch.object(it, "fal_key_is_configured", return_value=True), \
@@ -142,14 +142,14 @@ class TestImageFalStrictSelection:
         gw.assert_not_called()
 
     def test_never_configured_autodetect_direct_when_key_present(self):
-        from tools import image_generation_tool as it
+        from tools import image_generation_selection as it
 
         with patch.object(it, "read_selection", return_value=None), \
              patch.object(it, "fal_key_is_configured", return_value=True):
             assert it._resolve_managed_fal_gateway() is None
 
     def test_never_configured_autodetect_managed_when_no_key(self):
-        from tools import image_generation_tool as it
+        from tools import image_generation_selection as it
 
         with patch.object(it, "read_selection", return_value=None), \
              patch.object(it, "fal_key_is_configured", return_value=False), \
@@ -157,7 +157,7 @@ class TestImageFalStrictSelection:
             assert it._resolve_managed_fal_gateway() is MANAGED
 
     def test_check_fal_api_key_reflects_selection(self):
-        from tools import image_generation_tool as it
+        from tools import image_generation_selection as it
 
         with patch.object(it, "read_selection", return_value="fal"), \
              patch.object(it, "fal_key_is_configured", return_value=False), \

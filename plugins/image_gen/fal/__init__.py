@@ -30,10 +30,10 @@ class FalImageGenProvider(StaticImageGenProvider):
 
     def is_available(self) -> bool:
         # Direct FAL_KEY or a managed Nous fal-queue origin, per the legacy module.
-        import tools.image_generation_tool as _it
+        from tools.image_generation_selection import check_fal_api_key
 
         try:
-            return bool(_it.check_fal_api_key())
+            return bool(check_fal_api_key())
         except Exception:
             return False
 

@@ -22,7 +22,7 @@ class TestPluginDispatch:
         plugin whose generate() lacks **kwargs never sees it."""
         from agent.image_gen_provider import ImageGenProvider
         from hermes_cli import plugins as plugins_module
-        from tools import image_generation_tool
+        from tools import image_generation_selection, image_generation_tool
 
         seen = {}
 
@@ -44,7 +44,7 @@ class TestPluginDispatch:
 
         monkeypatch.setenv("HERMES_HOME", str(tmp_path))
         image_gen_registry.register_provider(_Recorder())
-        monkeypatch.setattr(image_generation_tool, "_read_configured_image_provider", lambda: "recorder")
+        monkeypatch.setattr(image_generation_selection, "_read_configured_image_provider", lambda: "recorder")
         monkeypatch.setattr(plugins_module, "_ensure_plugins_discovered", lambda **kwargs: None)
 
         result = json.loads(image_generation_tool._handle_image_generate(
@@ -124,18 +124,18 @@ class TestPluginDispatch:
 
     def test_deepinfra_key_alone_does_not_select_image_backend(self, monkeypatch):
         """DeepInfra chat credentials do not imply consent to image billing."""
-        from tools import image_generation_tool
+        from tools import image_generation_selection, image_generation_tool
 
         monkeypatch.setenv("DEEPINFRA_API_KEY", "«redacted:sk-…»")
         monkeypatch.delenv("FAL_KEY", raising=False)
-        monkeypatch.setattr(image_generation_tool, "_read_configured_image_provider", lambda: None)
+        monkeypatch.setattr(image_generation_selection, "_read_configured_image_provider", lambda: None)
         assert image_generation_tool._dispatch_to_plugin_provider("a cat", "square") is None
 
     def test_requirements_ignore_unselected_paid_plugin(self, monkeypatch):
-        from tools import image_generation_tool
+        from tools import image_generation_selection
 
-        monkeypatch.setattr(image_generation_tool, "check_fal_api_key", lambda: False)
+        monkeypatch.setattr(image_generation_selection, "check_fal_api_key", lambda: False)
         monkeypatch.setattr(
-            image_generation_tool, "_read_configured_image_provider", lambda: None
+            image_generation_selection, "_read_configured_image_provider", lambda: None
         )
-        assert image_generation_tool.check_image_generation_requirements() is False
+        assert image_generation_selection.check_image_generation_requirements() is False

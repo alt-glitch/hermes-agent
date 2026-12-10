@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-import tools.video_generation_tool as vt
+import tools.video_generation_selection as vt
 
 # Every axis the video_generate render reads from capabilities().
 CAPABILITY_AXES = (
