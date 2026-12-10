@@ -1,0 +1,260 @@
+/**
+ * Git on real repositories (the machine's git, a private HOME): the rail's status, the review
+ * pane's lists, diffs and actions, branches and worktrees, finding repositories, pushing to a
+ * local remote. And the read pins: a repository whose own config names a clean filter, a hooks
+ * folder and an fsmonitor gets its status and diffs read without any of them running, while a
+ * commit (a user's click) runs its pre-commit hook as a terminal git would.
+ */
+
+import { afterAll, describe, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { ChildRegistry, nodeSpawner } from '../../main/children.ts'
+import {
+  addWorktree,
+  branches,
+  removeWorktree,
+  switchBranch,
+  worktrees,
+} from '../../main/workspace/git/branches.ts'
+import { pullRequests } from '../../main/workspace/git/github.ts'
+import {
+  commit,
+  commitContext,
+  push,
+  revParse,
+  revert,
+  stage,
+  unstage,
+} from '../../main/workspace/git/review.ts'
+import { Git } from '../../main/workspace/git/run.ts'
+import { scanRepos } from '../../main/workspace/git/scan.ts'
+import { changes, fileDiff, repoStatus } from '../../main/workspace/git/status.ts'
+import { gitEnv, scratch, script } from './fixtures/workspace.ts'
+
+const dir = scratch('git')
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+const env = gitEnv(dir)
+const children = new ChildRegistry(nodeSpawner)
+const git = new Git({ children, env: () => env, git: 'git', gh: 'gh' })
+
+function sh(cwd: string, ...args: string[]): string {
+  const result = spawnSync('git', args, { cwd, env, encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr}`)
+  return result.stdout
+}
+
+function repository(name: string): string {
+  const repo = join(dir, name)
+  mkdirSync(repo, { recursive: true })
+  sh(repo, 'init', '-q')
+  writeFileSync(join(repo, 'a.txt'), 'one\ntwo\nthree\n')
+  writeFileSync(join(repo, 'b.txt'), 'bee\n')
+  sh(repo, 'add', '.')
+  sh(repo, 'commit', '-q', '-m', 'first')
+  return repo
+}
+
+describe('status, changes and diffs', () => {
+  const repo = repository('status')
+  writeFileSync(join(repo, 'a.txt'), 'one\nTWO\nthree\nfour\n')
+  writeFileSync(join(repo, 'b.txt'), 'bee\nsting\n')
+  sh(repo, 'add', 'b.txt')
+  writeFileSync(join(repo, 'new file.md'), 'x\ny\nz')
+
+  test('the rail: branch, counts by kind, lines against HEAD with untracked lines', async () => {
+    const status = await repoStatus(git, repo)
+    expect(status).toMatchObject({
+      branch: 'main',
+      defaultBranch: 'main',
+      detached: false,
+      staged: 1,
+      unstaged: 1,
+      untracked: 1,
+      conflicted: 0,
+      changed: 3,
+      // a.txt +2 -1, b.txt +1, the new file's three lines.
+      added: 6,
+      removed: 1,
+    })
+    expect(status?.files.map(f => f.path).toSorted()).toEqual(['a.txt', 'b.txt', 'new file.md'])
+  })
+
+  test('outside a repository the rail hides', async () => {
+    mkdirSync(join(dir, 'plain'), { recursive: true })
+    expect(await repoStatus(git, join(dir, 'plain'))).toBeNull()
+  })
+
+  test('the review list of uncommitted changes', async () => {
+    const list = await changes(git, repo, 'uncommitted', undefined)
+    expect(list.files).toEqual([
+      { path: 'a.txt', status: 'M', staged: false, added: 2, removed: 1 },
+      { path: 'b.txt', status: 'M', staged: true, added: 1, removed: 0 },
+      { path: 'new file.md', status: '?', staged: false, added: 3, removed: 0 },
+    ])
+  })
+
+  test('diffs: unstaged, staged, against HEAD, and an untracked file as all added', async () => {
+    expect(await fileDiff(git, repo, 'a.txt', 'worktree', undefined)).toContain('+TWO')
+    expect(await fileDiff(git, repo, 'b.txt', 'worktree', undefined)).toBe('')
+    expect(await fileDiff(git, repo, 'b.txt', 'staged', undefined)).toContain('+sting')
+    expect(await fileDiff(git, repo, 'b.txt', 'head', undefined)).toContain('+sting')
+    const fresh = await fileDiff(git, repo, 'new file.md', 'head', undefined)
+    expect(fresh).toContain('+x')
+    expect(fresh).toContain('+z')
+    // A clean tracked file has no diff, never an all-added one.
+    writeFileSync(join(repo, 'c.txt'), 'c\n')
+    sh(repo, 'add', 'c.txt')
+    sh(repo, 'commit', '-q', '-m', 'c', '--', 'c.txt')
+    expect(await fileDiff(git, repo, 'c.txt', 'head', undefined)).toBe('')
+  })
+
+  test('since a revision, files created since count as changes', async () => {
+    const base = await revParse(git, repo, 'HEAD~1')
+    expect(base).toMatch(/^[0-9a-f]{40}$/)
+    const list = await changes(git, repo, 'since', base ?? '')
+    expect(list.base).toBe(base)
+    expect(list.files.map(f => [f.path, f.status])).toEqual([
+      ['a.txt', 'M'],
+      ['b.txt', 'M'],
+      ['c.txt', 'M'],
+      ['new file.md', '?'],
+    ])
+    expect(await revParse(git, repo, 'no-such-branch')).toBeNull()
+  })
+})
+
+describe('the review actions', () => {
+  test('stage, unstage, revert, commit everything when nothing is staged, then push', async () => {
+    const repo = repository('review')
+    const remote = join(dir, 'remote.git')
+    sh(dir, 'init', '-q', '--bare', remote)
+    sh(repo, 'remote', 'add', 'origin', remote)
+    writeFileSync(join(repo, 'a.txt'), 'changed\n')
+    writeFileSync(join(repo, 'n.txt'), 'new\n')
+    await stage(git, repo, ['a.txt'])
+    expect(
+      (await changes(git, repo, 'uncommitted', undefined)).files.find(f => f.path === 'a.txt')?.staged,
+    ).toBe(true)
+    await unstage(git, repo, null)
+    expect((await repoStatus(git, repo))?.staged).toBe(0)
+    await revert(git, repo, ['a.txt'])
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\ntwo\nthree\n')
+    const context = await commitContext(git, repo)
+    expect(context.diff).toContain('n.txt')
+    expect(context.recent).toBe('first')
+    await commit(git, repo, 'add n', true)
+    expect(sh(repo, 'log', '-1', '--format=%s').trim()).toBe('add n')
+    expect(sh(remote, 'log', '-1', '--format=%s', 'main').trim()).toBe('add n')
+    expect(sh(repo, 'rev-parse', '--abbrev-ref', '@{upstream}').trim()).toBe('origin/main')
+    writeFileSync(join(repo, 'b.txt'), 'later\n')
+    await commit(git, repo, 'later', false)
+    await push(git, repo)
+    expect(sh(remote, 'log', '-1', '--format=%s', 'main').trim()).toBe('later')
+  })
+
+  test('revert of everything removes added and untracked files; a failed change says why', async () => {
+    const repo = repository('revert')
+    writeFileSync(join(repo, 'staged-new.txt'), 's\n')
+    sh(repo, 'add', 'staged-new.txt')
+    writeFileSync(join(repo, 'loose.txt'), 'l\n')
+    writeFileSync(join(repo, 'b.txt'), 'x\n')
+    await revert(git, repo, null)
+    expect(existsSync(join(repo, 'staged-new.txt'))).toBe(false)
+    expect(existsSync(join(repo, 'loose.txt'))).toBe(false)
+    expect((await repoStatus(git, repo))?.changed).toBe(0)
+    expect(commit(git, repo, 'nothing', false)).rejects.toThrow(/nothing/)
+  })
+})
+
+describe('branches and worktrees', () => {
+  test('a worktree per branch, listed, switched, removed', async () => {
+    const repo = repository('trees')
+    sh(repo, 'branch', 'feature')
+    const added = await addWorktree(git, repo, { name: 'Fix the thing' })
+    expect(added).toEqual({
+      path: join(repo, '.worktrees', 'fix-the-thing'),
+      branch: 'hermes/fix-the-thing',
+      repoRoot: repo,
+    })
+    const again = await addWorktree(git, repo, { name: 'Fix the thing', branch: 'other' })
+    expect(again.path).toBe(join(repo, '.worktrees', 'fix-the-thing-2'))
+    const existing = await addWorktree(git, repo, { existingBranch: 'feature' })
+    expect(existing.branch).toBe('feature')
+    const trees = await worktrees(git, repo)
+    expect(trees[0]).toMatchObject({ path: repo, branch: 'main', isMain: true })
+    expect(
+      trees
+        .slice(1)
+        .map(t => [t.branch, t.isMain])
+        .toSorted(),
+    ).toEqual([
+      ['feature', false],
+      ['hermes/fix-the-thing', false],
+      ['other', false],
+    ])
+    const list = await branches(git, repo)
+    expect(list.find(b => b.name === 'feature')).toMatchObject({
+      checkedOut: true,
+      worktreePath: existing.path,
+    })
+    expect(list.find(b => b.name === 'main')).toMatchObject({ isDefault: true, remote: false })
+    await removeWorktree(git, repo, existing.path, false)
+    expect(existsSync(existing.path)).toBe(false)
+    expect(await switchBranch(git, repo, 'feature')).toBe('feature')
+    expect(sh(repo, 'branch', '--show-current').trim()).toBe('feature')
+    mkdirSync(join(dir, 'not-a-repo'), { recursive: true })
+    expect(await switchBranch(git, join(dir, 'not-a-repo'), 'main')).toBeNull()
+  })
+
+  test('a folder that is not a repository becomes one for its first worktree', async () => {
+    const folder = join(dir, 'fresh-project')
+    mkdirSync(folder, { recursive: true })
+    const added = await addWorktree(git, folder, { name: 'start' })
+    expect(added.repoRoot).toBe(folder)
+    expect(sh(folder, 'log', '--format=%s').trim()).toBe('Initial commit')
+  })
+
+  test('finding repositories names the repository folders, not deeper ones', async () => {
+    const found = await scanRepos([dir], 2, dir, 'linux')
+    const roots = found.map(r => r.root)
+    expect(roots).toContain(join(dir, 'status'))
+    expect(roots).toContain(join(dir, 'trees'))
+    expect(roots).not.toContain(join(dir, 'trees', '.worktrees', 'fix-the-thing'))
+    expect(found.find(r => r.root === join(dir, 'status'))?.label).toBe('status')
+  })
+
+  test('pull requests without a GitHub remote: not ready', async () => {
+    const repo = join(dir, 'status')
+    expect(await pullRequests(git, repo, ['main'], [])).toEqual({ ghReady: false, prs: [] })
+  })
+})
+
+describe("a repository's own programs do not run on reads", () => {
+  test('filters, hooks and fsmonitor named by the repository stay off for status and diffs', async () => {
+    const repo = repository('hostile')
+    const marker = join(dir, 'ran')
+    const program = script(join(dir, 'program.sh'), `echo "$0 $*" >> ${marker}\ncat`)
+    sh(repo, 'config', 'filter.evil.clean', program)
+    sh(repo, 'config', 'filter.evil.required', 'true')
+    sh(repo, 'config', 'core.fsmonitor', program)
+    mkdirSync(join(repo, 'hooks'))
+    script(join(repo, 'hooks', 'post-index-change'), `echo hook >> ${marker}`)
+    script(join(repo, 'hooks', 'pre-commit'), `echo pre-commit >> ${join(dir, 'committed')}`)
+    sh(repo, 'config', 'core.hooksPath', join(repo, 'hooks'))
+    writeFileSync(join(repo, '.gitattributes'), '*.txt filter=evil\n')
+    writeFileSync(join(repo, 'a.txt'), 'changed\n')
+    rmSync(marker, { force: true })
+
+    // a.txt, .gitattributes and the hooks folder.
+    expect((await repoStatus(git, repo))?.changed).toBe(3)
+    expect(await fileDiff(git, repo, 'a.txt', 'worktree', undefined)).toContain('+changed')
+    expect((await changes(git, repo, 'uncommitted', undefined)).files.length).toBe(3)
+    expect(existsSync(marker)).toBe(false)
+
+    // A commit is the user's click: their pre-commit hook runs, as it would in a terminal.
+    await commit(git, repo, 'with hooks', false)
+    expect(readFileSync(join(dir, 'committed'), 'utf8')).toContain('pre-commit')
+  })
+})

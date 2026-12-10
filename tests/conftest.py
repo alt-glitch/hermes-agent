@@ -22,3 +22,13 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             allowed = set(mark.args)
             if _HOST not in allowed and not ("posix" in allowed and _HOST != "windows"):
                 item.add_marker(pytest.mark.skip(reason=f"runs only on {', '.join(sorted(allowed))}"))
+
+
+@pytest.fixture(autouse=True)
+def _process_home_unpinned():
+    """An entry point pins the home its process serves. A test that runs one in-process must not
+    leave that pin for the next test, which would then read the wrong home."""
+    yield
+    from hermes.core import home
+
+    home.set_process_home(None)

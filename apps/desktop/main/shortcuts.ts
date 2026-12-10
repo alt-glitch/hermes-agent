@@ -20,14 +20,18 @@ export type ShortcutAction =
   | { readonly kind: 'command'; readonly command: AppCommand }
   | { readonly kind: 'zoom'; readonly step: -1 | 0 | 1 }
   | { readonly kind: 'devtools' }
-  /** F12: claimed so Chromium's own DevTools binding never fires. */
+  /** A key the page must not see (an auto-repeated ⌘W or ⌘R from the app that lost focus). */
   | { readonly kind: 'swallow' }
 
 const COMMAND_KEYS: Readonly<Record<string, AppCommand>> = { w: 'close-tab', r: 'reload', f: 'find' }
 
-export function shortcutFor(input: KeyInput, platform: Platform): ShortcutAction | null {
+/**
+ * `f12`: F12 toggles DevTools, as in `main`; with Settings > Advanced "Disable F12" it is the
+ * page's key like any other.
+ */
+export function shortcutFor(input: KeyInput, platform: Platform, f12 = true): ShortcutAction | null {
   if (input.type !== 'keyDown') return null
-  if (input.key === 'F12') return { kind: 'swallow' }
+  if (input.key === 'F12') return f12 ? { kind: 'devtools' } : null
   const mod = platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
   if (!mod) return null
   const key = input.key.toLowerCase()

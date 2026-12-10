@@ -42,7 +42,8 @@ const parts = (v: string): number[] =>
     .slice(0, 3)
     .map(n => Number.parseInt(n, 10) || 0)
 
-const newer = (next: string, current: string): boolean => {
+/** Whether version `next` is above `current` (major.minor.patch; anything after is ignored). */
+export const newer = (next: string, current: string): boolean => {
   const [a, b] = [parts(next), parts(current)]
   for (let i = 0; i < 3; i += 1) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
   return false

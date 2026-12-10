@@ -8,44 +8,25 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { channels } from '@hermes/desktop-ipc'
 import type { ChannelName } from '@hermes/desktop-ipc'
-import { alive, App, describeProcess, pressKeys, stopStandins, TMP, until } from './harness.ts'
+import { alive, App, describeProcess, Driver, pressKeys, stopStandins, TMP, until } from './harness.ts'
+import { featureRows } from './rows.ts'
 import type { Page } from './harness.ts'
 
 let app: App
 let page: Page
 let firstWindowMs = 0
 
-const invoke = <T>(channel: string, params?: unknown): Promise<T> =>
-  page.eval<T>(
-    `window.hermes.invoke(${JSON.stringify(channel)}${params === undefined ? '' : `, ${JSON.stringify(params)}`})`,
-  )
-const send = (channel: string, params?: unknown): Promise<void> =>
-  page.eval(
-    `window.hermes.send(${JSON.stringify(channel)}${params === undefined ? '' : `, ${JSON.stringify(params)}`})`,
-  )
-/** An invoke the main process must refuse; resolves with its error message. */
-const refused = (channel: string, params: unknown): Promise<string> =>
-  page.eval<string>(
-    `(async () => window.hermes.invoke(${JSON.stringify(channel)}, ${JSON.stringify(params)}))().then(() => 'accepted', e => String(e.message))`,
-  )
-/** A send main must refuse: the refusal lands in desktop.log. */
-const refusedSend = async (channel: string, params: unknown): Promise<void> => {
-  await send(channel, params)
-  const log = join(app.home, 'logs', 'desktop.log')
-  await until(
-    () => (readFileSync(log, 'utf8').includes(`refused ${channel}`) ? true : null),
-    5000,
-    `refused ${channel}`,
-  )
-}
-const pushes = (channel: string): Promise<unknown[]> =>
-  page.eval<unknown[]>(
-    `window.received.filter(r => r.channel === ${JSON.stringify(channel)}).map(r => r.payload)`,
-  )
+let d: Driver
+const invoke = <T>(channel: string, params?: unknown): Promise<T> => d.invoke<T>(channel, params)
+const send = (channel: string, params?: unknown): Promise<void> => d.send(channel, params)
+const refused = (channel: string, params: unknown): Promise<string> => d.refused(channel, params)
+const refusedSend = (channel: string, params: unknown): Promise<void> => d.refusedSend(channel, params)
+const pushes = (channel: string): Promise<unknown[]> => d.pushes(channel)
 
 beforeAll(async () => {
   app = await App.launch()
   page = await app.firstPage()
+  d = new Driver(app, page)
   firstWindowMs = performance.now() - app.startedAt
 })
 
@@ -67,7 +48,7 @@ describe('the app', () => {
   })
 
   // Every channel of the table must appear here, so a new channel cannot skip this test.
-  const roundTrips: Record<ChannelName, () => Promise<void>> = {
+  const coreRows: Partial<Record<ChannelName, () => Promise<void>>> = {
     'backend.connect': async () => {
       const result = await invoke<{
         ok: boolean
@@ -77,7 +58,7 @@ describe('the app', () => {
       expect(result.connection.profile).toBe('default')
       // The renderer can dial the backend with what it got.
       const reply = await page.eval<string>(`new Promise((resolve, reject) => {
-        const ws = new WebSocket(${JSON.stringify(result.connection.wsUrl)} + '?token=' + ${JSON.stringify(result.connection.token)})
+        const ws = new WebSocket(${JSON.stringify(result.connection.wsUrl)}, ['hermes.wire.v1', 'hermes.token.' + ${JSON.stringify(result.connection.token)}])
         ws.onopen = () => ws.send('ping')
         ws.onmessage = e => { resolve(String(e.data)); ws.close() }
         ws.onerror = () => reject(new Error('websocket failed'))
@@ -217,6 +198,7 @@ describe('the app', () => {
         keepAwake: 'off',
         zoomLevel: 0,
         backgroundPrestage: true,
+        disableF12: false,
       } as never)
     },
     'settings.set': async () => {
@@ -261,6 +243,11 @@ describe('the app', () => {
     'log.reveal': async () => {
       await refusedSend('log.reveal', { now: true })
     },
+  }
+
+  const roundTrips: Partial<Record<ChannelName, () => Promise<void>>> = {
+    ...coreRows,
+    ...featureRows(() => d),
   }
 
   test('the round-trip table covers every channel', () => {

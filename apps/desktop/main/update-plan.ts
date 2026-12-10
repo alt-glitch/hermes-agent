@@ -3,11 +3,17 @@
  * stamp's `updateMechanism`, the platform, whether it runs as an AppImage, and the feed baked in.
  */
 
-import { darwinFeed, feedChannelOf, linuxFeed } from '../packaging/feed.ts'
+import { darwinFeed, feedChannelOf, linuxFeed, windowsFeed } from '../packaging/feed.ts'
 import type { Identity } from './identity.ts'
 
 export type UpdatePlan =
   | { readonly kind: 'feed'; readonly url: string; readonly channel: string }
+  /** Windows MSIX from an `.appinstaller` feed (`update-windows.ts`). */
+  | { readonly kind: 'app-installer'; readonly descriptorUrl: string }
+  /** The Microsoft Store package. */
+  | { readonly kind: 'store' }
+  /** An install the installer made: `hermes update` takes over (`update-handoff.ts`). */
+  | { readonly kind: 'handoff' }
   | { readonly kind: 'none'; readonly reason: string }
 
 export interface PlanFacts {
@@ -31,16 +37,22 @@ export function updatePlan(facts: PlanFacts): UpdatePlan {
   if (facts.stamp?.source === 'commit-build' || mechanism === 'external') {
     return { kind: 'none', reason: 'This build is updated outside the app.' }
   }
-  if (mechanism === 'microsoft-store')
-    return { kind: 'none', reason: 'The Microsoft Store updates this app.' }
-  if (mechanism !== 'electron-updater') {
+  if (mechanism === 'microsoft-store') return { kind: 'store' }
+  if (mechanism === 'self') return { kind: 'handoff' }
+  if (mechanism !== 'electron-updater' && mechanism !== 'app-installer') {
     return {
       kind: 'none',
-      reason: `Updates for this install are run by \`hermes update\` (${String(mechanism ?? 'no stamp')}).`,
+      reason: `This build does not say how it updates (${String(mechanism ?? 'no stamp')}).`,
     }
   }
   if (identity.feedBase === null || identity.channel === null)
     return { kind: 'none', reason: 'This build has no update feed.' }
+  if (facts.platform === 'win32') {
+    if (mechanism !== 'app-installer' || identity.light || identity.msix === null)
+      return { kind: 'none', reason: 'This Windows build has no App Installer feed.' }
+    const feed = windowsFeed(channel)
+    return { kind: 'app-installer', descriptorUrl: `${identity.feedBase}/${feed.directory}/${feed.fileName}` }
+  }
   if (facts.platform === 'darwin') {
     return {
       kind: 'feed',
@@ -57,5 +69,5 @@ export function updatePlan(facts: PlanFacts): UpdatePlan {
       channel,
     }
   }
-  return { kind: 'none', reason: 'Windows updates through App Installer.' }
+  return { kind: 'none', reason: `No update mechanism for ${facts.platform}.` }
 }

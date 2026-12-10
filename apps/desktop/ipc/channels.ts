@@ -21,42 +21,20 @@ import type {
   AppCommand,
   NotificationClick,
   PickedFile,
-  ProfileId,
   UpdateStatus,
   WindowState,
 } from './types.ts'
-import { PROFILE_ID_PATTERN } from './types.ts'
+import { invoke, out, path, profileId, push, send } from './define.ts'
+import { editChannels } from './features/edit.ts'
+import { powerChannels } from './features/power.ts'
+import { fsChannels } from './features/fs.ts'
+import { gitChannels } from './features/git.ts'
+import { preferencesChannels } from './features/preferences.ts'
+import { connectionsChannels } from './features/connections.ts'
+import { runtimeChannels } from './features/runtime.ts'
+import { terminalChannels } from './features/terminal.ts'
+import { windowChannels } from './features/windows.ts'
 
-/** Carries the type of a value main produces; never inspected at run time. */
-export interface Out<T> {
-  readonly __out?: T
-}
-const out = <T>(): Out<T> => ({})
-
-export interface InvokeChannel<P, R> {
-  readonly kind: 'invoke'
-  readonly params: s.Schema<P>
-  readonly result: Out<R>
-}
-export interface SendChannel<P> {
-  readonly kind: 'send'
-  readonly params: s.Schema<P>
-}
-export interface PushChannel<P> {
-  readonly kind: 'push'
-  readonly payload: Out<P>
-}
-
-const invoke = <P, R>(params: s.Schema<P>, result: Out<R>): InvokeChannel<P, R> => ({
-  kind: 'invoke',
-  params,
-  result,
-})
-const send = <P>(params: s.Schema<P>): SendChannel<P> => ({ kind: 'send', params })
-const push = <P>(payload: Out<P>): PushChannel<P> => ({ kind: 'push', payload })
-
-const profileId = s.string({ pattern: PROFILE_ID_PATTERN }) as s.Schema<ProfileId>
-const path = s.string({ min: 1, max: 4096 })
 const fileFilters = s.optional(
   s.array(
     s.object({ name: s.string({ max: 200 }), extensions: s.array(s.string({ max: 32 }), { max: 64 }) }),
@@ -66,7 +44,7 @@ const fileFilters = s.optional(
   ),
 )
 
-export const channels = {
+export const coreChannels = {
   // The backend: main finds or starts it; the renderer dials it with what `backend.connect` returns.
   'backend.status': invoke(s.none, out<BackendStatus>()),
   'backend.connect': invoke(s.object({ profile: s.optional(profileId) }), out<ConnectResult>()),
@@ -153,6 +131,7 @@ export const channels = {
       keepAwake: s.optional(s.literal('off', 'while-working', 'always')),
       zoomLevel: s.optional(s.number({ min: -9, max: 9 })),
       backgroundPrestage: s.optional(s.boolean),
+      disableF12: s.optional(s.boolean),
     }),
     out<DesktopSettings>(),
   ),
@@ -173,6 +152,20 @@ export const channels = {
     }),
   ),
   'log.reveal': send(s.none),
+} as const
+
+/** Every channel: the core rows above and each feature's own table. */
+export const channels = {
+  ...coreChannels,
+  ...runtimeChannels,
+  ...preferencesChannels,
+  ...editChannels,
+  ...powerChannels,
+  ...windowChannels,
+  ...connectionsChannels,
+  ...terminalChannels,
+  ...gitChannels,
+  ...fsChannels,
 } as const
 
 export type Channels = typeof channels

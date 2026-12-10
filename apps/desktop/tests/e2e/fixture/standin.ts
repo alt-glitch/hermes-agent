@@ -2,7 +2,7 @@
  * The stand-in backend for end-to-end tests, playing `hermes [--profile P] gateway ensure --json`.
  *
  * It starts (once per profile, detached, like the real gateway) a tiny server that accepts a
- * WebSocket at /api/ws when the token matches and answers `ping` with `pong`, then prints the
+ * WebSocket the way rpc's server does (token as a subprotocol) and answers `ping` with `pong`, then prints the
  * ready verdict. Knobs, from the environment:
  * - STANDIN_DIR: where it records its state and the pid of every ensure run (default HERMES_HOME).
  * - STANDIN_ENSURE_DELAY_MS: the ensure client waits this long first (a slow start).
@@ -29,7 +29,17 @@ if (args[0] === 'serve') {
     fetch(request, srv) {
       last = Date.now()
       const url = new URL(request.url)
-      if (url.pathname === '/api/ws' && url.searchParams.get('token') === token && srv.upgrade(request))
+      // rpc's handshake (src/hermes/rpc/_ws.py): subprotocols `hermes.wire.v1` and
+      // `hermes.token.<token>`, any path; the server picks `hermes.wire.v1`.
+      const offered = new Set(
+        (request.headers.get('sec-websocket-protocol') ?? '').split(',').map(p => p.trim()),
+      )
+      if (
+        url.pathname !== '/health' &&
+        offered.has('hermes.wire.v1') &&
+        offered.has(`hermes.token.${token}`) &&
+        srv.upgrade(request, { headers: { 'Sec-WebSocket-Protocol': 'hermes.wire.v1' } })
+      )
         return undefined
       return new Response(url.pathname === '/health' ? 'ok' : 'no', {
         status: url.pathname === '/health' ? 200 : 403,
@@ -96,6 +106,6 @@ if (args[0] === 'serve') {
   if (state === null) process.exit(1)
   const origin = `http://127.0.0.1:${state.port}`
   process.stdout.write(
-    `${JSON.stringify({ state: 'ready', endpoint: { ws_url: `ws://127.0.0.1:${state.port}/api/ws`, http_origin: origin }, token: state.token })}\n`,
+    `${JSON.stringify({ state: 'ready', endpoint: { ws_url: `ws://127.0.0.1:${state.port}/`, http_origin: origin }, token: state.token })}\n`,
   )
 }
