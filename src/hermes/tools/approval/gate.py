@@ -204,7 +204,7 @@ def _ask_person(run: _Run, state: ApprovalState) -> None:
     if not one_shot and decision in ("session", "always"):
         state.session_keys.update(ask.keys)
         if decision == "always":
-            remember_always(run.ctx, ask.keys)
+            remember_always(run.ctx.home.path, ask.keys)
     state.denials = 0
     run.fire(Event.GRANTED, Allow(text.USER_APPROVED.format(description=ask.description)))
 
