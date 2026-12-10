@@ -1,0 +1,113 @@
+{
+ "terminal": {
+  "name": "terminal",
+  "description": "Run shell commands on the OS/shell/backend named in your environment section. The cwd and env persist between calls: activate a virtualenv or export once. Output is truncated, full text saved to a file; never pipe through head/tail just to shorten output.\n\nForeground (default) returns when done; to wait a fixed time, sleep in the foreground, never a background or polling loop. Health-check background servers separately; use process_manage for jobs. Trust the result's \"cwd\" after a cd.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "command": {
+     "type": "string"
+    },
+    "background": {
+     "type": "boolean",
+     "description": "Only for commands that must keep running after this call returns; returns a session_id.",
+     "default": false
+    },
+    "timeout": {
+     "type": "integer",
+     "description": "Max seconds (default 180, foreground max 600). Finishing early returns at once, so set it generously. Above 600s the command runs as a tracked background process with notify_on_complete=true (the result says so; do not re-run it).",
+     "minimum": 1
+    },
+    "workdir": {
+     "type": "string",
+     "description": "Absolute working directory for this command only."
+    },
+    "pty": {
+     "type": "boolean",
+     "description": "With background=true: pseudo-terminal for interactive CLIs (REPLs, coding agents); drive it with process_manage write/submit. Local backend only.",
+     "default": false
+    },
+    "notify": {
+     "description": "With background=true. true: one notification on exit; use it for anything that ends (builds, tests, deploys), or the job runs silently. ['pattern', ...]: notify when a line matches, only for one-shot readiness on processes that never exit; rate-limited. Omit for servers/daemons.",
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     ]
+    },
+    "heartbeat": {
+     "type": "integer",
+     "minimum": 0,
+     "default": 0,
+     "description": "With background=true: also notify every N seconds (min 60) with new output; quiet ticks are skipped. For bounded jobs you must react to mid-run, never servers. Implies notify=true; 0 = off."
+    },
+    "persist_on_release": {
+     "type": "boolean",
+     "default": false,
+     "description": "With background=true: survive session end, /new, compression and other cleanup (not host exit). Only for jobs the user explicitly wants to outlive the conversation."
+    }
+   },
+   "required": [
+    "command"
+   ]
+  }
+ },
+ "process_manage": {
+  "name": "process_manage",
+  "description": "Poll, wait on, send input to, or kill terminal(background=true) processes. Completed results remain retrievable by session_id when resuming their owning conversation (up to 7 days, newest 64 results per profile; rolling output tail). poll: status + new output. log: full output, paged. wait: block until exit or timeout (partial output on timeout). write vs submit: submit appends Enter — use it to answer prompts; write sends raw bytes, no newline. close: EOF stdin. kill: terminate. handoff (subagents only): transfer a running process you started to your parent agent, which then receives its completion; `data` = one sentence on its purpose. Subagent-owned processes are otherwise killed when the subagent finishes and their notifications never reach the parent.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "list",
+      "poll",
+      "log",
+      "wait",
+      "kill",
+      "write",
+      "submit",
+      "close",
+      "handoff"
+     ]
+    },
+    "session_id": {
+     "type": "string",
+     "description": "From terminal background output; any unique prefix works ('4dae' for proc_4dae56ca81f6). Required except for 'list'."
+    },
+    "data": {
+     "type": "string",
+     "description": "Stdin text for write/submit; purpose sentence for handoff."
+    },
+    "timeout": {
+     "type": "integer",
+     "description": "Max seconds for 'wait'.",
+     "minimum": 1
+    },
+    "offset": {
+     "type": "integer",
+     "description": "Log line offset (default: last 200)."
+    },
+    "acknowledge": {
+     "type": "boolean",
+     "description": "'poll' on an exited process: you handled its result, so skip its notify_on_complete turn."
+    },
+    "limit": {
+     "type": "integer",
+     "description": "Max log lines.",
+     "minimum": 1
+    }
+   },
+   "required": [
+    "action"
+   ]
+  }
+ }
+}
