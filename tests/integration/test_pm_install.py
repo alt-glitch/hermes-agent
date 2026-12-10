@@ -189,8 +189,11 @@ def test_env_and_doctor_report_the_install(installed: Path) -> None:
     env = json.loads(pm(installed, "env").stdout)
     assert env["PLAYWRIGHT_BROWSERS_PATH"] == str(installed / "store")
     assert str(installed / "store" / "ripgrep-15.0.0-linux-x64") in env["PATH"].split(os.pathsep)
+    # Running the store Python writes bytecode into its own tree; that is not tampering.
+    python = next((installed / "store").glob("python-*")) / "bin" / "python3"
+    subprocess.run([str(python), "-c", "import csv, difflib, fractions, statistics"], check=True)
     doctor = pm(installed, "doctor").stdout.splitlines()
-    assert "✓ ripgrep 15.0.0" in doctor and "? gh: not installed" not in doctor
+    assert "✓ ripgrep 15.0.0" in doctor and "✓ python 3.14.9+20261021" in doctor
     assert doctor[-1].startswith("✓ uv cache:")
 
 

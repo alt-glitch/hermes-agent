@@ -226,7 +226,10 @@ def hash_file(path: Path) -> str:
 
 
 def tree_digest(root: Path) -> str:
-    """sha256 over the tree's sorted (relative path, kind, mode bit, content or link) records."""
+    """sha256 over the tree's sorted (relative path, kind, mode bit, content or link) records.
+    `__pycache__` directories are left out: any interpreter run from a store entry (the store
+    Python itself, a tool's embedded one) writes bytecode for what it imports, and that cache is
+    derived from the sources the digest covers."""
     import hashlib
 
     total = hashlib.sha256()
@@ -242,6 +245,8 @@ def _walk_records(root: Path, prefix: str) -> Iterator[tuple[str, str, str]]:
             if entry.is_symlink():
                 yield relative, "l", os.readlink(entry.path)
             elif entry.is_dir():
+                if entry.name == "__pycache__":
+                    continue
                 yield relative, "d", ""
                 yield from _walk_records(Path(entry.path), relative + "/")
             else:
