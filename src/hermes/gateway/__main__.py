@@ -18,6 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-p", "--profile")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--ensure", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--park-on-config-error", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--planned-stop", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     from hermes.core.home import resolve, set_process_home
@@ -32,8 +33,10 @@ def main(argv: list[str] | None = None) -> int:
             planned_stop(home, owner.pid)
         return 0
     set_process_home(home)
-    return run(home, os.environ, Options(replace=args.replace, verbosity=args.verbose, quiet=args.quiet,
-                                                   force=args.force, ensure=args.ensure))
+    code = run(home, os.environ, Options(replace=args.replace, verbosity=args.verbose, quiet=args.quiet,
+                                         force=args.force, ensure=args.ensure))
+    # launchd and Task Scheduler cannot be told "do not restart on 78": report it as a clean stop.
+    return 0 if code == 78 and args.park_on_config_error else code
 
 
 if __name__ == "__main__":

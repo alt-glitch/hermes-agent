@@ -137,7 +137,7 @@ def stop(ctx: Invocation) -> int:
     import signal
 
     from hermes.core.proc import send_signal
-    from hermes.gateway._service import active, installed, systemctl, unit_name
+    from hermes.gateway._service import active, control, installed
 
     if _hosted(ctx.home) is not None:
         from hermes.gateway import _fleet
@@ -146,7 +146,7 @@ def stop(ctx: Invocation) -> int:
         return 0
 
     if installed(ctx.home, ctx.environ) and active(ctx.home, ctx.environ):
-        result = systemctl(ctx.environ, "stop", unit_name(ctx.home, ctx.environ))  # else Restart=always revives it
+        result = control(ctx.home, ctx.environ, "stop")  # else the service manager revives it
         sys.stdout.write("✓ Stopped gateway for this profile\n" if result.returncode == 0 else
                          f"✗ Could not stop the gateway service: {result.stderr.strip()}\n")
         return 0 if result.returncode == 0 else 1
@@ -290,7 +290,7 @@ def uninstall(ctx: Invocation) -> int:
 
 def start(ctx: Invocation) -> int:
     from hermes.gateway import _fleet
-    from hermes.gateway._service import installed, systemctl, unit_name
+    from hermes.gateway._service import control, installed
 
     if not ctx.home.profile.is_default and _fleet.parked(ctx.home) and _fleet.serving(ctx.home) is not None:
         print(_fleet.unpark(ctx.home))
@@ -302,7 +302,7 @@ def start(ctx: Invocation) -> int:
     if not installed(ctx.home, ctx.environ):
         print("✗ Gateway service is not installed\n  Run: hermes gateway install")
         return 1
-    result = systemctl(ctx.environ, "start", unit_name(ctx.home, ctx.environ))
+    result = control(ctx.home, ctx.environ, "start")
     if result.returncode != 0:
         print(f"✗ Could not start the gateway service: {result.stderr.strip()}")
         return 1
@@ -311,10 +311,10 @@ def start(ctx: Invocation) -> int:
 
 
 def restart(ctx: Invocation) -> int:
-    """With a service: `systemctl restart`. Without one: stop the gateway that runs, then run one
+    """With a service: its manager restarts it. Without one: stop the gateway that runs, then run one
     here in the foreground, as `main` does (`--detach`: start it in the background instead)."""
     from hermes.gateway import _fleet
-    from hermes.gateway._service import installed, systemctl, unit_name
+    from hermes.gateway._service import control, installed
 
     if _hosted(ctx.home) is not None and not getattr(ctx.args, "force", False):
         print(_fleet.unpark(ctx.home) if _fleet.parked(ctx.home) else _fleet.restart_profile(ctx.home))
@@ -324,7 +324,7 @@ def restart(ctx: Invocation) -> int:
         if refused is not None:
             return refused
     if installed(ctx.home, ctx.environ):
-        result = systemctl(ctx.environ, "restart", unit_name(ctx.home, ctx.environ))
+        result = control(ctx.home, ctx.environ, "restart")
         print("✓ Service restarted" if result.returncode == 0 else
               f"✗ Could not restart the gateway service: {result.stderr.strip()}")
         return 0 if result.returncode == 0 else 1

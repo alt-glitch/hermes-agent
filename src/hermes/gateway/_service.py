@@ -1,4 +1,6 @@
-"""The gateway as a systemd user service (Linux): the unit `main` installs, and the verbs on it.
+"""The gateway as a login service: a systemd user unit on Linux (here), a launchd agent on macOS
+and a Scheduled Task on Windows (`_service_other`), behind one set of verbs (`installed`,
+`active`, `control`, `install`, `uninstall`).
 
 Unit name: `hermes-gateway.service` for the default profile of the default root (`~/.hermes`),
 `hermes-gateway-<profile>.service` for `<root>/profiles/<profile>`, else
@@ -81,19 +83,50 @@ def systemctl(environ: Mapping[str, str], *args: str) -> subprocess.CompletedPro
                           check=False)
 
 
+def manager() -> str:
+    return "launchd" if sys.platform == "darwin" else "windows" if sys.platform == "win32" else "systemd"
+
+
 def installed(home: Home, environ: Mapping[str, str]) -> bool:
+    from hermes.gateway import _service_other as other
+
+    match manager():
+        case "launchd":
+            return other.launchd_path(home, environ).exists()
+        case "windows":
+            return other.task_path(home).exists()
     return sys.platform.startswith("linux") and unit_path(home, environ).exists()
 
 
 def active(home: Home, environ: Mapping[str, str]) -> bool:
+    from hermes.gateway import _service_other as other
+
+    match manager():
+        case "launchd":
+            shown = other.launchctl(environ, "print", f"{other.launchd_domain()}/{other.launchd_label(home, environ)}")
+            return shown.returncode == 0 and "state = running" in shown.stdout
+        case "windows":
+            shown = other.schtasks(environ, "/Query", "/TN", other.task_name(home, environ), "/FO", "LIST")
+            return shown.returncode == 0 and "Running" in shown.stdout
     return systemctl(environ, "is-active", "--quiet", unit_name(home, environ)).returncode == 0
+
+
+def control(home: Home, environ: Mapping[str, str], verb: str) -> subprocess.CompletedProcess[str]:
+    """`start`, `stop` or `restart` the installed service."""
+    from hermes.gateway import _service_other as other
+
+    match manager():
+        case "launchd":
+            return other.launchd_control(home, environ, verb)
+        case "windows":
+            return other.task_control(home, environ, verb)
+    return systemctl(environ, verb, unit_name(home, environ))
 
 
 def install(home: Home, environ: Mapping[str, str], *, force: bool, start_now: bool | None,
             start_on_login: bool | None, if_missing: bool, watchdog: int = 0) -> int:
-    if not sys.platform.startswith("linux"):
-        print("✗ Service install is only built for Linux (systemd) in this build")
-        return 1
+    if manager() != "systemd":
+        return _install_other(home, environ, start_now=start_now, if_missing=if_missing)
     path, name = unit_path(home, environ), unit_name(home, environ)
     if path.exists() and if_missing:
         return 0
@@ -120,7 +153,53 @@ def install(home: Home, environ: Mapping[str, str], *, force: bool, start_now: b
     return 0
 
 
+def _install_other(home: Home, environ: Mapping[str, str], *, start_now: bool | None, if_missing: bool) -> int:
+    from hermes.gateway import _service_other as other
+
+    launchd = manager() == "launchd"
+    path = other.launchd_path(home, environ) if launchd else other.task_path(home)
+    if path.exists() and if_missing:
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if launchd:
+        path.write_text(other.plist(home, environ))
+        print(f"Installing launchd agent to: {path}")
+    else:
+        path.write_text(other.task_xml(home), encoding="utf-16")
+        created = other.schtasks(environ, "/Create", "/TN", other.task_name(home, environ), "/XML", str(path), "/F")
+        if created.returncode != 0:
+            path.unlink(missing_ok=True)
+            print(f"✗ Could not create the Scheduled Task: {created.stderr.strip() or created.stdout.strip()}")
+            return 1
+        print(f"Installing Scheduled Task: {other.task_name(home, environ)}")
+    print("✓ Service installed")
+    if start_now is not False:
+        started = control(home, environ, "start")
+        if started.returncode != 0:
+            print(f"✗ Could not start the service: {started.stderr.strip()}")
+            return 1
+        print("✓ Service started")
+    return 0
+
+
+def _uninstall_other(home: Home, environ: Mapping[str, str]) -> int:
+    from hermes.gateway import _service_other as other
+
+    launchd = manager() == "launchd"
+    path = other.launchd_path(home, environ) if launchd else other.task_path(home)
+    control(home, environ, "stop")
+    if not launchd:
+        other.schtasks(environ, "/Delete", "/TN", other.task_name(home, environ), "/F")
+    if path.exists():
+        path.unlink()
+        print(f"✓ Removed {path}")
+    print("✓ Service uninstalled")
+    return 0
+
+
 def uninstall(home: Home, environ: Mapping[str, str], *, keep_running: bool) -> int:
+    if manager() != "systemd":
+        return _uninstall_other(home, environ)
     path, name = unit_path(home, environ), unit_name(home, environ)
     if not path.exists():   # `main` says so too, after asking systemd to forget it
         systemctl(environ, "disable", name)
