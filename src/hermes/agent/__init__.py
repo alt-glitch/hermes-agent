@@ -1,13 +1,31 @@
-"""The agent: one conversation, run turn by turn.
+"""The agent: one conversation, run one turn at a time.
 
-- `types`: `OneshotOptions`, the `hermes -z` flags.
-- `transcript`: `Transcript`, the owner of the one-result-per-tool-call rule.
+- `session`: `Session` (open or resume, `run_turn`, `interrupt`), `SessionOptions`.
+- `events`: what a host hears while a turn runs (`Event`), and `TurnResult` / `EndReason`.
+- `transcript`: `Transcript`, the one owner of the one-result-per-tool-call rule.
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
-- `turn`: the turn loop as an explicit state machine.
 - `oneshot`: `run_oneshot`, the `hermes -z` driver.
+- `_turn`: the turn loop as an explicit state machine.
 """
 
+from hermes.agent.events import (
+    EndReason,
+    Event,
+    EventSink,
+    Retrying,
+    ToolFinished,
+    ToolStarted,
+    TurnEnded,
+    TurnResult,
+    UsageReported,
+)
 from hermes.agent.oneshot import run as run_oneshot
-from hermes.agent.types import OneshotOptions
+from hermes.agent.session import Session, SessionBusy, SessionNotFound, SessionOptions
+from hermes.agent.transcript import IllegalAppend, Transcript
+from hermes.model import ReasoningDelta, TextDelta
 
-__all__ = ["OneshotOptions", "run_oneshot"]
+__all__ = [
+    "EndReason", "Event", "EventSink", "IllegalAppend", "ReasoningDelta", "Retrying", "Session", "SessionBusy",
+    "SessionNotFound", "SessionOptions", "TextDelta", "ToolFinished", "ToolStarted", "Transcript", "TurnEnded",
+    "TurnResult", "UsageReported", "run_oneshot",
+]

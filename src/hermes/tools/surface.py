@@ -7,7 +7,7 @@ tool_search / tool_describe / tool_call bridge. While Tool Search is on the brid
 surface that has any tool.
 
 The surface never changes after it is built: `wire` is the cached prompt prefix. Only a new
-session or a compression builds another; `to_json`/`from_json` carry it across a resume byte for
+session or a compression builds another; `to_json`/`pinned` carry it across a resume byte for
 byte, in the `{"version", "tools"}` shape the old code stores in `sessions.tool_names`.
 """
 from __future__ import annotations
@@ -70,17 +70,16 @@ class ToolSurface:
         """The `sessions.tool_names` pin; *version* is the code identity that built it."""
         return json.dumps({"version": version, "tools": list(self.tools)})
 
-    @classmethod
-    def from_json(cls, text: str, ctx: SurfaceContext) -> ToolSurface:
-        """A surface whose wire tools are the pinned ones, byte for byte. Dispatch, the catalog and the
-        rest come from this build; a legacy pin that holds only names takes this build's definitions."""
-        fresh = build(ctx)
+    def pinned(self, text: str) -> ToolSurface:
+        """This build's surface sending the tools[] pinned in *text* (a `to_json` document) byte for
+        byte. Dispatch and the deferred catalog stay this build's; a pin that holds only names (an
+        older shape) takes this build's definitions of them."""
         saved = json.loads(text)
         pinned = saved.get("tools") if isinstance(saved, dict) else saved
-        by_name = {bridge.fn_name(d): d for d in (*fresh.tools, *fresh.reachable)}
+        by_name = {bridge.fn_name(d): d for d in (*self.tools, *self.reachable)}
         tools = tuple(item if isinstance(item, dict) else by_name[item]
                       for item in pinned or () if isinstance(item, dict) or item in by_name)
-        return replace(fresh, tools=tools)
+        return replace(self, tools=tools)
 
 
 def _available(specs: list[ToolSpec], ctx: SurfaceContext) -> list[ToolSpec]:
@@ -126,18 +125,19 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     specs = _available([table[name] for name in sorted(names) if name in table], ctx)
     rctx = RenderContext(ctx, frozenset(spec.name for spec in specs))
     rendered = [(spec, d) for spec in specs if (d := _definition(spec, rctx)) is not None]
-    reachable = [sanitize.tool(d) for _, d in rendered]
-    common = {"reachable": tuple(reachable), "toolsets": MappingProxyType({n: s.toolset for n, s in table.items()}),
-              "registered": frozenset(table) | registry.OTHER_BUILTIN_NAMES}
+    reachable = tuple(sanitize.tool(d) for _, d in rendered)
     by_name = {spec.name: spec for spec, _ in rendered}
     search = bridge.SearchConfig.parse((ctx.config.get("tools") or {}).get("tool_search"))
+    plain = ToolSurface(tools=reachable, reachable=reachable, specs=MappingProxyType(by_name), search=search,
+                        toolsets=MappingProxyType({n: s.toolset for n, s in table.items()}),
+                        registered=frozenset(table) | registry.OTHER_BUILTIN_NAMES)
     if not names or search.enabled == "off":  # an empty selection can reach nothing, so no bridge either
-        return ToolSurface(tools=tuple(reachable), specs=MappingProxyType(by_name), search=search, **common)
+        return plain
     hidden = {name for name, spec in by_name.items() if bridge.is_deferrable(name, spec.toolset, search.defer)}
     visible = [d for d in reachable if bridge.fn_name(d) not in hidden]
     deferred = [d for d in reachable if bridge.fn_name(d) in hidden]
     text, form = (None, "none") if search.listing == "off" else bridge.listing(
-        deferred, common["toolsets"], search.listing_budget(context_length))
+        deferred, plain.toolsets, search.listing_budget(context_length))
     schemas = bridge.schemas(len(deferred), text, form, "manage_connections" in by_name)
-    return ToolSurface(tools=(*visible, *schemas), specs=MappingProxyType({**by_name, **_bridge_specs(schemas)}),
-                       deferred=frozenset(hidden), search=search, **common)
+    return replace(plain, tools=(*visible, *schemas), specs=MappingProxyType({**by_name, **_bridge_specs(schemas)}),
+                   deferred=frozenset(hidden))

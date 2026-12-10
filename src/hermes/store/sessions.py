@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 from hermes.store.db import SCHEMA_VERSION, Database
-from hermes.store.records import MessageRecord, SessionRecord, UsageDelta
+from hermes.store.records import MessageRecord, SessionRecord, StoredSession, UsageDelta
 
 FTS_STORAGE_VERSION = 3
 
@@ -72,23 +72,28 @@ class SessionStore:
         """One row, and the usage of the model call that produced it, in one transaction."""
         return self.db.write(lambda conn: _insert_message(conn, session_id, message, usage))
 
-    def stored_prefix(self, session_id: str) -> tuple[str, str] | None:
-        """The pinned (system prompt, tools[] document) of a session, byte for byte."""
-        def query(conn: sqlite3.Connection) -> tuple[str, str] | None:
+    def load(self, session_id: str) -> StoredSession | None:
+        """The session to continue, or None when there is no such id. The prompt and tools[] are the
+        pinned bytes; a prompt stored inline (older rows) is read from the row itself."""
+        def query(conn: sqlite3.Connection) -> StoredSession | None:
             row = conn.execute(
-                "SELECT p.prompt, t.prompt FROM sessions s JOIN system_prompts p ON p.hash = s.system_prompt_hash"
-                " JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
-            return (row[0], row[1]) if row else None
+                "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, '')"
+                " FROM sessions s LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
+                " LEFT JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
+            if row is None:
+                return None
+            return StoredSession(session_id, *row, messages=_messages(conn, session_id))
 
         return self.db.read(query)
 
-    def messages(self, session_id: str) -> list[MessageRecord]:
-        rows = self.db.read(lambda conn: conn.execute(
-            "SELECT role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning"
-            " FROM messages WHERE session_id = ? AND active = 1 ORDER BY id", (session_id,)).fetchall())
-        return [MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name,
-                              finish, reasoning)
-                for role, content, timestamp, calls, call_id, name, finish, reasoning in rows]
+
+def _messages(conn: sqlite3.Connection, session_id: str) -> tuple[MessageRecord, ...]:
+    rows = conn.execute(
+        "SELECT role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning"
+        " FROM messages WHERE session_id = ? AND active = 1 ORDER BY id", (session_id,)).fetchall()
+    return tuple(MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name,
+                               finish, reasoning)
+                 for role, content, timestamp, calls, call_id, name, finish, reasoning in rows)
 
 
 def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRecord,

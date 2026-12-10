@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.tools.types import ToolCall
 
 
 class ApiMode(enum.StrEnum):
@@ -54,6 +53,32 @@ class ChatRequest:
 
     messages: tuple[Mapping[str, Any], ...]
     tools: tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    """One call the model made. `arguments` is the canonical JSON text sent back on the wire."""
+
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True, slots=True)
+class TextDelta:
+    """A piece of the reply's visible text, as it streams."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReasoningDelta:
+    """A piece of the model's reasoning, as it streams (never sent back to the model)."""
+
+    text: str
+
+
+Delta = TextDelta | ReasoningDelta
 
 
 class Finish(enum.StrEnum):

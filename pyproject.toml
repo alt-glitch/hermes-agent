@@ -59,6 +59,8 @@ exclude-newer-package = { certifi = false }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -p no:cacheprovider --import-mode=importlib"
+# Test helpers import as `tests.<kind>.<module>` (tests/ is a namespace package).
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 120

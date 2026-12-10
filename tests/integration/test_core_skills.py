@@ -1,15 +1,13 @@
 """Skills on the new tree: bundled sync into a real temp home, the catalog, the prompt index and the
-skills_list / skill_view handlers, judged against the goldens captured from the old code and against
-the old code itself running on the same home."""
+skills_list / skill_view handlers, judged against the goldens captured from `main`
+(`main` itself on the same home: tests/differential/test_core_skills_sync.py)."""
 from __future__ import annotations
 
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
@@ -20,7 +18,6 @@ from hermes.tools.skills.tools import skill_view, skills_list
 from hermes.tools.types import ConversationState, ToolContext
 
 REPO = Path(__file__).resolve().parents[2]
-WRAPPER = Path("/home/dev/workspaces/_refs/wt/core.sh")
 TOOL_NAMES = frozenset(t["function"]["name"] for t in json.loads((REPO / "contracts/turns/text/tools.json").read_text()))
 
 
@@ -128,33 +125,6 @@ def test_opted_out_profile_gets_only_essentials(tmp_path: Path) -> None:
     result = _sync(home, bundled)
     assert result.copied == ("hermes-agent",) and result.essential_only
     assert not (home / "skills/cat").exists()
-
-
-def _old(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    env = dict(os.environ, BENCH_HOME=str(home), BENCH_CWD=str(REPO), COLUMNS="100", LINES="50", NO_COLOR="1",
-               TERM="dumb", LC_ALL="C.UTF-8", TZ="UTC", HERMES_NO_UPDATE_CHECK="1")
-    return subprocess.run([str(WRAPPER), *args], check=False, env=env, capture_output=True, text=True, timeout=180,
-                          stdin=subprocess.DEVNULL)
-
-
-@pytest.mark.skipif(not WRAPPER.exists(), reason="needs the old tree's environment wrapper")
-def test_old_code_agrees_with_the_synced_home(tmp_path: Path) -> None:
-    """The old tree shares the home: after our sync it lists the same skills as after its own sync,
-    and its own sync then finds nothing to copy, update or call user-modified, and changes no skill file."""
-    ours, theirs = _home(tmp_path / "ours"), _home(tmp_path / "theirs")
-    _sync(ours)
-    python = str(REPO / ".venv/bin/python")
-    sync = "from tools.skills_sync import sync_skills; import json; print(json.dumps(sync_skills(quiet=True)))"
-    assert json.loads(_old(theirs, python, "-c", sync).stdout.strip().splitlines()[-1])["copied"]
-    assert (ours / "skills/.bundled_manifest").read_bytes() == (theirs / "skills/.bundled_manifest").read_bytes()
-    files = sorted(p for p in (ours / "skills").rglob("*") if p.is_file() and p.name != ".bundled_manifest")
-    before = {p: p.stat().st_mtime_ns for p in files}
-    listed = _old(ours, str(REPO / ".venv/bin/hermes"), "skills", "list")
-    assert listed.stdout == _old(theirs, str(REPO / ".venv/bin/hermes"), "skills", "list").stdout
-    assert "39 builtin" in listed.stdout
-    report = json.loads(_old(ours, python, "-c", sync).stdout.strip().splitlines()[-1])
-    assert report["copied"] == report["updated"] == report["user_modified"] == report["relocated"] == []
-    assert {p: p.stat().st_mtime_ns for p in files} == before
 
 
 def test_bundled_dir_defaults_to_the_repo_and_honors_the_override(tmp_path: Path) -> None:

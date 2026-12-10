@@ -1,2 +1,16 @@
-"""Layer 1: SQLite stores on the existing on-disk schema. `db` (one writer connection per
-file), `records` (typed rows), `sessions` (sessions and messages)."""
+"""SQLite stores on the on-disk schema users already have.
+
+- `db`: `Database`, one file: its writer connection, its schema, the typed busy outcome.
+- `records`: typed rows (`SessionRecord`, `MessageRecord`, `UsageDelta`, `StoredSession`).
+- `sessions`: `SessionStore` over `state.db` (`open_state(home_path)`): create, append, load.
+- `schema/`: the DDL of each file, as data.
+"""
+
+from hermes.store.db import Database, SchemaMismatch, StoreBusy, StoreError
+from hermes.store.records import MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.sessions import SessionStore, open_state
+
+__all__ = [
+    "Database", "MessageRecord", "SchemaMismatch", "SessionRecord", "SessionStore", "StoreBusy", "StoreError",
+    "StoredSession", "UsageDelta", "open_state",
+]

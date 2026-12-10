@@ -45,3 +45,16 @@ class UsageDelta:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     reasoning_tokens: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class StoredSession:
+    """A session as stored: what it was opened with, its pinned prompt and tools[], its rows."""
+
+    id: str
+    source: str
+    model: str | None
+    cwd: str | None
+    system_prompt: str
+    tool_surface: str                  # the pinned tools[] document
+    messages: tuple[MessageRecord, ...]

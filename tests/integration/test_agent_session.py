@@ -1,0 +1,161 @@
+"""`Session` against a real home, real `state.db` and the scripted provider over real HTTP: the
+events a host hears, interrupting a turn from another thread, and resuming a stored session so
+its next request extends the last one it sent."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+from tests.e2e.fake_provider import serve
+
+from hermes.agent import (
+    EndReason,
+    Event,
+    Session,
+    SessionOptions,
+    TextDelta,
+    ToolFinished,
+    ToolStarted,
+    TurnEnded,
+    UsageReported,
+)
+from hermes.core.home import Home
+from hermes.tools import Status
+
+
+@contextmanager
+def provider(tmp_path: Path, steps: list[dict]) -> Iterator[tuple[Home, dict[str, str], Path]]:
+    """A home pointed at the scripted provider; yields (home, environ, request log)."""
+    home_dir, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
+    home_dir.mkdir(exist_ok=True)
+    work.mkdir(exist_ok=True)
+    server = serve(steps, log)
+    try:
+        (home_dir / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
+        environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home_dir),
+                   "TZ": "UTC"}
+        yield Home.at(home_dir), environ, log
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def bodies(log: Path) -> list[dict]:
+    return [json.loads(line)["body"] for line in log.read_text().split("\n") if line]
+
+
+def test_events_arrive_in_order_and_end_once(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf hi"}}]}, {"text": "All done here."}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            result = session.run_turn("go", events.append)
+    assert result.reason is EndReason.ANSWER and result.text == "All done here." and result.api_calls == 2
+    kinds = [type(e) for e in events]
+    assert kinds.index(ToolStarted) < kinds.index(ToolFinished) < kinds.index(TextDelta)
+    assert kinds.count(UsageReported) == 2 and kinds[-1] is TurnEnded and kinds.count(TurnEnded) == 1
+    assert "".join(e.text for e in events if isinstance(e, TextDelta)) == "All done here."
+    finished = next(e for e in events if isinstance(e, ToolFinished))
+    assert finished.status is Status.OK and '"output": "hi"' in finished.content
+
+
+def test_interrupt_cuts_a_waiting_request(tmp_path: Path) -> None:
+    with (provider(tmp_path, [{"text": "too late", "delay": 30}]) as (home, environ, _log),
+          Session.open(home, environ=environ, cwd=tmp_path / "work") as session):
+        threading.Timer(0.5, session.interrupt).start()
+        started = time.monotonic()
+        result = session.run_turn("go")
+        elapsed = time.monotonic() - started
+        assert result.reason is EndReason.INTERRUPTED and elapsed < 5
+        assert [m["role"] for m in session.transcript.messages] == ["user"]
+
+
+@pytest.mark.xfail(strict=True, reason="the terminal handler does not watch ToolContext.cancel yet")
+def test_interrupt_kills_a_running_command_and_answers_its_call(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 30"}}]}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            def stop_when_running(event: Event) -> None:
+                events.append(event)
+                if isinstance(event, ToolStarted):
+                    threading.Timer(0.5, session.interrupt).start()
+
+            started = time.monotonic()
+            result = session.run_turn("go", stop_when_running)
+            assert result.reason is EndReason.INTERRUPTED and time.monotonic() - started < 10
+            roles = [m["role"] for m in session.transcript.messages]
+    assert roles == ["user", "assistant", "tool"]
+    assert sum(isinstance(e, ToolStarted) for e in events) == sum(isinstance(e, ToolFinished) for e in events) == 1
+
+
+def test_resumed_session_extends_its_last_request(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf one"}}]}, {"text": "First."},
+             {"text": "Second."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", options=SessionOptions(source="cli")) as first:
+            assert first.run_turn("one").text == "First."
+            session_id = first.id
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert again.run_turn("two").text == "Second."
+        sent = bodies(log)
+    before, after = sent[-2], sent[-1]
+    assert json.dumps(after["tools"]) == json.dumps(before["tools"])
+    assert after["messages"][:len(before["messages"]) + 1] == [*before["messages"], {"role": "assistant",
+                                                                                    "content": "First."}]
+    assert after["messages"][-1] == {"role": "user", "content": "two"}
+
+
+def test_resume_answers_a_round_a_crash_left_open(tmp_path: Path) -> None:
+    """A process killed while its tool runs leaves the call unanswered in `state.db`; the resumed
+    session answers it ("outcome unknown") before the next user message."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 60"}}]}, {"text": "Fine."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        script = ("import os; from pathlib import Path\n"
+                  "from hermes.agent import Session; from hermes.core.home import Home\n"
+                  f"s = Session.open(Home.at(Path({str(home.path)!r})), environ=dict(os.environ), "
+                  f"cwd=Path({str(tmp_path)!r}))\nprint(s.id, flush=True); s.run_turn('start')")
+        child = subprocess.Popen([sys.executable, "-c", script], env={**os.environ, **environ},
+                                 stdout=subprocess.PIPE, text=True)
+        assert child.stdout is not None
+        session_id = child.stdout.readline().strip()
+        _until(lambda: _rows(home.path / "state.db", session_id) == ["user", "assistant"])
+        child.kill()
+        child.wait()
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert again.run_turn("again").reason is EndReason.ANSWER
+        messages = bodies(log)[-1]["messages"]
+        assert _rows(home.path / "state.db", session_id) == ["user", "assistant", "user", "assistant"]
+    assert [m["role"] for m in messages[1:]] == ["user", "assistant", "tool", "user"]
+    assert "outcome unknown" in messages[3]["content"]
+
+
+def _rows(db: Path, session_id: str) -> list[str]:
+    if not db.exists():
+        return []
+    con = sqlite3.connect(db)
+    try:
+        return [role for (role,) in con.execute("SELECT role FROM messages WHERE session_id = ? ORDER BY id",
+                                                (session_id,))]
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        con.close()
+
+
+def _until(check: Callable[[], bool], timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)

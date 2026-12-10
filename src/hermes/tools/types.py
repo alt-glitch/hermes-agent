@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes.model import Cancel
+
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
@@ -102,15 +104,6 @@ class ToolSpec:
     max_result_chars: int | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class ToolCall:
-    """One call the model made. `arguments` is the canonical JSON text sent back on the wire."""
-
-    id: str
-    name: str
-    arguments: str
-
-
 class Status(enum.Enum):
     """How a call ended. The transcript picks the wire shape and the synthetic wording from it."""
 
@@ -151,6 +144,7 @@ class ToolContext:
     platform: str
     state: ConversationState
     packages: Provisioner = NoProvisioner()
+    cancel: Cancel = field(default_factory=Cancel)   # set when the turn is interrupted
 
 
 class Handler(Protocol):

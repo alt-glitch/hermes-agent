@@ -11,8 +11,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.model.types import AssistantTurn, ChatRequest, Finish, Route, Usage
-from hermes.tools.types import ToolCall
+from hermes.model.types import (
+    AssistantTurn,
+    ChatRequest,
+    Delta,
+    Finish,
+    ReasoningDelta,
+    Route,
+    TextDelta,
+    ToolCall,
+    Usage,
+)
 
 
 def body(route: Route, request: ChatRequest) -> dict[str, Any]:
@@ -57,19 +66,24 @@ class Accumulator:
     finish: str | None = None
     usage: Usage | None = None
 
-    def feed(self, chunk: Mapping[str, Any]) -> None:
+    def feed(self, chunk: Mapping[str, Any]) -> list[Delta]:
+        """Fold one chunk in; returns the text and reasoning it carried, for a live display."""
         if isinstance(chunk.get("usage"), dict):
             self.usage = _usage(chunk["usage"])
+        deltas: list[Delta] = []
         for choice in chunk.get("choices") or ():
             delta = choice.get("delta") or {}
-            if delta.get("content"):
-                self.text.append(delta["content"])
-            if delta.get("reasoning_content") or delta.get("reasoning"):
-                self.reasoning.append(delta.get("reasoning_content") or delta.get("reasoning"))
+            if text := delta.get("content"):
+                self.text.append(text)
+                deltas.append(TextDelta(text))
+            if reasoning := delta.get("reasoning_content") or delta.get("reasoning"):
+                self.reasoning.append(reasoning)
+                deltas.append(ReasoningDelta(reasoning))
             for part in delta.get("tool_calls") or ():
                 self._feed_call(part)
             if choice.get("finish_reason"):
                 self.finish = choice["finish_reason"]
+        return deltas
 
     def _feed_call(self, part: Mapping[str, Any]) -> None:
         call = self.calls.setdefault(int(part.get("index", len(self.calls))), _Call())

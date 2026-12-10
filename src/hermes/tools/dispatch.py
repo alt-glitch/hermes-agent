@@ -17,10 +17,11 @@ from collections.abc import Mapping
 from difflib import SequenceMatcher
 from typing import Any
 
+from hermes.model import ToolCall
 from hermes.tools import bridge, registry, spill
 from hermes.tools.coerce import coerce_value
 from hermes.tools.surface import ToolSurface
-from hermes.tools.types import Status, ToolCall, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools.types import Status, ToolContext, ToolOutcome, ToolSpec, resolve_ref
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,14 @@ def unknown_tool_text(name: str, surface: ToolSurface) -> str:
     return f"Tool '{name}' does not exist.{hint} Available tools: {available}"
 
 
+def _norm(name: str) -> str:
+    return name.lower().replace("-", "_").replace(" ", "_")
+
+
+def _camel(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
 def repair_name(name: str, valid: frozenset[str]) -> str | None:
     """Spellings of the same name only (case, separators, CamelCase, `_tool` suffixes): a similar name is
     never run on the model's behalf."""
@@ -96,18 +105,16 @@ def repair_name(name: str, valid: frozenset[str]) -> str | None:
             name = name[:i]
     if not name:
         return None
-    norm = lambda s: s.lower().replace("-", "_").replace(" ", "_")
-    camel = lambda s: re.sub(r"(?<!^)(?=[A-Z])", "_", s).lower()
-    for quick in (name.lower(), norm(name)):
+    for quick in (name.lower(), _norm(name)):
         if quick in valid:
             return quick
-    candidates = {name, name.lower(), norm(name), camel(name)}
+    candidates = {name, name.lower(), _norm(name), _camel(name)}
     for _ in range(2):  # TodoTool_tool needs two strips
         for c in list(candidates):
             lc = c.lower()
             stripped = next((c[:-len(s)].rstrip("_-") for s in ("_tool", "-tool", "tool") if lc.endswith(s)), None)
             if stripped:
-                candidates |= {stripped, norm(stripped), camel(stripped)}
+                candidates |= {stripped, _norm(stripped), _camel(stripped)}
     return next((c for c in candidates if c and c in valid), None)
 
 
@@ -160,7 +167,8 @@ def _findings(params: dict[str, Any], args: Mapping[str, Any], rules: registry.A
     return [k for k in params.get("required") or () if k not in args and k not in rules.self_checked], unknown
 
 
-def check_arguments(spec: ToolSpec, args: Mapping[str, Any], served: Mapping[str, Any] | None) -> tuple[str | None, list[str], str]:
+def check_arguments(spec: ToolSpec, args: Mapping[str, Any],
+                    served: Mapping[str, Any] | None) -> tuple[str | None, list[str], str]:
     """`(refusal, unknown names, valid names)`. The registered schema settles the common case; a finding
     is re-judged against the schema the model was served (a render may add a parameter)."""
     params = _closed(spec.schema.get("parameters"))
@@ -174,11 +182,14 @@ def check_arguments(spec: ToolSpec, args: Mapping[str, Any], served: Mapping[str
         missing, unknown = _findings(params, args, rules)
     valid = ", ".join(params["properties"])
     if missing:
-        named = [f"{k} (one of: {', '.join(map(str, choices))})"
-                 if isinstance(choices := (params["properties"].get(k) or {}).get("enum"), list) else k for k in missing]
+        named = [_with_choices(k, (params["properties"].get(k) or {}).get("enum")) for k in missing]
         return tool_error(f"{spec.name} is missing required argument(s): {', '.join(named)}. "
                           f"The tool was NOT invoked. Valid parameters: {valid}."), [], valid
     return None, unknown, valid
+
+
+def _with_choices(name: str, choices: Any) -> str:
+    return f"{name} (one of: {', '.join(map(str, choices))})" if isinstance(choices, list) else name
 
 
 def _flag_unknown(result: str, name: str, unknown: list[str], valid: str) -> str:
@@ -229,8 +240,9 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
                            Status.ERROR)
     if not isinstance(result, str):
         kind = type(result).__name__
-        return ToolOutcome(tool_error(f"Tool handler returned unsupported result type: {kind}",
-                                      error_type="tool_result_contract", tool=spec.name, result_type=kind), Status.ERROR)
+        text = tool_error(f"Tool handler returned unsupported result type: {kind}",
+                          error_type="tool_result_contract", tool=spec.name, result_type=kind)
+        return ToolOutcome(text, Status.ERROR)
     return ToolOutcome(_bound_json_error(result), Status.OK)
 
 

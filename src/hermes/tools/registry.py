@@ -71,11 +71,12 @@ CORE_TOOLS = frozenset((
 # Built-in tools of the old tree this build has no row for; an unknown-tool answer still says a call to
 # one "does not exist in this session" rather than "does not exist".
 OTHER_BUILTIN_NAMES = frozenset((
-    "annotate_preview close_terminal desktop_preview desktop_project discord discord_admin drive_preview "
-    "focus_pane gui_tour kanban_attach kanban_attach_url kanban_attachments kanban_block kanban_comment "
-    "kanban_complete kanban_create kanban_heartbeat kanban_link kanban_list kanban_request_changes "
-    "kanban_request_review kanban_schedule kanban_show kanban_unblock manage_catalog react_to_message "
-    "read_terminal read_window_below set_theme setup_beat show_tip video_analyze video_generate").split())
+    "annotate_preview", "close_terminal", "desktop_preview", "desktop_project", "discord", "discord_admin",
+    "drive_preview", "focus_pane", "gui_tour", "kanban_attach", "kanban_attach_url", "kanban_attachments",
+    "kanban_block", "kanban_comment", "kanban_complete", "kanban_create", "kanban_heartbeat", "kanban_link",
+    "kanban_list", "kanban_request_changes", "kanban_request_review", "kanban_schedule", "kanban_show",
+    "kanban_unblock", "manage_catalog", "react_to_message", "read_terminal", "read_window_below", "set_theme",
+    "setup_beat", "show_tip", "video_analyze", "video_generate"))
 
 LEGACY_ALIASES: Mapping[str, str] = MappingProxyType({
     "todo": "todo_list", "cronjob": "cronjob_manage", "process": "process_manage"})

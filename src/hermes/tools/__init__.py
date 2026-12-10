@@ -1,3 +1,34 @@
-"""Layer 2: tools. `types` (ToolSpec, ToolCall, ToolContext), `registry` (the spec table),
-`surface` (the pinned `ToolSurface`), `dispatch` (one call to one result), and the families:
-`files/`, `exec/`, `skills/`."""
+"""Tools: what the model may call, pinned per conversation, and running one call.
+
+- `types`: `ToolSpec` (one tool as a row), `SurfaceContext` (what a surface build reads),
+  `ToolContext` (what a handler reads), `ToolOutcome` and `Status`, `Provisioner`.
+- `registry`: the built-in spec table and the toolset table, as data.
+- `surface`: `ToolSurface`, the `tools[]` of one conversation, built once and pinned.
+- `dispatch`: `normalize` (the name the transcript records) and `run_tool` (one call, one result).
+- `bridge`: tool_search / tool_describe / tool_call over the deferred tools.
+- `specs/`: each family's spec rows, availability checks and per-surface renders; schemas as JSON.
+- `files/`, `exec/`, `skills/`: the handler families.
+"""
+
+from hermes.tools.dispatch import normalize
+from hermes.tools.dispatch import run as run_tool
+from hermes.tools.skills.sync import ensure_bundled as sync_bundled_skills
+from hermes.tools.surface import ToolSurface
+from hermes.tools.surface import build as build_surface
+from hermes.tools.types import (
+    ConversationState,
+    NoProvisioner,
+    Provisioner,
+    ProvisioningUnavailable,
+    Status,
+    SurfaceContext,
+    ToolContext,
+    ToolOutcome,
+    ToolSpec,
+)
+
+__all__ = [
+    "ConversationState", "NoProvisioner", "Provisioner", "ProvisioningUnavailable", "Status", "SurfaceContext",
+    "ToolContext", "ToolOutcome", "ToolSpec", "ToolSurface", "build_surface", "normalize", "run_tool",
+    "sync_bundled_skills",
+]

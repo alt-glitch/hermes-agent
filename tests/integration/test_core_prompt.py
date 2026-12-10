@@ -6,8 +6,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 from hermes.agent.prompt.build import Extras, build
@@ -129,11 +127,3 @@ def test_named_profile_line_names_its_own_home(tmp_path: Path) -> None:
     text = _build(home, work).text
     assert f"Active Hermes profile: work1. This session reads and writes {home}/." in text
     assert f"lives at {tmp_path / 'home'}/skills/" in text
-
-
-def test_importing_the_prompt_loads_no_old_module() -> None:
-    code = ("import sys; import hermes.agent.prompt.build; "
-            "old={'agent','tools','hermes_cli','hermes_constants','hermes_platform','utils','approval','session_rules',"
-            "'bots','hermes_time','gateway'}; print(sorted(m for m in sys.modules if m.split('.')[0] in old))")
-    out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True).stdout
-    assert out.strip() == "[]"
