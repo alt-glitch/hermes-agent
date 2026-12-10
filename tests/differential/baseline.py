@@ -11,6 +11,7 @@ import os
 import shlex
 import subprocess
 import tempfile
+from typing import Any
 
 import pytest
 
@@ -18,7 +19,7 @@ requires_baseline = pytest.mark.skipif(
     not os.environ.get("HERMES_BASELINE"), reason="HERMES_BASELINE is not set")
 
 
-def run_baseline(code: str, payload: object, *, home: str | None = None, timeout: float = 600) -> object:
+def run_baseline(code: str, payload: object, *, home: str | None = None, timeout: float = 600) -> Any:
     """Run ``code`` in the baseline interpreter with ``payload`` as JSON on stdin.
 
     ``code`` reads ``json.load(sys.stdin)`` and prints one JSON document. It runs with the baseline
