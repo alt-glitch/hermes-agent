@@ -25,6 +25,7 @@ USER_AGENT = "HermesAgent"
 class RouteProblem(enum.Enum):
     UNSUPPORTED = "unsupported"        # no row for this provider
     MISSING = "missing"                # the config lacks a value the provider needs
+    INVALID = "invalid"                # a value the config gives cannot be used (a base_url that is no URL)
 
 
 class RouteError(Exception):
@@ -91,7 +92,10 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     row, base_url = _provider(request, environ, table, auth)
     if not base_url:
         raise RouteError(RouteProblem.MISSING, f"provider {row.id!r} needs model.base_url")
-    endpoint = Endpoint.parse(base_url)
+    try:
+        endpoint = Endpoint.parse(base_url)
+    except ValueError as error:
+        raise RouteError(RouteProblem.INVALID, f"base_url {base_url!r}: {error}") from error
     if not row.id:
         row = table.endpoint_for(endpoint.host) or Provider(id="", wire=ApiMode.CHAT)
     if not request.model:

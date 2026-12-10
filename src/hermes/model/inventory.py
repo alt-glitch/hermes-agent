@@ -97,7 +97,7 @@ def inventory(home: str | Path, config: Mapping[str, Any], environ: Mapping[str,
     route, problem = None, ""
     try:
         route = resolve(request or turn_request(config), environ, auth=snapshot)
-    except (RouteError, ValueError) as error:
+    except RouteError as error:
         problem = str(error)
     views = tuple(_view(row, snapshot, environ, now) for row in catalog().providers.values())
     return Inventory(route, problem, views)
