@@ -596,6 +596,11 @@ EXPORT = {
                                          ["profile", "export", "work", "-o", "out.tgz"]),
     "secrets masked in a default export": (home_where(home_with(), skeleton, files("h", SECRETS)),
                                            ["profile", "export", "default", "-o", "out.tgz"]),
+    "the root inside a Git checkout": (home_where(home_with("work"), lambda c: (c / "h" / ".git").mkdir()),
+                                       ["profile", "export", "work"]),
+    "the managed folder is a link": (home_where(home_with("work"), lambda c: (c / "w" / "elsewhere").mkdir(),
+                                                files("h", {"profile-exports": "-><case>/w/elsewhere"})),
+                                     ["profile", "export", "work"]),
 }
 
 
