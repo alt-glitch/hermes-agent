@@ -27,7 +27,7 @@ from hermes.tools.types import ConversationState, Provisioner, ToolContext
 
 _ENV, _LOCK, _CLOSER = "exec.environment", "exec.lock", "exec.closer"
 _PROCS = PROCESSES_KEY
-_HOST_PATH_PREFIXES = ("/home/", "/Users/", "/mnt/", "/tmp/")
+_HOST_PATH_PREFIXES = ("/home/", "/Users/")   # a host home: never a directory inside a sandbox
 
 
 @dataclass(frozen=True, slots=True)
