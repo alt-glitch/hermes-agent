@@ -275,7 +275,9 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_forget_holds_in_child)
 
 
-def _try_lock(fd: int) -> bool:
+def try_lock(fd: int) -> bool:
+    """Take the kernel's exclusive lock on *fd* without waiting; False when another holds it. The
+    kernel drops it when the descriptor closes, so a holder that dies frees it at once."""
     if _NT:
         import msvcrt
 
@@ -293,7 +295,8 @@ def _try_lock(fd: int) -> bool:
     return True
 
 
-def _unlock(fd: int) -> None:
+def unlock(fd: int) -> None:
+    """Release `try_lock`'s lock on *fd*."""
     if _NT:
         import msvcrt
 
@@ -345,7 +348,7 @@ class FileLock:
             fd = os.open(self.path, os.O_RDWR | os.O_CREAT | _O_BINARY, 0o600)
             try:
                 delay = 0.001
-                while not _try_lock(fd):
+                while not try_lock(fd):
                     if deadline is not None and time.monotonic() >= deadline:
                         raise LockTimeout(self.path, self.timeout or 0)
                     time.sleep(delay)
@@ -375,7 +378,7 @@ class FileLock:
         try:
             if fd is not None:
                 try:
-                    _unlock(fd)
+                    unlock(fd)
                 finally:
                     os.close(fd)
         finally:
