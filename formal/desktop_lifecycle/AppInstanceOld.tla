@@ -52,22 +52,22 @@ ChromiumRequest(l) ==
                         ELSE Set(l, "lost") /\ UNCHANGED link
     /\ UNCHANGED seen
 
-(* removeStaleSingletonLock: fs.readlinkSync(SingletonLock) (singleton-lock.ts:115). No link
-   (ENOENT) returns null, and the launch exits as a secondary (bundle-launch-handoff.ts:219, 236). *)
+(* removeStaleSingletonLock: fs.readlinkSync(SingletonLock) (singleton-lock.ts:109). No link
+   (ENOENT) returns null, and the launch exits as a secondary (bundle-launch-handoff.ts:219, 233-235). *)
 ReadLock(l) ==
     /\ pc[l] = "lost"
     /\ IF link = "none" THEN Set(l, "exited") /\ UNCHANGED seen
                         ELSE seen' = [seen EXCEPT ![l] = link] /\ Set(l, "read")
     /\ UNCHANGED link
 
-(* parseSingletonLockPid + isStaleSingletonLockOwner(readLinuxProcState(pid)) (singleton-lock.ts:121-129).
+(* parseSingletonLockPid + isStaleSingletonLockOwner(readLinuxProcState(pid)) (singleton-lock.ts:115-123, 77).
    A live owner returns null: the launch exits and Chromium hands its argv to the owner. *)
 CheckOwner(l) ==
     /\ pc[l] = "read"
     /\ Set(l, IF Defunct(seen[l]) THEN "stale" ELSE "exited")
     /\ UNCHANGED <<link, seen>>
 
-(* fs.unlinkSync(path.join(userDataDir, 'SingletonLock')) (singleton-lock.ts:132): by path, so it
+(* fs.unlinkSync(path.join(userDataDir, 'SingletonLock')) (singleton-lock.ts:126): by path, so it
    removes whichever link is there now, not necessarily the one it judged. *)
 UnlinkLock(l) ==
     /\ pc[l] = "stale"

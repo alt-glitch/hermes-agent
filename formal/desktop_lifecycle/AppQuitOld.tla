@@ -80,7 +80,7 @@ BeforeQuit(conf, open) ==
             ELSE teardown' = "done" /\ phase' = "quit"
 
 (* A window open, reconnect or profile switch dials the profile: startHermes / dialPoolBackend
-   -> preflightGateway.prepare -> ensureLocalGateway -> runGatewayEnsure (local-gateway.ts:15),
+   -> preflightGateway.prepare -> ensureLocalGateway -> runGatewayEnsure (local-gateway.ts:16),
    a raw child_process.spawn: never localBackendLifecycle.spawn (it has no production caller), so
    the client is in no registry (reg stays FALSE). Refused once the lifecycle signal is aborted:
    throwIfPreflightAborted (default-plugins-preflight.ts:613), assertCanStart (main.ts:11056). *)
@@ -90,7 +90,7 @@ DialSpawnsEnsure ==
     /\ UNCHANGED <<phase, torn, teardown, prompt, confirmed, work, ssh, reg, gw, late>>
 
 (* A profile routed to an SSH remote connects (ControlMaster, remote serve: sshConnections).
-   Refused once the bootstrap coordinator is sealed (main.ts:17388). *)
+   Refused once the bootstrap coordinator is sealed (main.ts:17392). *)
 SshConnects ==
     /\ phase # "quit" /\ ~torn /\ ssh = "none"
     /\ ssh' = "up"
