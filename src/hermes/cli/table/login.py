@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C
 
 NODES = (
     C(('login',),
+      handler='hermes.cli.commands.auth:login',
       description='Deprecated. Use `hermes auth` to manage credentials, `hermes model` to select a provider, or `hermes setup` for full setup.',
       arguments=(
         A('--provider', help='(deprecated) Provider name; ignored — see `hermes model`'),
