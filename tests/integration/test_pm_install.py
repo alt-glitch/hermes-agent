@@ -307,3 +307,25 @@ def test_an_extra_ensured_mid_process_is_importable_in_that_process(tmp_path: Pa
     after = json.loads((family / "selected.json").read_text())["generation"]
     assert after != before, "ensure must build and select a generation holding the extra"
     assert json.loads((family / after / "manifest.json").read_text())["extras"] == ["all", "fresh"]
+
+
+def test_gc_on_a_store_main_still_uses_keeps_what_main_records(tmp_path: Path, upstream: Upstream) -> None:
+    """A gc before any install here: main's rows (owned by a checkout still on main, or with no
+    owners at all) keep their trees; a directory main does not record goes."""
+    make_checkout(tmp_path, lock_for(upstream))
+    store, other = tmp_path / "store", tmp_path / "home" / "installs" / "0123456789abcdef"
+    (other / "environments" / "g1" / "venv").mkdir(parents=True)
+    (other / "facts.json").write_text('{"schema": 1, "packages": {"venv": {"environment": "x"}}}')
+    rows = {}
+    for name, owners in (("node", ["0123456789abcdef"]), ("chromium", None)):
+        entry = store / f"{name}-1-linux-x64"
+        entry.mkdir(parents=True)
+        (entry / "file").write_text(name)
+        rows[name] = {"entry": entry.name, "version": "1", "target": "linux-x64", "artifacts": ["a" * 64],
+                      "digest": "x", **({"owners": owners} if owners else {})}
+    (store / "facts.json").write_text(json.dumps({"schema": 1, "packages": rows}))
+    (store / "stray-1-linux-x64").mkdir()
+    gc = pm(tmp_path, "gc").stdout.splitlines()
+    assert gc[0] == "removing stray-1-linux-x64"
+    assert (store / "node-1-linux-x64" / "file").exists() and (store / "chromium-1-linux-x64" / "file").exists()
+    assert (other / "environments" / "g1" / "venv").is_dir(), "main's selected venv belongs to main"
