@@ -265,3 +265,53 @@ export function describeProcess(pid: number): string {
     return `${pid} (gone)`
   }
 }
+
+/**
+ * Calls into one page's bridge the way the renderer would, and reads what main pushed to it
+ * (the stand-in page records every push in `window.received`).
+ */
+export class Driver {
+  readonly app: App
+  readonly page: Page
+
+  constructor(app: App, page: Page) {
+    this.app = app
+    this.page = page
+  }
+
+  invoke<T>(channel: string, params?: unknown): Promise<T> {
+    return this.page.eval<T>(
+      `window.hermes.invoke(${JSON.stringify(channel)}${params === undefined ? '' : `, ${JSON.stringify(params)}`})`,
+    )
+  }
+
+  async send(channel: string, params?: unknown): Promise<void> {
+    await this.page.eval(
+      `window.hermes.send(${JSON.stringify(channel)}${params === undefined ? '' : `, ${JSON.stringify(params)}`})`,
+    )
+  }
+
+  /** An invoke the main process must refuse; resolves with its error message. */
+  refused(channel: string, params: unknown): Promise<string> {
+    return this.page.eval<string>(
+      `(async () => window.hermes.invoke(${JSON.stringify(channel)}, ${JSON.stringify(params)}))().then(() => 'accepted', e => String(e.message))`,
+    )
+  }
+
+  /** A send main must refuse: the refusal lands in desktop.log. */
+  async refusedSend(channel: string, params: unknown): Promise<void> {
+    await this.send(channel, params)
+    const log = join(this.app.home, 'logs', 'desktop.log')
+    await until(
+      () => (readFileSync(log, 'utf8').includes(`refused ${channel}`) ? true : null),
+      5000,
+      `refused ${channel}`,
+    )
+  }
+
+  pushes(channel: string): Promise<unknown[]> {
+    return this.page.eval<unknown[]>(
+      `window.received.filter(r => r.channel === ${JSON.stringify(channel)}).map(r => r.payload)`,
+    )
+  }
+}

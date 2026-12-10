@@ -3,7 +3,8 @@
  * payload of each push. Nothing here is written by hand per channel.
  */
 
-import type { Channels, InvokeChannel, PushChannel, SendChannel } from './channels.ts'
+import type { Channels } from './channels.ts'
+import type { AnyChannel, InvokeChannel, PushChannel, SendChannel } from './define.ts'
 import type { BootFacts } from './types.ts'
 
 type NamesOf<Kind extends Channels[keyof Channels]['kind']> = {
@@ -45,12 +46,20 @@ export interface Caller {
   readonly windowId: number
 }
 
-/** Main must handle every invoke and send channel; a missing one is a type error. */
-export type Handlers = {
-  readonly [K in InvokeName]: (params: ParamsOf<K>, caller: Caller) => ResultOf<K> | Promise<ResultOf<K>>
-} & {
-  readonly [K in SendName]: (params: ParamsOf<K>, caller: Caller) => void
+/** Main's handlers for a table of channels: every invoke and send row needs one. */
+export type HandlersOf<T extends Readonly<Record<string, AnyChannel>>> = {
+  readonly [K in keyof T as T[K]['kind'] extends 'push' ? never : K]: T[K] extends InvokeChannel<
+    infer P,
+    infer R
+  >
+    ? (params: P, caller: Caller) => R | Promise<R>
+    : T[K] extends SendChannel<infer P>
+      ? (params: P, caller: Caller) => void
+      : never
 }
+
+/** Main must handle every invoke and send channel; a missing one is a type error. */
+export type Handlers = HandlersOf<Channels>
 
 /** The IPC channel name on the wire. One prefix so nothing else on `ipcMain` can collide. */
 export const wireName = (channel: ChannelName): string => `hermes:${channel}`

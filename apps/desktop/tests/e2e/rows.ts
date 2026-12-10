@@ -1,0 +1,14 @@
+/**
+ * Each feature's round-trip checks, one file per feature (`rows/<feature>.ts`), merged into the
+ * app test's table, which fails unless every channel of the IPC table has a row.
+ */
+
+import type { ChannelName } from '@hermes/desktop-ipc'
+import type { Driver } from './harness.ts'
+
+export type Rows = Partial<Record<ChannelName, () => Promise<void>>>
+
+/** `driver` is read when a check runs, after the app is up. */
+export function featureRows(_driver: () => Driver): Rows {
+  return {}
+}

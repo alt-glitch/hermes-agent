@@ -14,7 +14,7 @@ import {
   systemPreferences,
 } from 'electron'
 import type { BrowserWindow, OpenDialogOptions } from 'electron'
-import type { Caller, Handlers, ProfileId } from '@hermes/desktop-ipc'
+import type { Caller, coreChannels, Handlers, HandlersOf, ProfileId } from '@hermes/desktop-ipc'
 import type { Backends } from './backends.ts'
 import type { DeepLinks } from './deep-links.ts'
 import type { FileGrants } from './files.ts'
@@ -42,7 +42,14 @@ export interface HandlerContext {
 
 const EXTERNAL = /^(https?|mailto):/i
 
-export function buildHandlers(ctx: HandlerContext): Handlers {
+/** The handlers each feature module builds for its own rows (`ipc/features/*.ts`). */
+export type FeatureHandlers = Omit<Handlers, keyof HandlersOf<typeof coreChannels>>
+
+export function buildHandlers(ctx: HandlerContext, features: FeatureHandlers): Handlers {
+  return { ...coreHandlers(ctx), ...features }
+}
+
+function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
   const windowOf = (caller: Caller): BrowserWindow => {
     const window = ctx.windows.window(caller.windowId)
     if (window === null) throw new Error('That window is gone.')

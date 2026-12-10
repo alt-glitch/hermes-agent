@@ -1,14 +1,16 @@
 /**
  * `@hermes/desktop-ipc`: the contract between the desktop renderer and the Electron main process.
  *
- * - `channels.ts`: the one channel table (name, direction, parameter schema, result type).
+ * - `channels.ts`: the one channel table (name, direction, parameter schema, result type); it
+ *   spreads in each feature's rows from `features/*.ts`, built with `define.ts`.
  * - `bridge.ts`: types derived from it: `Bridge` (`window.hermes`), `Handlers` (main), payloads.
  * - `types.ts`: the values main sends (status, results, boot facts).
  * - `schema.ts`: the small parser main uses on everything the renderer sends.
  */
 
-export { channels } from './channels.ts'
-export type { Channels, InvokeChannel, Out, PushChannel, SendChannel } from './channels.ts'
+export { channels, coreChannels } from './channels.ts'
+export type { Channels } from './channels.ts'
+export type { AnyChannel, InvokeChannel, Out, PushChannel, SendChannel } from './define.ts'
 export { wireName } from './bridge.ts'
 export type {
   ArgsOf,
@@ -16,6 +18,7 @@ export type {
   Caller,
   ChannelName,
   Handlers,
+  HandlersOf,
   InvokeName,
   ParamsOf,
   PayloadOf,

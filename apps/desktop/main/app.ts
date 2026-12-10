@@ -212,24 +212,27 @@ export async function start(
     'ipc',
     registerHandlers(
       ipcMain,
-      buildHandlers({
-        platform,
-        logPath,
-        log,
-        lifecycle,
-        windows,
-        backends,
-        deepLinks,
-        files: new FileGrants(),
-        settings,
-        updater,
-        relaunch: () => {
-          app.relaunch()
-          lifecycle.requestQuit(true)
+      buildHandlers(
+        {
+          platform,
+          logPath,
+          log,
+          lifecycle,
+          windows,
+          backends,
+          deepLinks,
+          files: new FileGrants(),
+          settings,
+          updater,
+          relaunch: () => {
+            app.relaunch()
+            lifecycle.requestQuit(true)
+          },
+          settingsChanged: applySettings,
+          workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
         },
-        settingsChanged: applySettings,
-        workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
-      }),
+        {},
+      ),
       event => windows.trust(event),
       log,
     ),
