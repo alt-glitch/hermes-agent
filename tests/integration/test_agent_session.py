@@ -20,6 +20,7 @@ from hermes.agent import (
     Compacted,
     EndReason,
     Event,
+    RowStored,
     Session,
     SessionOptions,
     TextDelta,
@@ -59,9 +60,12 @@ def test_events_arrive_in_order_and_end_once(tmp_path: Path) -> None:
     steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf hi"}}]}, {"text": "All done here."}]
     with provider(tmp_path, steps) as (home, environ, _log):
         events: list[Event] = []
-        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="client-minted-1") as session:
             result = session.run_turn("go", events.append)
+            stored_ids = [row_id for (row_id,) in sqlite3.connect(home.path / "state.db").execute(
+                "SELECT id FROM messages WHERE session_id = 'client-minted-1' ORDER BY id")]
     assert result.reason is EndReason.ANSWER and result.text == "All done here." and result.api_calls == 2
+    assert [e.message_id for e in events if isinstance(e, RowStored)] == stored_ids and len(stored_ids) == 4
     kinds = [type(e) for e in events]
     assert kinds.index(ToolStarted) < kinds.index(ToolFinished) < kinds.index(TextDelta)
     assert kinds.count(UsageReported) == 2 and kinds[-1] is TurnEnded and kinds.count(TurnEnded) == 1

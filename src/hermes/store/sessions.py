@@ -49,12 +49,12 @@ class SessionStore:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def create(self, record: SessionRecord, first: MessageRecord) -> None:
+    def create(self, record: SessionRecord, first: MessageRecord) -> int:
         """The session row and its first message in one transaction: a session never exists
-        without the message that started it."""
+        without the message that started it. Returns the message's id."""
         prompt_hash, tools_hash = text_hash(record.system_prompt), text_hash(record.tool_surface)
 
-        def insert(conn: sqlite3.Connection) -> None:
+        def insert(conn: sqlite3.Connection) -> int:
             conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                              [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
             conn.execute(
@@ -65,9 +65,9 @@ class SessionStore:
                  json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
                  record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
                  record.profile_name, tools_hash, record.started_at, record.parent_session_id))
-            _insert_message(conn, record.id, first, None)
+            return _insert_message(conn, record.id, first, None)
 
-        self.db.write(insert)
+        return self.db.write(insert)
 
     def append(self, session_id: str, message: MessageRecord, usage: UsageDelta | None = None) -> int:
         """One row, and the usage of the model call that produced it, in one transaction."""

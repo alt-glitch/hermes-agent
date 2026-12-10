@@ -3,7 +3,7 @@ surface and the system prompt (`pin`), and the sink that stores each transcript 
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -176,16 +176,19 @@ def _delta(usage: Usage | None) -> UsageDelta | None:
 
 
 class Sink:
-    """Stores each transcript row as it is appended. A new session's row is written with its first
-    message, and a reply's usage with the reply: one commit (one fsync) per row."""
+    """Stores each transcript row as it is appended, then tells *stored* its id. A new session's row
+    is written with its first message, and a reply's usage with the reply: one commit (one fsync)
+    per row."""
 
-    def __init__(self, store: SessionStore, session: SessionRecord, *, created: bool) -> None:
-        self.store, self.session, self.created = store, session, created
+    def __init__(self, store: SessionStore, session: SessionRecord, *, created: bool,
+                 stored: Callable[[Mapping[str, Any], int], None]) -> None:
+        self.store, self.session, self.created, self.stored = store, session, created, stored
 
     def __call__(self, row: Mapping[str, Any], meta: RowMeta) -> None:
         message = record(row, meta)
-        if not self.created:
-            self.store.create(self.session, message)
+        if self.created:
+            message_id = self.store.append(self.session.id, message, _delta(meta.usage))
+        else:
+            message_id = self.store.create(self.session, message)
             self.created = True
-            return
-        self.store.append(self.session.id, message, _delta(meta.usage))
+        self.stored(row, message_id)

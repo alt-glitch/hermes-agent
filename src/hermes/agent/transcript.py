@@ -93,6 +93,10 @@ class Transcript:
         transcript._sink = sink
         return transcript
 
+    def attach(self, sink: Sink) -> None:
+        """Store every row appended from now on through *sink*."""
+        self._sink = sink
+
     def replace(self, system: str, rows: Sequence[Mapping[str, Any]]) -> None:
         """Compaction's commit: a new system prompt and rows, between requests only (no open round).
         The caller stores the same rows in the same step, so the sink is not called."""

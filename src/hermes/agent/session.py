@@ -23,7 +23,7 @@ from pathlib import Path
 from hermes.agent import _open
 from hermes.agent._turn import Turn, run_turn
 from hermes.agent.compaction import Anchor, CompactionPolicy, compacted, plan, rough_tokens, summary_request
-from hermes.agent.events import Compacted, EventSink, TurnEnded, TurnResult
+from hermes.agent.events import Compacted, EventSink, RowStored, TurnEnded, TurnResult
 from hermes.agent.transcript import Transcript
 from hermes.core.home import Home
 from hermes.model import Cancel, ChatRequest, Finish, ModelError, complete
@@ -85,15 +85,17 @@ class Session:
         self._compactions = 0
         self._lock = threading.Lock()
         self._cancel: Cancel | None = None
+        self._emit: EventSink = _ignore
 
     @classmethod
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = SessionOptions(),
-             packages: Provisioner | None = None) -> Session:
+             packages: Provisioner | None = None, session_id: str | None = None) -> Session:
         """A new conversation in *cwd*. Nothing is stored until its first message. *packages*
-        answers for optional packages (None: none is installed or installable)."""
+        answers for optional packages (None: none is installed or installable). *session_id* lets
+        a client that minted the id keep it (default `YYYYmmdd_HHMMSS_xxxxxx`)."""
         started = time.time()
         setup = _open.setup(home, environ, options, packages or NoProvisioner())
-        session_id = f"{datetime.fromtimestamp(started):%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
+        session_id = session_id or f"{datetime.fromtimestamp(started):%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
         cwd = cwd.resolve()
         pinned = _open.pin(setup, session_id, cwd, started)
         record = SessionRecord(
@@ -101,8 +103,9 @@ class Session:
             profile_name=home.profile.name, user_id=None, system_prompt=pinned.prompt,
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url)
-        transcript = Transcript(pinned.prompt, _open.Sink(setup.store, record, created=False))
-        return cls(setup, session_id, cwd, pinned.surface, transcript)
+        session = cls(setup, session_id, cwd, pinned.surface, Transcript(pinned.prompt))
+        session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
+        return session
 
     @classmethod
     def resume(cls, home: Home, session_id: str, *, environ: Mapping[str, str], cwd: Path | None = None,
@@ -122,16 +125,17 @@ class Session:
                                started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
                                system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
                                billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
-        transcript = Transcript.restore(stored.system_prompt, (_open.wire(m) for m in stored.messages),
-                                        _open.Sink(setup.store, record, created=True))
-        return cls(setup, session_id, cwd.resolve(), surface, transcript)
+        transcript = Transcript.restore(stored.system_prompt, (_open.wire(m) for m in stored.messages))
+        session = cls(setup, session_id, cwd.resolve(), surface, transcript)
+        transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
+        return session
 
     def run_turn(self, text: str, on_event: EventSink | None = None) -> TurnResult:
         """Send *text* and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running."""
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
-        emit = on_event or _ignore
+        emit = self._emit = on_event or _ignore
         try:
             cancel = self._cancel = Cancel()
             turn = Turn(route=self.route, surface=self.surface, transcript=self.transcript,
@@ -142,6 +146,7 @@ class Session:
             self.surface = turn.surface
         finally:
             self._cancel = None
+            self._emit = _ignore
             self._lock.release()
         emit(TurnEnded(result))
         return result
@@ -161,6 +166,9 @@ class Session:
 
     def __exit__(self, *_exc: object) -> None:
         self.close()
+
+    def _stored(self, row: Mapping[str, object], message_id: int) -> None:
+        self._emit(RowStored(row, message_id))
 
     def _compact(self, emit: EventSink, cancel: Cancel) -> ToolSurface | None:
         """Summarize the older rows and replace them in place; None when nothing could be (no

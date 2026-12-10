@@ -16,6 +16,7 @@ from hermes.agent.events import (
     Event,
     EventSink,
     Retrying,
+    RowStored,
     ToolFinished,
     ToolStarted,
     TurnEnded,
@@ -29,6 +30,6 @@ from hermes.model import ReasoningDelta, TextDelta
 
 __all__ = [
     "Compacted", "CompactionPolicy", "EndReason", "Event", "EventSink", "IllegalAppend", "ReasoningDelta",
-    "Retrying", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta", "ToolFinished",
+    "Retrying", "RowStored", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta", "ToolFinished",
     "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UsageReported", "run_oneshot",
 ]
