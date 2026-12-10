@@ -372,3 +372,69 @@ def test_run_queues_the_job_as_main_trigger_job_and_cancel_reaches_a_live_run() 
     assert files["ours"][1] == "stop it"
     assert answers["ours"] == answers["main"]
     assert json.loads(answers["ours"][0])["cancelled"] is True
+
+
+EXPRESSIONS = ["0 9 * * *", "*/15 * * * *", "0 9 * * 1-5", "0 9 * * mon-fri", "30 2 * * *", "0 1 * * *",
+               "5-1 * * * *", "0 0 * * 5-1", "0 0 1 * MON", "0 0 * * sun,7", "0 0 L * *", "0 0 31 * *",
+               "0 0 29 2 *", "0 12 1 JAN-MAR *", "0 0 * * * 30", "*/7 */5 * * *", "0 0 1-31/10 * *",
+               "15 14 1 * *", "0 22 * * 1-5", "0 0,12 */2 * *"]
+SCHEDULE_TEXTS = ["every 2h", "30m", "every hour", "every day", "1d", "every monday 9am", "weekdays at 9am",
+                  "every day at 9am", "every mon, wed and fri at 6:30pm", "weekend at noon", "every sunday midnight",
+                  "every 90 minutes", "2030-06-01T09:00:00", "2030-06-01 09:00", "2030-06-01T09:00:00+02:00",
+                  "every tuesday", "every 13pm", "sometime", "in 2 hours", "0 9 * *", "61 * * * *",
+                  "abc * * * *", "*/0 * * * *"]
+BASES = ["2026-03-08T01:30:00-05:00", "2026-03-08T06:59:59+00:00", "2026-11-01T01:30:00-04:00",
+         "2026-11-01T01:30:00-05:00", "2026-11-01T05:59:00+00:00", "2026-12-31T23:59:59-05:00",
+         "2027-02-28T12:00:00-05:00", "2028-02-28T23:00:00-05:00", "2026-06-15T08:59:00-04:00"]
+
+_MAIN_SCHEDULES = r'''
+import json, sys
+payload = json.load(sys.stdin)
+from cron.jobs import compute_next_run, parse_schedule
+parsed = []
+for text in payload["texts"]:
+    try:
+        parsed.append(parse_schedule(text))
+    except ValueError:
+        parsed.append(None)
+nexts = [[compute_next_run({"kind": "cron", "expr": e, "display": e}, b) for b in payload["bases"]]
+         for e in payload["exprs"]]
+intervals = [compute_next_run({"kind": "interval", "minutes": 90, "display": "x"}, b) for b in payload["bases"]]
+print(json.dumps([parsed, nexts, intervals]))
+'''
+
+
+def test_schedules_parse_and_advance_as_main() -> None:
+    """Schedule grammar, cron next runs (across both 2026 DST changes in New York, month ends and
+    leap days) and interval next runs agree with `main`'s croniter-based scheduler."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from hermes.tools.cron import _schedule
+
+    zone = ZoneInfo(ZONE)
+    with tempfile.TemporaryDirectory(prefix="cron-sched-", dir=os.environ.get("CRON_DIFF_TMP")) as tmp:
+        home, work = _setup(Path(tmp))
+        env = {**_environ(work), "BENCH_HOME": str(home), "BENCH_CWD": str(work)}
+        payload = json.dumps({"texts": SCHEDULE_TEXTS, "exprs": EXPRESSIONS, "bases": BASES})
+        done = subprocess.run([str(launcher()), "python", "-c", _MAIN_SCHEDULES], input=payload, capture_output=True,
+                              text=True, env=env, timeout=300, check=False)
+        assert done.returncode == 0, done.stderr[-3000:]
+        parsed, nexts, intervals = json.loads(done.stdout.strip().splitlines()[-1])
+    now = datetime.now(zone)
+    for text, theirs in zip(SCHEDULE_TEXTS, parsed, strict=True):
+        try:
+            mine = _schedule.parse(text, zone, now).to_json()
+        except ValueError:
+            mine = None
+        if theirs is not None and theirs["kind"] == "once" and text.startswith("in "):
+            theirs["run_at"] = mine["run_at"] if mine else None  # taken from the clock on each side
+        assert mine == theirs, text
+    for expr, row in zip(EXPRESSIONS, nexts, strict=True):
+        schedule = _schedule.Schedule("cron", expr, expr=expr)
+        mine = [_schedule.next_run(schedule, zone, now, datetime.fromisoformat(b)) for b in BASES]
+        assert mine == row, expr
+    hourly = _schedule.Schedule("interval", "x", minutes=90)
+    # main reads a stored last run into the profile's zone first; the interval keeps that zone.
+    mine = [_schedule.next_run(hourly, zone, now, datetime.fromisoformat(b).astimezone(zone)) for b in BASES]
+    assert mine == intervals
