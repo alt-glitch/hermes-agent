@@ -4,16 +4,17 @@ twice on one reading.
 Drives a real `Session` (real home, `state.db`, `read_file`, HTTP to the scripted provider, which
 reports usage from the request's size) through generated conversations: turns of zero to three
 rounds of one to three parallel reads of small, medium and large files, each turn ending in text,
-under a trigger low enough that compaction runs, sometimes several times.
+under a trigger low enough that compaction runs, sometimes several times; now and then the provider
+refuses a request as over its window first (compaction, then the same request again).
 
 - AC10 (compression produces an invalid or lossy transcript): on every request each call is
   answered by its own results in the run right after it, no result stands alone, a round of calls
-  is kept or summarized whole (never stripped to the calls whose results survived); no two user
-  rows and no two text replies stand next to each other; the turn's own request is still there,
+  is kept or summarized whole (never stripped to the calls whose results survived); no two text
+  replies stand next to each other, nor a summary next to a row of its own role; the turn's own request is still there,
   verbatim.
 - AC11 (compression does not terminate, re-fires, or grows the context): a committed compaction
-  leaves fewer bytes than it replaced, and between two compactions the provider has reported
-  usage at least once.
+  leaves fewer bytes than it replaced, and after one the provider reports usage before another
+  compaction starts.
 """
 from __future__ import annotations
 
@@ -34,8 +35,14 @@ SIZES = (40, 2_500, 9_000)
 COPIES = 4                             # files of each size (a re-read of one file comes back short)
 CALL = st.builds(lambda n, k: {"name": "read_file", "arguments": {"path": f"f{n}-{k}.txt"}},
                  st.sampled_from(SIZES), st.integers(0, COPIES - 1))
-ROUND = st.builds(lambda calls: {"tool_calls": calls}, st.lists(CALL, min_size=1, max_size=3))
-TURN = st.builds(lambda rounds: [*rounds, {"text": "done"}], st.lists(ROUND, max_size=3))
+# Parallel reads of one file race over which comes back whole: a round reads distinct files.
+ROUND = st.builds(lambda calls: {"tool_calls": calls},
+                  st.lists(CALL, min_size=1, max_size=3, unique_by=lambda call: call["arguments"]["path"]))
+# The provider refusing a request as too long for its window: compaction, then the same request again.
+OVERFLOW = {"status": 400, "error": "This model's maximum context length is 8192 tokens. However, your messages "
+                                    "resulted in 9000 tokens."}
+STEP = st.builds(lambda refused, step: [OVERFLOW, step] if refused else [step], st.booleans(), ROUND)
+TURN = st.builds(lambda steps: [s for step in steps for s in step] + [{"text": "done"}], st.lists(STEP, max_size=3))
 CONFIG = "compression:\n  threshold_tokens: 7000\n"
 SETTINGS = settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 
@@ -44,8 +51,18 @@ def reads(*files: str) -> dict:
     return {"tool_calls": [{"name": "read_file", "arguments": {"path": f"f{name}.txt"}} for name in files]}
 
 
-SPLIT = [[reads("9000-0", "2500-1", "40-2"), {"text": "done"}], [{"text": "done"}]]
-GROW = SPLIT
+DONE = {"text": "done"}
+# Found against a planner whose boundaries stay inside a tool group (`_plan.forward` and
+# `_plan.backward` returning the index as is): the head kept `call_1_0` of a two-call round and the
+# window took the other result, so the call row was cut down to one call.
+SPLIT = [[reads("2500-0", "9000-0"), reads("9000-1"), DONE], [DONE]]
+# Found against a compaction without the anti-growth refusal (`_compact.compact` committing what it
+# built): a long summary replacing two reads grew the transcript from 33,808 to 76,655 bytes.
+GROW = [[reads("9000-0", "9000-1"), DONE], [reads("9000-2"), DONE], [DONE]]
+# Found against a gauge that decides on a whole-request estimate right after a compaction
+# (`_guard.Gauge` neither waiting nor deferring): the overflow's compaction was followed at once by
+# a second one for the retried request, before any reading.
+REFIRE = [[DONE], [reads("2500-0"), DONE], [DONE], [OVERFLOW, reads("40-0"), DONE]]
 
 
 def scratch(factory) -> Path:
@@ -83,8 +100,8 @@ def converse(tmp: Path, turns: list[list[dict]], aux_text: str = "## Goal\nRead 
 
 
 def assert_valid(rows: list[dict], request: str) -> None:
-    """Each call answered by its own results right after it; no result alone; no adjacent user rows
-    or adjacent text replies; *request* is there verbatim.
+    """Each call answered by its own results right after it; no result alone; no summary next to a
+    row of its own role and no two replies next to each other; *request* is there verbatim.
 
     Not checked: strict alternation of the roles a Mistral-style template counts. `main` places a
     summary against the rows it keeps, so when the kept tail is one call round, the turn's own
@@ -98,9 +115,19 @@ def assert_valid(rows: list[dict], request: str) -> None:
         assert sorted(answers) == sorted(ids), f"calls {ids} answered by {answers}"
         assert row.get("content") != "(tool call removed)", "a call lost its result"
         i += 1 + len(ids)
-    kinds = [r["role"] + ("+calls" if r.get("tool_calls") else "") for r in rows]
-    assert all(a != b or a in ("tool", "assistant+calls") for a, b in itertools.pairwise(kinds)), kinds
+    for before, after in itertools.pairwise(rows):
+        if before.get("tool_calls") or after.get("tool_calls") or before["role"] != after["role"] \
+                or before["role"] == "tool":
+            continue
+        # A failed turn leaves its request unanswered, so two user requests may meet; that is the
+        # loop's doing. A summary never meets a row of its own role, nor a reply another reply.
+        assert before["role"] == "user" and not (made(before) or made(after)), [r["role"] for r in rows]
     assert any(r["role"] == "user" and str(r["content"]).endswith(request) for r in rows), "the request is gone"
+
+
+def made(row: dict) -> bool:
+    """A row compaction wrote: a summary, or a request restated after one."""
+    return str(row.get("content")).lstrip().startswith(("[CONTEXT COMPACTION", "[PRIOR CONTEXT", "[STILL IN PROGRESS"))
 
 
 @SETTINGS
@@ -124,17 +151,21 @@ def test_ac10_every_request_stays_valid_through_compaction(tmp_path_factory, tur
 @SETTINGS
 @given(turns=st.lists(TURN, min_size=2, max_size=5), long_summary=st.booleans())
 @example(turns=GROW, long_summary=True)
+@example(turns=REFIRE, long_summary=False)
 def test_ac11_a_compaction_shrinks_and_waits_for_a_reading(tmp_path_factory, turns: list[list[dict]],
                                                            long_summary: bool) -> None:
     aux = "## Goal\nRead the files.\n" + ("A long account of the reading. " * 2_000 if long_summary else "")
     _bodies, events, _texts = converse(scratch(tmp_path_factory), turns, aux)
-    since_reading = True
+    read_since_commit = True
     before = 0
     for event, size in events:
         if isinstance(event, UsageReported):
-            since_reading = True
+            read_since_commit = True
         elif isinstance(event, CompactionStarted):
-            assert since_reading, "compacted again before the provider reported on the compacted request"
-            since_reading, before = False, size
+            # The provider refusing the compacted request as too long is itself the reading.
+            assert read_since_commit or event.trigger == "overflow", \
+                "compacted again before the provider reported on the compacted request"
+            before = size
         elif isinstance(event, Compacted):
             assert size < before, f"a compaction grew the transcript: {before} -> {size} bytes"
+            read_since_commit = False
