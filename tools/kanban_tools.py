@@ -18,7 +18,7 @@ from typing import Any, Callable, Optional
 from agent.delegation_context import owned_kanban_task
 from agent.redact import redact_sensitive_text
 from hermes_cli.goals import judge_goal
-from tools.registry import no_cache_check_fn, registry, tool_error
+from tools.registry import registry, tool_error
 from hermes_cli.config import cfg_get, load_config
 from hermes_cli.kanban_db_project_link import same_dir_workspace
 from tools.kanban_tools_schemas import (
@@ -31,34 +31,7 @@ from tools.kanban_tools_schemas import (
 logger = logging.getLogger(__name__)
 
 
-# --- Gating ---
-
-def _profile_has_kanban_toolset() -> bool:
-    from tools.kanban_toolset_context import kanban_toolset_requested
-
-    requested = kanban_toolset_requested()
-    if requested:
-        return True
-    try:
-        config = load_config()
-        # Preserve the legacy profile-wide opt-in for callers using bundles.
-        if "kanban" in (config.get("toolsets") or []):
-            return True
-        if requested is not None:
-            # Never borrow another platform's opt-in during schema assembly.
-            return False
-        # Offer-time skill discovery has no platform selection. A saved opt-in
-        # makes the playbook relevant; actual schemas still use the scope above.
-        from tools.toolsets import _get_platform_tools
-
-        platforms = config.get("platform_toolsets") or {}
-        return any(
-            "kanban" in _get_platform_tools(config, platform, include_default_mcp_servers=False)
-            for platform, names in platforms.items() if isinstance(names, list)
-        )
-    except Exception:
-        return False
-
+# --- Execution context (who may act on HERMES_KANBAN_* identity) ---
 
 def _delegation_ctx(predicate: str, default: bool) -> bool:
     """``agent.delegation_context.<predicate>()``; ``default`` when it cannot be evaluated."""
@@ -77,28 +50,6 @@ def _is_dispatcher_owned_worker() -> bool:
     """False for delegate_task children AND for cron jobs fired in-process from
     a worker — i.e. whenever HERMES_KANBAN_* is present but not ours."""
     return _delegation_ctx("is_dispatcher_owned_worker_context", True)
-
-
-def _visible(*, to_env_worker: bool) -> bool:
-    """check_fn core: never for delegate children; dispatcher-spawned env workers
-    (HERMES_KANBAN_TASK) per flag; else the profile toolset decides."""
-    if _is_delegated_child_context():
-        return False
-    if os.environ.get("HERMES_KANBAN_TASK") and _is_dispatcher_owned_worker():
-        return to_env_worker
-    return _profile_has_kanban_toolset()
-
-
-@no_cache_check_fn
-def _check_kanban_mode() -> bool:
-    """Lifecycle tools: dispatcher workers + profiles with the ``kanban`` toolset."""
-    return _visible(to_env_worker=True)
-
-
-@no_cache_check_fn
-def _check_kanban_orchestrator_mode() -> bool:
-    """Board-routing tools (kanban_list, kanban_unblock): hidden from task workers."""
-    return _visible(to_env_worker=False)
 
 
 # --- Shared helpers: validation failures raise _Reject; _kanban_handler renders it ---
@@ -1346,11 +1297,3 @@ _TOOLS = (
     ("kanban_create", KANBAN_CREATE_SCHEMA, _handle_create, "➕"),
     ("kanban_unblock", KANBAN_UNBLOCK_SCHEMA, _handle_unblock, "▶"),
     ("kanban_link", KANBAN_LINK_SCHEMA, _handle_link, "🔗"))
-
-for _name, _sch, _handler, _emoji in _TOOLS:
-    _gate = _check_kanban_orchestrator_mode if _name in _ORCHESTRATOR_TOOLS else _check_kanban_mode
-    registry.register(name=_name, toolset="kanban", schema=_sch, handler=_handler, emoji=_emoji,
-                      check_fn=_gate, compat_args=_UNDECLARED_ARGS.get(_name, ()),
-                      # _kanban_handler rejects unknown keys before anything else and each handler
-                      # words its own missing-field errors, so required arguments stay with it.
-                      self_checked_args=_sch["parameters"].get("required", ()))

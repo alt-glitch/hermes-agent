@@ -9,17 +9,16 @@ from unittest.mock import patch
 import pytest
 
 import tools.skills_tool as skills_tool_module
+from agent.skill_utils import skill_matches_platform_list
 from tools.skills_tool import (
     _get_required_environment_variables,
-    _parse_frontmatter,
     _parse_tags,
-    _get_category_from_path,
     find_all_skills,
-    skill_matches_platform,
     skills_list,
     skill_view,
-    MAX_DESCRIPTION_LENGTH,
 )
+from tools.skills_tool_plugin import MAX_DESCRIPTION_LENGTH
+from tests._fixtures.skills_root import skills_root_at
 
 
 def _make_skill(
@@ -55,36 +54,6 @@ def _symlink_category(skills_dir: Path, linked_root: Path, category: str) -> Pat
     except (OSError, NotImplementedError) as exc:
         pytest.skip(f"symlinks unavailable in test environment: {exc}")
     return external_category
-
-
-# ---------------------------------------------------------------------------
-# _parse_frontmatter
-# ---------------------------------------------------------------------------
-
-
-class TestParseFrontmatter:
-    def test_valid_and_nested_frontmatter(self):
-        content = "---\nname: test\ndescription: A test.\n---\n\n# Body\n"
-        fm, body = _parse_frontmatter(content)
-        assert fm["name"] == "test"
-        assert fm["description"] == "A test."
-        assert "# Body" in body
-
-        nested = "---\nname: test\nmetadata:\n  hermes:\n    tags: [a, b]\n---\n\nBody.\n"
-        fm, _ = _parse_frontmatter(nested)
-        assert fm["metadata"]["hermes"]["tags"] == ["a", "b"]
-
-
-    def test_utf8_bom_frontmatter(self):
-        """A leading UTF-8 BOM (Windows Notepad / PowerShell ``>`` save) must
-        not drop the frontmatter. Confirms the fix reaches the tools/ surface
-        via the _parse_frontmatter re-export."""
-        bom = chr(0xFEFF)
-        content = bom + "---\nname: test\ndescription: A test.\n---\n\n# Body\n"
-        fm, body = _parse_frontmatter(content)
-        assert fm["name"] == "test"
-        assert fm["description"] == "A test."
-        assert not body.startswith(bom)
 
 
 # ---------------------------------------------------------------------------
@@ -178,36 +147,13 @@ class TestRequiredEnvironmentVariablesNormalization:
 
 
 # ---------------------------------------------------------------------------
-# _get_category_from_path
-# ---------------------------------------------------------------------------
-
-
-class TestGetCategoryFromPath:
-    def test_category_derived_from_layout(self, tmp_path):
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
-            categorized = tmp_path / "mlops" / "axolotl" / "SKILL.md"
-            categorized.parent.mkdir(parents=True)
-            categorized.touch()
-            assert _get_category_from_path(categorized) == "mlops"
-
-            top_level = tmp_path / "my-skill" / "SKILL.md"
-            top_level.parent.mkdir(parents=True)
-            top_level.touch()
-            assert _get_category_from_path(top_level) is None
-
-        # Paths outside SKILLS_DIR have no category.
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path / "skills"):
-            assert _get_category_from_path(tmp_path / "other" / "SKILL.md") is None
-
-
-# ---------------------------------------------------------------------------
 # find_all_skills
 # ---------------------------------------------------------------------------
 
 
 class TestFindAllSkills:
     def test_finds_skills_and_skips_non_skill_trees(self, tmp_path):
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(tmp_path, "skill-a")
             _make_skill(tmp_path, "skill-b")
             _make_skill(tmp_path, "axolotl", category="mlops")
@@ -256,7 +202,7 @@ class TestFindAllSkills:
             f"---\nname: long\ndescription: {'x' * (MAX_DESCRIPTION_LENGTH + 100)}\n---\n\nBody.\n"
         )
 
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             skills = {s["name"]: s for s in find_all_skills()}
 
         # If no description in frontmatter, the first non-header line is used.
@@ -271,7 +217,7 @@ class TestFindAllSkills:
         external_category = _symlink_category(skills_root, external_root, "linked")
         _make_skill(external_category.parent, "knowledge-brain", category="linked")
 
-        with patch("tools.skills_tool.SKILLS_DIR", skills_root):
+        with skills_root_at(skills_root):
             skills = find_all_skills()
 
         assert [s["name"] for s in skills] == ["knowledge-brain"]
@@ -286,7 +232,7 @@ class TestFindAllSkills:
 class TestSkillsList:
     def test_empty_creates_directory(self, tmp_path):
         skills_dir = tmp_path / "skills"
-        with patch("tools.skills_tool.SKILLS_DIR", skills_dir):
+        with skills_root_at(skills_dir):
             raw = skills_list()
         result = json.loads(raw)
         assert result["success"] is True
@@ -294,7 +240,7 @@ class TestSkillsList:
         assert skills_dir.exists()
 
     def test_category_filter(self, tmp_path):
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(tmp_path, "skill-a", category="devops")
             _make_skill(tmp_path, "skill-b", category="mlops")
             all_result = json.loads(skills_list())
@@ -312,7 +258,7 @@ class TestSkillsList:
         external_category = _symlink_category(skills_root, external_root, "linked")
         _make_skill(external_category.parent, "knowledge-brain", category="linked")
 
-        with patch("tools.skills_tool.SKILLS_DIR", skills_root):
+        with skills_root_at(skills_root):
             raw = skills_list(category="linked")
 
         result = json.loads(raw)
@@ -329,7 +275,7 @@ class TestSkillsList:
 
 class TestSkillView:
     def test_view_resolves_by_dir_name_and_frontmatter_name(self, tmp_path):
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "my-skill",
@@ -364,7 +310,7 @@ class TestSkillView:
         from tools.skills_tool import _skill_view_with_bump
 
         with (
-            patch("tools.skills_tool.SKILLS_DIR", tmp_path),
+            skills_root_at(tmp_path),
             patch("tools.skill_usage.bump_view") as bump_view,
             patch("tools.skill_usage.bump_use") as bump_use,
         ):
@@ -385,7 +331,7 @@ class TestSkillView:
 
 
     def test_view_reference_files(self, tmp_path):
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             skill_dir = _make_skill(tmp_path, "my-skill")
             refs_dir = skill_dir / "references"
             refs_dir.mkdir()
@@ -412,7 +358,7 @@ class TestSkillView:
         available_files that a missing file gets. The plugin-skill sibling
         branch already gates on ``is_file()``; this aligns the local path.
         """
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             skill_dir = _make_skill(tmp_path, "my-skill")
             refs_dir = skill_dir / "references"
             refs_dir.mkdir()
@@ -426,21 +372,14 @@ class TestSkillView:
         assert "references/api.md" in result["available_files"]["references"]
 
     def test_disabled_skill_blocked_enabled_allowed(self, tmp_path):
-        with (
-            patch("tools.skills_tool.SKILLS_DIR", tmp_path),
-            patch("tools.skills_tool._is_skill_disabled", return_value=True),
-        ):
+        (Path(os.environ["HERMES_HOME"]) / "config.yaml").write_text("skills:\n  disabled: [hidden-skill]\n")
+        with skills_root_at(tmp_path):
             _make_skill(tmp_path, "hidden-skill")
+            _make_skill(tmp_path, "active-skill")
             blocked = json.loads(skill_view("hidden-skill"))
+            allowed = json.loads(skill_view("active-skill"))
         assert blocked["success"] is False
         assert "disabled" in blocked["error"].lower()
-
-        with (
-            patch("tools.skills_tool.SKILLS_DIR", tmp_path),
-            patch("tools.skills_tool._is_skill_disabled", return_value=False),
-        ):
-            _make_skill(tmp_path, "active-skill")
-            allowed = json.loads(skill_view("active-skill"))
         assert allowed["success"] is True
 
     def test_view_finds_skill_in_symlinked_category_dir(self, tmp_path):
@@ -451,7 +390,7 @@ class TestSkillView:
         external_category = _symlink_category(skills_root, external_root, "linked")
         _make_skill(external_category.parent, "knowledge-brain", category="linked")
 
-        with patch("tools.skills_tool.SKILLS_DIR", skills_root):
+        with skills_root_at(skills_root):
             raw = skill_view("knowledge-brain")
 
         result = json.loads(raw)
@@ -487,7 +426,7 @@ class TestSkillViewSecureSetupOnLoad:
             raising=False,
         )
 
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "gif-search",
@@ -536,7 +475,7 @@ class TestSkillViewSecureSetupOnLoad:
             raising=False,
         )
 
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "gif-search",
@@ -562,20 +501,17 @@ class TestSkillMatchesPlatform:
     """Tests for the platforms frontmatter field filtering."""
 
     def test_missing_or_empty_platforms_matches_everything(self):
-        assert skill_matches_platform({}) is True
-        assert skill_matches_platform({"name": "foo"}) is True
-        assert skill_matches_platform({"platforms": []}) is True
-        assert skill_matches_platform({"platforms": None}) is True
-
+        assert skill_matches_platform_list([]) is True
+        assert skill_matches_platform_list(None) is True
 
     def test_string_form_case_insensitive_and_unknown_platforms(self):
         # Host-native: tag with the running platform (no sys.platform faking).
         host = sys.platform
         # A single string value is treated as a one-element list; case-insensitive.
-        assert skill_matches_platform({"platforms": host.upper()}) is True
-        assert skill_matches_platform({"platforms": [host.title()]}) is True
-        assert skill_matches_platform({"platforms": "plan9"}) is False
-        assert skill_matches_platform({"platforms": ["plan9"]}) is False
+        assert skill_matches_platform_list(host.upper()) is True
+        assert skill_matches_platform_list([host.title()]) is True
+        assert skill_matches_platform_list("plan9") is False
+        assert skill_matches_platform_list(["plan9"]) is False
 
 
 # ---------------------------------------------------------------------------
@@ -589,7 +525,7 @@ class TestFindAllSkillsPlatformFiltering:
     def test_discovery_filters_on_platform(self, tmp_path):
         # Host-native: a skill tagged only for a platform that is never the
         # host is hidden; untagged and host-including skills are listed.
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(tmp_path, "universal-skill")
             _make_skill(tmp_path, "other-only", frontmatter_extra="platforms: [plan9]\n")
             _make_skill(
@@ -612,7 +548,7 @@ class TestFindAllSkillsSecureSetup:
         monkeypatch.delenv("NONEXISTENT_API_KEY_XYZ", raising=False)
         monkeypatch.setenv("MY_PRESENT_KEY", "val")
 
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "needs-key",
@@ -637,7 +573,7 @@ class TestSkillViewPrerequisites:
         self, tmp_path, monkeypatch
     ):
         monkeypatch.delenv("MISSING_KEY_XYZ", raising=False)
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "gated-skill",
@@ -661,7 +597,7 @@ class TestSkillViewPrerequisites:
     ):
         monkeypatch.setenv("TERMINAL_ENV", "docker")
 
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "remote-ready",
@@ -680,7 +616,7 @@ class TestSkillViewPrerequisites:
         assert result["readiness_status"] == "available"
 
     def test_no_setup_metadata_when_no_required_envs(self, tmp_path):
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(tmp_path, "plain-skill")
             raw = skill_view("plain-skill")
         result = json.loads(raw)
@@ -693,7 +629,7 @@ class TestSkillViewPrerequisites:
     ):
         monkeypatch.setenv("TERMINAL_ENV", "docker")
 
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "backend-ready",
@@ -709,7 +645,7 @@ class TestSkillViewPrerequisites:
         monkeypatch.setenv("TERMINAL_ENV", "local")
         monkeypatch.delenv("SHELL_ONLY_KEY", raising=False)
 
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "shell-ready",
@@ -751,7 +687,7 @@ class TestSkillViewPrerequisites:
             raising=False,
         )
 
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "gif-search",
@@ -771,40 +707,6 @@ class TestSkillViewPrerequisites:
         assert result["missing_required_environment_variables"] == []
         assert "setup_note" not in result
 
-
-    def test_legacy_flat_md_skill_preserves_frontmatter_metadata(self, tmp_path):
-        flat_skill = tmp_path / "legacy-skill.md"
-        flat_skill.write_text(
-            """\
----
-name: legacy-flat
-description: Legacy flat skill.
-metadata:
-  hermes:
-    tags: [legacy, flat]
-required_environment_variables:
-  - name: LEGACY_KEY
-    prompt: Legacy key
----
-
-# Legacy Flat
-
-Do the legacy thing.
-""",
-            encoding="utf-8",
-        )
-
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
-            raw = skill_view("legacy-skill")
-
-        result = json.loads(raw)
-        assert result["success"] is True
-        assert result["name"] == "legacy-flat"
-        assert result["description"] == "Legacy flat skill."
-        assert result["tags"] == ["legacy", "flat"]
-        assert result["required_environment_variables"] == [
-            {"name": "LEGACY_KEY", "prompt": "Legacy key"}
-        ]
 
     def test_successful_secret_capture_reloads_empty_env_placeholder(
         self, tmp_path, monkeypatch
@@ -830,7 +732,7 @@ Do the legacy thing.
             raising=False,
         )
 
-        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+        with skills_root_at(tmp_path):
             _make_skill(
                 tmp_path,
                 "gif-search",
@@ -872,7 +774,7 @@ class TestSkillViewCollisionDetection:
     def _patch_dirs(self, local_dir, external_dirs):
         """Patch SKILLS_DIR (module-level) and get_external_skills_dirs at source."""
         return (
-            patch("tools.skills_tool.SKILLS_DIR", local_dir),
+            skills_root_at(local_dir),
             patch(
                 "agent.skill_utils.get_external_skills_dirs",
                 return_value=list(external_dirs),
@@ -905,11 +807,7 @@ class TestSkillViewCollisionDetection:
         p1, p2 = self._patch_dirs(tiers["local"], [tiers["external"]])
         with p1, p2, caplog.at_level("WARNING"), \
                 patch.object(skill_utils, "get_skill_create_dir", return_value=tiers["create_dir"]), \
-                patch.object(skill_utils, "get_project_skills_dirs", return_value=[tiers["project"]]), \
-                patch.object(skill_utils, "iter_project_skill_files",
-                             lambda d: skill_utils.iter_skill_index_files(d, "SKILL.md")):
-            skills_tool_module._SKILLS_CACHE.clear()
-            skill_utils._SHADOW_CHECKED.clear()
+                patch.object(skill_utils, "get_project_skills_dirs", return_value=[tiers["project"]]):
             result = json.loads(skill_view(lookup))
             listed = json.loads(skills_list())["skills"]
 
@@ -918,7 +816,9 @@ class TestSkillViewCollisionDetection:
         assert f"{loser_tier.upper()} VERSION" not in result["content"]
         leaf = winner_rel.rsplit("/", 1)[-1]
         assert [s["name"] for s in listed if s["name"].endswith(leaf)] == [leaf]
-        assert any("shadowed" in r.getMessage() and str(tiers[loser_tier]) in r.getMessage()
+        from hermes_constants import get_skills_dir
+        loser_root = get_skills_dir() if loser_tier == "local" else tiers[loser_tier]
+        assert any("shadowed" in r.getMessage() and str(loser_root) in r.getMessage()
                    for r in caplog.records)
 
     def test_support_markdown_does_not_collide_with_real_skill(self, tmp_path):
@@ -977,22 +877,6 @@ class TestSkillViewCollisionDetection:
         assert "REAL RESEARCH SKILL" in result["content"]
         assert json.loads(internal_raw)["success"] is False
 
-    def test_categorized_legacy_flat_markdown_remains_loadable(self, tmp_path):
-        category = tmp_path / "legacy"
-        category.mkdir()
-        (category / "research.md").write_text(
-            "---\nname: research\ndescription: Legacy research skill.\n---\n",
-            encoding="utf-8",
-        )
-
-        p1, p2 = self._patch_dirs(tmp_path, [])
-        with p1, p2:
-            result = json.loads(skill_view("legacy/research"))
-
-        assert result["success"] is True
-        assert Path(result["path"]).parts == ("legacy", "research.md")
-
-
     def test_two_externals_same_name_also_refuse(self, tmp_path):
         """Collision detection is symmetric — two external dirs with
         same-name skills also trigger the refusal."""
@@ -1024,7 +908,7 @@ class TestSameRootDuplicationResolves:
 
     def _patch_dirs(self, local_dir, external_dirs=()):
         return (
-            patch("tools.skills_tool.SKILLS_DIR", local_dir),
+            skills_root_at(local_dir),
             patch("agent.skill_utils.get_external_skills_dirs", return_value=list(external_dirs)),
         )
 
@@ -1060,22 +944,6 @@ class TestSameRootDuplicationResolves:
         assert "Ambiguous" in result["error"]
         assert len(result["matches"]) == 2
 
-    def test_nested_package_skill_does_not_shadow_top_level_legacy_flat_md(self, tmp_path):
-        """``skills/foo.md`` (legacy flat) vs ``skills/hubpkg/foo/SKILL.md``: the exact 'nested
-        copy shadows the top-level skill' shape the refusal exists for."""
-        local_dir = tmp_path / "local"
-        local_dir.mkdir()
-        (local_dir / "foo.md").write_text("---\nname: foo\ndescription: d.\n---\nLEGACY FLAT\n")
-        _make_skill(local_dir, "foo", category="hubpkg", body="NESTED PACKAGE")
-
-        p1, p2 = self._patch_dirs(local_dir)
-        with p1, p2:
-            result = json.loads(skill_view("foo"))
-
-        assert result["success"] is False, result
-        assert "Ambiguous" in result["error"]
-        assert len(result["matches"]) == 2
-
     def test_equal_rank_same_root_still_refuses(self, tmp_path):
         local_dir = tmp_path / "local"
         local_dir.mkdir()
@@ -1096,9 +964,9 @@ class TestTrustWarningSymlinkAware:
     """The trust check is on the RESOLVED path: a symlink whose target lives under a registered
     search dir is quiet, a SKILL.md symlinked to a file outside every root still warns."""
 
-    def _log(self, name, skill_md, all_dirs, active):
+    def _log(self, name, skill_md, all_dirs):
         from tools.skills_tool import _log_security_warnings
-        _log_security_warnings(name, skill_md, "plain body", list(all_dirs), active)
+        _log_security_warnings(name, skill_md, "plain body", list(all_dirs))
 
     def test_symlink_resolving_under_a_registered_dir_is_trusted(self, tmp_path, caplog):
         lib = tmp_path / "library"
@@ -1113,7 +981,7 @@ class TestTrustWarningSymlinkAware:
             pytest.skip(f"symlinks unavailable in test environment: {exc}")
 
         with caplog.at_level("WARNING"):
-            self._log("demo", root / "demo" / "SKILL.md", [root, lib], root)
+            self._log("demo", root / "demo" / "SKILL.md", [root, lib])
 
         assert "outside the trusted" not in caplog.text, caplog.text
 
@@ -1131,6 +999,6 @@ class TestTrustWarningSymlinkAware:
             pytest.skip(f"symlinks unavailable in test environment: {exc}")
 
         with caplog.at_level("WARNING"):
-            self._log("sym", root / "sym" / "SKILL.md", [root], root)
+            self._log("sym", root / "sym" / "SKILL.md", [root])
 
         assert "outside the trusted" in caplog.text, caplog.text

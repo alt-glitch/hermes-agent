@@ -17,6 +17,7 @@ from agent import skill_commands
 from tools import skills_tool
 from agent.skill_commands import SKILL_EXCERPT_JOINT, SKILL_SCAFFOLD_SQL_LIKE
 from session_rules.turns import describe_skill_invocation
+from tests._fixtures.skills_root import skills_root_at
 
 SKILL_BODY = "Kick off a task in a fresh isolated git worktree instead of the current checkout."
 
@@ -46,12 +47,11 @@ def skills(tmp_path, monkeypatch):
     _write_skill(skills_dir, "clean", body="Polish your own diff by hand.")
     _write_bundle(bundles_dir, "demo", ["work", "clean"])
 
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", skills_dir)
+    skills_root_at(skills_dir)
     monkeypatch.setenv("HERMES_BUNDLES_DIR", str(bundles_dir))
-    monkeypatch.setattr(skill_commands, "_skill_commands_by_key", {})
     monkeypatch.setattr(skill_bundles, "_bundles_cache", {})
     monkeypatch.setattr(skill_bundles, "_bundles_cache_mtime", None)
-    skill_commands.scan_skill_commands()
+    skill_commands.get_skill_commands()
     skill_bundles.scan_bundles()
     return skills_dir
 
@@ -106,8 +106,7 @@ class TestExcerptedScaffolding:
         # the instruction is only present on the tail side.
         skill_md = skills / "work" / "SKILL.md"
         skill_md.write_text(skill_md.read_text().replace(SKILL_BODY, "filler line.\n" * 200))
-        skill_commands._skill_commands_by_key = {}
-        skill_commands.scan_skill_commands()
+        skill_commands.get_skill_commands()
         message = skill_commands.build_skill_invocation_message(
             "/work", user_instruction="fix the title leak"
         )

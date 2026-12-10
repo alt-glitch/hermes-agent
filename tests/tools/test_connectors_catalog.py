@@ -331,9 +331,11 @@ def test_search_rows_mark_an_installed_clawhub_hit_but_not_another_sources_bare_
     from tools.skills_hub import HubLockFile
     from tools.skills_hub_models import SkillMeta
 
-    HubLockFile().save({"version": 1, "installed": {"agent-git-oracle": {
+    lock_path = HubLockFile().path
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.write_text(json.dumps({"version": 1, "installed": {"agent-git-oracle": {
         "source": "clawhub", "identifier": "@tmstudio667-commits/agent-git-oracle",
-        "install_path": "agent-git-oracle"}}})
+        "install_path": "agent-git-oracle"}}}))
     hits = [SkillMeta(name=name, description="", source=source, identifier="agent-git-oracle",
                       trust_level="community")
             for name, source in (("Agent Git Oracle", "clawhub"), ("agent-git-oracle", "skills-sh"))]

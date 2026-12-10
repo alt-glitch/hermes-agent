@@ -11,16 +11,16 @@ siblings; import each name from its defining module.
 Used by hermes_cli/skills_hub.py for CLI commands and the /skills slash command.
 """
 
+import copy
 import json
 import logging
 import socket
-import threading
 import time
 from contextvars import ContextVar
 from contextlib import ExitStack, contextmanager
-from datetime import datetime, timezone, UTC
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Callable, Dict, Generator, List, Optional
+from typing import Any, Callable, Generator, Optional
 from urllib.parse import urljoin
 
 import httpx
@@ -30,7 +30,7 @@ from utils.url_safety import is_safe_url
 from utils.url_safety import create_ssrf_safe_client
 from tools.website_policy import check_website_access
 from tools.skills_hub_models import _normalize_lock_install_path, _validate_skill_name
-from utils import atomic_write_text
+from utils.store import StoreUnreadable, read_store, update_store
 
 logger = logging.getLogger(__name__)
 
@@ -328,49 +328,37 @@ def _write_index_cache(key: str, data: Any) -> None:
 # ---------------------------------------------------------------------------
 
 class _JsonStateFile:
-    """A JSON file under the hub dir with a fixed empty shape (``EMPTY``, deep-copied
-    on every miss/corrupt read); ``DEFAULT_PATH`` is the hub path resolver."""
+    """A JSON file under the hub dir with a fixed empty shape (``EMPTY``); ``DEFAULT_PATH`` is the
+    hub path resolver. Writers patch the file through ``update_store``, so the CLI and the desktop
+    keep each other's entries and a damaged file refuses the write instead of being emptied."""
 
     EMPTY: dict = {}
     DEFAULT_PATH: Any = None
-    _LOCK_HOLDER: threading.local
 
     def __init__(self, path: Optional[Path] = None):
         self.path = path if path is not None else type(self).DEFAULT_PATH()
 
+    def _empty(self) -> dict:
+        return copy.deepcopy(self.EMPTY)
+
     def _read(self) -> dict:
+        """The file for listings: a missing or damaged file reads as ``EMPTY``."""
         try:
-            return json.loads(self.path.read_text(encoding="utf-8-sig"))
-        except (json.JSONDecodeError, OSError):
-            return json.loads(json.dumps(self.EMPTY))
+            return read_store(self.path, self._empty)
+        except StoreUnreadable as exc:
+            logger.warning("%s", exc)
+            return self._empty()
 
-    def _write(self, data: dict, **dumps_kwargs) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        # Temp + rename: another process (CLI vs desktop install) reading mid-write would see an
-        # empty file, load EMPTY and save a lock that drops every other installed skill.
-        atomic_write_text(self.path, json.dumps(data, indent=2, **dumps_kwargs) + "\n", preserve_mode=True)
+    def _update(self, fn: Callable[[dict], Any], dump: Callable[[dict], str]) -> Any:
+        return update_store(self.path, fn, empty=self._empty, dump=dump)
 
-    def _update(self, mutate: Callable[[dict], bool], **dumps_kwargs) -> bool:
-        """Re-read, ``mutate`` and save under a cross-process lock; the file is rewritten only
-        when ``mutate`` returns True. The CLI and desktop rewrite the same file, and a save from a
-        snapshot loaded outside the lock drops whatever the other process recorded meanwhile.
 
-        An unusable lock (no flock on the filesystem, a wedged holder) degrades to an unlocked
-        update rather than failing the install that triggered it."""
-        from hermes_cli.auth import _file_lock
-        with ExitStack() as stack:
-            try:
-                stack.enter_context(_file_lock(
-                    self.path.with_name(self.path.name + ".lock"), type(self)._LOCK_HOLDER, 10.0,
-                    f"Timed out waiting for the skills hub state lock ({self.path})",
-                ))
-            except (OSError, TimeoutError):
-                logger.warning("Updating %s without its lock", self.path, exc_info=True)
-            data = self._read()
-            changed = mutate(data)
-            if changed:
-                self._write(data, **dumps_kwargs)
-            return changed
+def _dump_lock(data: dict) -> str:
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def _dump_taps(data: dict) -> str:
+    return json.dumps(data, indent=2) + "\n"
 
 
 class HubLockFile(_JsonStateFile):
@@ -378,13 +366,9 @@ class HubLockFile(_JsonStateFile):
 
     EMPTY = {"version": 1, "installed": {}}
     DEFAULT_PATH = staticmethod(_lock_file)
-    _LOCK_HOLDER = threading.local()
 
     def load(self) -> dict:
         return self._read()
-
-    def save(self, data: dict) -> None:
-        self._write(data, ensure_ascii=False)
 
     def record_install(
         self,
@@ -404,7 +388,7 @@ class HubLockFile(_JsonStateFile):
         safe_name = _validate_skill_name(name)
         safe_install_path = _normalize_lock_install_path(install_path, safe_name)
 
-        def record(data: dict) -> bool:
+        def record(data: dict) -> None:
             now = datetime.now(UTC).isoformat()
             data.setdefault("installed", {})[safe_name] = {
                 "source": source,
@@ -419,16 +403,11 @@ class HubLockFile(_JsonStateFile):
                 "installed_at": now,
                 "updated_at": now,
             }
-            return True
 
-        self._update(record, ensure_ascii=False)
+        self._update(record, _dump_lock)
 
     def record_uninstall(self, name: str) -> None:
-        def forget(data: dict) -> bool:
-            data.setdefault("installed", {}).pop(name, None)
-            return True
-
-        self._update(forget, ensure_ascii=False)
+        self._update(lambda data: data.setdefault("installed", {}).pop(name, None), _dump_lock)
 
     def get_installed(self, name: str) -> Optional[dict]:
         return self.load()["installed"].get(name)
@@ -472,13 +451,9 @@ class TapsManager(_JsonStateFile):
 
     EMPTY = {"taps": []}
     DEFAULT_PATH = staticmethod(_taps_file)
-    _LOCK_HOLDER = threading.local()
 
     def list_taps(self) -> list[dict]:
         return self._read().get("taps", [])
-
-    def save(self, taps: list[dict]) -> None:
-        self._write({"taps": taps})
 
     def add(self, repo: str, path: str = "skills/") -> bool:
         """Add a tap. Returns False if already exists."""
@@ -489,17 +464,16 @@ class TapsManager(_JsonStateFile):
             taps.append({"repo": repo, "path": path})
             return True
 
-        return self._update(append)
+        return self._update(append, _dump_taps)
 
     def remove(self, repo: str) -> bool:
         """Remove a tap by repo name. Returns False if not found."""
         def drop(data: dict) -> bool:
             taps = data.get("taps", [])
-            kept = [t for t in taps if t["repo"] != repo]
-            data["taps"] = kept
-            return len(kept) != len(taps)
+            data["taps"] = [t for t in taps if t["repo"] != repo]
+            return len(data["taps"]) != len(taps)
 
-        return self._update(drop)
+        return self._update(drop, _dump_taps)
 
 
 def append_audit_log(action: str, skill_name: str, source: str,

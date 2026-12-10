@@ -11,7 +11,6 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Union
 from urllib.parse import unquote, urlsplit
 
 import httpx
-import hermes_yaml as yaml
 
 logger = logging.getLogger("tools.skills_hub")
 
@@ -174,15 +173,9 @@ class GuardedFetchMixin:
 # --- SKILL.md frontmatter ---------------------------------------------------
 def _parse_frontmatter(content: str) -> dict:
     """Parse YAML frontmatter from SKILL.md content ({} when absent/invalid)."""
-    content = content.lstrip("\ufeff")  # tolerate UTF-8 BOM (Windows editors)
-    match = re.search(r'\n---\s*\n', content[3:]) if content.startswith("---") else None
-    if not match:
-        return {}
-    try:
-        parsed = yaml.safe_load(content[3:match.start() + 3])
-        return parsed if isinstance(parsed, dict) else {}
-    except yaml.YAMLError:
-        return {}
+    from agent.skill_utils import SkillManifest
+    manifest = SkillManifest.parse(content)
+    return manifest.frontmatter if isinstance(manifest, SkillManifest) else {}
 
 
 def _hermes_tags(fm: dict) -> Any:

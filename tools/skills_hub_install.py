@@ -15,7 +15,7 @@ from contextlib import suppress
 import tempfile
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Optional
 from agent.skill_utils import is_excluded_skill_path
 from tools.skills_guard import ScanResult, content_hash
 from tools.skills_hub_github import GitHubAuth
@@ -150,7 +150,7 @@ def _check_install_target(install_dir: Path) -> None:
     # Refuse to nest a skill inside an existing skill directory. Installing with ``--category
     # <name-of-an-existing-skill>`` would create a hybrid skill-plus-category directory; a later update or
     # uninstall of the outer skill would then rmtree the inner one — the sibling case of the category-bucket
-    # wipe reported in issue #75983.
+    # wipe below.
     skills_root = _skills_dir().resolve()
     ancestor = install_dir.parent
     while ancestor != skills_root and ancestor.is_relative_to(skills_root):
@@ -164,8 +164,8 @@ def _check_install_target(install_dir: Path) -> None:
         raise ValueError(f"Refusing to install: '{install_dir.name}' already exists "
                          f"and is not a directory. Remove it or choose a different skill name.")
     # Guard against silent data loss when the install target collides with an existing category bucket (a
-    # directory that holds other skills). This was reported as GitHub issue #75983: installing a skill with
-    # --name matching an existing category directory caused rmtree to wipe all sibling skills. A directory
+    # directory that holds other skills): installing a skill with --name matching an existing category
+    # directory would rmtree every sibling skill. A directory
     # that directly contains SKILL.md is an existing skill installation and stays overwritable
     # (hub-installed skills are additionally guarded by the lock-file check in do_install()). But a
     # directory that contains *other* skill directories is a category bucket and must NOT be silently
@@ -274,7 +274,7 @@ def bundle_content_hash(bundle: SkillBundle) -> str:
     skill report ``update_available`` forever — normalize before hashing. The
     path is hashed too so swapping contents between two files changes the hash.
 
-    That function keys files by ``relative_to(...).as_posix()`` — forward slashes on every OS. See #62310.
+    That function keys files by ``relative_to(...).as_posix()`` — forward slashes on every OS.
     """
     h = hashlib.sha256()
     normalized = {rel_path.replace("\\", "/"): content for rel_path, content in bundle.files.items()}
@@ -336,14 +336,14 @@ def check_for_skill_updates(
         if orphaned:
             # The lock-file entry points at a directory that is gone: the fetched
             # bundle could never be applied, so skip the network cost entirely
-            # instead of re-paying it on every update run (#104291).
+            # instead of re-paying it on every update run.
             results.append({**row, "status": "orphaned"})
             continue
         matching = [src for src in sources if _source_matches(src, source_name)]
         recorded = (entry.get("metadata") or {}).get("source_revision", "")
         if recorded and any(_current_revision_or_empty(src, identifier) == recorded for src in matching):
             # Same upstream tree as at install time: the bundle bytes cannot differ, so
-            # skip downloading SKILL.md + every support blob just to re-hash them (#101454).
+            # skip downloading SKILL.md + every support blob just to re-hash them.
             content_hash = entry.get("content_hash", "")
             results.append({**row, "status": "up_to_date", "current_hash": content_hash, "latest_hash": content_hash})
             continue

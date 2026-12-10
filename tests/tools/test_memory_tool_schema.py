@@ -19,14 +19,15 @@ backends reject.
 
 import json
 
-from tools.memory_tool import MEMORY_SCHEMA, MemoryStore
+from tools.memory_tool import MemoryStore
 from tools.registry import registry
+from tests._fixtures.tool_schemas import served
 
 _FORBIDDEN_TOP_LEVEL_KEYS = ("allOf", "anyOf", "oneOf", "enum", "not")
 
 def test_memory_schema_has_no_forbidden_top_level_combinators():
     """OpenAI's Codex backend rejects these at the top level of parameters."""
-    params = MEMORY_SCHEMA["parameters"]
+    params = served("memory")["parameters"]
     for key in _FORBIDDEN_TOP_LEVEL_KEYS:
         assert key not in params, (
             f"top-level {key!r} in memory tool parameters will break the "
@@ -38,7 +39,7 @@ def test_memory_schema_has_no_forbidden_top_level_combinators():
 def test_each_memory_field_is_advertised_once_and_legacy_shapes_still_write(tmp_path, monkeypatch):
     """The schema advertises one shape (target + operations[]) with no alias; the handler still
     accepts the top-level single-op shape and the new_text alias models and transcripts send."""
-    params = MEMORY_SCHEMA["parameters"]
+    params = served("memory")["parameters"]
     assert set(params["properties"]) == {"target", "operations"}
     assert "new_text" not in json.dumps(params)
 

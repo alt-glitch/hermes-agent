@@ -207,33 +207,33 @@ class TestTavilyAvailability:
             assert TavilyWebSearchProvider().is_available() is False
 
     def test_is_backend_available_without_key(self):
-        from tools.web_tools import _is_backend_available
-        with patch("tools.web_tools._load_web_config", return_value={}), \
+        from tools.web_tools_selection import _is_backend_available
+        with patch("tools.web_tools_selection._load_web_config", return_value={}), \
              patch.dict(os.environ, {}, clear=False):
             os.environ.pop("TAVILY_API_KEY", None)
             assert _is_backend_available("tavily") is False
 
     def test_is_backend_available_when_configured_without_key(self):
-        from tools.web_tools import _is_backend_available
-        with patch("tools.web_tools._load_web_config", return_value={"backend": "tavily"}), \
+        from tools.web_tools_selection import _is_backend_available
+        with patch("tools.web_tools_selection._load_web_config", return_value={"backend": "tavily"}), \
              patch.dict(os.environ, {}, clear=False):
             os.environ.pop("TAVILY_API_KEY", None)
             assert _is_backend_available("tavily") is True
 
     def test_keyless_does_not_preempt_managed_firecrawl(self):
         """No TAVILY_API_KEY + Nous gateway ready → firecrawl, not keyless tavily."""
-        from tools.web_tools import _get_backend
-        with patch("tools.web_tools._load_web_config", return_value={}), \
-             patch("tools.web_tools._is_tool_gateway_ready", return_value=True), \
-             patch("tools.web_tools._ddgs_package_importable", return_value=False):
+        from tools.web_tools_selection import _get_backend
+        with patch("tools.web_tools_selection._load_web_config", return_value={}), \
+             patch("tools.web_tools_selection._is_tool_gateway_ready", return_value=True), \
+             patch("tools.web_tools_selection._ddgs_package_importable", return_value=False):
             os.environ.pop("TAVILY_API_KEY", None)
             assert _get_backend() == "firecrawl"
 
     def test_keyless_does_not_preempt_ddgs(self):
-        from tools.web_tools import _get_backend
-        with patch("tools.web_tools._load_web_config", return_value={}), \
-             patch("tools.web_tools._is_tool_gateway_ready", return_value=False), \
-             patch("tools.web_tools._ddgs_package_importable", return_value=True):
+        from tools.web_tools_selection import _get_backend
+        with patch("tools.web_tools_selection._load_web_config", return_value={}), \
+             patch("tools.web_tools_selection._is_tool_gateway_ready", return_value=False), \
+             patch("tools.web_tools_selection._ddgs_package_importable", return_value=True):
             os.environ.pop("TAVILY_API_KEY", None)
             assert _get_backend() == "ddgs"
 
@@ -242,30 +242,30 @@ class TestTavilyAvailability:
         firecrawl sentinel. (With the tier on — the default — it resolves
         to the Exa/Parallel keyless split; see test_web_keyless_fallback.py.)
         """
-        from tools.web_tools import _get_backend
-        with patch("tools.web_tools._load_web_config", return_value={}), \
-             patch("tools.web_tools._is_tool_gateway_ready", return_value=False), \
-             patch("tools.web_tools._ddgs_package_importable", return_value=False), \
-             patch("tools.web_tools._list_registered_web_providers", return_value=[]), \
+        from tools.web_tools_selection import _get_backend
+        with patch("tools.web_tools_selection._load_web_config", return_value={}), \
+             patch("tools.web_tools_selection._is_tool_gateway_ready", return_value=False), \
+             patch("tools.web_tools_selection._ddgs_package_importable", return_value=False), \
+             patch("tools.web_tools_selection._list_registered_web_providers", return_value=[]), \
              patch("agent.web_search_registry._keyless_tier_enabled", return_value=False):
             os.environ.pop("TAVILY_API_KEY", None)
             assert _get_backend() == "firecrawl"
 
     def test_explicit_search_backend_tavily_without_key(self):
         """web.search_backend=tavily sticks even with no TAVILY_API_KEY."""
-        from tools.web_tools import _get_search_backend
-        with patch("tools.web_tools._load_web_config",
+        from tools.web_tools_selection import _get_search_backend
+        with patch("tools.web_tools_selection._load_web_config",
                    return_value={"backend": "firecrawl", "search_backend": "tavily"}), \
-             patch("tools.web_tools._is_tool_gateway_ready", return_value=True):
+             patch("tools.web_tools_selection._is_tool_gateway_ready", return_value=True):
             os.environ.pop("TAVILY_API_KEY", None)
             assert _get_search_backend() == "tavily"
 
     def test_check_web_api_key_when_tavily_configured_without_key(self):
-        from tools.web_tools import check_web_api_key
-        with patch("tools.web_tools._load_web_config", return_value={"backend": "tavily"}), \
-             patch("tools.web_tools._is_tool_gateway_ready", return_value=False), \
-             patch("tools.web_tools.check_firecrawl_api_key", return_value=False), \
-             patch("tools.web_tools._ddgs_package_importable", return_value=False), \
+        from tools.web_tools_selection import check_web_api_key
+        with patch("tools.web_tools_selection._load_web_config", return_value={"backend": "tavily"}), \
+             patch("tools.web_tools_selection._is_tool_gateway_ready", return_value=False), \
+             patch("tools.web_tools_selection.check_firecrawl_api_key", return_value=False), \
+             patch("tools.web_tools_selection._ddgs_package_importable", return_value=False), \
              patch("agent.web_search_registry.get_active_search_provider", return_value=None), \
              patch("agent.web_search_registry.get_active_extract_provider", return_value=None):
             os.environ.pop("TAVILY_API_KEY", None)
@@ -291,7 +291,7 @@ class TestWebSearchTavily:
             "results": [{"title": "Result", "url": "https://r.com", "content": "desc", "score": 0.9}]
         })
 
-        with patch("tools.web_tools._get_backend", return_value="tavily"), \
+        with patch("tools.web_tools_selection._get_backend", return_value="tavily"), \
              patch.dict(os.environ, {"TAVILY_API_KEY": "tvly-test"}), \
              patch("plugins.web.tavily.provider.httpx.post", return_value=mock_response), \
              patch("tools.context.is_interrupted", return_value=False):
@@ -307,7 +307,7 @@ class TestWebSearchTavily:
             "results": [{"title": "Result", "url": "https://r.com", "content": "desc"}]
         })
 
-        with patch("tools.web_tools._get_backend", return_value="tavily"), \
+        with patch("tools.web_tools_selection._get_backend", return_value="tavily"), \
              patch("plugins.web.tavily.provider.httpx.post", return_value=mock_response) as mock_post, \
              patch("tools.context.is_interrupted", return_value=False):
             os.environ.pop("TAVILY_API_KEY", None)
@@ -344,7 +344,7 @@ class TestWebExtractTavily:
         async def _allow_ssrf(_url: str) -> bool:
             return True
 
-        with patch("tools.web_tools._get_backend", return_value="tavily"), \
+        with patch("tools.web_tools_selection._get_backend", return_value="tavily"), \
              patch.dict(os.environ, {"TAVILY_API_KEY": "tvly-test"}), \
              patch("plugins.web.tavily.provider.httpx.post", return_value=mock_response), \
              patch("tools.web_tools.async_is_safe_url", _allow_ssrf):

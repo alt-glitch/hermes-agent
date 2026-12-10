@@ -484,9 +484,17 @@ def classify_tools(tool_defs: list[dict[str, Any]], defer_tools: Optional[frozen
     return visible, deferrable
 
 
-def _deferrable_in(tool_defs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Deferrable subset of pre-assembly ``tool_defs`` under the read-only user config."""
-    return classify_tools(tool_defs, load_config_readonly().effective_defer_tools)[1]
+def _deferrable_in(tool_defs: list[dict[str, Any]], pinned: Optional[Iterable[str]] = None) -> list[dict[str, Any]]:
+    """The tools of the live, session-scoped ``tool_defs`` the bridge reaches: the deferrable ones,
+    and, given the session's *pinned* tools[] names, every tool the pinned list does not carry
+    (one that became available after the session's surface was built, core tools included)."""
+    deferrable = classify_tools(tool_defs, load_config_readonly().effective_defer_tools)[1]
+    if pinned is None:
+        return deferrable
+    listed = frozenset(pinned)
+    chosen = {id(td) for td in deferrable}
+    return [td for td, name in zip(tool_defs, _tool_def_names(tool_defs))
+            if name and name not in BRIDGE_TOOL_NAMES and (id(td) in chosen or name not in listed)]
 
 
 def estimate_tokens_from_schemas(tool_defs: Iterable[dict[str, Any]]) -> int:
@@ -499,16 +507,12 @@ def estimate_tokens_from_schemas(tool_defs: Iterable[dict[str, Any]]) -> int:
     return math.ceil(sum(map(_chars, tool_defs)) / CHARS_PER_TOKEN)
 
 
-def should_activate(config: ToolSearchConfig, deferrable_tokens: int,
-                    context_length: Optional[int], *, connections_granted: bool = False) -> bool:
-    """``"off"`` never activates; ``"on"``/``"auto"`` activate whenever any deferrable tool
-    exists ("auto" is reserved for a future budget-gated mode — do not distinguish them
-    without that design). ``context_length`` is kept for caller compatibility."""
-    if config.enabled == "off":
-        return False
-    if deferrable_tokens > 0:
-        return True
-    return connections_granted
+def should_activate(config: ToolSearchConfig) -> bool:
+    """``"off"`` never activates; ``"on"``/``"auto"`` always do ("auto" is reserved for a future
+    budget-gated mode — do not distinguish them without that design). The bridge is on every
+    surface even when nothing defers yet: a session's tools[] is pinned, so a tool that becomes
+    available later (an MCP server connecting, a check turning true) is reachable only through it."""
+    return config.enabled != "off"
 
 
 def listing_token_budget(config: ToolSearchConfig, context_length: Optional[int]) -> int:
@@ -540,8 +544,9 @@ def _search_description(deferred_count: int, listing: Optional[str], listing_for
     ``manage_connections``; without that tool in the session the sentence would name a tool
     the model cannot call."""
     desc = (
-        (f"Search {deferred_count} additional tools that are loaded on demand. "
-         if deferred_count else "Search remote connector tools (email, calendars, issue trackers, and more). ")
+        (f"Search {deferred_count} additional tools that are loaded on demand. " if deferred_count
+         else "Search remote connector tools (email, calendars, issue trackers, and more). " if connections_granted
+         else "Search tools that are not in your tool list, such as ones that became available during this session. ")
         + "Send one keyword query per capability you need; returns matching tool names "
         f"and descriptions. Then `{TOOL_DESCRIBE_NAME}` loads schemas and `{TOOL_CALL_NAME}` "
         "invokes. Tools already in your tool list need no search."
@@ -646,19 +651,14 @@ def assemble_tool_defs(tool_defs: list[dict[str, Any]], *, context_length: Optio
     config = config or load_config()
     incoming = [td for td, name in zip(tool_defs, _tool_def_names(tool_defs))
                 if name not in BRIDGE_TOOL_NAMES]
+    if not should_activate(config):
+        return AssemblyResult(tool_defs=incoming, activated=False)
     visible, deferrable = classify_tools(incoming, config.effective_defer_tools)
     connections_granted = connections_in_scope(incoming)
     if not deferrable:
-        if should_activate(config, 0, context_length, connections_granted=connections_granted):
-            return AssemblyResult(tool_defs=incoming + bridge_tool_schemas(0, connections_granted=connections_granted),
-                                  activated=True, tier=2)
-        return AssemblyResult(tool_defs=incoming, activated=False)
+        return AssemblyResult(tool_defs=incoming + bridge_tool_schemas(0, connections_granted=connections_granted),
+                              activated=True, tier=2)
     deferrable_tokens = estimate_tokens_from_schemas(deferrable)
-    if not should_activate(config, deferrable_tokens, context_length):
-        return AssemblyResult(
-            tool_defs=incoming, activated=False, deferred_count=len(deferrable),
-            deferred_tokens=deferrable_tokens,
-            threshold_tokens=int((context_length or 0) * (config.threshold_pct / 100.0)), tier=0)
     listing, listing_form = None, "none"
     listing_budget = listing_token_budget(config, context_length)
     if config.listing != "off":
@@ -734,7 +734,8 @@ def _string_list_arg(args: dict[str, Any], key: str, *, dedupe: bool, max_items:
 
 def dispatch_tool_search(args: dict[str, Any], *, current_tool_defs: list[dict[str, Any]],
                          config: Optional[ToolSearchConfig] = None,
-                         connector_search: Optional[Any] = None, call: Optional[Any] = None) -> str:
+                         connector_search: Optional[Any] = None, call: Optional[Any] = None,
+                         pinned: Optional[Iterable[str]] = None) -> str:
     config = config or load_config()
     queries, err = _string_list_arg(args, "queries", dedupe=False, max_items=_MAX_QUERIES_PER_CALL,
                                     retry_hint="Retry with fewer, more targeted queries.")
@@ -744,7 +745,7 @@ def dispatch_tool_search(args: dict[str, Any], *, current_tool_defs: list[dict[s
     raw_limit = args.get("limit")
     limit = (config.search_default_limit if raw_limit is None
              else _clamped_int(raw_limit, config.search_default_limit, 1, config.max_search_limit))
-    catalog = build_catalog(_deferrable_in(current_tool_defs))
+    catalog = build_catalog(_deferrable_in(current_tool_defs, pinned))
     remote_entries: list[list[CatalogEntry]] = [[] for _ in queries]
     hosted_failure: Optional[str] = None
     if connections_in_scope(current_tool_defs):
@@ -791,14 +792,15 @@ def _record_search_metric(current_tool_defs: list[dict[str, Any]], *, hits: int,
 
 def dispatch_tool_describe(args: dict[str, Any], *, current_tool_defs: list[dict[str, Any]],
                            config: Optional[ToolSearchConfig] = None,
-                           connector_describe: Optional[Any] = None, call: Optional[Any] = None) -> str:
+                           connector_describe: Optional[Any] = None, call: Optional[Any] = None,
+                           pinned: Optional[Iterable[str]] = None) -> str:
     config = config or load_config_readonly()
     names, err = _string_list_arg(
         args, "names", dedupe=True, max_items=_MAX_DESCRIBE_NAMES_PER_CALL,
         retry_hint="Retry with fewer names per call.")
     if err or names is None:
         return err or tool_error("names must be a non-empty list of strings")
-    deferrable = _deferrable_in(current_tool_defs)
+    deferrable = _deferrable_in(current_tool_defs, pinned)
     by_name = {name: _fn(td) for td, name in zip(deferrable, _tool_def_names(deferrable)) if name}
     remote_schemas, hosted_failure = remote_schemas_for(names, current_tool_defs, connector_describe, call=call)
 
@@ -838,13 +840,11 @@ def dispatch_tool_describe(args: dict[str, Any], *, current_tool_defs: list[dict
     return json.dumps(result, ensure_ascii=False)
 
 
-def scoped_deferrable_names(tool_defs: list[dict[str, Any]]) -> frozenset[str]:
-    """Deferrable names in the *pre-assembly* ``tool_defs`` of the session scope — the
-    universe ``tool_call`` may reach. Gates bridge dispatch AND the executor unwrap so a
-    restricted session cannot invoke an out-of-scope tool via the bridge."""
-    defer_tools = load_config_readonly().effective_defer_tools
-    return frozenset(n for n in _tool_def_names(tool_defs)
-                     if n and is_deferrable_tool_name(n, defer_tools))
+def scoped_deferrable_names(tool_defs: list[dict[str, Any]], pinned: Optional[Iterable[str]] = None) -> frozenset[str]:
+    """The names ``tool_call`` may reach in the *pre-assembly* ``tool_defs`` of the session scope
+    (see ``_deferrable_in``). Gates bridge dispatch AND the executor unwrap so a restricted
+    session cannot invoke an out-of-scope tool via the bridge."""
+    return session_tool_names(_deferrable_in(tool_defs, pinned))
 
 
 def out_of_scope_reason(name: str) -> Optional[str]:
@@ -873,6 +873,7 @@ def scope_block_reason(name: str) -> str:
 
 
 def resolve_underlying_call(args: dict[str, Any], session_tool_names: Optional[Iterable[str]] = None,
+                            reachable: Optional[Iterable[str]] = None,
                             ) -> tuple[Optional[str], dict[str, Any], Optional[str]]:
     """Parse a ``tool_call`` invocation into (underlying_name, args, error_msg).
 
@@ -889,7 +890,9 @@ def resolve_underlying_call(args: dict[str, Any], session_tool_names: Optional[I
 
     ``session_tool_names`` is the session's own tool list, when the caller has it. Passed
     through so a core tool this session cannot reach reports *unavailable* rather than
-    "call it directly" — the static core list cannot tell the two apart.
+    "call it directly" — the static core list cannot tell the two apart. ``reachable`` is what
+    the bridge reaches for this session (``scoped_deferrable_names`` with its pinned names): a
+    name in it resolves even when it is a core tool.
 
     On parse error, returns ``(None, {}, error_message)``.
     """
@@ -904,6 +907,8 @@ def resolve_underlying_call(args: dict[str, Any], session_tool_names: Optional[I
 
     name = entries[0]["name"]
     raw_args = entries[0]["arguments"]
+    if reachable is not None and name in set(reachable):
+        return name, raw_args, None
     unavailable = session_unavailable_error(name, session_tool_names)
     if unavailable:
         return None, {}, unavailable

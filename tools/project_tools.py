@@ -12,7 +12,6 @@ import logging
 import os
 from typing import Callable, Optional
 
-from tools.registry import registry
 
 logger = logging.getLogger(__name__)
 
@@ -190,32 +189,3 @@ def _handle_project(args, **kw):
     if action is None:
         return json.dumps({"success": False, "error": "action must be one of: create, switch, list."})
     return action(args, kw.get("task_id"))
-
-
-# One action enum instead of three tools: each re-taught "desktop Projects" (244 -> ~145 tok).
-# Consolidated (#95681, maintainer-directed): project_list/create/switch each re-taught "desktop Projects
-# (named workspaces)"; one action enum says it once (244 -> ~145 tok).
-registry.register(
-    name="desktop_project",
-    toolset="project",
-    schema={
-        "name": "desktop_project",
-        "description": (
-            "Create or switch desktop Projects (named workspaces). create: make one; pass path to "
-            "anchor it to a repo/folder. This chat stays where it is and the active project is unchanged. "
-            "switch: move this chat into an existing project by name/slug/id (the chat's workspace "
-            "moves there, the sidebar follows); the intentional way to move the session, not `cd`. "
-            "list: all projects + which one this chat is in."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": {"type": "string", "enum": ["create", "switch", "list"]},
-                "name": {"type": "string", "description": "create: human name. switch: name, slug, or id."},
-                "path": {"type": "string", "description": "create: repo/folder to anchor to."},
-            },
-            "required": ["action"],
-        },
-    },
-    handler=_handle_project,
-)

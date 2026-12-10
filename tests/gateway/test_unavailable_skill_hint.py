@@ -12,7 +12,7 @@ or "not installed — install with …" hint.
 These tests pin the fixed behavior:
 
 * Slug is derived from the frontmatter ``name:`` (exactly matching
-  :func:`agent.skill_commands.scan_skill_commands`), so the slug differs
+  :func:`agent.skill_commands.get_skill_commands`), so the slug differs
   from the directory name when the declared name is multi-word.
 * ``disabled`` membership is checked by the declared name, because that
   is what :func:`hermes_cli.skills_config.save_disabled_skills` stores.
@@ -20,7 +20,6 @@ These tests pin the fixed behavior:
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -62,19 +61,9 @@ def test_frontmatter_slug_matched_even_when_dir_name_differs(
     _write_skill(tmp_skills, "mlops/stable-diffusion", "Stable Diffusion Image Generation")
 
     # Config disables by declared name (matches what `hermes skills config` writes).
-    monkeypatch.setattr(
-        "gateway.run._get_disabled_skill_names",
-        lambda: {"Stable Diffusion Image Generation"},
-        raising=False,
-    )
-    with patch(
-        "tools.skills_tool._get_disabled_skill_names",
-        return_value={"Stable Diffusion Image Generation"},
-    ), patch(
-        "agent.skill_utils.get_all_skills_dirs",
-        return_value=[tmp_skills],
-    ):
-        msg = gateway_run._check_unavailable_skill("stable-diffusion-image-generation")
+    (tmp_skills.parent / "config.yaml").write_text(
+        "skills:\n  disabled: [Stable Diffusion Image Generation]\n", encoding="utf-8")
+    msg = gateway_run._check_unavailable_skill("stable-diffusion-image-generation")
 
     assert msg is not None, (
         "expected a 'disabled' hint for the frontmatter-derived slug; "
@@ -92,11 +81,6 @@ def test_unknown_command_still_returns_none(
 
     _write_skill(tmp_skills, "creative/ascii-art", "ascii-art")
 
-    with patch(
-        "tools.skills_tool._get_disabled_skill_names", return_value=set()
-    ), patch(
-        "agent.skill_utils.get_all_skills_dirs", return_value=[tmp_skills]
-    ):
-        assert gateway_run._check_unavailable_skill("no-such-skill") is None
+    assert gateway_run._check_unavailable_skill("no-such-skill") is None
 
 

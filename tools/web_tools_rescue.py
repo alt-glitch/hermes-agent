@@ -20,7 +20,7 @@ _RING_KEY_VARS = {
 
 def _keyless_rescue_enabled() -> bool:
     """``web.keyless_rescue`` (default on), implicitly off when the keyless tier is disabled."""
-    from tools.web_tools import _load_web_config
+    from tools.web_tools_selection import _load_web_config
     if not _load_web_config().get("keyless_rescue", True):
         return False
     try:
@@ -52,9 +52,10 @@ def _managed_search_fallback(provider, original_error: str, query: str, limit: i
     """Try managed Firecrawl for this call only; None leaves the original error for keyless rescue.
     Managed Firecrawl is billed, so a caller on free fast search alone never reaches it."""
     from agent.web_search_provider import get_provider_env
-    from tools import web_tools as _wt
+    from tools import web_tools_selection as _selection
     if (getattr(provider, "name", "") != "perplexity"
-            or get_provider_env("PERPLEXITY_API_KEY") or not _wt._managed_web_search() or not _wt._is_tool_gateway_ready()):
+            or get_provider_env("PERPLEXITY_API_KEY") or not _selection._managed_web_search()
+            or not _selection._is_tool_gateway_ready()):
         return None
     logger.warning("web_search managed Perplexity failed (%s); serving this call from managed Firecrawl", (original_error or "")[:200])
     try:

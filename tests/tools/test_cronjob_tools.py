@@ -5,9 +5,10 @@ import pytest
 
 from tools.cronjob_tools import (
     _scan_cron_prompt,
-    check_cronjob_requirements,
     cronjob,
 )
+from tests._fixtures.tool_schemas import served
+from tools.specs.agent import cronjob_available
 
 
 # =========================================================================
@@ -176,7 +177,7 @@ class TestCronjobRequirements:
         monkeypatch.delenv("HERMES_GATEWAY_SESSION", raising=False)
         monkeypatch.delenv("HERMES_EXEC_ASK", raising=False)
 
-        assert check_cronjob_requirements() is True
+        assert cronjob_available() is True
 
 
     def test_accepts_external_cron_worker_with_presence_vars_stripped(self, monkeypatch):
@@ -186,7 +187,7 @@ class TestCronjobRequirements:
             monkeypatch.delenv(v, raising=False)
         monkeypatch.setenv("HERMES_CRON_SESSION", "1")
 
-        assert check_cronjob_requirements() is True
+        assert cronjob_available() is True
 
     @pytest.mark.parametrize(
         "var_name",
@@ -200,7 +201,7 @@ class TestCronjobRequirements:
         for v in ("HERMES_INTERACTIVE", "HERMES_GATEWAY_SESSION", "HERMES_EXEC_ASK"):
             monkeypatch.delenv(v, raising=False)
         monkeypatch.setenv(var_name, false_like_value)
-        assert check_cronjob_requirements() is False
+        assert cronjob_available() is False
 
 
 class TestUnifiedCronjobTool:
@@ -419,9 +420,8 @@ class TestAgentCannotSetModelPin:
     if a model hallucinates the old parameters."""
 
     def test_schema_has_no_inference_pin_params(self):
-        from tools.cronjob_tools import CRONJOB_SCHEMA
 
-        props = CRONJOB_SCHEMA["parameters"]["properties"]
+        props = served("cronjob_manage")["parameters"]["properties"]
         assert "model" not in props
         assert "provider" not in props
         assert "base_url" not in props

@@ -7,7 +7,7 @@ from hermes_cli._launchers import runtime_command
 
 # Modules imported on every startup. Unlike _UPDATE_CRITICAL_FILES (only parsed) these are
 # *imported*, catching cross-module breakage (a name pulled from a sibling no longer exists).
-_UPDATE_CRITICAL_MODULES = "hermes_cli.main", "run_agent", "model_tools", "toolsets"
+_UPDATE_CRITICAL_MODULES = "hermes_cli.main", "run_agent", "tools.schemas", "tools.toolsets"
 
 
 def _critical_module_import_failures(

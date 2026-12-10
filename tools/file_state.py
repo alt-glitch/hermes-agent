@@ -6,6 +6,9 @@ write would clobber B's changes. Complements the single-agent path-overlap
 check in ``agent.tool_dispatch_helpers._should_parallelize_tool_batch``. A process-wide
 ``FileStateRegistry`` tracks per-agent read stamps, the global last writer and
 a per-path lock; every method is a no-op under ``HERMES_DISABLE_FILE_STATE_GUARD=1``.
+It never stats a path itself: callers pass the mtime the task's own backend reports
+(``file_tools_read_tracking.Disk``), so a container or SSH path is never judged by a
+same-named host file.
 """
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 # (mtime, read_ts, partial). partial=True when read_file returned a windowed
 # view (offset > 1 or limit < total_lines) — a later write should still warn
 # so the model re-reads in full.
-ReadStamp = tuple[float, float, bool]
+ReadStamp = tuple[int, float, bool]
 
 # Bounded so long sessions don't accumulate unbounded state.
 _MAX_PATHS_PER_AGENT = 4096
@@ -36,16 +39,6 @@ def guard_disabled() -> bool:
     """True when the user switched the read-before-write guard off; the file
     tools then warn instead of refusing stale/unread write_file overwrites."""
     return _disabled()
-
-
-def _mtime_or_none(resolved: str) -> Optional[float]:
-    from terminal_backends.hosted_scope import hosted_scope
-    if hosted_scope() is not None:
-        return None  # a hosted agent's path names its sandbox, not this host
-    try:
-        return os.path.getmtime(resolved)
-    except OSError:
-        return None
 
 
 def _fmt_ts(ts: float) -> str:
@@ -97,29 +90,23 @@ class FileStateRegistry:
                     self._path_lock_users.pop(resolved, None)
                     self._path_locks.pop(resolved, None)
 
-    def _stamp(self, task_id: str, resolved: str, mtime: float, now: float, partial: bool) -> None:
+    def _stamp(self, task_id: str, resolved: str, mtime: int, now: float, partial: bool) -> None:
         """Caller holds ``_state_lock``."""
         agent_reads = self._reads[task_id]
-        agent_reads[resolved] = (float(mtime), now, bool(partial))
+        agent_reads[resolved] = (mtime, now, bool(partial))
         _evict_oldest(agent_reads, _MAX_PATHS_PER_AGENT)
 
-    def record_read(self, task_id: str, resolved: str, *, partial: bool = False,
-                    mtime: Optional[float] = None) -> None:
-        if _disabled():
-            return
-        mtime = _mtime_or_none(resolved) if mtime is None else mtime
-        if mtime is None:
+    def record_read(self, task_id: str, resolved: str, mtime: Optional[int], *, partial: bool = False) -> None:
+        """Stamp a read of *resolved* at *mtime*; a path with no mtime (absent) is not stamped."""
+        if _disabled() or mtime is None:
             return
         with self._state_lock:
             self._stamp(task_id, resolved, mtime, time.time(), partial)
 
-    def note_write(self, task_id: str, resolved: str, *, mtime: Optional[float] = None) -> None:
+    def note_write(self, task_id: str, resolved: str, mtime: Optional[int]) -> None:
         """Record a successful write: global last-writer AND this agent's own
         read stamp (a write is an implicit read of the current content)."""
-        if _disabled():
-            return
-        mtime = _mtime_or_none(resolved) if mtime is None else mtime
-        if mtime is None:
+        if _disabled() or mtime is None:
             return
         now = time.time()
         with self._state_lock:
@@ -127,7 +114,7 @@ class FileStateRegistry:
             _evict_oldest(self._last_writer, _MAX_GLOBAL_WRITERS)
             self._stamp(task_id, resolved, mtime, now, False)
 
-    def check_stale(self, task_id: str, resolved: str) -> Optional[str]:
+    def check_stale(self, task_id: str, resolved: str, current_mtime: Optional[int]) -> Optional[str]:
         """Model-facing warning if this write would be stale, else ``None``. Severity
         order: sibling wrote after our read > mtime drift / partial read > never read."""
         if _disabled():
@@ -138,7 +125,6 @@ class FileStateRegistry:
 
         if stamp is None and last_writer is None:  # net-new file / first touch
             return None
-        current_mtime = _mtime_or_none(resolved)
         if current_mtime is None:
             return None  # file doesn't exist — write creates it; not stale
 
@@ -228,16 +214,16 @@ def get_registry() -> FileStateRegistry:
 
 
 # Convenience wrappers (short names used at call sites).
-def record_read(task_id: str, resolved_or_path: str | Path, *, partial: bool = False) -> None:
-    _registry.record_read(task_id, str(resolved_or_path), partial=partial)
+def record_read(task_id: str, resolved_or_path: str | Path, mtime: Optional[int], *, partial: bool = False) -> None:
+    _registry.record_read(task_id, str(resolved_or_path), mtime, partial=partial)
 
 
-def note_write(task_id: str, resolved_or_path: str | Path) -> None:
-    _registry.note_write(task_id, str(resolved_or_path))
+def note_write(task_id: str, resolved_or_path: str | Path, mtime: Optional[int]) -> None:
+    _registry.note_write(task_id, str(resolved_or_path), mtime)
 
 
-def check_stale(task_id: str, resolved_or_path: str | Path) -> Optional[str]:
-    return _registry.check_stale(task_id, str(resolved_or_path))
+def check_stale(task_id: str, resolved_or_path: str | Path, mtime: Optional[int]) -> Optional[str]:
+    return _registry.check_stale(task_id, str(resolved_or_path), mtime)
 
 
 def lock_path(resolved_or_path: str | Path):

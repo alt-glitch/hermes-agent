@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Optional
 
 import httpx
 
@@ -133,7 +133,7 @@ class ClawHubSource(GuardedFetchMixin, SkillSource):
             return None
         slug, expected_owner = parsed
         # ClawHub answers a slug claimed by several owners with 409
-        # AMBIGUOUS_SKILL_SLUG; the ?owner= query picks ours (#104117).
+        # AMBIGUOUS_SKILL_SLUG; the ?owner= query picks ours.
         data = self._coerce_skill_payload(
             self._get_json(
                 f"{self.BASE_URL}/skills/{slug}",

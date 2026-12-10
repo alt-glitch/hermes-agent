@@ -134,7 +134,8 @@ def test_unreadable_discovery_cache_falls_back_to_discovery_for_a_valid_grant(he
     # replaceable: a provider loading a valid stored grant re-discovers instead of raising.
     import tools.mcp.auth.storage as storage_mod
     from mcp.shared.auth import OAuthMetadata
-    from tools.mcp.auth.coordinator import HermesMCPOAuthProvider, get_manager
+    from tools.mcp.auth.coordinator import get_manager
+    from tools.mcp.auth.provider import HermesMCPOAuthProvider
 
     storage = HermesTokenStorage("billing", hermes_home=hermes_home.path)
     asyncio.run(storage.set_tokens(OAuthToken(access_token="at-1", token_type="Bearer", expires_in=3600)))

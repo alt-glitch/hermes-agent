@@ -17,21 +17,21 @@ import re
 import shutil
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Optional
 
-import hermes_yaml as yaml
 
 from utils import atomic_write_text, is_truthy_value
 from hermes_constants import get_default_hermes_root
 from hermes_cli.config import cfg_get
 from agent.skill_utils import (
+    AMBIGUOUS_SKILL_PREFIX,
+    ManifestError,
+    SkillManifest,
     extract_skill_description,
     get_skill_desc_limit,
     is_excluded_skill_path,
     is_skill_description_truncated_for_prompt,
-    iter_skill_index_files,
-    parse_frontmatter as _parse_frontmatter,
-    SKILL_PROMPT_DESC_LIMIT)
+    iter_skill_index_files)
 from tools.skill_manager_guards import (
     _background_review_delete_guard, _background_review_preflight, _background_review_read_before_write_guard,
     _containing_skills_root, _curator_consolidation_delete_guard, _is_path_redirect, _pinned_guard,
@@ -41,8 +41,10 @@ from tools.skill_manager_batch import (
 from tools.skill_manager_scan import (
     _background_origin, _introduced_findings, _replaying_background_write, _scan_baseline)
 from tools.skills_guard import scan_skill, should_allow_install, format_scan_report
-from tools.skills_tool import _skills_dir
+from hermes_constants import get_skills_dir as _skills_dir
+from agent.skill_catalog import Ambiguous, SkillEntry, current_catalog
 from tools.skill_usage import _held_locks, skill_file_lock
+from tools.registry import tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +133,6 @@ MAX_SKILL_CONTENT_CHARS = 100_000   # ~36k tokens at 2.75 chars/token
 MAX_SKILL_FILE_BYTES = 1_048_576    # 1 MiB per supporting file
 VALID_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9._-]*$')  # filesystem-safe, URL-friendly
 ALLOWED_SUBDIRS = {"references", "templates", "scripts", "assets"}  # for write_file/remove_file
-_FRONTMATTER_END_RE = re.compile(r'\n---\s*\n')
 _NAME_RULE = "Use lowercase letters, numbers, hyphens, dots, and underscores."
 
 
@@ -167,25 +168,17 @@ def _validate_frontmatter(content: str) -> Optional[str]:
     """Validate frontmatter (name + description) and a non-empty body."""
     if not content.strip():
         return "Content cannot be empty."
-    content = content.lstrip("\ufeff")  # tolerate a Windows UTF-8 BOM
-    if not content.startswith("---"):
+    manifest = SkillManifest.parse(content)
+    if isinstance(manifest, ManifestError):
+        return f"SKILL.md frontmatter is invalid: {manifest}. See existing skills for format."
+    if not manifest.frontmatter and not content.lstrip("\ufeff").startswith("---"):
         return "SKILL.md must start with YAML frontmatter (---). See existing skills for format."
-    end_match = _FRONTMATTER_END_RE.search(content[3:])
-    if not end_match:
-        return "SKILL.md frontmatter is not closed. Ensure you have a closing '---' line."
-    try:
-        parsed = yaml.safe_load(content[3:end_match.start() + 3])
-    except yaml.YAMLError as e:
-        return f"YAML frontmatter parse error: {e}"
-    if not isinstance(parsed, dict):
-        return "Frontmatter must be a YAML mapping (key: value pairs)."
     for field in ("name", "description"):
-        if field not in parsed:
+        if field not in manifest.frontmatter:
             return f"Frontmatter must include '{field}' field."
-    desc = str(parsed["description"])
-    if len(desc) > MAX_DESCRIPTION_LENGTH:
+    if len(manifest.description) > MAX_DESCRIPTION_LENGTH:
         return f"Description exceeds {MAX_DESCRIPTION_LENGTH} characters."
-    if not content[end_match.end() + 3:].strip():
+    if not manifest.body.strip():
         return "SKILL.md must have content after the frontmatter (instructions, procedures, etc.)."
     return None
 
@@ -216,18 +209,16 @@ def _validate_content_size(content: str, label: str = "SKILL.md") -> Optional[st
 
 def _description_of(content: Optional[str]) -> Optional[str]:
     """Normalized frontmatter description of a SKILL.md text; None when absent or unparseable."""
-    with suppress(Exception):
-        return str(_parse_frontmatter(content or "")[0]["description"]).strip().strip("'\"")
-    return None
+    manifest = SkillManifest.parse(content or "")
+    if isinstance(manifest, ManifestError) or "description" not in manifest.frontmatter:
+        return None
+    return manifest.description.strip().strip("'\"")
 
 
 def _description_preview(content: str) -> str:
     """First 120 chars of the frontmatter description; '' on any failure."""
-    with suppress(Exception):
-        fm_end = _FRONTMATTER_END_RE.search(content[3:])
-        if fm_end:
-            return str(yaml.safe_load(content[3:fm_end.start() + 3]).get("description", ""))[:120]
-    return ""
+    manifest = SkillManifest.parse(content)
+    return manifest.description[:120] if isinstance(manifest, SkillManifest) else ""
 
 
 def _resolve_skill_dir(name: str, category: str | None = None) -> Path:
@@ -248,89 +239,12 @@ def _iter_skill_dirs(root: Path):
             yield skill_md.parent
 
 
-def _read_frontmatter_name(skill_md: Path) -> Optional[str]:
-    """Read a SKILL.md's frontmatter ``name:`` — the name skills_list displays.
-
-    Fail-quiet on unreadable files: the fallback lookup in ``_find_skill``
-    must never break the directory-name match, and an unreadable SKILL.md
-    simply has no second name to offer. The value is truncated with the
-    same ``MAX_NAME_LENGTH`` budget skills_list applies when displaying it.
-    """
-    try:
-        from agent.skill_utils import parse_frontmatter
-
-        content = skill_md.read_text(encoding="utf-8-sig", errors="replace")[:4000]
-        frontmatter, _ = parse_frontmatter(content)
-    except OSError:
-        logger.debug("frontmatter read failed for %s", skill_md, exc_info=True)
-        return None
-    name = frontmatter.get("name")
-    if isinstance(name, str):
-        return name[:MAX_NAME_LENGTH]
-    return None
-
-
 def _find_skill(name: str) -> Optional[dict[str, Any]]:
-    """Find a skill (local skills dir, then skills.external_dirs) -> ``{"path": Path}`` | None.
-
-    Accepts the bare dir name (``axolotl``; matches category-nested skills too) and the
-    categorized relative path (``mlops/axolotl``) — the two forms skill_view resolves. The
-    categorized form matches RELATIVE to the local root only (relative_to raises for external dirs).
-
-    As a last resort the frontmatter ``name:`` is matched too, so the name ``skills list``
-    and the dashboard display (frontmatter name wins over the directory name there)
-    resolves everywhere instead of failing with a misleading "not found in active
-    profile" error when the two names diverge. Directory-name matches keep priority —
-    a frontmatter match is only considered after the whole scan found no
-    directory/categorized match, so one skill's frontmatter cannot shadow another
-    skill's directory. A display name held by two or more distinct skills resolves to
-    nothing: like skill_view's same-tier collision refusal, refusing to guess beats
-    silently mutating the wrong skill; the directory name still resolves."""
-    from agent.skill_utils import get_all_skills_dirs
-    local_root = None
-    if "/" in name or "\\" in name:
-        try:
-            local_root = _skills_dir().resolve()
-        except OSError:
-            logger.debug(
-                "skills dir resolve failed; categorized lookups fall back to the unresolved path",
-                exc_info=True)
-            local_root = _skills_dir()
-    display_matches: list[Path] = []
-    seen_display: set = set()
-    for skills_dir in get_all_skills_dirs():
-        if not skills_dir.exists():
-            continue
-        is_local = False
-        if local_root is not None:
-            try:
-                is_local = skills_dir.resolve() == local_root
-            except OSError:
-                is_local = skills_dir == local_root
-        for skill_dir in _iter_skill_dirs(skills_dir):
-            if skill_dir.name == name:
-                return {"path": skill_dir}
-            if local_root is not None and (
-                (is_local and skill_dir.relative_to(skills_dir).as_posix() == name)
-                or ((resolved := skill_dir.resolve()).is_relative_to(local_root)
-                    and resolved.relative_to(local_root).as_posix() == name)  # POSIX form
-            ):
-                return {"path": skill_dir}
-            if _read_frontmatter_name(skill_dir / "SKILL.md") == name:
-                key = skill_dir / "SKILL.md"
-                with suppress(Exception):
-                    key = key.resolve()
-                if key not in seen_display:
-                    seen_display.add(key)
-                    display_matches.append(skill_dir)
-    if len(display_matches) == 1:
-        return {"path": display_matches[0]}
-    if display_matches:
-        logger.warning(
-            "Skill display name '%s' is ambiguous (%d skills claim it: %s) — refusing to guess; "
-            "resolve it by directory name instead",
-            name, len(display_matches), "; ".join(str(p) for p in display_matches))
-    return None
+    """The skill *name* resolves to, exactly as skill_view resolves it (declared name, directory name or
+    root-relative path, over every tier) -> ``{"path": skill_dir}``, or None when nothing or several
+    same-tier skills answer to it."""
+    found = current_catalog().lookup(name)
+    return {"path": found.skill_dir} if isinstance(found, SkillEntry) else None
 
 
 def _find_skill_in_other_profiles(name: str) -> list[tuple[str, Path]]:
@@ -424,10 +338,13 @@ def _resolve_supporting_file(skill_dir: Path, file_path: str):
 def _locate_for_write(name: str, action: str, not_found_suffix: str = ""):
     """Find the skill; a delete also runs the background-review delete guard -> ``(skill_dir, None)``
     | ``(None, error_dict)``."""
-    existing = _find_skill(name)
-    if not existing:
+    found = current_catalog().lookup(name)
+    if isinstance(found, Ambiguous):
+        return None, _err(f"{AMBIGUOUS_SKILL_PREFIX}'{name}': use one of {', '.join(found.load_names)}. "
+                          "Different skills share this name in the same skills directory tier; refusing to guess.")
+    if found is None:
         return None, _err(_skill_not_found_error(name, not_found_suffix))
-    skill_dir = existing["path"]
+    skill_dir = found.skill_dir
     guard = _background_review_delete_guard(name, skill_dir) if action == "delete" else None
     return (None, guard) if guard else (skill_dir, None)
 
@@ -461,7 +378,8 @@ def _guarded_write(name: str, skill_dir: Path, target: Path, action: str, label:
 
 
 def _add_description_prompt_preview(result: dict[str, Any], content: str) -> dict[str, Any]:
-    fm, _ = _parse_frontmatter(content)
+    manifest = SkillManifest.parse(content)
+    fm = manifest.frontmatter if isinstance(manifest, SkillManifest) else {}
     limit = get_skill_desc_limit()
     if is_skill_description_truncated_for_prompt(fm, limit=limit):
         result["system_prompt_preview"] = (
@@ -794,9 +712,6 @@ def _record_success(action, name, result, *, file_path, absorbed_into, task_id,
         _ledger.record_mutation(
             action, name, before=ledger_before if ledger_before is not None else [],
             after_root=_post["path"] if _post else None, evidence=_evidence)
-    with suppress(Exception):
-        from agent.prompt_builder import clear_skills_system_prompt_cache
-        clear_skills_system_prompt_cache(clear_snapshot=True)
     # Curator telemetry: only the background review fork marks a skill agent-created
     # (foreground creates belong to the user). A recoverable curator archive keeps its
     # record as STATE_ARCHIVED (`hermes curator status`/`restore`); only a hard delete forgets.
@@ -868,122 +783,3 @@ def skill_manage(
                 task_id=task_id, session_id=session_id, ledger_before=_ledger_before)
     return json.dumps(result, ensure_ascii=False)
 
-
-# --- OpenAI Function-Calling Schema -------------------------------------------
-
-def _skill_manage_description(desc_limit: int = SKILL_PROMPT_DESC_LIMIT) -> str:
-    return (
-        "Create, update or delete skills: your procedural memory for recurring "
-        "tasks. The operations apply atomically — any failure rolls "
-        "every touched skill back. Ops: create (lands in "
-        "the profile's skills directory or configured skills.create_dir; must precede that skill's other "
-        "ops), patch (targeted old_string/new_string fix — preferred), "
-        "write_file/remove_file (supporting files), delete (sole "
-        "op only). Existing skills are modified wherever they live. "
-        f"Description: max {desc_limit} chars, 'Use when <trigger>. <behavior>.', never "
-        "the category name (the index shows it). Write lessons, not logs: "
-        "imperative rule + why, no PR numbers/dates/incident narration, one "
-        "rule per lesson, references/ named by topic (extend before adding). "
-        "skill_view() shows format conventions."
-    )
-
-
-def _skill_manage_schema_overrides() -> dict | None:
-    """The description's char budget follows the active profile's skills.index_desc_limit. The default
-    width keeps the static schema bytes, so an unconfigured install's tools[] never changes."""
-    limit = get_skill_desc_limit()
-    return None if limit == SKILL_PROMPT_DESC_LIMIT else {"description": _skill_manage_description(limit)}
-
-
-_NAME = {"type": "string"}
-_OLD_STRING = {"type": "string",
-               "description": "Text to find (same matching semantics as the patch tool)."}
-_NEW_STRING = {"type": "string", "description": "Replacement; empty string deletes the match."}
-_FILE_PATH = {
-    "type": "string",
-    "description": (
-        "Path RELATIVE to the skill's own directory, e.g. 'references/api.md' — no leading "
-        "slash, never absolute; first segment references/, templates/, scripts/, or assets/."
-    ),
-}  # stated once (write_file); patch/remove_file point at it
-
-
-def _op_schema(action: str, props: dict, required: tuple) -> dict:
-    """One self-contained per-action op shape. ``additionalProperties: false`` is what lets a
-    grammar-constrained backend refuse another action's text slot outright."""
-    return {"type": "object", "additionalProperties": False,
-            "properties": {"name": _NAME, "action": {"type": "string", "enum": [action]}, **props},
-            "required": ["name", "action", *required]}
-
-
-SKILL_MANAGE_SCHEMA = {
-    "name": "skill_manage",
-    # ONE advertised call shape (memory-tool pattern): the call IS an operations
-    # array. The legacy flat shape (top-level action/name/content/...) is still
-    # ACCEPTED for old transcripts and staged-write replay, but not advertised.
-    "description": _skill_manage_description(),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "operations": {
-                "type": "array",
-                "description": (
-                    "Ordered ops (a single edit is a list of one); each names its target skill (lowercase, hyphens/underscores, "
-                    "max 64 chars). Each action is its own shape; another action's text slot is invalid."
-                ),
-                # Per-action branches, not one flat union: with one object holding content /
-                # new_string / file_content side by side, a 27B model that just used write_file
-                # kept emitting file_content on create and the whole batch rolled back (#112677).
-                "items": {"anyOf": [
-                    _op_schema("create", {
-                        "content": {"type": "string",
-                                    "description": "Full SKILL.md text (YAML frontmatter + markdown body)."},
-                        "category": {"type": "string",
-                                     "description": "Optional category subdir (e.g. 'devops')."},
-                    }, ("content",)),
-                    _op_schema("patch", {
-                        "old_string": _OLD_STRING, "new_string": _NEW_STRING,
-                        "replace_all": {"type": "boolean",
-                                        "description": "Replace all occurrences.", "default": False},
-                        "file_path": {"type": "string",
-                                      "description": "Optional supporting file (write_file's shape); default SKILL.md."},
-                    }, ("old_string", "new_string")),
-                    _op_schema("patch", {
-                        "content": {"type": "string",
-                                    "description": "Full SKILL.md rewrite (REPLACES the whole file; last resort — read it via skill_view() first)."},
-                    }, ("content",)),
-                    _op_schema("write_file", {
-                        "file_path": _FILE_PATH,
-                        "file_content": {"type": "string", "description": "Full text of the supporting file."},
-                    }, ("file_path", "file_content")),
-                    _op_schema("remove_file", {
-                        "file_path": {"type": "string", "description": "Supporting file (write_file's shape)."},
-                    }, ("file_path",)),
-                    # `absorbed_into` stays in the delete shape: with additionalProperties:false a
-                    # grammar-constrained backend would otherwise strip it and the curator's
-                    # consolidation delete guard would fail-close every consolidation.
-                    _op_schema("delete", {
-                        "absorbed_into": {"type": "string",
-                                          "description": "Curator consolidation only: umbrella skill "
-                                                         "that absorbed this one (must exist)."},
-                    }, ()),
-                ]},
-            },
-            # Also accepted, never advertised: the legacy flat single-op fields.
-        },
-        "required": ["operations"],
-    },
-}
-
-
-# --- Registry ---
-from tools.registry import registry, tool_error
-
-registry.register(
-    name="skill_manage", toolset="skills", schema=SKILL_MANAGE_SCHEMA, emoji="📝",
-    dynamic_schema_overrides=_skill_manage_schema_overrides,
-    handler=lambda args, **kw: _skill_manage_from(
-        args, task_id=kw.get("task_id"), session_id=kw.get("session_id")),
-    # The flat single-op shape old transcripts replay, and the batch's top-level default name.
-    compat_args=("action", "name", "content", "category", "file_path", "file_content", "old_string",
-                 "new_string", "replace_all", "absorbed_into"))

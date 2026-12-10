@@ -12,7 +12,7 @@ import shutil
 
 import pytest
 
-from model_tools import handle_function_call
+from tools.calls import handle_function_call
 from terminal_backends.lifecycle import cleanup_vm
 
 pytestmark = pytest.mark.platforms("posix")  # the native rg lane is POSIX-only

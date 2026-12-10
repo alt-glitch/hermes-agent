@@ -4,16 +4,12 @@ profile). Both enter the system prompt as a FROZEN snapshot at session start;
 mid-session writes hit disk but never change the prompt (prefix cache intact).
 Single `memory` tool: add/patch/remove or a batch `operations` list."""
 
-import copy
 import json
 import logging
-from contextvars import ContextVar
 from pathlib import Path
 from hermes_constants import get_hermes_home
 from typing import Dict, Any, List, Optional, Tuple
 
-from utils import is_truthy_value
-from tools.registry import no_cache_check_fn
 
 # fcntl is Unix-only; Windows uses msvcrt. MemoryStore reads both lazily from
 # this module (tests patch ``memory_tool.fcntl``).
@@ -29,12 +25,6 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-# One tool-definition pass must use ONE config decision for availability and the
-# dynamic target schema: the check_fn result flows to the immediately following
-# dynamic_schema_overrides call; ContextVar isolates concurrent profile builds.
-_memory_surface_flags: ContextVar[Optional[tuple[bool, bool]]] = ContextVar("memory_surface_flags", default=None)
-
-
 def get_memory_dir() -> Path:
     """Profile-scoped memories dir, resolved per call (HERMES_HOME may switch after import)."""
     return get_hermes_home() / "memories"
@@ -42,6 +32,7 @@ def get_memory_dir() -> Path:
 
 from tools.memory_tool_store import (
     ENTRY_DELIMITER, FAILURE_CLASS, MEMORY_BLOCK_HEADERS, PATCH_DROP_HINT, MemoryStore, _scan_memory_content)
+from tools.specs.agent import get_builtin_memory_config, get_builtin_memory_store_flags
 
 
 def load_on_disk_store() -> MemoryStore:
@@ -289,38 +280,6 @@ def _memory_tool(action, target, content, old_text, new_text, operations, store)
     return _applied(_STORE_ACTIONS[action][0](store, target, content, old_text))
 
 
-def get_builtin_memory_config(config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    """Normalized ``memory`` config section ({} when missing/malformed → flags default to
-    enabled). ``agent_init`` reads the same section so availability and store cannot diverge."""
-    if config is None:
-        try:
-            from hermes_cli.config import load_config_readonly
-            config = load_config_readonly()
-        except Exception:
-            logger.debug("Could not read memory config for availability", exc_info=True)
-            return {}
-    section = config.get("memory") if isinstance(config, dict) else None
-    return section if isinstance(section, dict) else {}
-
-
-def get_builtin_memory_store_flags(config: Optional[dict[str, Any]] = None) -> tuple[bool, bool]:
-    """Return ``(memory_enabled, user_profile_enabled)`` from resolved config."""
-    section = get_builtin_memory_config(config)
-    return (
-        is_truthy_value(section.get("memory_enabled"), default=True),
-        is_truthy_value(section.get("user_profile_enabled"), default=True),
-    )
-
-
-@no_cache_check_fn
-def check_memory_requirements() -> bool:
-    """Snapshot store flags and report whether the built-in tool is available."""
-    _memory_surface_flags.set(None)
-    flags = get_builtin_memory_store_flags()
-    _memory_surface_flags.set(flags)
-    return flags[0] or flags[1]
-
-
 def _memory_target_error(
     store: MemoryStore, target: str | None, operations: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
@@ -373,110 +332,6 @@ def apply_memory_pending(payload: dict[str, Any], store: MemoryStore) -> dict[st
                                      payload.get("matched_entry"))
 
 
-MEMORY_SCHEMA: dict[str, Any] = {
-    "name": "memory",
-    "description": (
-        "Save durable facts to persistent memory that survive across sessions. Memory is "
-        "injected into every future turn, so keep entries compact and high-signal.\n\n"
-        "HOW: make ALL your changes to one target in ONE call via an 'operations' array (each "
-        "item: {action, content?, old_text?}). The batch applies atomically and the char limit is "
-        "checked only on the FINAL result — so a single call can remove/patch stale entries "
-        "to free room AND add new ones, even when an add alone would overflow. The response "
-        "reports current/limit chars and confirms completion; one batch call finishes the "
-        "update, so don't repeat it.\n\n"
-        "WHEN: only for facts that apply to EVERY session regardless of task: who the user "
-        "is, stable environment facts, standing conventions with no task home. Anything "
-        "learned while doing a task (procedures, pitfalls, and the user's preferences and "
-        "corrections for that kind of work) belongs in the task's skill via skill_manage, "
-        "where it loads only when relevant; memory is injected into every turn and must "
-        "stay small.\n\n"
-        "IF FULL: an add is rejected with the current entries shown. Reissue as ONE batch that "
-        "removes or shortens enough stale entries and adds the new one together.\n\n"
-        "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your "
-        "notes (environment, conventions, tool quirks, lessons).\n\n"
-        "SKIP: trivial/obvious info, easily re-discovered facts, raw data dumps, task progress, "
-        "completed-work logs, temporary TODO state (use session_search for those). Reusable "
-        "procedures belong in a skill, not memory."
-    ),
-    # Each field is advertised once, inside operations[]. The handler still ACCEPTS the
-    # top-level single-op shape (action/content/old_text) and the new_text alias: models
-    # drift and older transcripts replay them.
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "target": {
-                "type": "string",
-                "enum": ["memory", "user"],
-                "description": "Which memory store: 'memory' for personal notes, 'user' for user profile."
-            },
-            "operations": {
-                "type": "array",
-                "description": (
-                    "Changes applied atomically in one call against the final char budget; "
-                    "a single change is a one-item list."
-                ),
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "action": {"type": "string", "enum": ["add", "patch", "remove"]},
-                        "content": {
-                            "type": "string",
-                            "description": ("Required for 'add' and 'patch'. For 'add', the new entry. For 'patch', "
-                                            "the text that replaces old_text; the rest of the entry is kept."),
-                        },
-                        "old_text": {
-                            "type": "string",
-                            "description": ("REQUIRED for 'patch' and 'remove': text from one entry. 'patch' replaces "
-                                            "exactly this span (it must occur once in the entry); 'remove' deletes the "
-                                            "whole entry. Omit for 'add'."),
-                        },
-                    },
-                    "required": ["action"],
-                    "additionalProperties": False,
-                },
-            },
-        },
-        "required": ["target", "operations"],
-    },
-}
 
 
-# Schema text when only one built-in store is enabled: (target description, TARGETS replacement).
-_SINGLE_TARGET_TEXT = {
-    ("memory",): ("The enabled built-in store: 'memory' for personal notes.",
-                  "TARGET: only 'memory' is enabled for personal notes (environment, conventions, "
-                  "tool quirks, lessons)."),
-    ("user",): ("The enabled built-in store: 'user' for user profile.",
-                "TARGET: only 'user' is enabled for user profile facts (name, role, preferences, style).")}
-
-
-def _build_memory_schema_overrides() -> dict[str, Any]:
-    """Narrow the advertised target surface using the availability snapshot."""
-    flags = _memory_surface_flags.get() or get_builtin_memory_store_flags()
-    _memory_surface_flags.set(None)
-    targets = [t for t, on in zip(("memory", "user"), flags) if on]
-    parameters = copy.deepcopy(MEMORY_SCHEMA["parameters"])
-    target_schema, description = parameters["properties"]["target"], MEMORY_SCHEMA["description"]
-    target_schema["enum"] = targets
-    if narrowed := _SINGLE_TARGET_TEXT.get(tuple(targets)):
-        target_schema["description"], replacement = narrowed
-        description = description.replace(
-            "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your "
-            "notes (environment, conventions, tool quirks, lessons).", replacement)
-    return {"description": description, "parameters": parameters}
-
-
-from tools.registry import registry, tool_error
-
-registry.register(
-    name="memory",
-    toolset="memory",
-    schema=MEMORY_SCHEMA,
-    handler=lambda args, **kw: memory_tool(
-        action=args.get("action", ""), target=args.get("target"), store=kw.get("store"),
-        **{k: args.get(k) for k in ("content", "old_text", "new_text", "operations")}),
-    check_fn=check_memory_requirements,
-    emoji="🧠",
-    # Flat single-op shape from old transcripts; memory_tool words its own missing-field errors.
-    compat_args=("action", "content", "old_text", "new_text"), self_checked_args=("target", "operations"),
-    dynamic_schema_overrides=_build_memory_schema_overrides)
+from tools.registry import tool_error

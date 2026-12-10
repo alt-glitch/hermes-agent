@@ -6,8 +6,7 @@ unbounded in long-running CLI / gateway sessions:
 
   file_tools_read_tracking._read_tracker[task_id]
     ├─ read_history (set)      — one entry per unique (path, offset, limit)
-    ├─ dedup (dict)            — one entry per unique (path, offset, limit)
-    └─ read_timestamps (dict)  — one entry per unique resolved path
+    └─ dedup (dict)            — one entry per unique (path, offset, limit)
   process_registry._completion_consumed (set) — one entry per session_id
     ever polled / waited / logged
 
@@ -36,7 +35,6 @@ class TestReadTrackerCaps:
 
         monkeypatch.setattr(rt, "_READ_HISTORY_CAP", 3)
         monkeypatch.setattr(rt, "_DEDUP_CAP", 3)
-        monkeypatch.setattr(rt, "_READ_TIMESTAMPS_CAP", 3)
 
         # Create 10 distinct files and read each once.
         for i in range(10):
@@ -48,11 +46,6 @@ class TestReadTrackerCaps:
             td = rt._read_tracker["long-session"]
             assert len(td["read_history"]) <= 3
             assert len(td["dedup"]) <= 3
-            # read_timestamps is populated lazily (via setdefault) only
-            # when os.path.getmtime() succeeds. On some CI filesystems
-            # that stat can race with file creation — skip rather than
-            # hard-error if the dict hasn't been created yet.
-            assert len(td.get("read_timestamps", {})) <= 3
 
 
 class TestCompletionConsumedPrune:

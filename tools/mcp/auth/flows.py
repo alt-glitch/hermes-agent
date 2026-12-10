@@ -1172,7 +1172,8 @@ async def _authorize(client, provider, cfg):
 
 
 async def login_device(name, server_url, oauth_config):
-    from tools.mcp.auth.coordinator import HermesMCPOAuthProvider, bind_configured_client, bind_issuer_from_context, get_manager, prepare_oauth_config  # health: allow PLC0415 -- keep mcp SDK lazy on startup
+    from tools.mcp.auth.coordinator import bind_configured_client, bind_issuer_from_context, get_manager, prepare_oauth_config  # health: allow PLC0415 -- coordinator imports flows
+    from tools.mcp.auth.provider import HermesMCPOAuthProvider  # health: allow PLC0415 -- keep mcp SDK lazy on startup
     from tools.mcp.connection import sdk_httpx  # health: allow PLC0415 -- keep mcp SDK lazy on startup
     cfg, storage = prepare_oauth_config(name, server_url, oauth_config)
     cfg["_resolved_port"] = cfg.get("redirect_port", 8420)

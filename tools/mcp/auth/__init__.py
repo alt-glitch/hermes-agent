@@ -82,7 +82,7 @@ _EXPORTS: dict[str, str] = {
     "enforce_refresh_token_issuer": "tools.mcp.auth.coordinator",
     "prepare_oauth_config": "tools.mcp.auth.coordinator",
     "build_provider_kwargs": "tools.mcp.auth.coordinator",
-    "HermesMCPOAuthProvider": "tools.mcp.auth.coordinator",
+    "HermesMCPOAuthProvider": "tools.mcp.auth.provider",
     "MCPOAuthManager": "tools.mcp.auth.coordinator",
     "get_manager": "tools.mcp.auth.coordinator",
     "DashboardOAuthFlow": "tools.mcp.auth.flows",

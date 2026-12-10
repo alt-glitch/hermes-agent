@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from unittest.mock import patch
+from tests._fixtures.skills_root import skills_root_at
 
 
 def test_clamp_collision_emits_warning_naming_both_skills(
@@ -54,7 +55,7 @@ def test_clamp_collision_emits_warning_naming_both_skills(
 
     with caplog.at_level(logging.WARNING, logger="hermes_cli.commands"), (
         patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds)
-    ), patch("tools.skills_tool.SKILLS_DIR", skills_dir):
+    ), skills_root_at(skills_dir):
         categories, _uncategorized, hidden = discord_skill_commands_by_category(
             reserved_names=set(),
         )
@@ -122,7 +123,7 @@ def test_long_skill_name_preserves_cmd_key_through_by_category(
     }
 
     with patch("agent.skill_commands.get_skill_commands", return_value=fake_cmds), \
-         patch("tools.skills_tool.SKILLS_DIR", skills_dir):
+         skills_root_at(skills_dir):
         categories, uncategorized, _hidden = discord_skill_commands_by_category(
             reserved_names=set(),
         )

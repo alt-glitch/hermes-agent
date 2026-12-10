@@ -33,7 +33,7 @@ _INDEX_MAX_ENTRIES = 500  # oldest entries evicted past this
 
 def _web_config() -> dict:
     try:
-        from tools.web_tools import _load_web_config
+        from tools.web_tools_selection import _load_web_config
         return _load_web_config()
     except Exception:
         return {}

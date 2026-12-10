@@ -39,11 +39,11 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, NamedTuple
+from typing import Any, NamedTuple
 
 from agent.model_metadata import CHARS_PER_TOKEN
-from agent.redaction.exact_stream import redact_exact_values
 from hermes_constants import hermes_home_key
+from hermes_core.redact import Mode, RedactPolicy, Redacted, Redactor, cap
 from session_rules.media import PRUNED_SUBDIR, SPILLOVER_SUBDIR, archive_refs_in_text
 from tools.registry import _MAX_TOOL_ERROR_CHARS as _TOOL_ERROR_MAX_LEN, registry
 
@@ -72,7 +72,7 @@ def _configured_mcp_result_size() -> int:
     sanctioned path; raw config.yaml parsing outside owner modules is test-guarded).
     Any error, missing key or non-positive value returns the built-in default.
 
-    The ``tool_budget:`` block name is shared with the wider configurable-caps proposal (#80508) so the two
+    The ``tool_budget:`` block name is shared with the wider configurable-caps proposal so the two
     can merge without a key rename.
     """
     try:
@@ -105,7 +105,7 @@ class BudgetConfig:
         model still constrains tools registering a fixed 100K ``max_result_size_chars``.
 
         For the default budget this is a no-op because both equal 100K; for a scaled-down budget it prevents
-        a per-tool registry value from re-inflating the cap past the model's window (#23767).
+        a per-tool registry value from re-inflating the cap past the model's window.
         """
         if tool_name in PINNED_THRESHOLDS:
             return PINNED_THRESHOLDS[tool_name]
@@ -142,7 +142,7 @@ def budget_for_context_window(context_length: int | None) -> BudgetConfig:
     The fixed defaults (100K result / 200K turn chars) are correct for large (200K+ token) models but blind
     to small ones: on a 65K-token model a single tool result persisted at the 100K-char threshold, or a
     200K-char turn budget (~50K tokens), can by itself approach or exceed the whole window and force an
-    oversized request (#23767).
+    oversized request.
     """
     mcp_result_size = _configured_mcp_result_size()
     if not context_length or context_length <= 0:
@@ -229,18 +229,26 @@ def head_tail_split(budget: int) -> tuple[int, int]:
     return head, budget - head
 
 
+def tool_output_redactor() -> Redactor:
+    """The redactor every cut in this module runs first: the current profile's registered values
+    (vault fills, secret sources), masked whether or not secret redaction is on. A surface with a
+    wider policy (terminal output) passes its own ``Redactor`` and ``Mode`` to ``capped``."""
+    from agent.redaction.exact_stream import _registered, _scope
+
+    return Redactor(RedactPolicy(enabled=False), _registered(*_scope()))
+
+
+def capped(text: str, limit: int, *, label: str = "OUTPUT", redactor: Redactor | None = None,
+           mode: Mode = Mode()) -> Redacted:
+    """*text* redacted whole, then cut to *limit* characters (head + notice + tail). ``cap`` takes only
+    ``Redacted`` text, so no cut can run through an unredacted secret: a fragment left by a cut
+    matches no redaction pattern or registered value."""
+    return cap((redactor or tool_output_redactor()).redact(text, mode), limit, label=label, head_ratio=HEAD_RATIO)
+
+
 def truncate_head_tail(text: str, max_chars: int, *, label: str = "OUTPUT") -> str:
-    """``text`` unchanged when it fits ``max_chars``; otherwise head + notice + tail (the kept
-    text is exactly ``max_chars`` long, the notice rides on top)."""
-    if len(text) <= max_chars:
-        return text
-    # A cut through a registered secret leaves a fragment no later exact-value scrub matches.
-    text = redact_exact_values(text)
-    if len(text) <= max_chars:
-        return text
-    head, tail = head_tail_split(max_chars)
-    omitted = len(text) - head - tail
-    return text[:head] + truncation_notice(omitted, len(text), label=label) + text[-tail:]
+    """``capped`` under the registered-values redactor, as plain text."""
+    return str(capped(text, max_chars, label=label))
 
 
 # --- Storage ---
@@ -276,7 +284,7 @@ def get_spillover_dir():
 def _spillover_retention_hours() -> int:
     """Default spillover age = the session retention window (``sessions.retention_days``).
     Spill files are archives the durable transcript points at, not a cache: a session resumed
-    days later must still find what the ``<persisted-output>`` pointer promises (#126351).
+    days later must still find what the ``<persisted-output>`` pointer promises.
     Falls back to the legacy 24h cache age when the config is unreadable."""
     try:
         from hermes_cli.config import load_config_readonly
@@ -300,7 +308,7 @@ _ARCHIVE_PATH_RE = re.compile(r"(?:^|[/\\])(?:spillover|hermes-results|pruned)[/
 
 def expired_archive_fields(path: str) -> dict:
     """Extra read_file not-found fields for a persisted-tool-result path: the archive was pruned,
-    so the model gets "expired" instead of a generic miss it might take for a typo (#126351)."""
+    so the model gets "expired" instead of a generic miss it might take for a typo."""
     if not isinstance(path, str) or not _ARCHIVE_PATH_RE.search(path):
         return {}
     return {"expired": True, "hint": (
@@ -349,7 +357,7 @@ def cleanup_spillover_cache(max_age_hours: int | None = None) -> int:
     ``max_age_hours`` (tests, legacy callers) still wins. An expired file is deleted only
     when no message in the home's state.db references it: the transcript's
     ``<persisted-output>`` promise outlives the archive's mtime exactly as long as the
-    owning session does (#126351) — referenced archives leave with their session, via the
+    owning session does — referenced archives leave with their session, via the
     unlink SessionDB delete/prune performs, not with the age sweep."""
     age_hours = _spillover_retention_hours() if max_age_hours is None else max_age_hours
     cutoff = time.time() - (age_hours * 3600)
@@ -798,14 +806,14 @@ def _pageable_text(content: str) -> _Pageable:
 
     Persisting a JSON result verbatim put the whole document on ONE line with escaped newlines,
     so the ``read_file`` offset/limit pagination the ``<persisted-output>`` block recommends could
-    not be used (#90426 for MCP envelopes; built-in tools such as terminal, execute_code,
-    read_file and skill_view return JSON objects with the same problem).
+    not be used (MCP envelopes, and built-in tools such as terminal, execute_code, read_file and
+    skill_view, which return JSON objects).
 
     Recognized by SHAPE, not by tool name: ``enforce_turn_budget`` persists under
     ``_BUDGET_TOOL_NAME``, so a tool-name test would miss exactly the results it has to fix.
     The MCP envelope (keys a subset of ``{"result", "structuredContent", "_meta"}``) unwraps
     ``result`` and appends its sibling members after the text, because they are the structured
-    payloads ``_render_call_tool_result`` deliberately keeps for the model (#115430). Any other
+    payloads ``_render_call_tool_result`` deliberately keeps for the model. Any other
     JSON object unwraps its longest string only when that string is multi-line, NUL-free (a NUL
     makes ``read_file`` treat the file as binary) and at least half the payload, so small or
     opaque JSON stays verbatim. Its scalar keys (``status``, ``exit_code``, ``error``, notes,
@@ -881,8 +889,8 @@ def _head_tail_preview(page: _Pageable, max_chars: int):
     """Lead + head + elision marker + tail preview for command output (a result with ``exit_code``).
 
     ``generate_preview`` is a head truncation: even with ``exit_code``/``error`` in the lead, a
-    failing build's error line sits at the END of a large output and still needed ``read_file``
-    (#126444). Compose the preview within *max_chars* so it also carries a tail window of the
+    failing build's error line sits at the END of a large output and still needed ``read_file``.
+    Compose the preview within *max_chars* so it also carries a tail window of the
     text, never of the metadata block after it; the spillover file keeps the full output -- the
     elision is preview-only. ``None`` when *page* is not command output, fits whole, or has no
     room for a meaningful tail."""
@@ -990,12 +998,16 @@ def maybe_persist_tool_result(content: str, tool_name: str, tool_use_id: str, en
     if threshold == float("inf") or len(content) <= threshold:
         return content
     # The size decision above stays on the raw inline result (that is what cost context); the file
-    # and the preview carry the pageable text inside an MCP envelope (#90426).
+    # and the preview carry the pageable text inside an MCP envelope.
     page = _pageable_text(content)
     persisted_content = page.content
     filename = _safe_result_filename(tool_use_id)
-    preview, has_more = _head_tail_preview(page, config.preview_size) or generate_preview(
-        persisted_content, max_chars=config.preview_size)
+    # The preview is a cut: it is taken from the redacted text, never from the raw one.
+    redactor = tool_output_redactor()
+    shown = page._replace(text=str(redactor.redact(page.text)), lead=str(redactor.redact(page.lead)),
+                          trail=str(redactor.redact(page.trail)))
+    preview, has_more = _head_tail_preview(shown, config.preview_size) or generate_preview(
+        shown.content, max_chars=config.preview_size)
 
     def _persisted(path: str, host_suffix: str = "") -> str:
         logger.info("Persisted large tool result: %s (%s, %d chars -> %s%s)",

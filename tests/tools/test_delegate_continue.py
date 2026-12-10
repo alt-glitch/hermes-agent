@@ -19,6 +19,7 @@ from tests.fixtures.storage_read import conversation, session_row
 from tests.fixtures.storage_seed import seed_session
 from tests.waiting import wait_until
 from terminal_backends.process_registry import process_registry
+from tests._fixtures.tool_schemas import rendered
 
 
 @pytest.fixture(autouse=True)
@@ -231,9 +232,9 @@ def test_non_owner_unknown_and_evicted_ids_are_not_found():
 
 
 def test_one_shot_sessions_are_not_offered_continue():
-    from tools.delegate_task_tool import DELEGATE_TASK_SCHEMA, _build_dynamic_schema_overrides, oneshot_delegate_function
+    from tools.delegate_task_tool import oneshot_delegate_function
 
-    full = {**DELEGATE_TASK_SCHEMA, **_build_dynamic_schema_overrides()}
+    full = rendered("delegate_task")
     assert "continue" in full["parameters"]["properties"]["action"]["enum"]
     oneshot = oneshot_delegate_function(full)
     assert "action" not in oneshot["parameters"]["properties"]
@@ -295,9 +296,8 @@ def test_profile_routed_child_continues_inside_its_profile_scope(tmp_path, monke
 
 @pytest.mark.parametrize("background", [False, True], ids=["synchronous", "sync-fallback"])
 def test_joined_result_handle_can_continue_the_same_child(background):
-    from tools import delegate_task_tool  # register the real handler
+    from tools.registry import registry
 
-    registry = delegate_task_tool.registry
     model, parent = _ScriptedModel(), _parent()
     with patch("run_agent.AIAgent", side_effect=model), \
             patch("agent.subagents.batch._resolve_async_wake_sid", return_value=None):

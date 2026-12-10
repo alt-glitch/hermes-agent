@@ -4,29 +4,17 @@ The hard validator (``skill_manager_tool._validate_frontmatter``) blocks the
 non-negotiables; this is the advisory companion encoding the CONTRIBUTING.md
 "Skill authoring standards" a human reviewer would otherwise catch. Findings
 never block by themselves — ``lint_skill`` returns ``LintFinding`` rows and the
-caller decides. Frontmatter parsing is delegated to ``agent.skill_utils`` so
-BOM handling and the prompt description budget stay in one place.
+caller decides. Frontmatter is read by ``agent.skill_utils.SkillManifest``.
 """
 
 from __future__ import annotations
 
-import importlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-from agent.skill_utils import parse_frontmatter
-
-# v0.23.3 and earlier gateways cache agent.skill_utils at boot without get_skill_desc_limit.
-_skill_utils = importlib.import_module("agent.skill_utils")
-
-
-def _default_skill_desc_limit() -> int:
-    return getattr(_skill_utils, "SKILL_PROMPT_DESC_LIMIT", 60)
-
-
-get_skill_desc_limit = getattr(_skill_utils, "get_skill_desc_limit", _default_skill_desc_limit)
+from agent.skill_utils import SkillManifest, get_skill_desc_limit
 
 # Shell utilities already wrapped as native tools; naming them in prose steers
 # the model to a raw shell call. banned token -> native tool to name instead.
@@ -213,7 +201,10 @@ def lint_content(content: str, *, skill_dir: Optional[Path] = None) -> list[Lint
     gating, forbidden files); without it only content checks run, which is what
     the create path needs before the file exists.
     """
-    frontmatter, body = parse_frontmatter(content)
+    manifest = SkillManifest.parse(content)
+    if not isinstance(manifest, SkillManifest):
+        return [_err("invalid-frontmatter", str(manifest))]
+    frontmatter, body = manifest.frontmatter, manifest.body
     findings = list(_check_frontmatter(frontmatter, skill_dir)) + list(_check_body(body, skill_dir))
     if skill_dir is not None:
         findings += _check_files(frontmatter, skill_dir)

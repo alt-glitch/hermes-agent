@@ -9,6 +9,7 @@ import hermes_yaml as yaml
 
 from agent import video_gen_registry
 from agent.video_gen_provider import VideoGenProvider
+from tests._fixtures.tool_schemas import rendered
 
 
 @pytest.fixture(autouse=True)
@@ -86,22 +87,12 @@ class _ImageOnlyProvider(VideoGenProvider):
 class TestDynamicSchemaBuilder:
 
 
-    def test_builder_wired_into_registry(self):
-        from tools.registry import discover_builtin_tools, registry
-
-        discover_builtin_tools()
-        entry = registry._tools["video_generate"]
-        assert entry.dynamic_schema_overrides is not None
-        out = entry.dynamic_schema_overrides()
-        assert "description" in out
-
     def test_both_modalities_model_claims_both(self, cfg_home):
-        from tools.video_generation_tool import _build_dynamic_video_schema
 
         video_gen_registry.register_provider(_BothModalitiesProvider())
         _write_cfg(cfg_home, {"video_gen": {"provider": "both", "model": "family-a"}})
 
-        schema = _build_dynamic_video_schema()
+        schema = rendered("video_generate")
         # Dual-modality (#95681 diet): capability surfaces as PARAMS —
         # image_url advertised; duration bounds from the model window.
         props = schema["parameters"]["properties"]
@@ -112,7 +103,6 @@ class TestDynamicSchemaBuilder:
     def test_a_backend_adds_its_own_usage_notes_to_the_description(self, cfg_home):
         """``description_notes`` from ``capabilities()`` end the description as ``- <note>`` lines, in
         order, for any backend; a backend that returns none adds nothing."""
-        from tools.video_generation_tool import _build_dynamic_video_schema
 
         class _NotedProvider(_BothModalitiesProvider):
             name = "noted"
@@ -123,9 +113,9 @@ class TestDynamicSchemaBuilder:
         video_gen_registry.register_provider(_BothModalitiesProvider())
         video_gen_registry.register_provider(_NotedProvider())
         _write_cfg(cfg_home, {"video_gen": {"provider": "both", "model": "family-a"}})
-        plain = _build_dynamic_video_schema()["description"]
+        plain = rendered("video_generate")["description"]
         _write_cfg(cfg_home, {"video_gen": {"provider": "noted", "model": "family-a"}})
-        noted = _build_dynamic_video_schema()["description"]
+        noted = rendered("video_generate")["description"]
 
         assert noted.endswith("- first note\n- second note")
         assert "note" not in plain.splitlines()[-1]
@@ -133,7 +123,6 @@ class TestDynamicSchemaBuilder:
     def test_i2v_only_model_does_not_claim_text_to_video(self, cfg_home):
         """A dual-modality backend with an i2v-only active model must not
         contradict the model caveat with a 'supports both' line."""
-        from tools.video_generation_tool import _build_dynamic_video_schema
 
         class _DualBackendI2VModel(VideoGenProvider):
             @property
@@ -170,7 +159,7 @@ class TestDynamicSchemaBuilder:
             {"video_gen": {"provider": "dual-i2v", "model": "gemini-like"}},
         )
 
-        schema = _build_dynamic_video_schema()
+        schema = rendered("video_generate")
         desc = schema["description"]
         assert "image-to-video only" in desc
         assert "supports both text-to-video" not in desc

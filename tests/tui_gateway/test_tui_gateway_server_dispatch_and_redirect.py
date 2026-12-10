@@ -841,7 +841,7 @@ def test_commands_catalog_ranks_skill_commands_by_recorded_usage(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        "agent.skill_commands.scan_skill_commands",
+        "agent.skill_commands.get_skill_commands",
         lambda: {
             "/research": {"name": "research", "description": "Look it up"},
             "/research-paper-writing": {

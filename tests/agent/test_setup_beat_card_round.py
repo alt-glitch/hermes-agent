@@ -19,7 +19,7 @@ from persistence_assembly import open_persistence, profile_scope
 from run_agent import AIAgent
 from tests.fixtures.storage_seed import seed_session
 from tests.agent.test_run_agent import _mock_response
-from tools.setup_beat_tool import SETUP_BEAT_SCHEMA
+from tests._fixtures.tool_schemas import served
 
 
 def _agent():
@@ -63,7 +63,7 @@ def test_an_empty_follow_up_after_a_card_round_keeps_the_cards_line(tool, reused
 
 
 def _loop_agent(db):
-    with (patch("tools.schemas.get_tool_definitions", return_value=[{"type": "function", "function": SETUP_BEAT_SCHEMA}]),
+    with (patch("tools.schemas.get_tool_definitions", return_value=[{"type": "function", "function": served("setup_beat")}]),
           patch("tools.schemas.check_toolset_requirements", return_value={}),
           patch("agent.process_bootstrap.OpenAI")):
         agent = AIAgent(api_key="test-key-1234567890", base_url="https://openrouter.ai/api/v1", platform="desktop",

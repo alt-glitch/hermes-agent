@@ -14,6 +14,7 @@ import time
 import pytest
 
 from tui_gateway import server
+from tests._fixtures.skills_root import skills_root_at
 
 
 @pytest.fixture()
@@ -542,7 +543,7 @@ def test_skill_installed_from_another_terminal_broadcasts_skills_changed(watcher
     import tools.skills_tool as st
     skills = home / "skills"
     skills.mkdir()
-    monkeypatch.setattr(st, "SKILLS_DIR", skills)
+    skills_root_at(skills)
     server._broadcast_watched_changes(now=0.0)
     assert not [e for e in events if e[0] == "skills.changed"]
 
@@ -566,16 +567,13 @@ def test_a_skill_installed_in_another_sessions_repo_broadcasts_skills_changed(wa
     home, events = watcher_home
     monkeypatch.setenv("HERMES_HOME", str(home))
     (home / "skills").mkdir()
-    monkeypatch.setattr(st, "SKILLS_DIR", home / "skills")
-    monkeypatch.setattr(sc, "_skill_commands_by_key", {})
-    monkeypatch.setattr(sc, "_skill_commands_sig_by_key", {})
+    skills_root_at(home / "skills")
     repo_a, repo_b = tmp_path / "repo-a", tmp_path / "repo-b"
     for repo in (repo_a, repo_b):
         (repo / ".git").mkdir(parents=True)
         (repo / ".hermes" / "skills").mkdir(parents=True)
     (home / "config.yaml").write_text(json.dumps({"skills": {"trusted_project_dirs": [str(repo_a), str(repo_b)]}}))
     monkeypatch.chdir(repo_a)
-    st.clear_skills_cache()
     token = set_session_cwd(str(repo_b))
     try:
         assert "/workspace-only" not in sc.get_skill_commands()  # B's session catalog: publishes B's scope

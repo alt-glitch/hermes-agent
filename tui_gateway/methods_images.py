@@ -62,7 +62,7 @@ def _(rid, params: dict) -> dict:
     image_data, error}`` — ``image_data`` is omitted when the download fails, so
     callers fall back to ``image`` (the backend's URL/path)."""
     try:
-        from tools.image_generation_tool import check_image_generation_requirements
+        from tools.image_generation_selection import check_image_generation_requirements
         available = bool(check_image_generation_requirements())
     except Exception:
         available = False

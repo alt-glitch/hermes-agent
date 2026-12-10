@@ -40,7 +40,7 @@ def _clamp_or_default(value: Any) -> int:
 
 def _get_extract_char_limit() -> int:
     """``web.extract_char_limit`` clamped to a sane range, else the default."""
-    from tools.web_tools import _load_web_config  # lazy: tests patch tools.web_tools._load_web_config
+    from tools.web_tools_selection import _load_web_config  # lazy: tests patch the selection module's reader
     return _clamp_or_default(_load_web_config().get("extract_char_limit"))
 
 

@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, Tuple
 from urllib.parse import urlsplit
 
-from agent.skill_utils import yaml_load
 from hermes_platform.declaration import Declaration, parse_declaration
 
 _HERMES_EXTENSION = "com.nousresearch.hermes"
@@ -283,20 +282,14 @@ def _valid_skill_frontmatter(frontmatter: Mapping[str, Any], directory_name: str
 
 
 def _parse_skill_frontmatter(skill_md: Path) -> dict:
-    """Read SKILL.md and return its YAML frontmatter object; raises ValueError/OSError/UnicodeError."""
-    content = skill_md.read_text(encoding="utf-8-sig").lstrip("\ufeff")
-    if not content.startswith("---"):
+    """Read SKILL.md and return its YAML frontmatter object; raises ValueError/OSError."""
+    from agent.skill_utils import SkillManifest
+    manifest = SkillManifest.parse(skill_md.read_bytes())
+    if not isinstance(manifest, SkillManifest):
+        raise ValueError(str(manifest))
+    if not manifest.frontmatter:
         raise ValueError("missing YAML frontmatter")
-    end_match = re.search(r"\n---\s*\n", content[3:])
-    if end_match is None:
-        raise ValueError("unterminated YAML frontmatter")
-    try:
-        parsed = yaml_load(content[3 : end_match.start() + 3])
-    except Exception as exc:
-        raise ValueError(f"invalid YAML frontmatter: {exc}") from exc
-    if not isinstance(parsed, dict):
-        raise ValueError("YAML frontmatter must be an object")
-    return parsed
+    return manifest.frontmatter
 
 
 def _discover_skills(root: Path, diagnostics: list[AgentPluginDiagnostic]) -> tuple[AgentPluginSkill, ...]:

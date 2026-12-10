@@ -10,7 +10,7 @@ import json
 import re
 from typing import Callable, Optional
 
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 ACCENT_SWATCHES = ("mono", "green", "cyan", "nous", "violet", "pink", "red", "orange")
 # The theme's own accent; the renderer stores it as "no accent pick".
@@ -53,45 +53,3 @@ def set_theme_tool(accent: Optional[str] = None, mode: Optional[str] = None, lay
     if "accent" in values and (error := _accent_error(values["accent"])):
         return error
     return json.dumps(callback(values), ensure_ascii=False)
-
-
-SET_THEME_SCHEMA = {
-    "name": "set_theme",
-    "description": (
-        "Change how the Hermes desktop app looks: accent colour, light/dark mode, layout. Pass the values "
-        "to apply them now; the result says what was applied. Pass picker instead to show the user an "
-        "accent or layout picker card in the chat and wait for their pick. To reveal ONE pane, use "
-        "focus_pane instead."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "accent": {
-                "type": "string",
-                "description": (f"A swatch id ({', '.join(ACCENT_SWATCHES)}), 'theme' for the theme's own "
-                                "accent, or a hex colour '#rrggbb'."),
-            },
-            "mode": {"type": "string", "enum": list(MODES)},
-            "layout": {
-                "type": "string",
-                "description": (f"Layout preset id. Simple mode: {', '.join(SIMPLE_LAYOUTS)}. Advanced mode: "
-                                f"{', '.join(ADVANCED_LAYOUTS)}. The user's saved layouts by id."),
-            },
-            "picker": {
-                "type": "string",
-                "enum": list(PICKERS),
-                "description": "Show that picker card and wait for the user (up to 5 minutes). Pass it alone.",
-            },
-        },
-    },
-}
-
-
-registry.register(
-    name="set_theme",
-    toolset="desktop_ui",
-    schema=SET_THEME_SCHEMA,
-    handler=lambda args, **kw: set_theme_tool(
-        callback=kw.get("callback"), **{k: args.get(k) for k in ("accent", "mode", "layout", "picker")}),
-    emoji="🎨",
-)

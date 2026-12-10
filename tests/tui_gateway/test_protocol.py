@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 import pytest
+from tests._fixtures.skills_root import skills_root_at
 
 _original_stdout = sys.stdout
 
@@ -1278,7 +1279,7 @@ def test_slash_exec_rejects_skill_commands(server):
     sid = "test-session"
     server._sessions[sid] = {"session_key": sid, "agent": None}
 
-    # Mock scan_skill_commands to return a known skill
+    # Mock get_skill_commands to return a known skill
     fake_skills = {"/hermes-agent-dev": {"name": "hermes-agent-dev", "description": "Dev workflow"}}
 
     with patch("agent.skill_commands.get_skill_commands", return_value=fake_skills):
@@ -1327,8 +1328,7 @@ def test_slash_exec_scopes_skill_lookup_to_session_profile(server, tmp_path):
     }
 
     with (
-        patch("tools.skills_tool.SKILLS_DIR", empty_local_dir),
-        patch.object(sc_mod, "_skill_commands_by_key", {}),
+        skills_root_at(empty_local_dir),
     ):
         resp = server.handle_request({
             "id": "r1",
@@ -1366,8 +1366,7 @@ def test_command_dispatch_expands_stacked_skills_from_temp_home(server, tmp_path
         )
 
     monkeypatch.setenv("HERMES_HOME", str(home))
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", skills_dir)
-    monkeypatch.setattr(skill_commands, "_skill_commands_by_key", {})
+    skills_root_at(skills_dir)
 
     sid = "test-session"
     server._sessions[sid] = {"session_key": sid, "agent": None}
@@ -1412,8 +1411,7 @@ def test_command_dispatch_stacked_split_keeps_unknown_tokens_as_instruction(serv
     )
 
     monkeypatch.setenv("HERMES_HOME", str(home))
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", skills_dir)
-    monkeypatch.setattr(skill_commands, "_skill_commands_by_key", {})
+    skills_root_at(skills_dir)
 
     sid = "test-session-unknown"
     server._sessions[sid] = {"session_key": sid, "agent": None}
@@ -1467,8 +1465,7 @@ def test_sessionless_slash_palette_follows_profile_param(server, tmp_path, monke
     set_multiplex_active(True)
     try:
         with (
-            patch("tools.skills_tool.SKILLS_DIR", tmp_path / "no-local-skills"),
-            patch.object(sc_mod, "_skill_commands_by_key", {}),
+            skills_root_at(tmp_path / "no-local-skills"),
         ):
             assert palette("s6probe-a") == ({"/s6probe-a-only"}, {"s6probe-a-only"}, {"/s6probe-a-qc"})
             assert palette("s6probe-b") == ({"/s6probe-b-only"}, {"s6probe-b-only"}, {"/s6probe-b-qc"})
@@ -1552,9 +1549,8 @@ def test_slash_exec_skill_scan_raise_returns_dispatch_payload_not_banner(server,
         return real_get()
 
     with (
-        patch("tools.skills_tool.SKILLS_DIR", empty_local_dir),
+        skills_root_at(empty_local_dir),
         patch.object(sc_mod, "get_skill_commands", flaky),
-        patch.object(sc_mod, "_skill_commands_by_key", {}),
     ):
         resp = server.handle_request({
             "id": "r1",
@@ -1579,9 +1575,8 @@ def test_slash_exec_skill_scan_raise_is_hard_error_not_banner_when_dispatch_miss
         raise OSError("external_dirs hiccup")
 
     with (
-        patch("tools.skills_tool.SKILLS_DIR", empty_local_dir),
+        skills_root_at(empty_local_dir),
         patch.object(sc_mod, "get_skill_commands", always_raise),
-        patch.object(sc_mod, "_skill_commands_by_key", {}),
     ):
         resp = server.handle_request({
             "id": "r1",
@@ -1653,9 +1648,8 @@ def test_slash_exec_worker_skill_refuse_returns_dispatch_payload(server, tmp_pat
         return real_get()
 
     with (
-        patch("tools.skills_tool.SKILLS_DIR", empty_local_dir),
+        skills_root_at(empty_local_dir),
         patch.object(sc_mod, "get_skill_commands", stale_then_real),
-        patch.object(sc_mod, "_skill_commands_by_key", {}),
     ):
         resp = server.handle_request({
             "id": "r1",
@@ -1696,8 +1690,7 @@ def test_command_dispatch_scopes_skill_lookup_to_session_profile(server, tmp_pat
     }
 
     with (
-        patch("tools.skills_tool.SKILLS_DIR", empty_local_dir),
-        patch.object(sc_mod, "_skill_commands_by_key", {}),
+        skills_root_at(empty_local_dir),
     ):
         resp = server.handle_request({
             "id": "r1",
@@ -1730,10 +1723,9 @@ def test_slash_exec_routes_a_secondary_only_bundle_to_dispatch(server, tmp_path,
     server._sessions[sid] = {"session_key": sid, "agent": None, "profile_home": str(profile_b)}
 
     with (
-        patch("tools.skills_tool.SKILLS_DIR", tmp_path / "no-local-skills"),
+        skills_root_at(tmp_path / "no-local-skills"),
         patch.object(sb_mod, "_bundles_cache", {}),
         patch.object(sb_mod, "_bundles_cache_mtime", None),
-        patch.object(sc_mod, "_skill_commands_by_key", {}),
     ):
         resp = server.handle_request({
             "id": "r1", "method": "slash.exec", "params": {"command": "/b-pack go", "session_id": sid}})

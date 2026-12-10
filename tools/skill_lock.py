@@ -77,7 +77,7 @@ def _skill_dirs(names: set[str] | None) -> list[tuple[str, str]]:
 def _guard_state() -> tuple[list[tuple[str, str]], str | None]:
     """The locked skills, plus the read error when the sidecar exists but cannot be read or parsed.
     The guards then fail CLOSED over every skill in the profile: an unknown lock set is not "nothing is
-    locked", and ``locked_skill_names`` keeps its best-effort answer for the listings (#147986)."""
+    locked", and ``locked_skill_names`` keeps its best-effort answer for the listings."""
     try:
         names = set(_skill_usage().locked_skill_names(strict=True))
     except (OSError, ValueError) as e:  # json.JSONDecodeError subclasses ValueError

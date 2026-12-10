@@ -12,7 +12,7 @@ from typing import Callable, Optional
 
 from tools.desktop_ui import passthrough_json
 from tools.browser_vault_preview import redact_preview_result
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 ACTIONS = ("elements", "click", "hover", "type", "scroll", "press", "strobe", "back", "forward", "reload")
 SCROLL_TO = ("top", "bottom")
@@ -60,95 +60,3 @@ def drive_preview_tool(
             "Open a page with open_preview first. If the pane IS open, the desktop app "
             "may be older than this backend — its bridge-unavailable error names that case.")
     return redact_preview_result(passthrough_json(raw))
-
-
-ACT_PREVIEW_SCHEMA = {
-    "name": "drive_preview",
-    # Response-shape teaching kept only where skipping it wastes calls (delta
-    # semantics, rebound refs, strobe's burst): a model that doesn't know them
-    # re-reads pages or loops strobe.
-    # See #95681.
-    "description": (
-        "Use the desktop preview-pane page: log in, fill forms, click through flows. "
-        "It is the page `desktop_preview` opens. ALWAYS "
-        "start with action='elements' — it inventories clickable/typable "
-        "things as refs ('btn-sign-in') with role/label/value; act by ref, "
-        "not guessed selectors. Refs survive re-renders and only die on "
-        "navigation (you'll be told they're stale — call elements again). "
-        "After the first full inventory, actions answer with a DELTA: "
-        "'added' in full, 'changed' as ref + moved fields, 'removed'/"
-        "'rebound' as ref lists ('rebound' needs nothing from you — the ref "
-        "already follows the rebuilt element). Anything unmentioned is "
-        "unchanged; do not re-read to check. Input is real (pointer travels, "
-        "hover menus open). Actions: elements, click, hover (park the "
-        "pointer — opens dropdowns before clicking in), type (submit=true "
-        "also presses Enter), scroll, press, strobe (visual flourish only — "
-        "one call runs a multi-second burst; never loop it), back/forward/"
-        "reload. Moves draw live and fade; annotate_preview leaves a lasting "
-        "mark. A printable press on body/html is refused unless allow_shortcut "
-        "is true. Page text only: desktop_preview action=read. Separate automated "
-        "browser: browser_* tools."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "action": {
-                "type": "string",
-                "enum": list(ACTIONS),
-                "description": "Start with 'elements'.",
-            },
-            "ref": {
-                "type": "string",
-                "description": "Element ref from an earlier elements call.",
-            },
-            "selector": {
-                "type": "string",
-                "description": "CSS selector fallback. Prefer ref.",
-            },
-            "text": {"type": "string", "description": "type: the text."},
-            "submit": {
-                "type": "boolean",
-                "description": "type: press Enter + submit the form after.",
-            },
-            "key": {
-                "type": "string",
-                "description": "press: key name ('Enter', 'Escape', 'ArrowDown').",
-            },
-            "allow_shortcut": {
-                "type": "boolean",
-                "description": "press: allow a printable key on body/html.",
-                "default": False,
-            },
-            "amount": {
-                "type": "integer",
-                "description": "scroll: pixels (negative = up; default ~one screen).",
-            },
-            "to": {
-                "type": "string",
-                "enum": list(SCROLL_TO),
-                "description": "scroll: jump to top/bottom instead.",
-            },
-            "max": {
-                "type": "integer",
-                "description": "elements: cap the inventory.",
-            },
-            "full": {
-                "type": "boolean",
-                "description": "elements: full re-read instead of a delta. Rarely needed.",
-            },
-        },
-        "required": ["action"],
-    },
-}
-
-
-registry.register(
-    name="drive_preview",
-    toolset="desktop_ui",
-    schema=ACT_PREVIEW_SCHEMA,
-    handler=lambda args, **kw: drive_preview_tool(
-        action=args.get("action", ""), limit=args.get("max"), callback=kw.get("callback"),
-        **{k: args.get(k) for k in (
-            "ref", "selector", "text", "key", "submit", "amount", "to", "full", "allow_shortcut")},
-    ),
-    emoji="🖱️")

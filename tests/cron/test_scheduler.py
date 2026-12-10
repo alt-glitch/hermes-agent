@@ -24,6 +24,7 @@ from cron.scheduler import (
 from cron.scheduler_delivery import _resolve_origin, _send_media_via_adapter
 from terminal_backends.env_passthrough import clear_env_passthrough
 from tests.gateway.fixtures.storage_handles import close_storage_handles, storage_handle
+from tests._fixtures.skills_root import skills_root_at
 
 
 def _run_owned_job(job, tmp_path, db=None):
@@ -1635,7 +1636,7 @@ class TestBuildJobPromptAbsoluteSkillPath:
                 return json.dumps({"success": True, "content": "# Alpha\nDo alpha."})
             return json.dumps({"success": False, "error": f"Skill '{name}' not found."})
 
-        with patch("tools.skills_tool.SKILLS_DIR", skills_dir), \
+        with skills_root_at(skills_dir), \
              patch("tools.skills_tool.skill_view", side_effect=_skill_view):
             result = _build_job_prompt({"skills": [absolute_path], "prompt": "go"})
 

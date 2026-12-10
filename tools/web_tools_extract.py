@@ -139,7 +139,7 @@ def _extract_timeout_seconds() -> float:
     A hanging backend (server keeps the response open without finishing) otherwise stalls the
     tool call indefinitely. 0 or a negative value disables the cap.
     """
-    from tools.web_tools import _load_web_config
+    from tools.web_tools_selection import _load_web_config
     try:
         return float(_load_web_config().get("extract_timeout", _DEFAULT_EXTRACT_TIMEOUT_S))
     except (TypeError, ValueError):

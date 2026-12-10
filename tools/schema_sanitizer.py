@@ -1,22 +1,29 @@
 """Sanitize tool JSON schemas for strict LLM backends. llama.cpp's grammar converter fails on
 ``{"type": "object"}`` without ``properties``, bare-string schemas and ``type`` arrays; Anthropic
-rejects nullable ``anyOf`` at the top of ``input_schema``; Fireworks rejects ``default`` beside
-``$ref``; Codex rejects top-level combinators. Walks a deep copy and fixes only those shapes.
-Legacy boolean ``required`` flags are removed from schema positions, lifting property-level
-``true`` flags into the parent's required-name list; literal defaults/consts are not schemas."""
+rejects nullable ``anyOf`` at the top of ``input_schema`` and property keys outside its key
+pattern; Fireworks rejects ``default`` beside ``$ref``; Codex rejects top-level combinators.
+Walks a deep copy and fixes only those shapes. Legacy boolean ``required`` flags are removed
+from schema positions, lifting property-level ``true`` flags into the parent's required-name
+list; literal defaults/consts are not schemas.
+
+Renamed property keys are recorded by the same walk that renames them (``Renames``), and
+``Renames.apply`` maps the model's arguments back to the registered names. Enum values,
+``dependentRequired`` and ``discriminator`` are never renamed: the server matches on them.
+"""
 
 from __future__ import annotations
 
 import copy
 import logging
 import re
-from typing import Any, Callable
+from dataclasses import dataclass
+from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import unquote
 
 logger = logging.getLogger(__name__)
 
 # Anthropic (and Bedrock/Vertex/Azure fronting it) reject property keys not matching this; one bad
-# key anywhere in the tools array 400s the request (Cloudflare's MCP ships 61).
+# key anywhere in the tools array 400s the request.
 _PROP_KEY_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,64}$")
 _PROP_KEY_BAD_CHARS = re.compile(r"[^a-zA-Z0-9_.-]")
 _UNION_KEYS = ("anyOf", "oneOf")
@@ -41,21 +48,18 @@ def sanitize_property_key(key: str) -> str:
     return _PROP_KEY_BAD_CHARS.sub("_", key)[:64] or "param"
 
 
-def _rename_property_keys(props: dict, path: str) -> dict[str, str]:
+def _rename_property_keys(props: dict) -> dict[str, str]:
     """{original_key: conforming_key} for one properties dict (identity entries omitted).
-    Deterministic (insertion order, numeric suffixes on collision) so the model-visible schema
-    and the dispatch-time reverse map from the registry's original schema agree."""
+    Deterministic: insertion order, numeric suffixes on collision with a sibling."""
     renames: dict[str, str] = {}
-    taken = {k for k in props if _PROP_KEY_RE.match(k)}
-    for key in (k for k in props if not _PROP_KEY_RE.match(k)):
+    taken = {k for k in props if _PROP_KEY_RE.fullmatch(k)}
+    for key in (k for k in props if not _PROP_KEY_RE.fullmatch(k)):
         base = sanitize_property_key(key)
         candidate, i = base, 2
         while candidate in taken:
             candidate, i = base[: 64 - len(f"_{i}")] + f"_{i}", i + 1
         taken.add(candidate)
         renames[key] = candidate
-        logger.debug("schema_sanitizer[%s]: renamed property key %r -> %r "
-                     "(provider key-pattern compat)", path, key, candidate)
     return renames
 
 
@@ -64,28 +68,16 @@ _POINTER_INDEX = re.compile(r"0|[1-9][0-9]*")
 _BAD_POINTER_ESCAPE = re.compile(r"~(?![01])")
 
 
-def resolve_local_schema_ref(schema: Any, root_schema: Any, seen_refs: set[str] | None = None) -> Any:
-    """Follow a document-local ``$ref`` in *schema* against *root_schema*, for dispatch-time
-    decisions (argument coercion, key unrenaming). Remote, malformed or dangling refs come back
-    unchanged; sibling keywords are kept, and the referenced schema wins where they conflict."""
-    if not isinstance(schema, dict) or not isinstance(root_schema, dict):
-        return schema
+def _escape(token: str) -> str:
+    return token.replace("~", "~0").replace("/", "~1")
 
-    ref = schema.get("$ref")
-    if not isinstance(ref, str) or not ref.startswith("#"):
-        return schema
-    # A $ref is a URI reference: percent-decode the fragment, then read it as a JSON Pointer.
-    pointer = unquote(ref[1:])
-    if pointer and not pointer.startswith("/"):
-        return schema  # a plain-name anchor such as "#Address", not a pointer
-    seen = seen_refs or set()
-    if ref in seen:
-        return schema
 
-    target: Any = root_schema
-    for raw_token in pointer.split("/")[1:]:
+def _resolve_pointer(root: Any, pointer: str) -> Any:
+    """The node at JSON Pointer *pointer* (already percent-decoded) in *root*, or None."""
+    target = root
+    for raw_token in pointer.split("/")[1:] if pointer else ():
         if _BAD_POINTER_ESCAPE.search(raw_token):
-            return schema
+            return None
         token = raw_token.replace("~1", "/").replace("~0", "~")
         if isinstance(target, dict) and token in target:
             target = target[token]
@@ -93,11 +85,32 @@ def resolve_local_schema_ref(schema: Any, root_schema: Any, seen_refs: set[str] 
             # Path refs can pass through arrays, e.g. zod-to-json-schema's "#/properties/a/anyOf/0".
             target = target[int(token)]
         else:
-            return schema
+            return None
+    return target
+
+
+def _local_ref_pointer(ref: Any) -> str | None:
+    """The JSON Pointer a document-local ``$ref`` names; None for remote refs and plain-name anchors."""
+    if not isinstance(ref, str) or not ref.startswith("#"):
+        return None
+    pointer = unquote(ref[1:])  # a $ref is a URI reference: percent-decode the fragment
+    return pointer if not pointer or pointer.startswith("/") else None
+
+
+def resolve_local_schema_ref(schema: Any, root_schema: Any, seen_refs: frozenset[str] = frozenset()) -> Any:
+    """Follow a document-local ``$ref`` in *schema* against *root_schema*. Remote, malformed or
+    dangling refs come back unchanged; sibling keywords are kept, and the referenced schema wins
+    where they conflict."""
+    if not isinstance(schema, dict) or not isinstance(root_schema, dict):
+        return schema
+    ref = schema.get("$ref")
+    pointer = _local_ref_pointer(ref)
+    if pointer is None or ref in seen_refs:
+        return schema
+    target = _resolve_pointer(root_schema, pointer)
     if not isinstance(target, dict):
         return schema
-
-    resolved = resolve_local_schema_ref(target, root_schema, seen | {ref})
+    resolved = resolve_local_schema_ref(target, root_schema, seen_refs | {ref})
     siblings = {key: value for key, value in schema.items() if key != "$ref"}
     if not siblings or not isinstance(resolved, dict):
         return resolved
@@ -107,27 +120,151 @@ def resolve_local_schema_ref(schema: Any, root_schema: Any, seen_refs: set[str] 
     return combined
 
 
-def unrename_tool_args(params_schema: Any, args: Any, root_schema: Any = None) -> Any:
-    """Map sanitized keys in model-emitted args back to wire names. ``params_schema`` is the
-    ORIGINAL registry schema; recurses into objects/array items, following local ``$ref``s
-    (the sanitizer renames keys inside ``$defs`` too); unknown keys pass through."""
-    root = params_schema if root_schema is None else root_schema
-    params_schema = resolve_local_schema_ref(params_schema, root)
-    props = params_schema.get("properties") if isinstance(params_schema, dict) else None
-    if not isinstance(props, dict) or not isinstance(args, dict):
-        return args
-    reverse = {v: k for k, v in _rename_property_keys(props, "<unrename>").items()}
-    out = {}
-    for key, value in args.items():
-        orig = reverse.get(key, key)
-        sub = resolve_local_schema_ref(props[orig], root) if isinstance(props.get(orig), dict) else {}
-        if isinstance(value, dict) and sub:
-            value = unrename_tool_args(sub, value, root)
-        elif isinstance(value, list) and isinstance(sub.get("items"), dict):
-            value = [unrename_tool_args(sub["items"], item, root) if isinstance(item, dict) else item
-                     for item in value]
-        out[orig] = value
-    return out
+# Keywords whose subschemas apply to the same value as the schema that holds them.
+_IN_PLACE_LISTS = ("allOf", "anyOf", "oneOf")
+_IN_PLACE_SCHEMAS = ("if", "then", "else")
+_IN_PLACE_MAPS = ("dependentSchemas", "dependencies")
+
+
+@dataclass(frozen=True, slots=True)
+class Renames:
+    """The property keys one sanitizer walk renamed, by JSON Pointer of the object schema whose
+    ``properties`` held them (``{sanitized: original}``), with the renamed schema to walk the
+    model's arguments against."""
+
+    schema: Mapping[str, Any]
+    by_pointer: Mapping[str, Mapping[str, str]]
+
+    def __bool__(self) -> bool:
+        return bool(self.by_pointer)
+
+    def apply(self, args: Any) -> Any:
+        """*args*, written against the sanitized schema, with every renamed key restored. Where
+        several applicable schemas declare one key, the first in document order decides."""
+        return self._restore(args, ("",)) if self.by_pointer and isinstance(args, dict) else args
+
+    def _restore(self, value: Any, pointers: tuple[str, ...] | list[str]) -> Any:
+        if isinstance(value, dict):
+            nodes = self._applicable(pointers)
+            out = {}
+            for key, child in value.items():
+                original, children = self._member(nodes, key)
+                out[original] = self._restore(child, children) if children else child
+            return out
+        if isinstance(value, list):
+            nodes = self._applicable(pointers)
+            return [self._restore(item, children) if (children := self._element(nodes, i)) else item
+                    for i, item in enumerate(value)]
+        return value
+
+    def _member(self, nodes: list[tuple[str, dict]], key: str) -> tuple[str, list[str]]:
+        original: str | None = None
+        children = []
+        for pointer, node in nodes:
+            props = node.get("properties")
+            if isinstance(props, dict) and key in props:
+                if original is None:
+                    original = self.by_pointer.get(pointer, {}).get(key, key)
+                children.append(f"{pointer}/properties/{_escape(key)}")
+                continue
+            matched = False
+            patterns = node.get("patternProperties")
+            for pattern in patterns if isinstance(patterns, dict) else ():
+                try:
+                    if re.search(pattern, key):
+                        children.append(f"{pointer}/patternProperties/{_escape(pattern)}")
+                        matched = True
+                except re.error:
+                    continue
+            for keyword in ("additionalProperties", "unevaluatedProperties"):
+                if not matched and isinstance(node.get(keyword), dict):
+                    children.append(f"{pointer}/{keyword}")
+        return (key if original is None else original), children
+
+    @staticmethod
+    def _element(nodes: list[tuple[str, dict]], index: int) -> list[str]:
+        children = []
+        for pointer, node in nodes:
+            prefix, items = node.get("prefixItems"), node.get("items")
+            if isinstance(prefix, list):  # 2020-12: prefixItems, then items
+                if index < len(prefix):
+                    children.append(f"{pointer}/prefixItems/{index}")
+                elif isinstance(items, dict):
+                    children.append(f"{pointer}/items")
+            elif isinstance(items, list):  # draft 4-7 tuple form: items, then additionalItems
+                if index < len(items):
+                    children.append(f"{pointer}/items/{index}")
+                elif isinstance(node.get("additionalItems"), dict):
+                    children.append(f"{pointer}/additionalItems")
+            elif isinstance(items, dict):
+                children.append(f"{pointer}/items")
+            for keyword in ("contains", "unevaluatedItems"):
+                if isinstance(node.get(keyword), dict):
+                    children.append(f"{pointer}/{keyword}")
+        return children
+
+    def _applicable(self, pointers: tuple[str, ...] | list[str]) -> list[tuple[str, dict]]:
+        """Every schema node that applies to the value at *pointers*: the nodes themselves, then
+        (depth first, document order) local ``$ref`` targets and in-place subschemas."""
+        out: list[tuple[str, dict]] = []
+        seen: set[str] = set()
+        stack = list(reversed(pointers))
+        while stack:
+            pointer = stack.pop()
+            node = _resolve_pointer(self.schema, pointer)
+            if pointer in seen or not isinstance(node, dict):
+                continue
+            seen.add(pointer)
+            out.append((pointer, node))
+            stack.extend(reversed(list(_in_place_children(pointer, node))))
+        return out
+
+
+def _in_place_children(pointer: str, node: dict) -> Iterator[str]:
+    ref_pointer = _local_ref_pointer(node.get("$ref"))
+    if ref_pointer is not None:
+        yield ref_pointer
+    for keyword in _IN_PLACE_LISTS:
+        branches = node.get(keyword)
+        for i in range(len(branches)) if isinstance(branches, list) else ():
+            yield f"{pointer}/{keyword}/{i}"
+    for keyword in _IN_PLACE_SCHEMAS:
+        if isinstance(node.get(keyword), dict):
+            yield f"{pointer}/{keyword}"
+    for keyword in _IN_PLACE_MAPS:
+        subschemas = node.get(keyword)
+        for name, sub in subschemas.items() if isinstance(subschemas, dict) else ():
+            if isinstance(sub, dict):
+                yield f"{pointer}/{keyword}/{_escape(name)}"
+
+
+NO_RENAMES = Renames({}, {})
+
+
+def sanitize_parameters(params: Any, name: str = "<tool>") -> tuple[dict, Renames]:
+    """One tool's provider-facing parameters schema and the renames that produced it."""
+    if not isinstance(params, dict):  # missing / non-dict → minimal valid shape
+        return _empty_object(), NO_RENAMES
+    by_pointer: dict[str, dict[str, str]] = {}
+    walked = _sanitize_node(params, "", by_pointer, name)
+    top = dict(walked) if isinstance(walked, dict) else {}  # guarantee an object with properties on top
+    top["type"] = "object"
+    if not isinstance(top.get("properties"), dict):
+        top["properties"] = {}
+    if not isinstance(top.get("required"), list):
+        top["required"] = []
+    # The recursive pass only handles array-form ``type: [X, "null"]``; collapse anyOf unions
+    # here, keeping ``nullable: true`` so coercion still reads ``"null"`` as None.
+    top = strip_nullable_unions(top, keep_nullable_hint=True)
+    top = _strip_top_level_combinators(top, path=name)
+    renames = Renames(walked, by_pointer) if by_pointer and isinstance(walked, dict) else NO_RENAMES
+    return _strip_ref_siblings(top), renames
+
+
+def unrename_tool_args(params_schema: Any, args: Any) -> Any:
+    """Model-emitted *args* with sanitized keys mapped back to the names in *params_schema*
+    (the registered, unsanitized parameters)."""
+    return sanitize_parameters(params_schema)[1].apply(args)
 
 
 def sanitize_tool_schemas(tools: list[dict]) -> list[dict]:
@@ -138,25 +275,8 @@ def sanitize_tool_schemas(tools: list[dict]) -> list[dict]:
 def _sanitize_single_tool(tool: dict) -> dict:
     out = copy.deepcopy(tool)
     fn = out.get("function") if isinstance(out, dict) else None
-    if not isinstance(fn, dict):
-        return out
-    params = fn.get("parameters")
-    if not isinstance(params, dict):  # missing / non-dict → minimal valid shape
-        fn["parameters"] = _empty_object()
-        return out
-    name = fn.get("name", "<tool>")
-    top = _sanitize_node(params, path=name)
-    top = top if isinstance(top, dict) else {}  # guarantee an object with properties on top
-    top["type"] = "object"
-    if not isinstance(top.get("properties"), dict):
-        top["properties"] = {}
-    if not isinstance(top.get("required"), list):
-        top["required"] = []
-    # The recursive pass only handles array-form ``type: [X, "null"]``; collapse anyOf unions
-    # here, keeping ``nullable: true`` so ``tools.arg_coercion._schema_allows_null`` still coerces.
-    top = strip_nullable_unions(top, keep_nullable_hint=True)
-    top = _strip_top_level_combinators(top, path=name)
-    fn["parameters"] = _strip_ref_siblings(top)
+    if isinstance(fn, dict):
+        fn["parameters"] = sanitize_parameters(fn.get("parameters"), fn.get("name", "<tool>"))[0]
     return out
 
 
@@ -278,9 +398,9 @@ _SCHEMA_CHILD_KEYS = frozenset({
 
 
 def _normalize_type_array(value: list, out: dict) -> None:
-    """Normalize a ``type: [...]`` array into *out* (llama.cpp and Gemini-via-OpenAI reject arrays).
-    Per AI-SDK: one non-null type → ``type: X`` (+ ``nullable`` if ``null`` present); several →
-    ``anyOf`` of single-type schemas so EVERY branch survives; none → ``null``/object fallback."""
+    """Normalize a ``type: [...]`` array into *out* (llama.cpp and Gemini-via-OpenAI reject arrays):
+    one non-null type → ``type: X`` (+ ``nullable`` if ``null`` present); several → ``anyOf`` of
+    single-type schemas so every branch survives; none → ``null``/object fallback."""
     has_null = "null" in value
     non_null = [t for t in value if isinstance(t, str) and t != "null"]
     if not non_null:
@@ -294,61 +414,42 @@ def _normalize_type_array(value: list, out: dict) -> None:
         out.setdefault("nullable", True)
 
 
-normalize_type_array = _normalize_type_array
-
-
-def _sanitize_node(node: Any, path: str) -> Any:
+def _sanitize_node(node: Any, pointer: str, by_pointer: dict[str, dict[str, str]], name: str) -> Any:
     """Recursively sanitize a JSON-Schema fragment: bare-string schemas → ``{"type": <value>}``
     (unknown strings → permissive object); object nodes gain ``properties: {}``; ``type`` arrays
-    are normalized; property keys are renamed to the provider-safe pattern and ``required``
-    follows, with entries missing from ``properties`` pruned.
-
-    - Normalizes ``type: [X, "null"]`` arrays to single ``type: X`` (keeping ``nullable: true`` as a hint),
-    and multi-type arrays like ``["number", "string"]`` to an ``anyOf`` of single-type schemas so no branch
-    is dropped (ported from anomalyco/opencode#31877). - Recurses into ``properties``, ``items``,
-    ``additionalProperties``, ``anyOf``, ``oneOf``, ``allOf``, and ``$defs`` / ``definitions``.
-    """
+    are normalized; property keys are renamed to the provider-safe pattern (recorded in
+    *by_pointer* under the node's pointer) and ``required`` follows, with entries missing from
+    ``properties`` pruned."""
     if isinstance(node, str):
         if node in _BARE_TYPE_NAMES:
-            logger.debug("schema_sanitizer[%s]: replacing bare-string schema %r with {'type': %r}",
-                         path, node, node)
             return _empty_object() if node == "object" else {"type": node}
-        logger.debug("schema_sanitizer[%s]: replacing non-schema string %r "
-                     "with empty object schema", path, node)
         return _empty_object()
     if isinstance(node, list):
-        return [_sanitize_node(item, f"{path}[{i}]") for i, item in enumerate(node)]
+        return [_sanitize_node(item, f"{pointer}/{i}", by_pointer, name) for i, item in enumerate(node)]
     if not isinstance(node, dict):
         return node
     # Renames computed up front so ``required`` remaps even when it precedes ``properties``.
     props_in = node.get("properties")
-    prop_renames = (_rename_property_keys(props_in, f"{path}.properties")
-                    if isinstance(props_in, dict) else {})
+    prop_renames = _rename_property_keys(props_in) if isinstance(props_in, dict) else {}
+    if prop_renames:
+        by_pointer[pointer] = {new: old for old, new in prop_renames.items()}
+        logger.debug("schema_sanitizer[%s%s]: renamed property keys %s (provider key pattern)",
+                     name, pointer, prop_renames)
     out: dict = {}
     for key, value in node.items():
-        # JSON Schema ``type`` arrays (e.g. ``["number", "string"]``, common in MCP tool schemas) are
-        # rejected by several tool-call backends: * llama.cpp's grammar generator only accepts a singular
-        # string type. * Gemini (including OpenAI-compatible gateways proxying to
-        # Gemini) rejects the array form outright — plain @ai-sdk/google rewrites it, but the
-        # OpenAI-compatible path forwards it verbatim and the backend 400s. Normalize per the SDK's
-        # behavior: * single non-null type → ``type: X`` (+ ``nullable: true`` if the array also contained
-        # "null"). No data lost. * multiple non-null types → ``anyOf`` of single-type schemas, so EVERY
-        # branch survives instead of silently dropping all but the first. ``null`` is lifted into
-        # ``nullable: true``. * all-null / empty → ``type: "null"`` (or object fallback). Ported from
-        # anomalyco/opencode#31877.
+        child = f"{pointer}/{_escape(key)}"
         if key == "type" and isinstance(value, list):
             _normalize_type_array(value, out)
         elif key in _SCHEMA_MAP_KEYS and isinstance(value, dict):
             renames = prop_renames if key == "properties" else {}
-            out[key] = {
-                renames.get(k, k): _sanitize_node(v, f"{path}.{key}.{renames.get(k, k)}")
-                for k, v in value.items()}
+            out[key] = {renames.get(k, k): _sanitize_node(v, f"{child}/{_escape(renames.get(k, k))}", by_pointer, name)
+                        for k, v in value.items()}
         elif key == "dependencies" and isinstance(value, dict):
-            out[key] = {k: _sanitize_node(v, f"{path}.{key}.{k}") if isinstance(v, dict)
+            out[key] = {k: _sanitize_node(v, f"{child}/{_escape(k)}", by_pointer, name) if isinstance(v, dict)
                         else copy.deepcopy(v) for k, v in value.items()}
         elif key in {"items", "additionalProperties"}:
             # Bool ``additionalProperties`` is valid; bool ``items`` is non-standard but preserved.
-            out[key] = value if isinstance(value, bool) else _sanitize_node(value, f"{path}.{key}")
+            out[key] = value if isinstance(value, bool) else _sanitize_node(value, child, by_pointer, name)
         elif key in _NON_SCHEMA_LIST_KEYS:
             if key == "required" and isinstance(value, bool):
                 continue  # Legacy property flags are lifted by the parent below.
@@ -357,7 +458,7 @@ def _sanitize_node(node: Any, path: str) -> Any:
             else:
                 out[key] = copy.deepcopy(value) if isinstance(value, (list, dict)) else value
         elif key in _SCHEMA_CHILD_KEYS:
-            out[key] = _sanitize_node(value, f"{path}.{key}")
+            out[key] = _sanitize_node(value, child, by_pointer, name)
         else:
             # Defaults, consts and extension metadata are literal data, not schemas.
             out[key] = copy.deepcopy(value)
@@ -371,8 +472,8 @@ def _sanitize_node(node: Any, path: str) -> Any:
     if out.get("type") == "object":
         if not isinstance(out.get("properties"), dict):
             out["properties"] = {}
-        # Always emit a list: ``required: []`` is valid everywhere, while a missing or
-        # non-list key reads as ``null`` on strict OpenAI-compatible proxies (#56123).
+        # Always a list: a missing or non-list ``required`` reads as ``null`` on strict
+        # OpenAI-compatible proxies.
         required = out.get("required")
         out["required"] = ([r for r in required if isinstance(r, str) and r in out["properties"]]
                            if isinstance(required, list) else [])

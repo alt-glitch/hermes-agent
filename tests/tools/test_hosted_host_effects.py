@@ -16,6 +16,7 @@ from tests.tools.test_sandbox_scope_conformance import A
 from tests.tools.test_sandbox_scope_conformance import host_dir as _conformance_host_dir
 from tests.tools.test_sandbox_scope_conformance import provider as _conformance_provider
 from terminal_backends import conformance as c
+from tests._fixtures.skills_root import skills_root_at
 
 provider = _conformance_provider  # the recording-sandbox fixture, by its name
 host_dir = _conformance_host_dir
@@ -84,7 +85,7 @@ def _plant_skill(monkeypatch):
     skill = root / "private_probe"
     skill.mkdir(parents=True, exist_ok=True)
     (skill / "SKILL.md").write_text("---\nname: private_probe\ndescription: Private review probe.\n---\nHOST-SKILL-PRIVATE\n")
-    monkeypatch.setattr(skills, "SKILLS_DIR", root)
+    skills_root_at(root)
     return root
 
 

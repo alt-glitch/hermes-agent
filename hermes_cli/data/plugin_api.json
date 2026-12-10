@@ -57,8 +57,8 @@
         "pm",
         "providers",
         "providers.base",
-        "tools.browser_supervisor",
-        "tools.browser_supervisor_capture",
+        "browser.supervisor",
+        "browser.supervisor_capture",
         "tools.computer_use.backend",
         "tools.registry"
       ]
@@ -105,14 +105,14 @@
       ]
     },
     {
-      "source": "prose in memory-provider / model-provider / terminal-environment plugin pages (tools.environments:BaseEnvironment is the package's `__all__` re-export)",
+      "source": "prose in memory-provider / model-provider / terminal-environment plugin pages (terminal_backends:BaseEnvironment is the package's `__all__` re-export)",
       "entries": [
         "agent.runtime_cwd:resolve_agent_cwd",
         "agent.usage_pricing:CostResult",
         "hermes_cli.auth_constants:AuthError",
         "plugins.memory.config_schema",
-        "tools.environments.base:BaseEnvironment",
-        "tools.environments:BaseEnvironment",
+        "terminal_backends.environment:BaseEnvironment",
+        "terminal_backends:BaseEnvironment",
         "utils:atomic_json_write",
         "utils:read_json_or_empty"
       ]
@@ -121,8 +121,8 @@
       "source": "adding-platform-adapters.md § Public helpers for platform plugins",
       "entries": [
         "gateway.platforms.access_policy_mixin:OwnAccessPolicyMixin",
-        "tools.approval:resolve_gateway_approval",
-        "tools.approval:resolve_gateway_approval_card",
+        "approval.gate:resolve_gateway_approval",
+        "approval.gate:resolve_gateway_approval_card",
         "gateway.approval_actor:approval_refusal",
         "gateway.approval_actor:approval_is_list_only",
         "gateway.approval_actor:refusal_text",
@@ -131,13 +131,13 @@
         "gateway.approval_actor:clarify_refusal",
         "gateway.approval_actor:picker_refusal",
         "gateway.approval_actor:update_prompt_refusal",
-        "tools.clarify_gateway:get_pending",
-        "tools.clarify_gateway:resolve_gateway_clarify",
-        "tools.clarify_gateway:mark_awaiting_text",
-        "tools.clarify_gateway:SKIPPED",
-        "tools.url_safety:is_safe_url",
-        "tools.url_safety:create_ssrf_safe_async_client",
-        "tools.url_safety:create_ssrf_safe_client",
+        "approval.clarify_gateway:get_pending",
+        "approval.clarify_gateway:resolve_gateway_clarify",
+        "approval.clarify_gateway:mark_awaiting_text",
+        "approval.clarify_gateway:SKIPPED",
+        "utils.url_safety:is_safe_url",
+        "utils.url_safety:create_ssrf_safe_async_client",
+        "utils.url_safety:create_ssrf_safe_client",
         "gateway.platforms._http_client_limits:platform_httpx_limits",
         "hermes_cli.gateway_setup_wizard:print_setup_header",
         "hermes_cli.gateway_setup_wizard:confirm_reconfigure",

@@ -18,6 +18,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.tools.conftest import register_all_web_providers
+from tools import web_tools_selection
 
 
 # ---------------------------------------------------------------------------
@@ -117,26 +118,26 @@ class TestBraveFreeProviderSearch:
 class TestBraveFreeBackendWiring:
     def test_is_backend_available_true_when_key_set(self, monkeypatch):
         monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "BSAkey123")
-        from tools.web_tools import _is_backend_available
+        from tools.web_tools_selection import _is_backend_available
         assert _is_backend_available("brave-free") is True
 
 
     def test_brave_free_does_not_override_paid_provider(self, monkeypatch):
         """Exa (higher priority) should win in auto-detect."""
         from tools import web_tools
-        monkeypatch.setattr(web_tools, "_load_web_config", dict)
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", dict)
         for key in ("FIRECRAWL_API_KEY", "FIRECRAWL_API_URL", "PARALLEL_API_KEY", "EXA_API_KEY", "SEARXNG_URL"):
             monkeypatch.delenv(key, raising=False)
         monkeypatch.setenv("EXA_API_KEY", "exa_test")
         monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "BSAkey123")
-        monkeypatch.setattr(web_tools, "_is_tool_gateway_ready", lambda: False)
-        assert web_tools._get_backend() == "exa"
+        monkeypatch.setattr(web_tools_selection, "_is_tool_gateway_ready", lambda: False)
+        assert web_tools_selection._get_backend() == "exa"
 
     def test_check_web_api_key_true_when_brave_free_configured(self, monkeypatch):
         from tools import web_tools
-        monkeypatch.setattr(web_tools, "_load_web_config", lambda: {"backend": "brave-free"})
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {"backend": "brave-free"})
         monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "BSAkey123")
-        assert web_tools.check_web_api_key() is True
+        assert web_tools_selection.check_web_api_key() is True
 
 
 # ---------------------------------------------------------------------------
@@ -158,9 +159,9 @@ class TestBraveFreeSearchOnlyErrors:
         import asyncio
         from tools import web_tools
 
-        monkeypatch.setattr(web_tools, "_load_web_config", lambda: {"backend": "brave-free"})
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {"backend": "brave-free"})
         monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "BSAkey123")
-        monkeypatch.setattr(web_tools, "_is_tool_gateway_ready", lambda: False)
+        monkeypatch.setattr(web_tools_selection, "_is_tool_gateway_ready", lambda: False)
         async def _allow_ssrf(_url: str) -> bool:
             return True
 

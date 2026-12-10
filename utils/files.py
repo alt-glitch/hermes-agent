@@ -716,7 +716,7 @@ def _serialize_roundtrip_yaml(path: Path, yaml_rt, config, *, extra_content: str
 def _roundtrip_dump(path: Path, yaml_rt, config, *, extra_content: str | None = None) -> None:
     """Dump *config* to *path*, but only once the text is proven to read back as *config*.
 
-    The round-trip emitter's comment handling has written files that no longer parse (#148524)
+    The round-trip emitter's comment handling has written files that no longer parse
     and files that parse as different values (two list items fused into one string). Either way
     the file is the user's only copy of their settings, so it is never replaced by text that does
     not reload as exactly the data being saved."""
@@ -758,7 +758,7 @@ def atomic_roundtrip_yaml_update(path: str | Path, key_path: str, value: Any) ->
                 rest = _rt_remove(current, seg) if seg in current else ""
                 if not current and parent is not None:
                     # Removing the last child empties the parent in place, which dumps as
-                    # ``key:  # note`` / ``{}`` at column 0 (#148524); a fresh node keeps it valid.
+                    # ``key:  # note`` / ``{}`` at column 0; a fresh node keeps it valid.
                     _rt_assign(parent, parent_key, CommentedMap())
                     _give_following(parent, parent_key, rest)
             else:
@@ -818,7 +818,7 @@ def atomic_roundtrip_yaml_save(path: str | Path, new_state: dict, *,
     *new_state* are deleted ("explicit absence": ``cfg.pop(k)`` + save removes ``k`` from disk).
     ``extra_content_on_create`` (commented example blocks) is appended only when the file is
     being created — re-appending it on every rewrite is how the stock boilerplate replaced
-    users' own comments (#92554).
+    users' own comments.
     """
     from ruamel.yaml.comments import CommentedMap, CommentedSeq
     # health: allow HX018 -- the config writer's round-trip YAML path; it leaves utils when the YAML helpers get an owner
@@ -854,7 +854,7 @@ def atomic_roundtrip_yaml_save(path: str | Path, new_state: dict, *,
         current = dst[key]
         # Merge in place only while the collection stays non-empty. ruamel keeps the comment ahead
         # of the first entry (``key:  # note``) on the node itself and dumps an emptied node as that
-        # comment, a line break, then ``[]``/``{}`` at column 0 (#148524); an empty ``{}`` filled
+        # comment, a line break, then ``[]``/``{}`` at column 0; an empty ``{}`` filled
         # in place stays flow-style around block entries. A fresh node dumps cleanly either way.
         if value and current and isinstance(value, dict) and isinstance(current, CommentedMap):
             _merge(current, value)

@@ -76,7 +76,6 @@ _COVERED_CHECK_NAMES = frozenset(
         "config-writers",
         "config-readers",
         "profile-create-entry",
-        "tool-discovery",
         "packaged-imports",
         "os-marker-fakes",
         "agents-md",
@@ -386,15 +385,12 @@ def _select_fast_guards(
     guards: list[str] = ["case-collisions"]
     has_py = any(p.endswith(".py") for p in changed)
     has_ts = any(Path(p).suffix in _JS_EXTS for p in changed)
-    tools_prefix = current_path("tools") + "/"
     if has_py or has_ts:
         guards.append("health")
     if has_py or any(p in {".gitattributes", "pyproject.toml", "scripts/move/generate_shims.py"} for p in changed):
         guards.append("shims")
     if full_shebangs or "scripts/check_bash_shebangs.py" in changed:
         guards.append("shebangs")
-    if any(p.startswith(tools_prefix) or p == "scripts/check_tool_discovery.py" for p in changed):
-        guards.append("tool-discovery")
     if any(
         (p.startswith("tests/") and Path(p).name.startswith("test_") and p.endswith(".py"))
         or p == "scripts/ci/check_os_marker_fakes.py"

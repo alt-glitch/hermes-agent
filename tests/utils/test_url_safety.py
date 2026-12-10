@@ -17,11 +17,16 @@ from utils.url_safety import (
     SSRFConnectionBlocked,
     _SSRFGuardedAsyncNetworkBackend,
     _MAX_SSRF_CONNECT_IPS,
+    AddressClass,
     _resolved_http_connect_ips,
-    _is_blocked_ip,
+    classify_address,
     _global_allow_private_urls,
     _reset_allow_private_cache,
 )
+
+
+def _is_blocked_ip(ip):
+    return classify_address(ip) is not AddressClass.PUBLIC
 
 import ipaddress
 import pytest
