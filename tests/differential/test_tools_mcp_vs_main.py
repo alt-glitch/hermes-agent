@@ -74,7 +74,9 @@ INTENDED = {
 }
 
 
-def _config(python: str) -> str:
+def _config(python: str, url: str | None = None) -> str:
+    if url:
+        return f"mcp_servers:\n  test:\n    url: {url}\n    timeout: 1\n"
     return (f"mcp_servers:\n  test:\n    command: {python}\n"
             f'    args: ["{SERVER}", "--mode", "tools,resources,prompts,hang,crash"]\n    timeout: 1\n')
 
@@ -86,23 +88,23 @@ def _normalize(text: str) -> str:
     return re.sub(r"timed out after [0-9.]+s", "timed out after <n>s", text)
 
 
-def _main(root: Path) -> dict[str, Any]:
+def _main(root: Path, url: str | None = None, calls: list[Any] = CALLS) -> dict[str, Any]:
     home = root / "main-home"
     home.mkdir(parents=True)
     python = str(venv() / "bin" / "python")
-    (home / "config.yaml").write_text(_config(python))
+    (home / "config.yaml").write_text(_config(python, url))
     env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "BENCH_HOME": str(home), "BENCH_CWD": str(root)}
     proc = subprocess.run([str(launcher()), python, "-c", DRIVER],
-                          input=json.dumps({"toolsets": ["test"], "calls": CALLS}), capture_output=True, text=True,
+                          input=json.dumps({"toolsets": ["test"], "calls": calls}), capture_output=True, text=True,
                           env=env, timeout=300, check=False)
     assert proc.returncode == 0, proc.stderr[-3000:]
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
-def _ours(root: Path) -> dict[str, Any]:
+def _ours(root: Path, url: str | None = None, calls: list[Any] = CALLS) -> dict[str, Any]:
     home = root / "our-home"
     home.mkdir(parents=True)
-    (home / "config.yaml").write_text("model:\n  provider: custom\n  default: m\n" + _config(sys.executable))
+    (home / "config.yaml").write_text("model:\n  provider: custom\n  default: m\n" + _config(sys.executable, url))
     environ = {**os.environ, "HERMES_HOME": str(home)}
     config = ConfigStore(home).load(lookup=environ.get)
     hub = Hub(Home.at(home), environ, cwd=str(root))
@@ -113,7 +115,7 @@ def _ours(root: Path) -> dict[str, Any]:
         ctx = ToolContext(home=Home.at(home), cwd=root, environ=environ, config=config, session_id="s",
                           platform="cli", state=ConversationState())
         results = [dispatch.run(ToolCall(f"c{i}", name, json.dumps(args)), surface, ctx).content
-                   for i, (name, args) in enumerate(CALLS)]
+                   for i, (name, args) in enumerate(calls)]
     finally:
         hub.close()
     return {"defs": defs, "results": results}
@@ -141,3 +143,39 @@ def test_result_texts_match(both: tuple[dict[str, Any], dict[str, Any]], index: 
         assert theirs != mine, f"intended difference vanished: {INTENDED[index]}"
         return
     assert mine == theirs, CALLS[index]
+
+
+HTTP_CALLS: list[tuple[str, dict[str, Any]]] = [
+    ("mcp__test__echo", {"text": "over http"}),
+    ("mcp__test__structured", {}),
+    ("mcp__test__fail", {}),
+    ("mcp__test__list_resources", {}),
+    ("mcp__test__forget", {}),
+    ("mcp__test__echo", {"text": "after the session expired"}),
+    ("mcp__test__forget", {}),
+    ("mcp__test__add", {"a": 1}),
+]
+
+
+def test_streamable_http_server_through_both(tmp_path: Path) -> None:
+    """The same server over Streamable HTTP: names, schemas and results, including a session the
+    server forgot (a read-only tool is retried, a write is reported uncertain)."""
+    import socket
+
+    results = []
+    for side in (_main, _ours):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        proc = subprocess.Popen([sys.executable, str(SERVER), "--mode", "tools,resources", "--http", str(port)],
+                                stdout=subprocess.PIPE, text=True)
+        try:
+            assert proc.stdout is not None and proc.stdout.readline().startswith("listening")
+            results.append(side(tmp_path / side.__name__, f"http://127.0.0.1:{port}/mcp", HTTP_CALLS))
+        finally:
+            proc.kill()
+            proc.wait()
+    main, ours = results
+    assert [d["name"] for d in ours["defs"]] == sorted(d["name"] for d in main["defs"])
+    for theirs, mine, call in zip(main["results"], ours["results"], HTTP_CALLS, strict=True):
+        assert mine == theirs, call

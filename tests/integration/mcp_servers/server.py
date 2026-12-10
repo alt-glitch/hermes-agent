@@ -286,7 +286,7 @@ def serve_http(modes: set[str], count: str | None, port: int) -> None:
                 threading.Thread(target=lambda: (r := server.handle(body)) and push(r), daemon=True).start()
                 return
             sid = self.headers.get("Mcp-Session-Id")
-            if body.get("method") != "initialize" and sid not in sessions:
+            if body.get("method") not in ("initialize", "server/discover") and sid not in sessions:
                 self.send_response(404)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
