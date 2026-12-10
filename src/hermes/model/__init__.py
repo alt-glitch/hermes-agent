@@ -13,6 +13,7 @@
 - `errors` + `errors.toml`: why a call failed (`Reason`) and the recovery ladder (`Action`s), one table.
 - `fallback`: fallback chains and side-task routes read from config into `RouteRequest`s.
 - `metadata` + `models.toml`: context windows as data.
+- `inventory` + `catalog.toml`: the read-only view status, doctor and the pickers show (`inventory`).
 - `cancel`: `Cancel`, the stop signal a caller sets from any thread.
 - `types`: `Route`, `ChatRequest`, `HttpRequest`, `AssistantTurn`, `ToolCall`, `Usage`, deltas.
 """
@@ -24,6 +25,7 @@ from hermes.model.client import complete
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
 from hermes.model.errors import Action, Classified, ModelError, Reason, classify
 from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
+from hermes.model.inventory import CredentialState, Inventory, ProviderView, inventory, models, turn_request
 from hermes.model.metadata import context_window
 from hermes.model.recovery import (
     Caller,
@@ -67,13 +69,16 @@ __all__ = [
     "ChatRequest",
     "Classified",
     "Credential",
+    "CredentialState",
     "Delta",
     "FellBack",
     "Finish",
     "HttpRequest",
+    "Inventory",
     "ModelError",
     "Notice",
     "Provider",
+    "ProviderView",
     "Purpose",
     "Reason",
     "Reasoning",
@@ -100,8 +105,11 @@ __all__ = [
     "context_window",
     "dropped_entries",
     "fallback_chain",
+    "inventory",
+    "models",
     "parse_reasoning",
     "providers",
     "resolve",
     "scoped_chain",
+    "turn_request",
 ]
