@@ -57,7 +57,8 @@ class ChatRequest:
 
 @dataclass(frozen=True, slots=True)
 class ToolCall:
-    """One call the model made. `arguments` is the canonical JSON text sent back on the wire."""
+    """One call the model made. `arguments` is the provider's JSON text (`{}` when it sent none);
+    the agent's requests send it back in canonical form (`canonical_arguments`)."""
 
     id: str
     name: str

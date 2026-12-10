@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hermes.store.db import SCHEMA_VERSION, Database, SchemaMismatch
-from hermes.store.records import MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.records import CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
 
 FTS_STORAGE_VERSION = 3
 
@@ -65,15 +65,19 @@ class SessionStore:
         return self.db.write(lambda conn: _insert_message(conn, session_id, message, usage))
 
     def replace_active(self, session_id: str, rows: Sequence[MessageRecord], system_prompt: str,
-                       tool_surface: str) -> None:
+                       tool_surface: str, *, kept_tail: int = 0) -> None:
         """Compaction in place, in one transaction: the active rows are archived (`compacted`, kept
-        for display and search), *rows* become the active history, and the session points at its
-        new prompt and tools[]."""
+        for display and search; the last *kept_tail*, carried over into *rows*, only deactivated as
+        superseded copies), *rows* become the active history, and the session points at its new
+        prompt and tools[]."""
         prompt_hash, tools_hash = text_hash(system_prompt), text_hash(tool_surface)
 
         def change(conn: sqlite3.Connection) -> None:
+            kept = [r for (r,) in conn.execute("SELECT id FROM messages WHERE session_id = ? AND active = 1"
+                                               " ORDER BY id DESC LIMIT ?", (session_id, kept_tail))]
             conn.execute("UPDATE messages SET active = 0, compacted = 1 WHERE session_id = ? AND active = 1",
                          (session_id,))
+            conn.executemany("UPDATE messages SET compacted = 0 WHERE id = ?", [(r,) for r in kept])
             for row in rows:
                 _insert_message(conn, session_id, row, None)
             conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
@@ -82,6 +86,21 @@ class SessionStore:
                          (prompt_hash, tools_hash, session_id))
 
         self.db.write(change)
+
+    def compaction_guard(self, session_id: str) -> CompactionGuard:
+        row = self.db.read(lambda conn: conn.execute(
+            "SELECT compression_failure_cooldown_until, compression_failure_error, compression_ineffective_count,"
+            " compression_recovery_deadline FROM sessions WHERE id = ?", (session_id,)).fetchone())
+        if row is None:
+            return CompactionGuard()
+        return CompactionGuard(float(row[0] or 0.0), row[1] or "", int(row[2] or 0), float(row[3] or 0.0))
+
+    def save_compaction_guard(self, session_id: str, guard: CompactionGuard) -> None:
+        self.db.write(lambda conn: conn.execute(
+            "UPDATE sessions SET compression_failure_cooldown_until = ?, compression_failure_error = ?,"
+            " compression_ineffective_count = ?, compression_recovery_deadline = ? WHERE id = ?",
+            (guard.cooldown_until or None, guard.cooldown_error or None, guard.ineffective,
+             guard.recovery_deadline or None, session_id)))
 
     def end(self, session_id: str, reason: str, at: float) -> bool:
         """Mark the session ended; the first reason wins. False when it had already ended."""
@@ -97,12 +116,13 @@ class SessionStore:
         pinned bytes; a prompt stored inline (older rows) is read from the row itself."""
         def query(conn: sqlite3.Connection) -> StoredSession | None:
             row = conn.execute(
-                "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, '')"
+                "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, ''),"
+                " s.started_at"
                 " FROM sessions s LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
                 " LEFT JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
             if row is None:
                 return None
-            return StoredSession(session_id, *row, messages=_messages(conn, session_id))
+            return StoredSession(session_id, *row[:5], messages=_messages(conn, session_id), started_at=row[5])
 
         return self.db.read(query)
 
@@ -147,11 +167,11 @@ class SessionStore:
 
 def _messages(conn: sqlite3.Connection, session_id: str) -> tuple[MessageRecord, ...]:
     rows = conn.execute(
-        "SELECT role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning"
-        " FROM messages WHERE session_id = ? AND active = 1 ORDER BY id", (session_id,)).fetchall()
+        "SELECT role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning, token_count,"
+        " _compressed_summary FROM messages WHERE session_id = ? AND active = 1 ORDER BY id", (session_id,)).fetchall()
     return tuple(MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name,
-                               finish, reasoning)
-                 for role, content, timestamp, calls, call_id, name, finish, reasoning in rows)
+                               finish, reasoning, token_count=tokens, summary=bool(summary))
+                 for role, content, timestamp, calls, call_id, name, finish, reasoning, tokens, summary in rows)
 
 
 def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
@@ -175,9 +195,11 @@ def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageR
     calls = json.dumps([dict(call) for call in message.tool_calls]) if message.tool_calls else None
     cursor = conn.execute(
         "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
-        " finish_reason, reasoning, message_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " finish_reason, reasoning, message_uid, token_count, _compressed_summary)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (session_id, message.role, message.content, message.tool_call_id, calls, message.tool_name,
-         message.timestamp, message.finish_reason, message.reasoning, message.uid or uuid.uuid4().hex))
+         message.timestamp, message.finish_reason, message.reasoning, message.uid or uuid.uuid4().hex,
+         message.token_count, int(message.summary)))
     usage = usage or UsageDelta()
     conn.execute(
         "UPDATE sessions SET message_count = message_count + 1, tool_call_count = tool_call_count + ?,"

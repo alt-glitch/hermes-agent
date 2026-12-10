@@ -18,6 +18,9 @@ from pathlib import Path
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from tests.e2e import fake_provider
+from tests.property.test_agent_compaction import TURN as COMPACTING_TURN
+from tests.property.test_agent_compaction import converse as compacting_conversation
+from tests.property.test_agent_compaction import scratch
 
 from hermes.agent import EndReason, Session, SessionOptions
 from hermes.core.home import Home
@@ -69,3 +72,20 @@ def test_every_request_extends_the_previous_one(tmp_path_factory, turns: list[li
         assert json.dumps(after["tools"]) == json.dumps(first["tools"]), f"request {n}: tools[] bytes changed"
         assert after["messages"][0] == first["messages"][0], f"request {n}: system prompt changed"
         assert after["messages"][:len(before["messages"])] == before["messages"], f"request {n}: history rewritten"
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(turns=st.lists(COMPACTING_TURN, min_size=2, max_size=5))
+def test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes(tmp_path_factory, turns: list[list[dict]]) -> None:
+    """AC3 and AC11 through compaction (formal/cache_prefix): every request extends the one before
+    it unless a compaction ran between them, and the prompt and tools[] rebuilt at a compaction are
+    the same bytes when nothing they show changed."""
+    bodies, _events, _texts = compacting_conversation(scratch(tmp_path_factory), turns)
+    agent = [n for n, body in enumerate(bodies) if body.get("tools")]
+    first = bodies[agent[0]]
+    for earlier, later in itertools.pairwise(agent):
+        before, after = bodies[earlier], bodies[later]
+        assert json.dumps(after["tools"]) == json.dumps(first["tools"]), f"request {later + 1}: tools[] changed"
+        assert after["messages"][0] == first["messages"][0], f"request {later + 1}: system prompt changed"
+        if later == earlier + 1:  # no summarizer request between them
+            assert after["messages"][:len(before["messages"])] == before["messages"], f"request {later + 1}"
