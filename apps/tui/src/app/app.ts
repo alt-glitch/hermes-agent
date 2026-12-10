@@ -945,6 +945,7 @@ export class App {
   }
 
   newConversation(): void {
+    this.inputs.reset()
     this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()
@@ -960,6 +961,7 @@ export class App {
   }
 
   async switchTo(id: string): Promise<void> {
+    this.inputs.reset()
     this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()

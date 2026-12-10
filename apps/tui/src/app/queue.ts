@@ -317,6 +317,15 @@ export class Inputs {
     void this.app.backend.client.call('turn.unqueue', { session, request }).catch(() => undefined)
   }
 
+  /** Another session is shown: its queue and its journal records are its own. */
+  reset(): void {
+    this.queue.server = []
+    this.queue.unconfirmed = []
+    this.queue.editing = null
+    this.pending.clear()
+    this.sentQueued = []
+  }
+
   /**
    * At start: records a crashed run left for this session. Delivered ones go; the rest show as
    * unconfirmed rows for Alt+K (a resend under the same request cannot run twice).
