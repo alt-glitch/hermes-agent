@@ -56,9 +56,9 @@ def _scrub(value: object, root: Path) -> object:
     return json.loads(text.replace(str(root / "home"), "<HOME>"))
 
 
-# Rendered from the image provider's capabilities (edit, references, upscale), not rebuilt yet;
-# tool_search's catalog quotes image_generate's first line, so it differs with it.
-PENDING = frozenset({"image_generate", "tool_search"})
+# tool_search's catalog counts and quotes every deferred tool, so on the desktop surface it differs
+# by the GUI tools this build does not carry yet.
+PENDING = {"desktop.claude": frozenset({"tool_search"})}
 _DESKTOP_GUI = "the desktop host's GUI tools (desktop_ui, project, catalog toolsets) are not carried yet"
 
 
@@ -70,7 +70,7 @@ def test_wire_bytes_equal_main(tmp_path: Path, surface: str) -> None:
     got: list[dict] = _scrub(list(_surface(tmp_path, surface).tools), tmp_path)  # type: ignore[assignment]
     assert [t["function"]["name"] for t in got] == [t["function"]["name"] for t in want]
     for mine, theirs in zip(got, want, strict=True):
-        if theirs["function"]["name"] not in PENDING:
+        if theirs["function"]["name"] not in PENDING.get(surface, frozenset()):
             assert json.dumps(mine) == json.dumps(theirs), theirs["function"]["name"]
 
 
@@ -84,11 +84,10 @@ def test_reachable_tools_equal_main(tmp_path: Path, surface: str) -> None:
     want = sorted(set(reachable) - set(NOT_CARRIED))
     got = sorted(({t["function"]["name"] for t in built.tools} | set(built.deferred)) - BRIDGE)
     assert got == want
-    for name in sorted(built.deferred - PENDING):
+    for name in sorted(built.deferred - PENDING.get(surface, frozenset())):
         assert _scrub(built.served(name), tmp_path) == reachable[name], name
 
 
-@pytest.mark.xfail(strict=True, reason="image_generate is rendered from the image provider's capabilities")
 def test_image_generate_and_catalog_equal_main(tmp_path: Path) -> None:
     built = _surface(tmp_path, "cli.claude")
     reachable = {t["function"]["name"]: t["function"] for t in _fixture("reachable", "cli.claude")}  # type: ignore[union-attr]

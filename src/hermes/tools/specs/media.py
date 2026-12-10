@@ -10,9 +10,46 @@ from hermes.tools.types import SurfaceContext, ToolSpec
 _M = "hermes.tools.specs.media"
 
 
+# image_gen.provider -> credentials any one of which makes it callable
+_IMAGE_KEYS = {"openai": ("OPENAI_API_KEY",), "xai": ("XAI_API_KEY",), "deepinfra": ("DEEPINFRA_API_KEY",),
+               "meta-ai": ("MODEL_API_KEY", "META_API_KEY", "META_MODEL_API_KEY")}
+
+
 def image_generation_available(ctx: SurfaceContext) -> bool:
-    """FAL with its SDK. The managed gateway and plugin image providers are not modelled."""
-    return bool(_host.env(ctx, "FAL_KEY")) and _host.extra_available(ctx, "fal")
+    """FAL with `FAL_KEY` or a Nous login for the gateway; a named provider with its credential. Reads
+    the environment and `auth.json` only (no SDK import, no network)."""
+    from hermes.tools.specs._image import Selection
+
+    section = _host.section(ctx, "image_gen")
+    provider = Selection.read(section).provider
+    if provider in _IMAGE_KEYS:
+        return any(_host.env(ctx, key) for key in _IMAGE_KEYS[provider]) or (
+            provider == "xai" and _auth_token(ctx, "xai-oauth"))
+    if provider not in (None, "fal", "nous"):
+        return False
+    return bool(_host.env(ctx, "FAL_KEY")) or _auth_token(ctx, "nous")  # the FAL gateway needs a Nous login
+
+
+def _auth_token(ctx: SurfaceContext, provider: str) -> bool:
+    import json
+    from pathlib import Path
+
+    try:
+        store = json.loads((Path(_host.home_path(ctx)) / "auth.json").read_text(encoding="utf-8-sig"))
+        state = store["providers"][provider]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    tokens = state.get("tokens") if isinstance(state, dict) and isinstance(state.get("tokens"), dict) else state
+    return isinstance(tokens, dict) and bool(str(tokens.get("access_token") or "").strip())
+
+
+def render_image_generate(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
+    """Description and parameters from what the configured image model can do: edit arguments, the
+    reference cap, upscale and creative controls appear only when that model honours them."""
+    from hermes.tools.specs._image import Selection, capabilities, render
+
+    selection = Selection.read(_host.section(rctx.surface, "image_gen"))
+    return render(fn, capabilities(selection, rctx.surface.environ))
 
 
 def tts_available(ctx: SurfaceContext) -> bool:
@@ -84,7 +121,7 @@ def render_text_to_speech(fn: dict[str, Any], rctx: RenderContext) -> dict[str, 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("image_generate", "image_gen", s["image_generate"], handler="hermes.tools.media.image:image_generate",
-                 available=f"{_M}:image_generation_available",
+                 available=f"{_M}:image_generation_available", render=f"{_M}:render_image_generate",
                  parallel_safe=True),
         ToolSpec("text_to_speech", "tts", s["text_to_speech"], handler="hermes.tools.media.tts:text_to_speech",
                  available=f"{_M}:tts_available",

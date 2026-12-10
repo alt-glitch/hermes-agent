@@ -88,6 +88,24 @@ class Response:
 
 
 @dataclass(frozen=True, slots=True)
+class Endpoints:
+    """Where requests for a vendor's fixed origin go. The default sends each to the vendor; a caller
+    (a test's stand-in) moves an origin elsewhere, paths kept:
+    `{"https://api.exa.ai": "http://127.0.0.1:8080/api.exa.ai"}`."""
+
+    rebase: Mapping[str, str] = field(default_factory=dict)
+
+    def url(self, url: str) -> str:
+        for origin, base in self.rebase.items():
+            if url == origin or url.startswith(origin + "/") or url.startswith(origin + "?"):
+                return base.rstrip("/") + url[len(origin):]
+        return url
+
+
+DIRECT = Endpoints()
+
+
+@dataclass(frozen=True, slots=True)
 class Part:
     """One file of a multipart form."""
 

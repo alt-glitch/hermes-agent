@@ -9,11 +9,12 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_float
+from hermes.tools.net import DIRECT, Endpoints
 
 if TYPE_CHECKING:
     from hermes.tools.types import ToolContext
@@ -26,28 +27,15 @@ _BACKEND_KEYS = ("backend", "search_backend", "extract_backend")
 
 
 @dataclass(frozen=True, slots=True)
-class Endpoints:
-    """Origin rewrites, e.g. `{"https://api.exa.ai": "http://127.0.0.1:8080/api.exa.ai"}`."""
-
-    rebase: Mapping[str, str] = field(default_factory=dict)
-
-    def url(self, url: str) -> str:
-        for origin, base in self.rebase.items():
-            if url == origin or url.startswith(origin + "/") or url.startswith(origin + "?"):
-                return base.rstrip("/") + url[len(origin):]
-        return url
-
-
-@dataclass(frozen=True, slots=True)
 class WebSettings:
     web: Mapping[str, Any]                  # effective `web:` section
     raw_web: Mapping[str, Any] | None       # the user's own `web:` section; None when absent
     environ: Mapping[str, str]
     home: Path
-    endpoints: Endpoints = Endpoints()
+    endpoints: Endpoints = DIRECT
 
     @classmethod
-    def read(cls, ctx: ToolContext, endpoints: Endpoints = Endpoints()) -> WebSettings:
+    def read(cls, ctx: ToolContext, endpoints: Endpoints = DIRECT) -> WebSettings:
         web = ctx.config.get("web")
         raw = ctx.config.user.get("web") if isinstance(ctx.config.user, Mapping) else None
         return cls(web if isinstance(web, Mapping) else {}, raw if isinstance(raw, Mapping) else None,
@@ -149,6 +137,22 @@ class WebSettings:
         token = state.get("access_token") if isinstance(state, Mapping) else None
         return str(token or "").strip()
 
+    def entitled_gateway_token(self) -> str:
+        """The token for the paid gateway routes (Firecrawl, FAL), which need a Nous login: the
+        `TOOL_GATEWAY_USER_TOKEN` override alone is not an account. Whether that account is entitled
+        is the portal's answer, asked over the network; this build takes a login as entitled."""
+        if not self._login():
+            return ""
+        return self.gateway_token()
+
+    def _login(self) -> bool:
+        try:
+            store = json.loads((self.home / "auth.json").read_text(encoding="utf-8-sig"))
+            state = store["providers"]["nous"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        return isinstance(state, Mapping) and bool(str(state.get("access_token") or "").strip())
+
     def gateway_url(self, vendor: str) -> str:
         if explicit := self.env(f"{vendor.upper().replace('-', '_')}_GATEWAY_URL").rstrip("/"):
             return explicit
@@ -157,6 +161,6 @@ class WebSettings:
         return f"{scheme if scheme in ('http', 'https') else 'https'}://{vendor}-gateway.{domain}"
 
 
-def selection_error(selection: str, failure: str) -> str:
-    return (f"web is configured to use {selection} (set via hermes tools), but {failure}. "
+def selection_error(selection: str, failure: str, section: str = "web") -> str:
+    return (f"{section} is configured to use {selection} (set via hermes tools), but {failure}. "
             "Run 'hermes tools' to change it.")

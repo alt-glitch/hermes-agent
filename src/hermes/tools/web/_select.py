@@ -70,7 +70,7 @@ def managed_search(s: WebSettings) -> bool:
     backend = autodetect(s)
     if backend == "firecrawl":
         return not (s.env("FIRECRAWL_API_KEY") or s.env("FIRECRAWL_API_URL")) and _firecrawl.gateway_ready(s)
-    return backend is None and _firecrawl.gateway_ready(s)
+    return backend is None and bool(s.gateway_token())  # free fast search: any Nous identity
 
 
 def search_vendor(s: WebSettings, ring: _keyless.Ring) -> Vendor | str:

@@ -49,7 +49,7 @@ def direct(s: WebSettings) -> Route | None:
 
 
 def gateway_ready(s: WebSettings) -> bool:
-    return bool(s.gateway_token())
+    return bool(s.entitled_gateway_token())
 
 
 def available(s: WebSettings) -> bool:
@@ -73,7 +73,7 @@ def route(s: WebSettings, capability: str) -> Route:
     """Strict selection: `nous` is the gateway only; another stored backend is direct only; a
     never-configured install takes direct credentials, else the gateway. Raises ValueError."""
     selected = s.capability_selection(capability)
-    managed = Route(s.gateway_url("firecrawl"), s.gateway_token(), False) if gateway_ready(s) else None
+    managed = Route(s.gateway_url("firecrawl"), s.entitled_gateway_token(), False) if gateway_ready(s) else None
     if selected == NOUS:
         if managed is None:
             raise ValueError(selection_error(
