@@ -1,0 +1,151 @@
+"""execute_code with real interpreters: the session kernel keeps state and dies with the conversation,
+a script's tool calls run the real handlers under the budget, a call that outlives its cell is
+refused, a timeout kills everything the cell started, and the docker backend runs a script inside
+its container with tool calls answered by the host."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
+from hermes.tools.code.execute import execute_code
+from hermes.tools.types import ConversationState, ToolContext
+
+pytestmark = pytest.mark.platforms("linux")
+
+
+def _ctx(tmp: Path, config: str = "") -> ToolContext:
+    home, work = tmp / "home", tmp / "work"
+    home.mkdir(exist_ok=True)
+    work.mkdir(exist_ok=True)
+    (home / "config.yaml").write_text(config, encoding="utf-8")
+    environ = {"PATH": os.environ["PATH"], "HOME": str(tmp), "TMPDIR": str(tmp)}
+    return ToolContext(home=Home.at(home), cwd=work, environ=environ, config=ConfigStore(home).load(lookup=environ.get),
+                       session_id="it", platform="cli", state=ConversationState())
+
+
+def _run(ctx: ToolContext, code: str, **extra: Any) -> dict[str, Any]:
+    return json.loads(execute_code({"code": code, **extra}, ctx))
+
+
+def _alive(marker: str) -> list[int]:
+    found = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if marker.encode() in Path(f"/proc/{pid}/cmdline").read_bytes():
+                found.append(int(pid))
+        except OSError:
+            continue
+    return found
+
+
+def test_the_kernel_keeps_state_and_ends_with_the_conversation(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    assert _run(ctx, "import os\nfrom pathlib import Path\nvalue = 7\nprint(os.getpid())")["status"] == "success"
+    first = _run(ctx, "print(value * 6, os.getpid())")
+    assert first["output"].split()[0] == "42" and first["kernel"]["reused"]
+    pid = int(first["output"].split()[1])
+    staging = [p for p in tmp_path.iterdir() if p.name.startswith("hermes_kernel_")]
+    reset = _run(ctx, "print('value' in dir())", reset=True)
+    assert reset["output"] == "False\n" and reset["kernel"]["state_reset"]
+    assert not Path(f"/proc/{pid}").exists() and not any(p.exists() for p in staging)
+    ctx.state.close()
+    assert not any(p.name.startswith("hermes_kernel_") for p in tmp_path.iterdir())
+
+
+def test_tool_calls_run_the_real_handlers_under_the_budget(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path, "code_execution:\n  max_tool_calls: 2\n")
+    script = ("from hermes_tools import write_file, read_file\n"
+              "print(write_file('out.txt', 'one\\ntwo\\n')['bytes_written'])\n"
+              "print(read_file('out.txt')['text'])\n"
+              "print(read_file('out.txt'))")
+    result = _run(ctx, script)
+    assert (tmp_path / "work" / "out.txt").read_text() == "one\ntwo\n"
+    assert result["tool_calls_made"] == 2
+    assert result["output"].startswith("8\none\ntwo\n") and "Tool call limit reached (2)" in result["output"]
+    assert "tool_errors" not in result  # a refused call is not a failed one
+    ctx.state.close()
+
+
+def test_a_call_that_outlives_its_cell_is_refused(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    script = ("import threading, time\nfrom hermes_tools import write_file\nlate = []\n"
+              "def later():\n    time.sleep(0.5)\n    late.append(write_file('late.txt', 'x'))\n"
+              "threading.Thread(target=later).start()\nprint('cell done')")
+    assert _run(ctx, script)["output"] == "cell done\n"
+    time.sleep(1.0)
+    after = _run(ctx, "time.sleep(0.2)\nprint(late)")
+    assert "No active execute_code cell" in after["output"]
+    assert not (tmp_path / "work" / "late.txt").exists()
+    ctx.state.close()
+
+
+def test_a_timeout_kills_every_process_the_cell_started(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path, "code_execution:\n  timeout: 2\n")
+    marker = f"hermes-it-{os.getpid()}-{time.monotonic_ns()}"
+    script = (f"import subprocess\nsubprocess.Popen(['setsid', 'sh', '-c', 'trap \"\" TERM; sleep 60; : {marker}'])\n"
+              f"subprocess.Popen(['sh', '-c', 'sleep 60; : {marker}'])\nimport time\ntime.sleep(30)")
+    result = _run(ctx, script)
+    assert result["status"] == "timeout" and result["exit_code"] == -1
+    assert result["output"].startswith("⏰ Cell timed out after 2s")
+    deadline = time.monotonic() + 5
+    while _alive(marker) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert _alive(marker) == []
+    assert not _run(ctx, "print('kernel' in dir())")["kernel"]["reused"]
+    ctx.state.close()
+
+
+def test_secrets_are_redacted_in_the_output_and_the_spill(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    secret = "ghp_" + "R4tL8wN3jH6yB1cF5dG0sAZq7xK2mP9vXy12"
+    result = _run(ctx, f"print('x' * 60000)\nprint('token {secret}')")
+    assert secret not in result["output"] and result["stdout_truncated"]
+    assert secret not in Path(result["stdout_spill_path"]).read_text()
+    assert oct(Path(result["stdout_spill_path"]).stat().st_mode & 0o777) == "0o600"
+    ctx.state.close()
+
+
+# --- docker ------------------------------------------------------------------------------------
+
+def _docker() -> bool:
+    docker = shutil.which("docker")
+    try:
+        return docker is not None and subprocess.run([docker, "version"], capture_output=True, timeout=20,
+                                                     check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _image(name: str) -> bool:
+    return subprocess.run(["docker", "image", "inspect", name], capture_output=True, check=False).returncode == 0
+
+
+@pytest.mark.skipif(not _docker(), reason="docker or its daemon is not available")
+@pytest.mark.parametrize("image", ["hermes-agent-harness:latest", "debian:trixie-slim"])
+def test_the_docker_backend_runs_the_script_in_its_container(tmp_path: Path, image: str) -> None:
+    if not _image(image):
+        pytest.skip(f"{image} is not on this host")
+    ctx = _ctx(tmp_path, f"terminal:\n  backend: docker\n  docker_image: {image}\n  container_persistent: false\n")
+    try:
+        result = _run(ctx, "import socket\nfrom hermes_tools import read_file\nr = read_file('/no/such/file')\n"
+                           "print(socket.gethostname() != __import__('os').uname().nodename or 'same', 'error' in r)")
+        if image.startswith("debian"):
+            assert result == {"status": "error", "error": "Python 3 is not available in the docker terminal "
+                              "environment. Install Python to use execute_code with remote backends.",
+                              "tool_calls_made": 0, "duration_seconds": 0}
+            return
+        assert result["status"] == "success" and result["tool_calls_made"] == 1, result
+        assert result["output"].split()[-1] == "True" and "kernel" not in result
+        failing = _run(ctx, "raise SystemExit(4)")
+        assert failing["status"] == "error" and failing["error"] == "Script exited with code 4"
+    finally:
+        ctx.state.close()

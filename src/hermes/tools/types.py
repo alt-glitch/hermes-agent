@@ -195,6 +195,8 @@ class ToolContext:
     approval_note: str | None = None   # set by the gate: why a flagged call was allowed
     async_delivery: bool = True        # a notice can reach the conversation after the turn ends
                                        # (False: one-shot runs, cron, a kanban worker)
+    programmatic: bool = False         # an execute_code script made the call: code reads the result, not
+                                       # the model (no read dedup or char budget, the page's plain `text`)
 
 
 class Handler(Protocol):

@@ -276,12 +276,17 @@ def _finish(rg: str, q: Query, raw: dict[str, Any], ctx: ToolContext) -> dict[st
     if "matches" in raw:
         raw["matches"] = [(p, n, redact_file_text(c, p, ctx)) for p, n, c in allowed]
     out = _wire(raw)
+    if ctx.programmatic and not out.get("error"):  # code iterates the rows: they are always there
+        if q.target == "files":
+            out.setdefault("files", [])
+        elif q.mode == "content":
+            out["matches"] = [{"path": p, "line": n, "content": c} for p, n, c in raw.get("matches") or []]
     if omitted:
         out["_omitted"] = (f"{omitted} result(s) omitted because they target credential, token, cache, or "
                            "secret-bearing environment files.")
     if out.get("truncated"):
         out["_hint"] = (f"Results truncated. Use offset={q.offset + q.limit} to see more, or narrow with a more "
                         "specific pattern or file_glob.")
-    elif q.target == "content" and q.offset == 0:
+    elif q.target == "content" and q.offset == 0 and not ctx.programmatic:
         _complete(rg, q, raw, out, ctx)
     return out
