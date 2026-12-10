@@ -1,0 +1,32 @@
+---
+title: "Gateway delivery at the platform boundary"
+---
+stateDiagram-v2
+  s0: Streaming: preview shows nothing
+  s1: Preview sent: preview shows part 1
+  s2: Preview send unknown, reading back: preview shows nothing
+  s3: Preview send unknown, reading back: preview shows part 1, believed nothing
+  s4: Answer delivered: preview shows the whole answer
+  s5: Edits over, tail pending: preview shows part 1
+  s6: Final edit unknown, reading back: preview shows part 1
+  s7: Final edit unknown, reading back: preview shows the whole answer, believed part 1
+  s8: Tail send unknown, reading back: preview shows part 1
+  s9: Answer delivered: preview shows part 1, a second message shows part 2
+  s10: Tail send unknown, reading back: preview shows part 1, a second message shows part 2
+  [*] --> s0
+  s0 --> s1: the preview send is acked
+  s0 --> s2: the preview send times out and was lost
+  s0 --> s3: the preview send times out but landed
+  s1 --> s4: the final edit is acked
+  s1 --> s5: the final edit is refused
+  s1 --> s6: the final edit times out and was lost
+  s1 --> s7: the final edit times out but landed
+  s2 --> s0: read back the preview's key
+  s3 --> s1: read back the preview's key
+  s5 --> s8: the tail send times out and was lost
+  s5 --> s9: the tail is sent as a new message
+  s5 --> s10: the tail send times out but landed
+  s6 --> s1: read back the preview's content
+  s7 --> s4: read back the preview's content
+  s8 --> s5: read back the tail's key
+  s10 --> s9: read back the tail's key

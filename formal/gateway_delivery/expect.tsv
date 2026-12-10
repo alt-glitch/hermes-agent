@@ -1,0 +1,6 @@
+InboundDedupeOld.tla InboundDedupeOld.cfg fail:MessageIdActsOnce
+InboundDedupeNew.tla InboundDedupeNew.cfg pass
+OutboundWriteOld.tla OutboundWriteOld.cfg fail:FinalShownExactlyOnce
+OutboundWriteNew.tla OutboundWriteNew.cfg pass
+TokenLockOld.tla TokenLockOld.cfg fail:OneHolderPerToken
+TokenLockNew.tla TokenLockNew.cfg pass

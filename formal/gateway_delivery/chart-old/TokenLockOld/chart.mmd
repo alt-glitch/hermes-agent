@@ -1,0 +1,227 @@
+---
+title: "Gateway delivery at the platform boundary"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks OneHolderPerToken
+    lg1: Path to the OneHolderPerToken bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: P1 starting, P2 starting, lock file: none
+  s1: P1 dead, P2 starting, lock file: none
+  s2: P1 starting, P2 dead, lock file: none
+  s3: P1 about to create the lock file, P2 starting, lock file: none
+  s4: P1 starting, P2 about to create the lock file, lock file: none
+  s5: P1 created the lock file, record not written, P2 starting, lock file: empty
+  s6: P1 starting, P2 created the lock file, record not written, lock file: empty
+  s7: P1 dead, P2 about to create the lock file, lock file: none
+  s8: P1 about to create the lock file, P2 dead, lock file: none
+  s9: P1 about to create the lock file, P2 about to create the lock file, lock file: none
+  s10: P1 serving the token, P2 starting, lock file: P1's record
+  s11: P1 starting, P2 serving the token, lock file: P2's record
+  s12: P1 dead, P2 starting, lock file: empty
+  s13: P1 dead, P2 created the lock file, record not written, lock file: empty
+  s14: P1 created the lock file, record not written, P2 dead, lock file: empty
+  s15: P1 starting, P2 dead, lock file: empty
+  s16: P1 about to create the lock file, P2 created the lock file, record not written, lock file: empty
+  s17: P1 created the lock file, record not written, P2 about to create the lock file, lock file: empty
+  s18: P1 created the lock file, record not written, P2 read an empty lock file, lock file: empty
+  s19: P1 read an empty lock file, P2 created the lock file, record not written, lock file: empty
+  s20: P1 dead, P2 starting, lock file: P1's record
+  s21: P1 serving the token, P2 dead, lock file: P1's record
+  s22: P1 serving the token, P2 about to create the lock file, lock file: P1's record
+  s23: P1 serving the token, P2 refused, will retry, lock file: P1's record
+  s24: P1 serving the token, P2 read an empty lock file, lock file: P1's record
+  s25: P1 dead, P2 serving the token, lock file: P2's record
+  s26: P1 starting, P2 dead, lock file: P2's record
+  s27: P1 about to create the lock file, P2 serving the token, lock file: P2's record
+  s28: P1 refused, will retry, P2 serving the token, lock file: P2's record
+  s29: P1 read an empty lock file, P2 serving the token, lock file: P2's record
+  s30: P1 dead, P2 about to create the lock file, lock file: empty
+  s31: P1 dead, P2 read an empty lock file, lock file: empty
+  s32: P1 about to create the lock file, P2 dead, lock file: empty
+  s33: P1 read an empty lock file, P2 dead, lock file: empty
+  s34: P1 about to create the lock file, P2 created the lock file, record not written, lock file: none
+  s35: P1 created the lock file, record not written, P2 about to create the lock file, lock file: none
+  s36: P1 created the lock file, record not written, P2 refused, will retry, lock file: empty
+  s37: P1 refused, will retry, P2 created the lock file, record not written, lock file: empty
+  s38: P1 dead, P2 about to create the lock file, lock file: P1's record
+  s39: P1 dead, P2 refused, will retry, lock file: P1's record
+  s40: P1 dead, P2 read an empty lock file, lock file: P1's record
+  s41: P1 dead, P2 read a dead owner's record, lock file: P1's record
+  s42: P1 serving the token, P2 about to create the lock file, lock file: none
+  s43: P1 about to create the lock file, P2 dead, lock file: P2's record
+  s44: P1 refused, will retry, P2 dead, lock file: P2's record
+  s45: P1 read an empty lock file, P2 dead, lock file: P2's record
+  s46: P1 read a dead owner's record, P2 dead, lock file: P2's record
+  s47: P1 about to create the lock file, P2 serving the token, lock file: none
+  s48: P1 created the lock file, record not written, P2 created the lock file, record not written, lock file: empty
+  s49: P1 dead, P2 created the lock file, record not written, lock file: none
+  s50: P1 dead, P2 refused, will retry, lock file: empty
+  s51: P1 created the lock file, record not written, P2 dead, lock file: none
+  s52: P1 refused, will retry, P2 dead, lock file: empty
+  s53: P1 serving the token, P2 created the lock file, record not written, lock file: empty
+  s54: P1 serving the token, P2 dead, lock file: none
+  s55: P1 created the lock file, record not written, P2 serving the token, lock file: empty
+  s56: P1 dead, P2 serving the token, lock file: none
+  s57: P1 serving the token, P2 created the lock file, record not written, lock file: P1's record
+  s58: P1 created the lock file, record not written, P2 serving the token, lock file: P2's record
+  s59: P1 serving the token, P2 serving the token, lock file: P2's record
+  s60: P1 serving the token, P2 dead, lock file: empty
+  s61: P1 serving the token, P2 serving the token, lock file: P1's record
+  s62: P1 dead, P2 serving the token, lock file: empty
+  s63: P1 dead, P2 created the lock file, record not written, lock file: P1's record
+  s64: P1 created the lock file, record not written, P2 dead, lock file: P2's record
+  s65: P1 serving the token, P2 dead, lock file: P2's record
+  s66: P1 dead, P2 serving the token, lock file: P1's record
+  [*] --> s0
+  s0 --> s1: P1 dies
+  s0 --> s2: P2 dies
+  s0 --> s3: P1 finds no lock file
+  s0 --> s4: P2 finds no lock file
+  s1 --> s7: P2 finds no lock file
+  s2 --> s8: P1 finds no lock file
+  s3 --> s5: P1 creates the lock file (O_EXCL)
+  s3 --> s1: P1 dies
+  s3 --> s8: P2 dies
+  s3 --> s9: P2 finds no lock file
+  s4 --> s6: P2 creates the lock file (O_EXCL)
+  s4 --> s7: P1 dies
+  s4 --> s2: P2 dies
+  s4 --> s9: P1 finds no lock file
+  s5 --> s10: P1 writes its record
+  s5 --> s12: P1 dies
+  s5 --> s14: P2 dies
+  s5 --> s18: P2 reads an empty lock file
+  s6 --> s11: P2 writes its record
+  s6 --> s13: P1 dies
+  s6 --> s15: P2 dies
+  s6 --> s19: P1 reads an empty lock file
+  s7 --> s13: P2 creates the lock file (O_EXCL)
+  s8 --> s14: P1 creates the lock file (O_EXCL)
+  s9 --> s16: P2 creates the lock file (O_EXCL)
+  s9 --> s17: P1 creates the lock file (O_EXCL)
+  s9 --> s7: P1 dies
+  s9 --> s8: P2 dies
+  s10 --> s20: P1 dies
+  s10 --> s21: P2 dies
+  s10 --> s23: P2 reads a live owner's record
+  s11 --> s25: P1 dies
+  s11 --> s26: P2 dies
+  s11 --> s28: P1 reads a live owner's record
+  s12 --> s31: P2 reads an empty lock file
+  s13 --> s25: P2 writes its record
+  s14 --> s21: P1 writes its record
+  s15 --> s33: P1 reads an empty lock file
+  s16 --> s27: P2 writes its record
+  s16 --> s13: P1 dies
+  s16 --> s32: P2 dies
+  s16 --> s37: P1 finds the file already created
+  s17 --> s22: P1 writes its record
+  s17 --> s30: P1 dies
+  s17 --> s14: P2 dies
+  s17 --> s36: P2 finds the file already created
+  s18 --> s24: P1 writes its record
+  s18 --> s31: P1 dies
+  s18 --> s14: P2 dies
+  s18 --> s35: P2 unlinks the lock file
+  s19 --> s29: P2 writes its record
+  s19 --> s13: P1 dies
+  s19 --> s33: P2 dies
+  s19 --> s34: P1 unlinks the lock file
+  s20 --> s41: P2 reads a dead owner's record
+  s22 --> s23: P2 finds the file already created
+  s22 --> s38: P1 dies
+  s22 --> s21: P2 dies
+  s23 --> s10: P2 retries
+  s23 --> s39: P1 dies
+  s23 --> s21: P2 dies
+  s24 --> s40: P1 dies
+  s24 --> s21: P2 dies
+  s24 --> s42: P2 unlinks the lock file
+  s26 --> s46: P1 reads a dead owner's record
+  s27 --> s28: P1 finds the file already created
+  s27 --> s25: P1 dies
+  s27 --> s43: P2 dies
+  s28 --> s11: P1 retries
+  s28 --> s25: P1 dies
+  s28 --> s44: P2 dies
+  s29 --> s25: P1 dies
+  s29 --> s45: P2 dies
+  s29 --> s47: P1 unlinks the lock file
+  s30 --> s50: P2 finds the file already created
+  s31 --> s7: P2 unlinks the lock file
+  s32 --> s52: P1 finds the file already created
+  s33 --> s8: P1 unlinks the lock file
+  s34 --> s47: P2 writes its record
+  s34 --> s48: P1 creates the lock file (O_EXCL)
+  s34 --> s49: P1 dies
+  s34 --> s8: P2 dies
+  s35 --> s42: P1 writes its record
+  s35 --> s48: P2 creates the lock file (O_EXCL)
+  s35 --> s7: P1 dies
+  s35 --> s51: P2 dies
+  s36 --> s5: P2 retries
+  s36 --> s23: P1 writes its record
+  s36 --> s50: P1 dies
+  s36 --> s14: P2 dies
+  s37 --> s6: P1 retries
+  s37 --> s28: P2 writes its record
+  s37 --> s13: P1 dies
+  s37 --> s52: P2 dies
+  s38 --> s39: P2 finds the file already created
+  s39 --> s20: P2 retries
+  s40 --> s7: P2 unlinks the lock file
+  s41 --> s7: P2 renames the lock file to a tombstone
+  s42 --> s53: P2 creates the lock file (O_EXCL)
+  s42 --> s7: P1 dies
+  s42 --> s54: P2 dies
+  s43 --> s44: P1 finds the file already created
+  s44 --> s26: P1 retries
+  s45 --> s8: P1 unlinks the lock file
+  s46 --> s8: P1 renames the lock file to a tombstone
+  s47 --> s55: P1 creates the lock file (O_EXCL)
+  s47 --> s56: P1 dies
+  s47 --> s8: P2 dies
+  s48 --> s53: P1 writes its record
+  s48 --> s58: P2 writes its record
+  s48 --> s13: P1 dies
+  s48 --> s14: P2 dies
+  s48 --> s55: P2 writes its record
+  s48 --> s57: P1 writes its record
+  s49 --> s56: P2 writes its record
+  s50 --> s12: P2 retries
+  s51 --> s54: P1 writes its record
+  s52 --> s15: P1 retries
+  s53 --> s59: P2 writes its record
+  s53 --> s13: P1 dies
+  s53 --> s60: P2 dies
+  s55 --> s61: P1 writes its record
+  s55 --> s62: P1 dies
+  s55 --> s14: P2 dies
+  s57 --> s61: P2 writes its record
+  s57 --> s63: P1 dies
+  s57 --> s21: P2 dies
+  s58 --> s59: P1 writes its record
+  s58 --> s25: P1 dies
+  s58 --> s64: P2 dies
+  s13 --> s62: P2 writes its record
+  s14 --> s60: P1 writes its record
+  s59 --> s25: P1 dies
+  s59 --> s65: P2 dies
+  s61 --> s66: P1 dies
+  s61 --> s21: P2 dies
+  s63 --> s66: P2 writes its record
+  s64 --> s65: P1 writes its record
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s3 bugPath
+  class s5 bugPath
+  class s18 bugPath
+  class s35 bugPath
+  class s48 bugPath
+  class s53 bugPath
+  class s59 breaks
+  class s59 bugPath
+  class s61 breaks

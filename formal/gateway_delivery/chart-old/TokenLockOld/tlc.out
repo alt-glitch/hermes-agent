@@ -1,0 +1,90 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -3748526478970727166 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 2604120] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/wt/formal/formal/gateway_delivery/TokenLockOld.tla
+Parsing file /tmp/statechart-3mmZeC/statechart-LYwuKs/tmp-verdict-1/tlc-9489179495783910250/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module TokenLockOld
+Linting of module TokenLockOld
+Starting... (2026-12-10 12:53:10)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 12:53:11.
+Error: Invariant OneHolderPerToken is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ fd = [P1 |-> 0, P2 |-> 0]
+/\ crashes = 0
+/\ alive = [P1 |-> TRUE, P2 |-> TRUE]
+/\ path = 0
+/\ content = <<"none", "none", "none">>
+/\ pc = [P1 |-> "idle", P2 |-> "idle"]
+/\ nextInode = 1
+
+State 2: <ReadsNoLock("P1") line 65, col 5 to line 66, col 65 of module TokenLockOld>
+/\ fd = [P1 |-> 0, P2 |-> 0]
+/\ crashes = 0
+/\ alive = [P1 |-> TRUE, P2 |-> TRUE]
+/\ path = 0
+/\ content = <<"none", "none", "none">>
+/\ pc = [P1 |-> "create", P2 |-> "idle"]
+/\ nextInode = 1
+
+State 3: <CreatesLockFile("P1") line 97, col 5 to line 102, col 35 of module TokenLockOld>
+/\ fd = [P1 |-> 1, P2 |-> 0]
+/\ crashes = 0
+/\ alive = [P1 |-> TRUE, P2 |-> TRUE]
+/\ path = 1
+/\ content = <<"empty", "none", "none">>
+/\ pc = [P1 |-> "created", P2 |-> "idle"]
+/\ nextInode = 2
+
+State 4: <ReadsEmptyLock("P2") line 70, col 5 to line 71, col 65 of module TokenLockOld>
+/\ fd = [P1 |-> 1, P2 |-> 0]
+/\ crashes = 0
+/\ alive = [P1 |-> TRUE, P2 |-> TRUE]
+/\ path = 1
+/\ content = <<"empty", "none", "none">>
+/\ pc = [P1 |-> "created", P2 |-> "sawEmpty"]
+/\ nextInode = 2
+
+State 5: <WritesRecord("P1") line 111, col 5 to line 113, col 56 of module TokenLockOld>
+/\ fd = [P1 |-> 1, P2 |-> 0]
+/\ crashes = 0
+/\ alive = [P1 |-> TRUE, P2 |-> TRUE]
+/\ path = 1
+/\ content = <<"P1", "none", "none">>
+/\ pc = [P1 |-> "holds", P2 |-> "sawEmpty"]
+/\ nextInode = 2
+
+State 6: <UnlinksEmptyLock("P2") line 85, col 5 to line 87, col 59 of module TokenLockOld>
+/\ fd = [P1 |-> 1, P2 |-> 0]
+/\ crashes = 0
+/\ alive = [P1 |-> TRUE, P2 |-> TRUE]
+/\ path = 0
+/\ content = <<"P1", "none", "none">>
+/\ pc = [P1 |-> "holds", P2 |-> "create"]
+/\ nextInode = 2
+
+State 7: <CreatesLockFile("P2") line 97, col 5 to line 102, col 35 of module TokenLockOld>
+/\ fd = [P1 |-> 1, P2 |-> 2]
+/\ crashes = 0
+/\ alive = [P1 |-> TRUE, P2 |-> TRUE]
+/\ path = 2
+/\ content = <<"P1", "empty", "none">>
+/\ pc = [P1 |-> "holds", P2 |-> "created"]
+/\ nextInode = 3
+
+State 8: <WritesRecord("P2") line 111, col 5 to line 113, col 56 of module TokenLockOld>
+/\ fd = [P1 |-> 1, P2 |-> 2]
+/\ crashes = 0
+/\ alive = [P1 |-> TRUE, P2 |-> TRUE]
+/\ path = 2
+/\ content = <<"P1", "P2", "none">>
+/\ pc = [P1 |-> "holds", P2 |-> "holds"]
+/\ nextInode = 3
+
+156 states generated, 87 distinct states found, 11 states left on queue.
+The depth of the complete state graph search is 8.
+Finished in 03s at (2026-12-10 12:53:11)
+

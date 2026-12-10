@@ -1,0 +1,78 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed 5933699326492462060 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 2574439] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/wt/formal/formal/gateway_delivery/InboundDedupeOld.tla
+Parsing file /tmp/statechart-zOXCNj/statechart-7Cl8La/tmp-verdict-1/tlc-9980251950452677594/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module InboundDedupeOld
+Linting of module InboundDedupeOld
+Starting... (2026-12-10 12:52:13)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 12:52:13.
+Error: Invariant MessageIdActsOnce is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ deliveries = 0
+/\ seen = [A1 |-> FALSE, A2 |-> FALSE]
+/\ waiters = 0
+/\ live = "A1"
+/\ row = "none"
+/\ swapped = FALSE
+/\ turns = 0
+/\ answers = 0
+
+State 2: <AuthorityAdmitsNewRow line 74, col 5 to line 79, col 50 of module InboundDedupeOld>
+/\ deliveries = 1
+/\ seen = [A1 |-> TRUE, A2 |-> FALSE]
+/\ waiters = 1
+/\ live = "A1"
+/\ row = "queued"
+/\ swapped = FALSE
+/\ turns = 0
+/\ answers = 0
+
+State 3: <DrainStartsTurn line 105, col 5 to line 108, col 70 of module InboundDedupeOld>
+/\ deliveries = 1
+/\ seen = [A1 |-> TRUE, A2 |-> FALSE]
+/\ waiters = 1
+/\ live = "A1"
+/\ row = "started"
+/\ swapped = FALSE
+/\ turns = 1
+/\ answers = 0
+
+State 4: <ReconnectReplacesAdapter line 121, col 5 to line 125, col 61 of module InboundDedupeOld>
+/\ deliveries = 1
+/\ seen = [A1 |-> TRUE, A2 |-> FALSE]
+/\ waiters = 1
+/\ live = "A2"
+/\ row = "started"
+/\ swapped = TRUE
+/\ turns = 1
+/\ answers = 0
+
+State 5: <AuthorityJoinsLiveRow line 84, col 5 to line 88, col 55 of module InboundDedupeOld>
+/\ deliveries = 2
+/\ seen = [A1 |-> TRUE, A2 |-> TRUE]
+/\ waiters = 2
+/\ live = "A2"
+/\ row = "started"
+/\ swapped = TRUE
+/\ turns = 1
+/\ answers = 0
+
+State 6: <TurnFinishes line 112, col 5 to line 116, col 59 of module InboundDedupeOld>
+/\ deliveries = 2
+/\ seen = [A1 |-> TRUE, A2 |-> TRUE]
+/\ waiters = 0
+/\ live = "A2"
+/\ row = "terminal"
+/\ swapped = TRUE
+/\ turns = 1
+/\ answers = 2
+
+48 states generated, 33 distinct states found, 7 states left on queue.
+The depth of the complete state graph search is 6.
+Finished in 02s at (2026-12-10 12:52:13)
+

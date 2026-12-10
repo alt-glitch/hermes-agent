@@ -1,0 +1,76 @@
+---
+title: "Gateway delivery at the platform boundary"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks MessageIdActsOnce
+    lg1: Path to the MessageIdActsOnce bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  state "Message X not received" as s0 {
+    s1: Receiving adapter first adapter
+    s2: Receiving adapter replacement adapter, X not in its cache
+    [*] --> s1
+  }
+  state "Message X queued" as s3 {
+    s4: Receiving adapter first adapter
+    s5: Receiving adapter replacement adapter, X not in its cache
+    s6: Receiving adapter replacement adapter
+  }
+  state "Message X turn running" as s7 {
+    s8: Receiving adapter first adapter
+    s9: Receiving adapter replacement adapter, X not in its cache
+    s10: Receiving adapter replacement adapter
+  }
+  state "Message X lost mid-turn, paused" as s11 {
+    s12: Receiving adapter replacement adapter, X not in its cache
+    s13: Receiving adapter replacement adapter
+    [*] --> s12
+  }
+  state "Message X answered once" as s14 {
+    s15: Receiving adapter first adapter
+    s16: Receiving adapter replacement adapter, X not in its cache
+    s17: Receiving adapter replacement adapter
+  }
+  state "Message X queued, two callers waiting on it" as s18 {
+    s19: Receiving adapter replacement adapter
+    [*] --> s19
+  }
+  state "Message X turn running, two callers waiting on it" as s20 {
+    s21: Receiving adapter replacement adapter
+  }
+  state "Message X answered twice" as s22 {
+    s23: Receiving adapter replacement adapter
+    [*] --> s23
+  }
+  [*] --> s0
+  s1 --> s2: the gateway restarts or the reconnect watcher installs a new adapter
+  s1 --> s4: X arrives and is admitted
+  s2 --> s6: X arrives and is admitted
+  s4 --> s5: the gateway restarts or the reconnect watcher installs a new adapter
+  s4 --> s8: the turn starts
+  s5 --> s9: the turn starts
+  s5 --> s6: the redelivery joins the running row as a second waiter
+  s6 --> s10: the turn starts
+  s8 --> s11: the gateway restarts
+  s8 --> s15: the turn ends and its reply is sent
+  s8 --> s9: the reconnect watcher installs a new adapter
+  s5 --> s18: the redelivery joins the running row as a second waiter
+  s9 --> s16: the turn ends and its reply is sent
+  s9 --> s10: the redelivery joins the running row as a second waiter
+  s12 --> s13: the redelivery gets the pause notice
+  s10 --> s17: the turn ends and its reply is sent
+  s15 --> s16: the gateway restarts or the reconnect watcher installs a new adapter
+  s9 --> s21: the redelivery joins the running row as a second waiter
+  s19 --> s21: the turn starts
+  s16 --> s17: the redelivery hits the settled row and is dropped
+  s21 --> s22: the turn ends and its reply is sent
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s1 bugPath
+  class s4 bugPath
+  class s8 bugPath
+  class s9 bugPath
+  class s21 bugPath
+  class s23 breaks
+  class s23 bugPath
