@@ -65,7 +65,13 @@ def stop(ctx: Invocation) -> int:
     import signal
 
     from hermes.core.proc import send_signal
+    from hermes.gateway._service import active, installed, systemctl, unit_name
 
+    if installed(ctx.home, ctx.environ) and active(ctx.home, ctx.environ):
+        result = systemctl(ctx.environ, "stop", unit_name(ctx.home, ctx.environ))  # else Restart=always revives it
+        sys.stdout.write("✓ Stopped gateway for this profile\n" if result.returncode == 0 else
+                         f"✗ Could not stop the gateway service: {result.stderr.strip()}\n")
+        return 0 if result.returncode == 0 else 1
     owner = running(ctx.home)
     if owner is None:
         sys.stdout.write("✗ No gateway running for this profile\n")
@@ -181,3 +187,70 @@ def _allow(home: Home, platform: str, user: str, *, remove: bool = False) -> Non
         env.set(name, ",".join(users))
 
     ConfigStore(home.path).update_env(change)
+
+
+# --- the service ----------------------------------------------------------------------------------
+
+
+def install(ctx: Invocation) -> int:
+    from hermes.gateway._service import install as do_install
+
+    args = ctx.args
+    return do_install(ctx.home, ctx.environ, force=bool(getattr(args, "force", False)),
+                      start_now=getattr(args, "start_now", None), start_on_login=getattr(args, "start_on_login", None),
+                      if_missing=bool(getattr(args, "if_missing", False)))
+
+
+def uninstall(ctx: Invocation) -> int:
+    from hermes.gateway._service import uninstall as do_uninstall
+
+    return do_uninstall(ctx.home, ctx.environ, keep_running=bool(getattr(ctx.args, "keep_running", False)))
+
+
+def start(ctx: Invocation) -> int:
+    from hermes.gateway._service import installed, systemctl, unit_name
+
+    if not installed(ctx.home, ctx.environ):
+        print("✗ Gateway service is not installed\n  Run: hermes gateway install")
+        return 1
+    result = systemctl(ctx.environ, "start", unit_name(ctx.home, ctx.environ))
+    if result.returncode != 0:
+        print(f"✗ Could not start the gateway service: {result.stderr.strip()}")
+        return 1
+    print("✓ Service started")
+    return 0
+
+
+def restart(ctx: Invocation) -> int:
+    """With a service: `systemctl restart`. Without one: stop the gateway that runs, then run one
+    here in the foreground, as `main` does (`--detach`: start it in the background instead)."""
+    from hermes.gateway._service import installed, systemctl, unit_name
+
+    if installed(ctx.home, ctx.environ):
+        result = systemctl(ctx.environ, "restart", unit_name(ctx.home, ctx.environ))
+        print("✓ Service restarted" if result.returncode == 0 else
+              f"✗ Could not restart the gateway service: {result.stderr.strip()}")
+        return 0 if result.returncode == 0 else 1
+    if running(ctx.home) is not None:
+        stop(ctx)
+    if getattr(ctx.args, "detach", False):
+        from hermes.rpc.commands import gateway_ensure
+
+        return gateway_ensure(ctx)
+    print("Starting gateway...")
+    return run(ctx)
+
+
+def gateways(ctx: Invocation) -> int:
+    """`hermes gateway list`: each profile of this root and whether its gateway runs."""
+    from hermes.core.home import ProfileId
+
+    store = ctx.home.store
+    names = [ProfileId.DEFAULT, *[p for p in store.profiles() if not p.is_default]]
+    print("Gateways:")
+    for profile in names:
+        home = store.home(profile)
+        owner = running(home)
+        label = f"{profile}{' (current)' if profile == ctx.home.profile else ''}"
+        print(f"  {'✓' if owner else '✗'} {label:<24} — {f'PID {owner.pid}' if owner else 'not running'}")
+    return 0

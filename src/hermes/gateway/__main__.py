@@ -16,11 +16,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-v", "--verbose", action="count", default=0)
     parser.add_argument("-q", "--quiet", action="store_true")
     parser.add_argument("-p", "--profile")
+    parser.add_argument("--planned-stop", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     from hermes.core.home import resolve, set_process_home
-    from hermes.gateway._serve import Options, run
+    from hermes.gateway._serve import Options, planned_stop, run
 
     home = resolve(os.environ, args.profile)
+    if args.planned_stop:  # the service unit's ExecStop: the SIGTERM that follows was asked for
+        from hermes.gateway.commands import running
+
+        owner = running(home)
+        if owner is not None:
+            planned_stop(home, owner.pid)
+        return 0
     set_process_home(home)
     return run(home, os.environ, Options(replace=args.replace, verbosity=args.verbose, quiet=args.quiet))
 
