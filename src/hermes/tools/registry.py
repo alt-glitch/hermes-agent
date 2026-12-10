@@ -45,9 +45,21 @@ TOOLSETS: Mapping[str, tuple[str, ...]] = MappingProxyType({
 
 # Each platform's default toolsets (`contracts/fixtures/` holds what `main` resolves them to): the
 # platform's configurable toolsets minus the default-off ones (kanban, video, ...).
+# The chat surfaces all resolve to the CLI's list (an adapter's own `hermes-<platform>` toolset holds
+# only that adapter's tools, none of which this build has); the desktop and TUI client-surface
+# toolsets (`project`, `catalog`, `desktop_ui`) have no tools in this build either.
+_CHAT = ("browser", "clarify", "code_execution", "computer_use", "connections", "cronjob", "delegation",
+         "file", "image_gen", "memory", "session_search", "skills", "terminal", "todo", "tts", "vision", "web")
 PLATFORM_TOOLSETS: Mapping[str, tuple[str, ...]] = MappingProxyType({
-    "cli": ("browser", "clarify", "code_execution", "computer_use", "connections", "cronjob", "delegation",
-            "file", "image_gen", "memory", "session_search", "skills", "terminal", "todo", "tts", "vision", "web"),
+    **{name: _CHAT for name in (
+        "cli", "cron", "tui", "desktop", "a2a", "bluebubbles", "buzz", "discord", "email", "google_chat", "irc",
+        "line", "matrix", "mattermost", "ntfy", "photon", "raft", "signal", "simplex", "slack", "sms", "teams",
+        "telegram", "whatsapp", "whatsapp_cloud")},
+    "api_server": ("browser", "code_execution", "connections", "cronjob", "delegation", "file", "image_gen",
+                   "memory", "session_search", "skills", "terminal", "todo", "vision", "web"),
+    "acp": ("browser", "code_execution", "connections", "delegation", "file", "memory", "session_search", "skills",
+            "terminal", "todo", "vision", "web"),
+    "webhook": ("clarify", "vision", "web"),
 })
 
 # Toolsets that exist only for some session platforms; every other platform loses them.

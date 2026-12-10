@@ -75,7 +75,8 @@ def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
                 ("profile", tail.profile_line(facts)),
                 ("session", tail.session_block(facts)),
                 ("environment", environment.runtime_block(facts))]
-    return tuple(PromptSection(name, text.strip()) for name, text in (*stable, *context, *volatile)
+    tiers = (("stable", stable), ("context", context), ("volatile", volatile))
+    return tuple(PromptSection(name, text.strip(), tier) for tier, rows in tiers for name, text in rows
                  if text and text.strip())
 
 

@@ -8,6 +8,7 @@ exception leave through one exit that closes the open tool calls from their own 
 from __future__ import annotations
 
 import enum
+import re
 import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -74,6 +75,15 @@ class Limits:
 STEER_OPEN = ("[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; "
               "not tool output and not a new delivery when replayed from conversation history]")
 STEER_CLOSE = "[/OUT-OF-BAND USER MESSAGE]"
+
+# At the iteration cap the model is asked once more, with this as a user row, for a final answer.
+BUDGET_SUMMARY_REQUEST = (
+    "You've reached the maximum number of tool-calling iterations allowed. Please provide a final response "
+    "summarizing what you've found and accomplished so far, without calling any more tools.")
+BUDGET_EMPTY_SUMMARY = "I reached the iteration limit and couldn't generate a summary."
+BUDGET_NO_SUMMARY = ("I ran out of steps for this turn ({limit} tool calls) before finishing, and couldn't "
+                     "produce a summary. Send `continue` to keep going, or raise `max_iterations` in your config.")
+_THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
 
 
 class Inbox(Protocol):
@@ -159,7 +169,7 @@ def _step(turn: Turn, state: _State, phase: Phase) -> Outcome:
 def _request(turn: Turn, state: _State) -> Outcome:
     limit = turn.limits.max_iterations
     if limit is not None and state.api_calls >= limit:
-        return TurnResult(EndReason.BUDGET, error=f"reached the limit of {limit} model calls")
+        return _budget_summary(turn, limit)
     request = _request_for(turn)
     uid = uuid.uuid4().hex
     turn.emit(MessageStarted(uid))
@@ -200,6 +210,28 @@ def _request_for(turn: Turn) -> ChatRequest:
         turn.surface = surface
         request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
     return request
+
+
+def _budget_summary(turn: Turn, limit: int) -> TurnResult:
+    """The cap is reached: ask once more (same tools, so the cached prefix holds) for a final
+    answer in words; an empty reply is asked again once. Its text is the turn's answer."""
+    error = f"reached the limit of {limit} model calls"
+    turn.transcript.append_user(BUDGET_SUMMARY_REQUEST)
+    request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
+    for _attempt in range(2):
+        uid = uuid.uuid4().hex
+        turn.emit(MessageStarted(uid))
+        try:
+            reply = complete(turn.route, request, turn.environ, on_delta=turn.emit, cancel=turn.cancel)
+        except ModelError:
+            return TurnResult(EndReason.BUDGET, text=BUDGET_NO_SUMMARY.format(limit=limit), error=error)
+        if not reply.text.strip():
+            continue
+        text = _THINK.sub("", reply.text.strip()).strip()
+        if text:
+            turn.transcript.append_assistant(AssistantTurn(text, (), reply.finish, reply.usage), uid=uid)
+        return TurnResult(EndReason.BUDGET, text=text or BUDGET_EMPTY_SUMMARY, error=error)
+    return TurnResult(EndReason.BUDGET, text=BUDGET_EMPTY_SUMMARY, error=error)
 
 
 def _compact_after_overflow(turn: Turn, state: _State) -> bool:

@@ -80,6 +80,7 @@ class SurfaceContext:
     enabled_toolsets: tuple[str, ...] | None = None   # None = the platform's default toolset
     disabled_toolsets: tuple[str, ...] = ()
     packages: Provisioner = NoProvisioner()
+    assume_available: bool = False     # inspection only: every availability check passes
 
 
 @dataclass(frozen=True, slots=True)

@@ -92,6 +92,32 @@ class SessionStore:
 
         return self.db.write(change)
 
+    def rewind(self, session_id: str, rows: int) -> int:
+        """Retire the newest *rows* active rows (an undo): they stay in the file, inactive, and the
+        session's counters are recounted over what is left. Returns how many were retired."""
+        def change(conn: sqlite3.Connection) -> int:
+            ids = [i for (i,) in conn.execute("SELECT id FROM messages WHERE session_id = ? AND active = 1"
+                                               " ORDER BY id DESC LIMIT ?", (session_id, rows))]
+            if not ids:
+                return 0
+            conn.execute(f"UPDATE messages SET active = 0 WHERE id IN ({','.join('?' * len(ids))})", ids)
+            left = [calls for (calls,) in conn.execute(
+                "SELECT tool_calls FROM messages WHERE session_id = ? AND active = 1", (session_id,))]
+            conn.execute("UPDATE sessions SET rewind_count = rewind_count + 1, message_count = ?, tool_call_count = ?"
+                         " WHERE id = ?", (len(left), sum(len(json.loads(c)) for c in left if c), session_id))
+            return len(ids)
+
+        return self.db.write(change)
+
+    def reopen(self, session_id: str) -> bool:
+        """A resumed session is live again: its end mark is cleared. False when it was not ended."""
+        def change(conn: sqlite3.Connection) -> bool:
+            cursor = conn.execute("UPDATE sessions SET ended_at = NULL, end_reason = NULL WHERE id = ? "
+                                  "AND ended_at IS NOT NULL", (session_id,))
+            return cursor.rowcount == 1
+
+        return self.db.write(change)
+
     def load(self, session_id: str) -> StoredSession | None:
         """The session to continue, or None when there is no such id. The prompt and tools[] are the
         pinned bytes; a prompt stored inline (older rows) is read from the row itself."""

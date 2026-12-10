@@ -225,3 +225,59 @@ def test_the_todo_list_survives_a_resume(tmp_path: Path) -> None:
             assert again.run_turn("what is left?").text == "Still planned."
             last_tool = [m for m in again.transcript.messages if m["role"] == "tool"][-1]
     assert "write the tests" in last_tool["content"] and "in_progress" in last_tool["content"]
+
+
+def test_a_personality_rides_on_each_request_and_is_never_stored(tmp_path: Path) -> None:
+    """`display.personality` (and `/personality`) append to the system message sent, not to the
+    stored prompt: switching it changes no stored byte."""
+    from hermes.agent import personalities
+
+    config = ("display:\n  personality: pirate\n"
+              "agent:\n  personalities:\n    terse: {system_prompt: Be terse., tone: dry}\n")
+    with provider(tmp_path, [{"text": "Arr."}, {"text": "Ok."}, {"text": "Plain."}], config) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="persona-1") as session:
+            session.run_turn("hi")
+            assert session.set_personality("terse") == "terse"
+            session.run_turn("again")
+            session.set_personality("none")
+            session.run_turn("plain")
+        stored = sqlite3.connect(home.path / "state.db").execute(
+            "SELECT p.prompt FROM sessions s JOIN system_prompts p ON p.hash = s.system_prompt_hash"
+            " WHERE s.id = 'persona-1'").fetchone()[0]
+        systems = [body["messages"][0]["content"] for body in bodies(log)]
+    pirate = personalities(type("C", (), {"get": lambda self, k, d=None: None})())["pirate"]
+    assert systems == [f"{stored}\n\n{pirate}", f"{stored}\n\nBe terse.\nTone: dry", stored]
+
+
+def test_an_ended_session_is_live_again_once_resumed(tmp_path: Path) -> None:
+    """`main` marks a closed CLI session `cli_close` and clears the mark when it is resumed."""
+    with provider(tmp_path, [{"text": "One."}, {"text": "Two."}]) as (home, environ, _log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="ends-1") as session:
+            session.run_turn("hi")
+            assert session.end("cli_close") and not session.end("user_exit")
+        db = sqlite3.connect(home.path / "state.db")
+        assert db.execute("SELECT end_reason FROM sessions WHERE id = 'ends-1'").fetchone() == ("cli_close",)
+        with Session.resume(home, "ends-1", environ=environ) as session:
+            row = db.execute("SELECT end_reason, ended_at FROM sessions WHERE id = 'ends-1'").fetchone()
+            assert row == (None, None)
+            session.run_turn("again")
+
+
+def test_undo_takes_back_whole_user_turns_and_the_next_request_forgets_them(tmp_path: Path) -> None:
+    """`/undo N`: the newest N user turns leave the conversation (inactive in the store, gone from the
+    next request, also after a resume); the oldest removed message comes back for the composer."""
+    steps = [{"text": "A."}, {"tool_calls": [{"name": "terminal", "arguments": {"command": "printf b"}}]},
+             {"text": "B."}, {"text": "C."}, {"text": "D."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="undo-1") as session:
+            for text in ("first", "second", "third"):
+                session.run_turn(text)
+            assert session.undo(2) == ("second", 6)
+            assert session.undo(5) is None
+        with Session.resume(home, "undo-1", environ=environ) as session:
+            session.run_turn("fourth")
+        db = sqlite3.connect(home.path / "state.db")
+        counts = db.execute("SELECT message_count, rewind_count FROM sessions WHERE id = 'undo-1'").fetchone()
+        last = bodies(log)[-1]["messages"]
+    assert [(m["role"], m["content"]) for m in last[1:]] == [("user", "first"), ("assistant", "A."), ("user", "fourth")]
+    assert counts == (4, 1)

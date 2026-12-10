@@ -34,7 +34,7 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         return 1
     with session:
         result = session.run_turn(prompt)
-    if result.reason is EndReason.ANSWER:
+    if result.reason is EndReason.ANSWER or (result.reason is EndReason.BUDGET and result.text):
         sys.stdout.write(result.text + "\n")
         sys.stdout.flush()
         return 0

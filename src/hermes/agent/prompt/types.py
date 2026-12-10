@@ -17,6 +17,15 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, slots=True)
+class Host:
+    """The machine a local backend's tools run on, as the prompt names it."""
+
+    name: str                          # "Linux (6.6.0)", "macOS (15.1)", "WSL (Windows Subsystem for Linux)"
+    wsl: bool
+    windows: bool                      # native Windows (not WSL)
+
+
+@dataclass(frozen=True, slots=True)
 class PromptInputs:
     """Every input the prompt reads, gathered once by the caller."""
 
@@ -31,6 +40,7 @@ class PromptInputs:
     session_id: str | None
     started: Instant                   # the "Conversation started:" moment
     tool_names: frozenset[str]         # the pinned surface's names (guidance depends on them)
+    host: Host | None = None           # None: this machine (`facts.probe_host()`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +49,7 @@ class PromptSection:
 
     name: str
     text: str
+    tier: str = "stable"               # cache tier: stable, context or volatile
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,3 +57,7 @@ class PromptSnapshot:
     text: str                          # the exact system message content
     sections: tuple[PromptSection, ...]
     meta: Mapping[str, str]            # model, provider, platform, cwd, session_id, ...
+
+    def tier(self, name: str) -> str:
+        """The text of one cache tier (stable, context, volatile), as the prompt joins it."""
+        return "\n\n".join(s.text for s in self.sections if s.tier == name)

@@ -67,6 +67,9 @@ Sink = Callable[[Mapping[str, Any], RowMeta], None]
 class Transcript:
     def __init__(self, system: str, sink: Sink | None = None) -> None:
         self.system = system
+        # Appended to the system message of each request, never stored (a personality, the
+        # user's own system prompt): changing it changes no stored byte.
+        self.overlay = ""
         self._messages: list[dict[str, Any]] = []
         self._round: _Round | None = None
         self._sink = sink
@@ -134,8 +137,9 @@ class Transcript:
         return tuple(self._messages)
 
     def wire(self) -> tuple[Mapping[str, Any], ...]:
-        """The request messages: system first, then every row as appended."""
-        return ({"role": "system", "content": self.system}, *self._messages)
+        """The request messages: system (with the overlay) first, then every row as appended."""
+        system = f"{self.system}\n\n{self.overlay}".strip() if self.overlay else self.system
+        return ({"role": "system", "content": system}, *self._messages)
 
     def pending(self) -> tuple[str, ...]:
         return self._round.open_ids() if self._round else ()
