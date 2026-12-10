@@ -196,7 +196,7 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
                  (re.compile(r"\b(?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?(?:ms|s)\b"), "$T"),
                  (re.compile(r"\b\d+m\b(?= ago| elapsed)"), "$T")]
     if "times" in names:
-        subs += [(re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "$DAY"),
+        subs += [(re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "$DAY"), (re.compile(r"\b(paste_\d+_)\d{6}\b"), r"\1$HHMMSS"),
                  (re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?\b"), "$TIME"),
                  (re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}\b"), "$MON $D")]
 
