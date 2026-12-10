@@ -1,0 +1,28 @@
+---
+title: "state.db persistence authority"
+---
+stateDiagram-v2
+  s0: Not stamped, 0 of 2 backfills done
+  s1: Open running backfill 1, 0 of 2 done
+  s2: Open running backfill 2, 1 of 2 done
+  s3: Not stamped, 1 of 2 backfills done
+  s4: Open about to stamp, 2 of 2 done
+  s5: Open running backfill 1, 1 of 2 done
+  s6: Not stamped, 2 of 2 backfills done
+  s7: Stamped current, every backfill done
+  s8: Open running backfill 1, 2 of 2 done
+  s9: Open running backfill 2, 2 of 2 done
+  [*] --> s0
+  s0 --> s1: a process opens the store
+  s1 --> s0: crash, busy or disk full: this open stops
+  s1 --> s2: the backfill commits
+  s2 --> s3: crash, busy or disk full: this open stops
+  s2 --> s4: the backfill commits
+  s3 --> s5: a process opens the store
+  s4 --> s6: crash, busy or disk full: this open stops
+  s4 --> s7: schema_version is stamped
+  s5 --> s2: its done-marker exists, skipped
+  s6 --> s8: a process opens the store
+  s5 --> s3: crash, busy or disk full: this open stops
+  s8 --> s9: its done-marker exists, skipped
+  s9 --> s4: its done-marker exists, skipped

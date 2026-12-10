@@ -1,0 +1,37 @@
+---
+title: "state.db persistence authority"
+---
+stateDiagram-v2
+  s0: No process, ledger empty, 0 surgeries run
+  s1: Process found the store damaged, ledger empty, 0 surgeries run
+  s2: Attempt claimed, ledger 1 failure, 0 surgeries run
+  s3: Repair surgery running, ledger 1 failure, 1 surgeries run
+  s4: No process, ledger 1 failure, 1 surgeries run
+  s5: Process found the store damaged, ledger 1 failure, 1 surgeries run
+  s6: Attempt claimed, ledger 2 failures, 1 surgeries run
+  s7: Repair surgery running, ledger 2 failures, 2 surgeries run
+  s8: No process, ledger 2 failures, 2 surgeries run
+  s9: Process found the store damaged, ledger 2 failures, 2 surgeries run
+  s10: Attempt claimed, ledger 3 failures, 2 surgeries run
+  s11: Repair surgery running, ledger 3 failures, 3 surgeries run
+  s12: No process, ledger 3 failures, 3 surgeries run
+  s13: Process found the store damaged, ledger 3 failures, 3 surgeries run
+  s14: Repair refused, budget spent, ledger 3 failures, 3 surgeries run
+  [*] --> s0
+  s0 --> s1: a process starts and finds state.db damaged
+  s1 --> s2: the attempt is claimed (atomic write)
+  s1 --> s0: the process dies during the claim's write
+  s2 --> s3: backup, scratch copy, strategies start
+  s3 --> s4: every strategy fails or the process dies mid-surgery
+  s4 --> s5: a process starts and finds state.db damaged
+  s5 --> s4: the process dies during the claim's write
+  s5 --> s6: the attempt is claimed (atomic write)
+  s6 --> s7: backup, scratch copy, strategies start
+  s7 --> s8: every strategy fails or the process dies mid-surgery
+  s8 --> s9: a process starts and finds state.db damaged
+  s9 --> s8: the process dies during the claim's write
+  s9 --> s10: the attempt is claimed (atomic write)
+  s10 --> s11: backup, scratch copy, strategies start
+  s11 --> s12: every strategy fails or the process dies mid-surgery
+  s12 --> s13: a process starts and finds state.db damaged
+  s13 --> s14: the ledger says the budget is spent

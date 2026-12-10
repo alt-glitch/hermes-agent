@@ -1,0 +1,53 @@
+---
+title: "state.db persistence authority"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks StampImpliesBackfilled
+    lg1: Path to the StampImpliesBackfilled bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Not stamped, 0 of 2 backfills done
+  s1: Open running backfill 1, 0 of 2 done
+  s2: Open running backfill 2, 1 of 2 done
+  s3: Open running backfill 2, 0 of 2 done
+  s4: Not stamped, 1 of 2 backfills done
+  s5: Open about to stamp, 2 of 2 done
+  s6: Open about to stamp, 1 of 2 done
+  s7: Open running backfill 1, 1 of 2 done
+  s8: Not stamped, 2 of 2 backfills done
+  s9: Stamped current, every backfill done
+  s10: Stamped current, a backfill never ran
+  s11: Open running backfill 1, 2 of 2 done
+  s12: Open running backfill 2, 2 of 2 done
+  [*] --> s0
+  s0 --> s1: a process opens the store
+  s1 --> s0: crash, busy or disk full: this open stops
+  s1 --> s2: the backfill commits
+  s1 --> s3: disk full: logged at DEBUG, chain goes on
+  s2 --> s4: crash, busy or disk full: this open stops
+  s2 --> s5: the backfill commits
+  s2 --> s6: disk full: logged at DEBUG, chain goes on
+  s3 --> s0: crash, busy or disk full: this open stops
+  s3 --> s6: the backfill commits
+  s4 --> s7: a process opens the store
+  s5 --> s8: crash, busy or disk full: this open stops
+  s5 --> s9: schema_version is stamped
+  s6 --> s4: crash, busy or disk full: this open stops
+  s6 --> s10: schema_version is stamped
+  s7 --> s2: the backfill commits or disk full: logged at DEBUG, chain goes on
+  s7 --> s4: crash, busy or disk full: this open stops
+  s8 --> s11: a process opens the store
+  s11 --> s12: the backfill commits or disk full: logged at DEBUG, chain goes on
+  s11 --> s8: crash, busy or disk full: this open stops
+  s7 --> s12: the backfill commits
+  s12 --> s5: the backfill commits or disk full: logged at DEBUG, chain goes on
+  s12 --> s8: crash, busy or disk full: this open stops
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s3 bugPath
+  class s6 bugPath
+  class s10 breaks
+  class s10 bugPath
