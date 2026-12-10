@@ -1,4 +1,4 @@
-"""Private SQL of the SQLite ``RoutingRepository``: the route-retirement predicate and fences, the peer, orphan and
+"""Private SQL of the SQLite ``SQLiteRoutingRepository``: the route-retirement predicate and fences, the peer, orphan and
 topic statements, and the topic-table migration the routing verbs run in their own write."""
 
 from __future__ import annotations

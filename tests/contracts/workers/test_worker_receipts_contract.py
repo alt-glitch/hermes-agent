@@ -1,4 +1,4 @@
-"""Contract suite for the worker receipt reads (``persistence.workers.receipts.WorkerReceiptReads``).
+"""Contract suite for the worker receipt reads (``SQLiteWorkerExecutionRepository``).
 
 ``claim_origin`` and ``publication_target`` are the owner's reads of the worker receipt stream before it serves a request. Receipts are seeded only through receipted verbs (a usage report and a compression publication) and read back through the verbs under test.
 """

@@ -1,8 +1,8 @@
-"""Contract suite for ``AdmissionRepository``.
+"""Contract suite for ``SQLiteAdmissionRepository``.
 
 Runs against the SQLite backend, which proves the contract through its real single-transaction lifecycle verbs, with the process-crash instrumentation exercising the settle transaction THROUGH the adapter.
 
-Test-construction seams: the epoch comes from ``SessionRuntimeRepository.begin_epoch``, retirement from ``mutate(Delete())``, worker rows from the worker-executions capability's own ``register``.
+Test-construction seams: the epoch comes from ``SQLiteSessionRuntimeRepository.begin_epoch``, retirement from ``mutate(Delete())``, worker rows from the worker-executions capability's own ``register``.
 """
 
 from __future__ import annotations

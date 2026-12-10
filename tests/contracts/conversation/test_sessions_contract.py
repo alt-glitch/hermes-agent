@@ -1,4 +1,4 @@
-"""Contract suite for ``SessionRepository``.
+"""Contract suite for ``SQLiteSessionRepository``.
 
 Runs the real fixture backend end to end with the following validity predicate: records are seeded and observed through public protocol operations only, mutation tests assert pre-state, returned result, and post-state, refused operations prove non-mutation, and two-profile cases seed colliding domain ids with distinct sentinels in both scopes.
 
@@ -1276,7 +1276,7 @@ def test_retirement_is_scoped(backend, scope_a, scope_b):
     assert is_retired(backend, scope_a, shared) is True
 
 
-# ── persistence.conversation.sessions.SessionRepository.roster_sessions: the latest local chat ───────────────
+# ── SQLiteSessionRepository.roster_sessions: the latest local chat ───────────────
 
 
 def test_roster_latest_local_chat_admission_and_owner_filter(backend, scope_a):
@@ -1349,7 +1349,7 @@ def test_retirement_marker_survives_reopen(backend, scope_a):
         store_a.sessions.create(_new("sess-ret-reopen"))
 
 
-# ── persistence.conversation.sessions.SessionRepository.retag_worker_sessions ─────────────────────────────────────
+# ── SQLiteSessionRepository.retag_worker_sessions ─────────────────────────────────────
 
 
 def _source(backend, scope, session_id: str) -> str:
@@ -1389,7 +1389,7 @@ def test_retag_is_once_per_root_and_gate_is_observable(backend, scope_a):
     store_a.sessions.create(_new("rt-once-1", cwd=root + "/a"))
     assert store_a.state_meta.get(RETAG_GATE_PREFIX + root) is None
     assert store_a.sessions.retag_worker_sessions(root) == 1
-    # CONTRACT: the gate lands under RETAG_GATE_PREFIX + normalized root in the same scope, readable through StateMetaRepository.
+    # CONTRACT: the gate lands under RETAG_GATE_PREFIX + normalized root in the same scope, readable through SQLiteStateMetaRepository.
     assert store_a.state_meta.get(RETAG_GATE_PREFIX + root) == "1"
     store_a.sessions.create(_new("rt-once-2", cwd=root + "/b"))
     # CONTRACT: a repeat call returns 0 and touches no row, even though a new cli row appeared under the root since.
@@ -1493,7 +1493,7 @@ def test_retag_scope_isolation(backend, scope_a, scope_b):
     assert _source(backend, scope_b, "rt-scope-b") == RETAG_SOURCE_TO
 
 
-# ── persistence.conversation.sessions.SessionRepository.replace_session_config ────────────────────────────────────
+# ── SQLiteSessionRepository.replace_session_config ────────────────────────────────────
 
 
 def test_replace_session_config_keeps_model_when_none(backend, scope_a):
@@ -1596,7 +1596,7 @@ def test_replace_session_config_after_usage_delta_lands_on_flushed_state(backend
     assert (accounting(store_a, sid)).tokens.input_tokens == 3
 
 
-# ── persistence.conversation.sessions.SessionRepository.list_gateway_sessions ────────────
+# ── SQLiteSessionRepository.list_gateway_sessions ────────────
 
 
 _GW_BASE = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
@@ -1627,7 +1627,7 @@ def _gw_ids(backend, scope, **filters) -> list:
     return [entry.session.session_id for entry in store.sessions.list_gateway_sessions(**filters)]
 
 
-# ── persistence.conversation.sessions.SessionRepository.descendants ───────────────────────────
+# ── SQLiteSessionRepository.descendants ───────────────────────────
 
 
 def _desc_ids(backend, scope, root: str) -> set:

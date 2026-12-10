@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import typing
-
-from persistence.conversation.messages import MessageRepository
 from persistence.core.backend import PersistenceBackend, PersistenceStore
 from persistence.core.health import StorageHealth
 
@@ -16,10 +13,11 @@ def test_a_registered_backend_presents_the_declared_door(backend):
 
 def test_a_store_handle_carries_every_declared_repository(backend, scope_a):
     store = backend.open(scope_a)
-    repositories = {name: hint for name, hint in typing.get_type_hints(PersistenceStore).items() if getattr(hint, "_is_protocol", False)}
-    assert repositories["messages"] is MessageRepository and repositories["health"] is StorageHealth
-    # CONTRACT: each repository attribute the store handle declares is present and satisfies its protocol.
-    assert [name for name, protocol in repositories.items() if not isinstance(getattr(store, name, None), protocol)] == []
+    declared = set(PersistenceStore.__annotations__) - {"scope", "read_only", "capabilities", "aio"}
+    assert {"messages", "sessions", "health"} <= declared
+    # CONTRACT: each repository attribute the store handle declares is present; the health view is the declared protocol.
+    assert [name for name in sorted(declared) if getattr(store, name, None) is None] == []
+    assert isinstance(store.health, StorageHealth)
 
 
 def test_open_binds_a_store_handle_to_one_profile(backend, scope_a, scope_b):

@@ -1,4 +1,4 @@
-"""Contract cases for the profile-bound verbs of ``persistence.gateway.hosted_rooms.HostedRoomRepository``: owner claims, transport bindings, the two member-session verbs, the hosted member check and the member homes Disband forgets.
+"""Contract cases for the profile-bound verbs of ``SQLiteHostedRoomRepository``: owner claims, transport bindings, the two member-session verbs, the hosted member check and the member homes Disband forgets.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs; epochs are begun through the backend's ``begin_epoch`` seam. The cases cover the owner claim, the member check, the binding, the label, the member session, room creation, member homes and the held-grant refusal of Disband.
 """

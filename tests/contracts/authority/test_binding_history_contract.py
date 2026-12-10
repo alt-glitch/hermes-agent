@@ -1,4 +1,4 @@
-"""Contract cases for ``SessionBindingRepository.authorize_history``."""
+"""Contract cases for ``SQLiteSessionBindingRepository.authorize_history``."""
 
 from __future__ import annotations
 

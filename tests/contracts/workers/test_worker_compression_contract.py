@@ -1,4 +1,4 @@
-"""Contract suite for the worker compression state (``persistence.workers.compression.WorkerCompressionRepository``).
+"""Contract suite for the worker compression state (``SQLiteWorkerExecutionRepository``).
 
 The worker writes through its receipts and each check reads the state through the non-worker verb that owns it (coordination lock, messages cooldown and watermark, lineage counters and reopen), so an operation that wrote somewhere private, or whose replay re-executed, fails here.
 """

@@ -1,4 +1,4 @@
-"""The subagent-record verbs of the SQLite ``CoordinationRepository`` (``SubagentLedgerVerbs``): the
+"""The subagent-record verbs of the SQLite ``SQLiteCoordinationRepository`` (``SubagentLedgerVerbs``): the
 ``resumable_subagents`` rows of the bound profile's ``state.db``, each verb one transaction on the store's writer with
 the ledgers' lock wait, or one read.
 

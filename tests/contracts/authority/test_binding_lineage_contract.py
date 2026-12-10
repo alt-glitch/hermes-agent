@@ -1,4 +1,4 @@
-"""Contract cases for the local lineage verbs of ``SessionBindingRepository``.
+"""Contract cases for the local lineage verbs of ``SQLiteSessionBindingRepository``.
 
 A local session's receipt names its current target and the lineage of its physical segments; ``/new`` (``reset_target``) and compression move both. Each case pins one verb's behaviour through the public verbs.
 """

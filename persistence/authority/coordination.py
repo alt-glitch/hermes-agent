@@ -19,13 +19,16 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Callable, Literal, Optional, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Callable, Literal, Optional, Protocol, runtime_checkable
 
 from ..core.errors import StoreContention
 from ..core.identity import DelegationId, JsonValue, SessionId
-from .subagents import SubagentLedger, SubagentLimits, SubagentRecovery
+from .subagents import SubagentLimits, SubagentRecovery
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from persistence.sqlite.authority.coordination import SQLiteCoordinationRepository
 
 __all__ = [
     "COMPLETION_DELIVERIES",
@@ -50,7 +53,6 @@ __all__ = [
     "OBLIGATION_STALE_AFTER_SECONDS",
     "TURN_LEASE_SWEEP_GRACE_SECONDS",
     "ClaimedObligation",
-    "CoordinationRepository",
     "DelegationRecord",
     "DelegationRecovery",
     "DelegationState",
@@ -192,7 +194,7 @@ def _notify(callback: Optional[Callable[..., Any]], *args: Any) -> None:
 
 
 def acquire_turn_lease_waiting(
-    coordination: CoordinationRepository,
+    coordination: SQLiteCoordinationRepository,
     *,
     session_id: SessionId,
     holder: str,
@@ -209,7 +211,7 @@ def acquire_turn_lease_waiting(
 ) -> bool:
     """Wait for the turn lease without holding the store.
 
-    ``should_abort()`` is consulted before every attempt and True returns False; each attempt is :meth:`CoordinationRepository.try_acquire_turn_lease` with ``patience_s``. A :class:`persistence.StoreContention` (the write patience ran out behind another writer) is not a holder: ``on_contended()`` fires, the next attempt waits ``acquire_patience_s`` plus the poll interval for the writer (never past the deadline) after one short jitter, and no ``on_wait`` notice is sent. Any other error propagates. A miss notices ``on_wait(elapsed)`` at most every ``wait_notice_interval_seconds`` (``0``: every miss) and sleeps the poll interval, clamped to the deadline; past the deadline the loop returns False. Callback errors are logged and swallowed. ``clock`` and ``sleep`` are injectable for tests.
+    ``should_abort()`` is consulted before every attempt and True returns False; each attempt is :meth:`SQLiteCoordinationRepository.try_acquire_turn_lease` with ``patience_s``. A :class:`persistence.StoreContention` (the write patience ran out behind another writer) is not a holder: ``on_contended()`` fires, the next attempt waits ``acquire_patience_s`` plus the poll interval for the writer (never past the deadline) after one short jitter, and no ``on_wait`` notice is sent. Any other error propagates. A miss notices ``on_wait(elapsed)`` at most every ``wait_notice_interval_seconds`` (``0``: every miss) and sleeps the poll interval, clamped to the deadline; past the deadline the loop returns False. Callback errors are logged and swallowed. ``clock`` and ``sleep`` are injectable for tests.
     """
     deadline = clock() + max(0.0, float(wait_seconds))
     patience = acquire_patience_s
@@ -453,228 +455,3 @@ class RetryDue:
     not_before: float
 
 
-@runtime_checkable
-class CoordinationRepository(SubagentLedger, Protocol):
-    """The coordination verbs (module docstring) and the delegation ledger's subagent records (:class:`persistence.authority.subagents.SubagentLedger`); the runtime check is an assembly diagnostic only, never contract coverage."""
-
-    # ── compression lock ──
-
-    def try_acquire_compression_lock(self, *, session_id: SessionId, holder: str, ttl_seconds: float = 300.0) -> bool:
-        """One write: a row expired before now or held by a provably dead ``pid=`` holder is deleted, then insert-or-ignore ours; True when the row names ``holder`` (a live holder's re-acquire keeps its expiry). An empty ``session_id`` is False with no write; an empty holder is admitted. A store failure is logged and reads as False; a replaced store raises :class:`persistence.StoreReplaced`."""
-        ...
-
-    def refresh_compression_lock(self, *, session_id: SessionId, holder: str, ttl_seconds: float = 300.0) -> bool:
-        """Set ``expires_at`` to now plus the TTL while the row names ``holder``, expired or not; empty arguments and store failures are False; a replaced store raises :class:`persistence.StoreReplaced`."""
-        ...
-
-    def release_compression_lock(self, *, session_id: SessionId, holder: str) -> None:
-        """Delete the row while it names ``holder``; idempotent; an empty ``session_id`` does nothing; a store failure is logged; a replaced store raises :class:`persistence.StoreReplaced`."""
-        ...
-
-    # ── turn lease ──
-
-    def try_acquire_turn_lease(self, *, session_id: SessionId, holder: str, ttl_seconds: float = 300.0, patience_s: Optional[float] = None) -> bool:
-        """One write: sweep rows expired more than :data:`TURN_LEASE_SWEEP_GRACE_SECONDS` ago, resolve the conversation key, reclaim an expired (``expires_at <= now``) or dead-holder row, insert-or-ignore ours with a TTL of at least 0.1 s; True when the row names ``holder``. Empty arguments are False with no write. ``patience_s`` is the write patience; exhausted patience raises :class:`persistence.StoreContention`."""
-        ...
-
-    def refresh_turn_lease(self, *, session_id: SessionId, holder: str, ttl_seconds: float = 300.0, patience_s: Optional[float] = None) -> bool:
-        """Extend the conversation's row while it names ``holder`` (expired or not); ``expires_at`` is stamped before the write waits. Empty arguments are False."""
-        ...
-
-    def release_turn_lease(self, *, session_id: SessionId, holder: str) -> None:
-        """Delete the conversation's row while it names ``holder``; idempotent; empty arguments do nothing."""
-        ...
-
-    # ── hygiene streak ──
-
-    def increment_hygiene_failure_streak(self, *, session_key: str) -> int:
-        """Upsert ``+1`` and return the new streak in one write; an empty key returns 1 without a write."""
-        ...
-
-    def reset_hygiene_failure_streak(self, *, session_key: str) -> None:
-        """Delete the streak row; an empty key does nothing."""
-        ...
-
-    # ── handoffs ──
-
-    def request_handoff(self, *, session_id: SessionId, platform: str, require_settled: bool = False) -> bool:
-        """Arm ``pending`` for ``platform`` and clear the error while no handoff is in flight (state none, ``completed`` or ``failed``); False for an in-flight handoff or no such session. With ``require_settled`` the same write first runs :meth:`check_handoff_settled`'s condition and raises its :class:`persistence.core.errors.HandoffUnsettled` with nothing written, an in-flight handoff included."""
-        ...
-
-    def check_handoff_settled(self, *, session_id: SessionId) -> None:
-        """In a write transaction: raise :class:`persistence.core.errors.HandoffUnsettled` while durable work owns the session's runtime lineage (the session, its physical target, its local owner and their compression relatives): ``unknown_execution`` for an admission or worker execution whose outcome is unknown, ``session_busy`` for a queued or started admission, a registered or running worker, or a live turn lease or compression lock on a member compression has not closed. Ids are checked in sorted order, each admission and worker first, then its leases. Writes nothing; a missing session passes."""
-        ...
-
-    def claim_handoff(self, *, session_id: SessionId) -> bool:
-        """``pending`` to ``running``; True when this call moved it."""
-        ...
-
-    def complete_handoff(self, *, session_id: SessionId) -> None:
-        """State ``completed``, error cleared, unconditionally."""
-        ...
-
-    def fail_handoff(self, *, session_id: SessionId, error: str, only_states: Optional[tuple[HandoffStatus, ...]] = None) -> bool:
-        """State ``failed`` with ``error[:500]``; with ``only_states`` only from those states. True when a row changed."""
-        ...
-
-    def reclaim_stale_running_handoffs(self, *, error: str) -> tuple[SessionId, ...]:
-        """Fail every ``running`` handoff with ``error[:500]`` in one write and return their ids; a store failure is logged and returns ()."""
-        ...
-
-    # ── delegation ledger (agent/subagents/background.py) ──
-
-    def record_delegation_dispatch(self, *, delegation_id: DelegationId, origin_session: str, origin_ui_session_id: str, parent_session_id: Optional[SessionId], dispatched_at: float, owner: OwnerStamp, task: JsonValue, origin_session_id: str = '') -> None:
-        """Insert or replace the row: state ``running``, delivery ``pending`` with 0 attempts, ``updated_at`` now, the owner stamp and the task payload."""
-        ...
-
-    def prune_delegation_ledger(self) -> None:
-        """Delete delivered rows not updated for :data:`DELEGATION_RETENTION_SECONDS`, then cap terminal rows at :data:`DELEGATION_MAX_RETAINED_TERMINAL` (delivered, then oldest first) and terminal pending rows at :data:`DELEGATION_MAX_DURABLE_PENDING` (oldest first), in one write. A unit still owed a resume (the ``unit_id`` of a ``resumable`` or ``expired`` subagent record owed its report) is neither deleted by the retention nor counted or deleted by the terminal cap, because its child's give-up is routed through it; the pending cap counts and deletes it like any row."""
-        ...
-
-    def record_delegation_completion(self, *, delegation_id: DelegationId, state: str, completed_at: float, event: JsonValue, result: JsonValue, delivery: Literal["pending", "delivered"] = "pending") -> None:
-        """Store the state, completion time, ``updated_at`` now, the caller-redacted event and result, and ``delivery`` (``delivered``: recorded, never offered); a missing row writes nothing. A delivery outside :data:`COMPLETION_DELIVERIES` is refused ``invalid_params`` with nothing written."""
-        ...
-
-    def record_unit_child(self, *, delegation_id: DelegationId, entry: Mapping[str, JsonValue]) -> None:
-        """Only for a running row: merges the caller-redacted ``entry`` by ``task_index`` into the stored partial and writes ``{results, partial: true}``; a missing or non-running row writes nothing; the stored partial is not re-redacted."""
-        ...
-
-    def recover_abandoned_delegations(self, *, recoveries: Sequence[DelegationRecovery], subagent_recoveries: Sequence[SubagentRecovery] = (), limits: Optional[SubagentLimits] = None) -> int:
-        """Boot recovery in one write. First each subagent recovery whose record is still ``running`` or ``claimed`` and stamped with its dead owner is written as given, with ``limits`` applied after each when given (:meth:`persistence.authority.subagents.SubagentLedger.apply_subagent_limits`); others are skipped. Then each delegation recovery whose row still has its expected state and ``updated_at`` becomes ``unknown`` with the given event, result and completion time, ``updated_at`` now and the recovery's delivery; others are skipped. Returns the delegation rows written."""
-        ...
-
-    def take_replayable_completions(self) -> tuple[PendingCompletion, ...]:
-        """One write over the startup select (state not ``running``, delivery ``pending``, an event; completion time then id): rows older than :data:`DELEGATION_REPLAY_MAX_AGE_SECONDS` are dropped with their claim cleared, the rest returned."""
-        ...
-
-    def sweep_orphaned_completions(self, *, now: float, exclude_ids: frozenset[DelegationId] = frozenset(), dead_owners: frozenset[RecordedOwner], lost_ids: frozenset[DelegationId] = frozenset()) -> tuple[PendingCompletion, ...]:
-        """One write over the orphan candidates (terminal, pending, an event, idle past :data:`DELEGATION_ORPHAN_STALE_SECONDS`, no claim younger than :data:`DELEGATION_CLAIM_STALE_SECONDS`): rows outside ``lost_ids`` (the caller's lost in-memory copies) that are in ``exclude_ids`` or whose owner is not in ``dead_owners`` are skipped, spent rows (``attempts >= 8``) and rows older than 48 h are dropped, the rest returned."""
-        ...
-
-    def claim_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
-        """Claim a pending completion with no claim or a stale one, spending one attempt; a missing row is True with no write."""
-        ...
-
-    def release_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
-        """Under this claim: spent budget converges to ``dropped`` (True), else the claim is cleared; another claim is False."""
-        ...
-
-    def defer_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
-        """Under this claim: clear it and refund one attempt (not below 0)."""
-        ...
-
-    def drop_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
-        """Under this claim: delivery ``dropped``."""
-        ...
-
-    def complete_delivery(self, *, delegation_id: DelegationId, claim_id: str) -> bool:
-        """Under this claim: delivery ``delivered`` with ``delivered_at`` stamped."""
-        ...
-
-    def reopen_admitted_completion(self, *, delegation_id: DelegationId) -> Optional[PendingCompletion]:
-        """One write: a delivered row with a spent budget becomes ``dropped`` (None); a delivered row with an event returns to ``pending`` and is returned, or dropped when older than 48 h (None)."""
-        ...
-
-    def delete_unscheduled_delegation(self, *, delegation_id: DelegationId) -> None:
-        """Delete the row unconditionally."""
-        ...
-
-    # ── delivery obligations (gateway/delivery_ledger.py) ──
-
-    def record_delivery_obligation(self, *, obligation_id: str, session_key: str, platform: str, chat_id: str, thread_id: Optional[str], content: str, adapter_profile: Optional[str] = None, owner: OwnerStamp) -> None:
-        """Insert or replace a ``pending`` row with 0 attempts, stamped to ``owner`` (``adapter_profile`` stripped, ``'default'`` when unset), then the retention prune in the same write."""
-        ...
-
-    def record_crash_left_reply(self, *, obligation_id: str, session_key: str, platform: str, chat_id: str, thread_id: Optional[str], content: str, since: float, adapter_profile: Optional[str] = None) -> None:
-        """Insert-or-ignore an unowned ``attempting`` row unless a row with this session key and content was created at or after ``since``."""
-        ...
-
-    def mark_obligation_attempting(self, *, obligation_id: str) -> None:
-        """State ``attempting``, ``updated_at`` now, error cleared."""
-        ...
-
-    def mark_obligation_delivered(self, *, obligation_id: str) -> None:
-        """State ``delivered``, ``updated_at`` now, error cleared."""
-        ...
-
-    def mark_obligation_failed(self, *, obligation_id: str, error: str = '') -> None:
-        """State ``failed``, ``updated_at`` now, ``last_error`` ``error[:500]`` or NULL."""
-        ...
-
-    def release_runtime_obligation_claim(self, *, obligation_id: str, error: str = '', owner: OwnerStamp) -> bool:
-        """An ``attempting`` row stamped exactly to ``owner`` returns to ``failed`` with one attempt refunded (not below 0) and the error; ``owner.started_at`` None is False with no store access."""
-        ...
-
-    def sweep_recoverable_obligations(self, *, now: Optional[float] = None, deliverable_platforms: Optional[frozenset[str]] = None, deliverable_targets: Optional[frozenset[tuple[str, str]]] = None, owner: OwnerStamp, dead_owners: frozenset[RecordedOwner]) -> tuple[ClaimedObligation, ...]:
-        """One write: the sweep loop, with ``dead_owners`` as the owner probe (a stamp not in the set counts as live); exhausted rows abandoned, a flood row inside its wait adopted, else a claim guarded on the previous owner."""
-        ...
-
-    def sweep_failed_obligations_for_runtime(self, platform: str, *, now: Optional[float] = None, profile: Optional[str] = None, owner: OwnerStamp, due: Sequence[RetryDue]) -> tuple[ClaimedObligation, ...]:
-        """``owner.started_at`` None returns () without store access; one write over ``due`` in order, each row re-checked unchanged (state, platform, profile, exact owner, ``updated_at``, ``last_error``, ``attempts``), exhausted abandoned, not yet due skipped, else claimed with the reconnect (or flood) marker."""
-        ...
-
-    # ── reads ──
-
-    def get_compression_lock_holder(self, *, session_id: SessionId) -> Optional[str]:
-        """The holder of an unexpired (``expires_at >= now``) lock, else None; an empty id is None without a read. A store failure raises; it never reads as no holder."""
-        ...
-
-    def turn_lease_expires_at(self, *, session_id: SessionId, holder: str) -> Optional[float]:
-        """The committed ``expires_at`` of ``holder``'s turn lease on the conversation, else None; empty arguments are None."""
-        ...
-
-    def list_active_turn_lease_ids(self) -> tuple[SessionId, ...]:
-        """Conversation ids holding a live (unexpired, live-holder) turn lease; never raises."""
-        ...
-
-    def get_handoff(self, *, session_id: SessionId) -> Optional[HandoffState]:
-        """The handoff columns, or None for a missing session or one with no handoff state; never raises."""
-        ...
-
-    def list_pending_handoffs(self) -> tuple[PendingHandoff, ...]:
-        """Every ``pending`` handoff, oldest ``started_at`` first; never raises."""
-        ...
-
-    def has_pending_handoffs(self) -> bool:
-        """Whether any session is ``pending``."""
-        ...
-
-    def get_delegation(self, *, delegation_id: DelegationId) -> Optional[DelegationRecord]:
-        """The ledger row, or None."""
-        ...
-
-    def list_finished_delegations(self, *, origin_ui_session_id: str = '', parent_session_id: str = '', limit: int = 20, now: Optional[float] = None) -> tuple[FinishedDelegationRow, ...]:
-        """Terminal rows matching either selector completed within :data:`DELEGATION_FAILURE_WINDOW_SECONDS`, newest first, at most ``limit``; no selector returns () without a read."""
-        ...
-
-    def list_owned_failed_obligations(self, *, owner: OwnerStamp) -> tuple[FailedObligationRow, ...]:
-        """``failed`` rows stamped exactly to ``owner``; ``owner.started_at`` None returns () without a read."""
-        ...
-
-    def list_inflight_delegations(self) -> tuple[InflightDelegation, ...]:
-        """One read: every ``running`` delegation row."""
-        ...
-
-    def has_replayable_completions(self) -> bool:
-        """One read: whether :meth:`take_replayable_completions` has a row to return or drop."""
-        ...
-
-    def list_orphan_completions(self, *, now: float) -> tuple[OrphanCompletion, ...]:
-        """One read: every orphan-completion candidate (``sweep_orphaned_completions``'s predicate), by completion time then id."""
-        ...
-
-    def list_orphan_completion_offers(self, *, now: float, exclude_ids: frozenset[DelegationId] = frozenset(), dead_owners: frozenset[RecordedOwner], lost_ids: frozenset[DelegationId] = frozenset()) -> tuple[PendingCompletion, ...]:
-        """One read: what :meth:`sweep_orphaned_completions` returns for the same arguments, without its drops, so the caller offers them before the sweep commits."""
-        ...
-
-    def get_admitted_completion(self, *, delegation_id: DelegationId) -> Optional[PendingCompletion]:
-        """One read: what :meth:`reopen_admitted_completion` returns, without its write, so the caller offers it before the reopen commits."""
-        ...
-
-    def list_obligation_owners(self) -> frozenset[RecordedOwner]:
-        """One read: the distinct owner stamps of obligations in ``pending``, ``attempting`` or ``failed``."""
-        ...
-
-    def list_runtime_retry_candidates(self, platform: str, *, profile: Optional[str] = None, owner: OwnerStamp) -> tuple[RetryCandidate, ...]:
-        """One read: the ``failed`` rows on ``platform`` stamped exactly to ``owner`` with the expected profile (``'default'`` for None); ``owner.started_at`` None returns () without a read."""
-        ...

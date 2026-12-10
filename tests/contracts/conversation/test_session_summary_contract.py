@@ -1,4 +1,4 @@
-"""Contract cases for the listing row (``persistence.conversation.sessions.SessionRepository.list_sessions`` / ``persistence.conversation.sessions.SessionRepository.summary``, record ``SessionListEntry``).
+"""Contract cases for the listing row (``SQLiteSessionRepository.list_sessions`` / ``SQLiteSessionRepository.summary``, record ``SessionListEntry``).
 
 Every case seeds through public protocol operations only (sessions, messages, usage) and observes through the listing row. The rules are the ``persistence/conversation/sessions.py`` docstrings: the row's record carries the counters ``transcript_totals`` reports, the accounting ``read_session_usage`` reports and the prompt snapshot, ``last_active`` is the listing recency key, and ``summary`` is the unprojected listing row of one id.
 """

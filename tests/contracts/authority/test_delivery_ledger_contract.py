@@ -1,4 +1,4 @@
-"""Contract cases for the delivery-obligation verbs of ``CoordinationRepository``.
+"""Contract cases for the delivery-obligation verbs of ``SQLiteCoordinationRepository``.
 
 The clock is pinned through ``time.time``; the owner probe and the retry deadlines arrive as data (``dead_owners``, ``due``), so no case needs a dead process.
 """

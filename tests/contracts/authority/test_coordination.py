@@ -1,4 +1,4 @@
-"""Contract cases for the turn lease, the hygiene streak and the stale-running handoff reclaim of ``CoordinationRepository``.
+"""Contract cases for the turn lease, the hygiene streak and the stale-running handoff reclaim of ``SQLiteCoordinationRepository``.
 
 Each case asserts a race or state outcome through acquire, refresh, release and ``turn_lease_expires_at`` results: one winner among contenders; a holder's re-acquire confirms without extending; refresh after expiry revives until a contender reclaims; release is holder-qualified and idempotent; a dead ``pid=`` holder stamped with this PID namespace is reclaimed before expiry (an unstamped one only where namespaces do not exist); the key is the conversation. :func:`acquire_turn_lease_waiting` is pinned with a scripted repository and an injected clock.
 """

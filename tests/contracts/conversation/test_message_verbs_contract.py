@@ -1,4 +1,4 @@
-"""Contract cases for the ``MessageRepository`` verbs the older suites do not reach: the detached completion note, kind-wide deactivation, the display count, the conversation fingerprint, the timeline and prompt pages, clone resolution, the held-row staleness probe, the rewind plan, the in-place prune rewrite, chunked batches and the logical readers other modules ran their own SQL for.
+"""Contract cases for the ``SQLiteMessageRepository`` verbs the older suites do not reach: the detached completion note, kind-wide deactivation, the display count, the conversation fingerprint, the timeline and prompt pages, clone resolution, the held-row staleness probe, the rewind plan, the in-place prune rewrite, chunked batches and the logical readers other modules ran their own SQL for.
 
 Every case seeds through public protocol operations and observes through public reads; refusals are proven non-mutating against re-read state.
 """

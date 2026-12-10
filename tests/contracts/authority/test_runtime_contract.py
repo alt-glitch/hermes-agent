@@ -1,4 +1,4 @@
-"""Contract suite for ``SessionRuntimeRepository``: the epoch, ``mutate``'s fence order and receipts, the metadata commands, delete, and the ledger-gated ends."""
+"""Contract suite for ``SQLiteSessionRuntimeRepository``: the epoch, ``mutate``'s fence order and receipts, the metadata commands, delete, and the ledger-gated ends."""
 
 from __future__ import annotations
 

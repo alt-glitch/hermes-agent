@@ -1,4 +1,4 @@
-"""``ProfileIdentityRepository`` on SQLite: the profile rekey and purge of the bound ``state.db``, each one write
+"""``SQLiteProfileIdentityRepository`` on SQLite: the profile rekey and purge of the bound ``state.db``, each one write
 transaction; a facet whose lazily created table or column the store lacks is skipped and counted ``None``. The
 rekey also moves the API binding and local policy receipts in ``state_meta``."""
 
@@ -117,6 +117,15 @@ class SQLiteProfileIdentityRepository:
         self._store = store
 
     def rekey_profile(self, old_name: str, new_name: str) -> ProfileRekeyCounts:
+        """Rewrite ``old_name``'s identity to ``new_name`` in one write: owner tags (sessions, heartbeats, delivery
+        obligations, topic tables), the ``agent:<old>:`` namespace on session keys (sessions, delivery obligations,
+        topic bindings, routing entries with the payload's ``session_key``), and the ``profile`` field of session
+        origins and routing payload origins. API binding and local creation receipts move too, each counted once when
+        it changed: the top-level ``route`` and ``entry['session_key']`` leave the old namespace,
+        ``entry['origin']['profile']`` names the new profile, and ``profile_id``, the ids and the lineage stay as
+        stored; a receipt that does not decode as an object is left alone. Both receipt counts are present whenever
+        the names are valid. Empty or equal stripped names return empty counts with no write. A collision raises
+        ``ProfileIdentityCollision`` before anything is written. Idempotent: a repeated rename counts zero."""
         old, new = (old_name or "").strip(), (new_name or "").strip()
         counts: dict[str, int] = {}
         if not old or not new or old == new:
@@ -226,6 +235,10 @@ class SQLiteProfileIdentityRepository:
         return ProfileRekeyCounts(**counts)
 
     def purge_profile(self, profile: str) -> ProfilePurgeCounts:
+        """Settle ``profile``'s identity in one write: delete its routing entries (every routing scope), heartbeat rows,
+        topic-mode rows and topic bindings (owner tag OR key namespace); mark its non-terminal delivery obligations
+        ``abandoned``; never touch session rows. An empty stripped name returns empty counts with no write.
+        Idempotent: a second purge counts zero."""
         name = (profile or "").strip()
         counts: dict[str, int] = {}
         if not name:

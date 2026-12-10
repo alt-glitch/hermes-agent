@@ -1,6 +1,6 @@
 """Contract suite for the worker delegation ledger (``persistence.workers.delegations.WorkerDelegationLedger``).
 
-Each receipted verb is one operation of the worker receipt transaction with its handler on the ledger :class:`persistence.authority.coordination.CoordinationRepository` serves, so every case reads the row back through ``coordination.get_delegation`` as well as through the worker's own ``read_delegation``. The process probe is the caller's: ``dispatch_delegation`` takes its outcome as ``owner_started_at`` and ``probe_refused``.
+Each receipted verb is one operation of the worker receipt transaction with its handler on the ledger :class:`SQLiteCoordinationRepository` serves, so every case reads the row back through ``coordination.get_delegation`` as well as through the worker's own ``read_delegation``. The process probe is the caller's: ``dispatch_delegation`` takes its outcome as ``owner_started_at`` and ``probe_refused``.
 """
 
 from __future__ import annotations

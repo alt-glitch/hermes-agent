@@ -1,6 +1,6 @@
-"""Contract suite for the ``SessionSearch`` capability.
+"""Contract suite for the ``SQLiteSessionSearch`` capability.
 
-Rows are planted through the seeding seams (``search.seed_session`` / ``search.seed_message``) or the public sessions and messages verbs, and observed through the four ``persistence.conversation.search.SessionSearch`` verbs. Every expectation is the store's answer for the same corpus and query. Relevance order is the backend's, so a query without ``NEWEST`` / ``OLDEST`` is compared as a set; ties of equal timestamps are compared as sets except on the ``tool`` role route, which orders them by id.
+Rows are planted through the seeding seams (``search.seed_session`` / ``search.seed_message``) or the public sessions and messages verbs, and observed through the four ``SQLiteSessionSearch`` verbs. Every expectation is the store's answer for the same corpus and query. Relevance order is the backend's, so a query without ``NEWEST`` / ``OLDEST`` is compared as a set; ties of equal timestamps are compared as sets except on the ``tool`` role route, which orders them by id.
 """
 
 from __future__ import annotations

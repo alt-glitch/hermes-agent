@@ -41,7 +41,7 @@ def contents(repo, session_id: SessionId) -> list:
     return [r.content for r in repo.read_transcript(session_id)]
 
 
-# ── the turn-lease fence inside persistence.conversation.messages.MessageRepository.append_batch ──────────────────────────────
+# ── the turn-lease fence inside SQLiteMessageRepository.append_batch ──────────────────────────────
 
 
 def test_g1_two_contenders_one_winner_loser_batch_lands_nothing(backend, scope_a):
@@ -174,7 +174,7 @@ def test_g1_refused_append_on_an_absent_id_leaves_it_creatable(backend, scope_a)
     assert (repo.append_batch(ROOT, [msg("first")])).inserted == 1
 
 
-# ── persistence.conversation.messages.MessageRepository.append_batch refuses a missing session ─
+# ── SQLiteMessageRepository.append_batch refuses a missing session ─
 
 
 def test_a1_required_session_absent_refuses_and_springs_nothing(backend, scope_a, scope_b):
@@ -307,7 +307,7 @@ def test_g2_target_archived_by_watermark_compaction_resolves_to_its_active_clone
     assert archived[0].content == ""  # the superseded original is untouched
 
 
-# ── NewSession carries system_prompt / display_name / origin into persistence.conversation.sessions.SessionRepository.create ──
+# ── NewSession carries system_prompt / display_name / origin into SQLiteSessionRepository.create ──
 
 PROMPT = "You are Hermes.\n\n  spaced\u00a0nbsp\ttab\n"
 ORIGIN = {"platform": "telegram", "chat_id": "c9", "thread_id": None}
@@ -370,7 +370,7 @@ def test_g3_late_parent_facets_are_inherited_on_the_next_construction(backend, s
     assert (entry.display_name, dict(entry.origin)) == ("Ada", ORIGIN)
 
 
-# ── persistence.conversation.messages.MessageRepository.compact merges model_config_patch in the compaction transition ────────
+# ── SQLiteMessageRepository.compact merges model_config_patch in the compaction transition ────────
 
 
 def test_g4_compact_merges_the_patch_with_the_compaction(backend, scope_a):

@@ -1,4 +1,4 @@
-"""Contract cases for the routing-peer, origin, orphan, never-active and topic-preparation verbs of ``persistence.gateway.routing.RoutingRepository``, plus the ``gateway_runtime`` helper.
+"""Contract cases for the routing-peer, origin, orphan, never-active and topic-preparation verbs of the ``routing`` repository, plus the ``gateway_runtime`` helper.
 
 Every case runs on every registered backend through the ``backend`` fixture except ``test_gateway_runtime_precedence``, which is backend-neutral. Cases seed through the public sessions, messages, usage, coordination and routing verbs.
 """
@@ -22,7 +22,6 @@ from persistence.gateway.routing import (
     PEER_RESET_END_REASONS,
     GatewayRuntime,
     NeverActivePrune,
-    RoutingRepository,
     gateway_runtime,
     resume_route,
 )
@@ -73,10 +72,6 @@ def _race(*calls: Callable[[], Any]) -> list:
 
 
 # ── protocol + empty identities ───────────────────────────────────────────────
-
-
-def test_repository_satisfies_protocol(backend, scope_a):
-    assert isinstance(backend.open(scope_a).routing, RoutingRepository)
 
 
 def test_empty_identities_are_silent_no_ops(backend, scope_a):

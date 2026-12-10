@@ -1,4 +1,4 @@
-"""``SessionRepository`` on SQLite: the session verbs over the session store functions, with their rows and dicts
+"""``SQLiteSessionRepository`` on SQLite: the session verbs over the session store functions, with their rows and dicts
 mapped to the contract's records."""
 
 from __future__ import annotations
@@ -363,6 +363,12 @@ class SQLiteSessionRepository:
     # ── writes ──
 
     def create(self, spec: NewSession) -> SessionId:
+        """Upsert the row and return its id. An existing row keeps every column an earlier writer set (a placeholder
+        ``unknown`` source takes the spec's; ``user_id`` is never filled later) and fills the unset ones; a config
+        holding only a ``_reset_from`` marker takes the spec's config with the marker kept. A child fills unset cwd
+        and git columns from its parent, and its owner within the same ``agent:<ns>:`` key namespace; a compression
+        continuation (parent ended by compression, not a delegate or branch fork of it) also fills its routing and
+        peer columns. A retired absent id raises ``RetiredSessionError('not_found')``."""
         config = dict(spec.model_config or {})
         if marker := _MARKER_OF_KIND.get(spec.lineage_kind):
             config[marker] = spec.parent_session_id
@@ -385,16 +391,25 @@ class SQLiteSessionRepository:
         return SessionId(spec.session_id)
 
     def end(self, session_id: SessionId, reason: str) -> None:
+        """Stamp ``ended_at`` and ``reason`` on a live row; the first end wins. An end that landed advances the peer's
+        conversation generation."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             end_session(holder, session_id, reason)
 
     def set_title(self, session_id: SessionId, title: Optional[str]) -> bool:
+        """Write a user title (empty clears it and its source); True when the row changed. A compression ancestor, a
+        retired canonical Bot Chat (hidden or visible, by the rule ``get_by_title`` skips it under) or an empty ended
+        ghost yields its title; any other holder raises :class:`TitleConflict`. Renaming the hidden canonical Bot
+        Chat raises :class:`CanonicalTitleLocked`."""
         holder = self._store.holder()
         with refusals(holder, session_id), _title_refusals(session_id):
             return bool(set_session_title(holder, session_id, title))
 
     def set_auto_title(self, session_id: SessionId, title: str, *, source: TitleSource) -> bool:
+        """Write a derived or llm title over an untitled row or a strictly lower provenance; False otherwise and on the
+        hidden canonical Bot Chat. ``TitleSource.USER`` raises ``ValueError``; a held title raises
+        :class:`TitleConflict`."""
         holder = self._store.holder()
         with refusals(holder, session_id), _title_refusals(session_id):
             return bool(set_auto_title(holder, session_id, title, source=source.value))
@@ -409,6 +424,13 @@ class SQLiteSessionRepository:
         include_compression_chain: bool = False,
         media_root: str,
     ) -> tuple[SessionId, ...]:
+        """Delete the session with its local lineage and recursive delegate children, retiring every id and orphaning
+        other children, in one transaction; returns the removed ids (empty: nothing deleted). ``expected_ids`` and
+        ``expected_display`` fence drift (a mismatch deletes nothing); ``refuse_guarded`` raises
+        ``SessionWriteGuarded`` when a target holds a live lease; ``include_compression_chain`` deletes the whole
+        compression chain as ``delete_many`` does. ``media_root`` is the profile's retained media root, resolved by
+        the caller: a retired admission's media, with the hosted documents its prompt names under that root, become
+        retired-media candidates."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             removed = delete_session(holder,
@@ -432,6 +454,9 @@ class SQLiteSessionRepository:
         include_compression_chain: bool = False,
         media_root: str,
     ) -> DeleteManyOutcome:
+        """Delete every existing id like ``delete``, in one transaction; unknown ids are skipped. ``skip_guarded`` keeps
+        a root whose lineage or delegate cascade holds a live lease or live (queued, started or unknown) ledger work;
+        ``include_compression_chain`` expands each id to its compression chain; ``media_root`` as for ``delete``."""
         holder = self._store.holder()
         skipped: list[str] = []
         with refusals(holder):
@@ -442,6 +467,9 @@ class SQLiteSessionRepository:
         return DeleteManyOutcome(deleted=deleted, skipped_guarded=_ids(skipped), removed_ids=_removed(removed))
 
     def delete_empty(self, *, media_root: str) -> tuple[SessionId, ...]:
+        """Delete every ended, unarchived row with no messages whose ledger is idle, orphaning children; a pinned row
+        and the continuations its pinned segment covers are kept (pinned is the durable keep flag every bulk sweep
+        honours); returns the removed ids; ``media_root`` as for ``delete``."""
         holder = self._store.holder()
         with refusals(holder):
             return _removed(delete_empty_sessions(holder, media_root=media_root))
@@ -456,6 +484,10 @@ class SQLiteSessionRepository:
         system_prompt: Optional[str] = None,
         title: Optional[str] = None,
     ) -> SessionRecord:
+        """Insert a bare row only if the id is new and not retired, with the sanitized title (no title source;
+        ``created_source`` and ``profile_name`` unset), in one transaction; returns the row. An existing row raises
+        :class:`SessionExists`, a retired id ``RetiredSessionError('session_deleted')``, a held title
+        :class:`TitleConflict` (nothing kept), an oversized title ``ValueError``."""
         holder = self._store.holder()
         model_config = dict(model_config) if model_config else None
 
@@ -493,16 +525,22 @@ class SQLiteSessionRepository:
         raise RetiredSessionError(session_id, "session_deleted")
 
     def reopen(self, session_id: SessionId) -> None:
+        """Retire never-drained queued prompt rows, freeze markerless legacy reset children as ``_reset_from`` children,
+        clear the end stamp, and un-archive a lineage only the idle sweep archived."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             reopen_session(holder, session_id)
 
     def retire_undrained_queue_rows(self, session_id: SessionId) -> int:
+        """Deactivate the session's still-active user rows marked as never-drained queued prompts; returns how many.
+        ``ended_at`` is untouched."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return int(retire_undrained_queue_rows(holder, session_id) or 0)
 
     def promote_to_reset(self, session_id: SessionId, reason: str = END_REASON_SESSION_RESET) -> bool:
+        """End a live row, or overwrite a recoverable end, with ``reason``; True when written. An empty id or any store
+        failure reads False."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return promote_to_session_reset(holder, session_id, reason)
@@ -510,21 +548,32 @@ class SQLiteSessionRepository:
     def reopen_if_explicitly_closed(
         self, session_id: SessionId, *, provenance: str, patience_s: Optional[float] = None
     ) -> Optional[str]:
+        """Clear an explicit-close stamp (:func:`is_explicit_close_reason`) from an ended row with no continuation
+        child, as a compare-and-swap on the stamp read; returns the reason cleared, else ``None``. ``provenance``
+        labels the store's log line; ``patience_s`` bounds the write wait (exhausted: ``StoreContention``); zero or
+        negative still makes one attempt."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return reopen_if_explicitly_closed(holder, session_id, provenance=provenance, patience_s=patience_s)
 
     def discard_unadmitted(self, session_id: SessionId, *, media_root: str) -> tuple[SessionId, ...]:
+        """Remove a row nobody was admitted against, with its transcript and without retiring the id; returns the
+        removed ids, ``(session_id,)`` when the row existed and empty when nothing was removed. A row with an
+        admission or worker execution takes ``delete`` instead and returns its removed ids, so the caller runs
+        ``after_sessions_removed`` for them as after a ``delete``; ``media_root`` goes to that ``delete``."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return _removed(discard_unadmitted_session(holder, session_id, media_root=media_root))
 
     def set_title_source(self, session_id: SessionId, source: TitleSource) -> bool:
+        """Rewrite the provenance of a titled row; False when untitled or missing."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return set_session_title_source(holder, session_id, source.value)
 
     def retitle_canonical_bot_chat(self, session_id: SessionId, title: str) -> bool:
+        """Move the canonical title off the row: set ``title`` with user provenance and unhide it, only while it is
+        still titled :data:`CANONICAL_BOT_CHAT_TITLE`."""
         holder = self._store.holder()
 
         def write(conn):
@@ -534,16 +583,26 @@ class SQLiteSessionRepository:
             return bool(holder._execute_write(write))
 
     def replace_session_config(self, session_id: SessionId, command: ReplaceSessionConfig) -> None:
+        """Replace ``model_config`` whole and the model when given."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             update_session_meta(holder, session_id, json.dumps(dict(command.model_config)), command.model)
 
     def patch_model_config(self, session_id: SessionId, patch: Mapping[str, Any]) -> None:
+        """Merge ``patch`` into ``model_config``; ``None`` removes a key. No-op for an empty id, an empty patch or a
+        missing row."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             patch_session_model_config(holder, session_id, dict(patch))
 
     def patch_model_config_at_tip(self, session_id: SessionId, patch: Mapping[str, Any]) -> SessionId:
+        """Merge ``patch`` into the LIVE TIP's ``model_config`` and return that tip; ``None`` removes a key.
+
+        A compression rotation carries the parent's keys to the continuation child, so a marker written on an ended
+        segment points at a truncated transcript and, after a later rotation, exists on two rows. This resolves the
+        tip inside its write transaction, the same rule the lineage-aware reads follow
+        (``project_compression_tips``). No-op for an empty id, an empty patch or a missing row (the input id is
+        returned). One transaction per key."""
         holder = self._store.holder()
         tip = session_id
         if not session_id or not patch:
@@ -558,6 +617,16 @@ class SQLiteSessionRepository:
         return SessionId(tip)
 
     def advance_onboarding_run(self, session_id: SessionId, event: Any, *, now: float) -> OnboardingAdvance:
+        """Apply one onboarding event to the run stored under :data:`ONBOARDING_RUN_KEY` at the session's compression
+        tip and store the result, in one write: the update ``_transition`` in ``agent/onboarding_record.py`` makes.
+
+        The tip is resolved inside the write. A stored run record (a dict) takes
+        ``session_rules.onboarding_flow.apply(record, event, Facts.from_stored(record["facts"]), now=now)`` and the
+        step's record is stored; the outcome carries the tip, ``was_active`` (``is_active`` of the record before the
+        event) and the step. Any other stored value is left as it is and the outcome has no step. Without a tip row
+        nothing is written and the outcome is ``session_id=None, was_active=False, step=None``. ``event`` is one of
+        ``session_rules.onboarding_flow``'s event classes; an error ``apply`` raises propagates and leaves the row as
+        it was."""
         holder = self._store.holder()
         outcome: dict[str, Any] = {}
 
@@ -583,11 +652,16 @@ class SQLiteSessionRepository:
         base_url: Optional[str] = None,
         api_mode: Optional[str] = None,
     ) -> None:
+        """Set the model, drop the runtime lock, and with a provider write the whole route at the top level and under
+        ``gateway_runtime``, the nested copy stamped with the model so
+        :func:`persistence.gateway.routing.resume_route` pairs them after a fallback rewrites the model column."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             update_session_model(holder, session_id, model, provider, base_url=base_url, api_mode=api_mode)
 
     def set_runtime_lock(self, session_id: SessionId, lock: RuntimeLock) -> None:
+        """Store the lock under :data:`RUNTIME_LOCK_KEY` with ``updated_at`` now; a lock model that is not ``None``
+        overwrites the model."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             update_session_runtime_lock(holder,
@@ -597,21 +671,28 @@ class SQLiteSessionRepository:
             )
 
     def set_yolo(self, session_id: SessionId, enabled: bool) -> None:
+        """Store the YOLO flag in ``model_config``."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             set_session_yolo(holder, session_id, enabled)
 
     def update_system_prompt(self, session_id: SessionId, system_prompt: Optional[str]) -> None:
+        """Store the system prompt snapshot byte for byte; ``None`` clears it."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             update_system_prompt(holder, session_id, system_prompt)
 
     def request_prompt_refresh(self, session_id: Optional[SessionId] = None) -> int:
+        """Record an operator request that stored system prompts be rebuilt: for every session of the profile, or for
+        ``session_id`` alone when given (the row need not exist). One counter orders both kinds: in one write the new
+        epoch is one past the newest epoch recorded so far, profile-wide or for any session, and it is stored for the
+        profile or the session. Returns the new epoch."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return request_prompt_refresh(holder, session_id)
 
     def update_tool_pin(self, session_id: SessionId, tool_pin: Any) -> None:
+        """Store the ``tools[]`` pin whole; ``None`` clears it."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             update_session_tool_names(holder, session_id, tool_pin)
@@ -625,6 +706,9 @@ class SQLiteSessionRepository:
         *,
         replace_git_meta: bool = False,
     ) -> Optional[int]:
+        """Set the cwd and claim the next git metadata generation, returned. A new cwd or ``replace_git_meta`` replaces
+        both git fields; the same cwd keeps a stored value unless a new one is given. ``None`` for an empty id or cwd
+        or a missing row."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return update_session_cwd(holder, session_id, cwd, git_branch, git_repo_root, replace_git_meta=replace_git_meta)
@@ -637,42 +721,57 @@ class SQLiteSessionRepository:
         git_branch: Optional[str] = None,
         git_repo_root: Optional[str] = None,
     ) -> bool:
+        """Write the non-empty git fields only while ``cwd`` and ``generation`` are still current."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return bool(publish_session_git_metadata(holder, session_id, cwd, generation, git_branch, git_repo_root))
 
     def set_archived(self, session_id: SessionId, archived: bool, *, notify: bool = True) -> ArchiveChange:
+        """Set ``archived`` across the compression lineage and clear ``auto_archived``. Archiving retires the canonical
+        Bot Chat in the same write, whether or not the row was already archived: every lineage row titled
+        :data:`CANONICAL_BOT_CHAT_TITLE` loses its title and title source, and when any does, the whole lineage is
+        un-hidden and a recoverable ``end_reason`` (:data:`RECOVERABLE_END_REASONS`) on it is cleared, ``ended_at``
+        kept."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             changed, archived_ids = set_session_archived(holder, session_id, archived, notify=notify)
         return ArchiveChange(changed=changed, archived_ids=_removed(archived_ids))
 
     def set_pinned(self, session_id: SessionId, pinned: bool) -> bool:
+        """Set ``pinned`` across the lineage; pinning also unhides it unless the row is the hidden canonical Bot Chat."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return bool(set_session_pinned(holder, session_id, pinned))
 
     def set_hidden(self, session_id: SessionId, hidden: bool) -> bool:
+        """Set ``hidden`` across the lineage."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return bool(set_session_hidden(holder, session_id, hidden))
 
     def set_read(self, session_id: SessionId, read: bool = True) -> bool:
+        """Set the ``last_read_at`` watermark across the lineage: now when read, 0 when unread."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return bool(set_session_read(holder, session_id, read))
 
     def unarchive_recoverable(self, session_id: SessionId) -> bool:
+        """Un-archive an archived lineage whose tip ended for a recoverable reason, then clear the tip's end stamp. Any
+        failure reads False."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return unarchive_recoverable_session(holder, session_id)
 
     def backfill_repo_roots(self, cwd_to_root: Mapping[str, str]) -> None:
+        """Record a repo root on rows whose cwd is a key and whose root is unset."""
         holder = self._store.holder()
         with refusals(holder):
             backfill_repo_roots(holder, dict(cwd_to_root))
 
     def backfill_session_owners(self, *, stamp: Optional[str] = None) -> int:
+        """Stamp an owner on rows whose owner is unset or blank; returns how many. ``stamp`` is the owner to write
+        (stripped; blank stamps nothing); ``None`` stamps the store's own profile, so a store with no owner stamps
+        nothing."""
         holder = self._store.holder()
         owner = _own_profile_name(holder) if stamp is None else stamp
         if not owner:
@@ -681,11 +780,13 @@ class SQLiteSessionRepository:
             return int(backfill_null_session_profiles(holder, owner) or 0)
 
     def backfill_acp_session_cwds(self) -> int:
+        """Copy ``model_config.cwd`` into the cwd of ``acp`` rows that lack one; returns how many."""
         holder = self._store.holder()
         with refusals(holder):
             return int(backfill_acp_session_cwd(holder) or 0)
 
     def retag_worker_sessions(self, workspaces_root: str) -> int:
+        """Retag ``cli`` rows at or under the root as ``kanban`` once per root (state-meta gate); returns how many."""
         holder = self._store.holder()
         with refusals(holder):
             return int(retag_kanban_worker_sessions(holder, workspaces_root) or 0)
@@ -698,11 +799,14 @@ class SQLiteSessionRepository:
         description: Optional[str] = None,
         provenance: Optional[str] = None,
     ) -> None:
+        """Stamp ``last_activity_at`` (default now) with its labels when it is newer than the stored stamp. Waits at
+        most the activity patience (``StoreContention``)."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             touch_session_activity(holder, session_id, at, description=description, provenance=provenance)
 
     def clear_activity_labels(self, session_id: SessionId) -> None:
+        """Clear the activity labels and keep the stamp; skips the write when already clear."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             clear_session_activity_labels(holder, session_id)
@@ -710,6 +814,8 @@ class SQLiteSessionRepository:
     # ── reads ──
 
     def get(self, session_id: SessionId) -> Optional[SessionRecord]:
+        """The row, after queued usage is flushed; on a thread running an asyncio event loop the read does not wait for
+        the usage writer and sees the committed totals."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             row = get_session(holder, session_id)
@@ -717,53 +823,68 @@ class SQLiteSessionRepository:
 
     def store_owner(self) -> Optional[str]:
         # The copy reads only the holder's db_path, so the bound path answers without opening the store.
+        """The profile owning this store, from where the store lives: ``default`` for the store at the default Hermes
+        root, the profile's name for one directly under ``<root>/profiles`` with a valid profile name, else ``None``.
+        It is the owner a row created without ``profile_name`` is stamped with. Reads no row and never raises."""
         return _own_profile_name(_DbPathRef(db_path=self._store.store_path))
 
     def resolve_id(self, id_or_prefix: str) -> Optional[SessionId]:
+        """The exact id, else the one id the prefix matches."""
         holder = self._store.holder()
         with refusals(holder):
             found = resolve_session_id(holder, id_or_prefix)
         return SessionId(found) if found else None
 
     def is_kanban_owned(self, session_id: SessionId) -> bool:
+        """Whether any row of the session's resume lineage has ``source`` or ``created_source`` ``kanban``."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return is_kanban_owned_session(holder, session_id)
 
     def declared_scope_identity(self, session_id: SessionId) -> DeclaredScopeIdentity:
+        """``(is_fork_child, source)`` of the row; a missing row reads ``(False, "")``."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             is_fork_child, source = declared_scope_identity(holder, session_id)
         return DeclaredScopeIdentity(is_fork_child=is_fork_child, source=source)
 
     def get_title(self, session_id: SessionId) -> Optional[str]:
+        """The title."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return get_session_title(holder, session_id)
 
     def get_title_source(self, session_id: SessionId) -> Optional[TitleSource]:
+        """The title's provenance; ``None`` when untitled."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return _TITLE_SOURCES.get(get_session_title_source(holder, session_id))
 
     def get_by_title(self, title: str) -> Optional[SessionRecord]:
+        """The row with exactly this title. An archived row titled :data:`CANONICAL_BOT_CHAT_TITLE` reads as absent when
+        its archive is deliberate: not ``auto_archived`` and its compression tip's ``end_reason`` not recoverable
+        (:data:`RECOVERABLE_END_REASONS`)."""
         holder = self._store.holder()
         with refusals(holder):
             row = get_session_by_title(holder, title)
         return session_record(row) if row else None
 
     def resolve_by_title(self, title: str) -> Optional[SessionId]:
+        """The newest ``"<title> #N"`` row, else the exact title; the canonical Bot Chat title resolves exactly, through
+        ``get_by_title``, never to a numbered row."""
         holder = self._store.holder()
         with refusals(holder):
             found = resolve_session_by_title(holder, title)
         return SessionId(found) if found else None
 
     def next_title_in_lineage(self, base_title: str) -> str:
+        """The base title when unused, else ``"<base> #N"`` past the highest number (the unnumbered title counts as #1)."""
         holder = self._store.holder()
         with refusals(holder):
             return get_next_title_in_lineage(holder, base_title)
 
     def title_holder(self, title: str, *, excluding: SessionId) -> Optional[SessionId]:
+        """Another session holding exactly ``title``."""
         holder = self._store.holder()
         if not title:
             return None
@@ -772,36 +893,49 @@ class SQLiteSessionRepository:
         return SessionId(row[0]) if row else None
 
     def get_model_config_value(self, session_id: SessionId, key: str, default: Any = None) -> Any:
+        """One ``model_config`` key, else ``default``."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return get_session_model_config_value(holder, session_id, key, default)
 
     def session_ids_with_model_config_key(self, key: str) -> tuple[SessionId, ...]:
+        """Ids whose ``model_config`` carries ``key``, newest ``started_at`` first."""
         holder = self._store.holder()
         with refusals(holder):
             return _ids(session_ids_with_model_config_key(holder, key))
 
     def recent_model_config_key_ids(self, key: str, limit: int) -> tuple[SessionId, ...]:
+        """The newest *limit* LIVE sessions whose ``model_config`` carries ``key``, newest first.
+
+        Live excludes a compressed root: its continuation child holds the conversation (and carries the key forward),
+        so a listing built on this cannot return the same item twice. The bounded form keeps a marker-backed listing
+        from growing with history."""
         holder = self._store.holder()
         with refusals(holder):
             return _ids(recent_model_config_key_ids(holder, key, limit))
 
     def prompt_refresh_epoch(self, session_id: SessionId) -> int:
+        """The newest refresh epoch that applies to the session: the larger of the profile-wide epoch and the session's
+        own, 0 when neither was requested."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return prompt_refresh_epoch(holder, session_id)
 
     def count_with_stored_prompt(self) -> int:
+        """How many sessions hold a stored system prompt: the ones whose next turn a refresh rebuilds."""
         holder = self._store.holder()
         with refusals(holder):
             return count_sessions_with_stored_prompt(holder)
 
     def delete_targets(self, session_id: SessionId) -> tuple[SessionId, ...]:
+        """What ``delete`` would remove: the session, its local lineage (sorted), its recursive delegate children
+        (sorted); empty when absent."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             return _ids(get_session_delete_targets(holder, session_id))
 
     def is_empty_candidate(self, session_id: SessionId) -> bool:
+        """Whether the row is untitled with no messages and no children."""
         holder = self._store.holder()
         with refusals(holder, session_id), holder._read_ctx() as conn:
             empty = conn.execute(
@@ -812,17 +946,21 @@ class SQLiteSessionRepository:
         return empty is not None
 
     def count_empty(self) -> int:
+        """How many rows ``delete_empty`` selects before its ledger check."""
         holder = self._store.holder()
         with refusals(holder):
             return int(count_empty_sessions(holder))
 
     def lifecycle_statuses(self, session_ids: Sequence[SessionId]) -> Mapping[SessionId, SessionLifecycleStatus]:
+        """Each non-empty id's status from its last transcript row."""
         holder = self._store.holder()
         with refusals(holder):
             statuses = session_lifecycle_statuses(holder, list(session_ids))
         return {SessionId(sid): SessionLifecycleStatus(status) for sid, status in statuses.items()}
 
     def descendants(self, session_id: SessionId) -> tuple[SessionEdge, ...]:
+        """The session and every row reachable over continuation edges (not delegate, branch, reset or tool children);
+        empty when absent."""
         holder = self._store.holder()
         with refusals(holder, session_id), holder._read_ctx() as conn:
             rows = conn.execute(_DESCENDANTS_SQL, (session_id,)).fetchall()
@@ -830,12 +968,15 @@ class SQLiteSessionRepository:
                      for row in rows)
 
     def first_session_started_at(self) -> Optional[float]:
+        """The earliest ``started_at``, ``None`` without rows."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
             row = conn.execute("SELECT MIN(started_at) FROM sessions").fetchone()
         return float(row[0]) if row and row[0] is not None else None
 
     def longest_session_id(self) -> Optional[SessionId]:
+        """The session with the most transcript rows of any visibility; ``None`` only without rows. A store with no
+        transcript names one of its sessions (zero messages); which one among equal counts is unspecified."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
             row = conn.execute(
@@ -845,12 +986,16 @@ class SQLiteSessionRepository:
         return SessionId(row[0]) if row else None
 
     def sessions_in_workspace(self, session_ids: Sequence[SessionId], workspace: str) -> frozenset[SessionId]:
+        """The ids among ``session_ids`` whose row is in ``workspace``, by the rule ``SessionQuery.workspace_key``
+        filters by."""
         holder = self._store.holder()
         with refusals(holder):
             return frozenset(SessionId(sid) for sid in stored_reads.sessions_in_workspace(holder, session_ids, workspace))
 
     def picker_session_facts(self, root_ids: Sequence[SessionId], segment_ids: Sequence[SessionId],
                              reply_ids: Sequence[SessionId]) -> PickerFacts:
+        """The picker's facts in one read: the ``roots`` of ``root_ids``, the picker columns of ``segment_ids`` and the
+        last reply of each of ``reply_ids``."""
         holder = self._store.holder()
         with refusals(holder):
             roots, segments, replies = stored_reads.picker_session_facts(holder, root_ids, segment_ids, reply_ids)
@@ -862,17 +1007,25 @@ class SQLiteSessionRepository:
             last_replies={SessionId(sid): reply for sid, reply in replies.items()})
 
     def subagent_session_ids(self, subagent_id: str, marker_key: str) -> tuple[SessionId, ...]:
+        """Ids of the ``subagent``-sourced sessions whose ``model_config`` holds ``subagent_id`` under ``marker_key``,
+        newest ``started_at`` first (ties: id descending). Proves no ownership."""
         holder = self._store.holder()
         with refusals(holder):
             return tuple(SessionId(sid) for sid in stored_reads.subagent_session_ids(holder, subagent_id, marker_key))
 
     def records_created_surface(self) -> bool:
+        """Whether the store records the creating surface of its sessions (``created_source``); an older store opened
+        read-only may not, and a listing then filters on the raw source
+        (hermes_cli/gateway_session_store.py:404-410)."""
         holder = self._store.holder()
         with refusals(holder):
             rows = holder._read_all("PRAGMA table_info(sessions)")
         return any(row[1] == "created_source" for row in rows)
 
     def last_active(self, session_id: SessionId) -> Optional[float]:
+        """The session's recency, read without the usage flush: the freshest of ``last_activity_at`` and its newest
+        stored message timestamp, each counted only inside the trusted epoch window, else ``started_at`` inside it;
+        None for a missing row or when no cell is trusted."""
         holder = self._store.holder()
         with refusals(holder, session_id), holder._read_ctx() as conn:
             row = conn.execute(
@@ -887,6 +1040,10 @@ class SQLiteSessionRepository:
         compact_rows: bool = False,
         include_preview: bool = True,
     ) -> tuple[SessionListEntry, ...]:
+        """One window of the listing, ordered by ``started_at`` or by the chain's last activity, then the missed pins
+        (archived pins included), then each compression root projected to its tip. Earlier segments of a local reset
+        lineage are left out. Setting ``include_preview=False`` skips per-row message preview subqueries for bulk
+        membership scans."""
         holder = self._store.holder()
         with refusals(holder):
             rows = list_sessions_rich(holder,
@@ -904,6 +1061,7 @@ class SQLiteSessionRepository:
         return tuple(_list_entry(holder, row, compact=compact_rows) for row in rows)
 
     def previews_for(self, session_ids: Sequence[SessionId]) -> dict[SessionId, str]:
+        """Return ``{session_id: preview}`` for the requested ids only (one batched read, empty string when none)."""
         from persistence.sqlite.conversation._store.sessions import session_previews_batch
 
         holder = self._store.holder()
@@ -920,6 +1078,8 @@ class SQLiteSessionRepository:
         skip_launch_stubs: bool = False,
         window: SessionWindow = SessionWindow(limit=20),
     ) -> tuple[SessionRecencyEntry, ...]:
+        """Every row, most recently active first, filtered by source and workspace; ``skip_launch_stubs`` drops rows
+        with no messages and no admission."""
         holder = self._store.holder()
         with refusals(holder):
             rows = search_sessions(holder,
@@ -929,6 +1089,7 @@ class SQLiteSessionRepository:
         return tuple(_recency_entry(row) for row in rows)
 
     def list_row(self, session_id: SessionId) -> Optional[SessionListRow]:
+        """The picker columns of one row."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             row = get_session_list_row(holder, session_id)
@@ -942,6 +1103,7 @@ class SQLiteSessionRepository:
         )
 
     def summary(self, session_id: SessionId, *, compact_rows: bool = False) -> Optional[SessionListEntry]:
+        """One row with the listing facets, unprojected."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             row = get_session_rich_row(holder, session_id, compact_rows=compact_rows)
@@ -956,6 +1118,8 @@ class SQLiteSessionRepository:
         sources: Optional[Sequence[str]] = None,
         exclude_sources: Sequence[str] = (),
     ) -> tuple[SessionListEntry, ...]:
+        """Listed conversations whose id or chain matches ``text``, exact matches first, then prefixes, then substrings,
+        each in recency order; empty for blank text or ``limit <= 0``."""
         holder = self._store.holder()
         with refusals(holder):
             rows = search_sessions_by_id(holder,
@@ -965,6 +1129,7 @@ class SQLiteSessionRepository:
         return tuple(_list_entry(holder, row) for row in rows)
 
     def count_sessions(self, query: SessionCountQuery = SessionCountQuery()) -> int:
+        """How many rows the filters admit."""
         holder = self._store.holder()
         with refusals(holder):
             return int(session_count(holder,
@@ -975,6 +1140,7 @@ class SQLiteSessionRepository:
             ))
 
     def count_at_least(self, minimum: int = 1) -> bool:
+        """Whether at least ``minimum`` rows exist, archived and hidden included."""
         holder = self._store.holder()
         with refusals(holder):
             return session_count_ge(holder, minimum)
@@ -982,6 +1148,7 @@ class SQLiteSessionRepository:
     def count_by_source(
         self, *, include_archived: bool = False, archived_only: bool = False, exclude_children: bool = False
     ) -> Mapping[str, int]:
+        """Row counts per source (empty counts as ``cli``), largest first."""
         holder = self._store.holder()
         with refusals(holder):
             return session_count_by_source(holder,
@@ -991,12 +1158,16 @@ class SQLiteSessionRepository:
     def list_gateway_sessions(
         self, *, platform: Optional[str] = None, active_only: bool = True
     ) -> tuple[SessionRecencyEntry, ...]:
+        """For every routing key the newest-started rows, filtered by platform (ASCII case-insensitive) and liveness,
+        most recently active first."""
         holder = self._store.holder()
         with refusals(holder):
             rows = list_gateway_sessions(holder, platform=platform, active_only=active_only)
         return tuple(_recency_entry(row) for row in rows)
 
     def list_recent_sessions(self, query: RecentBrowseQuery) -> tuple[RecentSessionEntry, ...]:
+        """The latency-bounded recent browse: the most recently active conversations, each projected to its freshest
+        live tip. Past ``timeout_seconds`` raises :class:`RecentBrowseTimeout`."""
         holder = self._store.holder()
         with refusals(holder):
             try:
@@ -1021,6 +1192,7 @@ class SQLiteSessionRepository:
     def list_cron_job_runs(
         self, job_id: str, window: SessionWindow = SessionWindow(limit=20)
     ) -> tuple[CronRunEntry, ...]:
+        """The job's run sessions (legacy ``cron_<job>_`` ids and runs its scheduler admissions name), newest first."""
         holder = self._store.holder()
         with refusals(holder):
             rows = list_cron_job_runs(holder, job_id, limit=_sql_limit(window), offset=window.offset)
@@ -1031,6 +1203,7 @@ class SQLiteSessionRepository:
         )
 
     def cron_run_identity(self, session_id: SessionId) -> Optional[CronRunIdentity]:
+        """The cron job and execution of a run session, else ``None``."""
         holder = self._store.holder()
         with refusals(holder, session_id):
             found = cron_run_identity(holder, session_id)
@@ -1039,6 +1212,7 @@ class SQLiteSessionRepository:
         return CronRunIdentity(cron_job_id=found["cron_job_id"], cron_execution_id=found["cron_execution_id"])
 
     def list_skill_scaffolded_sessions(self, *, limit: int = 200) -> tuple[SkillScaffoldedSession, ...]:
+        """Titled sessions whose first user row with content starts with a skill scaffold, newest first."""
         holder = self._store.holder()
         with refusals(holder):
             rows = list_skill_scaffolded_sessions(holder, limit)
@@ -1048,6 +1222,11 @@ class SQLiteSessionRepository:
     def list_unlinked_telegram_sessions(
         self, *, user_id: str, profile_name: Optional[str] = None, limit: int = 10,
     ) -> tuple[SessionFacetEntry, ...]:
+        """This user's Telegram sessions of one profile bound to no topic, most recently active first. ``profile_name``
+        names the profile, stripped, blank reading as ``default``; ``None`` takes the store's own profile
+        (:meth:`store_owner`, ``default`` when it has none). A row's owner is compared with spaces trimmed, an unset
+        or blank owner reading as ``default``. Before the topic tables exist (no topic verb ran the topic migration)
+        the query is unscoped: every Telegram row of the user, any owner."""
         holder = self._store.holder()
         profile = (_own_profile_name(holder) or "default") if profile_name is None else profile_name
         with refusals(holder):
@@ -1060,6 +1239,7 @@ class SQLiteSessionRepository:
         )
 
     def distinct_session_cwds(self, *, include_archived: bool = False) -> tuple[SessionCwdUsage, ...]:
+        """Every non-blank cwd with its row count and newest stamp."""
         holder = self._store.holder()
         with refusals(holder):
             rows = distinct_session_cwds(holder, include_archived=include_archived)
@@ -1067,6 +1247,12 @@ class SQLiteSessionRepository:
                      for row in rows)
 
     def roster_sessions(self, *, owner_user_id: Optional[str], owner: OwnerRule | None) -> RosterSessions:
+        """In one read: the canonical Bot Chat (unarchived; unless ``owner_user_id`` is ``None``, its stored owner
+        belongs to ``owner_user_id`` under ``owner``, ``session_rules.legacy_local.same_owner``, without a rule only
+        the equal stamp), the newest visible local chat (stored owner equal to ``owner_user_id`` unless it is
+        ``None``), and the freshest worker. A store force-closed under the handle (a profile delete's sweep,
+        ``persistence_assembly.close_stores_under``) raises :class:`persistence.PermanentStoreError` instead of
+        opening again."""
         holder = self._store.holder(reacquire=False)
         with refusals(holder):
             fields = _read_bot_sessions(holder, owner_user_id, owner_user_id is None, owner)
@@ -1081,6 +1267,7 @@ class SQLiteSessionRepository:
         )
 
     def live_listing_facts(self, session_ids: Sequence[SessionId]) -> LiveListingFacts:
+        """The live listing's columns of the given rows and their non-terminal admissions, in one read."""
         holder = self._store.holder()
         ids = json.dumps(list(session_ids))
         with refusals(holder), holder._read_ctx() as conn:

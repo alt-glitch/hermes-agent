@@ -1,4 +1,4 @@
-"""``SessionMaintenance`` on SQLite: the prune selection and delete, the ghost and orphan sweeps, the idle archive,
+"""``SQLiteSessionMaintenance`` on SQLite: the prune selection and delete, the ghost and orphan sweeps, the idle archive,
 backend heartbeats, the export bound, the session projection digest and the retained-worktree reads, each one
 transaction or read through the store holder. The export and import verbs come from ``SessionPortability``.
 
@@ -331,6 +331,11 @@ class SQLiteSessionMaintenance(SessionPortability):
     def prune_sessions(self, older_than_days: Optional[float] = 90, source: Optional[str] = None, *,
                        criteria: PruneCriteria = PruneCriteria(), exclude_active_write_guards: bool = False,
                        media_root: str) -> PruneResult:
+        """Delete the ended rows the whole-lineage selection matches, in one write: a compression ancestor is kept while
+        any continuation after it is not selected; with ``exclude_active_write_guards`` a row under a live turn lease
+        or compression lock is skipped (expired guards are reclaimed); a row whose ledger holds work is skipped;
+        deleted ids are retired. Children of deleted rows are detached, never cascaded. ``criteria.include_open``
+        raises ``ValueError``. ``media_root`` as for ``SQLiteSessionRepository.delete``."""
         filters = asdict(criteria)
         if filters.get("include_open"):
             # Deletion is not reversible, so the ended-session guard is structural here: the
@@ -399,6 +404,9 @@ class SQLiteSessionMaintenance(SessionPortability):
         return PruneResult(count=len(removed_ids), deleted_ids=tuple(SessionId(sid) for sid in removed_ids))
 
     def prune_empty_ghost_sessions(self, *, media_root: str) -> tuple[SessionId, ...]:
+        """Delete every ended, untitled ``GHOST_SESSION_SOURCE`` row that started more than ``GHOST_SESSION_MIN_AGE``
+        ago and holds no message row, skipping rows whose ledger holds work, in one write; return the deleted ids.
+        ``media_root`` as for ``SQLiteSessionRepository.delete``."""
         cutoff = time.time() - 86400
         removed_ids: list[str] = []
         with translated():
@@ -445,6 +453,15 @@ class SQLiteSessionMaintenance(SessionPortability):
         return tuple(SessionId(sid) for sid in removed_ids)
 
     def prune_stale_open_empty_sessions(self, *, media_root: str) -> tuple[SessionId, ...]:
+        """Delete every OPEN row of a ``STALE_OPEN_EMPTY_SOURCES`` source that started more than
+        ``STALE_OPEN_EMPTY_MIN_AGE`` ago, has been equally idle, is untitled and holds no message row, in one write;
+        return the deleted ids. Spared: pinned rows (and continuations of a pinned segment), rows a live turn lease
+        or compression lock guards (expired guards are reclaimed), and rows whose ledger holds work; a local
+        reset/compression conversation is swept only whole, as ``retire_prunable`` fences it. The sources are the
+        fire-driven lifecycles only — a ``cli``/``api_server``/``acp`` row can be a live process's own empty session
+        between turns, so those keep the orphan sweep's close-after-retention semantics. An empty row of a reaped
+        source holds nothing to resume, so unlike the orphan sweep it is deleted outright rather than closed to age
+        another retention window. ``media_root`` as for ``SQLiteSessionRepository.delete``."""
         cutoff = time.time() - STALE_OPEN_EMPTY_MIN_AGE.total_seconds()
         srcs = STALE_OPEN_EMPTY_SOURCES
         removed_ids: list[str] = []
@@ -505,6 +522,13 @@ class SQLiteSessionMaintenance(SessionPortability):
         heartbeat_staleness_seconds: Optional[float] = None,
         heartbeat_ownership_grace_seconds: Optional[float] = None, respect_gateway_heartbeats: bool = True,
     ) -> tuple[SessionId, ...]:
+        """End the open rows of ``sources`` whose ``started_at`` and recency are both older than ``max_idle_seconds``,
+        with ``end_reason = ORPHAN_REAP_END_REASON``, and return their ids. ``max_idle_seconds <= 0`` or no non-empty
+        source returns () without store access. Spared: ``exclude_ids``, pinned rows (and continuations of a pinned
+        segment) under ``exclude_pinned``, rows under a live turn lease or compression lock, and, with
+        ``respect_gateway_heartbeats``, rows a live backend could own (a heartbeat within the staleness window,
+        default ``2 * max_idle_seconds``, whose ``started_at`` is at most the row's ``started_at`` plus the grace,
+        default the staleness). Selection and update are one write."""
         srcs = tuple(s for s in sources if s)
         if max_idle_seconds <= 0 or not srcs:
             return ()
@@ -542,6 +566,11 @@ class SQLiteSessionMaintenance(SessionPortability):
             return tuple(SessionId(sid) for sid in holder._execute_write(_do) or [])
 
     def compact_settled_results(self) -> int:
+        """Compact one bounded batch of the stored results of live sessions' admissions settled more than
+        ``RETRY_HORIZON_S`` ago, as session retirement compacts a deleted session's, in one write: the final
+        response, outcome flags and usage stay, the turn's transcript copies go. A result ages from the first call
+        after its settlement and an admission that is not settled is never touched. Returns the number compacted; 0
+        without a write when nothing is due."""
         with translated():
             holder = self._store.holder()
             with holder._read_ctx() as conn:
@@ -554,6 +583,8 @@ class SQLiteSessionMaintenance(SessionPortability):
     def list_prune_candidates(self, older_than_days: Optional[float] = None, source: Optional[str] = None, *,
                               criteria: PruneCriteria = PruneCriteria(), whole_lineages: bool = False,
                               ) -> tuple[PruneCandidate, ...]:
+        """The matching rows ordered by recency then ``started_at``; ``whole_lineages`` applies the prune's ancestor
+        rule."""
         where, params = _prune_where(older_than_days, source, asdict(criteria), whole_lineages=whole_lineages)
         with translated():
             rows = self._store.holder()._read_all(
@@ -569,6 +600,8 @@ class SQLiteSessionMaintenance(SessionPortability):
 
     def count_prune_matches(self, older_than_days: Optional[float] = None, source: Optional[str] = None, *,
                             criteria: PruneCriteria = PruneCriteria(), pinned_only: bool = False) -> int:
+        """The number of rows ``list_prune_candidates`` would return without ``whole_lineages``; ``pinned_only`` counts
+        only rows carrying the pin themselves, pinned rows included."""
         filters = asdict(criteria)
         if pinned_only:
             filters["include_pinned"] = True
@@ -581,6 +614,8 @@ class SQLiteSessionMaintenance(SessionPortability):
 
     def count_open_prune_matches(self, older_than_days: Optional[float] = None, source: Optional[str] = None, *,
                                  criteria: PruneCriteria = PruneCriteria()) -> int:
+        """The number of open rows the same selection would match with only the ended guard inverted; 0 without a read
+        when ``criteria.include_open`` is set."""
         filters = asdict(criteria)
         if filters.get("include_open"):
             return 0
@@ -596,6 +631,11 @@ class SQLiteSessionMaintenance(SessionPortability):
     def prune_reclaim_estimate(self, older_than_days: Optional[float], source: Optional[str] = None, *,
                                criteria: PruneCriteria = PruneCriteria(), whole_lineages: bool = True,
                                measure_total_bytes: bool = True) -> PruneReclaimEstimate:
+        """The prune's selection counted against every row, then, only when it selects a row, the stored size of the
+        selected rows' messages and, with ``measure_total_bytes``, of every message row
+        (hermes_cli/prune_advisor.py:171-191). The selection and its cutoff are built once, as
+        ``list_prune_candidates`` builds them. A message row's size is the summed stored length of its text and
+        binary fields; active and inactive rows both count. A negative ``older_than_days`` raises ``ValueError``."""
         where, params = _prune_where(older_than_days, source, asdict(criteria), whole_lineages=whole_lineages)
         prunable_bytes, total_bytes = 0, None
         with translated():
@@ -617,6 +657,9 @@ class SQLiteSessionMaintenance(SessionPortability):
                                     total_bytes=None if total_bytes is None else int(total_bytes))
 
     def list_idle_archive_candidates(self, idle_days: float, *, exclude_pinned: bool = True) -> tuple[SessionId, ...]:
+        """The unarchived lineage tips (``end_reason`` not ``compression``) whose recency is older than ``idle_days``,
+        ordered by ``started_at``; pinned rows and continuations of a pinned segment are left out under
+        ``exclude_pinned``, and the hidden canonical Bot Chat always. A negative ``idle_days`` returns ()."""
         if idle_days is None or idle_days < 0:
             return ()
         cutoff = time.time() - float(idle_days) * 86400.0
@@ -637,6 +680,8 @@ class SQLiteSessionMaintenance(SessionPortability):
     def auto_archive_lineage(self, session_id: SessionId) -> bool:
         # A row already archived keeps its provenance, so a deliberately archived ancestor is never relabelled
         # as sweep-owned (SQLite evaluates every SET expression against the pre-update row).
+        """The idle sweep's archive of one match: archive the session's compression lineage in one write, stamping
+        ``auto_archived`` only on rows this call archives. True when the lineage exists."""
         with translated():
             holder = self._store.holder()
             return bool(holder._execute_write(
@@ -649,6 +694,8 @@ class SQLiteSessionMaintenance(SessionPortability):
 
     def register_backend_heartbeat(self, *, backend_id: str, pid: int, started_at: float,
                                    last_heartbeat: Optional[float] = None, profile: str = "", host: str = "") -> None:
+        """Upsert this backend's liveness row by ``backend_id``; ``last_heartbeat`` None stamps now. An empty
+        ``backend_id`` writes nothing."""
         if not backend_id:
             return
         ts = time.time() if last_heartbeat is None else float(last_heartbeat)
@@ -661,6 +708,8 @@ class SQLiteSessionMaintenance(SessionPortability):
                 (str(backend_id), int(pid), float(started_at), ts, str(profile), str(host)))
 
     def clear_backend_heartbeat(self, backend_id: str) -> bool:
+        """Delete the heartbeat row of ``backend_id``; True when a row was deleted. An empty id returns False without a
+        write."""
         if not backend_id:
             return False
         with translated():
@@ -670,6 +719,9 @@ class SQLiteSessionMaintenance(SessionPortability):
     # ── read-only probes ──────────────────────────────────────────────────
 
     def assert_export_safe(self, session_id: SessionId, max_messages: int) -> int:
+        """The session's stored message rows (every visibility) counted up to ``max_messages + 1``; above
+        ``max_messages`` raises ``ExportTooLarge(session_id, message_count, limit)``. ``max_messages == 0`` returns 0
+        without a read; a negative value raises ``ValueError``."""
         if max_messages < 0:
             raise ValueError("max_messages must be non-negative")
         if max_messages == 0:
@@ -685,6 +737,8 @@ class SQLiteSessionMaintenance(SessionPortability):
         return message_count
 
     def session_projection_revision(self, *, busy_timeout_s: float = 0.05) -> Optional[tuple[int, int]]:
+        """Opaque, comparable session-list revision and store generation stamp; None if the store keeps none (use
+        ``session_projection_digest``)."""
         with translated(), self._store.holder()._read_ctx_with_timeout(busy_timeout_s) as conn:
             own_snapshot = not conn.in_transaction
             if own_snapshot:
@@ -711,6 +765,9 @@ class SQLiteSessionMaintenance(SessionPortability):
                     conn.rollback()
 
     def session_projection_digest(self, *, busy_timeout_s: float = 0.05) -> Optional[tuple[tuple[str, ...], bytes]]:
+        """The ``SESSION_PROJECTION_FIELDS`` the store has and a 16-byte digest over those columns of every row ordered
+        by id (tui_gateway/change_watcher.py:205-262); None when the store has no sessions table. Contention past
+        ``busy_timeout_s`` raises ``StoreContention``."""
         with translated(), self._store.holder()._read_ctx_with_timeout(busy_timeout_s) as conn:
             available = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
             fields = tuple(field for field in SESSION_PROJECTION_FIELDS if field in available)
@@ -725,6 +782,8 @@ class SQLiteSessionMaintenance(SessionPortability):
             return fields, digest.digest()
 
     def retained_tree_is_live(self, worktree_path: str, *, pending_only: bool = False) -> bool:
+        """Whether a session whose cwd is the tree or below it has a non-terminal admission, or (without
+        ``pending_only``) any message (hermes_cli/worktree_ops.py:886-907)."""
         inside = _inside_tree(worktree_path)
         with translated(), self._store.holder()._read_ctx_with_timeout(_WORKTREE_READ_BUSY_S) as conn:
             conn.create_function("hermes_inside_tree", 1, inside, deterministic=True)
@@ -739,6 +798,9 @@ class SQLiteSessionMaintenance(SessionPortability):
         return row is not None
 
     def tree_served_sessions(self, worktree_path: str) -> TreeServeFacts:
+        """Whether a session inside the tree is open or has an active ``loop:``, ``heartbeat:`` or ``goal:`` state row
+        (a row that is not JSON, or has no status, counts as active); when not served, the chat ids of the sessions
+        inside it (hermes_cli/worktree_ops.py:804-835)."""
         with translated(), self._store.holder()._read_ctx_with_timeout(_WORKTREE_READ_BUSY_S) as conn:
             conn.create_function("hermes_inside_tree", 1, _inside_tree(worktree_path), deterministic=True)
             try:

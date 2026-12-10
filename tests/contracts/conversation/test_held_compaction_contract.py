@@ -1,6 +1,6 @@
 """Contract suite for compaction's held-row identity and coverage proof.
 
-Backend cases run on every registered backend through ``MessageRepository.compact`` and read the outcome back through the public transcript views, so a backend that resolves carried identity differently, proves coverage differently, or drops the unseen rows fails on the backend that did it. The record-validation case checks held records and their wire payloads without a backend. The worker composite forwards the same two arguments; its transcript and receipt-replay case lives in ``tests/contracts/workers/test_worker_compaction_contract.py``.
+Backend cases run on every registered backend through ``SQLiteMessageRepository.compact`` and read the outcome back through the public transcript views, so a backend that resolves carried identity differently, proves coverage differently, or drops the unseen rows fails on the backend that did it. The record-validation case checks held records and their wire payloads without a backend. The worker composite forwards the same two arguments; its transcript and receipt-replay case lives in ``tests/contracts/workers/test_worker_compaction_contract.py``.
 """
 
 from __future__ import annotations

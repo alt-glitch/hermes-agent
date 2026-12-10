@@ -1,4 +1,4 @@
-"""Contract cases for the ``SessionRepository`` verbs for queue-row retirement, the canonical Bot Chat title, ownership and scope reads, title holders, config-key scans, the empty-candidate probe, the picker and live-listing rows, the roster, the bounded search, and the store-wide firsts.
+"""Contract cases for the ``SQLiteSessionRepository`` verbs for queue-row retirement, the canonical Bot Chat title, ownership and scope reads, title holders, config-key scans, the empty-candidate probe, the picker and live-listing rows, the roster, the bounded search, and the store-wide firsts.
 
 Every case seeds through public protocol operations and observes through public reads; the rules are the ``persistence/conversation/sessions.py`` docstrings.
 """

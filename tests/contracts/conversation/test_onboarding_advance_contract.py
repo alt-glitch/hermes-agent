@@ -1,4 +1,4 @@
-"""Contract cases for ``SessionRepository.advance_onboarding_run``: one onboarding event applied to the run stored at the compression tip and written back in one write.
+"""Contract cases for ``SQLiteSessionRepository.advance_onboarding_run``: one onboarding event applied to the run stored at the compression tip and written back in one write.
 
 Every expected step is ``session_rules.onboarding_flow.apply`` on the stored record.
 """

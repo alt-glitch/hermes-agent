@@ -1,4 +1,4 @@
-"""Contract cases for the delegation-ledger verbs of ``CoordinationRepository``.
+"""Contract cases for the delegation-ledger verbs of ``SQLiteCoordinationRepository``.
 
 The clock is pinned through ``time.time`` so ages and windows are exact; the owner probe arrives as data (``dead_owners``), so no case needs a dead process. Record validation is pinned without a backend.
 """

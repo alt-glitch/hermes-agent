@@ -1,4 +1,4 @@
-"""Contract suite for ``SessionBindingRepository.reserve`` and ``receipt``.
+"""Contract suite for ``SQLiteSessionBindingRepository.reserve`` and ``receipt``.
 
 Backend cases exercise public repository operations; record validation constructs commands without a backend. The reservation is one write: the positive cases assert the reserved row through the sessions capability and the route through the routing capability together with the receipt. Refusals are ``AuthorityRefusal`` with their reason codes.
 

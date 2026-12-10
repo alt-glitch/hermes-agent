@@ -1,4 +1,4 @@
-"""Contract cases for ``LineageRepository``.
+"""Contract cases for the ``lineage`` repository.
 
 Every case runs against every registered backend. Fixtures build lineage shapes through the sessions and messages contract verbs, with lineage publication and coordination leases in the compression-write cases below: a compression continuation is ``end(parent, "compression")`` followed by ``create(child, parent_session_id=parent)``; a fork is ``create(..., lineage_kind=BRANCH|DELEGATE)`` or ``source="tool"``; a reset continuation is ``promote_to_reset(parent)`` followed by a child on the same ``session_key``.
 """
@@ -14,7 +14,7 @@ from typing import Optional
 import pytest
 
 from persistence import CompressionBusy, CompressionPublishRefused, Conflict, MessageId, RowVisibility, SessionId
-from persistence.conversation.lineage import CompressionChild, LineageRepository
+from persistence.conversation.lineage import CompressionChild
 from persistence.conversation.messages import NewMessage, RowDisposition, TranscriptRead, TranscriptView
 from persistence.conversation.sessions import AUTOMATIC_END_REASONS, NewSession, SessionLineageKind
 from tests.contracts._concurrency import run_concurrently
@@ -47,11 +47,6 @@ def _chain(backend, scope, *ids: str) -> None:
 
 
 # ── protocol + input shape ────────────────────────────────────────────────────
-
-
-def test_repository_satisfies_protocol(backend, scope_a):
-    # CONTRACT: the assembled attribute presents every verb of the family.
-    assert isinstance(backend.open(scope_a).lineage, LineageRepository)
 
 
 def test_empty_id_projects_like_an_unknown_id(backend, scope_a):

@@ -1,4 +1,4 @@
-"""``HostedRoomRepository`` on SQLite: hosted room owners, transport bindings and member sessions in the bound
+"""``SQLiteHostedRoomRepository`` on SQLite: hosted room owners, transport bindings and member sessions in the bound
 profile's ``state.db`` through the store holder, and the rooms and their event log in the file ``placement`` names,
 each write one transaction."""
 
@@ -531,12 +531,18 @@ class SQLiteHostedRoomRepository:
     # ── writes on state.db ──────────────────────────────────────────────────
 
     def claim_owner(self, *, epoch: int, room_id: str, actor: str, owner: OwnerRule | None) -> None:
+        """One write on the bound profile's store: the epoch fence (:class:`persistence.FenceStale`), then the stored
+        owner must belong to ``actor`` under ``owner`` (``session_rules.legacy_local.same_owner``; without a rule
+        only the equal stamp), else ``AuthorityRefusal('permission_denied')``. Writes nothing."""
         with translated():
             self._store.holder()._execute_write(
                 lambda conn: _claim_owner_locked(conn, epoch, room_id, actor, owner, create=False))
 
     # Binds the session's transport once; a different binding for the same session is refused.
     def bind_transport(self, *, epoch: int, session_id: str, binding: str) -> None:
+        """One write on the bound profile's store: the epoch fence, then insert-if-absent of the caller-encoded
+        ``binding`` for ``session_id``; a different stored text (byte-exact) refuses
+        ``AuthorityRefusal('permission_denied')`` and an identical one is a no-op."""
         key = TRANSPORT_PREFIX + session_id
 
         def persist(conn: sqlite3.Connection) -> None:
@@ -550,6 +556,8 @@ class SQLiteHostedRoomRepository:
 
     # Titles and hides a room session; a title another session holds raises ``TitleConflict``.
     def label_room_session(self, *, epoch: int, session_id: str, title: str) -> None:
+        """One write: the epoch fence, then the session row's title becomes ``title`` verbatim and the row is hidden; a
+        missing row writes nothing; a title another session holds refuses :class:`persistence.TitleConflict`."""
         def label(conn: sqlite3.Connection) -> None:
             _epoch(conn, epoch)
             try:
@@ -566,6 +574,9 @@ class SQLiteHostedRoomRepository:
 
     # Creates the hidden ``bot_room`` session of a room member, or accepts the one there with the same title.
     def ensure_room_member_session(self, *, session_id: str, title: str) -> str:
+        """One write: an existing row must carry ``title`` and source ``bot_room``, else :class:`HostedRoomRefusal`;
+        otherwise the sanitized title held by another session refuses :class:`HostedRoomRefusal`, else a hidden
+        ``bot_room`` row is inserted. Returns ``session_id``."""
         def atomic(conn: sqlite3.Connection) -> str:
             row = conn.execute("SELECT id, title, source FROM sessions WHERE id=?", (session_id,)).fetchone()
             if row is not None:
@@ -586,6 +597,9 @@ class SQLiteHostedRoomRepository:
 
     # Appends ``home`` to the member's recorded homes unless it is there.
     def record_member_home(self, *, room_id: str, member_id: str, home: str) -> None:
+        """One write on the bound profile's store: ``home`` joins the member's recorded homes, after those already
+        recorded, unless it is one of them. ``disband_room`` with ``placement='profile'`` forgets the room's recorded
+        homes."""
         key = _member_homes_key(room_id, member_id)
 
         def write(conn: sqlite3.Connection) -> None:
@@ -599,6 +613,11 @@ class SQLiteHostedRoomRepository:
 
     # Drops this member's attempt homes whose attempt is over, then records ``home`` unless one is (first wins).
     def record_attempt_home(self, *, room_id: str, member_id: str, task_id: str, generation: int, home: str) -> None:
+        """One write on the bound profile's store: first drop this member's attempt homes whose attempt is over (the
+        driver task row on the profile placement is gone, at another execution generation, or outside ``running``,
+        ``stopping``, ``deferred`` and ``indeterminate``), then record ``home`` for the attempt ``(task_id,
+        generation)`` unless one is recorded (the first home wins). ``disband_room`` with ``placement='profile'``
+        forgets them with the member homes."""
         key = _attempt_home_key(room_id, member_id, task_id, generation)
 
         def write(conn: sqlite3.Connection) -> None:
@@ -614,6 +633,16 @@ class SQLiteHostedRoomRepository:
     # Creates a room or replays an identical one, adopting a room whose authority is ``legacy``; with ``owner``,
     # the owner claim commits in the same transaction.
     def create_room(self, *, placement: HostedPlacement, room_id: str, name: str, members: Sequence[Mapping[str, JsonValue]], authority_gateway_id: str, owner: HostedOwnerClaim | None = None, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Create a room, or return the identical existing room idempotently, in one write.
+
+        Order: payload validation (``HostedRoomError``); with ``owner`` (``placement='profile'`` only), the owner
+        claim in the same transaction (epoch fence; an absent owner key is inserted when neither a room nor a retired
+        id holds ``room_id``, else the stored owner must belong to ``owner.actor`` under ``owner.rule``, as
+        ``claim_owner`` reads it, or ``AuthorityRefusal('permission_denied')``); a retired id or a disbanded row
+        refuses ``RoomConflictError('room_id belongs to a disbanded room')``; an existing room returns with
+        ``idempotent=True`` when name and members match (a ``'legacy'`` room is adopted at the next epoch with an
+        ``authority.claimed`` event, ``adopted`` and ``claim_event``), else ``RoomConflictError``; the active-room
+        cap (256); the insert. The claim and the room commit or roll back together."""
         room_id = _room_id(room_id)
         name = _validate_room_name(name)
         normalized_members, members_json = _validate_members(members)
@@ -660,6 +689,10 @@ class SQLiteHostedRoomRepository:
 
     # Renames the room and logs ``room.renamed``; the same event id with the same name replays.
     def rename_room(self, *, placement: HostedPlacement, room_id: str, event_id: str, name: str, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Rename a live room and append its ``room.renamed`` event in one write. A missing or disbanded room refuses
+        ``RoomNotFoundError`` (``RoomHistoryExpiredError`` for a retired id with no row); an existing ``event_id``
+        replays with ``idempotent=True`` when it is the same rename, else ``EventConflictError``. Returns the room
+        with ``latest_seq`` and ``event``."""
         now = _now(now)
         actor_json = _system_actor_json("room-control")
         payload_json = _payload_json({"name": name})
@@ -692,6 +725,7 @@ class SQLiteHostedRoomRepository:
     def replace_members(self, *, placement: HostedPlacement, room_id: str, event_id: str,
                         members: list[dict[str, JsonValue]], expected_revision: int, expected_latest_seq: int,
                         authority_gateway_id: str, authority_epoch: int, ready: bool) -> Mapping[str, JsonValue]:
+        """Replace the roster and append its before/after event in one fenced write."""
         members, members_json = _validate_members(members)
         now = _now(None)
         kind = "room.members_changed"
@@ -736,6 +770,15 @@ class SQLiteHostedRoomRepository:
 
     # The caller validates the event first. Appends it under the room's authority; the same id and content replays.
     def append_event(self, *, placement: HostedPlacement, room_id: str, event_id: str, kind: str, actor: Mapping[str, str], payload: Mapping[str, JsonValue], authority_gateway_id: str, authority_epoch: int, expected_latest_seq: int | None = None, control_reserve: bool = False, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Append one immutable event at the room's next sequence in one write.
+
+        Order: a stored ``event_id`` replays with ``idempotent=True`` when kind, actor, epoch and payload equal it
+        (even after the room moved or disbanded), else ``EventConflictError``; the live room (``RoomNotFoundError``,
+        ``RoomHistoryExpiredError``); the authority (``AuthorityConflictError('stale hosted room authority')``);
+        ``expected_latest_seq`` (``EventCursorConflictError``); message attachments; the room and gateway capacity
+        (``HostedRoomError``; control kinds use the reserve, and so does a ``gateway`` actor's event with
+        ``control_reserve``, so a room whose log is full can still say why); insert and sequence advance. Returns the
+        event with ``actor`` as given."""
         normalized_actor = dict(actor)
         actor_json = _actor_json(normalized_actor)
         payload_json = _payload_json(dict(payload))
@@ -749,6 +792,17 @@ class SQLiteHostedRoomRepository:
     # The caller validates the room, event id and authority first; the omitted routing, the record's rules, the lead
     # check and the retry comparison all resolve inside the append's write.
     def save_room_settings(self, *, placement: HostedPlacement, room_id: str, event_id: str, purpose: str, notes: str, routing: str | None, lead_member_id: str | None, seated_member_ids: Collection[str], authority_gateway_id: str, authority_epoch: int, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Append the room's settings as one ``room.context_set`` event by the system actor ``room-control``, resolving
+        what the save omits inside the same write.
+
+        Order: an omitted (None) ``routing`` or ``lead_member_id`` takes its value from the settings event stored
+        under ``event_id`` (a retried save), else from the room's newest settings event, else ``everyone`` and no
+        lead; ``session_rules.hosted_rooms.validate_context`` normalizes the resolved record (``HostedRoomError``);
+        with no event stored under ``event_id``, ``lead`` routing whose lead is not in ``seated_member_ids`` refuses
+        ``HostedRoomError('the lead must be a member of this Group Chat')``; then ``append_event``'s steps with the
+        record as payload, where a retried save is compared in its stored event's own fields
+        (``session_rules.hosted_rooms.retry_fields``: a field that event lacks counts only off its default). Returns
+        ``{context, event}``: the resolved record and the event."""
         actor = dict(_CONTEXT_ACTOR)
         actor_json = _actor_json(actor)
         seated = frozenset(seated_member_ids)
@@ -780,6 +834,13 @@ class SQLiteHostedRoomRepository:
     # The caller validates the arguments first. Disbands the room under its authority once no unexpired held grant
     # remains, retires its id, forgets its member homes and prunes; a room already disbanded or retired replays.
     def disband_room(self, *, placement: HostedPlacement, room_id: str, expected_gateway_id: str, expected_epoch: int, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Tombstone a room permanently and idempotently in one write: replays bypass the fence (a retired id with no
+        row returns ``history_expired``; a disbanded row returns its tombstone and stored event); then the authority;
+        a held owed revoke of the room expiring after ``now`` refuses ``RoomHeldGrantsPendingError('Group chat grants
+        still need revoking; retry Disband.')``, and the room's expired held rows are deleted; then the
+        ``room.disbanded`` event, the fenced update, the retired id, the room's recorded member and attempt homes
+        forgotten (``record_member_home``, ``record_attempt_home``; only the profile placement holds them) and the
+        retention prune. Returns ``{room_id, disbanded_at, idempotent, event}``."""
         now = _now(now)
 
         def write(conn: sqlite3.Connection) -> dict[str, Any]:
@@ -815,6 +876,10 @@ class SQLiteHostedRoomRepository:
 
     # Inserts the claim, or takes over an expired one; true when ``owner`` holds it after the write.
     def claim_router_call(self, *, placement: HostedPlacement, room_id: str, discussion_event_id: str, owner: str, expires_at: float, now: float | None = None) -> bool:
+        """Take the one router-call claim of ``(room_id, discussion_event_id)`` for ``owner`` until ``expires_at``, in
+        one write: inserted when absent, taken over when the stored claim expired at ``now``, else left to its
+        holder. True when ``owner`` holds the claim after the write. Claims are liveness state: a hand-off or a
+        pre-isolation import never copies them."""
         timestamp = _now(now)
 
         def write(conn: sqlite3.Connection) -> bool:
@@ -830,6 +895,7 @@ class SQLiteHostedRoomRepository:
 
     # Deletes the claim while ``owner`` holds it.
     def release_router_call(self, *, placement: HostedPlacement, room_id: str, discussion_event_id: str, owner: str) -> None:
+        """Delete the claim of ``(room_id, discussion_event_id)`` in one write, only while ``owner`` holds it."""
         def write(conn: sqlite3.Connection) -> None:
             conn.execute(_ROUTER_CLAIMS_DDL)
             conn.execute("DELETE FROM hosted_room_router_claims WHERE room_id=? AND discussion_event_id=? AND owner=?",
@@ -839,6 +905,8 @@ class SQLiteHostedRoomRepository:
 
     # Purges disbanded rooms past retention or beyond the tombstone cap.
     def prune_disbanded_rooms(self, *, placement: HostedPlacement, now: float | None = None) -> int:
+        """Purge disbanded rooms past the 90-day retention or beyond the newest 512 tombstones, with their dependent
+        rows, keeping their retired ids. Returns the purged room count."""
         timestamp = _now(now)
         with translated():
             return self._files._hosted_write(
@@ -848,23 +916,30 @@ class SQLiteHostedRoomRepository:
 
     # The room's recorded owner, or None.
     def owner(self, room_id: str) -> str | None:
+        """The stored owner of ``room_id`` in the bound profile's store, or None."""
         with translated(), self._store.holder()._read_ctx() as conn:
             row = conn.execute('SELECT value FROM state_meta WHERE key=?', (OWNER_PREFIX + room_id,)).fetchone()
         return None if row is None else row[0]
 
     # The ids of every room with a recorded owner.
     def owned_rooms(self) -> frozenset[str]:
+        """Every room id with a stored owner in the bound profile's store."""
         with translated(), self._store.holder()._read_ctx() as conn:
             return frozenset(r[0][len(OWNER_PREFIX):] for r in conn.execute(
                 'SELECT key FROM state_meta WHERE key LIKE ?', (OWNER_PREFIX + '%',)))
 
     # Probes the owner key with a short lock wait and no schema step.
     def probe_room_owner(self, room_id: str) -> bool:
+        """Whether the bound profile's store holds an owner for ``room_id``, without creating, migrating or waiting:
+        False when that store, or the part of it that keeps owners, does not exist yet; a store failure raises
+        ``RoomProbeUnavailableError('native room ownership is temporarily unavailable')``."""
         return _probe(self._files.path("profile"), "state_meta", "SELECT 1 FROM state_meta WHERE key=? LIMIT 1",
                       (OWNER_PREFIX + room_id,), "native room ownership is temporarily unavailable")
 
     # The member's recorded homes in the order they were first recorded.
     def member_homes(self, *, room_id: str, member_id: str) -> tuple[str, ...]:
+        """The member's recorded homes in the bound profile's store, in the order they were first recorded; ``()`` when
+        none."""
         with translated(), self._store.holder()._read_ctx() as conn:
             row = conn.execute('SELECT value FROM state_meta WHERE key=?',
                                (_member_homes_key(room_id, member_id),)).fetchone()
@@ -872,6 +947,8 @@ class SQLiteHostedRoomRepository:
 
     # The home recorded for one attempt, or None.
     def attempt_home(self, *, room_id: str, member_id: str, task_id: str, generation: int) -> str | None:
+        """The home recorded for the attempt ``(task_id, generation)`` of this member, whatever its task's status, or
+        None."""
         with translated(), self._store.holder()._read_ctx() as conn:
             row = conn.execute('SELECT value FROM state_meta WHERE key=?',
                                (_attempt_home_key(room_id, member_id, task_id, generation),)).fetchone()
@@ -879,12 +956,16 @@ class SQLiteHostedRoomRepository:
 
     # The homes of this member's attempts still stopping or deferred.
     def stopping_attempt_homes(self, *, room_id: str, member_id: str) -> tuple[str, ...]:
+        """In one read, the homes recorded for this member's attempts whose driver task row on the profile placement is
+        still that attempt (same execution generation) in ``stopping`` or ``deferred``; each may still answer for its
+        Stop."""
         with translated(), self._store.holder()._read_ctx() as conn:
             found = _attempt_homes(conn, room_id, member_id, _STOPPING)
         return tuple(dict.fromkeys(home for home, live in found.values() if live))
 
     # The session's transport binding, or None.
     def transport_binding(self, session_id: str) -> str | None:
+        """The stored transport binding text for ``session_id``, or None."""
         with translated(), self._store.holder()._read_ctx() as conn:
             stored = conn.execute('SELECT value FROM state_meta WHERE key=?',
                                   (TRANSPORT_PREFIX + session_id,)).fetchone()
@@ -892,6 +973,9 @@ class SQLiteHostedRoomRepository:
 
     # The member check after the epoch fence, on one read of ``state.db``.
     def member_authorized(self, guard: HostedMemberGuard, *, epoch: int, operation: str) -> bool:
+        """The hosted member check as one read on the bound profile's store: the epoch fence (``FenceStale``), then
+        owner key, live room, room authority, seated local member, ``guard.home_current``, then, with ``guard.task``,
+        the task row's identity, generation, target and a status ``operation`` allows. False on any mismatch."""
         with translated(), self._store.holder()._read_ctx() as conn:
             _epoch(conn, epoch)
             return _member_authorized_locked(conn, guard, operation=operation)
@@ -900,6 +984,8 @@ class SQLiteHostedRoomRepository:
 
     # The caller validates the arguments first; rooms by most recent update.
     def list_rooms(self, *, placement: HostedPlacement, include_disbanded: bool = False, limit: int = 500, offset: int = 0) -> list[Mapping[str, JsonValue]]:
+        """One page of rooms, live only unless ``include_disbanded``, ordered by ``updated_at`` descending then
+        ``room_id``; each with ``latest_seq``."""
         def read(conn: sqlite3.Connection) -> list[sqlite3.Row]:
             return conn.execute(
                 f"""SELECT {_ROOM_COLUMNS} FROM hosted_rooms WHERE disbanded_at IS NULL OR ?
@@ -911,6 +997,8 @@ class SQLiteHostedRoomRepository:
 
     # The caller validates the arguments first; the room view with the claim event of its current epoch, if any.
     def room_state(self, *, placement: HostedPlacement, room_id: str, include_disbanded: bool = False) -> Mapping[str, JsonValue]:
+        """One room with ``latest_seq`` and, when one exists, ``authority_claim``: the newest ``authority.claimed``
+        event at the room's epoch. ``RoomNotFoundError`` or ``RoomHistoryExpiredError``."""
         def read(conn: sqlite3.Connection) -> tuple[sqlite3.Row, sqlite3.Row | None]:
             row = _room_row(
                 conn,
@@ -926,12 +1014,18 @@ class SQLiteHostedRoomRepository:
         return {**_room_from_row(row), **({"authority_claim": _event_from_row(claim_row)} if claim_row is not None else {})}
 
     def read_events(self, *, placement: HostedPlacement, room_id: str, since_seq: int = 0, limit: int = 100, include_disbanded: bool = False) -> Mapping[str, JsonValue]:
+        """A monotonic log page after ``since_seq`` within the 2 MiB page budget: ``{events, cursor, latest_seq,
+        has_more, authority}``. ``since_seq`` past the log refuses ``HostedRoomError('since_seq is ahead of the
+        hosted room log')``."""
         with translated():
             return self._files._hosted_read(placement, lambda conn: read_events_page(
                 conn, room_id=room_id, since_seq=since_seq, limit=limit, include_disbanded=include_disbanded))
 
     # The caller validates the arguments first; probes for a live room with a short lock wait and no schema step.
     def probe_hosted_room(self, *, placement: HostedPlacement, room_id: str) -> bool:
+        """Whether a live room exists, without creating, migrating or waiting: False when the placement's store, or the
+        part of it that keeps rooms, does not exist yet; a store failure raises ``RoomProbeUnavailableError('hosted
+        room ownership is temporarily unavailable')``."""
         return _probe(
             self._files.path(placement), "hosted_rooms",
             "SELECT 1 FROM hosted_rooms WHERE room_id=? AND disbanded_at IS NULL LIMIT 1",
@@ -939,11 +1033,14 @@ class SQLiteHostedRoomRepository:
 
     # The caller validates the arguments first; one read of the log on the kind index.
     def latest_event_payload(self, *, placement: HostedPlacement, room_id: str, kind: str, before_seq: int | None = None) -> Mapping[str, JsonValue] | None:
+        """The payload of the room's newest event of ``kind``, of the newest below ``before_seq`` when given, or None.
+        One read of the event log that reads no room row, so a room the placement's store does not hold has none."""
         with translated():
             return self._files._hosted_read(placement, lambda conn: _latest_payload(conn, room_id, kind, before_seq))
 
     # The caller validates the arguments first; the stored event, or None.
     def event_by_id(self, *, placement: HostedPlacement, room_id: str, event_id: str) -> Mapping[str, JsonValue] | None:
+        """The event stored under ``event_id`` in the room, live or disbanded, or None."""
         with translated():
             row = self._files._hosted_read(placement, lambda conn: _load_event(conn, room_id, event_id))
         return None if row is None else _event_from_row(row)
@@ -952,21 +1049,38 @@ class SQLiteHostedRoomRepository:
 
     # A write, as main's: it creates the hand-off table before it reads.
     def fenced_room_ids(self, *, handoff_gateway_id: str) -> frozenset[str]:
+        """The live rooms of the install-wide store whose authority is ``handoff_gateway_id`` and whose id the hand-off
+        record does not hold."""
         with translated():
             return self._files._hosted_write(
                 "shared", lambda conn: _fenced_room_ids(conn, handoff_gateway_id), immediate=True)
 
     def record_room_handoff(self, *, room_ids: Collection[str], now: float | None = None) -> None:
+        """One write on the install-wide store: each id joins the hand-off record at ``now``; an id already recorded
+        keeps its first time."""
         timestamp = _now(now)
         with translated():
             self._files._hosted_write(
                 "shared", lambda conn: _record_handoff(conn, room_ids, timestamp), immediate=True)
 
     def handed_room_ids(self, *, handoff_gateway_id: str) -> frozenset[str]:
+        """Every room of the install-wide store, live or disbanded, whose authority is ``handoff_gateway_id``, recorded
+        or not."""
         with translated():
             return self._files._hosted_read("shared", lambda conn: _handed_room_ids(conn, handoff_gateway_id))
 
     def import_fenced_rooms(self, *, epoch: int | None, room_ids: Collection[str], owner: str, local_gateway_id: str, handoff_gateway_id: str, now: float | None = None) -> int:
+        """Copy the ``room_ids`` the bound profile's store has never known from the install-wide store and claim them,
+        in one write on the profile's store; returns the rooms copied.
+
+        Order: with ``epoch``, the epoch fence (``FenceStale``); the ids with neither a room row nor a retired id in
+        the profile's store are copied with every row of theirs the install-wide store holds, except driver leases
+        and rows of no room (a row the profile's store already holds fails the whole write with
+        ``PermanentStoreError``); then each copied room is claimed: an ``authority.claimed`` event at the room's next
+        sequence and epoch + 1, naming ``handoff_gateway_id`` as the previous and ``local_gateway_id`` as the new
+        authority, the room moves to that authority and epoch with its sequence and revision advanced and
+        ``updated_at`` at ``now``, and its owner key becomes ``owner`` unless one is stored. The install-wide store
+        is only read."""
         timestamp = _now(now)
         source = self._files.path("shared")
         with translated():

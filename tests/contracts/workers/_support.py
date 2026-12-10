@@ -1,6 +1,6 @@
 """Shared construction for the worker contract suites: a session, a live epoch, a registered execution and the receipt identity of its writes.
 
-Every step goes through public verbs: the epoch through ``SessionRuntimeRepository.begin_epoch``, sessions through ``SessionRepository.create``, admissions through ``AdmissionRepository``, the execution through ``WorkerExecutionRepository.register``.
+Every step goes through public verbs: the epoch through ``SQLiteSessionRuntimeRepository.begin_epoch``, sessions through ``SQLiteSessionRepository.create``, admissions through ``SQLiteAdmissionRepository``, the execution through ``SQLiteWorkerExecutionRepository.register``.
 """
 
 from __future__ import annotations

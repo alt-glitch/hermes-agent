@@ -1,4 +1,4 @@
-"""Contract suite for ``SessionBindingRepository.bind_api``, ``api_binding`` and ``declared_session``.
+"""Contract suite for ``SQLiteSessionBindingRepository.bind_api``, ``api_binding`` and ``declared_session``.
 
 The session row, its route columns, the routing entry, the declared key and the receipt publish in one write; every refusal writes nothing.
 """

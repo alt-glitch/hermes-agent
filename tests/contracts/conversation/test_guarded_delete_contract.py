@@ -1,6 +1,6 @@
 """Contract cases for the guarded delete and prune verbs.
 
-Seeding uses public protocol operations only, and assertions check return values, refusals, and repository re-reads for ``persistence.conversation.sessions.SessionRepository.delete(refuse_guarded=, expected_display=)``, ``persistence.conversation.sessions.SessionRepository.delete_many(skip_guarded=)``, ``persistence.housekeeping.maintenance.SessionMaintenance.list_prune_candidates(whole_lineages=)``, ``persistence.housekeeping.maintenance.SessionMaintenance.prune_sessions(exclude_active_write_guards=)`` and ``PruneCriteria.lineage_tips_only``.
+Seeding uses public protocol operations only, and assertions check return values, refusals, and repository re-reads for ``SQLiteSessionRepository.delete(refuse_guarded=, expected_display=)``, ``SQLiteSessionRepository.delete_many(skip_guarded=)``, ``SQLiteSessionMaintenance.list_prune_candidates(whole_lineages=)``, ``SQLiteSessionMaintenance.prune_sessions(exclude_active_write_guards=)`` and ``PruneCriteria.lineage_tips_only``.
 """
 
 from __future__ import annotations

@@ -1,8 +1,8 @@
-"""Contract suite for the transcript reads of ``MessageRepository``.
+"""Contract suite for the transcript reads of ``SQLiteMessageRepository``.
 
 Backend-parametrized cases exercise the eleven transcript read verbs (``read_conversation``, ``read_resume_conversations``, ``assert_resume_safe``, ``read_around``, ``read_anchored_view``, ``find_pr_url_hits``, ``latest_conversation_role``, ``has_platform_message_id``, ``has_gateway_input_owner``, ``gateway_input_owner_row``, ``latest_conversation_boundary``). Record checks and SQLite read-only paging also have backend-independent or backend-specific cases.
 
-The common scripts seed through public protocol operations (``append``, ``deactivate_message``, ``compact``, ``SessionRepository.create``/``end``). Whole-projection checks use exact sequence equality.
+The common scripts seed through public protocol operations (``append``, ``deactivate_message``, ``compact``, ``SQLiteSessionRepository.create``/``end``). Whole-projection checks use exact sequence equality.
 """
 
 from __future__ import annotations

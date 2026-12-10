@@ -1,4 +1,4 @@
-"""The SQLite ``HostedRoomPeerRepository``'s reservation probe, which reads a placement without creating its file."""
+"""The SQLite ``SQLiteHostedRoomPeerRepository``'s reservation probe, which reads a placement without creating its file."""
 
 from __future__ import annotations
 

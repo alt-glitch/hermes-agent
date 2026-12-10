@@ -1,4 +1,4 @@
-"""Contract cases for transcript replacement: ``MessageRepository.replace_transcript`` returns the survivor ids and provides the holder-blind ``reject_active_turn_lease`` refusal the tui edit/regenerate path needs (the ``tui_gateway/methods_prompt.py`` truncation write).
+"""Contract cases for transcript replacement: ``SQLiteMessageRepository.replace_transcript`` returns the survivor ids and provides the holder-blind ``reject_active_turn_lease`` refusal the tui edit/regenerate path needs (the ``tui_gateway/methods_prompt.py`` truncation write).
 
 Every case runs both registered backends, seeds through public protocol operations only and observes through the verb plus re-reads; refusals are proven non-mutating against the ALL view, the counters and the session row.
 """

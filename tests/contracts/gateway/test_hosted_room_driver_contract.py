@@ -1,4 +1,4 @@
-"""Contract cases for the leases, admission, start, settlement and reads of ``persistence.gateway.hosted_rooms.HostedRoomDriverRepository``.
+"""Contract cases for the leases, admission, start, settlement and reads of ``SQLiteHostedRoomDriverRepository``.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs. The cases pin monotonic fenced leases, idempotent admission bound to one turn and one payload, start in room event order under the lease's run fence, settlement replays before the lease check, whose expiry term alone the live settle may drop. The caller-side validators stay with the caller; the cases pass what the callers pass.
 """

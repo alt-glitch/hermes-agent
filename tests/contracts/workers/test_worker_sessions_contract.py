@@ -1,4 +1,4 @@
-"""Contract suite for the worker session family (``persistence.workers.sessions.WorkerSessionVerbs``).
+"""Contract suite for the worker session family (``SQLiteWorkerExecutionRepository``).
 
 Each verb is driven through ``worker_executions`` by a registered worker on its own session, and each write is read back through the owning capability's public reads (sessions, messages, usage), which proves it reached the tables every other reader uses. The receipt transaction itself is pinned in ``test_worker_receipt_contract.py``.
 """

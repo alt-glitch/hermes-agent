@@ -1,7 +1,7 @@
 """Contract cases for cursor-paged transcript reads (HADESK-354).
 
-Every case runs against the SQLite backend through public ``MessageRepository`` /
-``LineageRepository`` operations only.
+Every case runs against the SQLite backend through public ``SQLiteMessageRepository`` /
+``SQLiteLineageRepository`` operations only.
 """
 
 from __future__ import annotations

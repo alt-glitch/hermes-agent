@@ -1,4 +1,4 @@
-"""``UsageAnalytics`` on SQLite: the dashboard's usage and model reads (hermes_cli/web_routers/analytics.py,
+"""``SQLiteUsageAnalytics`` on SQLite: the dashboard's usage and model reads (hermes_cli/web_routers/analytics.py,
 hermes_cli/web_server_profiles.py) and the insights reads (agent/insights.py), one statement each, rows as fresh
 dicts."""
 
@@ -152,6 +152,9 @@ class SQLiteUsageAnalytics:
     # ── dashboard reads ───────────────────────────────────────────────────────
 
     def daily_usage(self, *, started_after: float) -> list[dict[str, JsonValue]]:
+        """Sessions grouped by the local calendar day of ``started_at`` in the process timezone (``day``,
+        ``YYYY-MM-DD``), ordered by day: ``input_tokens``, ``output_tokens``, ``cache_read_tokens``,
+        ``reasoning_tokens``, ``estimated_cost`` and ``actual_cost`` (0 when unset), ``sessions`` and ``api_calls``."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
             return [dict(r) for r in conn.execute("""
@@ -169,6 +172,9 @@ class SQLiteUsageAnalytics:
         """, (started_after,)).fetchall()]
 
     def session_usage_by_model(self, *, started_after: float) -> list[dict[str, JsonValue]]:
+        """Sessions with a model (an empty model is its own group) grouped by ``model``, ordered by input plus output
+        tokens descending, ties unordered: ``input_tokens``, ``output_tokens``, ``estimated_cost`` (0 when unset),
+        ``sessions`` and ``api_calls``."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
             return [dict(r) for r in conn.execute("""
@@ -183,6 +189,9 @@ class SQLiteUsageAnalytics:
         """, (started_after,)).fetchall()]
 
     def session_usage_totals(self, *, started_after: float, model_rows_only: bool = False) -> dict[str, JsonValue]:
+        """One row over the sessions, with ``model_rows_only`` only those with a non-empty model: ``total_input``,
+        ``total_output``, ``total_cache_read``, ``total_reasoning``, ``total_estimated_cost`` and
+        ``total_actual_cost`` (0 when unset), ``total_sessions`` and ``total_api_calls``."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
             if not model_rows_only:
@@ -210,6 +219,10 @@ class SQLiteUsageAnalytics:
         """, (started_after,)).fetchone())
 
     def session_usage_by_route(self, *, started_after: float) -> list[dict[str, JsonValue]]:
+        """Sessions with a non-empty model grouped by (``model``, ``billing_provider``), ordered by input plus output
+        tokens descending, ties unordered: the four token sums, ``estimated_cost`` and ``actual_cost`` (0 when
+        unset), ``sessions``, ``api_calls``, ``tool_calls`` (the stored tool-call counts summed, ``None`` when every
+        cell is unset), ``last_used_at`` (the latest ``started_at``) and ``avg_tokens_per_session``."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
             return [dict(r) for r in conn.execute("""
@@ -232,6 +245,8 @@ class SQLiteUsageAnalytics:
             """, (started_after,)).fetchall()]
 
     def session_tool_calls_by_route(self, *, started_after: float) -> list[dict[str, JsonValue]]:
+        """Sessions with a non-empty model grouped by (``model``, ``billing_provider``), unordered: ``tool_calls``, the
+        stored tool-call counts summed with an unset cell as 0."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
             return [dict(r) for r in conn.execute("""
@@ -241,6 +256,11 @@ class SQLiteUsageAnalytics:
     """, (started_after,)).fetchall()]
 
     def call_usage_by_route(self, *, started_after: float) -> list[dict[str, JsonValue]]:
+        """Main-loop per-call usage rows (no task) of the sessions grouped by (``model``, ``billing_provider``), ordered
+        by input plus output tokens descending, ties unordered: the four token sums, ``estimated_cost``,
+        ``actual_cost``, ``sessions`` (distinct), ``api_calls``, ``last_used_at`` (the latest row write) and
+        ``avg_tokens_per_session`` (mean input plus output tokens per usage row). ``[]`` on a store that predates
+        per-call usage rows."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
             try:
@@ -271,6 +291,10 @@ class SQLiteUsageAnalytics:
                 return []  # a store from before the per-call usage rows
 
     def auxiliary_usage_by_model_task(self, *, started_after: float) -> list[dict[str, JsonValue]]:
+        """Per-call usage rows with a task of the sessions grouped by (``model``, ``task``, ``billing_provider``),
+        ordered by input plus output tokens descending, ties unordered: the four token sums, ``estimated_cost``,
+        ``sessions`` (distinct), ``api_calls`` and ``last_used_at``. ``[]`` on a store that predates the task
+        dimension."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
             try:
@@ -301,21 +325,38 @@ class SQLiteUsageAnalytics:
     # ── insights reads ────────────────────────────────────────────────────────
 
     def insight_sessions(self, *, started_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """The window's sessions, newest ``started_at`` first, ties unordered: ``id``, ``source``, ``model``,
+        ``started_at``, ``ended_at``, ``message_count``, ``tool_call_count``, ``input_tokens``, ``output_tokens``,
+        ``cache_read_tokens``, ``cache_write_tokens``, ``billing_provider``, ``billing_base_url``, ``billing_mode``,
+        ``estimated_cost_usd``, ``actual_cost_usd``, ``cost_status``, ``cost_source`` and ``api_call_count``, as
+        stored."""
         return self._insight_rows("_GET_SESSIONS", started_since, source)
 
     def insight_tool_result_counts(self, *, started_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """Tool-result rows (role ``tool`` with a ``tool_name``) of every visibility in the window's sessions, counted
+        per (``session_id``, ``tool_name``) as ``count``, unordered."""
         return self._insight_rows("_GET_TOOL_NAMES", started_since, source)
 
     def insight_tool_call_payloads(self, *, started_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """``session_id`` and ``tool_calls``, the stored JSON text of the calls, of every assistant row with tool calls
+        (any visibility) in the window's sessions, unordered."""
         return self._insight_rows("_GET_TOOL_CALLS", started_since, source)
 
     def insight_skill_call_payloads(self, *, started_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """``tool_calls`` and ``timestamp`` of the assistant rows ``insight_tool_call_payloads`` reads whose
+        ``tool_calls`` text contains ``skill_view`` or ``skill_manage`` anywhere, unordered."""
         return self._insight_rows("_GET_SKILL_CALLS", started_since, source)
 
     def insight_message_stats(self, *, started_since: float, source: Optional[str] = None) -> dict[str, JsonValue]:
+        """One row over the messages of every visibility in the window's sessions: ``total_messages``, and
+        ``user_messages``, ``assistant_messages`` and ``tool_messages`` (``None`` over no rows)."""
         return self._insight_rows("_GET_MESSAGE_STATS", started_since, source)[0]
 
     def insight_model_usage(self, *, started_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """Every per-call usage row (any task) of the window's sessions, unordered: ``session_id``, ``model``,
+        ``billing_provider``, ``billing_base_url``, ``billing_mode``, ``api_call_count``, the five token counters,
+        ``estimated_cost_usd``, ``actual_cost_usd``, ``cost_status`` and ``cost_source``. ``[]`` on a store that
+        predates per-call usage rows."""
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx_with_timeout(self._insight_wait(holder)) as conn:
             try:

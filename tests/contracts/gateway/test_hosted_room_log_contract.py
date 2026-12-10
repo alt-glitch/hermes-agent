@@ -1,4 +1,4 @@
-"""Contract cases for the room and event-log verbs of ``persistence.gateway.hosted_rooms.HostedRoomRepository`` on both placements.
+"""Contract cases for the room and event-log verbs of ``SQLiteHostedRoomRepository`` on both placements.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs. The cases pin the shared row steps, the retention prune and the verbs: messages, replay rules, the order of the checks, and the two files the placements name (the bound profile's ``state.db``; the install's root ``shared-state.db``, which every profile of the install reaches).
 """

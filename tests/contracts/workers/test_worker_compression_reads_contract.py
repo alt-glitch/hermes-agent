@@ -1,4 +1,4 @@
-"""Contract suite for the worker's receipted reads (``persistence.workers.compression_reads.WorkerCompressionReads``).
+"""Contract suite for the worker's receipted reads (``SQLiteWorkerExecutionRepository``).
 
 Read results are compared with the non-worker verbs that own the state (sessions, prompt snapshot, billing route, cooldown, lineage counters and reads, ``read_conversation``) for the same target; authorization, fence and replay cases check refusals and recorded results.
 """

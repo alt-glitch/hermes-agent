@@ -1,4 +1,4 @@
-"""Contract suite for session flags and facets on ``SessionRepository``.
+"""Contract suite for session flags and facets on ``SQLiteSessionRepository``.
 
 Runs against every registered backend through public protocol operations only; mutation cases assert pre-state, result, and post-state, and refused or no-op operations prove non-mutation. Race cases run two contenders in two threads, each with its own event loop, so a backend must hold its own lock across each read-then-write verb (the GIL does not make multi-statement verbs atomic). The activity labels, the prompt snapshot and the YOLO flag are read off the :class:`SessionRecord` ``get`` returns.
 
@@ -1012,7 +1012,7 @@ def test_gateway_entry_carries_usage_and_peer_columns(backend, scope_a):
     assert (e.session.display_name, e.session.origin, e.session.input_tokens, e.session.output_tokens) == (None, None, 0, 0)
     store_a.usage.queue_usage(SessionId("sfc-gw"), UsageDelta(tokens=TokenCounts(input_tokens=5, output_tokens=7), api_call_count=1))
     e = entry()
-    # CONTRACT: token counters follow UsageRepository accounting.
+    # CONTRACT: token counters follow SQLiteUsageRepository accounting.
     assert (e.session.input_tokens, e.session.output_tokens) == (5, 7)
     # A later create fills the peer columns the first writer left unset.
     store_a.sessions.create(_new("sfc-gw", source="telegram", display_name="Ada", origin={"platform": "telegram", "chat_id": "c9"}))

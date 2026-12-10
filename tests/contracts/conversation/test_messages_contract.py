@@ -1,6 +1,6 @@
 """Contract suite for the message (transcript) capability.
 
-Runs every registered backend through the ``MessageRepository`` contract; the documented exclusions (reopen durability, independent handles, carrier projection, JSON-string tool_calls, the no-op-rewind QUIRK path) live in the ``persistence.conversation.messages`` module docstring. Compaction lease fencing is tested here; ``model_config_patch`` is part of the contract rather than an exclusion.
+Runs every registered backend through the ``SQLiteMessageRepository`` contract; the documented exclusions (reopen durability, independent handles, carrier projection, JSON-string tool_calls, the no-op-rewind QUIRK path) live in the ``persistence.conversation.messages`` module docstring. Compaction lease fencing is tested here; ``model_config_patch`` is part of the contract rather than an exclusion.
 
 Validity: backend cases run a real fixture backend end to end through public protocol operations only; record validation constructs records without a backend. Whole-transcript reads are asserted by exact sequence equality, which proves inclusion and exclusion in one assertion; refused operations are proven non-mutating against re-read state; the two-profile case seeds colliding domain ids with distinct sentinels and proves cross-scope invisibility and mutation impotence; the concurrency test records every attempt's outcome individually under a bounded timeout and asserts the full partition.
 """

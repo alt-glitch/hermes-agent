@@ -1,4 +1,4 @@
-"""Contract suite for the worker's row-carrying compression writes (``persistence.workers.compaction.WorkerCompactionVerbs``).
+"""Contract suite for the worker's row-carrying compression writes (``SQLiteWorkerExecutionRepository``).
 
 Each case writes through the worker's receipts and observes the result through the non-worker verbs that own the state (the transcript and model config, the session rows, ``state_meta``, the admission ledger's settlement, the binding receipt and the routing entry). Those reads detect private writes and missing side effects; the replay cases reject changed row ids.
 """

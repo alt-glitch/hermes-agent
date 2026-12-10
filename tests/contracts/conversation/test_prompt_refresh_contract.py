@@ -1,4 +1,4 @@
-"""Contract cases for the prompt-refresh epochs on ``SessionRepository``: one counter orders profile-wide and per-session requests, a session reads the newer of the two, and a compression child keeps the epoch its parent's prompt was built at."""
+"""Contract cases for the prompt-refresh epochs on ``SQLiteSessionRepository``: one counter orders profile-wide and per-session requests, a session reads the newer of the two, and a compression child keeps the epoch its parent's prompt was built at."""
 
 from __future__ import annotations
 

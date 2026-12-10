@@ -1,4 +1,4 @@
-"""Contract suite for the receipted execution operations of ``WorkerExecutionRepository``: ``usage.main``, ``usage.auxiliary``, ``execution.finish``, ``child.reserve``, the turn lease and an operation applied from its payload as sent."""
+"""Contract suite for the receipted execution operations of ``SQLiteWorkerExecutionRepository``: ``usage.main``, ``usage.auxiliary``, ``execution.finish``, ``child.reserve``, the turn lease and an operation applied from its payload as sent."""
 
 from __future__ import annotations
 

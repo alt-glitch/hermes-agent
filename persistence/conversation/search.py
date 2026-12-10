@@ -34,7 +34,6 @@ __all__ = [
     "SearchHit",
     "SearchIndexRebuildStatus",
     "SearchSort",
-    "SessionSearch",
 ]
 
 #: Longest query text honoured; the rest is cut before sanitizing.
@@ -94,26 +93,3 @@ class SearchIndexRebuildStatus:
         return min(100, int(100 * self.indexed / self.total))
 
 
-@runtime_checkable
-class SessionSearch(Protocol):
-    """Message search over one scope plus the recovery of its index (module docstring: query syntax, routes, filters, order, hit shape)."""
-
-    def rebuild_search_index(self) -> int:
-        """Rebuild every search index of the store from the stored rows; returns the number rebuilt. Two processes never rebuild one store at once: admission waits a bounded time and returns 0 without touching the index when denied, and 0 also when another process holds the store open. Each index rebuilds in its own commit; one that fails is logged and not counted, so a read-only store returns 0. A pending deferred rebuild stays pending. A corrupt or replaced store raises ``CorruptStoreError`` / ``StoreReplaced``."""
-        ...
-
-    def retry_deferred_search_recovery(self) -> bool:
-        """One non-blocking attempt to finish the index recovery this handle deferred at open; True only when the index was rebuilt and serves again. False when nothing was deferred, inside the backoff window (restarted when the set of other processes holding the store changes), when admission is denied, on a read-only or quarantined store, or when the attempt fails. Never raises."""
-        ...
-
-    def search_messages(self, query: str, *, source_filter: Optional[Sequence[str]] = None, exclude_sources: Optional[Sequence[str]] = None, role_filter: Optional[Sequence[str]] = None, limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False, fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None, before_ts: Optional[int] = None, session_ids: Optional[Sequence[str]] = None, compacted_in_session: Optional[str] = None) -> tuple[SearchHit, ...]:
-        """The hits of ``query`` under the filters, ordered by ``sort`` and paged by ``limit`` / ``offset`` (module docstring). ``fields`` given as a string raises ``TypeError`` and naming an unknown field ``ValueError``, both before the query is read; a query matching nothing returns ``()``. No query text raises: a failure is the store's (the error family)."""
-        ...
-
-    def any_term_query(self, query: str) -> Optional[str]:
-        """``query`` as this store's any-term retry (its parse, then every term ORed) in search syntax that parses back to the same terms, or ``None`` when relaxation does not apply: fewer than two terms, or an explicit ``OR`` / ``NOT`` (so the result itself never relaxes again). Pure: reads no rows."""
-        ...
-
-    def search_index_rebuild_status(self) -> Optional[SearchIndexRebuildStatus]:
-        """Progress of the deferred rebuild, or ``None`` when none is pending; read without waiting on writers, and served by a read-only store."""
-        ...
