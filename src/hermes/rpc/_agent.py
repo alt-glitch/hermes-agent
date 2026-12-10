@@ -5,9 +5,14 @@ resumed again when the store holds rows it did not write (another process ran a 
 session's model was changed. The agent's events become the host's calls in the wire's terms
 (`_Relay`); an interrupt reaches the agent through the job's cancel hook.
 
-Identity: the wire's message id is the stored `messages.message_uid`. Until the agent takes a uid
-for the rows it stores (asked of the `agent` lead, `notes/plans/rpc.md`), `_adopt` writes the uid
-the wire announced onto the row the agent just stored, before anyone is told of it.
+Identity: the wire's message id is the stored `messages.message_uid`. The user row is stored under
+the request id (`run_turn(uid=)`), a reply under the uid its `MessageStarted` announced. A steer's
+row is the one the agent does not yet take a uid for (asked of the `agent` lead, `notes/plans/rpc.md`):
+`_adopt` writes the steer's request id onto it before anyone is told of it.
+
+Questions: the agent hands each one to the host as an `OpenQuestion` handle (`QuestionOpened`); it
+becomes a `prompt.opened`, and `turn.respond` answers the handle. The session's `ask` callable is a
+no-op, because the event carries everything and an answer comes later from another thread.
 """
 from __future__ import annotations
 
@@ -20,22 +25,54 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.agent import (
+    Approval,
+    ApprovalReply,
+    Clarify,
+    ClarifyReply,
     Compacted,
     Event,
+    MessageStarted,
+    NoReply,
+    OpenQuestion,
+    Outcome,
+    QuestionClosed,
+    QuestionOpened,
     ReasoningDelta,
+    Reply,
     Retrying,
     RowStored,
+    Secret,
+    SecretReply,
     Session,
     SessionOptions,
     TextDelta,
     ToolFinished,
+    ToolProgress,
     ToolStarted,
     UsageReported,
 )
 from hermes.rpc._live import Ended, Host, Job
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.handlers._rows import message_of
-from hermes.rpc.types import Message, MessageId, RequestId, SessionId, ToolCallId, Usage
+from hermes.rpc.types import (
+    Answer,
+    ApprovalAnswer,
+    ApprovalPrompt,
+    ClarifyAnswer,
+    ClarifyPrompt,
+    ClarifyQuestion,
+    Message,
+    MessageId,
+    Prompt,
+    PromptId,
+    RequestId,
+    SecretAnswer,
+    SecretPrompt,
+    SessionId,
+    ToolCallId,
+    TurnId,
+    Usage,
+)
 from hermes.tools import Status
 
 if TYPE_CHECKING:
@@ -70,7 +107,7 @@ class AgentEngine:
             opened.session.interrupt(job.cancel.reason or "interrupted")
 
         with job.cancel.on_cancel(stop):
-            result = opened.session.run_turn(job.text, relay)
+            result = opened.session.run_turn(job.text, relay, uid=job.request)
         host.steers_returned(relay.pushed)
         opened.last = self.catalog.last_message(opened.session.id)
         return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.error or None)
@@ -96,7 +133,7 @@ class AgentEngine:
             return cached, False
         if cached is not None:
             self._forget(job.session)
-        session = Session.resume(self.home, row.tip, environ=self.environ,
+        session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
                                  options=SessionOptions(source=row.source, platform=self.platform, model=row.model,
                                                         provider=row.provider))
         return self._remember(job.session, _Open(session, choice, self.catalog.last_message(row.tip))), False
@@ -107,7 +144,8 @@ class AgentEngine:
         options = SessionOptions(source=create.source if create else "desktop", platform=self.platform,
                                  model=choice.model if choice else None, provider=choice.provider if choice else None)
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
-        session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=job.session)
+        session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=job.session,
+                               ask=_ask)
         return _Open(session, (session.route.model, session.route.provider), 0)
 
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
@@ -123,7 +161,7 @@ class AgentEngine:
 
 
 class _Relay:
-    """One turn's agent events told to the host, in order, on the turn's thread.
+    """One turn's agent events told to the host, in order (the session serializes its sink).
 
     The agent stores each row before it reports it, so a client is told of a message only once the
     store holds it. Steers are pushed into the agent when a tool round starts (it delivers them
@@ -133,64 +171,71 @@ class _Relay:
     def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool) -> None:
         self.catalog, self.job, self.host, self.session, self.created = catalog, job, host, session, created
         self.began = False
-        self.streaming: MessageId | None = None      # the assistant message whose deltas are arriving
+        self.streaming: MessageId | None = None      # the reply being requested and streamed
         self.callers: dict[str, MessageId] = {}       # tool call id -> the assistant message that made it
         self.results: dict[str, MessageId] = {}       # tool call id -> its stored result row
+        self.prompts: dict[str, PromptId] = {}        # the agent's question id -> the wire's prompt id
         self.pushed: deque[tuple[RequestId, str]] = deque()
 
     def __call__(self, event: Event) -> None:
         match event:
-            case TextDelta(text):
-                self.host.text(self._streaming(), text)
-            case ReasoningDelta(text):
-                self.host.reasoning(self._streaming(), text)
-            case RowStored(row, message_id):
-                self._stored(row, message_id)
+            case MessageStarted(uid):
+                self.streaming = MessageId(uid)
+                self.host.message_started(self.streaming)
+                self.host.phase("requesting")
+            case TextDelta(text) if self.streaming is not None:
+                self.host.text(self.streaming, text)
+            case ReasoningDelta(text) if self.streaming is not None:
+                self.host.reasoning(self.streaming, text)
+            case RowStored(row, message_id, uid):
+                self._stored(row, message_id, uid)
             case ToolStarted(call):
-                caller = self.callers.get(call.id) or self._streaming()
+                caller = self.callers.get(call.id) or self.streaming or MessageId("")
                 self.host.tool_started(caller, ToolCallId(call.id), call.name, call.arguments)
                 self._push_steer()
+            case ToolProgress(call, text):
+                self.host.tool_progress(ToolCallId(call.id), text)
             case ToolFinished(call, status, _content):
                 result = self.results.get(call.id)
                 if result is not None:
                     self.host.tool_finished(ToolCallId(call.id), status is not Status.OK, result)
+            case QuestionOpened(question):
+                self._ask(question)
+            case QuestionClosed(question_id, _outcome):
+                prompt = self.prompts.pop(question_id, None)
+                if prompt is not None:
+                    self.host.close_prompt(prompt)
             case UsageReported(usage):
                 self.host.usage(Usage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
                                       cache_read_tokens=usage.cache_read_tokens,
                                       reasoning_tokens=usage.reasoning_tokens, api_calls=1))
             case Retrying(reason, delay, attempt):
-                self.streaming = None  # the next attempt streams a new message; the partial is never stored
                 self.host.notice("warning", f"The model call failed ({reason}); retry {attempt} in {delay:.0f} s.")
             case Compacted(before, after, rows):
                 self.host.notice("info", f"Compacted {rows} older messages (~{before:,} to ~{after:,} tokens).")
             case _:
                 pass
 
-    def _streaming(self) -> MessageId:
-        if self.streaming is None:
-            self.streaming = self.host.message_started()
-        return self.streaming
-
-    def _stored(self, row: Mapping[str, object], rowid: int) -> None:
+    def _stored(self, row: Mapping[str, object], rowid: int, uid: str) -> None:
         role = row.get("role")
         if role == "user" and not self.began:
             self.began = True
-            self.host.begin(self._message(rowid, self.job.request), self.created)
+            self.host.begin(self._message(rowid), self.created)
         elif role == "user" and self.pushed:
             request, _text = self.pushed.popleft()
-            self.host.committed(self._message(rowid, request))
+            _adopt(self.catalog, rowid, request)
+            self.host.committed(self._message(rowid))
             self.host.steer_landed(request)
         elif role == "assistant":
-            uid, self.streaming = self._streaming(), None
-            message = self._message(rowid, uid)
-            self.host.committed(message)
+            self.streaming = None
+            self.host.committed(self._message(rowid))
             calls = row.get("tool_calls") or ()
             for call in calls if isinstance(calls, list | tuple) else ():
-                self.callers[str(call.get("id"))] = uid
+                self.callers[str(call.get("id"))] = MessageId(uid)
             if calls:
                 self.host.phase("tools")
         else:
-            message = self._message(rowid, None)
+            message = self._message(rowid)
             if role == "tool":
                 self.results[str(row.get("tool_call_id"))] = message.id
             self.host.committed(message)
@@ -204,16 +249,56 @@ class _Relay:
         else:
             self.host.steers_returned([taken])
 
-    def _message(self, rowid: int, uid: str | None) -> Message:
-        """The stored row as the wire shows it, carrying *uid* when the wire announced one."""
-        if uid is not None:
-            _adopt(self.catalog, rowid, uid)
+    def _ask(self, question: OpenQuestion) -> None:
+        call = ToolCallId(question.call.id) if question.call is not None else None
+        turn = self.job.turn
+
+        def settle(answer: Answer | None) -> bool:
+            return question.answer(_reply(answer))
+
+        prompt = self.host.open_prompt(lambda pid: _prompt(pid, turn, call, question), settle)
+        if prompt is None:
+            question.answer(NoReply(Outcome.CANCELLED, "the turn is stopping"))
+        else:
+            self.prompts[question.id] = prompt
+
+    def _message(self, rowid: int) -> Message:
+        """The stored row as the wire shows it (the one place a row becomes a `Message`)."""
         stored = self.catalog.message(rowid)
-        if stored is None:  # deleted under the turn; still tell the client what was written
-            raise LookupError(f"message {rowid} vanished")
+        if stored is None:
+            raise LookupError(f"message {rowid} vanished under its turn")
         return message_of(stored)
 
 
+def _prompt(prompt: PromptId, turn: TurnId, call: ToolCallId | None, question: OpenQuestion) -> Prompt:
+    match question.question:
+        case Approval(title, detail, choices):
+            return ApprovalPrompt(id=prompt, turn=turn, call=call, title=title, detail=detail, choices=choices)
+        case Clarify(questions):
+            return ClarifyPrompt(id=prompt, turn=turn, call=call, questions=tuple(
+                ClarifyQuestion(id=q.id, question=q.question, choices=q.choices, multi_select=q.multi_select)
+                for q in questions))
+        case Secret(name, description):
+            return SecretPrompt(id=prompt, turn=turn, call=call, name=name, description=description)
+
+
+def _reply(answer: Answer | None) -> Reply:
+    match answer:
+        case ApprovalAnswer(decision=decision):
+            return ApprovalReply(decision)
+        case ClarifyAnswer(answers=answers):
+            return ClarifyReply(dict(answers))
+        case SecretAnswer(value=value):
+            return SecretReply(value)
+        case None:
+            return NoReply(Outcome.CANCELLED, "the question was withdrawn")
+
+
+def _ask(_question: OpenQuestion) -> None:
+    """The session's host callable: the `QuestionOpened` event already put the question to the
+    clients, and `turn.respond` answers the handle later."""
+
+
 def _adopt(catalog: Catalog, rowid: int, uid: str) -> None:
-    """Stopgap until the agent stores rows under a uid it is given (`notes/plans/rpc.md`, item 1)."""
+    """Stopgap until `Session.steer` takes the steer row's uid (`notes/plans/rpc.md`)."""
     catalog.db.write(lambda conn: conn.execute("UPDATE messages SET message_uid = ? WHERE id = ?", (uid, rowid)))

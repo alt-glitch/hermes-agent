@@ -199,28 +199,35 @@ class Turn:
 
     def _open(self, prompt: Any) -> None:
         if isinstance(prompt, ApprovalPrompt):
-            question = _ask.approval(self.session, prompt)
+            questions: tuple[_ask.Question, ...] = (_ask.approval(self.session, prompt),)
         elif isinstance(prompt, ClarifyPrompt):
-            question = _ask.clarify(self.session, prompt, form=self.form)
+            questions = _ask.clarify(self.session, prompt, form=self.form)
         else:
             return  # a secret is never asked through the editor; another client may answer it
         settled = threading.Event()
-        thread = threading.Thread(target=self._put, args=(prompt.id, question, settled), name="acp-ask", daemon=True)
+        thread = threading.Thread(target=self._put, args=(prompt.id, questions, settled), name="acp-ask", daemon=True)
         self._asking[prompt.id] = (settled, thread)
         thread.start()
 
-    def _put(self, prompt: PromptId, question: _ask.Question, settled: threading.Event) -> None:
-        reply: Json = None
-        try:
-            reply = self.peer.request(question.method, question.params, abandon=settled)
-            answer = question.read(reply)
-            if answer is not None:
-                self.respond(prompt, answer)
-        except (PeerClosed, RpcError) as error:
-            log.info("ACP question %s not answered: %s", prompt, error)
-        finally:
-            if (closing := _ask.closed_card(question, reply)) is not None:
-                self._update(closing)
+    def _put(self, prompt: PromptId, questions: tuple[_ask.Question, ...], settled: threading.Event) -> None:
+        """Ask each dialog in turn; answer once all are answered. One left unanswered leaves the
+        prompt open for another client."""
+        answers: list[Answer] = []
+        for question in questions:
+            reply: Json = None
+            try:
+                reply = self.peer.request(question.method, question.params, abandon=settled)
+                answer = question.read(reply)
+            except (PeerClosed, RpcError) as error:
+                log.info("ACP question %s not answered: %s", prompt, error)
+                answer = None
+            finally:
+                if (closing := _ask.closed_card(question, reply)) is not None:
+                    self._update(closing)
+            if answer is None:
+                return
+            answers.append(answer)
+        self.respond(prompt, _ask.merged(answers))
 
     def _stop_asking(self) -> None:
         for settled, _thread in self._asking.values():

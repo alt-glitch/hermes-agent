@@ -29,6 +29,7 @@ from hermes.rpc.types import (
     ApprovalPrompt,
     ClarifyAnswer,
     ClarifyPrompt,
+    ClarifyQuestion,
     Epoch,
     Message,
     MessageId,
@@ -42,6 +43,8 @@ from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
 SESSION = SessionId("s")
+WHICH = (ClarifyQuestion(id="q0", question="Which one?"),)
+PICK = ClarifyAnswer(answers={"q0": "a"})
 
 
 class AskingAgent:
@@ -65,13 +68,31 @@ class AskingAgent:
             if kind == "approval":
                 build = lambda pid: ApprovalPrompt(id=pid, turn=job.turn, call=None, title="Run rm?", detail="rm x")  # noqa: E731
             else:
-                build = lambda pid: ClarifyPrompt(id=pid, turn=job.turn, question="Which one?")  # noqa: E731
+                build = lambda pid: ClarifyPrompt(id=pid, turn=job.turn, questions=WHICH)  # noqa: E731
             self.asking.set()
-            self.answers.append(host.ask(build))
+            self.answers.append(_ask(host, build))
             self.asking.clear()
             if job.cancel.is_set:
                 return Ended("interrupted")
         return Ended("answered")
+
+
+def _ask(host: Host, build: Any) -> Any:
+    """As the agent's question handle does: the first settle wins and wakes the asker."""
+    lock, done, box = threading.Lock(), threading.Event(), [None]
+
+    def settle(answer: Any) -> bool:
+        with lock:
+            if done.is_set():
+                return False
+            box[0] = answer
+            done.set()
+            return True
+
+    if host.open_prompt(build, settle) is None:
+        return None
+    done.wait()
+    return box[0]
 
 
 class Recorder:
@@ -104,8 +125,8 @@ def test_each_question_opens_once_and_closes_once(kinds: list[str], reactions: l
             if live.running(SESSION) is None:
                 break
             prompt = streams.state(SESSION).prompts[0]
-            answer = ApprovalAnswer(decision="once") if prompt.kind == "approval" else ClarifyAnswer(text="a")
-            wrong = ClarifyAnswer(text="a") if prompt.kind == "approval" else ApprovalAnswer(decision="deny")
+            answer = ApprovalAnswer(decision="once") if prompt.kind == "approval" else PICK
+            wrong = PICK if prompt.kind == "approval" else ApprovalAnswer(decision="deny")
             match reactions[index % len(reactions)]:
                 case "answer":
                     assert live.respond(SESSION, prompt.id, answer)

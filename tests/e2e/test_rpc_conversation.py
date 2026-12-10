@@ -244,3 +244,52 @@ def test_a_client_that_drops_mid_turn_resumes_from_its_cursor_with_nothing_lost_
     for closing in (back_socket, stale_socket):
         closing.close()
     assert chat_requests(log) == 1
+
+
+CLARIFY_TURN = [{"tool_calls": [{"name": "clarify", "arguments": {"questions": [
+    {"question": "Which colour?", "choices": ["red", "blue"]}, {"question": "Why?"}]}}]},
+    {"text": "Red it is."}]
+
+
+def _requests(log: Path) -> list[dict[str, Any]]:
+    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+
+
+def test_a_question_reaches_the_client_and_its_answer_reaches_the_model(stdio: Any) -> None:
+    peer, log = stdio(CLARIFY_TURN)
+    peer.call("session.follow", {"session": "chat-q"})
+    peer.call("turn.send", {"session": "chat-q", "request": "q-1", "text": "Pick a colour.", "create": {}})
+    prompt = peer.until("prompt.opened")["event"]["prompt"]
+    assert prompt["kind"] == "clarify" and prompt["call"] == peer.until("tool.started", since=0)["event"]["call"]
+    assert [(q["id"], q["question"], q["choices"]) for q in prompt["questions"]] == [
+        ("q0", "Which colour?", ["red (Recommended)", "blue"]), ("q1", "Why?", [])]
+    state = peer.call("session.follow", {"session": "chat-q", "epoch": "stale"})  # a late client sees it open
+    assert state["head"] >= 1 and peer.events[-1]["event"]["state"]["prompts"][0]["id"] == prompt["id"]
+
+    answer = {"kind": "clarify", "answers": {"q0": "red (Recommended)", "q1": None}}
+    assert peer.call("turn.respond", {"session": "chat-q", "prompt": prompt["id"], "answer": answer})["accepted"]
+    again = peer.call("turn.respond", {"session": "chat-q", "prompt": prompt["id"], "answer": answer})
+    assert again == {"accepted": False}
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    closed = [e["event"] for e in peer.events if e["event"]["kind"] == "prompt.closed"]
+    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "answered"}]
+
+    result = json.loads(_requests(log)[1]["messages"][-1]["content"])
+    assert [(r["status"], r["user_response"]) for r in result["responses"]] == [("answered", "red"), ("skipped", None)]
+
+
+def test_an_interrupt_withdraws_the_open_question_and_the_tool_hears_it_was_cancelled(stdio: Any) -> None:
+    peer, _log = stdio(CLARIFY_TURN[:1])
+    peer.call("session.follow", {"session": "chat-w"})
+    peer.call("turn.send", {"session": "chat-w", "request": "w-1", "text": "Ask me.", "create": {}})
+    prompt = peer.until("prompt.opened")["event"]["prompt"]
+    peer.call("turn.interrupt", {"session": "chat-w"})
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "interrupted"
+    closed = [e["event"] for e in peer.events if e["event"]["kind"] == "prompt.closed"]
+    assert closed == [{"kind": "prompt.closed", "prompt": prompt["id"], "outcome": "withdrawn"}]
+    late = peer.call("turn.respond", {"session": "chat-w", "prompt": prompt["id"],
+                                      "answer": {"kind": "clarify", "answers": {"q0": "red"}}})
+    assert late == {"accepted": False}
+    rows = peer.call("sessions.messages", {"session": "chat-w"})["messages"]
+    tool = next(m for m in rows if m["role"] == "tool")
+    assert json.loads(tool["parts"][0]["content"])["outcome"] == "cancelled"

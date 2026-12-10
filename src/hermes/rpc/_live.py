@@ -77,7 +77,7 @@ class Host(Protocol):
     """What a running turn tells the registry and asks of it (implemented by `TurnHost`)."""
 
     def begin(self, user: Message, created: bool) -> None: ...
-    def message_started(self) -> MessageId: ...
+    def message_started(self, message: MessageId) -> None: ...
     def text(self, message: MessageId, delta: str) -> None: ...
     def reasoning(self, message: MessageId, delta: str) -> None: ...
     def tool_started(self, message: MessageId, call: ToolCallId, name: str, arguments: str) -> None: ...
@@ -87,7 +87,8 @@ class Host(Protocol):
     def phase(self, phase: TurnPhase) -> None: ...
     def usage(self, usage: Usage) -> None: ...
     def notice(self, level: Literal["info", "warning", "error"], text: str) -> None: ...
-    def ask(self, prompt: Callable[[PromptId], Prompt]) -> Answer | None: ...
+    def open_prompt(self, prompt: Callable[[PromptId], Prompt], settle: Settle) -> PromptId | None: ...
+    def close_prompt(self, prompt: PromptId) -> None: ...
     def take_steer(self) -> tuple[RequestId, str] | None: ...
     def steer_landed(self, request: RequestId) -> None: ...
     def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None: ...
@@ -124,12 +125,16 @@ class Claim:
     admission: str | None = None
 
 
+Settle = Callable[[Answer | None], bool]
+"""Hands the user's answer (None: withdrawn) to whoever asked; True when it was the one that
+settled the question."""
+
+
 @dataclass(eq=False, slots=True)
 class Pending:
     prompt: Prompt
     claim: Claim
-    done: threading.Event = field(default_factory=threading.Event)
-    answer: Answer | None = None
+    settle: Settle
 
 
 @dataclass(slots=True)
@@ -268,10 +273,9 @@ class Live:
             if pending.prompt.kind != answer.kind:
                 raise ValueError(f"a {pending.prompt.kind} prompt takes a {pending.prompt.kind} answer")
             del live.prompts[prompt]
-            pending.answer = answer
-            pending.done.set()
-            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="answered"))
-            return True
+            accepted = pending.settle(answer)
+            self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="answered" if accepted else "withdrawn"))
+            return accepted
 
     def recover(self) -> None:
         """At start: inputs a dead process started have an unknown outcome; inputs it queued run now."""
@@ -369,7 +373,7 @@ class Live:
         for prompt_id, pending in list(live.prompts.items()):
             if pending.claim is claim:
                 del live.prompts[prompt_id]
-                pending.done.set()
+                pending.settle(None)
                 self.streams.emit(key, ev.PromptClosed(prompt=prompt_id, outcome="withdrawn"))
 
     def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
@@ -414,10 +418,9 @@ class TurnHost:
             if created:
                 self.live.streams.emit(None, ev.SessionsChanged(session=job.session, change="created"))
 
-    def message_started(self) -> MessageId:
-        message = MessageId(uuid.uuid4().hex)
+    def message_started(self, message: MessageId) -> None:
+        """The engine is requesting a reply that will be stored under *message*."""
         self._emit(ev.MessageStarted(turn=self.claim.turn, message=message))
-        return message
 
     def text(self, message: MessageId, delta: str) -> None:
         self._delta(message, delta, "text")
@@ -460,19 +463,23 @@ class TurnHost:
     def notice(self, level: Literal["info", "warning", "error"], text: str) -> None:
         self._emit(ev.Notice(level=level, text=text))
 
-    def ask(self, prompt: Callable[[PromptId], Prompt]) -> Answer | None:
-        """Ask the user and wait. None when the turn is stopped or the prompt withdrawn."""
+    def open_prompt(self, prompt: Callable[[PromptId], Prompt], settle: Settle) -> PromptId | None:
+        """Put a question to the user. `turn.respond` (any client) settles it with the answer; a
+        stop or the turn's end settles it with None. None when the turn is already stopping."""
         prompt_id = PromptId(uuid.uuid4().hex)
-        pending = Pending(prompt=prompt(prompt_id), claim=self.claim)
+        pending = Pending(prompt=prompt(prompt_id), claim=self.claim, settle=settle)
         with self.session.lock:
             if self.claim.job.cancel.is_set:
                 return None
             self.session.prompts[prompt_id] = pending
             self.live.streams.emit(self.key, ev.PromptOpened(prompt=pending.prompt))
-        while not pending.done.wait(0.25):
-            if self.claim.job.cancel.is_set:
-                break
-        return pending.answer
+        return prompt_id
+
+    def close_prompt(self, prompt: PromptId) -> None:
+        """The asker stopped waiting (timed out, cancelled): withdraw the card if it is still open."""
+        with self.session.lock:
+            if self.session.prompts.pop(prompt, None) is not None:
+                self.live.streams.emit(self.key, ev.PromptClosed(prompt=prompt, outcome="withdrawn"))
 
     def take_steer(self) -> tuple[RequestId, str] | None:
         """At a tool boundary: the inbox head, if it is a steer, is handed to this turn. It stays
