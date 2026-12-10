@@ -39,25 +39,25 @@ def _dim(text: str) -> Line:
 
 
 def busy(call: Call) -> Reply:
-    """What Enter does while a turn runs: queue it, steer it in, or interrupt."""
+    """What Enter does while a turn runs: queue it, steer it in, or interrupt. main's CLI answers
+    /busy through the gateway's own handler (one behaviour on every surface), so the words are the
+    gateway's (`gateway.busy.*`, markdown as written), each line indented."""
     t, arg = call.host.strings, call.args.lower()
-    usage = _dim(t("cli.commands.busy.usage"))
     if not arg or arg == "status":
         mode = str(call.host.setting("busy_input_mode") or "interrupt")
         shown = mode if mode in _BUSY else "interrupt"
-        return Reply((_accent(t("cli.commands.busy.status", mode=mode)),
-                      _dim(t("cli.commands.busy.enter_while_busy", behavior=t(f"cli.commands.busy.short_{shown}"))),
-                      usage))
+        return _lines(t("gateway.busy.status", mode=mode, behavior=t(f"gateway.busy.behavior_{shown}_short")))
     if arg not in _BUSY:
-        return Reply((_dim(t("cli.commands.shared.unknown_argument", arg=arg)), usage))
+        return _lines(t("gateway.busy.unknown_mode", arg=arg))
+    if not save(call.host, ("display", "busy_input_mode"), arg):
+        return _lines(t("gateway.busy.save_failed"))
     call.host.set_setting("busy_input_mode", arg)
-    label = t("cli.commands.busy.label")
-    if save(call.host, ("display", "busy_input_mode"), arg):
-        lines = (_accent(t("cli.commands.shared.set_saved", label=label, value=arg)),
-                 _dim(t(f"cli.commands.busy.long_{arg}")))
-    else:
-        lines = (_accent(t("cli.commands.shared.set_session_only", label=label, value=arg)),)
-    return Reply(lines, Effect.SETTING, "busy_input_mode")
+    reply = _lines(t("gateway.busy.set", mode=arg, behavior=t(f"gateway.busy.behavior_{arg}_long")))
+    return Reply(reply.lines, Effect.SETTING, "busy_input_mode")
+
+
+def _lines(text: str) -> Reply:
+    return Reply(tuple(indent(line) for line in text.splitlines()))
 
 
 def verbose(call: Call) -> Reply:

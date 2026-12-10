@@ -84,6 +84,8 @@ class Reply:
     effect: Effect = Effect.NONE
     payload: str = ""
     confirm: Confirm | None = None
+    word_wrap: bool = False   # a line too wide breaks between words (main printed it through Rich),
+    #                           else at the terminal's edge
 
     @classmethod
     def say(cls, *lines: str | Line, tone: Tone = Tone.PLAIN, effect: Effect = Effect.NONE,
@@ -102,7 +104,7 @@ class Reply:
 
     def then(self, other: Reply) -> Reply:
         """This reply's lines, then *other*'s lines and effect."""
-        return Reply((*self.lines, *other.lines), other.effect, other.payload, other.confirm)
+        return Reply((*self.lines, *other.lines), other.effect, other.payload, other.confirm, other.word_wrap)
 
 
 def indent(text: str, tone: Tone = Tone.PLAIN) -> Line:

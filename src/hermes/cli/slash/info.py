@@ -55,7 +55,7 @@ def help_(call: Call) -> Reply:
             lines += [(), (Span("  ⚡ "), Span(t("cli.help.skill_commands"), Tone.BOLD),
                            Span(f" ({t('cli.help.matching_query', query=arg)}):"))]
             lines += [_row(name, text, 22) for name, text in matched]
-        return Reply((*lines, (), indent(t("cli.help.filtered_by", query=arg), Tone.DIM), ()))
+        return Reply((*lines, (), indent(t("cli.help.filtered_by", query=arg), Tone.DIM), ()), word_wrap=True)
     if commands:
         lines += [(), (Span("  ⚡ "), Span(t("cli.help.skill_commands"), Tone.BOLD),
                        Span(f": {t('cli.help.n_installed', count=str(len(commands)))} — "),
@@ -64,7 +64,7 @@ def help_(call: Call) -> Reply:
     lines += _quick_rows(call.host.config, t)
     hints = ("cli.help.tip_line", "cli.help.multiline_hint", "cli.help.draft_editor_hint", "cli.help.paste_image_hint")
     lines += [(), *(indent(t(key), Tone.DIM) for key in hints), ()]
-    return Reply(tuple(lines))
+    return Reply(tuple(lines), word_wrap=True)
 
 
 def _skill_list(call: Call, commands: Mapping[str, SkillCommand]) -> Reply:
@@ -78,7 +78,7 @@ def _skill_list(call: Call, commands: Mapping[str, SkillCommand]) -> Reply:
     else:
         lines = [(), indent(t("cli.help.no_skill_commands"))]
     lines += [(Span("    "), Span(f"⚠ {note}", Tone.DIM)) for note in _skills.collision_notes(call.host)]
-    return Reply((*lines, ()))
+    return Reply((*lines, ()), word_wrap=True)
 
 
 def _bundle_rows(call: Call) -> list[Line]:

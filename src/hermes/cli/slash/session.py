@@ -243,15 +243,15 @@ def _stored_title(host: Host, session_id: str) -> tuple[bool, str | None]:
 
 
 def title(call: Call) -> Reply:
-    """`/title`: this conversation's id and title. `/title <name>`: rename it, or, before its first
-    message is stored, hold the name until then. The gateway answers in its own words."""
+    """`/title`: this conversation's id and title. `/title <name>`: rename it. Before its first
+    message the conversation has no row yet: the name is held (`pending_title`) for the surface to
+    store with it, and both answers read as main's, whose gateway creates the row at start."""
     t, host = call.host.strings, call.host
     session_id = host.session_id or ""
     if not call.args:
-        stored, current = _stored_title(host, session_id)
-        pending = host.setting("pending_title")
-        line = (t("cli.title.current", title=current) if current else
-                t("cli.title.pending", title=pending) if pending else t("cli.title.none_set_usage"))
+        _, current = _stored_title(host, session_id)
+        current = current or host.setting("pending_title")
+        line = t("cli.title.current", title=current) if current else t("cli.title.none_set_usage")
         return Reply.indented(t("cli.title.session_id", session_id=session_id), line)
     from hermes.store.sessions import TitleRefused, clean_title
 
@@ -268,7 +268,7 @@ def title(call: Call) -> Reply:
     if holder:
         return Reply.indented(t("cli.title.already_in_use", title=cleaned, session_id=holder))
     host.set_setting("pending_title", cleaned)
-    return Reply.indented(t("cli.title.queued", title=cleaned), effect=Effect.SETTING, payload="pending_title")
+    return Reply.indented(t("cli.title.set", title=cleaned), effect=Effect.SETTING, payload="pending_title")
 
 
 def _rename(host: Host, session_id: str, cleaned: str) -> str:

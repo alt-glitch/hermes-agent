@@ -180,13 +180,15 @@ SCENARIOS.update({  # slash commands, one scenario per handler group (hermes.cli
          ("snap", "after"), *slash("/new now Fresh one", "/title"), ("snap", "new")),
         script=({"text": "Noted: kiwi."}, {"text": "Hello there, friend."}),
         prepare=("remember the word kiwi",), config=NO_CONFIRM),
-    "slash-queue-busy": Scenario(
-        (("ready", None), ("type", "first"), ("keys", ("enter",)), ("requests", 1), ("sleep", 0.3),
-         *slash("/queue second", "/queue third", "/queue list", "/queue edit 2 changed", "/queue move 2 1",
-                "/queue rm 9", "/queue list"), ("snap", "queued"), ("wait", "Answered second."), ("idle", 2500),
-         ("snap", "after"), ("sent", None)),
-        script=(SLOW_TOOL, {"text": "Finished first."}, {"text": "Answered changed."},
-                {"text": "Answered second."}), normalize=(*BASE, "spinner")),
+    "slash-queue-busy": Scenario(  # typed while a slow tool runs: a spinner never lets the screen idle
+        (("ready", None), ("type", "first"), ("keys", ("enter",)), ("requests", 1), ("sleep", 0.5),
+         *(step for line in ("/queue second", "/queue third", "/queue list", "/queue edit 2 changed",
+                             "/queue move 2 1", "/queue rm 9", "/queue list")
+           for step in (("type", line), ("keys", ("enter",)), ("sleep", 0.4))),
+         ("snap", "queued"), ("wait", "Answered second."), ("idle", 2500), ("snap", "after"), ("sent", None)),
+        script=({"delay": 2, "tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 12"}}]},
+                {"text": "Finished first."}, {"text": "Answered changed."}, {"text": "Answered second."}),
+        normalize=(*BASE, "spinner")),
     "slash-confirm": Scenario(
         (*TURN, ("type", "/new"), ("keys", ("enter",)), ("idle", 800), ("snap", "asked"),
          ("keys", ("down", "down", "enter")), ("idle", 800), ("snap", "cancelled"),
