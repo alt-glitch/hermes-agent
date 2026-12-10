@@ -279,8 +279,8 @@ def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContex
         ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot).timeout)
     extra = {"user_summary": summary} if summary else {}
     if request.kind is approval.Kind.CODE:
-        return ToolOutcome(json.dumps({"status": "error", "error": verdict.message, **extra}, ensure_ascii=False),
-                           Status.OK)
+        body = {"status": "error", "error": verdict.message, "tool_calls_made": 0, "duration_seconds": 0, **extra}
+        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
     body = {"output": "", "exit_code": -1, "error": verdict.message, "status": "blocked", **extra}
     return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
 
