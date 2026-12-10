@@ -25,6 +25,7 @@ import type {
   WindowState,
 } from './types.ts'
 import { invoke, out, path, profileId, push, send } from './define.ts'
+import { editChannels } from './features/edit.ts'
 import { preferencesChannels } from './features/preferences.ts'
 import { runtimeChannels } from './features/runtime.ts'
 
@@ -151,6 +152,7 @@ export const channels = {
   ...coreChannels,
   ...runtimeChannels,
   ...preferencesChannels,
+  ...editChannels,
 } as const
 
 export type Channels = typeof channels

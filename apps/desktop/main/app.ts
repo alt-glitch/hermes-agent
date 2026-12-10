@@ -25,6 +25,7 @@ import { installDirOf, locateHermes } from './locate.ts'
 import { registerHandlers } from './ipc.ts'
 import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
+import { Editing } from './edit.ts'
 import { menuTemplate } from './menu.ts'
 import { Preferences, preferencesHandlers } from './preferences.ts'
 import { quitPrompt } from './quit-prompt.ts'
@@ -138,6 +139,10 @@ export async function start(
   })
 
   const preferences = new Preferences(startup.hermesHome)
+  const editing = new Editing({
+    contentsOf: caller => windows.window(caller.windowId)?.webContents ?? null,
+    isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
+  })
   const resourcesPath = app.isPackaged ? process.resourcesPath : null
   // A tree run (not packaged) runs the tree's own Hermes when it has one: apps/desktop -> repository.
   const sourceRoot = app.isPackaged ? null : join(appRoot, '..', '..')
@@ -278,6 +283,7 @@ export async function start(
         {
           ...runtimeHandlers(installer, () => void backends.get(backends.primary).retry()),
           ...preferencesHandlers(preferences, snapshot => windows.broadcast('prefs.changed', snapshot)),
+          ...editing.handlers(),
         },
       ),
       event => windows.trust(event),
@@ -342,6 +348,7 @@ export async function start(
   })
 
   await app.whenReady()
+  editing.seedLanguages()
   if ((startup.rendererAccessibility ?? config.rendererAccessibility) === true) {
     app.setAccessibilitySupportEnabled(true)
   }

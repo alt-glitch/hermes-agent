@@ -47,6 +47,10 @@ const SAMPLES: readonly (readonly [RegExp, readonly string[]])[] = [
     ['hermes.desktop.theme', 'hermes-desktop-sidebar', 'hermes-onboarding-done'],
   ],
   [
+    /^[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}'\u2019-]*[\p{L}\p{M}\p{N}])?$/u,
+    ['hermes', "don't", 'naïve', 'x-ray', 'Zürich2'],
+  ],
+  [
     /^data:image\/(png|jpeg|webp|gif);base64,/,
     ['data:image/png;base64,iVBORw0KGgo=', 'data:image/gif;base64,R0lG'],
   ],
