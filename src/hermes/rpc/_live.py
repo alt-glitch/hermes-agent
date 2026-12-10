@@ -480,7 +480,6 @@ class TurnHost:
         self.claim.admission = admission.id
         with self.session.lock:
             self.live.streams.emit(self.key, ev.TurnStarted(turn=job.turn, request=job.request, message=user))
-            self.live._updated_locked(self.key)
             if created:
                 self.live.streams.emit(None, ev.SessionsChanged(session=job.session, change="created"))
 

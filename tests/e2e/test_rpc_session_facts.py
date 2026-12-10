@@ -45,7 +45,10 @@ def test_a_new_conversation_is_described_before_its_first_message_and_titled_aft
     peer.call("turn.send", {"session": "chat-1", "request": "r1", "text": "Run echo.", "create": create})
     peer.until("turn.finished")
     titled = peer.until("session.updated", timeout=30, since=0)["event"]["session"]
-    assert titled["title"] == "Run echo." and titled["system_prompt_chars"] is not None
+    # With the turn's end (the derived title, unless the model's has landed already).
+    assert titled["title"] in ("Run echo.", "Fake title") and titled["system_prompt_chars"] is not None
+    kinds = [e["event"]["kind"] for e in peer.events]
+    assert kinds.index("session.updated") > kinds.index("turn.finished")
     assert titled["system_prompt_chars"] == len(stored_prompt(Path(create["cwd"]), "chat-1"))
     peer.pump(lambda: any(e["event"]["kind"] == "session.updated" and e["event"]["session"]["title"] == "Fake title"
                           for e in peer.events))
