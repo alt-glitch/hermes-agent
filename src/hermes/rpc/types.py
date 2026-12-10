@@ -53,6 +53,9 @@ class Usage:
     context_tokens: int = 0
     """Tokens the newest model request carried (prompt and cache): how full the context window is
     now. Not a sum: the latest request's, 0 before the first."""
+    model_seconds: float = 0.0
+    """Seconds the model calls took, request to last streamed token, summed: with `api_calls` the
+    average latency, with `output_tokens` the tokens per second a status line shows."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

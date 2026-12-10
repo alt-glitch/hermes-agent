@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from collections import OrderedDict, deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -256,10 +257,12 @@ class _Relay:
         self.prompts: dict[str, PromptId] = {}        # the agent's question id -> the wire's prompt id
         self.pushed: deque[tuple[RequestId, str]] = deque()
         self.opening: str | None = None               # the user's text, when this turn may name the session
+        self.asked = time.monotonic()                 # when the current model request went out
 
     def __call__(self, event: Event) -> None:
         match event:
             case MessageStarted(uid):
+                self.asked = time.monotonic()
                 self.streaming = MessageId(uid)
                 self.host.message_started(self.streaming)
                 self.host.phase("requesting")
@@ -289,7 +292,8 @@ class _Relay:
                 self.host.usage(Usage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
                                       cache_read_tokens=usage.cache_read_tokens,
                                       reasoning_tokens=usage.reasoning_tokens, api_calls=1,
-                                      context_tokens=usage.prompt_tokens))
+                                      context_tokens=usage.prompt_tokens,
+                                      model_seconds=time.monotonic() - self.asked))
             case Retrying(reason, delay, attempt):
                 self.host.notice("warning", f"The model call failed ({reason}); retry {attempt} in {delay:.0f} s.")
             case Compacted(before, after, rows):
