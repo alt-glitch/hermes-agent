@@ -17,6 +17,7 @@ import sys
 import time
 import uuid
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -26,12 +27,20 @@ from hermes_core.clock import Instant
 from hermes_core.config.env import EnvFile
 from hermes_core.config.store import Config, ConfigStore
 from hermes_core.home import Home
+from hermes_agent.agent.prompt.build import Extras
+from hermes_agent.agent.prompt.build import build as build_prompt
+from hermes_agent.agent.prompt.environment import toolchain_line
+from hermes_agent.agent.prompt.facts import wants_toolchain
+from hermes_agent.agent.prompt.types import PromptInputs
 from hermes_agent.agent.transcript import RowMeta, Transcript
-from hermes_agent.agent.turn import Conversation, EndReason, Limits, run_turn
+from hermes_agent.agent.turn import Conversation, End, EndReason, Limits, run_turn
 from hermes_agent.model.resolve import RouteError, RouteProblem, resolve
 from hermes_agent.model.types import Route, Usage
 from hermes_agent.store.records import MessageRecord, SessionRecord, UsageDelta
 from hermes_agent.store.sessions import SessionStore, open_state
+from hermes_agent.tools.skills.sync import ensure_bundled
+from hermes_agent.tools.surface import ToolSurface
+from hermes_agent.tools.surface import build as build_surface
 from hermes_agent.tools.types import ConversationState, SurfaceContext, ToolContext
 
 
@@ -44,6 +53,7 @@ class OneshotOptions:
     cwd: Path | None = None                        # default: the process's working directory
     model: str | None = None                       # `-m` override of model.default
     provider: str | None = None                    # `--provider` override of model.provider
+    reasoning: str | None = None                   # `--reasoning` override of agent.reasoning_effort
     toolsets: tuple[str, ...] | None = None        # `-t`; None = the platform default
     environ: Mapping[str, str] | None = None       # default: os.environ
     started: float | None = field(default=None, compare=False)
@@ -55,28 +65,24 @@ def run(prompt: str, home: Home, options: OneshotOptions = OneshotOptions()) -> 
     route = _route(config, options, environ)
     started = options.started if options.started is not None else time.time()
     cwd = (options.cwd or Path.cwd()).resolve()
-    scratch = home.mkdir("cache", "scratch")
-    session_id = f"{datetime.fromtimestamp(started):%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
-
-    from hermes_agent.agent.prompt.build import build as build_prompt
-    from hermes_agent.agent.prompt.types import PromptInputs
-    from hermes_agent.tools.skills.sync import ensure_bundled
-    from hermes_agent.tools.surface import build as build_surface
-
-    ensure_bundled(home)
-    surface = build_surface(SurfaceContext(platform="cli", model=route.model, provider=route.provider, oneshot=True,
-                                           config=config, environ=environ, enabled_toolsets=options.toolsets))
-    snapshot = build_prompt(PromptInputs(
-        home=home, cwd=cwd, scratch=scratch, config=config, environ=environ, model=route.model,
-        provider=route.provider, platform="cli", session_id=None, started=Instant(started),
-        tool_names=frozenset(surface.names)))
-
-    store = SessionStore(open_state(home.path))
+    with ThreadPoolExecutor(2) as side:
+        # The toolchain probe spawns Pythons (~0.25 s); it overlaps the skills sync, the surface
+        # build and opening state.db instead of delaying the first request.
+        toolchain = side.submit(toolchain_line, environ) if wants_toolchain(config, environ) else None
+        version = side.submit(_code_version)
+        surface, scratch = _pin_surface(home, config, environ, route, options)
+        store = SessionStore(open_state(home.path))
+        snapshot = build_prompt(PromptInputs(
+            home=home, cwd=cwd, scratch=scratch, config=config, environ=environ, model=route.model,
+            provider=route.provider, platform="cli", session_id=None, started=Instant(started),
+            tool_names=frozenset(surface.names)),
+            Extras(oneshot=True, toolchain=toolchain.result() if toolchain else ""))
     try:
+        session_id = f"{datetime.fromtimestamp(started):%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
         store.create(SessionRecord(
             id=session_id, source="oneshot", model=route.model, started_at=started, cwd=str(cwd),
             profile_name=home.profile.name, user_id=None, system_prompt=snapshot.text,
-            tool_surface=surface.to_json(), billing_provider=route.provider, billing_base_url=route.endpoint.url))
+            tool_surface=surface.to_json(version.result()), billing_provider=route.provider, billing_base_url=route.endpoint.url))
         conversation = Conversation(
             route=route, surface=surface, transcript=Transcript(snapshot.text, _sink(store, session_id)),
             tools=ToolContext(home=home, cwd=cwd, environ={**environ, "TMPDIR": str(scratch)}, config=config,
@@ -86,6 +92,29 @@ def run(prompt: str, home: Home, options: OneshotOptions = OneshotOptions()) -> 
         end = run_turn(conversation, prompt, _limits(config))
     finally:
         store.db.close()
+    return _report(end)
+
+
+def _pin_surface(home: Home, config: Config, environ: Mapping[str, str], route: Route,
+                 options: OneshotOptions) -> tuple[ToolSurface, Path]:
+    """Sync bundled skills (the index and skill tools read the home's copy), then pin tools[]."""
+    ensure_bundled(home, config=config, environ=environ)
+    surface = build_surface(SurfaceContext(platform="cli", model=route.model, provider=route.provider, oneshot=True,
+                                           config=config, environ=environ, enabled_toolsets=options.toolsets))
+    return surface, home.mkdir("cache", "scratch")
+
+
+def _code_version() -> str:
+    """The code identity a tools[] pin records; the old reader compares it before reusing a pin."""
+    from importlib import metadata
+
+    try:
+        return metadata.version("hermes-agent")
+    except metadata.PackageNotFoundError:
+        return "0.0.0"
+
+
+def _report(end: End) -> int:
     if end.reason is EndReason.ANSWER:
         sys.stdout.write(end.text + "\n")
         sys.stdout.flush()
@@ -98,7 +127,7 @@ def _environ(home: Home, base: Mapping[str, str]) -> dict[str, str]:
     """The process environment with the home's `.env` over it: the user's file beats a stale
     shell export, as in the old loader."""
     try:
-        dotenv = EnvFile.parse((home.path / ".env").read_bytes()).raw()
+        dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(base)
     except FileNotFoundError:
         dotenv = {}
     return {**base, **dotenv}
@@ -112,7 +141,10 @@ def _route(config: Config, options: OneshotOptions, environ: Mapping[str, str]) 
     if options.provider:
         section["provider"] = options.provider
     try:
-        return resolve(section, config.get("agent") or {}, environ)
+        agent = dict(config.get("agent") or {})
+        if options.reasoning:
+            agent["reasoning_effort"] = options.reasoning
+        return resolve(section, agent, environ)
     except RouteError as error:
         if error.problem is RouteProblem.UNSUPPORTED:
             raise Unsupported(str(error)) from error
