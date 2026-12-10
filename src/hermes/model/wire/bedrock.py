@@ -53,7 +53,7 @@ ISSUER_REPLAY = ("openai.gpt-6",)
 
 def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpRequest:
     model = route.model
-    cache = _cache_placements(model) if route.purpose is Purpose.MAIN else ()
+    cache = cache_placements(route) if route.purpose is Purpose.MAIN else ()
     tools = [_tool_spec(t) for t in request.tools] if not any(p in model.lower() for p in NO_TOOLS) else []
     messages = request.messages if tools else _tool_history_as_text(request.messages)
     system, converted = convert(messages, model)
@@ -94,8 +94,24 @@ def guardrail_config(config: Mapping[str, Any]) -> dict[str, Any] | None:
     return out
 
 
-def _cache_placements(model: str) -> tuple[str, ...]:
-    lowered = model.lower()
+def guardrail_headers(config: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    """The guardrail as InvokeModel takes it (Claude over Messages has no `guardrailConfig` field)."""
+    guard = guardrail_config(config)
+    if guard is None:
+        return ()
+    headers = [("X-Amzn-Bedrock-GuardrailIdentifier", str(guard["guardrailIdentifier"])),
+               ("X-Amzn-Bedrock-GuardrailVersion", str(guard["guardrailVersion"]))]
+    if str(guard.get("trace", "")).lower() in ("enabled", "enabled_full", "true"):
+        headers.append(("X-Amzn-Bedrock-Trace", "ENABLED"))
+    return tuple(headers)
+
+
+def cache_placements(route: Route) -> tuple[str, ...]:
+    """Where this route's requests take a cachePoint: the model family's places, or, once Bedrock has
+    refused one, the places left (`quirks.cache_markers`, "none" for no place; `wire.repair` sets it)."""
+    if kept := route.quirks.cache_markers:
+        return () if kept == "none" else tuple(kept.split(","))
+    lowered = route.model.lower()
     return next((places for family, places in CACHE_PLACEMENTS if family in lowered), ())
 
 

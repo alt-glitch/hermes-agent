@@ -95,6 +95,8 @@ class ChatRequest:
     # OpenAI's structured-output object (`{"type": "json_schema", "json_schema": {...}}` or `json_object`);
     # each wire spells it its own way or drops it where the provider has no such field.
     response_format: Mapping[str, Any] | None = None
+    # The prompt-cache marker lifetime, "5m" or "1h" (`hermes.model.cache_tier.marker_ttl` decides it).
+    cache_ttl: str = "5m"
 
 
 def join(endpoint: Endpoint, suffix: str) -> str:

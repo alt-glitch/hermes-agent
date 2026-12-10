@@ -111,6 +111,8 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
                     if name.lower() not in own) + request.headers
     if endpoint.host == "openrouter.ai":
         headers += response_cache_headers(_section(request.config, "openrouter"), environ)
+    if row.id == "bedrock" and purpose is Purpose.MAIN:  # main's side tasks on Bedrock send none
+        quirks, headers = _guardrail(quirks, headers, request.config)
     local = _is_local(endpoint)
     named = row.id not in ("", "custom")
     found = credential_for(auth, row.id, endpoint, environ) if auth is not None and named else None
@@ -141,6 +143,17 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
         if str(main.get("provider") or "").strip() in ("custom", ""):
             base_url = str(main.get("base_url") or "").strip()  # a side task follows the main custom endpoint
     return row, base_url
+
+
+def _guardrail(quirks: Provider, headers: tuple[tuple[str, str], ...], config: Mapping[str, Any]
+               ) -> tuple[Provider, tuple[tuple[str, str], ...]]:
+    """`bedrock.guardrail`: a `guardrailConfig` body field on Converse, headers on Claude's Messages."""
+    from hermes.model.wire.bedrock import guardrail_config, guardrail_headers
+
+    if quirks.wire is ApiMode.ANTHROPIC:
+        return quirks, headers + guardrail_headers(config)
+    guard = guardrail_config(config)
+    return (dataclasses.replace(quirks, body={**quirks.body, "guardrailConfig": guard}) if guard else quirks), headers
 
 
 def response_cache_headers(section: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[tuple[str, str], ...]:

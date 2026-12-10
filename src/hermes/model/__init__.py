@@ -5,7 +5,8 @@
   fallback, subagents).
 - `_reasoning`: `Reasoning`, its parsing and clamping, and each chat-completions reasoning dialect.
 - `_cache`: prompt-cache marker placement per layout.
-- `wire/`: per wire, a pure request builder and a stream accumulator; `build_request` dispatches.
+- `wire/`: per wire, a pure request builder and a stream accumulator; `build_request` dispatches;
+  `repair` reshapes a refused request the way `main` retries it.
 - `client`: `complete(route, request, environ)`, one streaming HTTP call.
 - `credentials/`: `auth.json` (`AuthStore`), the credential pool, OAuth refresh, `credential_for`.
 - `errors` + `errors.toml`: why a call failed (`Reason`) and the recovery ladder (`Action`s), one table.
@@ -40,7 +41,7 @@ from hermes.model.types import (
     ToolCall,
     Usage,
 )
-from hermes.model.wire import build_request
+from hermes.model.wire import Repaired, build_request, repair
 from hermes.model.wire.chat import canonical_arguments
 
 __all__ = [
@@ -63,6 +64,7 @@ __all__ = [
     "Reason",
     "Reasoning",
     "ReasoningDelta",
+    "Repaired",
     "Route",
     "RouteError",
     "RouteProblem",
@@ -82,6 +84,7 @@ __all__ = [
     "fallback_chain",
     "parse_reasoning",
     "providers",
+    "repair",
     "resolve",
     "scoped_chain",
 ]

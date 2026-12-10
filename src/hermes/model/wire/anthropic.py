@@ -214,7 +214,8 @@ def headers(route: Route) -> list[tuple[str, str]]:
         out.append(("Authorization", f"Bearer {key}"))
     else:
         out.append(("x-api-key", key))
-    out.append(("anthropic-beta", ",".join(betas)))
+    if not any(name.lower() == "anthropic-beta" for name, _ in route.headers):  # a repaired route names its own
+        out.append(("anthropic-beta", ",".join(betas)))
     if host == "api.kimi.com" or host.endswith("opencode.ai"):
         user_agent = f"HermesAgent/{route.client_version}"
         out += [("HTTP-Referer", "https://hermes-agent.nousresearch.com"), ("X-Title", "Hermes Agent"),
@@ -250,7 +251,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
         body["system"] = system
     if tools:
         if cache_layout(route) == "tools" and route.purpose is Purpose.MAIN:
-            tools[-1]["cache_control"] = _cache.marker()
+            tools[-1]["cache_control"] = _cache.marker(request.cache_ttl)
         body["tools"] = tools
         body["tool_choice"] = {"type": "auto"}
     reasoning = route.reasoning
@@ -316,7 +317,8 @@ def _shaped(route: Route, request: ChatRequest) -> list[dict[str, Any]]:
     layout = cache_layout(route)
     if layout and route.purpose is Purpose.MAIN:
         tool_layout = layout == "tools" and bool(request.tools)
-        messages = _cache.mark_native(messages, tool_layout=tool_layout, system_prefix=request.system_prefix)
+        messages = _cache.mark_native(messages, tool_layout=tool_layout, system_prefix=request.system_prefix,
+                                      ttl=request.cache_ttl)
     return messages
 
 

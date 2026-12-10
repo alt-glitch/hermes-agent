@@ -7,6 +7,7 @@
 - `bedrock`: Bedrock Converse (every Bedrock model but Claude, which speaks Messages there).
 - `gemini`: Gemini's native REST API (AI Studio, Vertex express).
 - `_sse`, `_eventstream`: the two stream framings (server-sent events, AWS event stream).
+- `_repair`: `repair`, what the retry after a refused request sends (the REPAIR step).
 """
 from __future__ import annotations
 
@@ -14,6 +15,9 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route
+from hermes.model.wire._repair import Repaired, repair
+
+__all__ = ["Accumulator", "Repaired", "accumulator", "build_request", "repair"]
 
 
 class Accumulator(Protocol):

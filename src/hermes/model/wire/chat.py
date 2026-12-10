@@ -101,7 +101,7 @@ def must_echo(route: Route) -> bool:
 def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpRequest:
     quirks = route.quirks
     reasoning = reasoning_rules.clamp_reasoning(route.reasoning)
-    messages = _messages(route, request.messages)
+    messages = _messages(route, request.messages, request.cache_ttl)
     body: dict[str, Any] = {"model": route.model, "messages": messages}
     temperature = request.temperature
     if temperature is not None and quirks.temperature != "omit" and not fixed_sampling(route.model):
@@ -191,7 +191,7 @@ def _native_gemini(route: Route) -> bool:
 # Messages --------------------------------------------------------------------------------------
 
 
-def _messages(route: Route, messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _messages(route: Route, messages: Sequence[Mapping[str, Any]], ttl: str = "5m") -> list[dict[str, Any]]:
     """The conversation's messages as this route may read them. A side task's own short request goes
     as written: no replay pad, no cache markers (nothing reads it back)."""
     auxiliary = route.purpose is Purpose.AUXILIARY
@@ -206,7 +206,7 @@ def _messages(route: Route, messages: Sequence[Mapping[str, Any]]) -> list[dict[
     if envelope_markers(route) and not auxiliary:
         from hermes.model._cache import mark_envelope
 
-        shaped = mark_envelope(shaped)
+        shaped = mark_envelope(shaped, ttl)
     if route.quirks.prepare == "qwen_parts":
         shaped = _qwen_parts(shaped)
     if not auxiliary and shaped and shaped[0].get("role") == "system" and any(
