@@ -5,6 +5,7 @@ for each process, so a client's cursor from a previous process gets a `reset`.
 """
 from __future__ import annotations
 
+import importlib
 import os
 import threading
 import time
@@ -16,13 +17,15 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.rpc import methods
 from hermes.rpc._streams import Observer, Streams
+from hermes.rpc.handlers._rows import session_of
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
-from hermes.rpc.types import Epoch
+from hermes.rpc.types import Epoch, Session, SessionId, SessionInfo
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.rpc._live import Ended, Engine, Host, Job, Live
     from hermes.rpc.handlers._attachments import Attachments
+    from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
 
@@ -35,9 +38,53 @@ class Services:
     state: Database
     catalog: Catalog
     live: Live
+    engine: _Engine
     attachments: Attachments
     version: str
     started: float = field(default_factory=time.time)
+
+
+# Verbs a client calls before anything else (open, list, read a session): they import nothing
+# beyond the store, so they never wait for `Modules`.
+LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.get",
+                   "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
+
+
+class Modules:
+    """The first use of the agent stack, by one thread while the others wait: its packages
+    imported, then the bundled skills synced into the home (as `main` does when it starts).
+
+    CPython takes a lock per module while importing it; two threads importing overlapping module
+    graphs in different orders deadlock (seen: `skills.list` and `tools.list` on a fresh server,
+    `_DeadlockError` in `hermes.tools.registry`). The skills sync is not safe to run twice at once
+    in one home (two copies of a new skill collide). Every verb outside `LIGHT`, and every turn,
+    calls `load` before it runs, so both happen once, whole, before anything uses them."""
+
+    NAMES = ("hermes.core.config.store", "hermes.tools", "hermes.tools.skills", "hermes.tools.registry",
+             "hermes.model", "hermes.agent", "hermes.rpc._agent")
+
+    def __init__(self, home: Home) -> None:
+        self.home = home
+        self._lock = threading.Lock()
+        self._loaded = False
+
+    def load(self) -> None:
+        if self._loaded:
+            return
+        with self._lock:
+            if not self._loaded:
+                for name in self.NAMES:
+                    importlib.import_module(name)
+                self._sync_skills()
+                self._loaded = True
+
+    def _sync_skills(self) -> None:
+        from hermes.core.config.store import ConfigStore
+        from hermes.rpc.handlers import _config
+        from hermes.tools import sync_bundled_skills
+
+        environ = _config.environ(self.home)
+        sync_bundled_skills(self.home, config=ConfigStore(self.home.path).load(lookup=environ.get), environ=environ)
 
 
 @dataclass
@@ -50,8 +97,7 @@ class App:
         live.close()
         live.join(timeout=10)
         self.dispatcher.shutdown()
-        if isinstance(live.engine, _Engine):
-            live.engine.close()
+        self.services.engine.close()
         self.services.state.close()
 
 
@@ -70,18 +116,23 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
-    streams, catalog = Streams(epoch, observer=observer), Catalog(state)
-    engine = engine or _Engine(home, catalog, platform_of)
+    streams, catalog, modules = Streams(epoch, observer=observer), Catalog(state), Modules(home)
+    agent = _Engine(home, catalog, modules, platform_of)  # also answers `session.info` beside a stand-in
     attachments = Attachments(home)
-    live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
-                leases=SessionLeases(home.path))
+
+    def describe(key: SessionId) -> Session | None:
+        row = catalog.get(key)
+        return session_of(row) if row is not None else None
+
+    live = Live(streams, Admissions(state), engine or agent, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
+                leases=SessionLeases(home.path), describe=describe)
     services = Services(home=home, epoch=epoch, streams=streams, state=state, catalog=catalog, live=live,
-                        attachments=attachments, version=_version())
+                        engine=agent, attachments=attachments, version=_version())
     live.recover()
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
     dispatcher = Dispatcher(handlers, services, lambda connection, params: _hello(services, connection, params),
-                            services.streams)
+                            services.streams, before=lambda method: None if method.name in LIGHT else modules.load())
     return App(services, dispatcher)
 
 
@@ -89,12 +140,20 @@ class _Engine:
     """The agent adapter, imported on the first turn: `hermes.agent` costs ~65 ms to import, which a
     client that only lists sessions should not wait for before `hello`."""
 
-    def __init__(self, home: Home, catalog: Catalog, platform_of: Callable[[str], str | None] | None) -> None:
-        self.home, self.catalog, self.platform_of = home, catalog, platform_of
+    def __init__(self, home: Home, catalog: Catalog, modules: Modules,
+                 platform_of: Callable[[str], str | None] | None = None) -> None:
+        self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
         self._engine: Any = None
         self._lock = threading.Lock()
 
     def run(self, job: Job, host: Host) -> Ended:
+        return self._loaded().run(job, host)
+
+    def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
+        return self._loaded().info(key, create)
+
+    def _loaded(self) -> Any:
+        self.modules.load()
         with self._lock:
             if self._engine is None:
                 from hermes.rpc._agent import AgentEngine
@@ -102,7 +161,7 @@ class _Engine:
                 self._engine = AgentEngine(home=self.home, catalog=self.catalog)
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
-        return self._engine.run(job, host)
+            return self._engine
 
     def close(self) -> None:
         if self._engine is not None:

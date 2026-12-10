@@ -29,6 +29,7 @@ def session_of(row: SessionRow) -> Session:
         started_at=row.started_at, last_active_at=row.last_active_at, message_count=row.message_count,
         preview=row.preview, pinned=row.pinned, archived=row.archived,
         parent=SessionId(row.parent) if row.parent else None, cwd=row.cwd, ended=row.ended,
+        system_prompt_chars=row.system_prompt_chars,
         usage=Usage(input_tokens=row.input_tokens, output_tokens=row.output_tokens,
                     cache_read_tokens=row.cache_read_tokens, reasoning_tokens=row.reasoning_tokens,
                     api_calls=row.api_calls, cost_usd=row.cost_usd))

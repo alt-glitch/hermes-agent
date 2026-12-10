@@ -42,7 +42,8 @@ def test_the_typescript_client_follows_a_turn_across_a_reconnect(world: Any) -> 
     seqs = [frame["seq"] for frame in report["frames"]]
     assert seqs == list(range(seqs[0], seqs[0] + len(seqs))), seqs
     kinds = [frame["kind"] for frame in report["frames"]]
-    assert kinds[0] == "reset" and kinds[-1] == "turn.finished" and kinds.count("turn.started") == 1
+    assert kinds[0] == "reset" and kinds.count("turn.started") == 1
+    assert set(kinds[kinds.index("turn.finished") + 1:]) <= {"session.updated"}  # its header, then the title
     assert report["receipt"]["status"] == "started" and report["again"]["duplicate"] is True
     assert report["messages"] == ["user", "assistant", "tool", "assistant"] and report["user"] is True
     assert report["listed"] == [report["session"]]

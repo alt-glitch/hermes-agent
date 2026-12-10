@@ -22,8 +22,19 @@ from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.home import Home
-from hermes.core.scalars import parse_int
-from hermes.model import AuthSnapshot, AuthStore, Route, RouteRequest, Usage, resolve
+from hermes.core.scalars import parse_bool, parse_int
+from hermes.model import (
+    AuthSnapshot,
+    AuthStore,
+    ChatRequest,
+    Route,
+    RouteRequest,
+    Usage,
+    auxiliary_request,
+    complete,
+    parse_reasoning,
+    resolve,
+)
 from hermes.store import MessageRecord, SessionRecord, SessionStore, UsageDelta, open_state
 from hermes.tools import (
     ConversationState,
@@ -37,6 +48,7 @@ from hermes.tools import (
 
 if TYPE_CHECKING:
     from hermes.agent.session import SessionOptions
+    from hermes.agent.titles import Source
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +98,34 @@ def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
 
 
 def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], auth: AuthSnapshot) -> Route:
+    return resolve(_route_request(config, options), environ, auth=auth)
+
+
+def title(setup: Setup, text: str) -> tuple[str, Source] | None:
+    """`main`'s model title for *text*: one request to the `title_generation` side route, thinking
+    off, no tools; None when titling is switched off or the reply is not a title. Raises
+    `ModelError` and `RouteError` (a host logs them: the derived title stays)."""
+    from hermes.agent import titles
+
+    section = config_section(setup.config, "auxiliary", "title_generation")
+    if not parse_bool(section.get("enabled"), True) or not parse_bool(section.get("model_upgrade_enabled"), True):
+        return None
+    main = _route_request(setup.config, setup.options)
+    aux = replace(auxiliary_request(setup.config.data, "title_generation", main), reasoning=parse_reasoning("none"))
+    route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read())
+    language = str(section.get("language") or "").strip()
+    request = ChatRequest(titles.messages(text, language), (), max_tokens=titles.MAX_TOKENS,
+                          extra_body={"response_format": titles.RESPONSE_FORMAT})
+    reply = complete(route, request, setup.environ)
+    return titles.judge(reply.text, reply.reasoning or "")
+
+
+def config_section(config: Config, *path: str) -> Mapping[str, Any]:
+    value = config.get(path)
+    return value if isinstance(value, Mapping) else {}
+
+
+def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
     section: Any = config.get("model")
     section = dict(section) if isinstance(section, dict) else {"default": section}
     if options.model:
@@ -95,7 +135,7 @@ def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], 
     agent = dict(config.get("agent") or {})
     if options.reasoning:
         agent["reasoning_effort"] = options.reasoning
-    return resolve(RouteRequest.from_section(section, agent), environ, auth=auth)
+    return RouteRequest.from_section(section, agent)
 
 
 def surface(setup: Setup) -> ToolSurface:
@@ -180,7 +220,7 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool
         role=row["role"], content=row.get("content"), timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),
         tool_name=meta.call.name if meta and meta.call else None, finish_reason=meta.finish if meta else None,
-        uid=meta.uid if meta else None,
+        reasoning=meta.reasoning if meta else None, uid=meta.uid if meta else None,
         token_count=usage.prompt_tokens + usage.completion_tokens if usage else None, summary=summary)
 
 

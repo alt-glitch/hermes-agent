@@ -26,7 +26,13 @@ function statusFacts(app: App, now: number): StatusFacts {
     context:
       usage === null || usage.api_calls === 0
         ? null
-        : { used: Math.round(usage.input_tokens / Math.max(1, usage.api_calls)), max: app.facts.contextMax },
+        : {
+            used:
+              usage.context_tokens > 0
+                ? usage.context_tokens
+                : Math.round(usage.input_tokens / Math.max(1, usage.api_calls)),
+            max: app.facts.contextMax,
+          },
     sessionMs: ready ? now - app.startedAt : null,
     idleMs: app.lastTurnEnded === null ? null : now - app.lastTurnEnded,
     liveSessions: ready ? app.liveSessions : 0,
@@ -49,7 +55,7 @@ function introLines(app: App, cols: number, width: number): Line[] {
         session: app.sessionLabel,
         toolsets: app.facts.toolsets,
         skills: app.facts.skills,
-        systemPromptChars: 0,
+        systemPromptChars: app.facts.systemPromptChars,
       },
       width,
     ),
