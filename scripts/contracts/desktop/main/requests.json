@@ -21,6 +21,7 @@
   "/api/status",
   "/api/tools/terminal/backends",
   "/api/tools/toolsets",
+  "/api/webapp-access/status",
   "/api/webhooks"
  ],
  "rpc": [
@@ -126,6 +127,78 @@
     "client_capture": true,
     "surface": "gui"
    }
+  ],
+  [
+   "i18n.catalog",
+   {
+    "lang": "en",
+    "surface": "desktop"
+   },
+   "exact"
+  ],
+  [
+   "i18n.catalog",
+   {
+    "lang": "zh",
+    "surface": "desktop"
+   },
+   "exact"
+  ],
+  [
+   "i18n.catalog",
+   {
+    "lang": "zh-hant",
+    "surface": "desktop"
+   },
+   "exact"
+  ],
+  [
+   "i18n.catalog",
+   {
+    "lang": "ja",
+    "surface": "desktop"
+   },
+   "exact"
+  ],
+  [
+   "i18n.catalog",
+   {
+    "lang": "ar",
+    "surface": "desktop"
+   },
+   "exact"
+  ],
+  [
+   "i18n.catalog",
+   {
+    "lang": "ru",
+    "surface": "desktop"
+   },
+   "exact"
+  ],
+  [
+   "i18n.catalog",
+   {
+    "lang": "fr",
+    "surface": "desktop"
+   },
+   "exact"
+  ],
+  [
+   "i18n.catalog",
+   {
+    "lang": "de",
+    "surface": "desktop"
+   },
+   "exact"
+  ],
+  [
+   "i18n.catalog",
+   {
+    "lang": "es",
+    "surface": "desktop"
+   },
+   "exact"
   ]
  ]
 }

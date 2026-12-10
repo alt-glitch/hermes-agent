@@ -33,6 +33,22 @@ type Json = Record<string, unknown>
 
 const epoch = (iso: string) => Date.parse(iso) / 1000
 
+/** JSON with sorted keys: the key a parameter-specific backdrop answer is stored under. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableJson).join(', ')}]`
+  }
+
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort()
+      .map(key => `${JSON.stringify(key)}: ${stableJson((value as Json)[key])}`)
+      .join(', ')}}`
+  }
+
+  return JSON.stringify(value)
+}
+
 /** Dotted keys to a nested object: `{ 'a.b': 1 }` to `{ a: { b: 1 } }`. */
 function nest(flat: Record<string, unknown>): Json {
   const out: Json = {}
@@ -84,7 +100,9 @@ export class MainBackend {
   readonly unanswered = new Map<string, number>()
   readonly answered = new Map<string, number>()
 
+  /** The full config (product defaults under the user's values) and the user's values alone. */
   private config: Json
+  private userConfig: Json
   private sessions: Session[]
   private readonly runtimeIds = new Map<string, string>()
   private readonly storedIds = new Map<string, string>()
@@ -106,6 +124,7 @@ export class MainBackend {
       ...(scenario.settings.locale !== 'en' ? { 'display.language': scenario.settings.locale } : {}),
       ...scenario.seed.config
     })
+    this.userConfig = seeded
     this.config = merge(defaults, seeded) as Json
     this.sessions = structuredClone(scenario.seed.sessions)
     this.newIds = [...(scenario.seed.newSessionIds ?? [])]
@@ -333,6 +352,11 @@ export class MainBackend {
     return runtime
   }
 
+  private setConfig(values: Json) {
+    this.config = merge(this.config, values) as Json
+    this.userConfig = merge(this.userConfig, values) as Json
+  }
+
   // ------------------------------------------------------------------------------------------
   // REST.
 
@@ -371,7 +395,7 @@ export class MainBackend {
         case '/api/profiles/active':
           return ok({ current: this.defaultProfile })
         case '/api/config':
-          return ok(query.get('include_defaults') === 'false' ? nest(this.scenario.seed.config) : this.config)
+          return ok(query.get('include_defaults') === 'false' ? this.userConfig : this.config)
         case '/api/config/issues':
           return ok({ issues: [] })
         case '/api/analytics/usage':
@@ -503,6 +527,20 @@ export class MainBackend {
         })
       }
 
+      const snapshot = /^\/api\/sessions\/([^/]+)\/mutation-snapshot$/.exec(path)
+
+      if (snapshot) {
+        const session = this.findSession(decodeURIComponent(snapshot[1]))
+
+        return ok({
+          exists: Boolean(session),
+          project_id: null,
+          runtime_generation: null,
+          runtime_revision: 0,
+          session_id: decodeURIComponent(snapshot[1])
+        })
+      }
+
       const one = /^\/api\/sessions\/([^/]+)$/.exec(path)
 
       if (one) {
@@ -512,9 +550,34 @@ export class MainBackend {
       }
     }
 
+    const patched = /^\/api\/sessions\/([^/]+)$/.exec(path)
+
+    if (method === 'PATCH' && patched) {
+      const session = this.findSession(decodeURIComponent(patched[1]))
+      const edit = (body ?? {}) as { archived?: boolean; pinned?: boolean; title?: string }
+
+      if (!session) {
+        return { body: { detail: 'Session not found' }, status: 404 }
+      }
+
+      if (typeof edit.archived === 'boolean') {
+        session.archived = edit.archived
+      }
+
+      if (typeof edit.pinned === 'boolean') {
+        session.pinned = edit.pinned
+      }
+
+      if (typeof edit.title === 'string') {
+        session.title = edit.title
+      }
+
+      return ok({ ok: true, session_id: session.id })
+    }
+
     if (method === 'PUT' && path === '/api/config') {
       const next = (body as { config?: Json })?.config ?? (body as Json)
-      this.config = merge(this.config, next) as Json
+      this.setConfig(next)
 
       return ok({ ok: true })
     }
@@ -534,7 +597,7 @@ export class MainBackend {
       return { result }
     }
 
-    const recorded = this.backdrop.rpc[method]
+    const recorded = this.backdrop.rpc[`${method} ${stableJson(params)}`] ?? this.backdrop.rpc[method]
 
     if (recorded) {
       this.answered.set(`RPC ${method} (backdrop)`, (this.answered.get(`RPC ${method} (backdrop)`) ?? 0) + 1)
@@ -573,11 +636,24 @@ export class MainBackend {
       }
       case 'config.set': {
         const key = String(params.key ?? '')
-        this.config = merge(this.config, nest({ [key]: params.value })) as Json
+        this.setConfig(nest({ [key]: params.value }))
 
         return { key, value: params.value as string }
       }
       case 'setup.status':
+        if (!seed.providers.length) {
+          return {
+            free_tier_account: false,
+            free_tier_route: false,
+            inference_provider: null,
+            ok: true,
+            other_providers: false,
+            profile: this.defaultProfile,
+            provider_configured: false,
+            ready: false
+          }
+        }
+
         return {
           free_tier_account: false,
           free_tier_route: false,
@@ -589,6 +665,10 @@ export class MainBackend {
           ready: true
         }
       case 'setup.runtime_check':
+        if (!seed.providers.length) {
+          return { error: 'No inference provider is configured.', error_code: 'no_provider', ok: false, profile: this.defaultProfile }
+        }
+
         return { ok: true, model: seed.currentModel.model, profile: this.defaultProfile, provider: seed.currentModel.provider }
       case 'onboarding.state':
         return { eligible: Boolean(this.scenario.settings.firstRun), run: false }
@@ -596,6 +676,13 @@ export class MainBackend {
         return { sessions: [] }
       case 'session.foreign.list':
         return { host: 'hermes-host', next_offset: null, sessions: [] }
+      case 'shared_metrics.status':
+        // A returning user has answered the usage-stats question (declined); a first run has not.
+        return this.scenario.settings.firstRun
+          ? { decided: false, enabled: false, reask: false, send: false }
+          : { decided: true, enabled: false, reask: false, send: false }
+      case 'approval.pending':
+        return { approvals: [] }
       case 'subagent.list':
         return { delegations: [], subagents: [] }
       case 'process.list':
@@ -673,7 +760,13 @@ export class MainBackend {
           })
         }
 
-        return { status: 'streaming', user_row_id: session ? session.messages.length : 1 }
+        // The admission receipt echoes the client's submission id; main's renderer drops its
+        // optimistic bubble for any other receipt (use-prompt-actions/submit.ts).
+        return {
+          status: 'started',
+          ...(typeof params.submission_id === 'string' ? { submission_id: params.submission_id } : {}),
+          user_row_id: session ? session.messages.length : 1
+        }
       }
     }
 

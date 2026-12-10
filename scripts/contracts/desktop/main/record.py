@@ -7,7 +7,8 @@ pointing at a fresh, empty directory:
         scripts/contracts/desktop/main/record.py <requests.json> <backdrop.json>
 
 `requests.json` lists what to record: {"rest": ["/api/path?query", ...], "rpc": [["method", {params}], ...]}.
-REST answers are keyed by the exact path asked; RPC answers by method. Machine-specific strings (the
+REST answers are keyed by the exact path asked; RPC answers by method, or by method and parameters
+when the entry carries a third element "exact" (`<method> <params as sorted-key JSON>`). Machine-specific strings (the
 home directory, the working directory, the Python executable's tree) are replaced by fixed ones so
 the file is the same on every machine.
 """
@@ -87,7 +88,7 @@ def main() -> None:
     with client.websocket_connect(f"/api/ws?token={web._SESSION_TOKEN}") as socket:
         ready = json.loads(socket.receive_text())
         backdrop["ready"] = normalize(ready.get("params", {}).get("payload", {}), replacements)
-        for index, (method, params) in enumerate(requests.get("rpc", [])):
+        for index, (method, params, *flags) in enumerate(requests.get("rpc", [])):
             request_id = f"r{index}"
             socket.send_text(json.dumps({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}))
             while True:
@@ -95,7 +96,9 @@ def main() -> None:
                 if frame.get("id") == request_id:
                     break
             entry = {"result": frame["result"]} if "result" in frame else {"error": frame.get("error")}
-            backdrop["rpc"][method] = normalize(entry, replacements)
+            # `exact`: the answer depends on the parameters, so it is stored under them too.
+            key = f"{method} {json.dumps(params, sort_keys=True)}" if "exact" in flags else method
+            backdrop["rpc"][key] = normalize(entry, replacements)
 
     out_path.write_text(json.dumps(backdrop, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
     print(f"recorded {len(backdrop['rest'])} REST paths and {len(backdrop['rpc'])} RPC methods to {out_path}")

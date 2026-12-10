@@ -25,6 +25,25 @@ export interface Capture {
   route: string
   png: Buffer
   aria: string
+  /** Page facts the aria snapshot leaves out (see pageFacts), as stable JSON text. */
+  page: string
+}
+
+/**
+ * What the aria snapshot does not carry but a user meets: the document language and writing
+ * direction (an RTL locale lays the whole app out mirrored), the window title, and which element
+ * has keyboard focus (where typing goes).
+ */
+async function pageFacts(page: Page): Promise<string> {
+  const facts = await page.evaluate(() => ({
+    dir: document.documentElement.dir || getComputedStyle(document.documentElement).direction,
+    lang: document.documentElement.lang,
+    title: document.title
+  }))
+  const focused = page.locator(':focus')
+  const focus = (await focused.count()) ? (await focused.first().ariaSnapshot({ timeout: 5_000 })).split('\n')[0] : null
+
+  return `${JSON.stringify({ ...facts, focus }, null, 2)}\n`
 }
 
 /** What a target must provide: where its page is, and how a backend push reaches it. */
@@ -244,8 +263,16 @@ export class ScenarioRun {
       case 'capture': {
         const png = await this.page.screenshot({ animations: 'disabled', caret: 'hide', fullPage: false, type: 'png' })
         const aria = await this.page.locator('body').ariaSnapshot({ timeout: 10_000 })
+        const facts = await pageFacts(this.page)
 
-        return { aria: `${aria.trimEnd()}\n`, description: step.description, name: step.name, png, route: this.currentRoute() }
+        return {
+          aria: `${aria.trimEnd()}\n`,
+          description: step.description,
+          name: step.name,
+          page: facts,
+          png,
+          route: this.currentRoute()
+        }
       }
     }
   }

@@ -56,6 +56,11 @@ export async function mainTarget(dist: string, scenario: Scenario): Promise<Main
       await page.addInitScript(installFakeBridge, {
         defaultProjectDir: scenario.seed.cwd,
         files: scenario.seed.files ?? {},
+        recentSessions: [...scenario.seed.sessions]
+          .filter(session => !session.archived)
+          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+          .slice(0, 8)
+          .map(session => ({ id: session.id, title: session.title })),
         localStorage: {},
         origin: server.origin,
         profile: scenario.seed.profiles[0]?.name ?? 'default',

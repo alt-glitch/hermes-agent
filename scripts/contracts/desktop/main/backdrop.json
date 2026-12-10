@@ -2,7 +2,7 @@
  "ready": {
   "change_events": true,
   "heartbeat": true,
-  "replay_epoch": "0d95834009b4403abbedccf9405b5ccb",
+  "replay_epoch": "1e1288ffe247490f803d10ad033045af",
   "resumed_handshake": false,
   "skin": {
    "banner_hero": "",
@@ -17052,6 +17052,12 @@
    ],
    "status": 200
   },
+  "/api/webapp-access/status": {
+   "body": {
+    "detail": "Not Found"
+   },
+   "status": 404
+  },
   "/api/webhooks": {
    "body": {
     "base_url": "http://localhost:8644",
@@ -19238,6 +19244,69 @@
     "label": "Nous · free tier",
     "model": "nous/welcome",
     "notice_pending": false
+   }
+  },
+  "i18n.catalog {\"lang\": \"ar\", \"surface\": \"desktop\"}": {
+   "result": {
+    "lang": "ar",
+    "messages": {},
+    "surface": "desktop"
+   }
+  },
+  "i18n.catalog {\"lang\": \"de\", \"surface\": \"desktop\"}": {
+   "result": {
+    "lang": "de",
+    "messages": {},
+    "surface": "desktop"
+   }
+  },
+  "i18n.catalog {\"lang\": \"en\", \"surface\": \"desktop\"}": {
+   "result": {
+    "lang": "en",
+    "messages": {},
+    "surface": "desktop"
+   }
+  },
+  "i18n.catalog {\"lang\": \"es\", \"surface\": \"desktop\"}": {
+   "result": {
+    "lang": "es",
+    "messages": {},
+    "surface": "desktop"
+   }
+  },
+  "i18n.catalog {\"lang\": \"fr\", \"surface\": \"desktop\"}": {
+   "result": {
+    "lang": "fr",
+    "messages": {},
+    "surface": "desktop"
+   }
+  },
+  "i18n.catalog {\"lang\": \"ja\", \"surface\": \"desktop\"}": {
+   "result": {
+    "lang": "ja",
+    "messages": {},
+    "surface": "desktop"
+   }
+  },
+  "i18n.catalog {\"lang\": \"ru\", \"surface\": \"desktop\"}": {
+   "result": {
+    "lang": "ru",
+    "messages": {},
+    "surface": "desktop"
+   }
+  },
+  "i18n.catalog {\"lang\": \"zh\", \"surface\": \"desktop\"}": {
+   "result": {
+    "lang": "zh",
+    "messages": {},
+    "surface": "desktop"
+   }
+  },
+  "i18n.catalog {\"lang\": \"zh-hant\", \"surface\": \"desktop\"}": {
+   "result": {
+    "lang": "zh-hant",
+    "messages": {},
+    "surface": "desktop"
    }
   },
   "i18n.languages": {

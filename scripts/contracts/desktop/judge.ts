@@ -98,6 +98,8 @@ async function launch(): Promise<Browser> {
 interface RunResult {
   captures: Capture[]
   errors: string[]
+  /** The step that failed, when the run stopped early; `captures` then holds the ones before it. */
+  failure: null | string
   log: string[]
   target: TargetSession
 }
@@ -106,26 +108,44 @@ async function runScenario(browser: Browser, args: Args, scenario: Scenario, cap
   const target = args.target === 'main' ? await mainTarget(args.dist, scenario) : await newTarget(args.dist, scenario)
   const run = new ScenarioRun(browser, scenario, target)
   const captures: Capture[] = []
+  let failure: null | string = null
 
   try {
     await run.start()
 
-    for (const step of scenario.steps) {
-      const capture = await run.step(step)
+    for (const [index, step] of scenario.steps.entries()) {
+      try {
+        const capture = await run.step(step)
 
-      if (capture && (!captureFilter || capture.name === captureFilter)) {
-        captures.push(capture)
+        if (capture && (!captureFilter || capture.name === captureFilter)) {
+          captures.push(capture)
+        }
+      } catch (error) {
+        const message = (error as Error).message.split('\n')
+        failure = `step ${index + 1} (${JSON.stringify(step)}): ${message[0]}`
+        run.log.push(`step failed: ${failure}`, ...message.slice(1, 14).map(line => `  ${line}`))
+        break
       }
     }
-  } catch (error) {
-    run.log.push(`step failed: ${(error as Error).message.split('\n')[0]}`)
-    throw Object.assign(error as Error, { judgeLog: run.log })
   } finally {
     await run.close()
     await target.close()
   }
 
-  return { captures, errors: run.errors(), log: run.log, target }
+  return { captures, errors: run.errors(), failure, log: run.log, target }
+}
+
+/** A run log folded for the console: blocked requests counted per origin, repeated lines counted. */
+function summarizeLog(log: string[]): string[] {
+  const counts = new Map<string, number>()
+
+  for (const line of log) {
+    const blocked = /^blocked (?:websocket )?(\w+:\/\/[^/]+)/.exec(line)
+    const key = blocked ? `blocked requests to ${blocked[1]}` : line
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+
+  return [...counts].map(([line, count]) => (count > 1 ? `${line} (x${count})` : line))
 }
 
 function entryFor(scenario: Scenario, capture: Capture, noise: null | string): CaptureEntry {
@@ -212,6 +232,12 @@ async function capture(args: Args) {
       // Two runs: the first is the golden, the second measures noise.
       const first = await runScenario(browser, args, scenario, captureFilter)
       const second = await runScenario(browser, args, scenario, captureFilter)
+      const failed = first.failure ?? second.failure
+
+      if (failed) {
+        throw new Error(`${scenario.name}: ${failed}`)
+      }
+
       wire.add(scenario.name, first.target as MainTargetSession)
 
       if (!captureFilter && existsSync(dir)) {
@@ -223,13 +249,14 @@ async function capture(args: Args) {
       for (const [position, shot] of first.captures.entries()) {
         const again = second.captures[position]
         const pixels = again ? comparePixels(shot.png, again.png) : { percent: 100 }
-        const sameStructure = again?.aria === shot.aria
+        const sameStructure = again?.aria === shot.aria && again?.page === shot.page
         const noise =
           pixels.percent > 0 || !sameStructure
             ? `two captures of main differ: ${pixels.percent.toFixed(3)}% pixels${sameStructure ? '' : ', structure'}`
             : null
         await Bun.write(join(dir, `${shot.name}.png`), shot.png)
         await Bun.write(join(dir, `${shot.name}.aria.yml`), shot.aria)
+        await Bun.write(join(dir, `${shot.name}.page.json`), shot.page)
         const entry = entryFor(scenario, shot, noise)
         const at = index.findIndex(item => item.scenario === scenario.name && item.capture === shot.name)
 
@@ -254,7 +281,7 @@ async function capture(args: Args) {
         }
       }
 
-      for (const line of first.log) {
+      for (const line of summarizeLog(first.log)) {
         console.log(`  ${scenario.name}: ${line}`)
       }
 
@@ -288,12 +315,10 @@ async function compare(args: Args) {
 
   try {
     for (const { captureFilter, scenario } of selected) {
-      let result: RunResult | null = null
+      const result = await runScenario(browser, args, scenario, captureFilter)
 
-      try {
-        result = await runScenario(browser, args, scenario, captureFilter)
-      } catch (error) {
-        console.log(`${scenario.name}: run failed: ${(error as Error).message.split('\n')[0]}`)
+      if (result.failure) {
+        console.log(`${scenario.name}: run stopped: ${result.failure}`)
       }
 
       const expected = index.filter(
@@ -313,8 +338,9 @@ async function compare(args: Args) {
 
         const goldenPng = await Bun.file(join(GOLDEN, scenario.name, `${entry.capture}.png`)).arrayBuffer()
         const goldenAria = await Bun.file(join(GOLDEN, scenario.name, `${entry.capture}.aria.yml`)).text()
+        const goldenPage = await Bun.file(join(GOLDEN, scenario.name, `${entry.capture}.page.json`)).text()
         const pixels = comparePixels(Buffer.from(goldenPng), shot.png)
-        const sameStructure = goldenAria === shot.aria
+        const sameStructure = goldenAria === shot.aria && goldenPage === shot.page
         const ok = sameStructure && pixels.percent <= PIXEL_TOLERANCE_PERCENT
         matched += ok ? 1 : 0
         const outDir = join(args.out, scenario.name)
@@ -329,7 +355,11 @@ async function compare(args: Args) {
 
           if (!sameStructure) {
             await Bun.write(join(outDir, `${entry.capture}.actual.aria.yml`), shot.aria)
-            await Bun.write(join(outDir, `${entry.capture}.aria.diff`), lineDiff(goldenAria, shot.aria))
+            await Bun.write(join(outDir, `${entry.capture}.actual.page.json`), shot.page)
+            await Bun.write(
+              join(outDir, `${entry.capture}.structure.diff`),
+              lineDiff(goldenAria, shot.aria) + lineDiff(goldenPage, shot.page)
+            )
           }
         }
 
@@ -377,19 +407,12 @@ async function shoot(args: Args) {
     for (const { captureFilter, scenario } of selected) {
       const dir = join(args.out, scenario.name)
       mkdirSync(dir, { recursive: true })
-      let result: RunResult
-
-      try {
-        result = await runScenario(browser, args, scenario, captureFilter)
-      } catch (error) {
-        console.log(`${scenario.name}: run failed: ${(error as Error).message.split('\n')[0]}`)
-        await Bun.write(join(dir, 'log.txt'), ((error as { judgeLog?: string[] }).judgeLog ?? []).join('\n'))
-        continue
-      }
+      const result = await runScenario(browser, args, scenario, captureFilter)
 
       for (const shot of result.captures) {
         await Bun.write(join(dir, `${shot.name}.png`), shot.png)
         await Bun.write(join(dir, `${shot.name}.aria.yml`), shot.aria)
+        await Bun.write(join(dir, `${shot.name}.page.json`), shot.page)
       }
 
       const lines = [...result.log, ...result.errors.map(error => `page error: ${error}`)]
@@ -402,7 +425,9 @@ async function shoot(args: Args) {
       }
 
       await Bun.write(join(dir, 'log.txt'), `${lines.join('\n')}\n`)
-      console.log(`${scenario.name}: ${result.captures.length} captures, ${result.errors.length} page errors -> ${dir}`)
+      console.log(
+        `${scenario.name}: ${result.captures.length} captures, ${result.errors.length} page errors${result.failure ? `, STOPPED at ${result.failure}` : ''} -> ${dir}`
+      )
     }
   } finally {
     await browser.close()

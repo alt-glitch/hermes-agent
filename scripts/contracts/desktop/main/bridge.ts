@@ -21,6 +21,8 @@ export interface BridgeConfig {
   defaultProjectDir: string
   /** Files the agent's machine holds, by absolute path (`data:` URL or text). */
   files: Record<string, string>
+  /** Recent chats main's process relays to the Quick Entry window (newest first). */
+  recentSessions: { id: string; title: string }[]
 }
 
 export function installFakeBridge(cfg: BridgeConfig): void {
@@ -138,6 +140,48 @@ export function installFakeBridge(cfg: BridgeConfig): void {
     continueBootstrapLocal: resolved({ ok: true }),
     fetchLinkTitle: resolved(''),
     findInPage: resolved({ count: 0 }),
+    // The HUD window and the toggles for it in every other window.
+    hud: {
+      beginMove: noop,
+      close: resolved({ ok: true }),
+      endMove: noop,
+      moveBy: noop,
+      nativeDrag: false,
+      onChanged: unsubscribe,
+      onCursor: unsubscribe,
+      onGameOverlay: unsubscribe,
+      onGoto: unsubscribe,
+      open: resolved({ ok: true }),
+      resetLayout: resolved({ ok: true }),
+      setBounds: noop,
+      setFrost: resolved({ ok: true }),
+      setIgnoreMouse: noop,
+      setSession: noop
+    },
+    // Quick Entry: main's process replays its cached connection state to a quick window at once.
+    quickEntry: {
+      ackSubmit: noop,
+      dismiss: noop,
+      getSettings: resolved({ enabled: true, error: null, registered: true, shortcut: 'CommandOrControl+Shift+Space' }),
+      onLateResult: unsubscribe,
+      onShown: unsubscribe,
+      onState: (callback: (state: { connected: boolean; sessions: { id: string; title: string }[] }) => void) => {
+        callback({ connected: true, sessions: cfg.recentSessions })
+
+        return noop
+      },
+      onSubmit: unsubscribe,
+      pushState: noop,
+      setSettings: (patch: { enabled?: boolean; shortcut?: string }) =>
+        Promise.resolve({ enabled: patch.enabled ?? true, error: null, registered: true, shortcut: patch.shortcut ?? 'CommandOrControl+Shift+Space' }),
+      submit: resolved({ ok: true })
+    },
+    // The wake-word indicator window exists only while it shows: it opens capturing.
+    wakeIndicator: {
+      getState: resolved('capturing'),
+      onState: unsubscribe,
+      setState: noop
+    },
     getBootProgress: resolved({ error: null, fakeMode: false, message: 'Ready', phase: 'ready', progress: 100 }),
     getBootstrapState: resolved({
       active: false,
