@@ -44,10 +44,12 @@ from hermes.model.credentials import (
     GrantRef,
     Pool,
     PoolRow,
+    Post,
     RefreshError,
     RowStatus,
     Strategy,
     refresh,
+    urllib_post,
 )
 from hermes.model.errors import Classified, ModelError, Reason
 from hermes.model.resolve import RouteError, RouteRequest, resolve
@@ -236,11 +238,12 @@ class Caller:
                  chain: tuple[RouteRequest, ...] = (), policy: RetryPolicy | None = None,
                  config: Mapping[str, Any] | None = None, send: Send = client.complete,
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
-                 rng: random.Random | None = None) -> None:
+                 rng: random.Random | None = None, post: Post = urllib_post,
+                 wait: Callable[[Cancel, float], bool] = Cancel.wait) -> None:
         self.primary = self.route = primary
         self.environ, self.store, self.chain, self.policy = environ, store, chain, policy or RetryPolicy()
         self.config = config or {}
-        self.send, self.clock, self.wall = send, clock, wall
+        self.send, self.clock, self.wall, self.post, self.wait = send, clock, wall, post, wait
         self.rng = rng or random.Random()
         self._index = 0
         self._unavailable: set[tuple[str, str, str]] = set()
@@ -285,7 +288,7 @@ class Caller:
                 return self._send(request, delta, cancel, attempt)
             except ModelError as error:
                 delay = self._recover(error, attempt, notify)
-            if delay and cancel.wait(delay):
+            if delay and self.wait(cancel, delay):
                 cancel.check()
 
     def _send(self, request: ChatRequest, delta: Callable[[Delta], None], cancel: Cancel,
@@ -440,7 +443,7 @@ class Caller:
             return False
         attempt.refreshed.add(ref)
         try:
-            renewed = refresh(self.store, ref, force=True, failed_access_token=self.route.api_key.value)
+            renewed = refresh(self.store, ref, self.post, force=True, failed_access_token=self.route.api_key.value)
         except RefreshError:
             return False
         assert credential is not None
