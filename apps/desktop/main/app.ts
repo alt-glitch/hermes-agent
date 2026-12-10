@@ -20,8 +20,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
 import { DEFAULT_PROFILE } from './backend.ts'
-import { Backends } from './backends.ts'
 import { ChildRegistry, nodeSpawner } from './children.ts'
+import { SSH_DEFAULTS } from './connections/ssh.ts'
+import { wireConnections } from './connections/wire.ts'
 import { DeepLinks } from './deep-links.ts'
 import { FileGrants } from './files.ts'
 import { installGuard } from './guard.ts'
@@ -186,24 +187,22 @@ export async function start(
       home: homedir(),
       ignoreExisting: startup.ignoreExisting,
     })
-  const backends = new Backends(
+  const { backends, connections, oauthWindows } = wireConnections({
+    startup,
+    userData: app.getPath('userData'),
+    children,
+    log,
+    env: childEnv,
     primary,
-    {
-      children,
-      log,
-      env: childEnv,
-      remote:
-        startup.remote === null
-          ? null
-          : {
-              wsUrl: wsUrlOf(startup.remote.url),
-              httpOrigin: new URL(startup.remote.url).origin,
-              token: startup.remote.token ?? '',
-            },
-      locate,
+    locate,
+    ssh: {
+      command: config.sshPath ?? SSH_DEFAULTS.command,
+      connectTimeoutS: config.sshConnectTimeoutS ?? SSH_DEFAULTS.connectTimeoutS,
+      forwardTimeoutS: config.sshForwardTimeoutS ?? SSH_DEFAULTS.forwardTimeoutS,
     },
-    status => windows.broadcast('backend.changed', status),
-  )
+    onStatus: status => windows.broadcast('backend.changed', status),
+    onConnections: view => windows.broadcast('connections.changed', view),
+  })
   const installer = new RuntimeInstaller({
     children,
     log,
@@ -312,6 +311,7 @@ export async function start(
           ...editing.handlers(),
           ...powerHandlers(() => power),
           ...features.handlers,
+          ...connections.handlers(),
         },
       ),
       event => windows.trust(event),
@@ -411,8 +411,11 @@ export async function start(
   if ((startup.rendererAccessibility ?? config.rendererAccessibility) === true) {
     app.setAccessibilitySupportEnabled(true)
   }
+  await connections.load()
+  lifecycle.onTeardown('connections', connections.watch())
   installGuard({
     isAppUrl: url => windows.isAppUrl(url),
+    mayBrowse: contents => oauthWindows.owns(contents),
     isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
   })
   if (app.isPackaged && !startup.skipProtocolRegistration) app.setAsDefaultProtocolClient('hermes')
@@ -449,13 +452,6 @@ export async function start(
   )
   // The backend's start needs the user's PATH (the launcher finds its tools there); the window does not.
   void shellPath.then(() => backends.get(primary).connect())
-}
-
-/** A remote backend serves the wire at `/api/ws` (rpc's server takes any path). */
-function wsUrlOf(httpUrl: string): string {
-  const url = new URL('/api/ws', httpUrl)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  return url.href
 }
 
 function exitNow(): void {

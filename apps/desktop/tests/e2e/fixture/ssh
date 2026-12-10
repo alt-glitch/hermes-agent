@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Stand-in for the OpenSSH client: runs the remote command on this machine and serves -L
+# forwards with a small TCP proxy. See ssh-standin.ts.
+exec bun --no-install "$(dirname "$0")/ssh-standin.ts" "$@"

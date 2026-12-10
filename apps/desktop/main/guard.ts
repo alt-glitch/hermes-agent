@@ -19,6 +19,8 @@ const ALLOWED = new Set([
 export interface GuardDeps {
   readonly isAppUrl: (url: string) => boolean
   readonly isOurs: (contents: WebContents) => boolean
+  /** A sign-in window, which follows its identity provider's pages. */
+  readonly mayBrowse: (contents: WebContents) => boolean
 }
 
 export function installGuard(deps: GuardDeps): void {
@@ -28,7 +30,7 @@ export function installGuard(deps: GuardDeps): void {
       return { action: 'deny' }
     })
     contents.on('will-navigate', (event, url) => {
-      if (deps.isAppUrl(url)) return
+      if (deps.isAppUrl(url) || deps.mayBrowse(contents)) return
       event.preventDefault()
       if (WEB.test(url)) void shell.openExternal(url)
     })

@@ -8,6 +8,7 @@ import type { Driver } from './harness.ts'
 import { editRows } from './rows/edit.ts'
 import { powerRows } from './rows/power.ts'
 import { preferencesRows } from './rows/preferences.ts'
+import { connectionsRows } from './rows/connections.ts'
 import { runtimeRows } from './rows/runtime.ts'
 import { windowRows } from './rows/windows.ts'
 
@@ -21,5 +22,6 @@ export function featureRows(driver: () => Driver): Rows {
     ...editRows(driver),
     ...windowRows(driver),
     ...powerRows(driver),
+    ...connectionsRows(driver),
   }
 }

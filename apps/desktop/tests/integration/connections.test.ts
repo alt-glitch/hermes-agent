@@ -1,0 +1,572 @@
+/**
+ * Saved connections on real files, real HTTP and real processes.
+ *
+ * - The files existing users have keep loading: `main`'s user-data `connection.json` (v1, and a v2
+ *   registry inside it), `connections.json`, `native-oauth-tokens.json`, and a machine-root
+ *   `gateway-connections.json` the Web app or the Python twin wrote first. The samples are built
+ *   as data from the shapes `main`'s code writes (connection-registry.ts, connection-config.ts,
+ *   gateway-connections-store.ts and its tests). Imports happen once and never write user data.
+ * - OAuth against the stand-in servers: a sign-in through the authorization redirect, a refresh
+ *   that two store instances race for POSTs the refresh token once, and a refresh interrupted
+ *   after its POST asks for a new sign-in instead of sending the spent token again
+ *   (formal/oauth_refresh AtMostOnePost, NoSpentPairServed).
+ * - SSH with the stand-in client: the host's ensure runs, the forward answers, a changed host key
+ *   is reported as such, and draining the child registry leaves no ssh process.
+ */
+
+import { afterAll, describe, expect, test } from 'bun:test'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import type { ProfileId } from '@hermes/desktop-ipc'
+import { isFailure } from '../../main/backend.ts'
+import { ChildRegistry, nodeSpawner } from '../../main/children.ts'
+import type { Doc } from '../../main/connections/files.ts'
+import type { Authorize } from '../../main/connections/oauth.ts'
+import { exchangeForAgent, gatewayFlow, portalFlow, signIn, stale } from '../../main/connections/oauth.ts'
+import { removeEntry, saveEntry } from '../../main/connections/registry.ts'
+import { sshHosts } from '../../main/connections/ssh-config.ts'
+import { SshTunnels } from '../../main/connections/ssh.ts'
+import { ConnectionStore } from '../../main/connections/store.ts'
+import { SignInAgain, TokenStore } from '../../main/connections/tokens.ts'
+import type { Logger } from '../../main/log.ts'
+import { startOAuthStandin } from '../e2e/fixture/oauth-standin.ts'
+
+const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
+const FIXTURE = join(import.meta.dir, '..', 'e2e', 'fixture')
+const dirs: string[] = []
+afterAll(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+})
+const silent: Logger = { debug() {}, info() {}, warn() {}, error() {}, flush() {} }
+
+function scratch(): { dir: string; root: string; userData: string } {
+  mkdirSync(TMP, { recursive: true })
+  const dir = mkdtempSync(join(TMP, 'conn-int-'))
+  dirs.push(dir)
+  const root = join(dir, 'home')
+  const userData = join(dir, 'user-data')
+  mkdirSync(root)
+  mkdirSync(userData)
+  return { dir, root, userData }
+}
+
+// The keychain stand-in: `main`'s safeStorage envelopes, sealed as `enc:<plain>`; `locked` never opens.
+const sealed = (plain: string): Doc => ({
+  encoding: 'safeStorage',
+  value: Buffer.from(`enc:${plain}`).toString('base64'),
+})
+const locked: Doc = { encoding: 'safeStorage', value: Buffer.from('locked:x').toString('base64') }
+const decrypt = (secret: Doc): string => {
+  const text = Buffer.from(String(secret['value'] ?? ''), 'base64').toString('utf8')
+  return text.startsWith('enc:') ? text.slice(4) : ''
+}
+const plain = (value: string): Doc => ({ encoding: 'plain', value })
+const tokenSet = (access: string) => ({
+  accessToken: access,
+  refreshToken: `rt-${access}`,
+  expiresAt: 99,
+  provider: 'p',
+  userId: 'u',
+})
+
+const writeJson = (path: string, doc: unknown): void => writeFileSync(path, JSON.stringify(doc))
+const readJson = (path: string): Record<string, unknown> =>
+  JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+const storeFor = (root: string, userData: string): ConnectionStore =>
+  new ConnectionStore({ root, userData, decrypt, log: () => undefined })
+
+describe('existing users’ files', () => {
+  test('a v1 connection.json (global remote, per-profile SSH) imports with its token opened', async () => {
+    const { root, userData } = scratch()
+    writeJson(join(userData, 'connection.json'), {
+      mode: 'remote',
+      remote: {
+        url: 'https://gw.example:8443',
+        authMode: 'token',
+        token: sealed('v1-token'),
+        headers: { 'X-A': sealed('ha') },
+      },
+      profiles: {
+        coder: { mode: 'ssh', host: 'alice@box.lan:2222', remoteProfile: 'coder' },
+        sandbox: { mode: 'remote', url: 'http://127.0.0.1:9', launcher: { plugin: 'sbx' } },
+      },
+    })
+    const registry = await storeFor(root, userData).read()
+    const doc = readJson(join(root, 'gateway-connections.json'))
+    expect(doc['primary']).toBe('gw-example-8443')
+    expect(doc['connections']).toEqual([
+      { id: 'local', kind: 'local', label: 'This device' },
+      {
+        id: 'gw-example-8443',
+        kind: 'remote',
+        label: 'gw.example:8443',
+        url: 'https://gw.example:8443',
+        authMode: 'token',
+        token: plain('v1-token'),
+        headers: { 'X-A': plain('ha') },
+      },
+      {
+        id: 'box-lan',
+        kind: 'ssh',
+        label: 'box.lan',
+        host: 'box.lan',
+        user: 'alice',
+        port: 2222,
+        remoteProfile: 'coder',
+      },
+    ])
+    expect(registry.connections).toHaveLength(3)
+    expect(statSync(join(root, 'gateway-connections.json')).mode & 0o777).toBe(0o600)
+    expect(readdirSync(userData)).toEqual(['connection.json'])
+  })
+
+  test('a v2 user keeps every connection, field, secret, quarantined entry and sign-in', async () => {
+    const { root, userData } = scratch()
+    const legacy = {
+      version: 2,
+      primary: 'homelab',
+      launchMode: 'last-used',
+      lastUsed: 'box',
+      connections: [
+        { id: 'local', kind: 'local', label: 'Studio Mac' },
+        {
+          id: 'homelab',
+          kind: 'remote',
+          label: 'Homelab',
+          url: 'http://10.0.0.5:9119',
+          authMode: 'token',
+          token: sealed('tok-1'),
+          headers: { 'CF-Access-Client-Id': sealed('cid'), 'CF-Access-Client-Secret': locked },
+        },
+        { id: 'gw', kind: 'remote', label: 'OAuth gw', url: 'https://gw.example', authMode: 'oauth' },
+        {
+          id: 'cloud',
+          kind: 'cloud',
+          label: 'Cloud',
+          url: 'https://c.example',
+          authMode: 'oauth',
+          org: 'acme',
+          name: 'inst',
+        },
+        {
+          id: 'stuck',
+          kind: 'remote',
+          label: 'Stuck',
+          url: 'http://stuck:1',
+          authMode: 'token',
+          token: locked,
+        },
+        {
+          id: 'box',
+          kind: 'ssh',
+          label: 'Box',
+          host: 'box.lan',
+          user: 'alice',
+          port: 2222,
+          keyPath: '~/.ssh/id',
+          remoteHermesPath: '/opt/h',
+          remoteProfile: 'coder',
+          token: sealed('ssh-tok'),
+        },
+      ],
+      quarantined: [
+        { reason: 'entry-missing-url', entry: { kind: 'remote', label: 'Broken', token: sealed('q-tok') } },
+      ],
+    }
+    writeJson(join(userData, 'connections.json'), legacy)
+    writeJson(join(userData, 'native-oauth-tokens.json'), {
+      'https://gw.example': sealed(JSON.stringify(tokenSet('gw-at'))),
+      'https://c.example': plain(JSON.stringify(tokenSet('cloud-at'))),
+      'https://pending.example': sealed(JSON.stringify(tokenSet('pending-at'))),
+      'https://dead.example': locked,
+    })
+    const before = readFileSync(join(userData, 'connections.json'), 'utf8')
+    const store = storeFor(root, userData)
+    await store.read()
+    const doc = readJson(join(root, 'gateway-connections.json'))
+    // The old envelopes opened where they could be, everything else exactly as it was.
+    const opened = JSON.parse(JSON.stringify(legacy), (_key, value: unknown) =>
+      typeof value === 'object' &&
+      value !== null &&
+      (value as Doc)['encoding'] === 'safeStorage' &&
+      decrypt(value as Doc) !== ''
+        ? plain(decrypt(value as Doc))
+        : value,
+    ) as Record<string, unknown>
+    for (const key of ['primary', 'launchMode', 'lastUsed', 'connections', 'quarantined']) {
+      expect(doc[key]).toEqual(opened[key])
+    }
+    expect(doc['importNotices']).toEqual([
+      { connectionId: 'homelab', field: 'headers.CF-Access-Client-Secret', reason: 'undecryptable' },
+      { connectionId: 'stuck', field: 'token', reason: 'undecryptable' },
+    ])
+    const tokens = readJson(join(root, 'gateway-connection-tokens.json'))
+    expect(tokens['tokens']).toEqual({
+      gw: { ...tokenSet('gw-at'), baseUrl: 'https://gw.example' },
+      cloud: { ...tokenSet('cloud-at'), baseUrl: 'https://c.example' },
+    })
+    expect(tokens['unbound']).toEqual({ 'https://pending.example': tokenSet('pending-at') })
+    expect(tokens['undecrypted']).toEqual({ 'https://dead.example': locked })
+    expect(store.tokens.get({ id: 'gw' as never, url: 'https://gw.example/' })).toEqual(tokenSet('gw-at'))
+    expect(readFileSync(join(userData, 'connections.json'), 'utf8')).toBe(before)
+  })
+
+  test('a v2 registry kept inside connection.json loads as one', async () => {
+    const { root, userData } = scratch()
+    writeJson(join(userData, 'connection.json'), {
+      version: 2,
+      primary: 'box',
+      connections: [{ id: 'box', kind: 'ssh', label: 'Box', host: 'box.lan' }],
+    })
+    const registry = await storeFor(root, userData).read()
+    expect(registry.primary).toBe('box' as never)
+    expect(registry.connections.map(c => `${c.id}:${c.kind}`)).toEqual(['local:local', 'box:ssh'])
+  })
+
+  test('a list the Web app made first is merged into, never overwritten, and never re-imported', async () => {
+    const { root, userData } = scratch()
+    writeJson(join(root, 'gateway-connections.json'), {
+      version: 2,
+      revision: 3,
+      primary: 'local',
+      launchMode: 'primary',
+      lastUsed: 'local',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        {
+          id: 'web',
+          kind: 'remote',
+          label: 'Web added',
+          url: 'http://web:1',
+          authMode: 'token',
+          token: plain('w'),
+        },
+        { id: 'homelab', kind: 'remote', label: 'Same URL', url: 'http://10.0.0.5:9119/', authMode: 'token' },
+      ],
+    })
+    writeJson(join(userData, 'connections.json'), {
+      version: 2,
+      primary: 'homelab',
+      launchMode: 'last-used',
+      lastUsed: 'web',
+      connections: [
+        { id: 'local', kind: 'local', label: 'Studio' },
+        {
+          id: 'homelab',
+          kind: 'remote',
+          label: 'Homelab',
+          url: 'http://10.0.0.5:9119',
+          authMode: 'token',
+          token: sealed('t'),
+        },
+        {
+          id: 'web',
+          kind: 'remote',
+          label: 'Web added',
+          url: 'http://other:1',
+          authMode: 'token',
+          token: sealed('o'),
+        },
+        { id: 'box', kind: 'ssh', label: 'Box', host: 'box.lan' },
+      ],
+    })
+    const store = storeFor(root, userData)
+    const merged = await store.read()
+    expect(
+      merged.connections.map(c => [
+        c.id,
+        c.label,
+        c.kind === 'ssh' ? c.ssh.host : c.kind === 'local' ? null : c.url,
+        c.kind === 'remote' ? c.token?.['value'] : null,
+      ]),
+    ).toEqual([
+      ['local', 'Studio', null, null],
+      ['web', 'Web added', 'http://web:1', 'w'],
+      ['homelab', 'Same URL', 'http://10.0.0.5:9119/', 't'],
+      ['web-added-2', 'Web added 2', 'http://other:1', 'o'],
+      ['box', 'Box', 'box.lan', null],
+    ])
+    expect([merged.primary, merged.rest['launchMode'], merged.lastUsed]).toEqual([
+      'homelab',
+      'last-used',
+      'web-added-2',
+    ] as never)
+    expect(readJson(join(root, 'gateway-connections.json'))['revision']).toBe(4)
+    // Removed from the shared list: the next launch must not bring it back from user data.
+    await store.update(registry => removeEntry(registry, 'box'))
+    const relaunched = await storeFor(root, userData).read()
+    expect(relaunched.connections.some(c => c.id === ('box' as string))).toBe(false)
+  })
+
+  test('fields another writer added survive a save; a corrupt list is kept aside', async () => {
+    const { root, userData } = scratch()
+    const file = join(root, 'gateway-connections.json')
+    writeJson(file, {
+      version: 2,
+      revision: 7,
+      primary: 'local',
+      importedFrom: { [userData]: { at: 1 } },
+      disconnectedCloudMachines: [{ accountId: 'a', machineId: 'm' }],
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        {
+          id: 'c',
+          kind: 'cloud',
+          label: 'C',
+          url: 'https://c.example',
+          cloudAccountId: 'a',
+          cloudMachineId: 'm',
+          autoDiscovered: true,
+        },
+      ],
+    })
+    const store = storeFor(root, userData)
+    await store.update(r => saveEntry(r, { id: 'c', kind: 'cloud', label: 'Renamed' }).registry)
+    const doc = readJson(file)
+    expect(doc['revision']).toBe(8)
+    expect(doc['disconnectedCloudMachines']).toEqual([{ accountId: 'a', machineId: 'm' }])
+    expect((doc['connections'] as Doc[])[1]).toEqual({
+      id: 'c',
+      kind: 'cloud',
+      label: 'Renamed',
+      url: 'https://c.example',
+      authMode: 'oauth',
+      cloudAccountId: 'a',
+      cloudMachineId: 'm',
+      autoDiscovered: true,
+    })
+
+    writeFileSync(file, '{"version": 2, "connections": [')
+    const fresh = storeFor(root, userData)
+    await fresh.update(r => saveEntry(r, { kind: 'ssh', label: 'Box', host: 'box.lan' }).registry)
+    const aside = readdirSync(root).filter(name => name.startsWith('gateway-connections.json.corrupt-'))
+    expect(aside).toHaveLength(1)
+    expect(readFileSync(join(root, aside[0] ?? ''), 'utf8')).toBe('{"version": 2, "connections": [')
+  })
+})
+
+/** The authorization step without a browser: follow the server's redirects to the loopback URL. */
+const followRedirects: Authorize = async ({ url, redirectUri }) => {
+  let next = url
+  for (let hops = 0; hops < 5; hops += 1) {
+    if (next.startsWith(redirectUri)) return next
+    // oxlint-disable-next-line no-await-in-loop -- one hop at a time
+    const response = await fetch(next, { redirect: 'manual' })
+    const location = response.headers.get('location')
+    if (location === null) return null
+    next = new URL(location, next).href
+  }
+  return null
+}
+
+describe('OAuth against the stand-in servers', () => {
+  test('a gateway sign-in stores a bound set; racing refreshes POST the refresh token once', async () => {
+    const server = startOAuthStandin({ expiresIn: 1 })
+    try {
+      const { root } = scratch()
+      const outcome = await signIn(gatewayFlow(server.url), followRedirects, { partition: 'p', title: 't' })
+      if (!outcome.ok) throw new Error(outcome.message)
+      const key = { id: 'gw' as never, url: server.url }
+      const file = join(root, 'gateway-connection-tokens.json')
+      await new TokenStore(file).put(key, outcome.set)
+      // Two app windows' worth of stores, both seeing the set expired, refresh at once.
+      const rotate = (set: Parameters<ReturnType<typeof gatewayFlow>['rotate']>[0]) =>
+        gatewayFlow(server.url).rotate(set)
+      const [a, b] = await Promise.all([
+        new TokenStore(file).fresh(key, set => set.refreshToken === outcome.set.refreshToken, rotate),
+        new TokenStore(file).fresh(key, set => set.refreshToken === outcome.set.refreshToken, rotate),
+      ])
+      expect(server.refreshPosts).toEqual([outcome.set.refreshToken])
+      expect(server.reused()).toBe(0)
+      expect(a.accessToken).toBe(b.accessToken)
+      expect(server.live.has(a.accessToken)).toBe(true)
+      const stored = readJson(file)['tokens'] as Record<string, Doc>
+      expect(stored['gw']?.['refreshing']).toBeUndefined()
+      expect(stored['gw']?.['baseUrl']).toBe(server.url)
+    } finally {
+      server.stop()
+    }
+  })
+
+  test('a refresh that died after its POST asks for a new sign-in and never re-sends the token', async () => {
+    const server = startOAuthStandin()
+    try {
+      const { root } = scratch()
+      const file = join(root, 'gateway-connection-tokens.json')
+      const outcome = await signIn(gatewayFlow(server.url), followRedirects, { partition: 'p', title: 't' })
+      if (!outcome.ok) throw new Error(outcome.message)
+      const key = { id: 'gw' as never, url: server.url }
+      await new TokenStore(file).put(key, outcome.set)
+      // The process that POSTed died before its commit: its intent record is all that is left.
+      let posted = false
+      await expect(
+        new TokenStore(file).fresh(
+          key,
+          () => true,
+          async () => {
+            posted = true
+            await gatewayFlow(server.url).rotate(outcome.set)
+            throw new Error('killed before the commit')
+          },
+        ),
+      ).rejects.toBeInstanceOf(SignInAgain)
+      expect(posted).toBe(true)
+      expect(server.refreshPosts).toHaveLength(1)
+      await expect(
+        new TokenStore(file).fresh(
+          key,
+          () => true,
+          set => gatewayFlow(server.url).rotate(set),
+        ),
+      ).rejects.toBeInstanceOf(SignInAgain)
+      expect(server.refreshPosts).toHaveLength(1)
+      expect(server.reused()).toBe(0)
+      expect(new TokenStore(file).get(key)).toBeNull()
+    } finally {
+      server.stop()
+    }
+  })
+
+  test('Hermes Cloud: portal sign-in, then a machine bearer by token exchange', async () => {
+    const server = startOAuthStandin()
+    try {
+      const outcome = await signIn(portalFlow(server.url), followRedirects, { partition: 'p', title: 't' })
+      if (!outcome.ok) throw new Error(outcome.message)
+      expect(outcome.set.provider).toBe('hermes-desktop')
+      expect(stale(outcome.set)).toBe(false)
+      const bearer = await exchangeForAgent(server.url, outcome.set.accessToken, 'machine-1')
+      expect(bearer.accessToken.startsWith('agent-agent:machine-1-')).toBe(true)
+      expect(bearer.refreshToken).toBe('')
+      const denied = await signIn(
+        portalFlow(server.url),
+        async ({ redirectUri }) => `${redirectUri}?error=access_denied&state=forged`,
+        { partition: 'p', title: 't' },
+      )
+      expect(denied).toEqual({
+        ok: false,
+        cancelled: false,
+        message: 'The sign-in answered with the wrong state; try again.',
+      })
+    } finally {
+      server.stop()
+    }
+  })
+})
+
+const tunnels = (children: ChildRegistry, env: NodeJS.ProcessEnv) =>
+  new SshTunnels({
+    children,
+    log: silent,
+    env,
+    options: { command: join(FIXTURE, 'ssh'), connectTimeoutS: 5, forwardTimeoutS: 10 },
+  })
+
+describe('SSH with the stand-in client', () => {
+  const target = {
+    host: 'box.test',
+    user: 'alice',
+    port: 2222,
+    keyPath: null,
+    remoteHermesPath: null,
+    remoteProfile: null,
+  }
+
+  test('ensure on the host, a forward that answers, and nothing left after the drain', async () => {
+    const { dir } = scratch()
+    const standin = join(dir, 'standin')
+    const env = { ...process.env, PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}`, STANDIN_DIR: standin }
+    const children = new ChildRegistry(nodeSpawner)
+    try {
+      const endpoint = await tunnels(children, env).open('box' as never, target, 'default' as ProfileId)
+      if (isFailure(endpoint)) throw new Error(endpoint.message)
+      const remote = JSON.parse(readFileSync(join(standin, 'remote', 'backend-default.json'), 'utf8')) as {
+        port: number
+        token: string
+        pid: number
+      }
+      expect(endpoint.token).toBe(remote.token)
+      expect(new URL(endpoint.httpOrigin).port).not.toBe(String(remote.port))
+      const health = await fetch(`${endpoint.httpOrigin}/health`)
+      expect(health.status).toBe(200)
+      const runs = readdirSync(standin)
+        .filter(name => name.startsWith('ssh-'))
+        .map(
+          name => JSON.parse(readFileSync(join(standin, name), 'utf8')) as { mode: string; args: string[] },
+        )
+      const ensure = runs.find(r => r.mode === 'exec')
+      expect(ensure?.args).toEqual(
+        expect.arrayContaining([
+          'BatchMode=yes',
+          'StrictHostKeyChecking=accept-new',
+          '-p',
+          '2222',
+          '-l',
+          'alice',
+          'box.test',
+          '--',
+          'hermes',
+          'gateway',
+          'ensure',
+          '--json',
+        ]),
+      )
+      expect(children.size).toBe(1)
+      const forward = children.list()[0]?.process.pid ?? -1
+      await children.drain()
+      expect(existsSync(`/proc/${forward}`)).toBe(false)
+      process.kill(remote.pid, 'SIGKILL')
+    } finally {
+      await children.drain()
+    }
+  }, 30_000)
+
+  test('a changed host key and refused credentials are named as such', async () => {
+    const { dir } = scratch()
+    const base = {
+      ...process.env,
+      PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}`,
+      STANDIN_DIR: join(dir, 'standin'),
+    }
+    const children = new ChildRegistry(nodeSpawner)
+    const hostKey = await tunnels(children, { ...base, STANDIN_SSH_FAIL: 'host-key' }).ensure(
+      target,
+      'default' as ProfileId,
+    )
+    expect(hostKey).toMatchObject({ kind: 'host-key-changed', retryable: false })
+    expect(isFailure(hostKey) && hostKey.message.includes('ssh-keygen -R box.test')).toBe(true)
+    const auth = await tunnels(children, { ...base, STANDIN_SSH_FAIL: 'auth' }).ensure(
+      target,
+      'default' as ProfileId,
+    )
+    expect(auth).toMatchObject({ kind: 'ssh-auth' })
+    const missing = await new SshTunnels({
+      children,
+      log: silent,
+      env: base,
+      options: { command: join(dir, 'no-such-ssh'), connectTimeoutS: 5, forwardTimeoutS: 5 },
+    }).ensure(target, 'default' as ProfileId)
+    expect(missing).toMatchObject({ kind: 'ssh-client', retryable: false })
+  }, 30_000)
+
+  test('host aliases come from ~/.ssh/config and its Includes, without patterns', () => {
+    const { dir } = scratch()
+    mkdirSync(join(dir, '.ssh', 'conf.d'), { recursive: true })
+    writeFileSync(
+      join(dir, '.ssh', 'config'),
+      'Host homelab work\n  HostName 10.0.0.5\nHost *.internal !bad\nInclude conf.d/*.conf\nHost homelab\n',
+    )
+    writeFileSync(join(dir, '.ssh', 'conf.d', 'a.conf'), 'Host = box\nHost pi?\n')
+    writeFileSync(join(dir, '.ssh', 'conf.d', 'b.conf'), '# Host commented\nHost nas\n')
+    expect(sshHosts(dir)).toEqual(['homelab', 'work', 'box', 'nas'])
+    expect(sshHosts(join(dir, 'nowhere'))).toEqual([])
+  })
+})

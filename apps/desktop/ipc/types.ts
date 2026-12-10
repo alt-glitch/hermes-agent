@@ -73,6 +73,14 @@ export interface BackendFailure {
     | 'unreachable'
     | 'unauthorized'
     | 'incompatible'
+    // A saved connection's own failures: the SSH host's key changed, SSH refused the
+    // credentials, the ssh client is missing or broke, an OAuth sign-in is needed again,
+    // Hermes Cloud does not answer.
+    | 'host-key-changed'
+    | 'ssh-auth'
+    | 'ssh-client'
+    | 'reauth'
+    | 'cloud-down'
   readonly message: string
   readonly retryable: boolean
 }
@@ -83,7 +91,11 @@ export type BackendStep = 'locate' | 'ensure' | 'connect'
 export type BackendStatus =
   | { readonly state: 'idle' }
   | { readonly state: 'starting'; readonly step: BackendStep; readonly profile: ProfileId }
-  | { readonly state: 'ready'; readonly profile: ProfileId; readonly target: 'local' | 'remote' }
+  | {
+      readonly state: 'ready'
+      readonly profile: ProfileId
+      readonly target: 'local' | 'remote' | 'cloud' | 'ssh'
+    }
   | { readonly state: 'failed'; readonly profile: ProfileId; readonly failure: BackendFailure }
 
 /** Everything the renderer needs to open its own WebSocket to the backend. The token is single-use. */
