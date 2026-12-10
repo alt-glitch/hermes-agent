@@ -15,11 +15,10 @@ import tempfile
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hermes.model import Cancel
-from hermes.tools.exec import child_environ
-from hermes.tools.exec._spawn import read_some, spawn
+if TYPE_CHECKING:
+    from hermes.model import Cancel
 
 # Credentials the voice code itself reads; model-provider keys are added from the provider table.
 _VOICE_CREDENTIALS = frozenset({
@@ -137,6 +136,9 @@ def run_command(command: str, entry: Mapping[str, Any], environ: Mapping[str, st
                 cancel: Cancel) -> Ran:
     """Run *command* under `/bin/sh -c` until it exits; raises `CommandFailed` on a non-zero exit, on
     *idle* seconds without output, or when the call is cancelled."""
+    from hermes.tools.exec import child_environ
+    from hermes.tools.exec._spawn import read_some, spawn
+
     child = spawn(["/bin/sh", "-c", command], cwd=tempfile.gettempdir(),
                   env=child_environ(environ, _grants(entry)), merge=False)
     out_fd, err_fd = child.fd, child.err_fd if child.err_fd is not None else -1

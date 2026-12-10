@@ -15,13 +15,14 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core import platform
-from hermes.model import Cancel
-from hermes.tools.exec import child_environ
-from hermes.tools.exec._spawn import Finished, run
 from hermes.tools.media.tts._settings import FALLBACK_MAX_CHARS, positive_int, section
+
+if TYPE_CHECKING:   # the spawn machinery loads when a tool first runs, not when availability is asked
+    from hermes.model import Cancel
+    from hermes.tools.exec._spawn import Finished
 
 # The Ogg/Opus encoding voice bubbles expect (Telegram and the like).
 OPUS_VOICE = ("-acodec", "libopus", "-ac", "1", "-b:a", "48k", "-vbr", "on", "-application", "voip",
@@ -39,12 +40,16 @@ class Tool:
     cancel: Cancel
 
     def run(self, args: Sequence[str], timeout: float = 30.0) -> Finished:
+        from hermes.tools.exec._spawn import run
+
         return run([self.path, *args], cwd=tempfile.gettempdir(), env=self.environ, timeout=timeout,
                    stop=lambda: self.cancel.is_set, merge=False)
 
 
 def find_tool(name: str, environ: Mapping[str, str], cancel: Cancel) -> Tool | None:
     """*name* on the child's PATH (which also holds the usual system prefixes)."""
+    from hermes.tools.exec import child_environ
+
     child = child_environ(environ)
     found = platform.which(name, platform.Search.for_child(child, parent=environ))
     return Tool(found, child, cancel) if found else None

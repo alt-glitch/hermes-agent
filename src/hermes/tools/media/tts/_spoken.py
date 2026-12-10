@@ -6,7 +6,6 @@ cut off mid-stream. Non-ASCII characters are written as escapes so no look-alike
 """
 from __future__ import annotations
 
-import html
 import re
 from collections.abc import Callable
 
@@ -80,6 +79,8 @@ def strip_reasoning(text: str) -> str:
 
 
 def _strip_markdown(text: str) -> str:
+    import html
+
     text = html.unescape(text)
     for pattern, repl in _MARKDOWN:
         text = pattern.sub(repl, text)
