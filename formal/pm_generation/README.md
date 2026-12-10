@@ -3,7 +3,7 @@
 Bug classes: PM-01 (liveness of a lock or marker holder judged by pid), PM-02 (a killed or
 concurrent multi-step tree move leaves a mixed tree), PM-03 (gc reclaims something in use, or
 never reclaims). Report: `notes/bugclasses/pm-update-install.md`; arch survey
-`notes/arch/pm-packaging.md` §4. PM-05 (restart/pause obligations) is not modeled (see Left out).
+`notes/arch/pm-packaging.md` §4. PM-05 (restart/pause obligations) is the sibling model `formal/pm_obligation/`.
 
 Three spec pairs:
 
@@ -75,10 +75,8 @@ From `formal/run.sh pm_generation` (5 s for all eleven runs):
 
 ## Left out
 
-- PM-05 (pause and restart obligations across a crash) is not modeled: an earlier probe
-  (`tmp/formal/pm_generation/pm05-probe/c3_left_pending.py`) was cut off by the host crash with
-  no recorded result, and the obligation records (pause record, host obligation, fleet inventory,
-  serve obligations) are too many to model honestly in the time left.
+- PM-05 (pause and restart obligations across a crash) is modeled separately in
+  `formal/pm_obligation/`.
 - `UpdateLock*`: the marker mutex, delegates and hand-off partners, the R6 rule (a dead marker
   over a checkout lock held by the dead owner's child) and the empty in-flight marker are left
   out; `NoLiveTakeover` holds through the kernel lock alone.
