@@ -41,7 +41,7 @@ export class Pty {
       allowProposedApi: true,
       scrollback: 5000,
     })
-    for (const code of [0, 1, 2, 7501, 7577])
+    for (const code of [0, 1, 2, 52, 7501, 7577])
       this.term.parser.registerOscHandler(code, data => {
         this.oscs.push({ code, data })
         return false // the emulator still handles the ones it knows (the title)

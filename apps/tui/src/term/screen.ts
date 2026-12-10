@@ -72,6 +72,24 @@ export class Frame {
     cell.style = style
   }
 
+  /** A row's cells as text, one string per cell (`''` for the right half of a wide character). */
+  rowCells(row: number): string[] {
+    const out: string[] = []
+    for (let x = 0; x < this.cols; x++) {
+      const cell = this.cells[row * this.cols + x]
+      out.push(cell === undefined || cell.style.noSelect === true ? '' : cell.ch)
+    }
+    return out
+  }
+
+  /** Lay a background over `[from, to)` of a row, keeping each cell's text and colour (a selection). */
+  tint(row: number, from: number, to: number, bg: string): void {
+    for (let x = Math.max(0, from); x < Math.min(to, this.cols); x++) {
+      const cell = this.cells[row * this.cols + x]
+      if (cell !== undefined) cell.style = { ...cell.style, bg }
+    }
+  }
+
   /** The text of a row (for tests and the active-session title). */
   rowText(row: number): string {
     let out = ''

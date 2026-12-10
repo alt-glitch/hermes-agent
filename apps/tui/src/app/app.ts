@@ -24,14 +24,16 @@ import type { Launch } from '../launch'
 import { Draft } from '../model/composer'
 import { History } from '../model/history'
 import { Prompts } from '../model/prompts'
+import { lineAt, selectedText, wordAt, type Point, type Selection } from '../model/selection'
 import { Speed } from '../model/speed'
 import { Transcript } from '../model/transcript'
 import { busy, step, type Turn, type TurnMove } from '../model/turn'
-import type { InputEvent, Key } from '../term/input'
+import type { InputEvent, Key, Mouse } from '../term/input'
 import { InlineWriter } from '../term/inline'
 import { Frame, paint } from '../term/screen'
 import type { Terminal } from '../term/terminal'
 import type { Backend, Connection } from '../wire/backend'
+import type { Line } from '../text/styled'
 import type { Toolset } from '../view/intro'
 import { approvalChoices, type PaletteRow } from '../view/overlays'
 import { DARK, LIGHT, type Theme } from '../view/theme'
@@ -120,6 +122,12 @@ export class App {
   /** Sessions the backend has stored (a resume record names only those). */
   private readonly stored = new Set<string>()
   private previous: Frame | null = null
+  /** The transcript as last drawn: which content line is at the top and how many show. */
+  view: { start: number; rows: number; content: readonly Line[]; cols: number } | null = null
+  /** The transcript text the mouse selected, if any. */
+  selection: Selection | null = null
+  private pressed: Point | null = null
+  private clicks = { at: 0, line: -1, col: -1, count: 0 }
   /** Inline mode's writer (the normal screen and its scrollback), or null for the full screen. */
   private readonly inline: InlineWriter | null
   private scheduled = false
@@ -426,11 +434,66 @@ export class App {
       } else if (event.kind === 'key') {
         this.key(event)
       } else if (event.kind === 'mouse') {
-        if (event.action === 'wheel-up') this.scrollBy(3)
-        if (event.action === 'wheel-down') this.scrollBy(-3)
+        this.mouse(event)
       }
     }
     this.render()
+  }
+
+  /** Where a mouse event lands in the transcript's content, or null outside the transcript. */
+  private pointAt(x: number, y: number, clamp: boolean): Point | null {
+    const view = this.view
+    if (view === null || view.rows === 0) return null
+    const maxCol = view.cols - 4
+    if (!clamp && (y < 0 || y >= view.rows || x < 1 || x > maxCol)) return null
+    const row = Math.max(0, Math.min(view.rows - 1, y))
+    return { line: view.start + row, col: Math.max(1, Math.min(maxCol, x)) }
+  }
+
+  /** A transcript line's cells as drawn (selection reads text from the cells, like a terminal). */
+  private cellsOf(line: number): string[] {
+    const view = this.view
+    if (view === null) return []
+    const frame = new Frame(view.cols, 1)
+    frame.put(0, 1, view.content[line] ?? [], view.cols - 3)
+    const cells = frame.rowCells(0)
+    cells[0] = '' // the transcript's left padding column holds no text
+    return cells
+  }
+
+  private mouse(event: Mouse): void {
+    if (event.action === 'wheel-up') this.scrollBy(3)
+    else if (event.action === 'wheel-down') this.scrollBy(-3)
+    else if (event.action === 'press' && event.button === 2) {
+      if (this.selection !== null) this.copySelection()
+    } else if (event.action === 'press' && event.button === 0) {
+      const point = this.pointAt(event.x, event.y, false)
+      this.selection = null
+      this.pressed = point
+      if (point === null) return
+      // Clicks on one cell within 500 ms count up: a word, then the line (main's multi-click).
+      const now = Date.now()
+      const again =
+        now - this.clicks.at <= 500 && this.clicks.line === point.line && this.clicks.col === point.col
+      this.clicks = { at: now, line: point.line, col: point.col, count: again ? this.clicks.count + 1 : 1 }
+      if (this.clicks.count === 2) this.selection = wordAt(this.cellsOf(point.line), point.line, point.col)
+      if (this.clicks.count >= 3) this.selection = lineAt(this.cellsOf(point.line), point.line)
+    } else if (event.action === 'drag' && event.button === 0 && this.pressed !== null) {
+      const focus = this.pointAt(event.x, event.y, true)
+      if (focus !== null) this.selection = { anchor: this.pressed, focus }
+    } else if (event.action === 'release') {
+      this.pressed = null
+    }
+  }
+
+  /** Put the selection on the clipboard (OSC 52; tmux needs it passed through) and drop it. */
+  private copySelection(): void {
+    const selection = this.selection
+    if (selection === null) return
+    const text = selectedText(selection, line => this.cellsOf(line))
+    const osc = `\x1b]52;c;${Buffer.from(text, 'utf8').toString('base64')}\x07`
+    this.term.write(this.launch.tmux ? `\x1bPtmux;${osc.replaceAll('\x1b', '\x1b\x1b')}\x1b\\` : osc)
+    this.selection = null
   }
 
   private key(key: Key): void {
@@ -576,6 +639,10 @@ export class App {
   }
 
   private cancel(context: Context): void {
+    if (this.selection !== null) {
+      this.copySelection()
+      return
+    }
     if (context === 'approval') {
       this.answerApproval('deny')
       return
@@ -600,7 +667,8 @@ export class App {
   }
 
   private escape(context: Context): void {
-    if (context === 'picker') this.picker = null
+    if (this.selection !== null) this.selection = null
+    else if (context === 'picker') this.picker = null
     else if (context === 'approval') this.answerApproval('deny')
     else if (context === 'clarify') {
       if (this.promptUi !== null && this.promptUi.typing !== null) this.promptUi.typing = null

@@ -32,10 +32,12 @@ export function spinnerFrame(now: number): string {
 
 const s = (text: string, style: Style = {}): Span => ({ text, style })
 
+/** Lines behind a gutter: `first` on the first line, its width in blanks after; none of it is copied. */
 function gutter(first: Span[], width: number, body: Line[]): Line[] {
-  const pad = s(' '.repeat(textWidth(first.map(x => x.text).join(''))))
+  const marked = first.map(span => ({ text: span.text, style: { ...span.style, noSelect: true } }))
+  const pad = s(' '.repeat(textWidth(first.map(x => x.text).join(''))), { noSelect: true })
   void width
-  return body.map((line, i) => [...(i === 0 ? first : [pad]), ...line])
+  return body.map((line, i) => [...(i === 0 ? marked : [pad]), ...line])
 }
 
 /** A prompt: `───` before it unless it is the first, `❯ text`, and a fold line per paste it carried. */
