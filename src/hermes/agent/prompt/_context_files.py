@@ -3,7 +3,7 @@
 One project-context kind loads, the first with a non-empty file: `.hermes.md`/`HERMES.md`
 (nearest, walking up to the git root) -> the `AGENTS.override.md|AGENTS.md|agents.md` chain
 from the git root down to the cwd -> `CLAUDE.md|claude.md` (cwd) -> `.cursorrules` plus
-`.cursor/rules/*.mdc` (cwd). Old source: `agent/prompt_builder.py:1176-1405`.
+`.cursor/rules/*.mdc` (cwd).
 """
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ import os
 import queue
 import re
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
-from hermes.agent.prompt import threats
 from hermes.agent.prompt.facts import Facts
+from hermes.tools import threats
 
 logger = logging.getLogger(__name__)
 
@@ -33,23 +34,23 @@ def read_text(path: Path, facts: Facts) -> str | None:
     which would stall the first turn. None after `context_file_read_timeout` seconds."""
     timeout = facts.inputs.config.get("context_file_read_timeout")
     timeout = float(timeout) if isinstance(timeout, (int, float)) and timeout > 0 else 5.0
-    result: queue.Queue[tuple[bool, object]] = queue.Queue(maxsize=1)
+    result: queue.Queue[str | Exception] = queue.Queue(maxsize=1)
 
     def reader() -> None:
         try:
-            result.put((True, path.read_text(encoding="utf-8-sig")))
+            result.put(path.read_text(encoding="utf-8-sig"))
         except Exception as error:  # re-raised on the caller's thread
-            result.put((False, error))
+            result.put(error)
 
     threading.Thread(target=reader, daemon=True, name=f"context-read:{path.name}").start()
     try:
-        ok, value = result.get(timeout=timeout)
+        value = result.get(timeout=timeout)
     except queue.Empty:
         logger.warning("Context file %s read timed out after %.1fs; skipping", path, timeout)
         return None
-    if not ok:
-        raise value  # type: ignore[misc]
-    return value if isinstance(value, str) else None
+    if isinstance(value, Exception):
+        raise value
+    return value
 
 
 def _cap(facts: Facts) -> int:
@@ -68,26 +69,25 @@ def truncate(content: str, filename: str, facts: Facts, *, read_path: str) -> st
         return content
     logger.warning("Context file %s TRUNCATED: %d chars exceeds limit of %d", filename, len(content), limit)
     head, tail = int(limit * _HEAD), int(limit * _TAIL)
-    omitted = _omitted_headings(content, head, len(content) - tail)
-    sections = f" Omitted sections: {'; '.join(omitted)}." if omitted else ""
+    lost = [title for at, title in _headings(content) if head <= at < len(content) - tail]
+    lost = [*lost[:15], "..."] if len(lost) > 15 else lost
+    sections = f" Omitted sections: {'; '.join(lost)}." if lost else ""
     marker = (f"\n\n[...truncated {filename}: kept {head}+{tail} of {len(content)} chars. The middle is "
               f"omitted.{sections} If you need the full instructions, read the complete file with the read_file "
               f"tool: {read_path}]\n\n")
     return content[:head] + marker + content[-tail:]
 
 
-def _omitted_headings(content: str, start: int, end: int, limit: int = 15) -> list[str]:
-    """Markdown headings starting inside `content[start:end]`; `#` lines in fences are code."""
-    headings: list[str] = []
-    offset, fenced = 0, False
+def _headings(content: str) -> Iterator[tuple[int, str]]:
+    """`(offset of its line, title)` of each Markdown heading; `#` lines in code fences are code."""
+    fenced, offset = False, 0
     for line in content.splitlines(keepends=True):
-        stripped = line.strip()
-        if stripped.startswith(("```", "~~~")):
+        text = line.strip()
+        if text.startswith(("```", "~~~")):
             fenced = not fenced
-        elif not fenced and start <= offset < end and _HEADING.match(stripped):
-            headings.append(stripped.lstrip("#").strip())
+        elif not fenced and _HEADING.match(text):
+            yield offset, text.lstrip("#").strip()
         offset += len(line)
-    return headings[:limit] + (["..."] if len(headings) > limit else [])
 
 
 def scanned(content: str, label: str) -> str:

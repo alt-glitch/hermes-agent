@@ -1,9 +1,8 @@
 """Why a model call failed (`Reason`) and the first recovery step for it (`Action`).
 
 One table maps a reason to its action, for the main loop and auxiliary calls alike. `classify`
-is ordered: transport failure, then HTTP status, then wording. This slice carries the status
-rules and the overflow wording; the full wording table (`providers/errors.py` in the old tree,
-checked against a 791-case corpus) moves in behind the same `classify` signature.
+is ordered: transport failure, then HTTP status, then wording. It carries the status rules and
+the overflow wording today; per-provider wording grows behind the same `classify` signature.
 """
 from __future__ import annotations
 

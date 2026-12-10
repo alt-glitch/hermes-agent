@@ -1,9 +1,10 @@
-"""Built-in tool specs: one module per family, schema text in `<family>.json` (wire key order,
-copied from the old `tools/specs/`), render text in `fragments.json`.
+"""Built-in tool specs: one module per family, schema text in `<family>.json` (in the wire key order
+the model has always been sent), render text in `fragments.json`.
 
 Each family module exposes `specs(schemas) -> tuple[ToolSpec, ...]` and the light `available(ctx)`
 and `render(schema, rctx)` functions its rows name. They read only `SurfaceContext`; `_host` holds
-the predicates several families share. Nothing here imports a handler module.
+the predicates several families share; `_common` the family list, `RenderContext`
+and the data-file readers. Nothing here imports a handler module.
 
     file            read_file, write_file, patch, search_files
     terminal        terminal, process_manage
@@ -17,34 +18,6 @@ the predicates several families share. Nothing here imports a handler module.
     agent           clarify, cronjob_manage, delegate_task, memory, session_search, todo_list
     connections     manage_connections
 """
-from __future__ import annotations
+from hermes.tools.specs._common import FAMILIES, RenderContext, family_schemas, fragments
 
-import json
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
-
-from hermes.tools.types import SurfaceContext
-
-FAMILIES: tuple[str, ...] = (
-    "file", "terminal", "code_execution", "browser", "vision", "computer_use", "web", "skills", "media",
-    "agent", "connections")
-
-_HERE = Path(__file__).parent
-
-
-@dataclass(frozen=True, slots=True)
-class RenderContext:
-    """What a per-session render may look at: the surface inputs and the names that passed availability
-    (descriptions name sibling tools only when the session has them)."""
-
-    surface: SurfaceContext
-    available: frozenset[str]
-
-
-def family_schemas(family: str) -> dict[str, Any]:
-    return json.loads((_HERE / f"{family}.json").read_text(encoding="utf-8"))
-
-
-def fragments() -> dict[str, Any]:
-    return json.loads((_HERE / "fragments.json").read_text(encoding="utf-8"))
+__all__ = ["FAMILIES", "RenderContext", "family_schemas", "fragments"]

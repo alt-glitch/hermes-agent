@@ -1,35 +1,38 @@
 """The platform hint, the active-profile line and the session block (start date, model,
-provider, platform). Old source: `agent/system_prompt.py:56-84,392-545`."""
+provider, platform)."""
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
 
-from hermes.agent.prompt import texts
+from hermes.agent.prompt import _texts as texts
 from hermes.agent.prompt.facts import Facts
 from hermes.core import clock, scalars
 
 
-def _override(spec: Any, default_hint: str) -> str:
-    """`platform_hints.<platform>`: `replace` substitutes, `append` adds (a bare string means
-    append); a malformed entry leaves the default, so bad config never breaks the prompt."""
-    if isinstance(spec, str):
-        spec = {"append": spec}
-    if not isinstance(spec, dict):
-        return default_hint
-    replace_text, append_text = (v.strip() if isinstance(v, str) else "" for v in (spec.get("replace"), spec.get("append")))
-    base = replace_text or default_hint
-    return f"{base}\n\n{append_text}".strip() if append_text else base
-
-
 def _hint_for(facts: Facts, key: str) -> str:
+    """The built-in hint for platform *key* under its `platform_hints.<key>` entry: `replace`
+    substitutes, `append` adds, a bare string appends. A malformed entry leaves the built-in
+    hint, so bad config never breaks the prompt."""
+    builtin = texts.PLATFORM_HINTS.get(key, "")
     overrides = facts.inputs.config.get("platform_hints")
-    spec = overrides.get(key) if key and isinstance(overrides, dict) else None
-    return _override(spec, texts.PLATFORM_HINTS.get(key, ""))
+    entry = overrides.get(key) if key and isinstance(overrides, dict) else None
+    if isinstance(entry, str):
+        substitute, extra = "", entry.strip()
+    elif isinstance(entry, dict):
+        substitute, extra = _stripped(entry.get("replace")), _stripped(entry.get("append"))
+    else:
+        return builtin
+    base = substitute or builtin
+    return f"{base}\n\n{extra}".strip() if extra else base
+
+
+def _stripped(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 def platform_hint(facts: Facts) -> str:
-    """Core surfaces only: a messaging platform's hint ships with its adapter (not ported yet).
+    """Core surfaces only: a messaging platform's hint ships with its adapter (not in this build).
     The desktop's embedded TUI pane gets a clarifier; a cron job also learns its delivery
     channel's hint, since its reply lands there."""
     key = facts.inputs.platform.lower().strip()

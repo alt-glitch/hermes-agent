@@ -9,12 +9,12 @@ path was. A result that arrives after that is refused (formal/turn_tool_pairing,
 from __future__ import annotations
 
 import enum
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.model.types import AssistantTurn, Usage
-from hermes.tools.types import Status, ToolCall, ToolOutcome
+from hermes.model import AssistantTurn, ToolCall, Usage
+from hermes.tools import Status, ToolOutcome
 
 
 class IllegalAppend(Exception):
@@ -70,6 +70,64 @@ class Transcript:
         self._round: _Round | None = None
         self._sink = sink
 
+    @classmethod
+    def restore(cls, system: str, rows: Iterable[Mapping[str, Any]], sink: Sink | None = None) -> Transcript:
+        """A stored conversation, made whole once, here and nowhere else: a round left open (a crash
+        or a kill while tools ran) gets "outcome unknown" results where it stood, and a tool row
+        answering no open call is dropped. The repair is not stored: the stored rows stay what
+        happened, and every load repairs them to the same bytes. *sink* sees only new rows."""
+        transcript = cls(system)
+        for row in rows:
+            role = row.get("role")
+            if role == "tool":
+                transcript._restore_result(row)
+                continue
+            if role not in ("user", "assistant"):
+                continue
+            transcript.close_open("the session was interrupted before the tool returned")
+            if role == "assistant":
+                transcript._restore_reply(row)
+            else:
+                transcript._messages.append({"role": "user", "content": row.get("content") or ""})
+        transcript.close_open("the session was interrupted before the tool returned")
+        transcript._sink = sink
+        return transcript
+
+    def attach(self, sink: Sink) -> None:
+        """Store every row appended from now on through *sink*."""
+        self._sink = sink
+
+    def replace(self, system: str, rows: Sequence[Mapping[str, Any]]) -> None:
+        """Compaction's commit: a new system prompt and rows, between requests only (no open round).
+        The caller stores the same rows in the same step, so the sink is not called."""
+        if self.pending():
+            raise IllegalAppend("a compaction cannot run while tool calls are unanswered")
+        restored = Transcript.restore(system, rows)
+        if list(restored.messages) != [dict(row) for row in rows]:
+            raise IllegalAppend("the compacted rows are not a valid conversation")
+        self.system, self._messages = system, list(restored._messages)
+
+    def _restore_reply(self, row: Mapping[str, Any]) -> None:
+        calls = tuple(ToolCall(str(c.get("id") or ""), str((c.get("function") or {}).get("name") or ""),
+                               str((c.get("function") or {}).get("arguments") or ""))
+                      for c in row.get("tool_calls") or () if isinstance(c, Mapping))
+        message: dict[str, Any] = {"role": "assistant", "content": row.get("content") or ""}
+        if calls:
+            message["tool_calls"] = [dict(c) for c in row["tool_calls"] if isinstance(c, Mapping)]
+            self._round = _Round(calls)
+            for call in calls:
+                self._round.state[call.id] = CallState.STARTED
+        self._messages.append(message)
+
+    def _restore_result(self, row: Mapping[str, Any]) -> None:
+        call_id = str(row.get("tool_call_id") or "")
+        if self._round is None or self._round.state.get(call_id) is not CallState.STARTED:
+            return
+        self._round.state[call_id] = CallState.ANSWERED
+        self._messages.append({"role": "tool", "content": row.get("content") or "", "tool_call_id": call_id})
+        if not self._round.open_ids():
+            self._round = None
+
     @property
     def messages(self) -> tuple[Mapping[str, Any], ...]:
         return tuple(self._messages)
@@ -115,7 +173,8 @@ class Transcript:
             return False
         call = next(c for c in self._round.calls if c.id == call_id)
         self._round.state[call_id] = CallState.ANSWERED
-        # The old wire put tool_call_id before content on the unknown-tool row only; kept so the
+        # The unknown-tool row puts tool_call_id before content (users' stored sessions and the
+        # golden requests have it so); kept so the
         # bytes a provider caches stay identical across the two trees.
         if outcome.status is Status.UNKNOWN_TOOL:
             row = {"role": "tool", "tool_call_id": call_id, "content": outcome.content}
@@ -126,22 +185,25 @@ class Transcript:
             self._round = None
         return True
 
-    def close_open(self, reason: str) -> tuple[str, ...]:
-        """Answer every open call from its own state; idempotent. Returns the closed ids."""
+    def close_open(self, reason: str) -> tuple[tuple[ToolCall, ToolOutcome], ...]:
+        """Answer every open call from its own state; idempotent. Returns what each closed call
+        was answered with."""
         open_round = self._round
         if open_round is None:
             return ()
-        closed, failure = [], None
+        closed: list[tuple[ToolCall, ToolOutcome]] = []
+        failure: Exception | None = None
         for call in open_round.calls:
             state = open_round.state[call.id]
             if state is CallState.ANSWERED:
                 continue
             status, template = SYNTHETIC[state]
+            outcome = ToolOutcome(template.format(name=call.name, reason=reason), status)
             try:
-                self.add_result(call.id, ToolOutcome(template.format(name=call.name, reason=reason), status))
+                self.add_result(call.id, outcome)
             except Exception as error:  # the row is in memory; storing it failed. Close the rest first.
                 failure = failure or error
-            closed.append(call.id)
+            closed.append((call, outcome))
         if failure is not None:
             raise failure
         return tuple(closed)

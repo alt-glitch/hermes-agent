@@ -12,9 +12,14 @@ license-files = ["LICENSE"]
 # exact pins a new version arrives only when this file and uv.lock change.
 # A dependency is added here when the code that needs it lands, not before.
 dependencies = [
+  # The engine of the stock browser_exec tool: the CLI surface offers browser_exec when it is
+  # importable, so every install ships it (pure Python).
+  "browser-harness==0.1.13",
   "certifi==2026.10.19",
   "jsonschema==4.26.0",
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
+  # The C parser where a wheel exists (config.yaml loads ~10x faster); elsewhere the pure one.
+  "ruamel.yaml.clib==0.2.15; platform_python_implementation == 'CPython' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine in 'x86_64 aarch64 i686') or (sys_platform == 'win32' and platform_machine in 'AMD64 x86'))",
   "snowballstemmer==3.1.1",
 ]
 
@@ -41,6 +46,9 @@ hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md
 
 [tool.uv]
 default-groups = []
+# browser-harness 0.1.13 pins pillow==12.3.0, below the release that fixes GHSA-8g5g-8vmr-9782
+# and the rest of the 13.0.0 advisory set; the image calls it makes did not change in 13.
+override-dependencies = ["pillow==13.0.0"]
 environments = ["python_version >= '3.14'"]
 # A dependency must be at least 3 days old when it is locked, so a malicious
 # release has time to be caught. certifi is exempt: a release that distrusts a
@@ -50,7 +58,9 @@ exclude-newer-package = { certifi = false }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q -p no:cacheprovider"
+addopts = "-q -p no:cacheprovider --import-mode=importlib"
+# Test helpers import as `tests.<kind>.<module>` (tests/ is a namespace package).
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 120

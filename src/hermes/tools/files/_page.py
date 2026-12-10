@@ -1,6 +1,6 @@
 """One page of a text file as read_file shows it: `N|line` rows, each line clamped, with the
-answers for binary, empty and missing files. The result dict's key order is the old
-`ReadResult.to_dict` (None and empty-list fields left out)."""
+answers for binary, empty and missing files. The result dict keeps the key order the model has
+always seen (None and empty-list fields left out)."""
 from __future__ import annotations
 
 import difflib

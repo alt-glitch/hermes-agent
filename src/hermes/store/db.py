@@ -31,7 +31,7 @@ class StoreBusy(StoreError):
 
 
 class SchemaMismatch(StoreError):
-    """The file holds a schema this code does not write (older: the old store migrates it)."""
+    """The file holds a schema version this code does not write (an older one needs migrating first)."""
 
 
 def statements(script: str) -> Iterator[str]:

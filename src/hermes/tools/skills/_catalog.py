@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import Literal
 
-from hermes.tools.skills.manifest import Manifest, ManifestError, read_manifest, strings
-from hermes.tools.skills.settings import SkillSettings
+from hermes.tools.skills._manifest import Manifest, ManifestError, read_manifest, strings
+from hermes.tools.skills._settings import SkillSettings
 
 logger = logging.getLogger(__name__)
 
@@ -213,8 +213,10 @@ def search_roots(settings: SkillSettings) -> tuple[SkillRoot, ...]:
     if settings.create_dir is not None and settings.create_dir.is_dir():
         roots.append(SkillRoot(TIER_CREATE_DIR, settings.create_dir))
     roots += [SkillRoot(TIER_EXTERNAL, d) for d in settings.external_dirs]
-    seen: set[Path] = set()
-    return tuple(r for r in roots if not (r.path in seen or seen.add(r.path)))
+    unique: dict[Path, SkillRoot] = {}
+    for root in roots:
+        unique.setdefault(root.path, root)
+    return tuple(unique.values())
 
 
 Row = tuple[SkillRoot, str, SkillRecord, Path]

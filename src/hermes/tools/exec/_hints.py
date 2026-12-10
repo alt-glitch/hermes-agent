@@ -8,7 +8,8 @@ _SCAN = 4000
 _MISSING = {
     "python": "This system has no bare `python` — use `python3`, or the project venv's interpreter "
               "(e.g. .venv/bin/python).",
-    "pip": "This system has no bare `pip` — use `pip3`, `python3 -m pip`, or the project venv's pip (e.g. .venv/bin/pip)."}
+    "pip": "This system has no bare `pip` — use `pip3`, `python3 -m pip`, or the project venv's pip "
+           "(e.g. .venv/bin/pip)."}
 _OUTPUT_HINTS: tuple[tuple[re.Pattern[str], str | None], ...] = (
     (re.compile(r'Unknown JSON field: "?(\w+)'),
      "The installed gh does not support the JSON field '{0}'. The valid field list is printed in the output above — "
@@ -37,8 +38,8 @@ _EXIT_HINTS = {
          "and notify_on_complete=true."}
 _CD_FAILURE = re.compile(r"(?:[A-Za-z]:)?[^:\n]*: (?:[^:\n]+ \d+ ?: )?cd: (.+): ([^:\n]+)")
 def _missing_command(name: str) -> str:
-    return _MISSING.get(name) or (f"`{name}` is not installed or not on PATH. Verify with `which {name}`; install it or "
-                                  "use an absolute path instead of retrying the same command.")
+    return _MISSING.get(name) or (f"`{name}` is not installed or not on PATH. Verify with `which {name}`; "
+                                  "install it or use an absolute path instead of retrying the same command.")
 
 
 def failure(exit_code: int, output: str) -> str | None:

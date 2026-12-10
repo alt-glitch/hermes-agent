@@ -1,7 +1,7 @@
 """The syntax verdict write_file and patch attach: in-process parsers for Python, JSON, YAML and
 TOML, and `node --check` for JavaScript. tsc and rustfmt resolve their toolchain from the
 workspace, which no `lsp.trusted_workspaces` entry vouches for here, and go vet is not run: those
-answer the old skipped verdicts.
+answer "skipped".
 
 JSON, YAML and TOML are fail-closed: a candidate that does not parse is never written."""
 from __future__ import annotations
@@ -15,7 +15,6 @@ from collections.abc import Callable
 from typing import Any
 
 from hermes.core import platform
-
 from hermes.tools.types import ToolContext
 
 _SKIP = "__SKIP__"

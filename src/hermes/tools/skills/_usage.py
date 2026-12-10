@@ -1,5 +1,5 @@
-"""Per-skill usage counters in ``skills/.usage.json`` (shared with the old tree's curator, whose
-stale timer keys off ``last_used_at``), and the per-conversation repeat-view stub of skill_view.
+"""Per-skill usage counters in ``skills/.usage.json`` (the skills curator reads it too: its stale
+timer keys off ``last_used_at``), and the per-conversation repeat-view stub of skill_view.
 """
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock, atomic_write
-
 from hermes.tools.types import ConversationState
 
 logger = logging.getLogger(__name__)
@@ -42,8 +41,8 @@ def _count(value: Any) -> int:
 
 
 def _update(skills_dir: Path, change: Callable[[dict[str, Any]], None]) -> None:
-    """Read-modify-write under the old tree's lock file; rewritten only when changed, and never over
-    a sidecar that does not parse (that would erase the curator's pins)."""
+    """Read-modify-write under the lock every writer of the sidecar takes; rewritten only when
+    changed, and never over a sidecar that does not parse (that would erase the curator's pins)."""
     path = skills_dir / ".usage.json"
     with FileLock(str(path) + ".lock"):
         try:

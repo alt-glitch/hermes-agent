@@ -1,6 +1,5 @@
-"""The fixed prose of the system prompt. Every string here is byte-for-byte the old text
-(`agent/prompt_builder.py`, `agent/oneshot_footprint.py`, `session_rules/turns.py`): the
-prompt-cache prefix and the golden contracts depend on it."""
+"""The fixed prose of the system prompt, byte for byte what the model has always been sent:
+users' prompt-cache prefixes and the golden contracts depend on it."""
 from __future__ import annotations
 
 DEFAULT_IDENTITY = (
@@ -182,7 +181,7 @@ EXECUTION_DISCIPLINE = (
     "- If you must proceed with incomplete information, label assumptions explicitly.\n"
     "</missing_context>"
 )
-# A line naming tools the session lacks would dangle, so it is dropped (old #106506).
+# A line naming tools the session lacks would dangle, so it is dropped.
 EXECUTION_LINE_TOOLS: tuple[tuple[str, frozenset[str]], ...] = (
     ("- Arithmetic, math, calculations → use terminal or execute_code\n", frozenset({"terminal", "execute_code"})),
     ("- Hashes, encodings, checksums → use terminal (e.g. sha256sum, base64)\n", frozenset({"terminal"})),

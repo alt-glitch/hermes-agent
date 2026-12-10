@@ -5,8 +5,8 @@ no handler module is imported. `select(ctx)` answers which tool names a session'
 before availability: the platform default (or `platform_toolsets.<platform>`), the session's own
 toolsets, then every disabled toolset subtracted last.
 
-The toolset table is only as wide as the stock CLI surface needs; the old `tools/toolsets.py` holds
-the rest (messaging bundles, postures, kanban, desktop GUI surfaces).
+The toolset table is only as wide as the stock CLI surface needs; the rest comes with the leads
+that serve them (messaging bundles, postures, kanban, desktop GUI surfaces).
 """
 from __future__ import annotations
 
@@ -43,9 +43,8 @@ TOOLSETS: Mapping[str, tuple[str, ...]] = MappingProxyType({
     "delegation": ("delegate_task",),
 })
 
-# What `_get_platform_tools(default config, platform)` resolved to in the old code
-# (tests/fixtures/prompt_surface/toolsets.json): the `hermes-<platform>` composite's configurable
-# toolsets minus the default-off ones (kanban, video, ...).
+# Each platform's default toolsets (`contracts/fixtures/` holds what `main` resolves them to): the
+# platform's configurable toolsets minus the default-off ones (kanban, video, ...).
 PLATFORM_TOOLSETS: Mapping[str, tuple[str, ...]] = MappingProxyType({
     "cli": ("browser", "clarify", "code_execution", "computer_use", "connections", "cronjob", "delegation",
             "file", "image_gen", "memory", "session_search", "skills", "terminal", "todo", "tts", "vision", "web"),
@@ -68,14 +67,15 @@ CORE_TOOLS = frozenset((
     "kanban_create", "kanban_link", "kanban_schedule", "kanban_unblock", "kanban_attach", "kanban_attach_url",
     "kanban_attachments", "computer_use", "manage_connections"))
 
-# Built-in tools of the old tree this build has no row for; an unknown-tool answer still says a call to
+# Built-in tools this build has no row for yet; an unknown-tool answer still says a call to
 # one "does not exist in this session" rather than "does not exist".
 OTHER_BUILTIN_NAMES = frozenset((
-    "annotate_preview close_terminal desktop_preview desktop_project discord discord_admin drive_preview "
-    "focus_pane gui_tour kanban_attach kanban_attach_url kanban_attachments kanban_block kanban_comment "
-    "kanban_complete kanban_create kanban_heartbeat kanban_link kanban_list kanban_request_changes "
-    "kanban_request_review kanban_schedule kanban_show kanban_unblock manage_catalog react_to_message "
-    "read_terminal read_window_below set_theme setup_beat show_tip video_analyze video_generate").split())
+    "annotate_preview", "close_terminal", "desktop_preview", "desktop_project", "discord", "discord_admin",
+    "drive_preview", "focus_pane", "gui_tour", "kanban_attach", "kanban_attach_url", "kanban_attachments",
+    "kanban_block", "kanban_comment", "kanban_complete", "kanban_create", "kanban_heartbeat", "kanban_link",
+    "kanban_list", "kanban_request_changes", "kanban_request_review", "kanban_schedule", "kanban_show",
+    "kanban_unblock", "manage_catalog", "react_to_message", "read_terminal", "read_window_below", "set_theme",
+    "setup_beat", "show_tip", "video_analyze", "video_generate"))
 
 LEGACY_ALIASES: Mapping[str, str] = MappingProxyType({
     "todo": "todo_list", "cronjob": "cronjob_manage", "process": "process_manage"})

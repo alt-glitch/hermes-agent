@@ -2,7 +2,7 @@
 `SkillSettings`, plus the offer-time gates and the index description clip.
 
 Offer-time gates (host OS, runtime environment, required apps) hide a skill from listings; an
-explicit load still checks only the host OS, as in the old tree.
+explicit load still checks only the host OS.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ ESSENTIAL_SKILLS = frozenset({"hermes-agent"})
 PLATFORM_MAP = {"macos": "darwin", "linux": "linux", "windows": "win32"}
 DESC_LIMIT, DESC_LIMIT_MAX = 60, 1024
 _LAST_WHITESPACE = re.compile(r"\s\S*$")
-_CLIP_TRAIL = re.compile(r"[\s.,;:\-–—(/]+$")
+_CLIP_TRAIL = re.compile("[\\s.,;:\\-\u2013\u2014(/]+$")
 
 
 def string_list(value: Any) -> list[str]:
@@ -134,7 +134,7 @@ class SkillSettings:
     def offerable(self, platforms: tuple[str, ...], environments: tuple[str, ...],
                   requires_apps: tuple[str, ...]) -> bool:
         """The offer-time gates. ``requires_apps`` names resolve through an app-declaration registry
-        the new tree does not have yet; an unknown name hid the skill in the old tree too."""
+        this build does not have, and an unresolvable name hides the skill."""
         return self.platform_ok(platforms) and self.environment_ok(environments) and not requires_apps
 
 

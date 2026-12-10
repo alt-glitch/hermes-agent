@@ -1,15 +1,15 @@
 """The frozen memory snapshot: MEMORY.md and USER.md as they were when the session started.
 
 Mid-session writes never touch these blocks (the cached prefix would break); the next session
-or a compression rebuild picks them up. Old source: `tools/memory_tool_store.py:222-261,677-706`.
+or a compression rebuild picks them up.
 """
 from __future__ import annotations
 
 import logging
 
-from hermes.agent.prompt import threats
 from hermes.agent.prompt.facts import Facts
 from hermes.core import scalars
+from hermes.tools import threats
 
 logger = logging.getLogger(__name__)
 

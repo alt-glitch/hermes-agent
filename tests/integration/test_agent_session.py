@@ -1,0 +1,210 @@
+"""`Session` against a real home, real `state.db` and the scripted provider over real HTTP: the
+events a host hears, interrupting a turn from another thread, and resuming a stored session so
+its next request extends the last one it sent."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from tests.e2e.fake_provider import serve
+
+from hermes.agent import (
+    Compacted,
+    EndReason,
+    Event,
+    RowStored,
+    Session,
+    SessionOptions,
+    TextDelta,
+    ToolFinished,
+    ToolStarted,
+    TurnEnded,
+    UsageReported,
+)
+from hermes.core.home import Home
+from hermes.tools import Status
+
+
+@contextmanager
+def provider(tmp_path: Path, steps: list[dict], config: str = "") -> Iterator[tuple[Home, dict[str, str], Path]]:
+    """A home pointed at the scripted provider; yields (home, environ, request log)."""
+    home_dir, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
+    home_dir.mkdir(exist_ok=True)
+    work.mkdir(exist_ok=True)
+    server = serve(steps, log)
+    try:
+        (home_dir / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n" + config)
+        environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "HERMES_HOME": str(home_dir),
+                   "TZ": "UTC"}
+        yield Home.at(home_dir), environ, log
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def bodies(log: Path) -> list[dict]:
+    return [json.loads(line)["body"] for line in log.read_text().split("\n") if line]
+
+
+def test_events_arrive_in_order_and_end_once(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf hi"}}]}, {"text": "All done here."}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="client-minted-1") as session:
+            result = session.run_turn("go", events.append)
+            stored_ids = [row_id for (row_id,) in sqlite3.connect(home.path / "state.db").execute(
+                "SELECT id FROM messages WHERE session_id = 'client-minted-1' ORDER BY id")]
+    assert result.reason is EndReason.ANSWER and result.text == "All done here." and result.api_calls == 2
+    assert [e.message_id for e in events if isinstance(e, RowStored)] == stored_ids and len(stored_ids) == 4
+    kinds = [type(e) for e in events]
+    assert kinds.index(ToolStarted) < kinds.index(ToolFinished) < kinds.index(TextDelta)
+    assert kinds.count(UsageReported) == 2 and kinds[-1] is TurnEnded and kinds.count(TurnEnded) == 1
+    assert "".join(e.text for e in events if isinstance(e, TextDelta)) == "All done here."
+    finished = next(e for e in events if isinstance(e, ToolFinished))
+    assert finished.status is Status.OK and '"output": "hi"' in finished.content
+
+
+def test_interrupt_cuts_a_waiting_request(tmp_path: Path) -> None:
+    with (provider(tmp_path, [{"text": "too late", "delay": 30}]) as (home, environ, _log),
+          Session.open(home, environ=environ, cwd=tmp_path / "work") as session):
+        threading.Timer(0.5, session.interrupt).start()
+        started = time.monotonic()
+        result = session.run_turn("go")
+        elapsed = time.monotonic() - started
+        assert result.reason is EndReason.INTERRUPTED and elapsed < 5
+        assert [m["role"] for m in session.transcript.messages] == ["user"]
+
+
+def test_interrupt_kills_a_running_command_and_answers_its_call(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 30"}}]}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            def stop_when_running(event: Event) -> None:
+                events.append(event)
+                if isinstance(event, ToolStarted):
+                    threading.Timer(0.5, session.interrupt).start()
+
+            started = time.monotonic()
+            result = session.run_turn("go", stop_when_running)
+            assert result.reason is EndReason.INTERRUPTED and time.monotonic() - started < 10
+            roles = [m["role"] for m in session.transcript.messages]
+    assert roles == ["user", "assistant", "tool"]
+    assert sum(isinstance(e, ToolStarted) for e in events) == sum(isinstance(e, ToolFinished) for e in events) == 1
+
+
+def test_resumed_session_extends_its_last_request(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf one"}}]}, {"text": "First."},
+             {"text": "Second."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", options=SessionOptions(source="cli")) as first:
+            assert first.run_turn("one").text == "First."
+            session_id = first.id
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert again.run_turn("two").text == "Second."
+        sent = bodies(log)
+    before, after = sent[-2], sent[-1]
+    assert json.dumps(after["tools"]) == json.dumps(before["tools"])
+    assert after["messages"][:len(before["messages"]) + 1] == [*before["messages"], {"role": "assistant",
+                                                                                    "content": "First."}]
+    assert after["messages"][-1] == {"role": "user", "content": "two"}
+
+
+def test_resume_answers_a_round_a_crash_left_open(tmp_path: Path) -> None:
+    """A process killed while its tool runs leaves the call unanswered in `state.db`; the resumed
+    session answers it ("outcome unknown") before the next user message."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 60"}}]}, {"text": "Fine."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        script = ("import os; from pathlib import Path\n"
+                  "from hermes.agent import Session; from hermes.core.home import Home\n"
+                  f"s = Session.open(Home.at(Path({str(home.path)!r})), environ=dict(os.environ), "
+                  f"cwd=Path({str(tmp_path)!r}))\nprint(s.id, flush=True); s.run_turn('start')")
+        child = subprocess.Popen([sys.executable, "-c", script], env={**os.environ, **environ},
+                                 stdout=subprocess.PIPE, text=True)
+        assert child.stdout is not None
+        session_id = child.stdout.readline().strip()
+        _until(lambda: _rows(home.path / "state.db", session_id) == ["user", "assistant"])
+        child.kill()
+        child.wait()
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert again.run_turn("again").reason is EndReason.ANSWER
+        messages = bodies(log)[-1]["messages"]
+        assert _rows(home.path / "state.db", session_id) == ["user", "assistant", "user", "assistant"]
+    assert [m["role"] for m in messages[1:]] == ["user", "assistant", "tool", "user"]
+    assert "outcome unknown" in messages[3]["content"]
+
+
+def _rows(db: Path, session_id: str) -> list[str]:
+    if not db.exists():
+        return []
+    con = sqlite3.connect(db)
+    try:
+        return [role for (role,) in con.execute("SELECT role FROM messages WHERE session_id = ? ORDER BY id",
+                                                (session_id,))]
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        con.close()
+
+
+def _until(check: Callable[[], bool], timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+
+
+def test_a_long_conversation_compacts_in_place_and_resumes_compacted(tmp_path: Path) -> None:
+    """With a tiny trigger, the seventh turn compacts: the summarizer is asked (a request without
+    tools), the summary rides in front of the newest user row, the archived rows stay in `state.db`
+    as compacted, and a resumed session continues from the compacted rows."""
+    turns = 8
+    with provider(tmp_path, [{"text": f"reply {n}"} for n in range(turns)], "compression:\n  threshold_tokens: 50\n"
+                  ) as (home, environ, log):
+        events: list[Event] = []
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            for n in range(turns):
+                assert session.run_turn(f"turn {n}: " + "words " * 400, events.append).text == f"reply {n}"
+            session_id, kept = session.id, list(session.transcript.messages)
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert list(again.transcript.messages) == kept
+        sent = [json.loads(line)["body"] for line in log.read_text().split("\n") if line]
+        con = sqlite3.connect(home.path / "state.db")
+        archived, = con.execute("SELECT COUNT(*) FROM messages WHERE compacted = 1").fetchone()
+        active, = con.execute("SELECT COUNT(*) FROM messages WHERE active = 1").fetchone()
+        con.close()
+    compactions = [e for e in events if isinstance(e, Compacted)]
+    assert compactions and all(c.rows_summarized > 0 for c in compactions)
+    summarizer = [b for b in sent if not b.get("tools")]
+    assert len(summarizer) == len(compactions)
+    assert summarizer[0]["messages"][1]["content"].startswith("TURNS TO SUMMARIZE:")
+    after = [b for b in sent if b.get("tools")][-1]["messages"]
+    carrier = next(m for m in after if m["role"] == "user" and m["content"].startswith("[CONTEXT COMPACTION"))
+    assert "--- END OF CONTEXT SUMMARY" in carrier["content"]
+    assert archived > 0 and active == len(kept)
+
+
+def test_the_todo_list_survives_a_resume(tmp_path: Path) -> None:
+    """todo_list is deferred on the stock surface: called by its own name it runs through the
+    tool_call bridge; a resumed session reads back the list the first one wrote."""
+    todos = [{"id": "1", "content": "write the tests", "status": "in_progress"}]
+    steps = [{"tool_calls": [{"name": "todo_list", "arguments": {"todos": todos}}]}, {"text": "Planned."},
+             {"tool_calls": [{"name": "todo_list", "arguments": {}}]}, {"text": "Still planned."}]
+    with provider(tmp_path, steps) as (home, environ, _log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as first:
+            assert first.run_turn("plan").text == "Planned."
+            session_id = first.id
+        with Session.resume(home, session_id, environ=environ) as again:
+            assert again.run_turn("what is left?").text == "Still planned."
+            last_tool = [m for m in again.transcript.messages if m["role"] == "tool"][-1]
+    assert "write the tests" in last_tool["content"] and "in_progress" in last_tool["content"]

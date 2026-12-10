@@ -48,7 +48,10 @@ def _loader(text: str, pure: bool) -> Any:
         from ruamel.yaml.loader import SafeLoader
 
         return SafeLoader(text, version=(1, 1))
-    return _c_loader_class()(text)
+    try:
+        return _c_loader_class()(text)
+    except ImportError:  # no ruamel.yaml.clib wheel for this platform (Windows ARM64)
+        return _loader(text, pure=True)
 
 
 @cache

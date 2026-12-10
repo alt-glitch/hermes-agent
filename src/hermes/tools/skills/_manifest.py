@@ -50,7 +50,7 @@ def _is_fence(line: str) -> bool:
 
 def _yaml(text: str) -> Any:
     """YAML 1.1 through ruamel: libyaml first, the pure parser when libyaml refuses a document the
-    pure parser accepts (the pure parser defines what parses, as it did in the old tree)."""
+    pure parser accepts (the pure parser defines what parses)."""
     from ruamel.yaml import YAML
     from ruamel.yaml.error import YAMLError
 
@@ -65,7 +65,7 @@ def _yaml(text: str) -> Any:
     raise AssertionError("unreachable")
 
 
-def _scalar_text(frontmatter: Mapping[str, Any], key: str) -> str | None | ManifestError:
+def _scalar_text(frontmatter: Mapping[str, Any], key: str) -> str | ManifestError | None:
     """A field that must be text: numbers read as their text, absent or null as None."""
     value = frontmatter.get(key)
     if value is None or isinstance(value, str):
@@ -92,9 +92,10 @@ def parse_manifest(data: bytes | str) -> Manifest | ManifestError:
     if not isinstance(frontmatter, dict):
         return ManifestError("frontmatter must be a YAML mapping")
     name, description = _scalar_text(frontmatter, "name"), _scalar_text(frontmatter, "description")
-    for value in (name, description):
-        if isinstance(value, ManifestError):
-            return value
+    if isinstance(name, ManifestError):
+        return name
+    if isinstance(description, ManifestError):
+        return description
     platforms = frontmatter.get("platforms") or ()
     metadata = frontmatter.get("metadata")
     return Manifest(

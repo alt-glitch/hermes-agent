@@ -9,7 +9,7 @@ import select
 import signal
 import subprocess
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 _STDERR_KEEP = 64 * 1024
@@ -22,6 +22,11 @@ class Finished:
     output: str
     returncode: int
     timed_out: bool
+    interrupted: bool = False          # the caller's stop fired; the group was killed
+
+
+def _never() -> bool:
+    return False
 
 
 def _kill_group(proc: subprocess.Popen[bytes]) -> None:
@@ -43,8 +48,9 @@ def _spawn(argv: Sequence[str], cwd: str, env: Mapping[str, str], *, merge: bool
                             stderr=subprocess.STDOUT if merge else subprocess.PIPE, start_new_session=True)
 
 
-def _pump(proc: subprocess.Popen[bytes], deadline: float, limit_lines: int | None) -> tuple[bytes, bytes, bool]:
-    """Drain stdout (and stderr when separate) until EOF, the line bound, or the deadline;
+def _pump(proc: subprocess.Popen[bytes], deadline: float, limit_lines: int | None,
+          stop: Callable[[], bool] = _never) -> tuple[bytes, bytes, bool]:
+    """Drain stdout (and stderr when separate) until EOF, the line bound, the deadline or *stop*;
     returns (stdout, stderr, timed_out). A bound reached kills the child like `| head` would."""
     assert proc.stdout is not None
     out_fd = proc.stdout.fileno()
@@ -55,6 +61,8 @@ def _pump(proc: subprocess.Popen[bytes], deadline: float, limit_lines: int | Non
         now = time.monotonic()
         if now > deadline:
             timed_out = True
+            break
+        if stop():
             break
         if exited_at is None and proc.poll() is not None:
             exited_at = now
@@ -72,17 +80,21 @@ def _pump(proc: subprocess.Popen[bytes], deadline: float, limit_lines: int | Non
     return bytes(streams[out_fd]), bytes(streams.get(err_fd, b"")) if err_fd is not None else b"", timed_out
 
 
-def run_shell(script: str, *, bash: str, cwd: str, env: Mapping[str, str], timeout: float) -> Finished:
-    """`bash -c script` with stdout and stderr merged, as the terminal shows them."""
+def run_shell(script: str, *, bash: str, cwd: str, env: Mapping[str, str], timeout: float,
+              stop: Callable[[], bool] = _never) -> Finished:
+    """`bash -c script` with stdout and stderr merged, as the terminal shows them. *stop* is polled
+    while the command runs; when it answers True the process group is killed."""
     proc = _spawn([bash, "-c", script], cwd, env, merge=True)
     try:
-        out, _, timed_out = _pump(proc, time.monotonic() + timeout, None)
+        out, _, timed_out = _pump(proc, time.monotonic() + timeout, None, stop)
     finally:
         if proc.poll() is None:
             _kill_group(proc)
         if proc.stdout:
             proc.stdout.close()
     code = proc.wait()
+    if stop():
+        return Finished(out.decode("utf-8", errors="replace"), 130, False, interrupted=True)
     return Finished(out.decode("utf-8", errors="replace"), 124 if timed_out else code, timed_out)
 
 

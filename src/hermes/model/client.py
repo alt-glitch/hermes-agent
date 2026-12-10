@@ -7,49 +7,65 @@ caller's environment, never for loopback.
 """
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
+import socket
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
+from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify
-from hermes.model.types import AssistantTurn, ChatRequest, Route
+from hermes.model.types import AssistantTurn, ChatRequest, Delta, Route
 from hermes.model.wire import chat
 
 USER_AGENT = "HermesAgent"
 MAX_ERROR_BODY = 64 * 1024
 
 
-def complete(route: Route, request: ChatRequest, environ: Mapping[str, str],
-             on_text: Callable[[str], None] | None = None) -> AssistantTurn:
-    """Send one chat request and fold its stream into a turn. Raises `ModelError`."""
+def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
+             on_delta: Callable[[Delta], None] | None = None, cancel: Cancel | None = None) -> AssistantTurn:
+    """Send one chat request and fold its stream into a turn. Raises `ModelError`, or `Cancelled`
+    when *cancel* is set while the request is in flight (the connection is cut at once)."""
     accumulator = chat.Accumulator()
-    for event in _post_events(route, chat.body(route, request), environ):
-        accumulator.feed(event)
-        if on_text is not None:
-            for choice in event.get("choices") or ():
-                if (choice.get("delta") or {}).get("content"):
-                    on_text(choice["delta"]["content"])
+    for event in _post_events(route, chat.body(route, request), environ, cancel or Cancel()):
+        for delta in accumulator.feed(event):
+            if on_delta is not None:
+                on_delta(delta)
     return accumulator.finish_turn()
 
 
-def _post_events(route: Route, payload: dict[str, Any], environ: Mapping[str, str]) -> Iterator[dict[str, Any]]:
+def _post_events(route: Route, payload: dict[str, Any], environ: Mapping[str, str],
+                 cancel: Cancel) -> Iterator[dict[str, Any]]:
     data = json.dumps(payload, ensure_ascii=False).encode()
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": USER_AGENT,
                "Authorization": f"Bearer {route.api_key.value}", **dict(route.headers)}
     connection = _connect(route.endpoint, route.timeout, environ)
     try:
-        try:
-            connection.request("POST", _target(route.endpoint, connection, "/chat/completions"), data, headers)
-            response = connection.getresponse()
-        except (OSError, http.client.HTTPException) as error:
-            raise ModelError(classify(None, f"{type(error).__name__}: {error}")) from error
-        if response.status != 200:
-            raise ModelError(_http_error(response))
-        yield from _sse(response)
+        with cancel.on_cancel(lambda: _cut(connection)):
+            try:
+                connection.request("POST", _target(route.endpoint, connection, "/chat/completions"), data, headers)
+                response = connection.getresponse()
+                if response.status != 200:
+                    raise ModelError(_http_error(response))
+                yield from _sse(response)
+            except (OSError, http.client.HTTPException, ModelError) as error:
+                cancel.check()
+                if isinstance(error, ModelError):
+                    raise
+                raise ModelError(classify(None, f"{type(error).__name__}: {error}")) from error
+        cancel.check()  # a cut connection can also read as a clean end of stream
     finally:
         connection.close()
+
+
+def _cut(connection: http.client.HTTPConnection) -> None:
+    """Unblock a read in another thread: shutting the socket down makes its recv return."""
+    sock = connection.sock
+    if sock is not None:
+        with contextlib.suppress(OSError):  # already closed by the other side
+            sock.shutdown(socket.SHUT_RDWR)
 
 
 def _http_error(response: http.client.HTTPResponse) -> Any:

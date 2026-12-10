@@ -13,9 +13,8 @@ import uuid
 from dataclasses import dataclass
 
 from hermes.core import fs
-from hermes.core.redact import Mode, Redacted, RedactPolicy, Redactor, Source
+from hermes.core.redact import Mode, Redacted, Redactor, RedactPolicy, Source
 from hermes.core.text import strip_ansi
-
 from hermes.tools.files.paths import is_secret_file
 from hermes.tools.types import ToolContext
 

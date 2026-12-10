@@ -14,7 +14,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,10 +64,10 @@ def _own(schema: dict[str, Any]) -> tuple[Branch, ...]:
         return (Branch(None, body),)
     own = tuple(Branch(n, body) for n in dict.fromkeys(names))
     # OpenAPI `nullable` admits null beside the declared type, outside its enum.
-    return own + (Branch("null", {}),) if schema.get("nullable") is True and "null" not in names else own
+    return (*own, Branch("null", {})) if schema.get("nullable") is True and "null" not in names else own
 
 
-def _meet(a: str | None, b: str | None) -> str | None | bool:
+def _meet(a: str | None, b: str | None) -> str | Literal[False] | None:
     if a is None or a == b:
         return b
     if b is None:

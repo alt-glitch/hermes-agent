@@ -1,11 +1,9 @@
-"""`hermes -z` on the new core, end to end: a real process against the scripted provider, a temp
-HERMES_HOME, `HERMES_ASSERT_NEW=1` (no old module loaded). Checks what a user and a provider can
-observe: stdout, exit code, the request bodies (each extends the one before it: the prompt-cache
-rule), and the session the old store can read back from `state.db`.
+"""`hermes -z` end to end: the real `hermes` process against the scripted provider and a temp
+HERMES_HOME. Checks what a user and a provider can observe: stdout, exit code, the request bodies
+(each extends the one before it: the prompt-cache rule), and the session stored in `state.db`.
 """
 from __future__ import annotations
 
-import importlib.util
 import itertools
 import json
 import os
@@ -15,11 +13,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests.e2e import fake_provider
 
-REPO = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("fake_provider_core", REPO / "tests" / "e2e" / "fake_provider.py")
-fake_provider = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(fake_provider)
+HERMES = Path(sys.executable).with_name("hermes")
 
 CASES = {
     "text": ("Say hi.", [{"text": "Hi there."}], "Hi there.", 1),
@@ -30,7 +26,7 @@ CASES = {
 }
 
 
-def run_oneshot(tmp_path: Path, prompt: str, steps: list[dict]):
+def run_oneshot(tmp_path: Path, prompt: str, steps: list[dict], *flags: str):
     home, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
     home.mkdir()
     work.mkdir()
@@ -41,13 +37,13 @@ def run_oneshot(tmp_path: Path, prompt: str, steps: list[dict]):
             f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n")
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
-        env.update(HERMES_HOME=str(home), HERMES_ASSERT_NEW="1", TZ="UTC", NO_COLOR="1")
-        proc = subprocess.run([sys.executable, "-P", "-m", "hermes.agent.oneshot", "-z", prompt], cwd=work,
-                              env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
+        env.update(HERMES_HOME=str(home), TZ="UTC", NO_COLOR="1")
+        proc = subprocess.run([str(HERMES), *flags, "-z", prompt], cwd=work, env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=120, check=False)
     finally:
         server.shutdown()
         server.server_close()
-    bodies = [json.loads(line)["body"] for line in log.read_text().splitlines()] if log.exists() else []
+    bodies = [json.loads(line)["body"] for line in log.read_text().split("\n") if line] if log.exists() else []
     return proc, bodies, home
 
 
@@ -79,3 +75,9 @@ def test_unanswerable_provider_fails_with_exit_1(tmp_path: Path) -> None:
     assert proc.returncode == 1
     assert proc.stdout == ""
     assert "format_error" in proc.stderr
+
+
+def test_a_flag_this_build_cannot_honor_is_refused_before_any_request(tmp_path: Path) -> None:
+    proc, bodies, home = run_oneshot(tmp_path, "Hi", [{"text": "never"}], "--usage-file", str(tmp_path / "u.json"))
+    assert proc.returncode == 2 and proc.stdout == "" and "--usage-file" in proc.stderr
+    assert bodies == [] and not (home / "state.db").exists()

@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from hermes.core import platform
-
 from hermes.tools.specs import RenderContext, family_schemas, fragments
 from hermes.tools.types import SurfaceContext, ToolSpec
 
