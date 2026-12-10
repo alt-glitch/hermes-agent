@@ -43,7 +43,11 @@ export interface Startup {
   readonly remote: { readonly url: string; readonly token: string | null } | null
   readonly skipQuitConfirm: boolean
   readonly skipProtocolRegistration: boolean
-  /** `HERMES_DESKTOP_CDP_PORT`: expose the DevTools protocol on this port (tests). */
+  /**
+   * The DevTools protocol port, open only on a tree run with a dev server (as in `main`): 9222, or
+   * `HERMES_DESKTOP_CDP_PORT` (`off` closes it). A packaged build never opens it from the
+   * environment; a packaged smoke test passes Chromium's own `--remote-debugging-port` instead.
+   */
   readonly cdpPort: number | null
   /** `HERMES_DESKTOP_UPDATE_FEED`: an update feed directory URL that overrides the build's. */
   readonly updateFeed: string | null
@@ -99,10 +103,23 @@ export function hermesHomeOf(env: NodeJS.ProcessEnv, platform: Platform, home: s
   return posix.join(home, '.hermes') + suffix
 }
 
+const CDP_DEFAULT = 9222
+const CDP_OFF = new Set(['0', 'off', 'false', 'no'])
+
+export function cdpPortOf(env: NodeJS.ProcessEnv, packaged: boolean): number | null {
+  if (packaged || text(env['HERMES_DESKTOP_DEV_SERVER']) === null) return null
+  const requested = text(env['HERMES_DESKTOP_CDP_PORT'])
+  if (requested === null) return CDP_DEFAULT
+  if (CDP_OFF.has(requested.toLowerCase())) return null
+  const port = Number(requested)
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : null
+}
+
 export function readStartup(
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
+  packaged: boolean,
   home = homedir(),
 ): Startup {
   if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') {
@@ -110,7 +127,6 @@ export function readStartup(
   }
   const remoteUrl = text(env['HERMES_DESKTOP_REMOTE_URL'])
   const userDataDir = text(env['HERMES_DESKTOP_USER_DATA_DIR'])
-  const cdp = Number(text(env['HERMES_DESKTOP_CDP_PORT']) ?? Number.NaN)
   return Object.freeze({
     platform,
     args: parseArgs(argv),
@@ -125,7 +141,7 @@ export function readStartup(
     remote: remoteUrl === null ? null : { url: remoteUrl, token: text(env['HERMES_DESKTOP_REMOTE_TOKEN']) },
     skipQuitConfirm: flag(env['HERMES_DESKTOP_SKIP_QUIT_CONFIRM']),
     skipProtocolRegistration: flag(env['HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION']),
-    cdpPort: Number.isInteger(cdp) && cdp > 0 && cdp < 65536 ? cdp : null,
+    cdpPort: cdpPortOf(env, packaged),
     updateFeed: text(env['HERMES_DESKTOP_UPDATE_FEED']),
   })
 }

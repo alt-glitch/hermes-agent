@@ -327,6 +327,7 @@ export async function start(
   void backends.get(primary).connect()
 }
 
+/** A remote backend serves the wire at `/api/ws` (rpc's server takes any path). */
 function wsUrlOf(httpUrl: string): string {
   const url = new URL('/api/ws', httpUrl)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'

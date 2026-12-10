@@ -58,7 +58,7 @@ describe('the app', () => {
       expect(result.connection.profile).toBe('default')
       // The renderer can dial the backend with what it got.
       const reply = await page.eval<string>(`new Promise((resolve, reject) => {
-        const ws = new WebSocket(${JSON.stringify(result.connection.wsUrl)} + '?token=' + ${JSON.stringify(result.connection.token)})
+        const ws = new WebSocket(${JSON.stringify(result.connection.wsUrl)}, ['hermes.wire.v1', 'hermes.token.' + ${JSON.stringify(result.connection.token)}])
         ws.onopen = () => ws.send('ping')
         ws.onmessage = e => { resolve(String(e.data)); ws.close() }
         ws.onerror = () => reject(new Error('websocket failed'))

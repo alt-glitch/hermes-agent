@@ -11,7 +11,6 @@
  * stops answering is ensured again on the next connect.
  */
 
-import { connect as tcpConnect } from 'node:net'
 import type { BackendFailure, BackendStatus, ConnectResult, Connection, ProfileId } from '@hermes/desktop-ipc'
 import type { ChildRegistry } from './children.ts'
 import { SpawnRefused } from './children.ts'
@@ -69,20 +68,18 @@ export function parseEnsure(stdout: string): Endpoint | BackendFailure {
 
 const isFailure = (value: Endpoint | BackendFailure): value is BackendFailure => 'kind' in value
 
-/** True when something accepts connections at the endpoint's host and port. */
-export function answers(endpoint: Endpoint, timeoutMs = 1500): Promise<boolean> {
-  const url = new URL(endpoint.httpOrigin)
-  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
-  return new Promise(resolve => {
-    const socket = tcpConnect({ host: url.hostname, port, timeout: timeoutMs })
-    const done = (ok: boolean): void => {
-      socket.destroy()
-      resolve(ok)
-    }
-    socket.once('connect', () => done(true))
-    socket.once('timeout', () => done(false))
-    socket.once('error', () => done(false))
-  })
+/** True when the backend answers its health probe (`GET /health`, no token needed). */
+export async function answers(endpoint: Endpoint, timeoutMs = 1500): Promise<boolean> {
+  try {
+    const response = await fetch(new URL('/health', endpoint.httpOrigin), {
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'manual',
+    })
+    await response.body?.cancel()
+    return response.ok
+  } catch {
+    return false
+  }
 }
 
 export interface BackendDeps {

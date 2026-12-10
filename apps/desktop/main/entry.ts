@@ -13,7 +13,7 @@ import { claimInstance, lockAddress } from './instance.ts'
 import type { Launch } from './instance.ts'
 import { readStartup } from './startup.ts'
 
-const startup = readStartup(process.argv, process.env, process.platform)
+const startup = readStartup(process.argv, process.env, process.platform, app.isPackaged)
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 app.setName(identity.displayName)
