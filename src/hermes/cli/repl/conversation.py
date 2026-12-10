@@ -32,7 +32,7 @@ class Conversation:
         self.launch = launch
         self.config = _config(home, environ, launch)
         self.strings = Strings.for_profile(home.path, self.config, environ)
-        self.view = view or View.for_terminal(self.config, self.strings, environ)
+        self.view = view or View.for_terminal(self.config, self.strings, environ, home.path)
         self.target: Resolved = resolve(home.path, launch, Path.cwd())
         self._clock = clock
         self._started = clock()

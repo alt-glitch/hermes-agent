@@ -23,7 +23,11 @@ def main(ctx: Context) -> int:
         sys.stderr.write(refusal + "\n")
         return 1
     if launch.mode is Mode.REPL:
-        raise NotBuilt("hermes (the chat REPL)")
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise NotBuilt("hermes (the chat REPL) without a terminal")
+        from hermes.cli.repl import app
+
+        return app.run(conversation, launch)
     from hermes.cli.repl import single
 
     return single.run(conversation, launch)
