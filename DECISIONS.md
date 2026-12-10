@@ -102,16 +102,32 @@ that forced it.
 | P6 | Translated copy stored as TypeScript code (98.6k lines) | Move to one JSON file per locale, key type derived from `en` | Three sources of truth today. No string changes. |
 | P7 | Legacy RPC methods (268) | Keep a method when a client in this repository or the user docs uses it, cut the rest | The wire is a contract only where something speaks it. |
 
-## 6. How the work is organised
+## 6. How the work is organised, and the change of method
 
-Eighteen subsystem leads work in parallel, each in its own git worktree under
-`/home/dev/workspaces/_refs/wt/<id>` on branch `rw/<id>`, each with a plan file and the
-same gates: the contract check prints `PASS`, `ruff` and `ty` are clean, property and
-integration tests pass, and the line count goes down. The leads are kernel,
-kernel-config, pm, formal, persistence, tools, exec, agent, model, cli-core,
-cli-services, gateway, platforms, cron, rpc, desktop-electron, desktop-renderer and
-tui-web. Branches are merged into `rewrite/first-principles` one at a time and the
-gates are rerun after each merge.
+The first attempt refactored the original code in place with eighteen subsystem leads.
+After two rounds the main branch was 0.25% smaller (2,299,893 to 2,293,741 source
+lines) against a goal of half: every lead kept the old call shapes alive for its
+neighbours, so nothing could be deleted. The operator then set the bar plainly: a full
+rewrite from first principles, where nothing but the end-user experience stays and
+every module, test and type is authored fresh, with `main` as the only code reference.
+
+So the branch was emptied (commits `cc13958c26` to `d68741675d`): all original code
+and tests were deleted, and what remains is the new package under `src/hermes/`, its
+tests, the golden contracts, the formal models, and content users or the model see
+(skills, locale strings, documentation text, assets, the plugin catalog).
+
+What was kept from the first attempt is what was written new during it: the kernel
+(`hermes.core`), the formal models, the contract harness, the bug-class reports and
+the surveys of `main`. Its in-place branches are set aside as `old/*` and are not used.
+
+Leads now write packages fresh in worktrees under `/home/dev/workspaces/_refs/wt2/<id>`
+on branches `rw/<id>`, at most six at a time. The progress measure is the contract
+check's `MATCH: n of 497` line. It read 450 on the emptied tree (all 444 help pages
+and 6 command outputs).
+
+The golden files are exactly what `main` produces and are never edited. A deliberate
+difference goes in `contracts/intended/` with its reason in
+`contracts/intended/REASONS.md`.
 
 ## 7. Sections filled in as the work lands
 
