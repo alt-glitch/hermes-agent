@@ -217,7 +217,8 @@ run_pm() {
 
 # --- the stages -------------------------------------------------------------------------------
 
-STAGES="prerequisites repository python-deps config command setup gateway complete"
+# config comes before python-deps, so the new `hermes` is tried against the files it will read.
+STAGES="prerequisites repository config python-deps command setup gateway complete"
 
 stage_title() {
     case "$1" in

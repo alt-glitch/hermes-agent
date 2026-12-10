@@ -63,7 +63,8 @@ $script:GitPins = @{
 $script:MirrorPrefix = 'https://hermes-assets.nousresearch.com/upstream/sha256/'
 # END GENERATED
 
-$Stages = @('prerequisites', 'repository', 'python-deps', 'config', 'command', 'setup', 'gateway', 'complete')
+# config comes before python-deps, so the new `hermes` is tried against the files it will read.
+$Stages = @('prerequisites', 'repository', 'config', 'python-deps', 'command', 'setup', 'gateway', 'complete')
 $Titles = @{
     'prerequisites' = @('System prerequisites', 'runtime', $false)
     'repository'    = @('Download Hermes Agent', 'runtime', $false)
