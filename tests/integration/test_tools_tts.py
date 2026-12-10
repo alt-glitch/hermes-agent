@@ -324,9 +324,10 @@ def test_command_provider_runs_without_hermes_credentials(tmp_path: Path) -> Non
     out = Path(result["file_path"])
     written = out.read_text()
     assert out.name == "spoken.wav" and written.startswith("Hello $(touch pwned) world.")
-    assert "MY_FLAG=on" in written and "sk-secret" not in written and "tok" not in written.split("\n", 1)[1]
+    assert "MY_FLAG=on" in written and "sk-secret" not in written and "ANTHROPIC_AUTH_TOKEN" not in written
     assert not (tmp_path / "pwned").exists()
-    assert result["provider"] == "mine" and result["voice_compatible"] is False   # the "audio" is text: Opus conversion fails
+    # Opted in to voice delivery, but the "audio" here is text, so the Opus conversion fails: a document.
+    assert result["provider"] == "mine" and result["voice_compatible"] is False
     slow = context(tmp_path / "slow", "tts:\n  provider: slow\n  providers:\n    slow:\n      timeout: 0.5\n"
                                       "      command: sleep 5\n")
     assert speak(slow, text="x.")["error"] == ("TTS chunk 1 failed (slow): TTS generation failed (slow): TTS "
