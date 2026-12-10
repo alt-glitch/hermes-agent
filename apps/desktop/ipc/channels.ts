@@ -18,7 +18,7 @@ import type {
   DesktopSettings,
   FileContent,
   FindResult,
-  MenuCommand,
+  AppCommand,
   NotificationClick,
   PickedFile,
   ProfileId,
@@ -84,7 +84,7 @@ export const channels = {
   'app.relaunch': send(s.none),
   'app.deepLinkReady': send(s.none),
   'app.deepLink': push(out<DeepLink>()),
-  'app.menuCommand': push(out<MenuCommand>()),
+  'app.command': push(out<AppCommand>()),
 
   // The window the call comes from, and other windows.
   'window.control': send(
@@ -150,9 +150,8 @@ export const channels = {
   'settings.set': invoke(
     s.object({
       minimizeToTray: s.optional(s.boolean),
-      keepAwake: s.optional(s.boolean),
-      zoomFactor: s.optional(s.number({ min: 0.25, max: 5 })),
-      updateChannel: s.optional(s.literal('stable', 'canary')),
+      keepAwake: s.optional(s.literal('off', 'while-working', 'always')),
+      zoomLevel: s.optional(s.number({ min: -9, max: 9 })),
       backgroundPrestage: s.optional(s.boolean),
     }),
     out<DesktopSettings>(),

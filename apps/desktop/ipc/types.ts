@@ -70,15 +70,8 @@ export interface WindowState {
   readonly fullscreen: boolean
 }
 
-/** Menu items whose action lives in the renderer. */
-export type MenuCommand =
-  | 'new-chat'
-  | 'open-folder'
-  | 'open-settings'
-  | 'open-updates'
-  | 'find'
-  | 'reload'
-  | 'toggle-sidebar'
+/** A menu item or window shortcut whose action lives in the renderer. */
+export type AppCommand = 'close-tab' | 'reload' | 'find' | 'open-folder' | 'open-updates'
 
 /** A `hermes://<kind>/<name>?<params>` link the renderer acts on. */
 export interface DeepLink {
@@ -107,11 +100,15 @@ export interface FileContent {
 }
 
 /** Preferences main applies itself; stored in the user-data files the old app used. */
+export type KeepAwake = 'off' | 'while-working' | 'always'
+
 export interface DesktopSettings {
+  /** Closing the main window hides it to the tray instead of quitting. */
   readonly minimizeToTray: boolean
-  readonly keepAwake: boolean
-  readonly zoomFactor: number
-  readonly updateChannel: 'stable' | 'canary'
+  readonly keepAwake: KeepAwake
+  /** Chromium zoom level of every window; 0 is 100 %, each step is 0.1. */
+  readonly zoomLevel: number
+  /** Download an available update in the background so applying it is quick. */
   readonly backgroundPrestage: boolean
 }
 

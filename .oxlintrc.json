@@ -17,7 +17,8 @@
     "import/no-cycle": "error",
     "import/no-default-export": "error",
     "unicorn/no-null": "off",
-    "import/no-named-as-default-member": "off"
+    "import/no-named-as-default-member": "off",
+    "promise/no-callback-in-promise": "off"
   },
   "overrides": [
     {
