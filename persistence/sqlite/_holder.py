@@ -1699,8 +1699,11 @@ class StoreHolder:
     def _apply_token_batch(self, batch: list[tuple[str, dict[str, Any]]]) -> bool:
         """Apply queued deltas in order, coalescing where safe. Never raises. False when a delta was
         handed back to the queue: a write refused on the in-process writer mutex (``WriterMutexTimeout``
-        is raised before BEGIN, so nothing ran) goes back to the FRONT with everything after it, in
-        order, for the next pass. Dropping it would lose usage the old unbounded mutex wait kept."""
+        is raised before BEGIN) or on another process's write lock held past the patience (the write
+        rolled back) ran nothing, so it goes back to the FRONT with everything after it, in order, for
+        the next pass. An accepted delta leaves the queue only by committing; once the writer is
+        stopping, a lock still held elsewhere is logged and the delta dropped, since nothing will run
+        the queue again."""
         try:
             coalesced = self._coalesce_token_deltas(batch)
         except Exception as exc:  # health: allow BLE001 -- coalescing only optimizes; the raw batch applies
@@ -1717,6 +1720,12 @@ class StoreHolder:
                              len(coalesced) - index)
                 return False
             except Exception as exc:  # health: allow BLE001 -- one failed delta is logged; the batch goes on
+                if is_sqlite_lock_error(exc) and not self._token_writer_stop:
+                    with self._token_queue_cond:
+                        self._token_queue.extendleft(reversed(coalesced[index:]))
+                    logger.warning("async token accounting: another process holds the state.db write lock; "
+                                   "%d delta(s) stay queued: %s", len(coalesced) - index, exc)
+                    return False
                 # Accounting loss is logged, never raised into a turn.
                 logger.warning("async token accounting: apply failed (session=%s): %s", session_id, exc)
         return True
