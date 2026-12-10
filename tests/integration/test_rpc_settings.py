@@ -183,7 +183,7 @@ def _skill(home: Path, category: str, name: str, description: str) -> None:
 
 def test_skills_toggle_persists_in_skills_disabled_and_reaches_commands(client: Client, home: Path) -> None:
     from hermes.core.home import Home
-    from hermes.tools.skills.settings import SkillSettings
+    from hermes.tools.skills import SkillSettings
 
     _skill(home, "notes", "daily-log", "Keep a daily log")
     listed = client.ok("skills.list")["skills"]

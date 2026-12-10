@@ -6,9 +6,10 @@ id reused with other content is refused. Status runs `queued -> started -> termi
 that dies leaves `started` rows, which the next one marks `unknown`, and `queued` rows, which
 the next one runs (`queued()` returns them in arrival order).
 
-A turn's user row is written in the same transaction that marks its admission started, and a new
-session's row in that transaction too: a session never exists without its first message, and a
-started input always has its message.
+The agent stores a turn's user row (and, for a new session, the session with it) under the
+request id as its `message_uid`; the admission is marked started right after. A process that dies
+between the two leaves the row without a started admission, so `stored` is the other half of the
+lookup: an input whose row exists was admitted, whatever the ledger says.
 """
 from __future__ import annotations
 
@@ -22,7 +23,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.store.db import Database
-from hermes.store.records import MessageRecord, SessionRecord
 
 PRINCIPAL = "local"
 
@@ -78,30 +78,30 @@ class Admissions:
 
         return self.db.write(write)
 
-    def begin(self, session: str, request: str, intent: Intent, payload: Mapping[str, Any], user: MessageRecord,
-              *, epoch: int, generation: int, create: SessionRecord | None = None) -> tuple[Admission, bool]:
-        """Start an input: (create the session,) mark it started and store its user row, in one
-        transaction. Returns (the admission, whether this call started it)."""
-        from hermes.store.sessions import _insert_message, insert_session
-
+    def begin(self, session: str, request: str, intent: Intent, payload: Mapping[str, Any], *, epoch: int,
+              generation: int) -> tuple[Admission, bool]:
+        """Mark an input started (admitting it if it never queued). Returns (the admission, whether
+        this call started it)."""
         def write(conn: sqlite3.Connection) -> tuple[Admission, bool]:
             existing = _existing(conn, session, request, payload)
             if existing is not None and existing.status is not Status.QUEUED:
                 return existing, False
-            exists = conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session,)).fetchone() is not None
-            if not exists:
-                if create is None:
-                    raise KeyError(session)
-                insert_session(conn, create)
             if existing is None:
                 _insert(conn, session, request, intent, payload, Status.STARTED, epoch, generation)
             else:
                 conn.execute("UPDATE session_admissions SET status = 'started', owner_epoch = ?, generation = ?"
                              " WHERE admission_id = ?", (epoch, generation, existing.id))
-            _insert_message(conn, session, user, None)
             return _must(conn, session, request), True
 
         return self.db.write(write)
+
+    def stored(self, session: str, request: str) -> bool:
+        """Whether the session's live history holds a message stored under *request* (its user row or a
+        steer). Only the crash window between storing a row and starting its admission needs this,
+        and that row is the newest, so active rows suffice (`idx_messages_session_uid`)."""
+        return self.db.read(lambda conn: conn.execute(
+            "SELECT 1 FROM messages WHERE session_id = ? AND message_uid = ? AND active = 1 LIMIT 1",
+            (session, request)).fetchone()) is not None
 
     def finish(self, admission_id: str, outcome: str) -> None:
         self.db.write(lambda conn: conn.execute(

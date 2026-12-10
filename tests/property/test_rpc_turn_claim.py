@@ -31,10 +31,10 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, pr
 from hermes.rpc._live import Ended, Host, Job, Live
 from hermes.rpc._streams import Streams
 from hermes.rpc.methods import NewSession, Send
-from hermes.rpc.types import Epoch, RequestId, SessionId
+from hermes.rpc.types import Epoch, Message, MessageId, RequestId, SessionId, TextPart
 from hermes.store.admissions import Admissions
 from hermes.store.records import MessageRecord, SessionRecord
-from hermes.store.sessions import open_state
+from hermes.store.sessions import SessionStore, open_state
 
 SESSION = SessionId("s")
 REQUESTS = [RequestId(f"r{i}") for i in range(5)]
@@ -55,13 +55,21 @@ class GatedAgent:
             world.starts[job.request] += 1
             gate = self.gates.setdefault(job.request, threading.Event())
             world.waiting.add(job.request)
-        create = None if world.session_exists() else SessionRecord(
-            id=job.session, source="test", model="m", started_at=1.0, cwd="/", profile_name="default", user_id=None,
-            system_prompt="p", tool_surface="[]", billing_provider="custom", billing_base_url="http://x")
         try:
-            host.begin(MessageRecord(role="user", content=job.text, timestamp=time.time(), uid=job.request), create)
+            # As the agent does: store the user row under the request id (creating the session), then begin.
+            user = MessageRecord(role="user", content=job.text, timestamp=time.time(), uid=job.request)
+            store, created = SessionStore(world.db), not world.session_exists()
+            if created:
+                store.create(SessionRecord(
+                    id=job.session, source="test", model="m", started_at=1.0, cwd="/", profile_name="default",
+                    user_id=None, system_prompt="p", tool_surface="[]", billing_provider="custom",
+                    billing_base_url="http://x"), user)
+            else:
+                store.append(job.session, user)
+            host.begin(Message(id=MessageId(job.request), role="user", parts=(TextPart(text=job.text),),
+                               created_at=user.timestamp), created)
             while not gate.wait(0.01):
-                if job.cancel.is_set():
+                if job.cancel.is_set:
                     return Ended("interrupted")
             return Ended("answered")
         finally:
@@ -141,7 +149,7 @@ class TurnClaims(RuleBasedStateMachine):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             claim = self.live.session(SESSION).claim
-            if claim is None or not claim.job.cancel.is_set():
+            if claim is None or not claim.job.cancel.is_set:
                 self._settle()
                 return
             time.sleep(0.002)

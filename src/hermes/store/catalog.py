@@ -298,6 +298,19 @@ class Catalog:
 
         return self.db.read(query)
 
+    def message(self, rowid: int) -> StoredMessage | None:
+        """One stored message by its `messages.id`, as `messages` returns it."""
+        row = self.db.read(lambda conn: conn.execute(
+            f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.id = ?", (rowid,)).fetchone())
+        return _stored_message(row) if row is not None else None
+
+    def last_message(self, session_id: str) -> int:
+        """The newest `messages.id` the session holds, archived rows included (0 when none): a
+        writer that remembers it can tell whether anyone else wrote since."""
+        row = self.db.read(lambda conn: conn.execute(
+            "SELECT MAX(id) FROM messages WHERE session_id = ?", (session_id,)).fetchone())
+        return row[0] or 0
+
     def messages(self, session_id: str, *, before: str | None, limit: int) -> tuple[list[StoredMessage], bool]:
         """The newest `limit` live messages of the conversation older than message `before`
         (None: the newest), oldest first, and whether older ones exist. Compression summaries are

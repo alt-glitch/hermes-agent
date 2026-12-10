@@ -9,8 +9,9 @@ one lock:
 - `inbox` is the one ordered queue of inputs (`GatewaySessionNew.tla`, rule 1). A turn ending
   takes the head as the next turn; a running turn takes the head at a tool boundary only if it is
   a steer. Nothing else holds input.
-- Every input is admitted once by its request id in `session_admissions` (`hermes.store.admissions`),
-  so a resend at any delay returns the first receipt and never runs a second turn.
+- Every input is admitted once by its request id in `session_admissions` (`hermes.store.admissions`)
+  and stored under that id as its message's uid, so a resend at any delay returns the first receipt
+  and never runs a second turn.
 
 Events are emitted while the session lock is held (session lock, then stream lock; never the
 reverse), so the live state a client sees moves in the same order as this registry.
@@ -22,10 +23,11 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
+from hermes.model import Cancel
 from hermes.rpc import events as ev
 from hermes.rpc._streams import Streams
 from hermes.rpc.events import TurnOutcome
@@ -60,7 +62,7 @@ class Job:
     request: RequestId
     text: str
     turn: TurnId
-    cancel: threading.Event
+    cancel: Cancel
     attachments: tuple[Attachment, ...] = ()
     create: NewSession | None = None
 
@@ -74,7 +76,7 @@ class Ended:
 class Host(Protocol):
     """What a running turn tells the registry and asks of it (implemented by `TurnHost`)."""
 
-    def begin(self, user: Any, create: Any | None) -> Message: ...
+    def begin(self, user: Message, created: bool) -> None: ...
     def message_started(self) -> MessageId: ...
     def text(self, message: MessageId, delta: str) -> None: ...
     def reasoning(self, message: MessageId, delta: str) -> None: ...
@@ -84,13 +86,17 @@ class Host(Protocol):
     def committed(self, message: Message) -> None: ...
     def phase(self, phase: TurnPhase) -> None: ...
     def usage(self, usage: Usage) -> None: ...
+    def notice(self, level: Literal["info", "warning", "error"], text: str) -> None: ...
     def ask(self, prompt: Callable[[PromptId], Prompt]) -> Answer | None: ...
     def take_steer(self) -> tuple[RequestId, str] | None: ...
+    def steer_landed(self, request: RequestId) -> None: ...
+    def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None: ...
 
 
 class Engine(Protocol):
-    """Runs one turn (the adapter over `hermes.agent`, or a test's stand-in for it). It must call
-    `host.begin` before anything else, and return when `job.cancel` is set."""
+    """Runs one turn (the adapter over `hermes.agent`, or a test's stand-in for it). It stores the
+    user row under `job.request` as its uid, then calls `host.begin` before anything else, and
+    returns soon after `job.cancel` is set."""
 
     def run(self, job: Job, host: Host) -> Ended: ...
 
@@ -99,9 +105,10 @@ class Ledger(Protocol):
     """The request ledger (`hermes.store.admissions.Admissions`), narrowed to what this uses."""
 
     def find(self, session: str, request: str) -> Any: ...
+    def stored(self, session: str, request: str) -> bool: ...
     def queue(self, session: str, request: str, intent: Any, payload: Any) -> tuple[Any, bool]: ...
-    def begin(self, session: str, request: str, intent: Any, payload: Any, user: Any, *, epoch: int,
-              generation: int, create: Any = None) -> tuple[Any, bool]: ...
+    def begin(self, session: str, request: str, intent: Any, payload: Any, *, epoch: int,
+              generation: int) -> tuple[Any, bool]: ...
     def finish(self, admission_id: str, outcome: str) -> None: ...
     def queued(self) -> list[Any]: ...
     def abandon_started(self, epoch: int) -> int: ...
@@ -213,7 +220,9 @@ class Live:
             return Receipt(request=params.request, status="queued", duplicate=True)
         stored = self.ledger.find(params.session, params.request)
         if stored is None:
-            return None
+            # Stored but never marked started: the process died in between. It ran; its outcome is unknown.
+            stored_row = self.ledger.stored(params.session, params.request)
+            return Receipt(request=params.request, status="done", duplicate=True) if stored_row else None
         if stored.payload != payload_of(params.text, tuple(params.attachments)):
             from hermes.store.admissions import Reused
 
@@ -229,9 +238,9 @@ class Live:
         claim = live.claim
         if claim is None or (turn is not None and claim.turn != turn):
             return None
-        if claim.job.cancel.is_set():
+        if claim.job.cancel.is_set:
             return claim.turn  # already stopping: asking again changes nothing
-        claim.job.cancel.set()
+        claim.job.cancel.set("interrupted")
         live.generation += 1
         self.streams.emit(key, ev.TurnStopping(turn=claim.turn))
         self._withdraw_locked(key, live, claim)
@@ -270,6 +279,9 @@ class Live:
         for admission in self.ledger.queued():
             payload = admission.payload
             key = SessionId(admission.session)
+            if self.ledger.stored(key, admission.request):  # the dead process stored it, then died
+                self.ledger.finish(admission.id, "unknown")
+                continue
             live = self.session(key)
             with live.lock:
                 try:
@@ -315,7 +327,7 @@ class Live:
         if self.closed:
             raise RuntimeError("the server is shutting down")
         turn = TurnId(uuid.uuid4().hex)
-        job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=threading.Event(),
+        job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         live.claim = claim
@@ -332,7 +344,7 @@ class Live:
         except Exception as error:
             log.exception("turn %s of %s failed", claim.turn, key)
             ended = Ended("failed", str(error) or type(error).__name__)
-        if claim.job.cancel.is_set() and ended.outcome == "answered":
+        if claim.job.cancel.is_set and ended.outcome == "answered":
             ended = Ended("interrupted")
         self._finish(key, live, claim, ended, host)
 
@@ -381,32 +393,26 @@ class TurnHost:
         self.live, self.key, self.session, self.claim, self.entry = live, key, session, claim, entry
         self.total = Usage()
         self._offsets: dict[tuple[MessageId, str], int] = {}
+        self._steers: dict[RequestId, Entry] = {}
 
     def _emit(self, event: ev.Event) -> None:
         with self.session.lock:
             self.live.streams.emit(self.key, event)
 
-    def begin(self, user: Any, create: Any | None) -> Message:
-        """Store the user row (its uid is the request id) and mark the input started, in one
-        transaction; then announce the turn."""
-        from hermes.rpc.handlers._rows import message_of
+    def begin(self, user: Message, created: bool) -> None:
+        """The engine stored the user row (its uid is the request id): mark the input started, then
+        announce the turn."""
         from hermes.store.admissions import Intent
-        from hermes.store.catalog import StoredMessage
 
-        job, ledger = self.claim.job, self.live.ledger
-        admission, _ = ledger.begin(job.session, job.request, Intent(_INTENT[self.entry.mode]),
-                                    _entry_payload(self.entry), user, epoch=self.live.epoch,
-                                    generation=self.claim.generation, create=create)
+        job = self.claim.job
+        admission, _ = self.live.ledger.begin(job.session, job.request, Intent(_INTENT[self.entry.mode]),
+                                              _entry_payload(self.entry), epoch=self.live.epoch,
+                                              generation=self.claim.generation)
         self.claim.admission = admission.id
-        message = message_of(StoredMessage(rowid=0, uid=job.request, session_id=job.session, role="user",
-                                           content=user.content, images=(), tool_calls=(), tool_call_id=None,
-                                           tool_name=None, reasoning=None, finish_reason=None,
-                                           timestamp=user.timestamp))
         with self.session.lock:
-            self.live.streams.emit(self.key, ev.TurnStarted(turn=job.turn, request=job.request, message=message))
-            if create is not None:
+            self.live.streams.emit(self.key, ev.TurnStarted(turn=job.turn, request=job.request, message=user))
+            if created:
                 self.live.streams.emit(None, ev.SessionsChanged(session=job.session, change="created"))
-        return message
 
     def message_started(self) -> MessageId:
         message = MessageId(uuid.uuid4().hex)
@@ -420,7 +426,7 @@ class TurnHost:
         self._delta(message, delta, "reasoning")
 
     def _delta(self, message: MessageId, delta: str, kind: str) -> None:
-        if not delta or self.claim.job.cancel.is_set():
+        if not delta or self.claim.job.cancel.is_set:
             return
         offset = self._offsets.get((message, kind), 0)
         self._offsets[(message, kind)] = offset + len(delta)
@@ -431,7 +437,7 @@ class TurnHost:
         self._emit(ev.ToolStarted(turn=self.claim.turn, message=message, call=call, name=name, arguments=arguments))
 
     def tool_progress(self, call: ToolCallId, text: str) -> None:
-        if not self.claim.job.cancel.is_set():
+        if not self.claim.job.cancel.is_set:
             self._emit(ev.ToolProgress(call=call, text=text))
 
     def tool_finished(self, call: ToolCallId, is_error: bool, result: MessageId) -> None:
@@ -451,29 +457,49 @@ class TurnHost:
                            reasoning_tokens=total.reasoning_tokens + usage.reasoning_tokens,
                            api_calls=total.api_calls + usage.api_calls)
 
+    def notice(self, level: Literal["info", "warning", "error"], text: str) -> None:
+        self._emit(ev.Notice(level=level, text=text))
+
     def ask(self, prompt: Callable[[PromptId], Prompt]) -> Answer | None:
         """Ask the user and wait. None when the turn is stopped or the prompt withdrawn."""
         prompt_id = PromptId(uuid.uuid4().hex)
         pending = Pending(prompt=prompt(prompt_id), claim=self.claim)
         with self.session.lock:
-            if self.claim.job.cancel.is_set():
+            if self.claim.job.cancel.is_set:
                 return None
             self.session.prompts[prompt_id] = pending
             self.live.streams.emit(self.key, ev.PromptOpened(prompt=pending.prompt))
         while not pending.done.wait(0.25):
-            if self.claim.job.cancel.is_set():
+            if self.claim.job.cancel.is_set:
                 break
         return pending.answer
 
     def take_steer(self) -> tuple[RequestId, str] | None:
-        """At a tool boundary: the inbox head, if it is a steer, joins this turn."""
+        """At a tool boundary: the inbox head, if it is a steer, is handed to this turn. It stays
+        admitted as queued until it lands (`steer_landed`) or comes back (`steers_returned`), so a
+        crash in between runs it as a turn of its own instead of losing it."""
         with self.session.lock:
             inbox = self.session.inbox
-            if self.claim.job.cancel.is_set() or not inbox or inbox[0].mode != "steer":
+            if self.claim.job.cancel.is_set or not inbox or inbox[0].mode != "steer":
                 return None
             entry = inbox.popleft()
-            admission = self.live.ledger.find(self.key, entry.request)
-            if admission is not None:
-                self.live.ledger.finish(admission.id, "steered")
+            self._steers[entry.request] = entry
             self.live._queue_changed_locked(self.key, self.session)
             return entry.request, entry.text
+
+    def steer_landed(self, request: RequestId) -> None:
+        """The steer is stored in this turn's transcript."""
+        self._steers.pop(request, None)
+        admission = self.live.ledger.find(self.key, request)
+        if admission is not None:
+            self.live.ledger.finish(admission.id, "steered")
+
+    def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None:
+        """Steers the turn ended before delivering go back to the head of the inbox, in order: the
+        next turn starts with them."""
+        entries = [self._steers.pop(request) for request, _text in steers if request in self._steers]
+        if not entries:
+            return
+        with self.session.lock:
+            self.session.inbox.extendleft(reversed(entries))
+            self.live._queue_changed_locked(self.key, self.session)

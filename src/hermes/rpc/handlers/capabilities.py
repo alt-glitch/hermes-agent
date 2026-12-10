@@ -27,8 +27,7 @@ if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
     from hermes.core.home import Home
     from hermes.rpc._app import Services
-    from hermes.tools.skills.catalog import Catalog, SkillEntry
-    from hermes.tools.skills.settings import SkillSettings
+    from hermes.tools.skills import Catalog, SkillEntry, SkillSettings
 
 # The toolsets the settings screen offers, with the labels `hermes tools` shows (emoji dropped).
 TOOLSET_LABELS = {
@@ -71,8 +70,7 @@ def register(handlers: Handlers[Services]) -> None:
 
 def skill_catalog(home: Home) -> tuple[SkillSettings, Catalog]:
     from hermes.core.config.store import ConfigStore
-    from hermes.tools.skills.catalog import load_catalog
-    from hermes.tools.skills.settings import SkillSettings
+    from hermes.tools.skills import SkillSettings, load_catalog
 
     environ = _config.environ(home)
     settings = SkillSettings.parse(home, ConfigStore(home.path).load(lookup=environ.get), environ)
@@ -92,7 +90,7 @@ def skills_view(call: Call[Services], params: m.SkillRef) -> m.SkillDocument:
 
 
 def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
-    from hermes.tools.skills.settings import ESSENTIAL_SKILLS, string_list
+    from hermes.tools.skills import ESSENTIAL_SKILLS, string_list
 
     home = call.services.home
     _settings, catalog = skill_catalog(home)
@@ -114,7 +112,7 @@ def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
 
 
 def _lookup(catalog: Catalog, name: str) -> SkillEntry:
-    from hermes.tools.skills.catalog import Ambiguous
+    from hermes.tools.skills import Ambiguous
 
     found = catalog.lookup(name.strip())
     if found is None:
@@ -126,7 +124,7 @@ def _lookup(catalog: Catalog, name: str) -> SkillEntry:
 
 
 def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str]) -> Skill:
-    from hermes.tools.skills.catalog import TIER_LOCAL
+    from hermes.tools.skills import TIER_LOCAL
 
     record = entry.record
     return Skill(name=entry.load_name or entry.name, category=entry.list_category or "",
@@ -154,7 +152,7 @@ def tools_list(call: Call[Services], params: m.Empty) -> m.Toolsets:
 def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
     from hermes.core.config import layers
     from hermes.core.config.store import Config
-    from hermes.tools.skills.settings import string_list
+    from hermes.tools.skills import string_list
 
     name = params.name.strip()
     if name not in TOOLSET_LABELS:

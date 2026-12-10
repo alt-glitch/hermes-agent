@@ -30,12 +30,16 @@ from hermes.rpc.types import (
     ClarifyAnswer,
     ClarifyPrompt,
     Epoch,
+    Message,
+    MessageId,
     RequestId,
     SessionId,
+    TextPart,
 )
 from hermes.store.admissions import Admissions
+from hermes.store.db import Database
 from hermes.store.records import MessageRecord, SessionRecord
-from hermes.store.sessions import open_state
+from hermes.store.sessions import SessionStore, open_state
 
 SESSION = SessionId("s")
 
@@ -45,12 +49,18 @@ class AskingAgent:
         self.kinds = kinds
         self.answers: list[Any] = []
         self.asking = threading.Event()
+        self.db: Database | None = None
 
     def run(self, job: Job, host: Host) -> Ended:
-        host.begin(MessageRecord(role="user", content=job.text, timestamp=time.time(), uid=job.request),
-                   SessionRecord(id=job.session, source="test", model="m", started_at=1.0, cwd="/",
-                                 profile_name="default", user_id=None, system_prompt="p", tool_surface="[]",
-                                 billing_provider="custom", billing_base_url="http://x"))
+        # As the agent does: store the user row under the request id (creating the session), then begin.
+        assert self.db is not None
+        SessionStore(self.db).create(
+            SessionRecord(id=job.session, source="test", model="m", started_at=1.0, cwd="/", profile_name="default",
+                          user_id=None, system_prompt="p", tool_surface="[]", billing_provider="custom",
+                          billing_base_url="http://x"),
+            MessageRecord(role="user", content=job.text, timestamp=time.time(), uid=job.request))
+        host.begin(Message(id=MessageId(job.request), role="user", parts=(TextPart(text=job.text),),
+                           created_at=time.time()), True)
         for kind in self.kinds:
             if kind == "approval":
                 build = lambda pid: ApprovalPrompt(id=pid, turn=job.turn, call=None, title="Run rm?", detail="rm x")  # noqa: E731
@@ -59,7 +69,7 @@ class AskingAgent:
             self.asking.set()
             self.answers.append(host.ask(build))
             self.asking.clear()
-            if job.cancel.is_set():
+            if job.cancel.is_set:
                 return Ended("interrupted")
         return Ended("answered")
 
@@ -83,6 +93,7 @@ def test_each_question_opens_once_and_closes_once(kinds: list[str], reactions: l
     with tempfile.TemporaryDirectory() as directory:
         db = open_state(Path(directory))
         streams, recorder, agent = Streams(Epoch("e")), Recorder(), AskingAgent(kinds)
+        agent.db = db
         live = Live(streams, Admissions(db), agent, epoch=1)
         streams.follow(SESSION, recorder, None, None)
         live.send(Send(session=SESSION, request=RequestId("r"), text="go", create=NewSession()), lambda _s: False)

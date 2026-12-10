@@ -44,9 +44,13 @@ class App:
     dispatcher: Dispatcher[Services]
 
     def close(self) -> None:
-        self.services.live.close()
-        self.services.live.join(timeout=10)
+        live = self.services.live
+        live.close()
+        live.join(timeout=10)
         self.dispatcher.shutdown()
+        close = getattr(live.engine, "close", None)
+        if close is not None:
+            close()
         self.services.state.close()
 
 
@@ -57,12 +61,12 @@ def start(home: Home) -> App:
     from hermes.rpc.handlers._attachments import Attachments
     from hermes.store.admissions import Admissions
     from hermes.store.catalog import Catalog
-    from hermes.store.sessions import SessionStore, open_state
+    from hermes.store.sessions import open_state
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
     streams, catalog = Streams(epoch), Catalog(state)
-    engine = AgentEngine(home=home, store=SessionStore(state), catalog=catalog)
+    engine = AgentEngine(home=home, catalog=catalog)
     attachments = Attachments(home)
     live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16), attachments=attachments.resolve)
     services = Services(home=home, epoch=epoch, streams=streams, state=state, catalog=catalog, live=live,
