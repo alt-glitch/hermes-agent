@@ -1023,6 +1023,8 @@ RULES: tuple[Rule, ...] = (
     Rule("account-gates-model-400", lambda f: f.status == 400 and _account_gates_model(f.text), R.model_entitlement),
     Rule("request-validation-5xx", lambda f: f.status in (500, 502) and (_has(f.text, _REQUEST_VALIDATION)
          or f.code in _5XX_VALIDATION_CODES) and not _server_injected_param(f), R.format_error),
+    # A chat-template render failure repeats on every retry of the same request (LM Studio, llama.cpp).
+    Rule("render-error-5xx", lambda f: f.status in (500, 502) and _has(f.text, _STREAM_RENDER_ERROR), R.format_error),
     # Overflow arriving as 400 or 5xx (llama.cpp reports overflow as 500, a model-load OOM as 503).
     Rule("empty-response", lambda f: f.status in (400, 500, 502, 503, 529) and _has(f.text, _EMPTY_RESPONSE), R.server_error),
     Rule("memory-ceiling", lambda f: f.status in (400, 500, 502, 503, 529) and _has(f.text, _MEMORY_CEILING), R.overloaded),
@@ -1112,6 +1114,8 @@ RULES: tuple[Rule, ...] = (
     Rule("long-quota-window", lambda f: _has(f.text, _LONG_QUOTA_WINDOW) and _transient_limit(f), R.rate_limit),
     Rule("long-quota-window-spent", _says(_LONG_QUOTA_WINDOW), R.billing),
     Rule("account-gates-model", lambda f: _account_gates_model(f.text), R.model_entitlement),
+    # As on a 400: "Unsupported parameter: 'max_tokens'" contains an overflow word.
+    Rule("request-validation-text", _says(_400_VALIDATION), R.unknown),
     # Limit wording: the 429 guard (throttle words outrank "limit exceeded"), then overflow wording.
     Rule("limit-rate-limit", lambda f: _has(f.text, _USAGE_LIMIT) and _explicit_rate_limit(f), R.rate_limit),
     Rule("limit-overflow", lambda f: _has(f.text, _USAGE_LIMIT) and _has(f.text, _CONTEXT_OVERFLOW)

@@ -131,8 +131,12 @@ def test_overflow_message_is_never_billing_or_auth(drawn, status, shape, type_na
 @example(("Rate limit exceeded, please slow down.", Reason.rate_limit, 429), "absent", "APIError")
 @example(("Token limit exceeded", Reason.context_overflow, 400), "absent", "APIError")
 @example(("Resource has been exhausted (e.g. check quota).", Reason.rate_limit, 429), "dict", "APIError")
+@example(("Unsupported parameter: 'max_tokens' is not supported with this model.", Reason.format_error, 400), "absent",
+         "APIError")
 def test_statusless_message_gets_the_action_of_its_own_status(drawn, shape, type_name):
     message, _, canonical = drawn
+    if canonical in ACCOUNT_STATUSES:  # the status is the verdict there; the words alone need not agree
+        return
     bare = _classify(type_name, message, None, "dict" if shape == "sdk" else shape).reason
     stated = _classify(type_name, message, canonical, shape).reason
     assert Reason.unknown in (bare, stated) or REASON_ACTIONS[bare] is REASON_ACTIONS[stated], (
