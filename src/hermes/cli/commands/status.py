@@ -41,7 +41,7 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
     from hermes.core.config.env import EnvFile
     from hermes.core.config.layers import effective
     from hermes.core.config.store import Config, ConfigStore, Unreadable
-    from hermes.model import RouteError, resolve
+    from hermes.model import AuthStore, RouteError, RouteRequest, resolve
 
     try:
         dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(environ)
@@ -58,7 +58,8 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
     section: Any = config.get("model")
     section = dict(section) if isinstance(section, dict) else {"default": section}
     try:
-        return TurnView(config, resolve(section, dict(config.get("agent") or {}), seen), None)
+        request = RouteRequest.from_section(section, dict(config.get("agent") or {}))
+        return TurnView(config, resolve(request, seen, auth=AuthStore.at(home.path).read()), None)
     except RouteError as failure:
         return TurnView(config, None, failure)
     except ValueError:  # an unparsable provider or base_url: the turn fails with a traceback today
