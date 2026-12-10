@@ -1,0 +1,87 @@
+/**
+ * What the app reads before `ready`, end to end: the `desktop.*` keys of `config.yaml` reach
+ * Chromium, and a GPU process that dies while the app starts relaunches it once with the GPU off,
+ * remembered for this version.
+ */
+
+import { afterEach, describe, expect, test } from 'bun:test'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { App, Page, stopStandins, until } from './harness.ts'
+
+let apps: App[] = []
+
+afterEach(async () => {
+  for (const app of apps) {
+    // oxlint-disable-next-line no-await-in-loop
+    await app.kill()
+    stopStandins(app.dir)
+  }
+  apps = []
+})
+
+/** Processes whose command line carries `marker` (a relaunched app is not our child). */
+function withMarker(marker: string): number[] {
+  return readdirSync('/proc')
+    .filter(entry => /^\d+$/.test(entry))
+    .filter(pid => {
+      try {
+        return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(marker)
+      } catch {
+        return false
+      }
+    })
+    .map(Number)
+}
+
+describe('launch', () => {
+  test('desktop.electron_flags and renderer_max_old_space_mb reach Chromium', async () => {
+    const app = await App.launch({
+      prepare: home =>
+        writeFileSync(
+          join(home, 'config.yaml'),
+          'desktop:\n  electron_flags:\n    - --force-device-scale-factor=2\n  renderer_max_old_space_mb: 3072\n',
+        ),
+    })
+    apps.push(app)
+    const page = await app.firstPage()
+    expect(await page.eval<number>('devicePixelRatio')).toBe(2)
+    const limit = await page.eval<number>('performance.memory.jsHeapSizeLimit')
+    expect(limit).toBeGreaterThan(3000 * 1024 * 1024)
+    page.close()
+  })
+
+  test('a GPU process that dies at start relaunches the app once with the GPU off', async () => {
+    const marker = `--e2e-run=${Date.now()}`
+    const app = await App.launch({ args: [marker] })
+    apps.push(app)
+    const page = await app.firstPage()
+    page.close()
+    const version = (await (await fetch(`http://127.0.0.1:${app.cdpPort}/json/version`)).json()) as {
+      webSocketDebuggerUrl: string
+    }
+    const browser = await Page.open(version.webSocketDebuggerUrl, 'browser')
+    await browser.call('Browser.crashGpuProcess', {})
+    browser.close()
+    // The first process quits; the relaunched one (not our child) comes up with the remedy.
+    expect(await app.exited).toBe(0)
+    const record = JSON.parse(readFileSync(join(app.userData, 'launch-remedy.json'), 'utf8')) as {
+      remedies: string[]
+    }
+    expect(record.remedies).toEqual(['disable-gpu'])
+    const relaunched = await until(() => withMarker(marker)[0], 20_000, 'the relaunched app')
+    try {
+      await until(
+        () =>
+          readFileSync(join(app.home, 'logs', 'desktop.log'), 'utf8').includes('starting with remedies')
+            ? true
+            : null,
+        20_000,
+        'the relaunched app to start with the remedy',
+      )
+    } finally {
+      for (const pid of withMarker(marker)) process.kill(pid, 'SIGKILL')
+    }
+    expect(relaunched).toBeGreaterThan(0)
+  }, 60_000)
+})

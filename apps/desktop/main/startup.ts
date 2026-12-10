@@ -35,6 +35,10 @@ export interface Startup {
   readonly hermesCommand: string | null
   /** `HERMES_DESKTOP_HERMES_ROOT`: a checkout whose launcher to run instead of the installed one. */
   readonly hermesRoot: string | null
+  /** `HERMES_DESKTOP_DISABLE_GPU`: `1` turns the GPU off, `0` keeps it on whatever happens. */
+  readonly gpu: 'off' | 'on' | null
+  /** `HERMES_DESKTOP_RENDERER_ACCESSIBILITY`: overrides `desktop.renderer_accessibility`. */
+  readonly rendererAccessibility: boolean | null
   /** `HERMES_DESKTOP_IGNORE_EXISTING`: look for Hermes only in this home (see `locate.ts`). */
   readonly ignoreExisting: boolean
   /** `HERMES_DESKTOP_INSTALLER`: the first-run installer script to run instead of the shipped one. */
@@ -54,6 +58,15 @@ export interface Startup {
 }
 
 const flag = (value: string | undefined): boolean => value !== undefined && /^(1|true|yes|on)$/i.test(value)
+/** `1/true/yes/on`, `0/false/no/off`, or null when unset or anything else. */
+const tri = (value: string | undefined): boolean | null =>
+  value === undefined
+    ? null
+    : /^(1|true|yes|on)$/i.test(value)
+      ? true
+      : /^(0|false|no|off)$/i.test(value)
+        ? false
+        : null
 const text = (value: string | undefined): string | null => {
   const trimmed = value?.trim() ?? ''
   return trimmed === '' ? null : trimmed
@@ -138,6 +151,13 @@ export function readStartup(
     hermesRoot: text(env['HERMES_DESKTOP_HERMES_ROOT']),
     installer: text(env['HERMES_DESKTOP_INSTALLER']),
     ignoreExisting: flag(env['HERMES_DESKTOP_IGNORE_EXISTING']),
+    gpu:
+      tri(env['HERMES_DESKTOP_DISABLE_GPU']) === null
+        ? null
+        : tri(env['HERMES_DESKTOP_DISABLE_GPU'])
+          ? 'off'
+          : 'on',
+    rendererAccessibility: tri(env['HERMES_DESKTOP_RENDERER_ACCESSIBILITY']),
     remote: remoteUrl === null ? null : { url: remoteUrl, token: text(env['HERMES_DESKTOP_REMOTE_TOKEN']) },
     skipQuitConfirm: flag(env['HERMES_DESKTOP_SKIP_QUIT_CONFIRM']),
     skipProtocolRegistration: flag(env['HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION']),

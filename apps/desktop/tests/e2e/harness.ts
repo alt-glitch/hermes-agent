@@ -82,7 +82,7 @@ export class Page {
 
   /** Evaluates `expression` in the page (awaiting a promise) and returns its JSON value. */
   async eval<T = unknown>(expression: string): Promise<T> {
-    const message = await this.#call('Runtime.evaluate', {
+    const message = await this.call('Runtime.evaluate', {
       expression,
       awaitPromise: true,
       returnByValue: true,
@@ -97,7 +97,8 @@ export class Page {
     return result.result?.value as T
   }
 
-  async #call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  /** One DevTools protocol call on this target. */
+  async call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     const id = this.#next++
     const reply = new Promise<Record<string, unknown>>((resolve, reject) => {
       this.#pending.set(id, resolve)
@@ -121,6 +122,8 @@ export interface AppOptions {
   readonly args?: readonly string[]
   /** Reuse another launch's user-data dir and home (a second launch). */
   readonly dir?: string
+  /** Runs before the app starts, with its Hermes home (to write a config.yaml). */
+  readonly prepare?: (home: string) => void
 }
 
 export class App {
@@ -155,6 +158,7 @@ export class App {
   static async launch(options: AppOptions = {}): Promise<App> {
     const dir = options.dir ?? mkdtempSync(join(TMP, 'e2e-'))
     mkdirSync(join(dir, 'home'), { recursive: true })
+    options.prepare?.(join(dir, 'home'))
     const cdpPort = await freePort()
     const child = spawn(ELECTRON, [ROOT, ...(options.args ?? [])], {
       stdio: ['ignore', 'pipe', 'pipe'],

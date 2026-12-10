@@ -15,7 +15,10 @@ import { DeepLinks } from './deep-links.ts'
 import { FileGrants } from './files.ts'
 import { installGuard } from './guard.ts'
 import { buildHandlers } from './handlers.ts'
+import type { DesktopConfig } from './desktop-config.ts'
 import type { Identity } from './identity.ts'
+import type { LaunchRemedy, Outcome, Plan } from './launch-remedy.ts'
+import { SWITCH, writeRecord } from './launch-remedy.ts'
 import { findInstaller, pinOf, RuntimeInstaller, runtimeHandlers } from './install.ts'
 import type { Launch } from './instance.ts'
 import { installDirOf, locateHermes } from './locate.ts'
@@ -42,16 +45,34 @@ export interface Launches {
   onOpenUrl(listener: (url: string) => void): void
 }
 
+/** What entry decided before `ready`: the config.yaml keys and the launch remedies. */
+export interface LaunchContext {
+  readonly config: DesktopConfig
+  readonly plan: Plan
+  readonly remedy: LaunchRemedy
+  readonly remedyPath: string
+}
+
 export async function start(
   startup: Startup,
-  identity: Identity,
+  shipped: Identity,
   launches: Launches,
   appRoot: string,
+  context: LaunchContext,
 ): Promise<void> {
   const platform: Platform = startup.platform
   const logPath = join(startup.hermesHome, 'logs', 'desktop.log')
   const log = new FileLogger(logPath, { echo: !app.isPackaged })
+  const { config } = context
+  const identity = { ...shipped, feedBase: config.updateFeedBase ?? shipped.feedBase }
   log.info('app', `starting ${identity.displayName} ${app.getVersion()}`, { pid: process.pid, platform })
+  if (config.ignored.length > 0) log.warn('config', 'config.yaml keys ignored', { keys: config.ignored })
+  if (context.plan.switches.length > 0) {
+    log.warn('launch', 'starting with remedies', {
+      switches: context.plan.switches.map(s => s.name),
+      reason: context.plan.reason,
+    })
+  }
 
   let exitAction = exitNow
   const children = new ChildRegistry(nodeSpawner)
@@ -272,6 +293,36 @@ export async function start(
     'preferences',
     preferences.watch(snapshot => windows.broadcast('prefs.changed', snapshot)),
   )
+  const remedied = (outcome: Outcome): void => {
+    writeRecord(context.remedyPath, outcome.record)
+    if (outcome.relaunch === null || lifecycle.phase !== 'running') return
+    log.warn('launch', `relaunching with --${SWITCH[outcome.relaunch.remedy].name}`, {
+      reason: outcome.relaunch.reason,
+    })
+    const sandbox = outcome.relaunch.remedy === 'no-sandbox' && platform === 'linux' ? ['--no-sandbox'] : []
+    const appImage = process.env['APPIMAGE']
+    app.relaunch({
+      args: [...process.argv.slice(1), ...sandbox],
+      ...(appImage === undefined ? {} : { execPath: appImage }),
+    })
+    lifecycle.requestQuit(true)
+  }
+  const startedAt = performance.now()
+  app.on('child-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return
+    log.warn('launch', `${details.type} process gone`, { reason: details.reason, exitCode: details.exitCode })
+    if (details.type === 'GPU')
+      remedied(context.remedy.on({ kind: 'gpu-gone', atMs: performance.now() - startedAt }))
+    else if (details.reason === 'launch-failed') remedied(context.remedy.on({ kind: 'launch-failed' }))
+  })
+  app.on('browser-window-created', (_event, window) =>
+    window.once('show', () =>
+      remedied(context.remedy.on({ kind: 'revealed', atMs: performance.now() - startedAt })),
+    ),
+  )
+  lifecycle.onTeardown('launch', () =>
+    writeRecord(context.remedyPath, context.remedy.on({ kind: 'quit' }).record),
+  )
   lifecycle.onTeardown('tray', () => tray.destroy())
   lifecycle.onTeardown('updates', () => updater.stop())
   lifecycle.onTeardown('log', () => log.flush())
@@ -296,6 +347,9 @@ export async function start(
   })
 
   await app.whenReady()
+  if ((startup.rendererAccessibility ?? config.rendererAccessibility) === true) {
+    app.setAccessibilitySupportEnabled(true)
+  }
   installGuard({
     isAppUrl: url => windows.isAppUrl(url),
     isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
