@@ -69,6 +69,9 @@ export function builderConfig(input: ConfigInput): Configuration {
     extraResources: [
       { from: 'build/install-stamp.json', to: 'install-stamp.json' },
       { from: 'assets/icon.ico', to: 'icon.ico' },
+      // pm's installer, which the first run runs when no Hermes runtime is installed (main/install.ts).
+      { from: '../../packaging/install.sh', to: 'install.sh' },
+      { from: '../../packaging/install.ps1', to: 'install.ps1' },
       ...(identity.variant === 'bundled' || store
         ? [{ from: 'build/agent-payload', to: 'agent-payload' }]
         : []),

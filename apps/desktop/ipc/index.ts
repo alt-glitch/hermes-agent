@@ -28,4 +28,5 @@ export type {
 } from './bridge.ts'
 export { PROFILE_ID_PATTERN } from './types.ts'
 export type * from './types.ts'
+export type * from './features/runtime.ts'
 export type { Infer, Parsed, Schema } from './schema.ts'

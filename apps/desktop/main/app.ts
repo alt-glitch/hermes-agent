@@ -4,11 +4,11 @@
  */
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme } from 'electron'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
-import { DEFAULT_PROFILE, locateHermes } from './backend.ts'
+import { DEFAULT_PROFILE } from './backend.ts'
 import { Backends } from './backends.ts'
 import { ChildRegistry, nodeSpawner } from './children.ts'
 import { DeepLinks } from './deep-links.ts'
@@ -16,7 +16,9 @@ import { FileGrants } from './files.ts'
 import { installGuard } from './guard.ts'
 import { buildHandlers } from './handlers.ts'
 import type { Identity } from './identity.ts'
+import { findInstaller, pinOf, RuntimeInstaller, runtimeHandlers } from './install.ts'
 import type { Launch } from './instance.ts'
+import { installDirOf, locateHermes } from './locate.ts'
 import { registerHandlers } from './ipc.ts'
 import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
@@ -113,6 +115,10 @@ export async function start(
     windows.pushTo(main.id, 'app.deepLink', link)
   })
 
+  const resourcesPath = app.isPackaged ? process.resourcesPath : null
+  // A tree run (not packaged) runs the tree's own Hermes when it has one: apps/desktop -> repository.
+  const sourceRoot = app.isPackaged ? null : join(appRoot, '..', '..')
+  const stamp = resourcesPath === null ? null : readStamp(join(resourcesPath, 'install-stamp.json'))
   const primary: ProfileId = startup.args.profile ?? settings.activeProfile.get() ?? DEFAULT_PROFILE
   if (startup.args.profile !== null) void settings.activeProfile.update(() => startup.args.profile)
   const backends = new Backends(
@@ -131,21 +137,41 @@ export async function start(
             },
       locate: () =>
         locateHermes({
-          override: startup.hermesCommand,
-          hermesHome: startup.hermesHome,
-          resourcesPath: app.isPackaged ? process.resourcesPath : null,
-          home: homedir(),
-          path: process.env['PATH'] ?? '',
           platform,
+          resourcesPath,
+          override: startup.hermesCommand,
+          overrideRoot: startup.hermesRoot,
+          sourceRoot,
+          hermesHome: startup.hermesHome,
+          home: homedir(),
+          ignoreExisting: startup.ignoreExisting,
         }),
     },
     status => windows.broadcast('backend.changed', status),
   )
+  const installer = new RuntimeInstaller({
+    children,
+    log,
+    installer: () =>
+      findInstaller({
+        platform,
+        override: startup.installer,
+        resourcesPath,
+        sourceRoot,
+        exists: existsSync,
+      }),
+    installDir: installDirOf(startup.hermesHome, platform),
+    hermesHome: startup.hermesHome,
+    pin: pinOf(stamp),
+    env: { ...process.env, HERMES_HOME: startup.hermesHome },
+    onStatus: status => windows.broadcast('runtime.changed', status),
+    onLine: line => windows.broadcast('runtime.line', line),
+  })
   const plan = updatePlan({
     packaged: app.isPackaged,
     platform,
     identity,
-    stamp: app.isPackaged ? readStamp(join(process.resourcesPath, 'install-stamp.json')) : null,
+    stamp,
     appImage: process.env['APPIMAGE'] ?? null,
     feedOverride: startup.updateFeed,
   })
@@ -231,7 +257,9 @@ export async function start(
           settingsChanged: applySettings,
           workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
         },
-        {},
+        {
+          ...runtimeHandlers(installer, () => void backends.get(backends.primary).retry()),
+        },
       ),
       event => windows.trust(event),
       log,
@@ -309,11 +337,11 @@ function exitNow(): void {
   app.exit(0)
 }
 
-function readStamp(path: string): { updateMechanism?: unknown; source?: unknown } | null {
+function readStamp(path: string): { updateMechanism?: unknown; source?: unknown; commit?: unknown } | null {
   try {
     const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
     return typeof value === 'object' && value !== null
-      ? (value as { updateMechanism?: unknown; source?: unknown })
+      ? (value as { updateMechanism?: unknown; source?: unknown; commit?: unknown })
       : null
   } catch {
     return null

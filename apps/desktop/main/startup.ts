@@ -33,6 +33,12 @@ export interface Startup {
   readonly devServer: string | null
   /** `HERMES_DESKTOP_HERMES`: the `hermes` command to run, overriding the search. */
   readonly hermesCommand: string | null
+  /** `HERMES_DESKTOP_HERMES_ROOT`: a checkout whose launcher to run instead of the installed one. */
+  readonly hermesRoot: string | null
+  /** `HERMES_DESKTOP_IGNORE_EXISTING`: look for Hermes only in this home (see `locate.ts`). */
+  readonly ignoreExisting: boolean
+  /** `HERMES_DESKTOP_INSTALLER`: the first-run installer script to run instead of the shipped one. */
+  readonly installer: string | null
   /** `HERMES_DESKTOP_REMOTE_URL` and `_TOKEN`: dial this backend instead of a local one. */
   readonly remote: { readonly url: string; readonly token: string | null } | null
   readonly skipQuitConfirm: boolean
@@ -113,6 +119,9 @@ export function readStartup(
     dataDirSuffix: env['HERMES_DATA_DIR_SUFFIX'] ?? '',
     devServer: text(env['HERMES_DESKTOP_DEV_SERVER']),
     hermesCommand: text(env['HERMES_DESKTOP_HERMES']),
+    hermesRoot: text(env['HERMES_DESKTOP_HERMES_ROOT']),
+    installer: text(env['HERMES_DESKTOP_INSTALLER']),
+    ignoreExisting: flag(env['HERMES_DESKTOP_IGNORE_EXISTING']),
     remote: remoteUrl === null ? null : { url: remoteUrl, token: text(env['HERMES_DESKTOP_REMOTE_TOKEN']) },
     skipQuitConfirm: flag(env['HERMES_DESKTOP_SKIP_QUIT_CONFIRM']),
     skipProtocolRegistration: flag(env['HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION']),

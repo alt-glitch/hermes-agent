@@ -6,15 +6,26 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
+import { channels } from '@hermes/desktop-ipc'
 
 export const ROOT = join(import.meta.dir, '..', '..')
 export const ELECTRON = join(ROOT, 'node_modules', 'electron', 'dist', 'electron')
 export const FIXTURE = join(import.meta.dir, 'fixture')
 export const RENDERER_URL = `file://${join(FIXTURE, 'index.html')}`
 export const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
+
+// The stand-in renderer records every push channel of the table (fixture/index.html).
+writeFileSync(
+  join(FIXTURE, 'pushes.js'),
+  `window.PUSH_CHANNELS = ${JSON.stringify(
+    Object.entries(channels)
+      .filter(([, row]) => row.kind === 'push')
+      .map(([name]) => name),
+  )}\n`,
+)
 
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {

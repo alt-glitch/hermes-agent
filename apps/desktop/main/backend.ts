@@ -11,12 +11,11 @@
  * stops answering is ensured again on the next connect.
  */
 
-import { existsSync } from 'node:fs'
 import { connect as tcpConnect } from 'node:net'
-import { delimiter, join } from 'node:path'
 import type { BackendFailure, BackendStatus, ConnectResult, Connection, ProfileId } from '@hermes/desktop-ipc'
 import type { ChildRegistry } from './children.ts'
 import { SpawnRefused } from './children.ts'
+import type { Located } from './locate.ts'
 import type { Logger } from './log.ts'
 
 export const DEFAULT_PROFILE = 'default' as ProfileId
@@ -27,35 +26,6 @@ export interface Endpoint {
   readonly wsUrl: string
   readonly httpOrigin: string
   readonly token: string
-}
-
-export interface LocateInput {
-  readonly override: string | null
-  readonly hermesHome: string
-  readonly resourcesPath: string | null
-  readonly home: string
-  readonly path: string
-  readonly platform: NodeJS.Platform
-  readonly exists?: (path: string) => boolean
-}
-
-/** Where `hermes` can be, in order. The first that exists wins; none means not installed. */
-export function locateHermes(input: LocateInput): string | null {
-  const exists = input.exists ?? existsSync
-  if (input.override !== null) return input.override
-  const exe = input.platform === 'win32' ? 'hermes.exe' : 'hermes'
-  const bin = input.platform === 'win32' ? 'Scripts' : 'bin'
-  const candidates = [
-    input.resourcesPath === null ? null : join(input.resourcesPath, 'agent-payload', bin, exe),
-    join(input.hermesHome, 'hermes-agent', 'venv', bin, exe),
-    join(input.hermesHome, 'hermes-agent', '.venv', bin, exe),
-    ...input.path
-      .split(delimiter)
-      .filter(Boolean)
-      .map(dir => join(dir, exe)),
-    join(input.home, '.local', 'bin', exe),
-  ]
-  return candidates.find((candidate): candidate is string => candidate !== null && exists(candidate)) ?? null
 }
 
 const startFailed = (message: string): BackendFailure => ({ kind: 'start-failed', message, retryable: true })
@@ -118,7 +88,7 @@ export function answers(endpoint: Endpoint, timeoutMs = 1500): Promise<boolean> 
 export interface BackendDeps {
   readonly children: ChildRegistry
   readonly log: Logger
-  readonly locate: () => string | null
+  readonly locate: () => Located | null
   readonly env: NodeJS.ProcessEnv
   readonly remote: Endpoint | null
   readonly onStatus: (status: BackendStatus) => void
@@ -170,16 +140,17 @@ export class ProfileBackend {
           })
     }
     this.#set({ state: 'starting', step: 'locate', profile: this.profile })
-    const command = this.#deps.locate()
-    if (command === null) {
+    const located = this.#deps.locate()
+    if (located === null) {
       return this.#fail({
         kind: 'not-installed',
         message: 'Hermes Agent is not installed yet.',
         retryable: false,
       })
     }
+    this.#deps.log.info('backend', `using hermes from ${located.source}`, { command: located.command })
     this.#set({ state: 'starting', step: 'ensure', profile: this.profile })
-    const outcome = await this.#ensure(command)
+    const outcome = await this.#ensure(located.command)
     return isFailure(outcome) ? this.#fail(outcome) : this.#ready(outcome)
   }
 
