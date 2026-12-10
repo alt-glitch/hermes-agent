@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.model import _moonshot
 from hermes.model import _reasoning as reasoning_rules
 from hermes.model._cache import envelope_markers
 from hermes.model.types import (
@@ -100,7 +101,8 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     if temperature is not None and quirks.temperature != "omit" and not fixed_sampling(route.model):
         body["temperature"] = temperature
     if request.tools:
-        body["tools"] = list(request.tools)
+        moonshot = _moonshot.is_moonshot(route.model) and route.purpose is Purpose.MAIN
+        body["tools"] = _moonshot.tools(request.tools) if moonshot else list(request.tools)
     _max_tokens(body, route, request, reasoning)
     auxiliary = route.purpose is Purpose.AUXILIARY
     # A side task states a setting or none; there is no conversation default to protect.
