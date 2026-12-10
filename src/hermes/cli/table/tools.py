@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C, S
 
 NODES = (
     C(('tools',),
+      handler='hermes.cli.commands.tools:main',
       help='Configure which tools are enabled per platform',
       description="Enable, disable, or list tools for CLI, Telegram, Discord, etc.\n\nBuilt-in toolsets use plain names (e.g. web, memory).\nMCP tools use server:tool notation (e.g. github:create_issue).\n\nRun 'hermes tools' with no subcommand for the interactive configuration UI.",
       arguments=(
@@ -11,6 +12,7 @@ NODES = (
         S(dest='tools_action'),
     )),
     C(('tools', 'list'),
+      handler='hermes.cli.commands.tools:list_toolsets',
       help='Show all tools and their enabled/disabled status',
       arguments=(
         A('--platform', default='cli', help='Platform to show (default: cli)'),
