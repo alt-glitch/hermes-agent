@@ -40,11 +40,12 @@ def canonical_arguments(text: str) -> str | None:
     text is not one JSON object (a cut or malformed call)."""
     try:
         value = json.loads(text) if text.strip() else {}
+        if not isinstance(value, dict):
+            return None
+        # A number past float range (1e400) parses as inf, which has no JSON spelling: keep the text.
+        return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
     except ValueError:
         return None
-    if not isinstance(value, dict):
-        return None
-    return json.dumps(value, separators=(",", ":"), sort_keys=True)
 
 
 @dataclass(slots=True)
@@ -101,7 +102,8 @@ class Accumulator:
             call = self.calls[index]
             text = "".join(call.arguments)
             canonical = canonical_arguments(text)
-            if canonical is None and finish is Finish.LENGTH:
+            # Cut off by the length limit before its JSON closed (or began): never run.
+            if finish is Finish.LENGTH and (canonical is None or not text.strip()):
                 truncated.append(call.id)
                 continue
             complete.append(ToolCall(call.id, call.name, canonical if canonical is not None else text))
