@@ -20,13 +20,13 @@ from hermes.cli.repl.markdown import width as cells
 from hermes.cli.repl.skins import Skin, load
 
 if TYPE_CHECKING:
-    from hermes.cli.i18n import Strings
     from hermes.cli.repl.conversation import Conversation
     from hermes.cli.repl.host import Disposition, Stats
     from hermes.cli.repl.toolrows import Row
-    from hermes.cli.slash.reply import Reply
     from hermes.core.home import Home
+    from hermes.core.i18n import Strings
     from hermes.model import ToolCall
+    from hermes.slash.reply import Reply
     from hermes.tools import ToolSurface
 
 RESET, BOLD, DIM = "\x1b[0m", "\x1b[1m", "\x1b[2m"
@@ -220,7 +220,7 @@ class View:
         return "\n" + self.strings("cli.chat.sending_after_interrupt", preview=preview)
 
     def reply(self, reply: Reply) -> str:
-        from hermes.cli.slash.reply import Tone
+        from hermes.slash.reply import Tone
 
         def paint(text: str, tone: Tone) -> str:
             if tone is Tone.DIM:

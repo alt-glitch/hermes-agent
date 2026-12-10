@@ -23,7 +23,7 @@ from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
 from hermes.cli.repl.paste import Pastes, expand, normalize
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.toolrows import Tally, rows
-from hermes.cli.slash.reply import Confirm, Effect, Reply
+from hermes.slash.reply import Confirm, Effect, Reply
 
 if TYPE_CHECKING:
     from prompt_toolkit.application import Application
@@ -416,11 +416,12 @@ class Repl:
 
     def _slash(self, line: str) -> None:
         from hermes.cli.repl.slash_host import SlashHost
-        from hermes.cli.slash.dispatch import dispatch
+        from hermes.cli.slash import HANDLERS
+        from hermes.slash import dispatch
 
         if not (self.host and self.host.busy):  # a command typed while a turn runs is not echoed
             self.view.write(self.view.slash_echo(line))
-        reply = dispatch(line, SlashHost(self))
+        reply = dispatch(line, SlashHost(self), HANDLERS)
         if reply.lines:
             self.view.write(self.view.reply(reply))
         self._apply(reply)
@@ -452,11 +453,12 @@ class Repl:
 
     def _answer_confirm(self, text: str) -> None:
         from hermes.cli.repl.slash_host import SlashHost
-        from hermes.cli.slash.dispatch import answer
+        from hermes.cli.slash import HANDLERS
+        from hermes.slash import answer
 
         confirm, self._confirm = self._confirm, None
         assert confirm is not None
-        reply = answer(confirm, text, SlashHost(self))
+        reply = answer(confirm, text, SlashHost(self), HANDLERS)
         if reply.lines:
             self.view.write(self.view.reply(reply))
         self._apply(reply)
@@ -701,7 +703,7 @@ def run(conversation: Conversation, launch: Launch) -> int:
 def _confirm_lines(confirm: Confirm) -> Reply:
     """A destructive command's question as lines; the next line typed answers it (a choice's number
     or key; anything else cancels)."""
-    from hermes.cli.slash.reply import Span, Tone
+    from hermes.slash.reply import Span, Tone
 
     lines: list[tuple[Span, ...]] = [(), (Span("  "), Span(confirm.title, Tone.ACCENT)),
              *((Span("  "), Span(row)) for row in confirm.detail.split("\n")), ()]

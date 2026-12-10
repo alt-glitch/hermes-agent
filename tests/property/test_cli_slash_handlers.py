@@ -20,12 +20,24 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.cli.i18n import Strings
-from hermes.cli.slash import _skills
-from hermes.cli.slash.dispatch import HANDLERS, answer, dispatch
-from hermes.cli.slash.registry import Surface, registry
-from hermes.cli.slash.reply import EFFECTS, Effect, Reply
+from hermes.cli.slash import HANDLERS
 from hermes.core.home import Home
+from hermes.core.i18n import Strings
+from hermes.slash import Confirm, Host, _skills
+from hermes.slash import answer as shared_answer
+from hermes.slash import dispatch as shared_dispatch
+from hermes.slash.registry import Surface, registry
+from hermes.slash.reply import EFFECTS, Effect, Reply
+
+
+def dispatch(line: str, host: Host) -> Reply:
+    """What the REPL runs: the shared handlers and the terminal's own."""
+    return shared_dispatch(line, host, HANDLERS)
+
+
+def answer(confirm: Confirm, raw: str | None, host: Host) -> Reply:
+    return shared_answer(confirm, raw, host, HANDLERS)
+
 
 STRINGS = Strings("en")
 SETTINGS = settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
@@ -45,6 +57,7 @@ class FakeHost:
         self.session_id = "20260101_000000_abcdef"
         self.settings: dict[str, Any] = {}
         self.queued: deque[str] = deque()
+        self.expand = str
         self._rows = rows
 
     def messages(self) -> tuple[Mapping[str, Any], ...]:
@@ -102,6 +115,8 @@ def test_a_host_without_a_needed_member_is_told_not_built(home: Path) -> None:
 
 VERB = st.one_of(
     st.tuples(st.just("rm"), st.integers(0, 6)).map(lambda v: f"rm {v[1]}"),
+
+
     st.tuples(st.integers(0, 6), st.integers(0, 6)).map(lambda v: f"move {v[0]} {v[1]}"),
     st.tuples(st.integers(0, 6), st.text("xyz", min_size=1, max_size=3)).map(lambda v: f"edit {v[0]} {v[1]}"),
     st.just("list"), st.just("clear"), st.text("abc ", min_size=1, max_size=6).map(lambda s: f"add {s}"))

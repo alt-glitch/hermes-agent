@@ -9,11 +9,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.slash.dispatch import not_built
-from hermes.cli.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Span, Tone, indent
+from hermes.slash.dispatch import not_built
+from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Span, Tone, indent
 
 if TYPE_CHECKING:
-    from hermes.cli.slash.reply import Host
+    from hermes.slash.reply import Host
     from hermes.store.sessions import ListedSession
 
 _SKIP = frozenset({"now", "--yes", "-y"})
@@ -39,7 +39,7 @@ def _split_skip(args: str) -> tuple[str, bool]:
 
 def _gate(call: Call, command: str, detail: str, then: str) -> Reply | None:
     """The question to ask before *command* runs, or None when it may run now."""
-    from hermes.cli.slash._config import current
+    from hermes.slash._config import current
 
     if _split_skip(call.args)[1] or current(call.host, ("approvals", "destructive_slash_confirm"), True) is False:
         return None
@@ -176,6 +176,24 @@ def _stamper(host: Host) -> Any:
     return stamp
 
 
+def relative_time(ts: float | None, now: float) -> str:
+    """`just now`, `5m ago`, `3h ago`, `yesterday`, `4d ago`, else the local date; `?` when unknown."""
+    import datetime
+    import math
+
+    if not ts or not isinstance(ts, (int, float)) or math.isnan(ts) or not 0.0 <= ts <= 4_200_000_000.0:
+        return "?"
+    delta = now - ts
+    for bound, unit in ((60, None), (3600, 60), (86400, 3600)):
+        if delta < bound:
+            return "just now" if unit is None else f"{int(delta / unit)}{'m' if unit == 60 else 'h'} ago"
+    if delta < 172800:
+        return "yesterday"
+    if delta < 604800:
+        return f"{int(delta / 86400)}d ago"
+    return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+
+
 # --- the stored conversations ---------------------------------------------------------------------
 
 def _reader_do(host: Host, use: Any, empty: Any) -> Any:
@@ -210,8 +228,6 @@ def _recent(host: Host) -> list[ListedSession]:
 
 def _recent_lines(host: Host, reason: str) -> list[Line]:
     import time
-
-    from hermes.cli.commands.sessions import relative_time
 
     rows = _recent(host)
     if not rows:

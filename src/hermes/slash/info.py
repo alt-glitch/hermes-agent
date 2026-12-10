@@ -6,12 +6,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.slash.registry import registry
-from hermes.cli.slash.reply import Call, Line, Reply, Span, Tone, indent
+from hermes.slash.registry import Surface, registry
+from hermes.slash.reply import Call, Line, Reply, Span, Tone, indent
 
 if TYPE_CHECKING:
-    from hermes.cli.i18n import Strings
-    from hermes.cli.slash._skills import SkillCommand
+    from hermes.core.i18n import Strings
+    from hermes.slash._skills import SkillCommand
 
 _HEADER_WIDTH = 55
 # The Session category is long, so /help splits it (the names stay identifiers; titles are localized).
@@ -31,8 +31,10 @@ def help_(call: Call) -> Reply:
     """Bare: every command by section, skill commands as one count line, bundles, quick commands,
     then hints. `/help skills`: every skill command. `/help <text>`: rows whose name or description
     holds the text, matching skill commands included."""
-    from hermes.cli.slash import _skills
+    from hermes.slash import _skills
 
+    if call.host.surface is Surface.GATEWAY:
+        return _gateway_help(call)
     t, arg = call.host.strings, call.args.strip()
     commands = _skills.skill_commands(call.host)
     if arg.lower() in ("skills", "skill"):
@@ -68,7 +70,7 @@ def help_(call: Call) -> Reply:
 
 
 def _skill_list(call: Call, commands: Mapping[str, SkillCommand]) -> Reply:
-    from hermes.cli.slash import _skills
+    from hermes.slash import _skills
 
     t = call.host.strings
     if commands:
@@ -82,7 +84,7 @@ def _skill_list(call: Call, commands: Mapping[str, SkillCommand]) -> Reply:
 
 
 def _bundle_rows(call: Call) -> list[Line]:
-    from hermes.cli.slash import _skills
+    from hermes.slash import _skills
 
     t = call.host.strings
     found = _skills.bundles(call.host.home.path)
@@ -111,8 +113,6 @@ def _quick_rows(config: Mapping[str, Any], t: Strings) -> list[Line]:
 
 def _sections(t: Strings) -> list[tuple[str, list[tuple[str, str]]]]:
     """(title, rows) in registry order, the Session category split into its sub-groups."""
-    from hermes.cli.slash.registry import Surface
-
     by_category: dict[str, list[tuple[str, str]]] = {}
     for command in registry().commands:
         if not command.runs_on(Surface.CLI):
@@ -168,13 +168,76 @@ def _display_name(path: Path) -> str:
     return str(meta.get("display_name") or "").strip() if isinstance(meta, Mapping) else ""
 
 
-def version(call: Call) -> Reply:
-    """What `hermes --version` prints: label, install, Python, SDK, then the update status."""
-    import os
+# --- messaging ------------------------------------------------------------------------------------
 
-    from hermes.cli.commands.version import report
+_SKILL_PREVIEW = 10
+_PAGE = 20
 
-    # This tree is the install: src/hermes/cli/slash/info.py.
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.realpath(__file__))))))
-    return Reply.say(*report(root, call.host.home, call.host.environ))
+
+def _gateway_help(call: Call) -> Reply:
+    """A chat's `/help`: every command messaging runs, one line each with its aliases, then the first
+    ten skill commands. `/help <page>`: commands and every skill command, `page_size` lines a page
+    (the surface's setting: Telegram's messages are shorter). Markdown, as main sends it."""
+    from hermes.slash import _skills
+
+    t, arg = call.host.strings, call.args.strip()
+    skills = _skills.skill_commands(call.host)
+    if arg.isdigit():
+        return _gateway_pages(call, int(arg), skills)
+    lines = [t("gateway.help.header"), *_gateway_lines(call)]
+    if skills:
+        names = sorted(skills)
+        lines.append(t("gateway.help.skill_header", count=len(names)))
+        lines += [f"`{name}` — {skills[name].description}" for name in names[:_SKILL_PREVIEW]]
+        if len(names) > _SKILL_PREVIEW:
+            lines.append(t("gateway.help.more_use_commands", count=len(names) - _SKILL_PREVIEW))
+    return Reply.say(*"\n".join(lines).split("\n"))
+
+
+def _gateway_lines(call: Call) -> list[str]:
+    """`/name args -- description (alias: /a)` for each command messaging runs: its own, the shared
+    ones, and a terminal command whose `gateway_gate` config key is on."""
+    from hermes.core.scalars import parse_bool
+
+    t, lines = call.host.strings, []
+    for command in registry().commands:
+        gate = (command.extra or {}).get("gateway_gate")
+        if command.surfaces is Surface.CLI and not (gate and parse_bool(_dotted(call.host.config, gate),
+                                                                         default=False)):
+            continue
+        described = t.get(f"slash.{command.name}.description") or command.description
+        aliases = ", ".join(f"`/{alias}`" for alias in command.aliases)
+        note = t("slash.shared.alias_note", aliases=aliases) if aliases else ""
+        lines.append(f"`/{command.name}{' ' + command.args if command.args else ''}` -- {described}{note}")
+    return lines
+
+
+def _gateway_pages(call: Call, requested: int, skills: Mapping[str, SkillCommand]) -> Reply:
+    t = call.host.strings
+    entries = _gateway_lines(call)
+    if skills:
+        entries += ["", t("gateway.commands.skill_header")]
+        entries += [f"`{name}` — {skills[name].description.strip() or t('gateway.commands.default_desc')}"
+                    for name in sorted(skills)]
+    size = call.host.setting("page_size")
+    size = size if isinstance(size, int) and size > 0 else _PAGE
+    pages = max(1, -(-len(entries) // size))
+    page = max(1, min(requested, pages))
+    lines = [t("gateway.commands.header", total=len(entries), page=page, total_pages=pages), "",
+             *entries[(page - 1) * size:page * size]]
+    if pages > 1:
+        nav = ([t("gateway.commands.nav_prev", page=page - 1, command="help")] if page > 1 else []) + (
+            [t("gateway.commands.nav_next", page=page + 1, command="help")] if page < pages else [])
+        lines += ["", " | ".join(nav)]
+    if page != requested:
+        lines.append(t("gateway.commands.out_of_range", requested=requested, page=page))
+    return Reply.say(*lines)
+
+
+def _dotted(config: Mapping[str, Any], path: str) -> Any:
+    node: Any = config
+    for key in path.split("."):
+        if not isinstance(node, Mapping):
+            return None
+        node = node.get(key)
+    return node

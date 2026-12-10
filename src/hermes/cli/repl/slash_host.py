@@ -1,4 +1,4 @@
-"""The REPL as a slash-command host (`hermes.cli.slash.reply.Host`)."""
+"""The REPL as a slash-command host (`hermes.slash.Host`)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Mapping, MutableSequence, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.slash.registry import Surface
+from hermes.slash.registry import Surface
 
 if TYPE_CHECKING:
     from hermes.cli.repl.app import Repl
@@ -35,6 +35,11 @@ class SlashHost:
     @property
     def session_id(self) -> str | None:
         return self._repl.host.session.id if self._repl.host else None
+
+    def expand(self, text: str) -> str:
+        from hermes.cli.repl.paste import expand
+
+        return expand(text)
 
     def messages(self) -> Sequence[Mapping[str, Any]]:
         return self._repl.host.session.transcript.messages if self._repl.host else ()

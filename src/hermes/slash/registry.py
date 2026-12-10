@@ -2,6 +2,10 @@
 
 Every surface (the REPL, the terminal UI, messaging) resolves typed names here, so a name means
 one command everywhere and a retired name runs nothing anywhere.
+
+`terminal_ui_hidden` lists the names (commands and aliases) main's terminal UI does not offer in
+its palette although they run in the terminal (captured from main's palette,
+`contracts/tui/palette-rows/`).
 """
 
 from __future__ import annotations
@@ -61,10 +65,13 @@ class Registry:
     commands: tuple[SlashCommand, ...]
     retired: Mapping[str, str]            # old name -> the invocation that replaced it
     lookup: Mapping[str, SlashCommand]    # every name and alias, normalized
+    terminal_ui_hidden: frozenset[str] = frozenset()
 
     @classmethod
-    def of(cls, commands: tuple[SlashCommand, ...], retired: Mapping[str, str]) -> Registry:
-        return cls(commands, retired, {normalize(key): command for command in commands for key in command.names})
+    def of(cls, commands: tuple[SlashCommand, ...], retired: Mapping[str, str],
+           terminal_ui_hidden: frozenset[str] = frozenset()) -> Registry:
+        lookup = {normalize(key): command for command in commands for key in command.names}
+        return cls(commands, retired, lookup, terminal_ui_hidden)
 
     def resolve(self, name: str) -> SlashCommand | None:
         return self.lookup.get(normalize(name))
@@ -72,6 +79,12 @@ class Registry:
     def replacement(self, name: str) -> str | None:
         """What replaced a retired *name*, or None when it is not retired."""
         return self.retired.get(normalize(name))
+
+    def shared(self, command: SlashCommand) -> bool:
+        """Offered on every surface: a command messaging runs too (main's gateway-known commands,
+        a terminal command whose messaging use a config key can switch on included)."""
+        return command.surfaces is Surface.ALL or (command.surfaces is Surface.CLI and bool(
+            command.extra and command.extra.get("gateway_gate")))
 
     def by_category(self, surface: Surface) -> dict[str, list[SlashCommand]]:
         grouped: dict[str, list[SlashCommand]] = {}
@@ -86,8 +99,9 @@ _FIELDS = frozenset(SlashCommand.__slots__)  # type: ignore[attr-defined]
 
 @cache
 def registry() -> Registry:
-    raw = json.loads(files("hermes.cli.slash").joinpath("commands.json").read_text(encoding="utf-8"))
-    return Registry.of(tuple(_row(row) for row in raw["commands"]), dict(raw["retired"]))
+    raw = json.loads(files("hermes.slash").joinpath("commands.json").read_text(encoding="utf-8"))
+    return Registry.of(tuple(_row(row) for row in raw["commands"]), dict(raw["retired"]),
+                       frozenset(raw.get("terminal_ui_hidden", ())))
 
 
 def _row(row: dict[str, Any]) -> SlashCommand:

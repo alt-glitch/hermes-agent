@@ -29,9 +29,9 @@ from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.output.vt100 import Vt100_Output
 from prompt_toolkit.styles import Style
 
-from hermes.cli.i18n import Strings
 from hermes.cli.repl import modals
 from hermes.cli.repl.skins import load
+from hermes.core.i18n import Strings
 
 COLUMNS, ROWS = 80, 30
 DOWN, TAB, BACKTAB, ENTER, ESC, BACKSPACE = "\x1b[B", "\t", "\x1b[Z", "\r", "\x1b", "\x7f"

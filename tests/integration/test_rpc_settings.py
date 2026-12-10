@@ -314,7 +314,8 @@ def test_slash_commands_run_against_the_session_verbs(home: Path) -> None:
         assert branched["session"] and branched == again
         assert client.ok("sessions.get", {"session": branched["session"]})["parent"] == "s1"
         assert "/title" in client.ok("commands.run", {"request": "q3", "line": "/help"})["output"]
-        assert client.fails("commands.run", {"request": "q4", "line": "/nope"}) == "not_found"
+        unknown = client.ok("commands.run", {"request": "q4", "line": "/nope"})["output"]
+        assert unknown.startswith("Unknown command /nope — nothing was sent.")
         assert client.fails("commands.run", {"request": "q5", "line": "/new"}) == "invalid_params"
     finally:
         client.close()

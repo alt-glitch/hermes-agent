@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from hermes.cli.i18n import Strings
-from hermes.cli.slash import Effect, Surface, dispatch
 from hermes.core.home import Home
+from hermes.core.i18n import Strings
+from hermes.slash import Effect, Surface, dispatch
 from hermes.store import MessageRecord, SessionRecord, SessionStore, open_state
 
 

@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.i18n import Strings
 from hermes.cli.repl.launch import Launch, Resolved, Target, resolve
 from hermes.cli.repl.view import View
+from hermes.core.i18n import Strings
 
 if TYPE_CHECKING:
     from hermes.agent import Session

@@ -28,8 +28,8 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples as Fragments
 
-    from hermes.cli.i18n import Strings
     from hermes.cli.repl.skins import Skin
+    from hermes.core.i18n import Strings
 
 Answer = str | tuple[str, ...] | None
 _RESERVED_BELOW = 6  # rows under a panel: hint, rules, composer, status bar
