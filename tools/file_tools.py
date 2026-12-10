@@ -43,8 +43,7 @@ from tools.file_tools_write_guards import (
     _is_internal_file_tool_content, _stale_overwrite_blocker, _stale_write_refusal)
 from tools.file_tools_read_tracking import (
     _bump_consecutive, _cap_read_tracker_data, _carry_full_write_baselines, _check_file_staleness,
-    _check_not_found_cache, _dedup_lookup, _known_full_content_sha256,
-    _file_metadata, _file_version, _on_host,
+    _check_not_found_cache, _dedup_lookup, _known_full_content_sha256, HOST_DISK, BackendDisk, Disk,
     _mark_full_write_baseline, _mark_verification_stale, _note_read_coverage, _note_read_served, _patch_failure_lock,
     _patch_failure_tracker, _read_tracker, _read_tracker_lock, _record_not_found,
     _record_patch_failure, _reset_patch_failures, _task_data, _update_read_timestamp, is_programmatic_read)
@@ -134,6 +133,16 @@ def _file_ops_uses_host_paths(file_ops) -> bool:
     from terminal_backends.environment import env_uses_host_filesystem
 
     return env_uses_host_filesystem(env)
+
+
+def _task_disk(task_id: str, file_ops=None) -> Disk:
+    """The filesystem this task's file tools land on: this host's, or its backend's (asked through
+    ``file_ops``). Build one per tool call."""
+    from terminal_backends.hosted_scope import hosted_scope
+    file_ops = file_ops or _get_file_ops(task_id)
+    if hosted_scope() is None and _file_ops_uses_host_paths(file_ops):
+        return HOST_DISK
+    return BackendDisk(file_ops)
 
 
 # V4A file headers: group 1 = header prefix, 2 = op, 3 = path. ``\s*`` after
@@ -530,10 +539,11 @@ def _read_extracted_document(path: str, _resolved, offset: int, limit: int, task
         # keeps refusing .docx/.xlsx/.pdf regardless of this baseline. A SQLite
         # database gets none: hashing it closes a descriptor, which drops this
         # process's own locks on a database it has open (#162877).
+        disk = _task_disk(task_id, file_ops)
         if not is_sqlite_database(str(_resolved)):
-            _mark_full_write_baseline(str(_resolved), task_id)
-        _update_read_timestamp(str(_resolved), task_id)
-        file_state.record_read(task_id, str(_resolved))
+            _mark_full_write_baseline(str(_resolved), task_id, disk)
+        _update_read_timestamp(str(_resolved), task_id, disk)
+        file_state.record_read(task_id, str(_resolved), disk.mtime(str(_resolved)))
     return json.dumps(result_dict, ensure_ascii=False)
 
 
@@ -571,7 +581,7 @@ def _dedup_stub_or_block(task_data: dict, dedup_key: tuple, path: str) -> str:
 
 
 def _record_successful_read(task_data: dict, task_id: str, path: str, resolved_str: str,
-                            offset: int, limit: int, dedup_key: tuple, *, partial: bool,
+                            offset: int, limit: int, dedup_key: tuple, disk: Disk, *, partial: bool,
                             redacted: bool = False, end_line: int | None = None,
                             total_lines=None, version_before=None, snapshot=None) -> int:
     """Bookkeeping after a real (non-stub) read; returns the consecutive-read count.
@@ -585,19 +595,22 @@ def _record_successful_read(task_data: dict, task_id: str, path: str, resolved_s
     OUTSIDE our lock (no nested locking): the cross-agent registry, and the
     background-review read-mark (a FULL read of a skill file counts like
     skill_view so a follow-up skill_manage(patch) is accepted).
+
+    A host read is dated by ``version_before`` (stat before the read) matching the version after
+    it; a backend read carries its own ``snapshot`` (the backend stat the file around the read).
     """
-    version = (snapshot or _file_version(resolved_str)) if version_before is not None else None
-    stable = version is not None and version[:-1] == version_before == _file_metadata(resolved_str)
+    if disk.is_host:
+        version = (snapshot or disk.version(resolved_str)) if version_before is not None else None
+        stable = version is not None and version[:-1] == version_before == disk.metadata(resolved_str)
+    else:
+        version, stable = snapshot, snapshot is not None
+    mtime = version[3] if version is not None else disk.mtime(resolved_str) if disk.is_host else None
     complete = False
     with _read_tracker_lock:
         count, dedup = _note_read_served(task_data, dedup_key, path, offset, limit)
         task_data["read_history"].add((path, offset, limit))
-        try:
-            if _on_host(resolved_str):
-                _mtime_now = os.path.getmtime(resolved_str)
-                task_data.setdefault("read_timestamps", {})[resolved_str] = _mtime_now
-        except OSError:
-            pass
+        if mtime is not None:
+            task_data.setdefault("read_timestamps", {})[resolved_str] = mtime
         baselines = task_data["full_write_baselines"]
         if stable and version is not None and count < 4:
             dedup[dedup_key] = version_before
@@ -620,10 +633,7 @@ def _record_successful_read(task_data: dict, task_id: str, path: str, resolved_s
             task_data["dedup_generation_reads"].discard(dedup_key)
         _cap_read_tracker_data(task_data)
 
-    try:
-        file_state.record_read(task_id, resolved_str, partial=not complete)
-    except Exception:
-        logger.debug("file_state.record_read failed", exc_info=True)
+    file_state.record_read(task_id, resolved_str, mtime, partial=not complete)
 
     if complete:
         try:
@@ -727,10 +737,11 @@ def read_file_tool(path: str, offset: int = 1, limit: int = DEFAULT_READ_LIMIT, 
                 "Use vision_analyze for images, or terminal to inspect binary files.")
 
         resolved_str = str(_resolved)
-        cached_not_found = _check_not_found_cache("read", resolved_str, task_id)
+        file_ops = _get_file_ops(task_id)
+        disk = _task_disk(task_id, file_ops)
+        cached_not_found = _check_not_found_cache("read", resolved_str, task_id, disk)
         if cached_not_found is not None:
             return cached_not_found
-        file_ops = _get_file_ops(task_id)
         read_path = resolved_str if _file_ops_uses_host_paths(file_ops) else path
         offset = tail_offset(file_ops, read_path, tail, offset)
 
@@ -740,7 +751,7 @@ def read_file_tool(path: str, offset: int = 1, limit: int = DEFAULT_READ_LIMIT, 
         task_data, cached_version, content_served_in_generation = _dedup_lookup(task_id, dedup_key)
         # Same rule as skill_view: the review fork shares the parent's task_id and its
         # read-before-write guard needs a real read, which the stub path never records (#95976).
-        version_before = _file_metadata(resolved_str) if _file_ops_uses_host_paths(file_ops) else None
+        version_before = disk.metadata(resolved_str) if disk.is_host else None
         if (cached_version is not None and not is_background_review()
                 and version_before == cached_version and content_served_in_generation):
             return _dedup_stub_or_block(task_data, dedup_key, path)
@@ -801,7 +812,7 @@ def read_file_tool(path: str, offset: int = 1, limit: int = DEFAULT_READ_LIMIT, 
             if isinstance(total_lines, int) and total_lines > 0:
                 end_line = min(end_line, total_lines)
         count = _record_successful_read(task_data, task_id, path, resolved_str, offset, limit,
-                                        dedup_key, partial=(offset > 1) or bool(result_dict.get("truncated")),
+                                        dedup_key, disk, partial=(offset > 1) or bool(result_dict.get("truncated")),
                                         redacted=redacted or bool(result_dict.get("truncated_lines")),
                                         end_line=end_line, total_lines=total_lines,
                                         version_before=version_before,
@@ -856,14 +867,14 @@ def _write_precheck_error(paths: list[str], content_paths: list[str], task_id: s
             or _check_approval_required_write(paths, task_id))
 
 
-def _edit_warnings(paths: list[str], path_to_resolved: dict, task_id: str) -> list[str]:
+def _edit_warnings(paths: list[str], path_to_resolved: dict, task_id: str, disk: Disk) -> list[str]:
     """One pre-edit warning per path, in priority order: cross-agent registry
     (names the sibling subagent) > per-task staleness > workspace divergence
     (relative path resolving outside the terminal's cwd — the worktree-cwd bug)."""
     warnings: list[str] = []
     for p in paths:
         r = path_to_resolved.get(p)
-        w = (file_state.check_stale(task_id, r) if r else None) or _check_file_staleness(p, task_id)
+        w = (file_state.check_stale(task_id, r, disk.mtime(r)) if r else None) or _check_file_staleness(p, task_id, disk)
         if not w and r:
             w = _path_resolution_warning(p, Path(r), task_id)
         if w:
@@ -871,14 +882,15 @@ def _edit_warnings(paths: list[str], path_to_resolved: dict, task_id: str) -> li
     return warnings
 
 
-def _note_edited(task_id: str, paths: list[str], path_to_resolved: dict, session_id: str | None) -> None:
+def _note_edited(task_id: str, paths: list[str], path_to_resolved: dict, session_id: str | None, disk: Disk) -> None:
     """Post-success bookkeeping: verification-stale marker, then per path refresh
-    the read stamp (no false staleness on the next edit) and record the write."""
+    the read stamp (no false staleness on the next edit) and record the write.
+    ``disk`` must have forgotten what it knew of these paths before the edit."""
     _mark_verification_stale(task_id, [path_to_resolved.get(p) or p for p in paths], session_id=session_id)
     for p in paths:
-        _update_read_timestamp(p, task_id)
+        _update_read_timestamp(p, task_id, disk)
         if path_to_resolved.get(p):
-            file_state.note_write(task_id, path_to_resolved[p])
+            file_state.note_write(task_id, path_to_resolved[p], disk.mtime(path_to_resolved[p]))
 
 
 # Whole-file rewrite hint: an overwrite of an existing file this large whose new content keeps at least
@@ -961,12 +973,16 @@ def write_file_tool(path: str, content: str, task_id: str = "default",
             # A whole-file overwrite of content this task never saw, or that
             # changed since, is refused HERE — before the write — instead of
             # warning after the clobber (#65604). Nothing below runs.
-            blocker = _stale_overwrite_blocker(path, _resolved, task_id)
+            file_ops = _get_file_ops(task_id)
+            disk = _task_disk(task_id, file_ops)
+            blocker = _stale_overwrite_blocker(path, _resolved, task_id, disk)
             if blocker:
                 return json.dumps(_stale_write_refusal(path, blocker, _resolved), ensure_ascii=False)
-            warnings = _edit_warnings([path], path_to_resolved, task_id)
+            warnings = _edit_warnings([path], path_to_resolved, task_id, disk)
             rewrite_hint = _whole_file_rewrite_hint(task_id, _resolved, content)
-            result = _get_file_ops(task_id).write_file(_resolved or path, content)
+            result = file_ops.write_file(_resolved or path, content)
+            if _resolved:
+                disk.forget(_resolved)
             result_dict = result.to_dict()
             if warnings:
                 result_dict["_warning"] = warnings[0]
@@ -977,14 +993,14 @@ def write_file_tool(path: str, content: str, task_id: str = "default",
                 # is visible in the response instead of silently landing elsewhere.
                 result_dict["resolved_path"] = _resolved
             if result_dict.get("error"):
-                _update_read_timestamp(path, task_id)
+                _update_read_timestamp(path, task_id, disk)
             else:
                 if _resolved:
                     result_dict["files_modified"] = [_resolved]
                     # Own write = current whole-file content: consecutive
                     # same-task writes stay unblocked (patch_tool carries it).
-                    _mark_full_write_baseline(_resolved, task_id, getattr(result, "_content_sha256", None))
-                _note_edited(task_id, [path], path_to_resolved, session_id)
+                    _mark_full_write_baseline(_resolved, task_id, disk, getattr(result, "_content_sha256", None))
+                _note_edited(task_id, [path], path_to_resolved, session_id, disk)
         return json.dumps(result_dict, ensure_ascii=False)
     except Exception as e:
         if _is_expected_write_exception(e):
@@ -1061,11 +1077,11 @@ def patch_tool(mode: str | None = None, path: str | None = None, old_string: str
         with ExitStack() as _locks:
             for _r in sorted({_r for _r in (*_path_to_resolved.values(), *_path_to_entry.values()) if _r}):
                 _locks.enter_context(file_state.lock_path(_r))
-            stale_warnings = _edit_warnings(_paths_to_check, _path_to_resolved, task_id)
             file_ops = _get_file_ops(task_id)
-            # Whole-file knowledge held BEFORE the patch reads, under the same locks. Like
-            # every baseline check it stats the host path, so a sandbox path carries nothing.
-            _known = _known_full_content_sha256(_path_to_resolved.values(), task_id)
+            disk = _task_disk(task_id, file_ops)
+            stale_warnings = _edit_warnings(_paths_to_check, _path_to_resolved, task_id, disk)
+            # Whole-file knowledge held BEFORE the patch reads, under the same locks.
+            _known = _known_full_content_sha256(_path_to_resolved.values(), task_id, disk)
 
             # Hand the shell layer the RESOLVED targets so both layers agree on
             # which file is edited even when the shell's cwd differs.
@@ -1082,6 +1098,9 @@ def patch_tool(mode: str | None = None, path: str | None = None, old_string: str
                 result = file_ops.patch_v4a(
                     _rewrite_v4a_patch_paths_for_host(patch, _path_to_resolved, _path_to_entry, file_ops, task_id))
 
+            for _r in (*_path_to_resolved.values(), *_path_to_entry.values()):
+                if _r:
+                    disk.forget(_r)
             result_dict = result.to_dict()
             if stale_warnings:
                 result_dict["_warning"] = " | ".join(stale_warnings)
@@ -1093,8 +1112,8 @@ def patch_tool(mode: str | None = None, path: str | None = None, old_string: str
                 result_dict["files_modified"] = _resolved_modified
                 if len(_resolved_modified) == 1:
                     result_dict["resolved_path"] = _resolved_modified[0]
-                _note_edited(task_id, _paths_to_check, _path_to_resolved, session_id)
-                _carry_full_write_baselines(task_id, _known, getattr(result, "_writes", ()), _path_to_resolved)
+                _note_edited(task_id, _paths_to_check, _path_to_resolved, session_id, disk)
+                _carry_full_write_baselines(task_id, _known, getattr(result, "_writes", ()), _path_to_resolved, disk)
                 # Clear failure counters so a future miss starts a fresh count.
                 _reset_patch_failures(task_id, [_r for _r in _path_to_resolved.values() if _r])
         # old_string-not-found hint. Failure escalation is tracked for
@@ -1168,11 +1187,12 @@ def search_tool(pattern: str, target: str = "content", path: str = ".",
 
         # A missing search root costs two shells (search + parent listing for
         # "Similar paths"); cache the miss so a retry skips both.
-        cached_search_nf = _check_not_found_cache("search", resolved_search_path, task_id)
+        file_ops = _get_file_ops(task_id)
+        cached_search_nf = _check_not_found_cache("search", resolved_search_path, task_id, _task_disk(task_id, file_ops))
         if cached_search_nf is not None:
             return cached_search_nf
 
-        result = _get_file_ops(task_id).search(
+        result = file_ops.search(
             pattern=pattern, path=path, target=target, file_glob=file_glob,
             limit=limit, offset=offset, output_mode=output_mode, context=context, order=order)
         omitted = _filter_read_blocked_search_results(result, task_id)

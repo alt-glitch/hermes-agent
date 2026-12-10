@@ -31,8 +31,12 @@ def compound_read_output(
     trailing_newline: bool = True,
     sample_rc: int = 0,
     read_rc: int = 0,
+    stat_line: str = "E",
 ) -> str:
     """Stdout of ``_read_probe_cmd`` for a regular file.
+
+    ``stat_line`` is ``FILE_STAT_SCRIPT``'s answer, printed before and after the page
+    (default ``E``: the file exists but the shell could not version it).
 
     ``content`` is the ``sed | cut`` page exactly as the shell prints it:
     every line newline-terminated (``cut`` always adds one), or ``""`` for a
@@ -41,11 +45,13 @@ def compound_read_output(
     """
     sample_seg = base64.b64encode(sample).decode() + "\n" if sample else ""
     return (
+        f"{stat_line}\n{sentinel}\n"
         f"{size}\n{sentinel}\n"
         f"{sample_seg}{sentinel}\n"
         f"{content}{sentinel}\n"
         f"{total_lines}\n{sentinel}\n"
         f"{1 if trailing_newline else 0}\n{sentinel}\n"
+        f"{stat_line}\n{sentinel}\n"
         f"{sample_rc} {read_rc}\n"
     )
 

@@ -26,7 +26,8 @@ from tools.binary_extensions import (
 )
 from terminal_backends.workspace_paths import (
     _expand_tilde, _resolve_path_for_task, _ssh_path_escapes_home, _terminal_env_type_for_task)
-from tools.file_tools_read_tracking import _has_full_write_baseline, _is_own_blind_patch, _read_mtime_drifted
+from tools.file_tools_read_tracking import Disk, _has_full_write_baseline, _is_own_blind_patch, _read_mtime_drifted
+from utils.path_safety import is_within
 import itertools
 
 # Prefixes matched after realpath. macOS: /private/var mirrors /var — block the
@@ -253,9 +254,8 @@ def _protected_instruction_reason(filepath: str, task_id: str = "default",
     # itself is usually named ``.hermes``; without this every state/cache/session write
     # there would prompt. ``_hermes_exempt_homes`` also covers the ROOT when the active
     # home is a named profile (#110630).
-    for real_home in _hermes_exempt_homes():
-        if resolved == real_home or resolved.startswith(real_home + os.sep):
-            return None
+    if any(is_within(resolved, real_home, resolve=False) for real_home in _hermes_exempt_homes()):
+        return None
 
     for candidate in (normalized, resolved):
         # Project-local .hermes config dirs (<repo>/.hermes/config.yaml) steer
@@ -586,38 +586,30 @@ _READ_DEDUP_STATUS_MESSAGE = (
     "still current — refer to that instead of re-reading.")
 
 
-def _stale_overwrite_blocker(filepath: str, resolved: str | None, task_id: str) -> str | None:
+def _stale_overwrite_blocker(filepath: str, resolved: str | None, task_id: str, disk: Disk) -> str | None:
     """Reason write_file must NOT replace the existing file, else ``None``.
 
-    Refuses BEFORE any disk mutation (the pre-#65604 warning arrived after the
-    clobber): a sibling/external/partial-read staleness finding, or an existing
-    file with no full-content baseline for this task (never read in full, read
-    redacted, only patched without one). Net-new files, files this task fully read
-    (in one page or by paging contiguously to the last line), wrote, or patched
-    from such a baseline, unresolvable paths and the file-state kill switch all
-    let the write proceed.
+    Refuses BEFORE any disk mutation: a sibling/external/partial-read staleness finding, or an
+    existing file with no full-content baseline for this task (never read in full, read redacted,
+    only patched without one). Net-new files, files this task fully read (in one page or by paging
+    contiguously to the last line), wrote, or patched from such a baseline, unresolvable paths and
+    the file-state kill switch all let the write proceed. Every answer comes from ``disk``, the
+    filesystem the write will land on; a backend that cannot version the file lets it proceed.
     """
     if file_state.guard_disabled():
         return None
-    stale = file_state.check_stale(task_id, resolved) if resolved else None
+    stale = file_state.check_stale(task_id, resolved, disk.mtime(resolved)) if resolved else None
     if stale:
         return stale
-    if _read_mtime_drifted(filepath, task_id):
+    if _read_mtime_drifted(filepath, task_id, disk):
         return (
             f"{filepath} was modified since you last read it (external edit or "
             "concurrent agent). Re-read the file before writing.")
-    from terminal_backends.hosted_scope import hosted_scope
-    if not resolved or hosted_scope() is not None or _has_full_write_baseline(resolved, task_id):
-        # A hosted agent's path names its sandbox, where no host baseline can exist (as for any
-        # remote backend, whose files the host-side existence check below never finds).
+    if not resolved or not disk.exists(resolved) or _has_full_write_baseline(resolved, task_id, disk):
         return None
-    try:
-        exists = Path(resolved).exists()
-    except OSError:
+    if not disk.is_host and disk.version(resolved) is None:
         return None
-    if not exists:
-        return None
-    if _is_own_blind_patch(resolved, task_id):
+    if _is_own_blind_patch(resolved, task_id, disk):
         return (
             "Your patch changed this file without a full view of its current content. Read the current file "
             "in full before a whole-file overwrite, or continue with targeted patches.")

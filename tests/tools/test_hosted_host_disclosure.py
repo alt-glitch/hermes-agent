@@ -72,8 +72,9 @@ def _serve_file(monkeypatch, content: str = CONFIG) -> None:
         if not found:
             return result
         mark, data = found.group(1) + "\n", content.encode()
-        segments = [f"{len(data)}\n", base64.b64encode(data[:1000]).decode() + "\n", content,
-                    f"{content.count(chr(10))}\n", "1\n" if content.endswith("\n") else "0\n"]
+        unversioned = "E\n"  # the file's stat line, before and after the page: exists, no version
+        segments = [unversioned, f"{len(data)}\n", base64.b64encode(data[:1000]).decode() + "\n", content,
+                    f"{content.count(chr(10))}\n", "1\n" if content.endswith("\n") else "0\n", unversioned]
         return {"output": mark.join(segments) + mark + "0 0\n", "returncode": 0}
 
     monkeypatch.setattr(c.RecordingSandboxEnvironment, "execute", execute)

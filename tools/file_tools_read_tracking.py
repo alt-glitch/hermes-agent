@@ -28,6 +28,7 @@ import stat
 import threading
 import time
 
+from tools.file_operations_common import FileStat
 from tools.file_state import _evict_oldest
 from terminal_backends.workspace_paths import _authoritative_workspace_root, _resolve_path_for_task
 
@@ -150,7 +151,7 @@ def _pop_not_found(op: str, resolved_str: str, task_id: str) -> None:
         nf.pop((op, resolved_str), None)
 
 
-def _check_not_found_cache(op: str, resolved_str: str, task_id: str) -> str | None:
+def _check_not_found_cache(op: str, resolved_str: str, task_id: str, disk: "Disk") -> str | None:
     """Return cached not-found JSON for *(op, resolved_str)* if still fresh.
 
     *op* is "read" or "search" (different error JSON shapes). Evicted by TTL,
@@ -167,9 +168,9 @@ def _check_not_found_cache(op: str, resolved_str: str, task_id: str) -> str | No
             return None
     # "check → create → read" is common, so never serve a stale miss for a path
     # that now exists. The stat runs OUTSIDE the tracker lock: a hung stat on a
-    # dead network mount must not stall every task. A sandbox path cannot be
-    # checked here, so its miss is never served from the cache.
-    if not _on_host(resolved_str) or os.path.exists(resolved_str):
+    # dead network mount must not stall every task. Checking a backend path costs the
+    # round trip the cache saves, so its miss is never served from the cache.
+    if not disk.is_host or os.path.exists(resolved_str):
         with _read_tracker_lock:
             _pop_not_found(op, resolved_str, task_id)
         return None
@@ -244,11 +245,8 @@ def reset_file_dedup(task_id: str | None = None):
     files keep returning stubs instead of re-bloating the reclaimed context; the
     generation-read set is cleared so the FIRST unchanged read of each key after
     compaction returns full content the summary may have dropped. Stub-hit counters
-    are cleared so the hard block restarts fresh. write_file baselines survive
-    exactly like the dedup map does — while the file metadata still matches the
-    stamp this task recorded; byte identity is checked before overwriting. A baseline
-    whose file changed underneath is dropped
-    (the stat runs outside the lock so a hung mount cannot stall other tasks)."""
+    are cleared so the hard block restarts fresh. write_file baselines survive: each is
+    a whole version, honored only while the file is still exactly that version."""
     with _read_tracker_lock:
         if task_id:
             targets = [_read_tracker[task_id]] if _read_tracker.get(task_id) else []
@@ -258,15 +256,6 @@ def reset_file_dedup(task_id: str | None = None):
             if "dedup_hits" in task_data:
                 task_data["dedup_hits"].clear()
             task_data.setdefault("dedup_generation_reads", set()).clear()
-        candidates = [(task_data, dict(task_data.get("full_write_baselines", {})))
-                      for task_data in targets]
-    for task_data, baselines in candidates:
-        changed = {p for p, version in baselines.items() if _file_metadata(p) != version[:-1]}
-        if changed:
-            with _read_tracker_lock:
-                for p in changed:
-                    if task_data["full_write_baselines"].get(p) == baselines[p]:
-                        task_data["full_write_baselines"].pop(p, None)
 
 
 def notify_other_tool_call(task_id: str = "default"):
@@ -304,20 +293,13 @@ def _invalidate_dedup_for_path(filepath: str, task_id: str) -> None:
         _pop_not_found("search", resolved, task_id)
 
 
-def _update_read_timestamp(filepath: str, task_id: str) -> None:
-    """After a successful write: invalidate dedup and refresh the stored mtime so
-    consecutive edits by the same task don't trigger false staleness warnings.
-
-    Also invalidates the dedup cache for the written path so that subsequent reads return fresh content
-    (fixes #13144).
-    """
+def _update_read_timestamp(filepath: str, task_id: str, disk: "Disk") -> None:
+    """After a write: drop the path's dedup entries, so the next read returns fresh content, and
+    refresh the stored mtime, so consecutive edits by the same task don't warn of staleness."""
     _invalidate_dedup_for_path(filepath, task_id)
     resolved = _resolved_or_none(filepath, task_id)
-    if resolved is None or not _on_host(resolved):
-        return
-    try:
-        current_mtime = os.path.getmtime(resolved)
-    except OSError:
+    current_mtime = None if resolved is None else disk.mtime(resolved)
+    if current_mtime is None:
         return
     with _read_tracker_lock:
         task_data = _read_tracker.get(task_id)
@@ -327,50 +309,102 @@ def _update_read_timestamp(filepath: str, task_id: str) -> None:
 
 
 def _on_host(resolved: str) -> bool:
-    """Whether *resolved* names a file on this host. A hosted agent's paths name its sandbox: the
-    bookkeeping below (dedup, staleness, baselines) never stats or opens them here."""
+    """Whether *resolved* may be looked at on this host for project detection: a hosted agent's
+    paths name its sandbox."""
     from terminal_backends.hosted_scope import hosted_scope
     return hosted_scope() is None
 
 
-def _file_metadata(resolved: str) -> tuple | None:
-    if not _on_host(resolved):
-        return None
-    try:
-        st = os.stat(resolved)
-        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-    except OSError:
-        return None
+class HostDisk:
+    """The task's files are this host's: stat and hash them here."""
+    is_host = True
 
-
-def _file_version(resolved: str) -> tuple | None:
-    """A byte snapshot, not just mtime (editors/copy tools can preserve that)."""
-    if not _on_host(resolved):
-        return None
-    try:
-        if not stat.S_ISREG(os.stat(resolved).st_mode):
+    @staticmethod
+    def metadata(resolved: str) -> tuple | None:
+        try:
+            st = os.stat(resolved)
+            return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+        except (OSError, ValueError):
             return None
-        fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
-        with os.fdopen(fd, "rb") as stream:
-            before = os.fstat(stream.fileno())
-            if not stat.S_ISREG(before.st_mode):
+
+    def mtime(self, resolved: str) -> int | None:
+        metadata = self.metadata(resolved)
+        return None if metadata is None else metadata[3]
+
+    @staticmethod
+    def exists(resolved: str) -> bool | None:
+        try:
+            return os.path.exists(resolved)
+        except OSError:
+            return None
+
+    @staticmethod
+    def version(resolved: str) -> tuple | None:
+        """A byte snapshot, not just mtime (editors/copy tools can preserve that)."""
+        try:
+            if not stat.S_ISREG(os.stat(resolved).st_mode):
                 return None
-            digest = hashlib.file_digest(stream, "sha256").digest()
-            after = os.stat(resolved)
-        fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
-        version = tuple(getattr(before, name) for name in fields)
-        if version == tuple(getattr(after, name) for name in fields):
-            return (*version, digest)
-        return None
-    except OSError:
-        return None
+            fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+            with os.fdopen(fd, "rb") as stream:
+                before = os.fstat(stream.fileno())
+                if not stat.S_ISREG(before.st_mode):
+                    return None
+                digest = hashlib.file_digest(stream, "sha256").digest()
+                after = os.stat(resolved)
+            fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+            version = tuple(getattr(before, name) for name in fields)
+            if version == tuple(getattr(after, name) for name in fields):
+                return (*version, digest)
+            return None
+        except (OSError, ValueError):
+            return None
+
+    def forget(self, resolved: str) -> None:
+        """Nothing is remembered: every question is asked of the filesystem."""
 
 
-def _mark_full_write_baseline(resolved: str, task_id: str, expected_sha256: str | None = None) -> None:
+HOST_DISK = HostDisk()
+
+
+class BackendDisk:
+    """The task's files live on its backend (container, SSH host, sandbox): each path is asked
+    once, in one round trip, and the answer holds until ``forget`` (call it after writing the path).
+    Build one per tool call, so a later call sees changes made in between."""
+    is_host = False
+
+    def __init__(self, file_ops):
+        self._file_ops = file_ops
+        self._answers: dict[str, FileStat] = {}
+
+    def stat(self, resolved: str) -> FileStat:
+        if resolved not in self._answers:
+            self._answers[resolved] = self._file_ops.probe_file(resolved)
+        return self._answers[resolved]
+
+    def metadata(self, resolved: str) -> tuple | None:
+        return self.stat(resolved).metadata
+
+    def mtime(self, resolved: str) -> int | None:
+        return self.stat(resolved).mtime
+
+    def exists(self, resolved: str) -> bool | None:
+        return self.stat(resolved).exists
+
+    def version(self, resolved: str) -> tuple | None:
+        return self.stat(resolved).version
+
+    def forget(self, resolved: str) -> None:
+        self._answers.pop(resolved, None)
+
+
+Disk = HostDisk | BackendDisk
+
+
+def _mark_full_write_baseline(resolved: str, task_id: str, disk: Disk, expected_sha256: str | None = None) -> None:
     """Record that *task_id* saw the whole current content of *resolved* (full
     unredacted read_file, or its own successful write_file), so a later
     write_file may replace the file. Acquires the lock itself."""
-    version = _file_version(resolved)
+    version = disk.version(resolved)
     if version is None or (expected_sha256 is not None and version[-1].hex() != expected_sha256):
         return
     with _read_tracker_lock:
@@ -380,14 +414,14 @@ def _mark_full_write_baseline(resolved: str, task_id: str, expected_sha256: str 
         _cap_read_tracker_data(task_data)
 
 
-def _has_full_write_baseline(resolved: str, task_id: str) -> bool:
+def _has_full_write_baseline(resolved: str, task_id: str, disk: Disk) -> bool:
     with _read_tracker_lock:
         task_data = _read_tracker.get(task_id) or {}
         baseline = task_data.get("full_write_baselines", {}).get(str(resolved))
-    return baseline is not None and _file_version(resolved) == baseline
+    return baseline is not None and disk.version(resolved) == baseline
 
 
-def _known_full_content_sha256(resolved_paths, task_id: str) -> dict:
+def _known_full_content_sha256(resolved_paths, task_id: str, disk: Disk) -> dict:
     """``{resolved: sha256 hex}`` for each path whose recorded full-write baseline still
     matches the bytes on disk. Call under the per-path locks, before a patch reads."""
     with _read_tracker_lock:
@@ -395,12 +429,12 @@ def _known_full_content_sha256(resolved_paths, task_id: str) -> dict:
     known = {}
     for resolved in {str(r) for r in resolved_paths if r}:
         baseline = baselines.get(resolved)
-        if baseline is not None and _file_version(resolved) == baseline:
+        if baseline is not None and disk.version(resolved) == baseline:
             known[resolved] = baseline[-1].hex()
     return known
 
 
-def _carry_full_write_baselines(task_id: str, known: dict, writes, path_to_resolved: dict) -> None:
+def _carry_full_write_baselines(task_id: str, known: dict, writes, path_to_resolved: dict, disk: Disk) -> None:
     """After this task's own successful patch: keep the whole-file baseline of each written
     path when the task knew the exact bytes the patch read (``known``, from
     ``_known_full_content_sha256``) or the patch created the file (read sha ``""``). Then
@@ -415,7 +449,7 @@ def _carry_full_write_baselines(task_id: str, known: dict, writes, path_to_resol
     for path, read_sha, written_sha in writes:
         resolved = lookup.get(path)
         if resolved is None:
-            continue  # a backend-side path (sandbox, translated mount): no host baseline
+            continue  # a path the patch spelled differently from every resolved target
         vouched = read_sha == "" or (read_sha is not None and read_sha == known.get(resolved))
         known[resolved] = written_sha if vouched else None
         written[resolved] = written_sha
@@ -423,7 +457,7 @@ def _carry_full_write_baselines(task_id: str, known: dict, writes, path_to_resol
         if written_sha is None:
             continue
         if known[resolved] is not None:
-            _mark_full_write_baseline(resolved, task_id, written_sha)
+            _mark_full_write_baseline(resolved, task_id, disk, written_sha)
             continue
         with _read_tracker_lock:
             task_data = _task_data(task_id)
@@ -431,14 +465,14 @@ def _carry_full_write_baselines(task_id: str, known: dict, writes, path_to_resol
             _cap_read_tracker_data(task_data)
 
 
-def _is_own_blind_patch(resolved: str, task_id: str) -> bool:
+def _is_own_blind_patch(resolved: str, task_id: str, disk: Disk) -> bool:
     """True when the bytes on disk are exactly what this task's own patch wrote without a
     full-content baseline (a blind patch, or one after a partial view)."""
     with _read_tracker_lock:
         written_sha = ((_read_tracker.get(task_id) or {}).get("blind_patches") or {}).get(str(resolved))
     if written_sha is None:
         return False
-    version = _file_version(resolved)
+    version = disk.version(resolved)
     return version is not None and version[-1].hex() == written_sha
 
 
@@ -472,26 +506,22 @@ def _note_read_coverage(task_data: dict, resolved: str, version: tuple, start: i
     return complete, bool(entry["redacted"])
 
 
-def _read_mtime_drifted(filepath: str, task_id: str) -> bool:
+def _read_mtime_drifted(filepath: str, task_id: str, disk: Disk) -> bool:
     """True when the file's mtime changed since this task last read it. False when
     never read, fresh, or unstattable (a deleted file is the write's problem)."""
     resolved = _resolved_or_none(filepath, task_id)
-    if resolved is None or not _on_host(resolved):
+    if resolved is None:
         return False
     with _read_tracker_lock:
         task_data = _read_tracker.get(task_id)
         read_mtime = task_data.get("read_timestamps", {}).get(resolved) if task_data else None
-    if read_mtime is None:
-        return False
-    try:
-        return os.path.getmtime(resolved) != read_mtime
-    except OSError:
-        return False
+    current = None if read_mtime is None else disk.mtime(resolved)
+    return current is not None and current != read_mtime
 
 
-def _check_file_staleness(filepath: str, task_id: str) -> str | None:
+def _check_file_staleness(filepath: str, task_id: str, disk: Disk) -> str | None:
     """Warn (don't block) when the file's mtime changed since this task last read it."""
-    if _read_mtime_drifted(filepath, task_id):
+    if _read_mtime_drifted(filepath, task_id, disk):
         return (
             f"Warning: {filepath} was modified since you last read it "
             "(external edit or concurrent agent). The content you read may be "
