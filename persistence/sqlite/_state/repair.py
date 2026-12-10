@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from hermes_constants import get_hermes_home
+from hermes_core.fs import MISSING, Corrupt, atomic_write, read_state
 from hermes_startup_watchdog import report_startup_progress
 from persistence.core.admin import HealthCheckUnavailable
 from persistence.sqlite._state.holders import read_only_db_uri
@@ -32,7 +33,6 @@ from persistence.sqlite._state.common import (
     is_advisory_lock_contention,
 )
 from storage_errors import is_disk_full_error
-from utils.files import atomic_write_text
 
 # Tests pin the "hermes_state" logger name.
 logger = logging.getLogger("hermes_state")
@@ -378,24 +378,27 @@ def _backup_content_identity(db_path: Path) -> Optional[str]:
     return _read_offline(db_path, "backup-identity", _digest)
 
 
+def _parse_repair_ledger(value: Any) -> dict[str, Any]:
+    """A whole ``{"fingerprint": str, "failed_attempts": int >= 0, ...}`` object, else ``ValueError``."""
+    if not isinstance(value, dict) or not isinstance(value.get("fingerprint"), str):
+        raise ValueError("not a repair ledger")
+    attempts = value.get("failed_attempts")
+    if type(attempts) is not int or attempts < 0:
+        raise ValueError("no failed_attempts count")
+    return value
+
+
 def _read_repair_ledger(db_path: Path) -> Optional[dict[str, Any]]:
     """The recorded repair budget: ``{}`` when no ledger exists, None when one exists but cannot be read or is not a
-    whole ``{"fingerprint": str, "failed_attempts": int, ...}`` object. None reads as exhausted: a torn, foreign or
-    unreadable ledger must never pass for "never tried", or every write a full disk cuts short resets the budget."""
+    whole ledger. None reads as exhausted: a torn, foreign or unreadable ledger must never pass for "never tried", or
+    every write a full disk cuts short resets the budget."""
     try:
-        raw = _repair_ledger_path(db_path).read_text(encoding="utf-8")
-    except FileNotFoundError:
+        ledger = read_state(_repair_ledger_path(db_path), _parse_repair_ledger)
+    except OSError:
+        return None
+    if ledger is MISSING:
         return {}
-    except (OSError, ValueError):
-        return None
-    try:
-        ledger = json.loads(raw)
-    except ValueError:
-        return None
-    if not isinstance(ledger, dict) or not isinstance(ledger.get("fingerprint"), str):
-        return None
-    attempts = ledger.get("failed_attempts")
-    return ledger if type(attempts) is int and attempts >= 0 else None
+    return None if isinstance(ledger, Corrupt) else ledger
 
 
 def _persistent_repair_attempts_exhausted(db_path: Path) -> bool:
@@ -441,7 +444,7 @@ def _write_repair_ledger(db_path: Path, ledger: dict[str, Any]) -> bool:
     """Publish *ledger* whole (temp file beside it, fsync, rename, fsync of the directory), so a reader sees the
     previous ledger or this one and never a torn file. False when it could not be written; the previous one stands."""
     try:
-        atomic_write_text(_repair_ledger_path(db_path), json.dumps(ledger), fsync_dir=True)
+        atomic_write(_repair_ledger_path(db_path), json.dumps(ledger))
     except OSError as exc:
         logger.warning("Could not update state.db repair ledger: %s", exc)
         return False
