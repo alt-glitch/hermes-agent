@@ -16,11 +16,14 @@ clusters, negative numbers and words with spaces as positionals.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from typing import Final
+from collections import namedtuple
 
 from hermes_agent.cli import table
 from hermes_agent.cli.spec import Arg
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Final
 
 PROFILE_FLAGS: Final = ("--profile", "-p")
 SESSION_FLAGS: Final = frozenset({"-c", "--continue", "-r", "--resume"})
@@ -28,8 +31,8 @@ _PROFILE_GRAMMAR: Final = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _NEGATIVE_NUMBER: Final = re.compile(r"^-\d+$|^-\d*\.\d+$")
 
 
-@dataclass(frozen=True, slots=True)
-class Invocation:
+class Invocation(namedtuple("Invocation", "argv profile profile_refused command_path command_word rest "
+                                          "root_options help")):
     """argv as the entry routes it.
 
     `profile`: the `-p` value, canonical as the old entry made it, or None. `profile_refused`:
@@ -38,9 +41,10 @@ class Invocation:
     is not a built-in command (`command_word` keeps it). `rest`: argv without the `-p` flag,
     which is what argparse parses. `root_options`: root flags given before the command (they
     change what a command does, so a new command handler takes none), each named by the option
-string it resolves to (`--mod` is `--model`, `-wz` is `-w`, `-z`). `help`: a token before `--` that
-    argparse may read as help."""
+    string it resolves to (`--mod` is `--model`, `-wz` is `-w`, `-z`). `help`: a token before `--`
+    that argparse may read as help."""
 
+    __slots__ = ()
     argv: tuple[str, ...]
     profile: str | None
     profile_refused: bool

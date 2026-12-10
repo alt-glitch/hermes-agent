@@ -174,3 +174,34 @@ def test_paths_match_the_old_code_across_homes_and_profiles(command, tmp_path):
             failures.append(f"{label}: old {old.returncode} {old.stdout!r} {old.stderr[-200:]!r}\n"
                             f"{' ' * len(label)}  new {new.returncode} {new.stdout!r} {new.stderr[-200:]!r}")
     assert not failures, "\n".join(failures)
+
+
+ONESHOT_PROBE = """
+import sys, types
+fake = types.ModuleType("hermes_agent.agent.oneshot")
+def run(prompt, home, options):
+    print(repr(prompt), home.profile.name, options)
+    return 7
+fake.run = run
+sys.modules["hermes_agent.agent.oneshot"] = fake
+sys.argv = ["hermes", *sys.argv[1:]]
+from hermes_agent.cli.entry import main
+main()
+"""
+
+
+def test_oneshot_runs_the_agents_oneshot_when_it_exists(capture_home):
+    """The `-z` row: `hermes_agent.agent.oneshot.run(prompt, home, options)` once that module exists."""
+    (capture_home / "profiles" / "work").mkdir(parents=True)
+    (capture_home / "profiles" / "work" / "config.yaml").write_text("model: {}\n")
+    argv = ["-p", "work", "-z", "say hi", "-m", "m1", "--yolo", "-s", "a,b", "-s", "c", "--safe-mode"]
+    proc = subprocess.run([sys.executable, "-c", ONESHOT_PROBE, *argv], cwd=REPO, capture_output=True, text=True,
+                          env=clean_env(HERMES_HOME=str(capture_home), HERMES_ASSERT_NEW="1"), timeout=60)
+    assert proc.returncode == 7, proc.stderr
+    assert proc.stdout.strip() == (
+        "'say hi' work OneshotOptions(model='m1', provider=None, reasoning=None, toolsets=None, skills=('a,b', 'c'), "
+        "usage_file=None, yolo=True, accept_hooks=False, pass_session_id=False, checkpoints=False, "
+        "ignore_user_config=True, ignore_rules=True, safe_mode=True)")
+    tui = subprocess.run([sys.executable, "-c", ONESHOT_PROBE, "-z", "hi", "--tui"], cwd=REPO, capture_output=True,
+                         text=True, env=clean_env(HERMES_HOME=str(capture_home), HERMES_ASSERT_NEW="1"), timeout=120)
+    assert "OneshotOptions" not in tui.stdout  # another launch mode: the old code's

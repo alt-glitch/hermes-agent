@@ -9,7 +9,10 @@ changes), so a command not yet written anew behaves as before. Delete this modul
 from __future__ import annotations
 
 import importlib
-from typing import NoReturn
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import NoReturn
 
 OLD_ENTRY = "hermes_cli.main"
 

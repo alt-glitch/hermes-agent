@@ -15,13 +15,13 @@ from __future__ import annotations
 import argparse
 import importlib
 import sys
-from typing import TYPE_CHECKING, Any, NoReturn
-
 from hermes_agent.cli import table
 from hermes_agent.cli.spec import SUPPRESS, Arg, CommandSpec, Home, TopRow, Type
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from typing import Any, NoReturn
 
 Path = tuple[str, ...]
 FORMATTERS: dict[object, type[argparse.HelpFormatter]] = {
@@ -45,7 +45,20 @@ class Finished(Exception):
         self.status = status
 
 
+class _NoValidation:
+    def _format_args(self, action: argparse.Action, default_metavar: str) -> str:
+        return ""
+
+
 class TableParser(argparse.ArgumentParser):
+    # Every row was checked when the table was written (each page renders its golden text).
+    # argparse's per-argument check builds a formatter, which imports `_colorize`, on every run.
+    def _get_validation_formatter(self) -> _NoValidation:  # type: ignore[override]
+        return _NoValidation()
+
+    def _check_help(self, action: argparse.Action) -> None:
+        pass
+
     def error(self, message: str) -> NoReturn:
         raise Handoff(message)
 
@@ -149,16 +162,19 @@ class Builder:
             if isinstance(argument, Arg):
                 (groups[argument.mutex - 1] if argument.mutex else parser).add_argument(*argument.flags, **options)
             else:
-                self._subparsers(parser, spec.path, options)
+                self._subparsers(parser, spec, options)
         if spec.defaults:
             parser.set_defaults(**{key: self._value(value) for key, value in spec.defaults.items()})
         return parser
 
-    def _subparsers(self, parser: TableParser, path: Path, options: dict[str, Any]) -> None:
+    def _subparsers(self, parser: TableParser, spec: CommandSpec, options: dict[str, Any]) -> None:
+        before = spec.arguments[:next(i for i, a in enumerate(spec.arguments) if not isinstance(a, Arg))]
+        if not any(not a.flags[0].startswith("-") for a in before if isinstance(a, Arg)):
+            options.setdefault("prog", parser.prog)  # what argparse would format, without a formatter
         action = parser.add_subparsers(**options)
         assert isinstance(action, _LazySubParsers)
         action.builder = self
-        for name, aliases, row, child in children(path):
+        for name, aliases, row, child in children(spec.path):
             if row is not None:
                 action._choices_actions.append(action._ChoicesPseudoAction(name, aliases, self._value(row)))
             pending = _Pending(child, f"{action._prog_prefix} {name}")

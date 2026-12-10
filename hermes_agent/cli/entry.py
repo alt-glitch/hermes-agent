@@ -14,13 +14,12 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import TYPE_CHECKING
 
 from hermes_agent.cli import legacy
 from hermes_agent.cli.argv import Invocation, scan
-from hermes_agent.cli.context import Decline
 from hermes_agent.cli.parser import top_rows
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping
@@ -154,7 +153,7 @@ def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str
           namespace: argparse.Namespace) -> int:
     import importlib
 
-    from hermes_agent.cli.context import Context
+    from hermes_agent.cli.context import Context, Decline
 
     module_name, _, function = handler.partition(":")
     try:
