@@ -1,0 +1,90 @@
+"""`build(inputs) -> PromptSnapshot`: the section order and the rules that include each section.
+
+Order (the old three cache tiers, `agent/system_prompt.py:774-849`, joined by blank lines):
+stable = identity, docs paragraph, guidance, alibaba identity, coding brief, then (no workspace
+snapshot) operator instructions + toolchain line + platform hint; context = caller message,
+project context files, then (workspace snapshot) the snapshot + operator instructions +
+toolchain line + platform hint; volatile = skills index, memory, profile line, timestamp block,
+runtime environment block. Worktree-dependent text follows project context so a shared
+AGENTS.md stays inside the longest common prefix across worktrees.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from hermes_agent.agent.prompt import coding, context_files, environment, guidance, identity, memory, tail
+from hermes_agent.agent.prompt.facts import Facts
+from hermes_agent.agent.prompt.types import PromptInputs, PromptSection, PromptSnapshot
+from hermes_core.clock import Instant
+
+_SKILL_TOOLS = ("skills_list", "skill_view", "skill_manage")
+
+
+@dataclass(frozen=True, slots=True)
+class Extras:
+    """Inputs the old prompt reads that `PromptInputs` does not carry yet (asked of the lead).
+    `oneshot=None` reads the `HERMES_SINGLE_QUERY_SESSION=1` marker the old code keyed on;
+    `toolsets=None` falls back to the tool names (right for the stock surface, where every
+    toolset a bundled skill requires is named like its tool); `now=None` means `started`."""
+
+    oneshot: bool | None = None
+    toolsets: frozenset[str] | None = None
+    now: Instant | None = None
+    context_length: int | None = None
+    pass_session_id: bool = False
+    skip_context_files: bool = False
+    skip_memory: bool = False
+    system_message: str | None = None
+    toolchain: str | None = None      # a precomputed `environment.toolchain_line(environ)`
+
+
+def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
+    extras = extras or Extras()
+    facts = Facts.of(inputs, extras.oneshot, extras.toolsets, extras.now, extras.context_length,
+                     extras.pass_session_id, extras.skip_context_files, extras.skip_memory)
+    sections = _assemble(facts, extras)
+    text = "\n\n".join(s.text for s in sections)
+    return PromptSnapshot(text=text, sections=sections, meta=_meta(facts))
+
+
+def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
+    soul = identity.soul(facts)
+    skills = _skills_index(facts)
+    posture = coding.posture(facts)
+    after_workspace = [("operator_instructions", posture.trailing),
+                       ("toolchain", environment.toolchain(facts, extras.toolchain)),
+                       ("platform_hint", tail.platform_hint(facts))]
+    stable = [("identity", soul or identity.DEFAULT),
+              ("docs", identity.docs_paragraph(facts, skills)),
+              *guidance.sections(facts),
+              ("model_identity", identity.alibaba(facts)),
+              ("coding_brief", posture.brief)]
+    context = [("system_message", extras.system_message or ""),
+               ("project_context", "" if facts.skip_context_files else context_files.render(facts))]
+    if posture.workspace:
+        context += [("workspace", posture.workspace), *after_workspace]
+    else:
+        stable += after_workspace
+    volatile = [("skills", skills), *memory.sections(facts),
+                ("profile", tail.profile_line(facts)),
+                ("session", tail.session_block(facts)),
+                ("environment", environment.runtime_block(facts))]
+    return tuple(PromptSection(name, text.strip()) for name, text in (*stable, *context, *volatile)
+                 if text and text.strip())
+
+
+def _skills_index(facts: Facts) -> str:
+    if not any(name in facts.names for name in _SKILL_TOOLS):
+        return ""
+    from hermes_agent.tools.skills.index import render_index  # catalog scan only when skills are on
+    i = facts.inputs
+    return render_index(i.home, i.config, i.environ, cwd=i.cwd, platform=i.platform, tool_names=facts.names,
+                        toolsets=facts.toolsets, oneshot=facts.oneshot)
+
+
+def _meta(facts: Facts) -> dict[str, str]:
+    i = facts.inputs
+    return {"model": i.model, "provider": i.provider, "platform": i.platform, "cwd": str(i.cwd),
+            "session_id": i.session_id or "", "profile": i.home.profile.name, "home": str(i.home.path),
+            "started": i.started.isoformat(facts.zone), "timezone": facts.zone_name,
+            "oneshot": "1" if facts.oneshot else "0"}
