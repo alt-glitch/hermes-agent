@@ -152,7 +152,8 @@ class Profile:
         self.home = Home.at(self.path)
         self.world = World()
         self.environ = {"LOOPBACK_ALLOW_ALL_USERS": "true", "HERMES_GATEWAY_LOCK_DIR": str(root / "locks")}
-        self.tree = {"loopback": {}, "display": {"busy_input_mode": mode, "busy_ack_enabled": False}}
+        self.tree = {"loopback": {"home_channel": "home"},
+                     "display": {"busy_input_mode": mode, "busy_ack_enabled": False}}
         self.adapters: list[LoopbackAdapter] = []
         self.running: Running | None = None
         self.agent: Agent | None = None
