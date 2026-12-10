@@ -8,6 +8,10 @@
 - `view`: what skill_view adds (linked files, readiness, preprocessing, `deps:`).
 - `_usage`: the `.usage.json` counters and the per-conversation repeat-view stub.
 - `tools`: the `skills_list` and `skill_view` handlers.
+- `manage`: the `skill_manage` handler (atomic `operations`, the flat replay shape) and `replay` for an
+  approved staged write. `_edit`: the six edits; `_batch`: validation, snapshot and rollback;
+  `_records`: `.usage.json`, the audit ledger and `pending/skills/`; `_lint`: advisory findings;
+  `_guard`: the agent-created scan over `guard_rules.json`.
 
 For settings screens (rpc, cli): the catalog a host lists and switches skills in, read through the
 same resolution `skill_view` uses. `sync` imports these modules already, so this costs nothing.
