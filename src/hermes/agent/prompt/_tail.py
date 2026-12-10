@@ -2,7 +2,10 @@
 provider, platform)."""
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from functools import cache
+from pathlib import Path
 from typing import Any
 
 from hermes.agent.prompt import _texts as texts
@@ -10,11 +13,43 @@ from hermes.agent.prompt.facts import Facts
 from hermes.core import clock, scalars
 
 
+@cache
+def _adapter_hints() -> dict[str, Any]:
+    """The messaging platforms' hints (each adapter's own wording, as data)."""
+    return json.loads((Path(__file__).parent / "platform_hints.json").read_text(encoding="utf-8"))
+
+
+def _builtin_hint(facts: Facts, key: str) -> str:
+    """A core surface's hint, else the platform adapter's, with a note for each tool it names that
+    this session has (so it never recommends a tool cron or the profile disabled)."""
+    if hint := texts.PLATFORM_HINTS.get(key, ""):
+        return hint
+    data = _adapter_hints()
+    entry = data["plugins"].get(key) if key else None
+    if entry is None:
+        return ""
+    notes = [note for tool, note in entry.get("tool_notes", {}).items() if tool in facts.names]
+    hint = " ".join([entry["hint"].rstrip(), *notes]) if notes else entry["hint"]
+    if key == "telegram" and _telegram_rich(facts):
+        hint = hint.rstrip() + " " + data["telegram_rich_messages"]
+    return hint
+
+
+def _telegram_rich(facts: Facts) -> bool:
+    """`platforms.telegram.extra.rich_messages` over `gateway.platforms.telegram.extra`, leaf by leaf."""
+    config = facts.inputs.config
+    merged: dict[str, Any] = {}
+    for path in (("gateway", "platforms", "telegram", "extra"), ("platforms", "telegram", "extra")):
+        extra = config.get(path)
+        merged.update(extra if isinstance(extra, dict) else {})
+    return bool(merged.get("rich_messages"))
+
+
 def _hint_for(facts: Facts, key: str) -> str:
     """The built-in hint for platform *key* under its `platform_hints.<key>` entry: `replace`
     substitutes, `append` adds, a bare string appends. A malformed entry leaves the built-in
     hint, so bad config never breaks the prompt."""
-    builtin = texts.PLATFORM_HINTS.get(key, "")
+    builtin = _builtin_hint(facts, key)
     overrides = facts.inputs.config.get("platform_hints")
     entry = overrides.get(key) if key and isinstance(overrides, dict) else None
     if isinstance(entry, str):
@@ -32,9 +67,8 @@ def _stripped(value: Any) -> str:
 
 
 def platform_hint(facts: Facts) -> str:
-    """Core surfaces only: a messaging platform's hint ships with its adapter (not in this build).
-    The desktop's embedded TUI pane gets a clarifier; a cron job also learns its delivery
-    channel's hint, since its reply lands there."""
+    """The surface's hint. The desktop's embedded TUI pane gets a clarifier; a cron job also learns
+    its delivery channel's hint, since its reply lands there."""
     key = facts.inputs.platform.lower().strip()
     hint = _hint_for(facts, key)
     env = facts.inputs.environ

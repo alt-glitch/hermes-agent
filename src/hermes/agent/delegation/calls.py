@@ -1,0 +1,313 @@
+"""`Delegations`: one conversation's delegate_task calls, its live children and its background units.
+
+A call is a small state machine per unit: `RUNNING` from dispatch to `RECORDED` (the ledger row
+holds the unit's result, exactly once) to `DELIVERED` (a host claimed it between turns, exactly
+once: the ledger's compare-and-set). A one-shot session, a child (depth >= 1) and a host that takes
+no later results join instead: the call returns the children's entries itself.
+"""
+from __future__ import annotations
+
+import enum
+import json
+import os
+import secrets
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
+from typing import Any
+
+from hermes.agent.delegation import control, entries, frames
+from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, system_block
+from hermes.agent.delegation.live import LiveLogs, TaskLog
+from hermes.agent.delegation.tasks import Refused, Task, parse
+from hermes.core.proc import ProcessId
+from hermes.model import Cancel
+from hermes.store import Database
+from hermes.store.delegations import DelegationLedger
+from hermes.tools import ToolContext
+
+_POLL = 0.2
+_CLOSE_WAIT = 60.0
+_TTL_HOURS = 48.0
+
+
+class UnitState(enum.Enum):
+    RUNNING = "running"                # children at work on their own threads
+    RECORDED = "recorded"              # the result is in the ledger, waiting for a host
+
+
+@dataclass(slots=True)
+class Unit:
+    id: str
+    tasks: tuple[Task, ...]
+    children: list[Child]
+    logs: LiveLogs
+    dispatched_at: float
+    cancel: Cancel = field(default_factory=Cancel)
+    state: UnitState = UnitState.RUNNING
+    thread: threading.Thread | None = None
+
+
+def error(message: str) -> str:
+    return json.dumps({"error": message}, ensure_ascii=False)
+
+
+class Delegations:
+    def __init__(self, family: Family, db: Database, notify: Callable[[str], None]) -> None:
+        self.family = family
+        self.ledger = DelegationLedger(db)
+        self.notify = notify
+        self.lock = threading.Lock()
+        self.live: dict[str, Child] = {}
+        self.units: dict[str, Unit] = {}
+        self._spent = 0
+        self._owner = ProcessId.current()
+
+    # --- the tool call ------------------------------------------------------------------------
+
+    def handle(self, args: Mapping[str, Any], ctx: ToolContext) -> str:
+        action = str(args.get("action") or "").strip().lower()
+        if action in control.ACTIONS:
+            return control.handle(self, action, args)
+        if action == "continue":
+            return control.resume(self, args, ctx.cancel)
+        if action and action != "spawn":
+            return error(text("errors", "unknown_action").format(action=args.get("action")))
+        family = self.family
+        depth, cap = family.depth, knob(family.config, "max_spawn_depth", 1)
+        if depth >= cap:
+            return error(text("errors", "depth").format(depth=depth, max=cap))
+        try:
+            tasks = parse(args, knob(family.config, "max_concurrent_children", 10))
+        except Refused as refusal:
+            return error(str(refusal))
+        if refusal := self._charge(len(tasks)):
+            return error(refusal)
+        return self.spawn(tasks, ctx.cancel)
+
+    def _charge(self, n: int) -> str | None:
+        """A one-shot run's total children are capped (`delegation.oneshot_max_children`, 0 = no cap)."""
+        if not self.family.options.oneshot:
+            return None
+        cap = knob(self.family.config, "oneshot_max_children", 2, floor=0)
+        if cap <= 0:
+            return None
+        if self._spent + n > cap:
+            return text("errors", "oneshot_budget").format(spent=self._spent, cap=cap)
+        self._spent += n
+        return None
+
+    def background(self) -> bool:
+        options = self.family.options
+        return self.family.depth == 0 and not options.oneshot and options.detached_results
+
+    def spawn(self, tasks: Sequence[Task], cancel: Cancel, *,
+              rebuild: Callable[[Task, TaskLog], Child] | None = None) -> str:
+        """Build every child on this thread, in task order, then join them or dispatch them."""
+        started = time.monotonic()
+        delegation_id = f"deleg_{secrets.token_hex(4)}"
+        logs = LiveLogs(self.cache(), delegation_id, tasks, self.family.route.model)
+        overlay = system_block(self.family)
+        children = []
+        for task in tasks:
+            log = logs.logs[task.index]
+            if rebuild is not None:
+                children.append(rebuild(task, log))
+                continue
+            subagent_id = new_subagent_id(task.index)
+            children.append(Child(task, subagent_id, open_child(self.family, subagent_id, overlay), log,
+                                  self.family.home))
+        unit = Unit(delegation_id, tuple(tasks), children, logs, time.time())
+        if self.background():
+            with self.lock:
+                at_capacity = len(self.units) >= knob(self.family.config, "max_concurrent_children", 10)
+            if not at_capacity:
+                return json.dumps(self._dispatch(unit), ensure_ascii=False)
+            combined = self._run(unit, cancel, started)
+            combined["note"] = text("notes", "at_capacity")
+            return json.dumps(combined, ensure_ascii=False)
+        combined = self._run(unit, cancel, started)
+        if self.family.depth == 0:
+            combined["note"] = text("notes", "no_async")
+        return json.dumps(combined, ensure_ascii=False)
+
+    def cache(self) -> Any:
+        return self.family.home.path / "cache" / "delegation"
+
+    # --- running children ---------------------------------------------------------------------
+
+    def _run(self, unit: Unit, cancel: Cancel, started: float, *,
+             finished: Callable[[list[dict[str, Any]]], None] | None = None) -> dict[str, Any]:
+        """Run the unit's children (one inline, several on a pool of `max_concurrent_children`) and
+        assemble the combined result. *cancel* set stops every child; one still running then gets
+        the parent-interrupted entry."""
+        children = unit.children
+        with self.lock:
+            self.live.update((c.subagent_id, c) for c in children)
+
+        def stop_all() -> None:
+            for child in children:
+                child.session.interrupt("Parent agent interrupted")
+
+        try:
+            with cancel.on_cancel(stop_all):
+                results = self._collect(children, cancel, finished)
+        finally:
+            with self.lock:
+                for child in children:
+                    self.live.pop(child.subagent_id, None)
+        return self._combine(unit, results, started)
+
+    def _collect(self, children: list[Child], cancel: Cancel,
+                 finished: Callable[[list[dict[str, Any]]], None] | None) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        if len(children) == 1:
+            results.append(_entry_of(children[0]))
+            return results
+        pool = ThreadPoolExecutor(max_workers=knob(self.family.config, "max_concurrent_children", 10),
+                                  thread_name_prefix="subagent")
+        futures: dict[Future[dict[str, Any]], Child] = {pool.submit(_entry_of, c): c for c in children}
+        pending = set(futures)
+        while pending and not cancel.is_set:
+            done, pending = wait(pending, timeout=_POLL, return_when=FIRST_COMPLETED)
+            results += [f.result() for f in done]
+            if done and finished is not None:
+                finished(results)
+        for future in pending:
+            child = futures[future]
+            if future.cancel():  # never started: its session was opened, so close it
+                child.session.close()
+            results.append(future.result() if future.done() and not future.cancelled() else entries.fabricated(
+                child.task.index, "interrupted", text("errors", "parent_interrupted")))
+        pool.shutdown(wait=not pending)
+        return results
+
+    def _combine(self, unit: Unit, results: list[dict[str, Any]], started: float) -> dict[str, Any]:
+        results.sort(key=lambda r: r["task_index"])
+        by_index = {c.task.index: c for c in unit.children}
+        for entry in results:
+            if (child := by_index.get(entry["task_index"])) is not None:
+                entry["subagent_id"] = child.subagent_id
+        cap = knob(self.family.config, "max_summary_chars", entries.DEFAULT_MAX_SUMMARY_CHARS, floor=0)
+        entries.apply_summary_budget(results, cap, self.cache())
+        for entry in results:
+            index = entry["task_index"]
+            if (log := unit.logs.logs[index] if index < len(unit.logs.logs) else None) is not None:
+                log.finalize(entry)
+            if path := unit.logs.path(index):
+                entry["live_transcript"] = path
+        unit.logs.settle(results)
+        for entry in results:
+            if (child := by_index.get(entry["task_index"])) is not None:
+                self._remember(child, unit.id, entry)
+        combined: dict[str, Any] = {"results": results, "total_duration_seconds": round(time.monotonic() - started, 2),
+                                    "delegation_id": unit.id}
+        if paths := [p for c in unit.children if (p := unit.logs.path(c.task.index))]:
+            combined["live_transcripts"] = paths
+        return combined
+
+    def _remember(self, child: Child, delegation_id: str, entry: Mapping[str, Any]) -> None:
+        """The child's `resumable_subagents` row (what `continue` rebuilds it from)."""
+        status, mode = entry.get("status"), entry.get("resume_mode")
+        state = ("completed" if status == "completed" and entry.get("exit_reason") == "completed"
+                 else "stopped" if status == "interrupted" else "resumable")
+        route = self.family.route
+        record = {"goal": child.task.goal, "context": child.task.context, "model": child.session.route.model,
+                  "endpoint": [route.provider, route.endpoint.url], "session_id": child.session.id,
+                  "subagent_id": child.subagent_id, "delegation_id": delegation_id, "owners": [self.family.parent_id],
+                  "cwd": str(self.family.cwd), "outcome": status, "resume_mode": mode, "run_origin": "spawn",
+                  "failure_reason": entry.get("failure_reason"), "stopped_at": time.time()}
+        ttl = float((self.family.config.get("delegation") or {}).get("resumable_ttl_hours") or _TTL_HOURS)
+        self.ledger.record_subagent(child.subagent_id, state, record, owner_pid=self._owner.pid,
+                                    owner_started_at=self._owner.start_ticks, ttl=ttl * 3600)
+
+    # --- background units ---------------------------------------------------------------------
+
+    def _dispatch(self, unit: Unit) -> dict[str, Any]:
+        goals = [t.goal for t in unit.tasks]
+        self.ledger.dispatch(unit.id, self.family.parent_id, {
+            "goal": goals[0] if len(goals) == 1 else "", "goals": goals, "context": unit.tasks[0].context,
+            "toolsets": None, "role": "leaf", "model": self.family.route.model, "is_batch": True,
+            "task_transcripts": {str(c.task.index): unit.logs.path(c.task.index) for c in unit.children},
+            "owner_cwd": str(self.family.cwd)}, parent_session_id=self.family.parent_id,
+            owner_pid=self._owner.pid, owner_started_at=self._owner.start_ticks)
+        unit.thread = threading.Thread(target=self._run_unit, args=(unit,), name=f"delegation-{unit.id}",
+                                       daemon=True)
+        with self.lock:
+            self.units[unit.id] = unit
+            self.live.update((c.subagent_id, c) for c in unit.children)
+        unit.thread.start()
+        n = len(unit.children)
+        payload: dict[str, Any] = {
+            "status": "dispatched", "mode": "background", "count": n, "delegation_id": unit.id, "goals": goals,
+            "note": text("notes", "one") if n == 1 else text("notes", "many").format(n=n, k=1),
+            "subagent_ids": [c.subagent_id for c in unit.children], "control_hint": text("notes", "control_hint")}
+        if paths := [p for c in unit.children if (p := unit.logs.path(c.task.index))]:
+            payload["live_transcripts"] = paths
+            payload["live_transcripts_hint"] = text("notes", "live_transcripts_hint")
+        return payload
+
+    def _run_unit(self, unit: Unit) -> None:
+        started = time.monotonic()
+        try:
+            combined = self._run(unit, unit.cancel, started, finished=lambda done: self.ledger.record_partial(
+                unit.id, {"results": done, "partial": True}))
+            failed = any(r.get("status") != "completed" for r in combined["results"])
+            event = {**combined, "status": "error" if failed else "completed", "is_batch": True, "error": None,
+                     "goals": [t.goal for t in unit.tasks], "role": "leaf", "model": self.family.route.model,
+                     "dispatched_at": unit.dispatched_at, "completed_at": time.time()}
+            recorded = self.ledger.complete(unit.id, event, "error" if failed else "completed")
+        finally:
+            with self.lock:
+                self.units.pop(unit.id, None)
+        unit.state = UnitState.RECORDED
+        if recorded:
+            self.notify(unit.id)
+
+    # --- between turns ------------------------------------------------------------------------
+
+    def completions(self) -> list[str]:
+        """Claim every recorded result of this conversation (exactly once) as the user message text
+        `main` sends for it."""
+        return [frames.render(c.delegation_id, c.result, c.completed_at)
+                for c in self.ledger.claim_all(self.family.parent_id)]
+
+    def recover(self) -> list[str]:
+        """Units whose owner process died before recording a result: recorded as `unknown`, with
+        what their finished children left. Returns their ids."""
+        recovered = []
+        for row in self.ledger.running():
+            if row.owner_pid is None or _alive(row.owner_pid, row.owner_started_at):
+                continue
+            if self.ledger.complete(row.delegation_id, frames.unknown(row), "unknown"):
+                recovered.append(row.delegation_id)
+        return recovered
+
+    def close(self) -> None:
+        """Stop every background unit; each still records its (interrupted) result before this returns."""
+        with self.lock:
+            units = list(self.units.values())
+        for unit in units:
+            unit.cancel.set("the parent session was closed")
+        for unit in units:
+            if unit.thread is not None:
+                unit.thread.join(_CLOSE_WAIT)
+
+
+def _entry_of(child: Child) -> dict[str, Any]:
+    try:
+        return child.run()
+    except Exception as failure:  # a child that raised still answers its task
+        return entries.fabricated(child.task.index, "error", str(failure))
+
+
+def _alive(pid: int, started: int | None) -> bool:
+    if pid == os.getpid():
+        return True
+    live = ProcessId.read(pid)
+    if live is None:
+        return False
+    return started is None or live.start_ticks is None or abs(live.start_ticks - started) <= 2

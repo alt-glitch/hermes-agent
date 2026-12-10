@@ -13,6 +13,12 @@ A script is a JSON list of steps. A request that carries `tools` (a main agent t
 consumes the next step; when the script is exhausted the reply is the text "done".
 Requests without tools (titles, summaries) get `aux_text` and consume nothing.
 
+Usage reports 10 prompt tokens by default; `serve(..., measured=True)` (`--measured`) reports a
+deterministic size instead (UTF-8 bytes of the request's messages and tools over four), so an
+agent's context accounting sees a conversation grow as it would against a real provider. With
+`prefix_tokens=N` the system row and tools[] count as N tokens whatever their bytes, so two agents
+whose prompts differ see the same counts for the same conversation.
+
     {"text": "hello"}                                   a final assistant message
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
     {"status": 429, "error": "rate limited"}            an API error
@@ -31,8 +37,11 @@ from pathlib import Path
 
 
 class Script:
-    def __init__(self, steps: list[dict], log: Path, aux_text: str) -> None:
+    def __init__(self, steps: list[dict], log: Path, aux_text: str, measured: bool = False,
+                 prefix_tokens: int | None = None) -> None:
         self.steps = steps
+        self.measured = measured
+        self.prefix_tokens = prefix_tokens
         self.log = log
         self.aux_text = aux_text
         self.lock = threading.Lock()
@@ -64,7 +73,17 @@ class Script:
             return step, self.turns
 
 
-def completion(step: dict, model: str, seq: int) -> dict:
+def prompt_tokens(body: dict, measured: bool, prefix_tokens: int | None = None) -> int:
+    if not measured:
+        return 10
+    if prefix_tokens is not None:
+        rows = json.dumps({"messages": (body.get("messages") or [])[1:], "tools": None}, ensure_ascii=False)
+        return len(rows.encode("utf-8")) // 4 + prefix_tokens
+    size = json.dumps({"messages": body.get("messages"), "tools": body.get("tools")}, ensure_ascii=False)
+    return len(size.encode("utf-8")) // 4
+
+
+def completion(step: dict, model: str, seq: int, prompt: int = 10) -> dict:
     message: dict = {"role": "assistant", "content": step.get("text")}
     finish = "stop"
     if calls := step.get("tool_calls"):
@@ -75,10 +94,10 @@ def completion(step: dict, model: str, seq: int) -> dict:
         finish = "tool_calls"
     return {"id": f"chatcmpl-{seq}", "object": "chat.completion", "created": 0, "model": model,
             "choices": [{"index": 0, "message": message, "finish_reason": finish}],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}
+            "usage": {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}}
 
 
-def stream_chunks(step: dict, model: str, seq: int) -> list[dict]:
+def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[dict]:
     def chunk(delta: dict, finish: str | None = None) -> dict:
         return {"id": f"chatcmpl-{seq}", "object": "chat.completion.chunk", "created": 0, "model": model,
                 "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
@@ -99,7 +118,7 @@ def stream_chunks(step: dict, model: str, seq: int) -> list[dict]:
     chunks.append(chunk({}, "tool_calls" if step.get("tool_calls") else "stop"))
     usage = chunk({})
     usage["choices"] = []
-    usage["usage"] = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+    usage["usage"] = {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}
     chunks.append(usage)
     return chunks
 
@@ -140,8 +159,9 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             if delay := step.get("delay"):
                 time.sleep(delay)
             model = body.get("model", "fake-model")
+            prompt = prompt_tokens(body, script.measured, script.prefix_tokens)
             if not body.get("stream"):
-                self.send_json(200, completion(step, model, seq))
+                self.send_json(200, completion(step, model, seq, prompt))
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -149,7 +169,7 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             self.send_header("Connection", "close")
             self.end_headers()
             pause = float(step.get("chunk_delay") or 0)
-            for item in stream_chunks(step, model, seq):
+            for item in stream_chunks(step, model, seq, prompt):
                 if pause:
                     time.sleep(pause)
                 self.wfile.write(f"data: {json.dumps(item)}\n\n".encode())
@@ -161,8 +181,10 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler_for(Script(steps, log, aux_text)))
+def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0,
+          measured: bool = False, prefix_tokens: int | None = None) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", port),
+                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -172,8 +194,10 @@ def main() -> int:
     ap.add_argument("--script", type=Path, required=True)
     ap.add_argument("--log", type=Path, required=True)
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--aux-text", default="Fake title")
+    ap.add_argument("--measured", action="store_true")
     ns = ap.parse_args()
-    server = serve(json.loads(ns.script.read_text()), ns.log, port=ns.port)
+    server = serve(json.loads(ns.script.read_text()), ns.log, ns.aux_text, port=ns.port, measured=ns.measured)
     print(json.dumps({"port": server.server_address[1]}), flush=True)
     try:
         threading.Event().wait()

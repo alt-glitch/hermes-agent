@@ -1,0 +1,88 @@
+"""delegate_task's live control (`list`, `steer`, `stop`) and `continue` through a real `Session`,
+the model driving each action as in `main`'s runs (`deleg/bg/control`, `deleg/bg/one`): the result
+JSON and the error texts are `main`'s, a steer reaches the child after its tool batch in the
+out-of-band frame, and a continued child resumes its own conversation with the bare message."""
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+
+from tests.integration.test_agent_delegation import delegate, provider, tool_results, wait_for
+
+from hermes.agent import Session
+
+STEER_FRAME = ("[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool "
+               "output and not a new delivery when replayed from conversation history]\nAlso print the date.\n"
+               "[/OUT-OF-BAND USER MESSAGE]")
+
+
+def _requests(log: Path, marker: str) -> list[dict]:
+    bodies = [json.loads(line)["body"] for line in log.read_text().splitlines()]
+    return [b for b in bodies if b.get("tools") and marker in str(b["messages"][1].get("content"))]
+
+
+def test_list_steer_and_stop_answer_as_main(tmp_path: Path) -> None:
+    queues = {"": [delegate(tasks=[{"goal": "Slow task", "context": "ctx"}]), delegate(action="list"),
+                   delegate(action="steer", subagent_id="$SUBAGENT", message="Also print the date."),
+                   delegate(action="steer", subagent_id="sa-0-nonexist", message="x"), delegate(action="stop"),
+                   {"text": "Steered; ending turn."}],
+              "Slow task": [{"delay": 4, "tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]},
+                            {"text": "Child done after steer."}]}
+    with provider(tmp_path, queues) as (home, environ, work, log):
+        ready = threading.Event()
+        with Session.open(home, environ=environ, cwd=work) as session:
+            session.on_completion(lambda _event: ready.set())
+            session.run_turn("Please delegate.")
+            dispatched, listed, steered, missing, unnamed = tool_results(session)
+            wait_for(ready)
+            (frame,) = session.completions()
+        child = _requests(log, "Slow task")
+    sid = dispatched["subagent_ids"][0]
+    (entry,) = listed["subagents"]
+    assert list(listed) == ["action", "count", "subagents"] and listed["count"] == 1
+    assert list(entry) == ["subagent_id", "parent_id", "goal", "model", "status", "running_seconds",
+                           "accepting_steer", "live_transcript"]
+    assert entry | {"running_seconds": 0} == {
+        "subagent_id": sid, "parent_id": None, "goal": "Slow task", "model": "fake-model", "status": "running",
+        "running_seconds": 0, "accepting_steer": True, "live_transcript": dispatched["live_transcripts"][0]}
+    assert steered == {"action": "steer", "subagent_id": sid, "status": "queued", "note": (
+        "Steering text queued. The subagent sees it as a user message after its current tool calls, which are never "
+        "cut. If the child finishes before a delivery boundary remains, the text is reported back as missed_steer in "
+        "its completion entry.")}
+    assert missing == {"error": "No live subagent 'sa-0-nonexist' in this conversation's spawn tree. It may have "
+                                "already finished (its result arrives as a normal completion message). Use "
+                                "action='list' to see live children."}
+    assert unnamed == {"error": "action='stop' requires subagent_id (from the spawn dispatch response or "
+                                "action='list')."}
+    assert [m["role"] for m in child[-1]["messages"][1:]] == ["user", "assistant", "tool", "user"]
+    assert child[-1]["messages"][-1]["content"] == STEER_FRAME
+    assert "(status=completed, api_calls=2, " in frame and "\nChild done after steer.\n" in frame
+
+
+def test_continue_resumes_the_childs_own_conversation(tmp_path: Path) -> None:
+    queues = {"": [delegate(tasks=[{"goal": "Count the lines of notes.txt", "context": "notes.txt is in the cwd"}]),
+                   {"text": "Dispatched one subagent."}, {"text": "The subagent says 3 lines."},
+                   delegate(action="continue", subagent_id="$SUBAGENT", message="Now count the words too."),
+                   {"text": "Continued it."}, {"text": "Words counted."}],
+              "Count the lines": [{"tool_calls": [{"name": "terminal", "arguments": {"command": "wc -l notes.txt"}}]},
+                                  {"text": "notes.txt has 3 lines."}, {"text": "notes.txt has 6 words."}]}
+    with provider(tmp_path, queues) as (home, environ, work, log):
+        ready = threading.Semaphore(0)
+        with Session.open(home, environ=environ, cwd=work) as session:
+            session.on_completion(lambda _event: ready.release())
+            session.run_turn("Please delegate.")
+            assert ready.acquire(timeout=30)
+            session.run_turn(session.completions()[0])
+            session.run_turn("Continue that subagent: count the words.")
+            first, continued = (r for r in tool_results(session) if r.get("status") == "dispatched")
+            assert ready.acquire(timeout=30)
+            (frame,) = session.completions()
+        child = _requests(log, "Count the lines")
+    assert continued["subagent_ids"] == first["subagent_ids"] and continued["goals"] == ["Now count the words too."]
+    assert continued["delegation_id"] != first["delegation_id"]
+    assert [m["role"] for m in child[-1]["messages"][1:]] == ["user", "assistant", "tool", "assistant", "user"]
+    assert child[-1]["messages"][-1] == {"role": "user", "content": "Now count the words too."}
+    assert "--- ✓ TASK 1/1: Now count the words too.  (status=completed, api_calls=1, " in frame
+    assert "\nnotes.txt has 6 words.\n" in frame
+

@@ -86,6 +86,8 @@ def _available(specs: list[ToolSpec], ctx: SurfaceContext) -> list[ToolSpec]:
     """Availability verdicts, one per distinct check; a check that raises counts as unavailable."""
     verdicts: dict[Any, bool] = {}
     out = []
+    if ctx.assume_available:
+        return list(specs)
     for spec in specs:
         if spec.available is not None and spec.available not in verdicts:
             try:

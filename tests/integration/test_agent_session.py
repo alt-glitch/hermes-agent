@@ -18,6 +18,7 @@ from tests.e2e.fake_provider import serve
 
 from hermes.agent import (
     Compacted,
+    CompactionStarted,
     EndReason,
     Event,
     MessageStarted,
@@ -35,12 +36,13 @@ from hermes.tools import Status
 
 
 @contextmanager
-def provider(tmp_path: Path, steps: list[dict], config: str = "") -> Iterator[tuple[Home, dict[str, str], Path]]:
+def provider(tmp_path: Path, steps: list[dict], config: str = "", *, measured: bool = False,
+             aux_text: str = "Fake title") -> Iterator[tuple[Home, dict[str, str], Path]]:
     """A home pointed at the scripted provider; yields (home, environ, request log)."""
     home_dir, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
     home_dir.mkdir(exist_ok=True)
     work.mkdir(exist_ok=True)
-    server = serve(steps, log)
+    server = serve(steps, log, aux_text, measured=measured, prefix_tokens=2_000 if measured else None)
     try:
         (home_dir / "config.yaml").write_text(
             "model:\n  provider: custom\n  default: fake-model\n"
@@ -181,17 +183,28 @@ def _until(check: Callable[[], bool], timeout: float = 30.0) -> None:
         time.sleep(0.05)
 
 
+def _reading(tmp_path: Path, turns: int) -> list[dict]:
+    """Each turn reads a ~16 KB file with `terminal`, then answers."""
+    (tmp_path / "work").mkdir(exist_ok=True)
+    for n in range(turns):
+        (tmp_path / "work" / f"f{n}.txt").write_text(f"line {n} of the file\n" * 800)
+    return [step for n in range(turns) for step in (
+        {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat f{n}.txt"}}]}, {"text": f"reply {n}"})]
+
+
 def test_a_long_conversation_compacts_in_place_and_resumes_compacted(tmp_path: Path) -> None:
-    """With a tiny trigger, the seventh turn compacts: the summarizer is asked (a request without
-    tools), the summary rides in front of the newest user row, the archived rows stay in `state.db`
-    as compacted, and a resumed session continues from the compacted rows."""
+    """Past the trigger, compaction summarizes the older rows in place: the summarizer gets the rows
+    in their own roles (a request without tools), the old tool results become stubs naming their
+    archived originals, the replaced rows stay in `state.db` as compacted, and a resumed session
+    continues from the compacted rows."""
     turns = 8
-    with provider(tmp_path, [{"text": f"reply {n}"} for n in range(turns)], "compression:\n  threshold_tokens: 50\n"
-                  ) as (home, environ, log):
+    config = "compression:\n  threshold_tokens: 20000\n"
+    with provider(tmp_path, _reading(tmp_path, turns), config, measured=True,
+                  aux_text="## Goal\nRead the files.") as (home, environ, log):
         events: list[Event] = []
         with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
             for n in range(turns):
-                assert session.run_turn(f"turn {n}: " + "words " * 400, events.append).text == f"reply {n}"
+                assert session.run_turn(f"read f{n}.txt", events.append).text == f"reply {n}"
             session_id, kept = session.id, list(session.transcript.messages)
         with Session.resume(home, session_id, environ=environ) as again:
             assert list(again.transcript.messages) == kept
@@ -199,16 +212,39 @@ def test_a_long_conversation_compacts_in_place_and_resumes_compacted(tmp_path: P
         con = sqlite3.connect(home.path / "state.db")
         archived, = con.execute("SELECT COUNT(*) FROM messages WHERE compacted = 1").fetchone()
         active, = con.execute("SELECT COUNT(*) FROM messages WHERE active = 1").fetchone()
+        carriers, = con.execute("SELECT COUNT(*) FROM messages WHERE active = 1 AND _compressed_summary = 1").fetchone()
         con.close()
+        archives = list((home.path / "cache" / "pruned").iterdir())
     compactions = [e for e in events if isinstance(e, Compacted)]
-    assert compactions and all(c.rows_summarized > 0 for c in compactions)
+    started = [e for e in events if isinstance(e, CompactionStarted)]
+    assert compactions and all(c.rows_summarized > 0 and c.tokens_after < c.tokens_before for c in compactions)
+    assert len(started) == len(compactions)
     summarizer = [b for b in sent if not b.get("tools")]
     assert len(summarizer) == len(compactions)
-    assert summarizer[0]["messages"][1]["content"].startswith("TURNS TO SUMMARIZE:")
+    first = summarizer[0]["messages"]
+    assert first[0]["role"] == "system" and first[-1]["content"].startswith("TURNS TO SUMMARIZE:")
+    assert any(m["role"] == "tool" for m in first) and "tools" not in summarizer[0]
     after = [b for b in sent if b.get("tools")][-1]["messages"]
-    carrier = next(m for m in after if m["role"] == "user" and m["content"].startswith("[CONTEXT COMPACTION"))
-    assert "--- END OF CONTEXT SUMMARY" in carrier["content"]
-    assert archived > 0 and active == len(kept)
+    assert any(str(m.get("content")).startswith(("[CONTEXT COMPACTION", "[PRIOR CONTEXT")) for m in after)
+    assert any(" — full result: " in str(m.get("content")) for b in sent if b.get("tools") for m in b["messages"]
+               if m["role"] == "tool")
+    assert archived > 0 and active == len(kept) and carriers == 1 and archives
+
+
+def test_compress_by_hand_keeps_the_users_focus(tmp_path: Path) -> None:
+    """`Session.compact(focus)` (`/compress <topic>`) runs below the trigger, puts the topic
+    verbatim in the summarizer's instructions, and refuses a conversation under four messages."""
+    with provider(tmp_path, _reading(tmp_path, 4), measured=True, aux_text="## Goal\nRead.") as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            assert session.compact("anything").outcome == "nothing"
+            for n in range(4):
+                session.run_turn(f"read f{n}.txt")
+            report = session.compact("the second file")
+        sent = [json.loads(line)["body"] for line in log.read_text().split("\n") if line]
+    assert report.outcome == "compacted" and report.rows_after < report.rows_before
+    assert report.tokens_after < report.tokens_before
+    system = next(b for b in sent if not b.get("tools"))["messages"][0]["content"]
+    assert '\n\nFOCUS TOPIC: "the second file"\n' in system
 
 
 def test_the_todo_list_survives_a_resume(tmp_path: Path) -> None:
@@ -225,3 +261,59 @@ def test_the_todo_list_survives_a_resume(tmp_path: Path) -> None:
             assert again.run_turn("what is left?").text == "Still planned."
             last_tool = [m for m in again.transcript.messages if m["role"] == "tool"][-1]
     assert "write the tests" in last_tool["content"] and "in_progress" in last_tool["content"]
+
+
+def test_a_personality_rides_on_each_request_and_is_never_stored(tmp_path: Path) -> None:
+    """`display.personality` (and `/personality`) append to the system message sent, not to the
+    stored prompt: switching it changes no stored byte."""
+    from hermes.agent import personalities
+
+    config = ("display:\n  personality: pirate\n"
+              "agent:\n  personalities:\n    terse: {system_prompt: Be terse., tone: dry}\n")
+    with provider(tmp_path, [{"text": "Arr."}, {"text": "Ok."}, {"text": "Plain."}], config) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="persona-1") as session:
+            session.run_turn("hi")
+            assert session.set_personality("terse") == "terse"
+            session.run_turn("again")
+            session.set_personality("none")
+            session.run_turn("plain")
+        stored = sqlite3.connect(home.path / "state.db").execute(
+            "SELECT p.prompt FROM sessions s JOIN system_prompts p ON p.hash = s.system_prompt_hash"
+            " WHERE s.id = 'persona-1'").fetchone()[0]
+        systems = [body["messages"][0]["content"] for body in bodies(log)]
+    pirate = personalities(type("C", (), {"get": lambda self, k, d=None: None})())["pirate"]
+    assert systems == [f"{stored}\n\n{pirate}", f"{stored}\n\nBe terse.\nTone: dry", stored]
+
+
+def test_an_ended_session_is_live_again_once_resumed(tmp_path: Path) -> None:
+    """`main` marks a closed CLI session `cli_close` and clears the mark when it is resumed."""
+    with provider(tmp_path, [{"text": "One."}, {"text": "Two."}]) as (home, environ, _log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="ends-1") as session:
+            session.run_turn("hi")
+            assert session.end("cli_close") and not session.end("user_exit")
+        db = sqlite3.connect(home.path / "state.db")
+        assert db.execute("SELECT end_reason FROM sessions WHERE id = 'ends-1'").fetchone() == ("cli_close",)
+        with Session.resume(home, "ends-1", environ=environ) as session:
+            row = db.execute("SELECT end_reason, ended_at FROM sessions WHERE id = 'ends-1'").fetchone()
+            assert row == (None, None)
+            session.run_turn("again")
+
+
+def test_undo_takes_back_whole_user_turns_and_the_next_request_forgets_them(tmp_path: Path) -> None:
+    """`/undo N`: the newest N user turns leave the conversation (inactive in the store, gone from the
+    next request, also after a resume); the oldest removed message comes back for the composer."""
+    steps = [{"text": "A."}, {"tool_calls": [{"name": "terminal", "arguments": {"command": "printf b"}}]},
+             {"text": "B."}, {"text": "C."}, {"text": "D."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="undo-1") as session:
+            for text in ("first", "second", "third"):
+                session.run_turn(text)
+            assert session.undo(2) == ("second", 6)
+            assert session.undo(5) is None
+        with Session.resume(home, "undo-1", environ=environ) as session:
+            session.run_turn("fourth")
+        db = sqlite3.connect(home.path / "state.db")
+        counts = db.execute("SELECT message_count, rewind_count FROM sessions WHERE id = 'undo-1'").fetchone()
+        last = bodies(log)[-1]["messages"]
+    assert [(m["role"], m["content"]) for m in last[1:]] == [("user", "first"), ("assistant", "A."), ("user", "fourth")]
+    assert counts == (4, 1)

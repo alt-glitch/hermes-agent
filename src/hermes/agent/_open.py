@@ -101,14 +101,20 @@ def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], 
 def surface(setup: Setup) -> ToolSurface:
     """Sync the bundled skills first: the skills index and the skill tools read the home's copy."""
     sync_bundled_skills(setup.home, config=setup.config, environ=setup.environ)
-    options = setup.options
-    return build_surface(SurfaceContext(
-        platform=options.platform, model=setup.route.model, provider=setup.route.provider, oneshot=options.oneshot,
-        config=setup.config, environ=setup.environ, enabled_toolsets=options.toolsets, packages=setup.packages))
+    options, child = setup.options, setup.options.child
+    built = build_surface(SurfaceContext(
+        platform=child.surface_platform if child else options.platform, model=setup.route.model,
+        provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
+        enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
+        packages=setup.packages))
+    if child is None:
+        return built
+    return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
 
 
-def pin(setup: Setup, session_id: str, cwd: Path, started: float) -> Pinned:
-    """Build the tool surface and the system prompt for a conversation started at *started*."""
+def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | None = None) -> Pinned:
+    """Build the tool surface and the system prompt for a conversation started at *started*, as
+    of *now* (a rebuild at a compaction; None: the start)."""
     options = setup.options
     with ThreadPoolExecutor(2) as side:
         # The toolchain probe spawns Pythons (~0.13 s); it overlaps the skills sync and the
@@ -121,7 +127,9 @@ def pin(setup: Setup, session_id: str, cwd: Path, started: float) -> Pinned:
             model=setup.route.model, provider=setup.route.provider, platform=options.platform,
             session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
             Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
-                   skip_context_files=options.ignore_rules, toolchain=probe.result() if probe else ""))
+                   skip_context_files=options.ignore_rules or options.child is not None,
+                   skip_memory=options.child is not None, toolchain=probe.result() if probe else "",
+                   now=Instant(now) if now is not None else None))
         return Pinned(tools, snapshot.text, version.result())
 
 
@@ -145,8 +153,12 @@ def _code_version() -> str:
         return "0.0.0"
 
 
-def limits(config: Config) -> Limits:
+def limits(config: Config, options: SessionOptions) -> Limits:
+    """`agent.max_turns`; a delegated child's budget is its own (`delegation.max_iterations`)."""
     raw = config.get("agent.max_turns")
+    if options.child is not None:
+        return Limits(max_iterations=options.child.max_iterations,
+                      max_retries=parse_int(config.get("agent.api_max_retries"), 3, lo=0))
     unlimited = raw is None or str(raw).strip().lower() in ("none", "unlimited", "inf")
     cap = 0 if unlimited else parse_int(raw, 0)
     return Limits(max_iterations=cap if cap > 0 else None,
@@ -162,12 +174,14 @@ def wire(message: MessageRecord) -> dict[str, Any]:
     return row
 
 
-def record(row: Mapping[str, Any], meta: RowMeta | None = None) -> MessageRecord:
+def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool = False) -> MessageRecord:
+    usage = meta.usage if meta else None
     return MessageRecord(
         role=row["role"], content=row.get("content"), timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),
         tool_name=meta.call.name if meta and meta.call else None, finish_reason=meta.finish if meta else None,
-        uid=meta.uid if meta else None)
+        uid=meta.uid if meta else None,
+        token_count=usage.prompt_tokens + usage.completion_tokens if usage else None, summary=summary)
 
 
 def _delta(usage: Usage | None) -> UsageDelta | None:

@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.model import AssistantTurn, ToolCall, Usage
+from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
 from hermes.tools import Status, ToolOutcome
 
 
@@ -64,9 +64,27 @@ class RowMeta:
 Sink = Callable[[Mapping[str, Any], RowMeta], None]
 
 
+def _canonical_calls(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    calls = row.get("tool_calls")
+    if not calls:
+        return row
+    sent = []
+    for call in calls:
+        function = call.get("function") if isinstance(call, Mapping) else None
+        text = function.get("arguments") if isinstance(function, Mapping) else None
+        canonical = canonical_arguments(text) if isinstance(text, str) else None
+        if isinstance(function, Mapping) and canonical is not None and canonical != text:
+            call = {**call, "function": {**function, "arguments": canonical}}
+        sent.append(call)
+    return {**row, "tool_calls": sent}
+
+
 class Transcript:
     def __init__(self, system: str, sink: Sink | None = None) -> None:
         self.system = system
+        # Appended to the system message of each request, never stored (a personality, the
+        # user's own system prompt): changing it changes no stored byte.
+        self.overlay = ""
         self._messages: list[dict[str, Any]] = []
         self._round: _Round | None = None
         self._sink = sink
@@ -103,10 +121,10 @@ class Transcript:
         The caller stores the same rows in the same step, so the sink is not called."""
         if self.pending():
             raise IllegalAppend("a compaction cannot run while tool calls are unanswered")
-        restored = Transcript.restore(system, rows)
-        if list(restored.messages) != [dict(row) for row in rows]:
+        rows = [dict(row) for row in rows]
+        if list(Transcript.restore(system, rows).messages) != rows:
             raise IllegalAppend("the compacted rows are not a valid conversation")
-        self.system, self._messages = system, list(restored._messages)
+        self.system, self._messages = system, rows
 
     def _restore_reply(self, row: Mapping[str, Any]) -> None:
         calls = tuple(ToolCall(str(c.get("id") or ""), str((c.get("function") or {}).get("name") or ""),
@@ -134,8 +152,10 @@ class Transcript:
         return tuple(self._messages)
 
     def wire(self) -> tuple[Mapping[str, Any], ...]:
-        """The request messages: system first, then every row as appended."""
-        return ({"role": "system", "content": self.system}, *self._messages)
+        """The request messages: system (with the overlay) first, then every row as appended, its
+        call arguments in canonical form (the rows keep the provider's own text, as stored)."""
+        system = f"{self.system}\n\n{self.overlay}".strip() if self.overlay else self.system
+        return ({"role": "system", "content": system}, *map(_canonical_calls, self._messages))
 
     def pending(self) -> tuple[str, ...]:
         return self._round.open_ids() if self._round else ()
