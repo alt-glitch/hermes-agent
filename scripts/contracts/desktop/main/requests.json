@@ -1,0 +1,131 @@
+{
+ "rest": [
+  "/api/audio/elevenlabs/voices",
+  "/api/audio/voice-live/status",
+  "/api/cloud/machines",
+  "/api/config/defaults",
+  "/api/config/schema",
+  "/api/cron/blueprints",
+  "/api/cron/jobs",
+  "/api/curator",
+  "/api/env",
+  "/api/learning/graph",
+  "/api/logs",
+  "/api/memory",
+  "/api/messaging/platforms",
+  "/api/model/auxiliary",
+  "/api/model/moa",
+  "/api/pairing",
+  "/api/profiles/default/soul",
+  "/api/providers/oauth",
+  "/api/status",
+  "/api/tools/terminal/backends",
+  "/api/tools/toolsets",
+  "/api/webhooks"
+ ],
+ "rpc": [
+  [
+   "billing.state",
+   {}
+  ],
+  [
+   "commands.catalog",
+   {
+    "profile": "default"
+   }
+  ],
+  [
+   "connectors.accounts",
+   {}
+  ],
+  [
+   "connectors.catalog",
+   {}
+  ],
+  [
+   "connectors.list",
+   {
+    "owner": {
+     "type": "account"
+    }
+   }
+  ],
+  [
+   "display.status",
+   {
+    "profile": "default"
+   }
+  ],
+  [
+   "free_tier.status",
+   {}
+  ],
+  [
+   "i18n.languages",
+   {}
+  ],
+  [
+   "mcp.servers.list",
+   {}
+  ],
+  [
+   "mcp.servers.status",
+   {}
+  ],
+  [
+   "pet.gallery",
+   {
+    "localOnly": true,
+    "profile": "default"
+   }
+  ],
+  [
+   "pet.info",
+   {
+    "profile": "default"
+   }
+  ],
+  [
+   "pet.info.meta",
+   {
+    "profile": "default"
+   }
+  ],
+  [
+   "plugins.manage",
+   {
+    "action": "list",
+    "profile": "default"
+   }
+  ],
+  [
+   "shared_metrics.status",
+   {
+    "profile": "default"
+   }
+  ],
+  [
+   "subagent.roster",
+   {}
+  ],
+  [
+   "subscription.state",
+   {}
+  ],
+  [
+   "vault.list",
+   {}
+  ],
+  [
+   "vault.sources",
+   {}
+  ],
+  [
+   "wake.status",
+   {
+    "client_capture": true,
+    "surface": "gui"
+   }
+  ]
+ ]
+}
