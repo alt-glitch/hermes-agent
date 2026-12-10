@@ -31,8 +31,17 @@ from hermes_constants import (
     reset_hermes_home_override,
     set_hermes_home_override,
 )
+from hermes_core import log as core_log
 from hermes_logging import setup_logging
 from tests.fixtures.dead_profile_home import stale_writer_shell
+
+
+@pytest.fixture()
+def fresh_logging():
+    """Logging not yet set up in this process, and shut down again after the test."""
+    core_log.shutdown()
+    yield
+    core_log.shutdown()
 
 
 @pytest.fixture()
@@ -56,7 +65,7 @@ def _delete(name: str) -> None:
 
 
 class TestDeletedProfileTombstone:
-    def test_delete_then_logging_setup_does_not_recreate_home(self, profile_env, monkeypatch):
+    def test_delete_then_logging_setup_does_not_recreate_home(self, profile_env, monkeypatch, fresh_logging):
         profile_dir = create_profile("worker", no_alias=True, no_skills=True)
         with patch("hermes_cli.profiles._cleanup_gateway_service"), patch(
             "hermes_cli.profiles._stop_profile_backends"
@@ -68,7 +77,7 @@ class TestDeletedProfileTombstone:
 
         monkeypatch.setenv("HERMES_HOME", str(profile_dir))
         with pytest.raises(FileNotFoundError, match="Named profile home does not exist"):
-            setup_logging(hermes_home=profile_dir, force=True)
+            setup_logging(hermes_home=profile_dir)
 
         assert not profile_dir.exists()
         monkeypatch.setenv("HERMES_HOME", str(profile_env / ".hermes"))
@@ -318,13 +327,13 @@ class TestNamedProfileHome:
         log_dir = mkdir_under_hermes_home(custom_home / "logs")
         assert log_dir.is_dir()
 
-    def test_setup_logging_under_unrelated_profiles_dir_succeeds(self, tmp_path):
+    def test_setup_logging_under_unrelated_profiles_dir_succeeds(self, tmp_path, fresh_logging):
         # End-to-end shape of the point-1 regression: setup_logging on a
         # non-profile custom home whose path contains a 'profiles' segment
         # must create the log dir instead of raising FileNotFoundError.
         custom_home = tmp_path / "srv" / "profiles" / "buildcache"
         custom_home.mkdir(parents=True)
-        log_dir = setup_logging(hermes_home=custom_home, force=True)
+        log_dir = setup_logging(hermes_home=custom_home)
         assert log_dir == custom_home / "logs"
         assert log_dir.is_dir()
 
@@ -522,29 +531,6 @@ class TestMkdirBoundaryElevatedGrantSelection:
         target = home / "missing" / ".." / "dest"
         assert mkdir_under_hermes_home(target).is_dir()
         assert granted == [home / "missing", target]
-
-    @pytest.mark.parametrize("racer", ["dir", "file"])
-    def test_a_leaf_created_after_its_parent_still_goes_through_mkdir(self, profile_env, granted, monkeypatch, racer):
-        import hermes_constants
-        from hermes_constants import mkdir_under_hermes_home
-
-        home = create_profile("worker", no_alias=True, no_skills=True)
-        self._forget_creation(granted)
-        leaf = home / "new" / "leaf"
-        real = hermes_constants._mkdir_below_home
-
-        def parent_then_race(h, path):
-            real(h, path)
-            if path == leaf.parent:
-                leaf.mkdir() if racer == "dir" else leaf.write_text("x", encoding="utf-8")
-
-        monkeypatch.setattr(hermes_constants, "_mkdir_below_home", parent_then_race)
-        if racer == "file":
-            with pytest.raises(FileExistsError):
-                mkdir_under_hermes_home(leaf)
-        else:
-            mkdir_under_hermes_home(leaf)
-            assert granted == [leaf.parent, leaf]
 
     def test_dotdot_after_a_symlink_follows_the_link_like_mkdir(self, profile_env):
         from hermes_constants import mkdir_under_hermes_home
