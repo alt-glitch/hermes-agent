@@ -17,6 +17,7 @@ import textwrap
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, assume, example, given, settings
@@ -238,8 +239,8 @@ def test_probes_and_signals_reach_only_the_recorded_incarnation(mutation: str, n
 
 # --- leases over real processes (GD-13, CRON-8, KB-4) ------------------------------------------
 
-def _python(script: str, *args: str, **kwargs: object) -> subprocess.Popen[str]:
-    return subprocess.Popen([sys.executable, "-c", script, *args], cwd=ROOT, text=True, **kwargs)  # type: ignore[call-overload]
+def _python(script: str, *args: str, **kwargs: Any) -> subprocess.Popen[str]:
+    return subprocess.Popen([sys.executable, "-c", script, *args], cwd=ROOT, text=True, **kwargs)
 
 
 def _record(owner: ProcessId) -> bytes:
@@ -336,7 +337,7 @@ def test_the_kernel_lock_alone_decides_who_holds(content: bytes) -> None:
             holder.kill()
             holder.wait()
             lease = proc.acquire(path)
-            assert lease, "a dead holder's lease was not free at once"
+            assert isinstance(lease, proc.Lease), "a dead holder's lease was not free at once"
             lease.release()
         finally:
             holder.kill()
@@ -371,7 +372,7 @@ def test_a_forked_child_never_keeps_a_dead_holders_lease(forks: int) -> None:
             holder.wait()
             assert all(c is not None and proc.pid_alive(c) for c in children)  # they outlive the holder
             lease = proc.acquire(path)
-            assert lease, "a forked child kept its dead parent's lease"
+            assert isinstance(lease, proc.Lease), "a forked child kept its dead parent's lease"
             lease.release()
         finally:
             holder.kill()
