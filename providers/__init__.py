@@ -48,7 +48,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hermes_cli.plugins import get_bundled_plugins_dir
 from providers.base import ProviderProfile
 
 logger = logging.getLogger(__name__)
@@ -122,8 +121,6 @@ _REGISTRATION_TARGET: ContextVar[_HomeLayer | None] = ContextVar("_provider_regi
 _COLLECT: ContextVar[list | None] = ContextVar("_provider_collect", default=None)
 _BUNDLED_IMPORT: ContextVar[bool] = ContextVar("_provider_bundled_import", default=False)
 
-# Repo-root ``plugins/model-providers/`` — populated at discovery time.
-_BUNDLED_PLUGINS_DIR = get_bundled_plugins_dir() / "model-providers"
 
 
 def _sync_auth_registry() -> None:
@@ -993,9 +990,13 @@ def _discover_providers() -> None:
 
 
 def _bundled_plugin_dirs() -> list[Path]:
-    if not _BUNDLED_PLUGINS_DIR.is_dir():
+    # Resolved at discovery, not import: ``import providers`` must not load the plugin host.
+    from hermes_cli.plugins import get_bundled_plugins_dir
+
+    root = get_bundled_plugins_dir() / "model-providers"
+    if not root.is_dir():
         return []
-    return [child for child in sorted(_BUNDLED_PLUGINS_DIR.iterdir())
+    return [child for child in sorted(root.iterdir())
             if child.is_dir() and not child.name.startswith(("_", "."))]
 
 
