@@ -11,7 +11,7 @@ Two request paths are pinned, each driving the REAL recovery code with only
 the HTTP boundary faked (a client that 400s once, then succeeds):
 
 * Classifier path (main conversation loop): ``classify_api_error`` +
-  ``_SERVER_INJECTED_PARAM_SENDERS`` (fixed in PR #91643). The registry is
+  ``providers.errors.SERVER_INJECTED_PARAM_SENDERS`` (fixed in PR #91643). The registry is
   walked at collection time, so adding a new injected param automatically
   extends coverage. The retry contract mirrors conversation_loop: retryable
   → resend identical request; non-retryable → abort.
@@ -29,11 +29,8 @@ from unittest.mock import patch
 
 import pytest
 
-from agent.error_classifier import (
-    FailoverReason,
-    _SERVER_INJECTED_PARAM_SENDERS,
-    classify_api_error,
-)
+from agent.error_classifier import FailoverReason, classify_api_error
+from providers.errors import SERVER_INJECTED_PARAM_SENDERS
 from agent.auxiliary_client import call_llm
 
 
@@ -50,7 +47,7 @@ class MockAPIError(Exception):
 # Path 1 — classifier path (main conversation loop contract)
 # ---------------------------------------------------------------------------
 
-REGISTRY_PARAMS = sorted(_SERVER_INJECTED_PARAM_SENDERS)
+REGISTRY_PARAMS = sorted(SERVER_INJECTED_PARAM_SENDERS)
 
 
 def _error_shapes(param):
@@ -136,7 +133,7 @@ class TestClassifierPathRegistryWalk:
     def test_sender_route_still_fails_fast(self, param):
         """When the current provider IS a deliberate sender of the param, the
         400 is a real request bug — it must stay a non-retryable format_error."""
-        sender = _SERVER_INJECTED_PARAM_SENDERS[param][0]
+        sender = SERVER_INJECTED_PARAM_SENDERS[param][0]
         err = MockAPIError(
             f"Unsupported parameter: '{param}'", status_code=400,
             body={"error": {"message": f"Unsupported parameter: '{param}'",
