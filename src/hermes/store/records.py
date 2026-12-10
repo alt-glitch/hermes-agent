@@ -20,6 +20,7 @@ class SessionRecord:
     billing_provider: str
     billing_base_url: str
     model_config: Mapping[str, Any] = field(default_factory=dict)
+    parent_session_id: str | None = None   # the session this one continues (compression)
 
 
 @dataclass(frozen=True, slots=True)

@@ -16,7 +16,6 @@ from typing import Any
 from hermes.core import platform
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool, parse_int
-
 from hermes.tools.exec import hints, output
 from hermes.tools.exec.local import run_shell
 from hermes.tools.files.paths import dumps, error
@@ -144,12 +143,14 @@ def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
     bash = platform.which("bash", platform.Search.for_child(ctx.environ, parent=ctx.environ), cwd=cwd) or "/bin/bash"
     marker = f"__HERMES_CWD_{uuid.uuid4().hex[:12]}__"
     done = run_shell(_script(command, cwd, marker, _snapshot(ctx)), bash=bash, cwd=cwd, env=ctx.environ,
-                     timeout=timeout)
+                     timeout=timeout, stop=lambda: ctx.cancel.is_set)
     ended, raw = _split_marker(done.output, marker)
     if ended and not workdir:
         ctx.state.extra[_CWD_KEY] = ended
     limit = parse_int(ctx.config.get("tool_output.max_bytes"), 50_000)
-    seen = output.shown(raw, command, f"\n[Command timed out after {timeout}s]" if done.timed_out else "", ctx,
+    note = ("\n[Command interrupted]" if done.interrupted
+            else f"\n[Command timed out after {timeout}s]" if done.timed_out else "")
+    seen = output.shown(raw, command, note, ctx,
                         limit=limit, enabled=parse_bool(ctx.config.get("security.redact_secrets"), True))
     return dumps(_result(command, cwd, done.returncode, seen, ended, fallback))
 

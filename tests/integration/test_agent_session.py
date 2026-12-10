@@ -14,7 +14,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-import pytest
 from tests.e2e.fake_provider import serve
 
 from hermes.agent import (
@@ -81,7 +80,6 @@ def test_interrupt_cuts_a_waiting_request(tmp_path: Path) -> None:
         assert [m["role"] for m in session.transcript.messages] == ["user"]
 
 
-@pytest.mark.xfail(strict=True, reason="the terminal handler does not watch ToolContext.cancel yet")
 def test_interrupt_kills_a_running_command_and_answers_its_call(tmp_path: Path) -> None:
     steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 30"}}]}]
     with provider(tmp_path, steps) as (home, environ, _log):

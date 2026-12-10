@@ -58,12 +58,12 @@ class SessionStore:
                              [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
             conn.execute(
                 "INSERT INTO sessions (id, source, created_source, user_id, model, model_config, system_prompt_hash,"
-                " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at,"
+                " parent_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (record.id, record.source, record.source, record.user_id, record.model,
                  json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
                  record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
-                 record.profile_name, tools_hash, record.started_at))
+                 record.profile_name, tools_hash, record.started_at, record.parent_session_id))
             _insert_message(conn, record.id, first, None)
 
         self.db.write(insert)
@@ -71,6 +71,15 @@ class SessionStore:
     def append(self, session_id: str, message: MessageRecord, usage: UsageDelta | None = None) -> int:
         """One row, and the usage of the model call that produced it, in one transaction."""
         return self.db.write(lambda conn: _insert_message(conn, session_id, message, usage))
+
+    def end(self, session_id: str, reason: str, at: float) -> bool:
+        """Mark the session ended; the first reason wins. False when it had already ended."""
+        def change(conn: sqlite3.Connection) -> bool:
+            cursor = conn.execute("UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL",
+                                  (at, reason, session_id))
+            return cursor.rowcount == 1
+
+        return self.db.write(change)
 
     def load(self, session_id: str) -> StoredSession | None:
         """The session to continue, or None when there is no such id. The prompt and tools[] are the
