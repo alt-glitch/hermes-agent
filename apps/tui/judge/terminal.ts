@@ -104,6 +104,15 @@ export class Pty {
     return { text, styled }
   }
 
+  /** Every line the emulator holds, scrollback first, and whether the alternate screen is up. */
+  async everything(): Promise<{ lines: string[]; alternate: boolean }> {
+    await this.flush()
+    const buffer = this.term.buffer.active
+    const lines: string[] = []
+    for (let y = 0; y < buffer.length; y++) lines.push(buffer.getLine(y)?.translateToString(true) ?? '')
+    return { lines, alternate: buffer.type === 'alternate' }
+  }
+
   /** The cursor's row and column, when the program shows it. */
   cursor(): { row: number; col: number } {
     const buffer = this.term.buffer.active

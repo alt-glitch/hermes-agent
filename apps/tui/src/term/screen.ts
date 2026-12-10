@@ -147,3 +147,35 @@ export function paint(prev: Frame | null, next: Frame): string {
   if (next.cursor !== null) out += `${ESC}[${next.cursor.row + 1};${next.cursor.col + 1}H${ESC}[?25h`
   return out
 }
+
+/**
+ * One row of a frame as bytes with no cursor movement, trailing default blanks left out (inline
+ * mode writes rows in the terminal's own flow). Ends with the style reset.
+ */
+export function rowBytes(frame: Frame, y: number): string {
+  let end = frame.cols
+  while (end > 0) {
+    const cell = frame.cells[y * frame.cols + end - 1]
+    if (cell === undefined || cell.ch !== ' ' || cell.style.bg !== undefined || cell.style.inverse) break
+    end--
+  }
+  let out = ''
+  let style: Style | null = null
+  let link = ''
+  for (let x = 0; x < end; x++) {
+    const cell = frame.cells[y * frame.cols + x]
+    if (cell === undefined || cell.w === 0) continue
+    if (style === null || !sameStyle(style, cell.style)) {
+      out += sgr(cell.style)
+      style = cell.style
+    }
+    const target = cell.style.link ?? ''
+    if (target !== link) {
+      out += `${ESC}]8;;${target}${ESC}\\`
+      link = target
+    }
+    out += cell.ch
+  }
+  if (link !== '') out += `${ESC}]8;;${ESC}\\`
+  return `${out}${ESC}[0m`
+}

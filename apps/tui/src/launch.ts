@@ -23,6 +23,10 @@ export interface Launch {
   readonly dashboard: boolean
   /** What the launcher handed over for OSC 7577 (program resume), or null when it reports nothing. */
   readonly resumeReport: ResumeReport | null
+  /** Native mode (`HERMES_TUI_NATIVE`, the launcher's `display.tui_native`): inline, no intro, no mouse. */
+  readonly native: boolean
+  /** Draw in the normal screen, not the alternate one (native, `HERMES_TUI_INLINE`, Termux). */
+  readonly inline: boolean
 }
 
 /** The launcher's OSC 7577 facts: the pane's token, its own pid, and the argv that brings this home back. */
@@ -58,6 +62,16 @@ function parseResumeReport(env: NodeJS.ProcessEnv): ResumeReport | null {
 }
 
 const truthy = (value: string | undefined): boolean => /^(?:1|true|yes|on)$/i.test((value ?? '').trim())
+const falsy = (value: string | undefined): boolean => /^(?:0|false|no|off)$/i.test((value ?? '').trim())
+const toggle = (value: string | undefined): boolean | null =>
+  truthy(value) ? true : falsy(value) ? false : null
+
+/** Termux turns its own defaults on (inline) unless `HERMES_TUI_TERMUX_MODE` says otherwise. */
+function termux(env: NodeJS.ProcessEnv): boolean {
+  const inTermux =
+    (env['TERMUX_VERSION'] ?? '') !== '' || (env['PREFIX'] ?? '').includes('/data/data/com.termux/files/usr')
+  return inTermux && (toggle(env['HERMES_TUI_TERMUX_MODE']) ?? true)
+}
 
 export class LaunchError extends Error {}
 
@@ -107,6 +121,8 @@ export function parseLaunch(
     kitty: env['TERM'] === 'xterm-kitty' || (env['KITTY_WINDOW_ID'] ?? '') !== '',
     dashboard: truthy(env['HERMES_TUI_DASHBOARD']),
     resumeReport: parseResumeReport(env),
+    native: truthy(env['HERMES_TUI_NATIVE']),
+    inline: truthy(env['HERMES_TUI_NATIVE']) || (toggle(env['HERMES_TUI_INLINE']) ?? termux(env)),
   })
 }
 

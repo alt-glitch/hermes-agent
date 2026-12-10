@@ -26,7 +26,10 @@ function main(): void {
     process.exitCode = 2
     return
   }
-  const terminal = new Terminal({ stdin: process.stdin, stdout: process.stdout })
+  const terminal = new Terminal(
+    { stdin: process.stdin, stdout: process.stdout },
+    { inline: launch.inline, clearOnExit: launch.native },
+  )
   let app: App | null = null
   const backend = new Backend(
     {

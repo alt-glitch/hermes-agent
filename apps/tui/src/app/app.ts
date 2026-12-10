@@ -28,6 +28,7 @@ import { Speed } from '../model/speed'
 import { Transcript } from '../model/transcript'
 import { busy, step, type Turn, type TurnMove } from '../model/turn'
 import type { InputEvent, Key } from '../term/input'
+import { InlineWriter } from '../term/inline'
 import { Frame, paint } from '../term/screen'
 import type { Terminal } from '../term/terminal'
 import type { Backend, Connection } from '../wire/backend'
@@ -38,7 +39,7 @@ import { lookup, type Action, type Context } from './bindings'
 import { runSlash } from './commands'
 import { offered, paletteItems, type Item } from './palette'
 import { Reports, type Outcome, type ReportState } from './reports'
-import { draw } from './layout'
+import { draw, drawInline } from './layout'
 import { PLACEHOLDERS } from '../view/chrome'
 
 export interface Facts {
@@ -119,6 +120,8 @@ export class App {
   /** Sessions the backend has stored (a resume record names only those). */
   private readonly stored = new Set<string>()
   private previous: Frame | null = null
+  /** Inline mode's writer (the normal screen and its scrollback), or null for the full screen. */
+  private readonly inline: InlineWriter | null
   private scheduled = false
   private ticker: ReturnType<typeof setInterval> | null = null
   private unfollow: (() => void) | null = null
@@ -132,6 +135,7 @@ export class App {
   ) {
     this.history = new History(join(launch.home, '.hermes_history'))
     this.reports = new Reports(launch, bytes => this.term.write(bytes))
+    this.inline = launch.inline ? new InlineWriter() : null
     this.theme = launch.theme === 'light' ? LIGHT : DARK
   }
 
@@ -157,10 +161,14 @@ export class App {
     this.scheduled = true
     setImmediate(() => {
       this.scheduled = false
-      const frame = new Frame(this.term.cols, this.term.rows)
-      draw(this, frame)
-      this.term.write(paint(this.previous, frame))
-      this.previous = frame
+      if (this.inline !== null) {
+        this.term.write(this.inline.draw(drawInline(this, this.term.cols), this.term.cols, this.term.rows))
+      } else {
+        const frame = new Frame(this.term.cols, this.term.rows)
+        draw(this, frame)
+        this.term.write(paint(this.previous, frame))
+        this.previous = frame
+      }
       this.reports.update(this.reportState())
     })
   }
@@ -838,6 +846,7 @@ export class App {
     if (this.ticker !== null) clearInterval(this.ticker)
     this.unfollow?.()
     this.reports.close(userQuit)
+    if (this.inline !== null) this.term.write(this.inline.finish())
     this.term.leave()
     this.backend.stop()
     this.exit(code)

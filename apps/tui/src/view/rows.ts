@@ -174,12 +174,29 @@ function promptLike(r: Row | undefined): boolean {
   return r?.kind === 'user' || (r?.kind === 'note' && r.tone === 'clarify')
 }
 
+/** A row's lines, and whether they can still change (inline mode prints final ones once). */
+export interface Block {
+  readonly lines: readonly Line[]
+  readonly final: boolean
+}
+
+/** A row draws its last lines: a stored reply with no tool running, or any row a later one follows. */
+function settled(row: Row, last: boolean): boolean {
+  if (!last) return true
+  if (row.kind === 'assistant') return row.stored && row.tools.every(tool => tool.status !== 'running')
+  return row.kind === 'note'
+}
+
 /** Lines of all rows, top to bottom, cached per row. */
 export class RowsView {
   private cache = new Map<string, { key: string; lines: Line[] }>()
 
   lines(rows: readonly Row[], ctx: RowContext): Line[] {
-    const out: Line[] = []
+    return this.blocks(rows, ctx).flatMap(block => block.lines)
+  }
+
+  blocks(rows: readonly Row[], ctx: RowContext): Block[] {
+    const out: Block[] = []
     const next = new Map<string, { key: string; lines: Line[] }>()
     let seenUser = false
     let previous: Row | undefined
@@ -203,7 +220,7 @@ export class RowsView {
       else lines = noteLines(row, ctx, gap)
       next.set(row.id, { key, lines })
       if (promptLike(row)) seenUser = true
-      out.push(...lines)
+      out.push({ lines, final: settled(row, row === rows[rows.length - 1]) })
       if (lines.length > 0) previous = row // a row that draws nothing does not separate its neighbours
     }
     this.cache = next

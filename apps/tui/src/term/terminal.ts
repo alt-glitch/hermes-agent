@@ -6,22 +6,38 @@
 import { InputParser, type InputEvent } from './input'
 
 const ESC = '\x1b'
-const ENTER = [
-  `${ESC}[?1049h`, // alternate screen
-  `${ESC}[2J${ESC}[H${ESC}[3J`,
-  `${ESC}[?25l`,
-  `${ESC}[?2004h`, // bracketed paste
-  `${ESC}[?1004h`, // focus reports
-  `${ESC}[?1000h${ESC}[?1002h${ESC}[?1006h`, // mouse buttons, drag and wheel, SGR coordinates
-].join('')
-const LEAVE = [
-  `${ESC}[?1006l${ESC}[?1002l${ESC}[?1000l`,
-  `${ESC}[?1004l`,
-  `${ESC}[?2004l`,
-  `${ESC}[0m`,
-  `${ESC}[?25h`,
-  `${ESC}[?1049l`,
-].join('')
+
+/** How the UI holds the screen: the alternate screen with the mouse (the default), or inline. */
+export interface ScreenMode {
+  readonly inline: boolean
+  /** Native mode leaves its frame in the normal screen: wipe it at exit for a clean shell prompt. */
+  readonly clearOnExit: boolean
+}
+
+const FULLSCREEN: ScreenMode = { inline: false, clearOnExit: false }
+
+function enterBytes(mode: ScreenMode): string {
+  return [
+    mode.inline ? '' : `${ESC}[?1049h${ESC}[2J${ESC}[H${ESC}[3J`, // alternate screen, cleared
+    `${ESC}[?25l`,
+    `${ESC}[?2004h`, // bracketed paste
+    `${ESC}[?1004h`, // focus reports
+    // Mouse buttons, drag and wheel with SGR coordinates; inline leaves the mouse to the terminal.
+    mode.inline ? '' : `${ESC}[?1000h${ESC}[?1002h${ESC}[?1006h`,
+  ].join('')
+}
+
+function leaveBytes(mode: ScreenMode): string {
+  return [
+    mode.inline ? '' : `${ESC}[?1006l${ESC}[?1002l${ESC}[?1000l`,
+    `${ESC}[?1004l`,
+    `${ESC}[?2004l`,
+    `${ESC}[0m`,
+    `${ESC}[?25h`,
+    mode.inline ? '' : `${ESC}[?1049l`,
+    mode.clearOnExit ? `${ESC}[2J${ESC}[H` : '',
+  ].join('')
+}
 
 /** How long input must be quiet before a lone Esc counts as the Esc key. */
 const ESCAPE_MS = 50
@@ -39,7 +55,10 @@ export class Terminal {
   private onResize: () => void = () => {}
   private readonly restore = (): void => this.leave()
 
-  constructor(private readonly io: TerminalIo) {}
+  constructor(
+    private readonly io: TerminalIo,
+    readonly mode: ScreenMode = FULLSCREEN,
+  ) {}
 
   get cols(): number {
     return this.io.stdout.columns || 80
@@ -58,7 +77,7 @@ export class Terminal {
     this.io.stdin.resume()
     this.io.stdout.on('resize', this.resized)
     process.on('exit', this.restore)
-    this.io.stdout.write(ENTER)
+    this.io.stdout.write(enterBytes(this.mode))
   }
 
   write(bytes: string): void {
@@ -73,7 +92,7 @@ export class Terminal {
     this.io.stdout.off('resize', this.resized)
     process.off('exit', this.restore)
     try {
-      this.io.stdout.write(LEAVE)
+      this.io.stdout.write(leaveBytes(this.mode))
       this.io.stdin.setRawMode(false)
     } catch {
       // the terminal is gone (hang-up): nothing to restore
