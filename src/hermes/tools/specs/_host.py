@@ -57,11 +57,11 @@ def module_findable(name: str) -> bool:
 
 
 def extra_available(ctx: SurfaceContext, extra: str) -> bool:
-    return ctx.packages.extra_available(extra)
+    return ctx.packages.available(extra)
 
 
 def extra_supported(ctx: SurfaceContext, extra: str) -> bool:
-    return ctx.packages.extra_supported(extra)
+    return ctx.packages.supported(extra)
 
 
 def lazy_installs_allowed(ctx: SurfaceContext) -> bool:

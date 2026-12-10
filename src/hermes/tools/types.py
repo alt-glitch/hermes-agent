@@ -30,18 +30,18 @@ def resolve_ref(ref: Ref) -> Callable[..., Any]:
 
 
 class Provisioner(Protocol):
-    """Optional packages the tools may use (`pm`, the runtime provisioner, answers these)."""
+    """Optional packages ("extras") the tools may use. `pm`'s `Extras` has this shape."""
 
-    def extra_available(self, extra: str) -> bool:
-        """The extra's packages are importable now. Cheap and side-effect free."""
+    def available(self, name: str) -> bool:
+        """The extra is installed and importable now. Cheap and side-effect free."""
         ...
 
-    def extra_supported(self, extra: str) -> bool:
-        """The extra can be installed on this machine (its platform gate is open)."""
+    def supported(self, name: str) -> bool:
+        """The extra can be installed on this machine (its platform gate admits it)."""
         ...
 
-    def ensure(self, package: str) -> None:
-        """Install *package* now if it is missing; raises with the reason when it cannot."""
+    def ensure(self, name: str) -> None:
+        """Install the extra now if it is missing; raises with the reason when it cannot."""
         ...
 
 
@@ -51,18 +51,18 @@ class ProvisioningUnavailable(Exception):
 
 @dataclass(frozen=True, slots=True)
 class NoProvisioner:
-    """The answers while `pm` is not in the tree: no extra is installed, every extra counts as
+    """The answers while `pm` is not wired in: no extra is installed, every extra counts as
     installable on this machine (no platform gate is known, which is `pm`'s own reading of a
     missing gate), and installing fails with a plain message."""
 
-    def extra_available(self, extra: str) -> bool:
+    def available(self, name: str) -> bool:
         return False
 
-    def extra_supported(self, extra: str) -> bool:
+    def supported(self, name: str) -> bool:
         return True
 
-    def ensure(self, package: str) -> None:
-        raise ProvisioningUnavailable(f"cannot install {package}: package provisioning is not in this build yet")
+    def ensure(self, name: str) -> None:
+        raise ProvisioningUnavailable(f"cannot install {name}: package provisioning is not in this build yet")
 
 
 @dataclass(frozen=True, slots=True)
