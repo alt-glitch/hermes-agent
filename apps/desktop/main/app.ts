@@ -41,6 +41,7 @@ import { TrayMode } from './tray.ts'
 import { toggleDevTools, Windows } from './windows.ts'
 import type { RendererSource } from './windows.ts'
 import { windowFeatures } from './windows/features.ts'
+import { workspaceFeatures } from './workspace/index.ts'
 
 export interface Launches {
   /** Registers the handler for launches handed over by later starts (and macOS `open-url`). */
@@ -122,6 +123,7 @@ export async function start(
     requestQuit: () => lifecycle.requestQuit(),
     onWindowClosed: windowId => {
       lifecycle.forgetWindow(windowId)
+      workspace.forgetWindow(windowId)
       if (windows.main === null) deepLinks.reset()
     },
     onZoom: level => void settings.set({ zoomLevel: level }).then(applySettings),
@@ -152,6 +154,18 @@ export async function start(
   const editing = new Editing({
     contentsOf: caller => windows.window(caller.windowId)?.webContents ?? null,
     isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
+  })
+  const workspace = workspaceFeatures({
+    children,
+    log,
+    env: childEnv,
+    userData: app.getPath('userData'),
+    home: homedir(),
+    platform,
+    appRoot,
+    version: app.getVersion(),
+    window: windowId => windows.window(windowId),
+    pushTo: (windowId, channel, payload) => windows.pushTo(windowId, channel, payload),
   })
   const resourcesPath = app.isPackaged ? process.resourcesPath : null
   // A tree run (not packaged) runs the tree's own Hermes when it has one: apps/desktop -> repository.
@@ -295,6 +309,7 @@ export async function start(
           ...preferencesHandlers(preferences, snapshot => windows.broadcast('prefs.changed', snapshot)),
           ...editing.handlers(),
           ...features.handlers,
+          ...workspace.handlers,
         },
       ),
       event => windows.trust(event),
@@ -335,6 +350,7 @@ export async function start(
   lifecycle.onTeardown('launch', () =>
     writeRecord(context.remedyPath, context.remedy.on({ kind: 'quit' }).record),
   )
+  lifecycle.onTeardown('workspace', () => workspace.close())
   lifecycle.onTeardown('shortcuts', () => features.chords.releaseAll())
   lifecycle.onTeardown('tray', () => tray.destroy())
   lifecycle.onTeardown('updates', () => updater.stop())

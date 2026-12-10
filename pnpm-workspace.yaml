@@ -35,3 +35,6 @@ minimumReleaseAgeExclude:
 allowBuilds:
   # Copies Squirrel.Windows vendor files; we ship MSIX, never Squirrel.
   electron-winstaller: false
+  # The embedded terminal's PTY (main/workspace/pty-host.ts): its install script uses the
+  # shipped prebuild or compiles the N-API binding with node-gyp; nothing else runs.
+  node-pty@1.1.0: true

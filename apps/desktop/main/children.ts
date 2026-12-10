@@ -79,10 +79,19 @@ export class ChildRegistry {
     return [...this.#children.values()]
   }
 
-  /** Starts and records a child, or throws `SpawnRefused` once the registry is closed. */
-  spawn(label: string, command: string, args: readonly string[], options: ChildOptions = {}): Child {
+  /**
+   * Starts and records a child, or throws `SpawnRefused` once the registry is closed. `spawner`
+   * starts a different kind of process (an Electron utility process) under the same rules.
+   */
+  spawn(
+    label: string,
+    command: string,
+    args: readonly string[],
+    options: ChildOptions = {},
+    spawner: Spawner = this.#spawner,
+  ): Child {
     if (!this.#open) throw new SpawnRefused(label)
-    const child: Child = { id: this.#nextId++, label, process: this.#spawner(command, args, options) }
+    const child: Child = { id: this.#nextId++, label, process: spawner(command, args, options) }
     this.#children.set(child.id, child)
     void child.process.exited.then(() => this.#children.delete(child.id))
     return child

@@ -1,6 +1,8 @@
 /** fast-check generators built from a schema's `node`: values it accepts, and near misses it refuses. */
 
 import fc from 'fast-check'
+import { FILE_NAME } from '../../ipc/features/fs.ts'
+import { BRANCH, REVISION } from '../../ipc/features/git.ts'
 import type { Node } from '../../ipc/schema.ts'
 
 /** Values the schema accepts. Patterned strings come from a small set of known matches. */
@@ -50,6 +52,9 @@ const SAMPLES: readonly (readonly [RegExp, readonly string[]])[] = [
     /^[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}'\u2019-]*[\p{L}\p{M}\p{N}])?$/u,
     ['hermes', "don't", 'naïve', 'x-ray', 'Zürich2'],
   ],
+  [FILE_NAME, ['b.txt', 'New Folder', '.env', '..x']],
+  [BRANCH, ['main', 'feature/x', 'hermes/work-1', 'v1.2']],
+  [REVISION, ['HEAD', 'HEAD~1', 'origin/main', 'a1b2c3d']],
   [
     /^data:image\/(png|jpeg|webp|gif);base64,/,
     ['data:image/png;base64,iVBORw0KGgo=', 'data:image/gif;base64,R0lG'],
