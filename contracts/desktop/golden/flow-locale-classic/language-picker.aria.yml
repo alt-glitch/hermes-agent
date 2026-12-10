@@ -1,0 +1,214 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Close"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Close settings"
+- complementary:
+  - button "Model":
+    - img
+    - text: Model
+  - 'button "Expand: Model"'
+  - button "Chat":
+    - img
+    - text: Chat
+  - 'button "Expand: Chat"'
+  - button "Appearance":
+    - img
+    - text: Appearance
+  - 'button "Collapse: Appearance" [expanded]'
+  - button "General":
+    - img
+    - text: General
+  - button "Theme":
+    - img
+    - text: Theme
+  - button "Typography":
+    - img
+    - text: Typography
+  - button "Window & layout":
+    - img
+    - text: Window & layout
+  - button "Chat display":
+    - img
+    - text: Chat display
+  - button "Pet":
+    - img
+    - text: Pet
+  - button "Workspace":
+    - img
+    - text: Workspace
+  - 'button "Expand: Workspace"'
+  - button "Safety":
+    - img
+    - text: Safety
+  - 'button "Expand: Safety"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Expand: Browser"'
+  - button "Passwords & Logins":
+    - img
+    - text: Passwords & Logins
+  - 'button "Expand: Passwords & Logins"'
+  - button "Memory & Context":
+    - img
+    - text: Memory & Context
+  - 'button "Expand: Memory & Context"'
+  - button "Voice":
+    - img
+    - text: Voice
+  - 'button "Expand: Voice"'
+  - button "Advanced":
+    - img
+    - text: Advanced
+  - 'button "Expand: Advanced"'
+  - button "Notifications":
+    - img
+    - text: Notifications
+  - 'button "Expand: Notifications"'
+  - button "Billing":
+    - img
+    - text: Billing
+  - 'button "Expand: Billing"'
+  - button "Providers":
+    - img
+    - text: Providers
+  - 'button "Expand: Providers"'
+  - button "Gateways":
+    - img
+    - text: Gateways
+  - 'button "Expand: Gateways"'
+  - button "Web access":
+    - img
+    - text: Web access
+  - button "Keyboard Shortcuts":
+    - img
+    - text: Keyboard Shortcuts
+  - 'button "Expand: Keyboard Shortcuts"'
+  - button "Tools & Keys":
+    - img
+    - text: Tools & Keys
+  - 'button "Expand: Tools & Keys"'
+  - button "Sessions":
+    - img
+    - text: Sessions
+  - 'button "Expand: Sessions"'
+  - button "Backup & Transfer":
+    - img
+    - text: Backup & Transfer
+  - button "Plugins"
+  - button "About":
+    - img
+    - text: About
+  - 'button "Expand: About"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "Appearance":
+    - button "Settings"
+    - text: Appearance General
+  - img
+  - textbox "Search appearance…"
+  - text: Redesigned interface Use the new navigation, sidebar, and chat layout. Turn off to restore the classic interface.
+  - switch "Redesigned interface"
+  - text: Language Choose the language for the desktop interface.
+  - button "Switch language" [expanded]:
+    - img
+    - text: English
+    - img
+  - text: Intro Splash The logo and prompt shown on an empty chat.
+  - switch "Intro Splash" [checked]
+  - text: Model Pricing Show input, output, and cache-read prices per million tokens in the model picker.
+  - switch "Model Pricing"
+  - text: Reopen Last Chat on Launch When enabled, the app reopens your most recent chat on cold start. Turn off to always start with a fresh new chat.
+  - switch "Reopen Last Chat on Launch" [checked]
+  - text: In-App Tips Occasional hints from the app and Hermes. Each tip appears once. Turns off automatically after your first 30 days; you can turn it back on.
+  - switch "In-App Tips" [checked]
+  - text: Guided Tours Let Hermes spotlight each step as it guides you through the app. Turns off automatically after your first 30 days; you can turn it back on.
+  - switch "Guided Tours" [checked]
+- button "Search Ctrl K":
+  - img
+  - text: Search Ctrl K
+- region "Notifications"
+- region "Notifications"
+- dialog:
+  - combobox [expanded]
+  - listbox "Suggestions":
+    - option "English en" [selected]
+    - option "简体中文 zh"
+    - option "繁體中文 zh-hant"
+    - option "日本語 ja"
+    - option "العربية ar"
+    - option "Русский ru"
+    - option "Français fr"
+    - option "Deutsch de"
+    - option "Español es"

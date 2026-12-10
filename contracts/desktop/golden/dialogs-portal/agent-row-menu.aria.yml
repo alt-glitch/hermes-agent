@@ -1,0 +1,30 @@
+- navigation "Hermes"
+- region "Pinned":
+  - status
+- region "Agents":
+  - group "Hermes machine": Connected
+  - group "Hermes · Hermes machine":
+    - status
+- status
+- status
+- 'menu "Agent actions: Hermes · Hermes machine"':
+  - menuitem "View and manage agent"
+  - menuitem "New project"
+  - menuitem "New window"
+  - menuitem "Export agent…"
+  - separator
+  - menuitem "Open in new tab"
+  - menuitem "Open recent session" [disabled]
+  - menuitem "Pin to top"
+  - menuitem "Edit…"
+  - menuitem "Manage groups…"
+  - menuitem "Move to section"
+  - separator
+  - menuitem "Open Screen"
+  - menuitemcheckbox "Auto-open Screen"
+  - menuitemcheckbox "Activity notifications"
+  - separator
+  - menuitem "Move up" [disabled]
+  - menuitem "Move down"
+  - separator
+  - menuitem "Hide from chat list"

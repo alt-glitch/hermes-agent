@@ -1,0 +1,26 @@
+- navigation "Hermes"
+- region "Pinned":
+  - status
+- region "Agents":
+  - group "Hermes machine": Connected
+  - group "Hermes · Hermes machine":
+    - status
+- status
+- status
+- 'menu "Effort: Med"':
+  - text: Effort · Sonnet 5
+  - separator
+  - text: Options
+  - menuitem "Thinking":
+    - text: Thinking
+    - switch [checked]
+  - separator
+  - text: Effort
+  - group:
+    - menuitemradio "Minimal"
+    - menuitemradio "Low"
+    - menuitemradio "Medium" [checked]
+    - menuitemradio "High"
+    - menuitemradio "Extra High"
+    - menuitemradio "Max"
+    - menuitemradio "Ultra"

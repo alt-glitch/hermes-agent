@@ -1,0 +1,31 @@
+- navigation "Hermes"
+- status
+- dialog "コマンドパレット":
+  - heading "コマンドパレット" [level=2]
+  - button "戻る / 設定"
+  - combobox [expanded]
+  - listbox "Suggestions":
+    - group "設定":
+      - option "モデル" [selected]
+      - option "チャット"
+      - option "外観"
+      - option "ワークスペース"
+      - option "安全性"
+      - option "Browser"
+      - option "メモリとコンテキスト"
+      - option "音声"
+      - option "詳細"
+      - option "アカウントとプラン"
+      - option "アカウント"
+      - option "API キー"
+      - option "マシン"
+      - option "ツール"
+      - option "設定"
+      - option "カスタム"
+      - option "チャットと履歴"
+      - option "使用状況"
+      - option "システム"
+      - option "プラグイン"
+      - option "情報とアップデート"
+      - option "Back up this agent"
+      - option "Transfer to Hermes Cloud"

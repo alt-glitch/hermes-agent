@@ -1,0 +1,25 @@
+{
+  "name": "no-provider-classic",
+  "description": "No model provider configured yet: the setup path, classic shell.",
+  "seed": "base",
+  "seedPatch": {
+    "providers": []
+  },
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light",
+    "firstRun": true
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "chat",
+      "description": "Chat route with no provider configured."
+    }
+  ]
+}

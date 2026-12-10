@@ -1,0 +1,22 @@
+{
+  "name": "window-overlay-classic",
+  "description": "Pet overlay window. (classic shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light",
+    "window": "overlay"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "overlay",
+      "description": "Pet overlay window."
+    }
+  ]
+}

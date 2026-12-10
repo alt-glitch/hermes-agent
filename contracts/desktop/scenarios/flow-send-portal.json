@@ -1,0 +1,141 @@
+{
+  "name": "flow-send-portal",
+  "description": "Send a prompt and stream a reply with reasoning, a tool call and text, portal shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "How many tests are in the repo?"
+    },
+    {
+      "do": "capture",
+      "name": "composer-filled",
+      "description": "Composer holds a typed prompt."
+    },
+    {
+      "do": "press",
+      "key": "Enter"
+    },
+    {
+      "do": "capture",
+      "name": "sent",
+      "description": "Prompt sent, waiting for the agent."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.started",
+        "turn": "t1"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "reasoning.delta",
+        "turn": "t1",
+        "text": "I should count the test files. "
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "reasoning.delta",
+        "turn": "t1",
+        "text": "A quick search will do."
+      }
+    },
+    {
+      "do": "capture",
+      "name": "reasoning",
+      "description": "Reasoning streams in."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.started",
+        "turn": "t1",
+        "id": "tool-1",
+        "name": "search_files",
+        "args": {
+          "pattern": "test_*.py",
+          "path": "."
+        }
+      }
+    },
+    {
+      "do": "capture",
+      "name": "tool-running",
+      "description": "A tool call is running."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.completed",
+        "turn": "t1",
+        "id": "tool-1",
+        "name": "search_files",
+        "result": "Found 42 files",
+        "status": "ok",
+        "durationMs": 1200
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 0,
+        "text": "There are **42** test files"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "streaming",
+      "description": "Tool result shown, reply text streaming."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 27,
+        "text": " under `tests/`."
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.completed",
+        "turn": "t1",
+        "text": "There are **42** test files under `tests/`."
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "session.title",
+        "title": "Counting tests"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "done",
+      "description": "Turn complete with a title."
+    }
+  ]
+}

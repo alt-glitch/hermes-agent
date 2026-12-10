@@ -1,0 +1,38 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Continue from another app":
+  - heading "Continue from another app" [level=1]
+  - paragraph: Bring a conversation into Hermes and pick up where you left off.
+  - text: Reading from hermes-host Import into default
+  - complementary:
+    - button "All" [pressed]
+    - button "Claude Code"
+    - button "Codex"
+    - text: No conversations found Claude Code and Codex chats on this machine will appear here.
+  - main: A conversation worth continuing Choose a chat to read its history before bringing it into Hermes.
+- button "Refresh"
+- button "Close"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

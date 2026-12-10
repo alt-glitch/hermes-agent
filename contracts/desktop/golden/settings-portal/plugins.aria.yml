@@ -1,0 +1,38 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Plugins
+  - heading "Plugins" [level=1]
+  - paragraph: Options that installed plugins add. Each plugin gets its own page, and some add sub-pages under it.
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - text: No plugin has settings yet.
+  - link "Manage plugins":
+    - /url: "#/capabilities?tab=plugins"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

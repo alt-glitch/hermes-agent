@@ -1,0 +1,203 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Close"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Close settings"
+- complementary:
+  - button "Model":
+    - img
+    - text: Model
+  - 'button "Expand: Model"'
+  - button "Chat":
+    - img
+    - text: Chat
+  - 'button "Expand: Chat"'
+  - button "Appearance":
+    - img
+    - text: Appearance
+  - 'button "Expand: Appearance"'
+  - button "Workspace":
+    - img
+    - text: Workspace
+  - 'button "Expand: Workspace"'
+  - button "Safety":
+    - img
+    - text: Safety
+  - 'button "Expand: Safety"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Expand: Browser"'
+  - button "Passwords & Logins":
+    - img
+    - text: Passwords & Logins
+  - 'button "Expand: Passwords & Logins"'
+  - button "Memory & Context":
+    - img
+    - text: Memory & Context
+  - 'button "Expand: Memory & Context"'
+  - button "Voice":
+    - img
+    - text: Voice
+  - 'button "Expand: Voice"'
+  - button "Advanced":
+    - img
+    - text: Advanced
+  - 'button "Collapse: Advanced" [expanded]'
+  - button "Desktop & startup":
+    - img
+    - text: Desktop & startup
+  - button "Agent limits":
+    - img
+    - text: Agent limits
+  - button "Tool access":
+    - img
+    - text: Tool access
+  - button "Terminal backend":
+    - img
+    - text: Terminal backend
+  - button "Output limits":
+    - img
+    - text: Output limits
+  - button "Notifications":
+    - img
+    - text: Notifications
+  - 'button "Expand: Notifications"'
+  - button "Billing":
+    - img
+    - text: Billing
+  - 'button "Expand: Billing"'
+  - button "Providers":
+    - img
+    - text: Providers
+  - 'button "Expand: Providers"'
+  - button "Gateways":
+    - img
+    - text: Gateways
+  - 'button "Expand: Gateways"'
+  - button "Web access":
+    - img
+    - text: Web access
+  - button "Keyboard Shortcuts":
+    - img
+    - text: Keyboard Shortcuts
+  - 'button "Expand: Keyboard Shortcuts"'
+  - button "Tools & Keys":
+    - img
+    - text: Tools & Keys
+  - 'button "Expand: Tools & Keys"'
+  - button "Sessions":
+    - img
+    - text: Sessions
+  - 'button "Expand: Sessions"'
+  - button "Backup & Transfer":
+    - img
+    - text: Backup & Transfer
+  - button "Plugins"
+  - button "About":
+    - img
+    - text: About
+  - 'button "Expand: About"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "Advanced":
+    - button "Settings"
+    - text: Advanced Desktop & startup
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - img
+  - textbox "Search advanced…"
+  - text: Keep computer awake Stop this machine from sleeping. "While working" holds it only while a turn is in flight, so overnight runs survive without pinning the laptop awake all week. The display can still dim.
+  - button "Off"
+  - button "While working" [pressed]
+  - button "Always"
+  - text: Disable F12 DevTools Block F12 from opening Developer Tools. Ctrl+Shift+I (or Cmd+Opt+I on Mac) still works.
+  - switch "Disable F12 DevTools"
+  - text: Always open links in external browser Open every link you click in your system browser instead of the in-app browser. "Open in in-app browser" in the right-click menu still works.
+  - switch "Always open links in external browser"
+  - text: Quick Entry Summon a small composer from anywhere with a global shortcut and fire a prompt without opening Hermes.
+  - switch "Quick Entry" [checked]
+  - text: Quick Entry shortcut Needs at least one modifier, e.g. CommandOrControl+Shift+Space. Shortcut is active.
+  - textbox "Quick Entry shortcut":
+    - /placeholder: CommandOrControl+Shift+Space
+    - text: CommandOrControl+Shift+Space
+  - text: Run onboarding again Open a new setup chat that walks through the first-run steps with your current model.
+  - button "Run again"
+  - text: In-App Update Local Changes When Hermes updates itself from the app (no terminal prompt), keep local source edits (stash) or throw them away (discard). Terminal updates always ask.
+  - combobox: Stash
+- button "Search Ctrl K":
+  - img
+  - text: Search Ctrl K
+- region "Notifications"
+- region "Notifications"

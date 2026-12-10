@@ -1,0 +1,184 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Close"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Close settings"
+- complementary:
+  - button "Model":
+    - img
+    - text: Model
+  - 'button "Expand: Model"'
+  - button "Chat":
+    - img
+    - text: Chat
+  - 'button "Expand: Chat"'
+  - button "Appearance":
+    - img
+    - text: Appearance
+  - 'button "Expand: Appearance"'
+  - button "Workspace":
+    - img
+    - text: Workspace
+  - 'button "Expand: Workspace"'
+  - button "Safety":
+    - img
+    - text: Safety
+  - 'button "Expand: Safety"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Expand: Browser"'
+  - button "Passwords & Logins":
+    - img
+    - text: Passwords & Logins
+  - 'button "Expand: Passwords & Logins"'
+  - button "Memory & Context":
+    - img
+    - text: Memory & Context
+  - 'button "Collapse: Memory & Context" [expanded]'
+  - button "Persistent memory":
+    - img
+    - text: Persistent memory
+  - button "Context & compression":
+    - img
+    - text: Context & compression
+  - button "Voice":
+    - img
+    - text: Voice
+  - 'button "Expand: Voice"'
+  - button "Advanced":
+    - img
+    - text: Advanced
+  - 'button "Expand: Advanced"'
+  - button "Notifications":
+    - img
+    - text: Notifications
+  - 'button "Expand: Notifications"'
+  - button "Billing":
+    - img
+    - text: Billing
+  - 'button "Expand: Billing"'
+  - button "Providers":
+    - img
+    - text: Providers
+  - 'button "Expand: Providers"'
+  - button "Gateways":
+    - img
+    - text: Gateways
+  - 'button "Expand: Gateways"'
+  - button "Web access":
+    - img
+    - text: Web access
+  - button "Keyboard Shortcuts":
+    - img
+    - text: Keyboard Shortcuts
+  - 'button "Expand: Keyboard Shortcuts"'
+  - button "Tools & Keys":
+    - img
+    - text: Tools & Keys
+  - 'button "Expand: Tools & Keys"'
+  - button "Sessions":
+    - img
+    - text: Sessions
+  - 'button "Expand: Sessions"'
+  - button "Backup & Transfer":
+    - img
+    - text: Backup & Transfer
+  - button "Plugins"
+  - button "About":
+    - img
+    - text: About
+  - 'button "Expand: About"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "Memory & Context":
+    - button "Settings"
+    - text: Memory & Context Persistent memory
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - text: Active memory provider Hermes uses only the built-in layer below. Choose an external provider under Settings › Memory & Context to add one. None — built-in memory only Built-in layer MEMORY.md and USER.md are Hermes’s own memory, separate from any external provider. Both load into sessions by default; the memory and user profile toggles in Settings › Memory & Context turn each off. A provider adds to this layer; it never replaces it. On Persistent Memory Save durable memories that can help future sessions.
+  - switch "Persistent Memory" [checked]
+  - text: User Profile Maintain a compact profile of user preferences.
+  - switch "User Profile" [checked]
+  - text: Memory Budget
+  - spinbutton "Not set": "2200"
+  - text: Profile Budget
+  - spinbutton "Not set": "1375"
+  - text: Memory Provider Memory provider plugin
+  - combobox: Built-in only
+- button "Search Ctrl K":
+  - img
+  - text: Search Ctrl K
+- region "Notifications"
+- region "Notifications"

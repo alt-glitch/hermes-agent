@@ -1,0 +1,131 @@
+- button "Masquer la barre latérale"
+- button "Ouvrir les paramètres"
+- button "Éditeur de disposition"
+- button "Mode HUD"
+- button "Inverser les côtés de la barre latérale"
+- button "Afficher la barre latérale droite"
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Réduire"
+- list:
+  - listitem:
+    - button "Nouvelle session Ctrl N"
+  - listitem:
+    - button "Capacités"
+  - listitem:
+    - button "Messagerie"
+  - listitem:
+    - button "Boîte de réception"
+  - listitem:
+    - button "Artefacts"
+  - listitem:
+    - button "Tâches planifiées"
+- img
+- textbox "Rechercher des sessions":
+  - /placeholder: Rechercher des sessions…
+- button "Épinglées" [expanded]
+- button "Fix the flaky upload test"
+- time: 6j
+- button "Actions de session"
+- button "Sessions" [expanded]
+- button "Nouvelle session"
+- button "Filtres"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Actions de session"
+- button "Masquer les sessions de Plus tôt cette semaine" [expanded]: Plus tôt cette semaine
+- button "Nouvelle session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1j
+- button "Actions de session"
+- status
+- group "Profils":
+  - button "Afficher tous les profils" [pressed]
+  - button "Research": R
+  - status
+  - button "Nouveau profil"
+  - button "Importer un profil…"
+  - button "Gérer les profils…"
+  - button "Connecter un autre gateway Hermes…"
+- separator
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "Fermer"
+  - button "Nouvel onglet de session"
+- button "Modifier le message": What is left before we can ship 2.4?
+- time: 11:38 AM
+- button "Restaurer le point de contrôle"
+- button "A travaillé pendant 20s"
+- paragraph: "Two items are open:"
+- list:
+  - listitem: Sign the installers.
+  - listitem: Update the docs for the new settings page.
+- paragraph: The changelog is done.
+- time: 11:38 AM
+- button "Créer une branche dans une nouvelle conversation":
+  - img
+- button "Copier":
+  - img
+- button "Lire à voix haute":
+  - img
+- button "Actualiser":
+  - img
+- button "Modifier le message": Here is the current installer screen.
+- time: 11:39 AM
+- button "Restaurer le point de contrôle"
+- button "Ouvrir l'image":
+  - img "/home/user/project/shots/installer.png"
+- button "Télécharger l'image":
+  - img
+- paragraph: Thanks. The screen still shows the old logo, so the docs screenshot needs a refresh too.
+- time: 11:40 AM
+- button "Créer une branche dans une nouvelle conversation":
+  - img
+- button "Copier":
+  - img
+- button "Lire à voix haute":
+  - img
+- button "Actualiser":
+  - img
+- region "Approbation requise"
+- navigation "Conversation timeline":
+  - button "What is left before we can ship 2.4?"
+  - button "Here is the current installer screen."
+- button "Add context"
+- textbox "Message": Qu'avez-vous en tête ?
+- 'button "Modèle · Anthropic Account : claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "Effort: Med"':
+  - text: Med
+  - img
+- button "Dictée vocale"
+- button "Démarrer la conversation vocale":
+  - img
+- button "Moteur de conversation vocale":
+  - img
+- contentinfo:
+  - button:
+    - img
+  - button "Backend prêt":
+    - img
+    - text: Backend prêt
+  - button "project":
+    - img
+    - text: project
+  - button "Intelligent":
+    - img
+    - text: Intelligent
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Notifications"
+- region "Notifications"

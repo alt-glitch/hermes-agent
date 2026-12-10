@@ -220,7 +220,7 @@ export class MainBackend {
       let reasoning = ''
       let text = ''
       let calls: Extract<Part, { kind: 'tool' }>[] = []
-      const flush = (final: boolean) => {
+      const flush = () => {
         if (!reasoning && !text && !calls.length) {
           return
         }
@@ -260,7 +260,6 @@ export class MainBackend {
         reasoning = ''
         text = ''
         calls = []
-        void final
       }
 
       for (const part of message.parts) {
@@ -270,7 +269,7 @@ export class MainBackend {
         }
 
         if (calls.length) {
-          flush(false)
+          flush()
         }
 
         if (part.kind === 'reasoning') {
@@ -282,7 +281,7 @@ export class MainBackend {
         }
       }
 
-      flush(true)
+      flush()
     }
 
     return rows

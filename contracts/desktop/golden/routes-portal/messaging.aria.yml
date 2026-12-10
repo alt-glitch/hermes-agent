@@ -1,0 +1,132 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- heading "Messaging" [level=1]
+- text: Reach your agents from the chat apps you already use, and choose who may talk to them.
+- textbox "Search messaging...":
+  - /placeholder: Try “telegram”
+- text: Applies to
+- button "Hermes" [pressed]
+- button "Research"
+- complementary:
+  - list:
+    - listitem:
+      - button "Telegram"
+    - listitem:
+      - button "Discord"
+    - listitem:
+      - button "Slack"
+    - listitem:
+      - button "Mattermost"
+    - listitem:
+      - button "Matrix"
+    - listitem:
+      - button "WhatsApp"
+    - listitem:
+      - button "Signal"
+    - listitem:
+      - button "BlueBubbles (iMessage)"
+    - listitem:
+      - button "Email"
+    - listitem:
+      - button "SMS (Twilio)"
+    - listitem:
+      - button "Google Chat"
+    - listitem:
+      - button "API server"
+    - listitem:
+      - button "Webhooks"
+    - listitem:
+      - button "A2A"
+    - listitem:
+      - button "Buzz"
+    - listitem:
+      - button "iMessage via Photon"
+    - listitem:
+      - button "IRC"
+    - listitem:
+      - button "LINE"
+    - listitem:
+      - button "Microsoft Graph Webhook"
+    - listitem:
+      - button "Microsoft Teams"
+    - listitem:
+      - button "ntfy"
+    - listitem:
+      - button "Raft"
+    - listitem:
+      - button "Relay (experimental)"
+    - listitem:
+      - button "SimpleX Chat"
+    - listitem:
+      - button "WhatsApp Cloud API"
+  - heading "Available to install" [level=4]
+  - list:
+    - listitem:
+      - button "feishu Official"
+    - listitem:
+      - button "Hermes Mobile Official"
+    - listitem:
+      - button "homeassistant Official"
+    - listitem:
+      - button "qqbot Official"
+    - listitem:
+      - button "Stream Verified"
+    - listitem:
+      - button "weixin Official"
+    - listitem:
+      - button "xchat Official"
+- main:
+  - heading "Telegram" [level=3]
+  - text: Disabled Needs setup Messaging is stopped
+  - paragraph: Run Hermes from Telegram DMs, groups, and topics.
+  - heading "Quick setup" [level=4]
+  - text: Quick setup Recommended
+  - paragraph: Scan a QR code and confirm in Telegram. Hermes creates the bot and detects your Telegram user ID automatically.
+  - button "Create with QR"
+  - heading "Get your credentials" [level=4]
+  - paragraph: In Telegram, talk to @BotFather, run /newbot, and copy the token it gives you. Then grab your numeric user ID from @userinfobot.
+  - link "Open setup guide":
+    - /url: https://core.telegram.org/bots/features#botfather
+  - heading "Required" [level=4]
+  - text: Bot token Create a bot with @BotFather, then paste the token it gives you.
+  - textbox "Bot token":
+    - /placeholder: Paste Telegram bot token
+  - link:
+    - /url: https://t.me/BotFather
+  - heading "Recommended" [level=4]
+  - text: Allowed Telegram user IDs Recommended. Numeric IDs from @userinfobot, one per box. Without this, anyone can DM your bot.
+  - textbox "Allowed Telegram user IDs 1":
+    - /placeholder: Enter an ID
+  - button "Remove" [disabled]
+  - button "Add another"
+  - link:
+    - /url: https://t.me/userinfobot
+  - text: Webhook secret Secret token Telegram sends with each webhook update (required with TELEGRAM_WEBHOOK_URL)
+  - textbox "Webhook secret"
+  - switch "Enable Telegram"
+  - text: Disabled
+  - button "Save changes" [disabled]
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

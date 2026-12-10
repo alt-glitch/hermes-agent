@@ -1,0 +1,60 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: System
+  - heading "System" [level=1]
+  - paragraph: Machine status, logs, and diagnostics
+  - heading "Status" [level=3]
+  - text: Hermes machine
+  - button "Restart Hermes"
+  - term: Connection
+  - definition: Connected
+  - term: Inference
+  - definition: Inference ready
+  - text: Messaging is stopped Version unknown · Active chats 0 Recent activity
+  - paragraph: No logs loaded yet.
+  - button "Agents"
+  - button "Webhooks"
+  - heading "Troubleshooting" [level=3]
+  - text: Diagnostics Run doctor Health-check the install, config, and providers
+  - button "Run doctor"
+  - text: Security audit Scan config and skills for risky settings
+  - button "Security audit"
+  - text: Debug share Upload a summary (versions, config keys, error counts; no log text), get a shareable link (auto-deletes in 6h)
+  - button "Debug share"
+  - text: Create backup Zip config, memories, skills, and chats
+  - button "Create backup"
+  - text: Skill curator Skill curator Active Background review that archives stale agent-created skills · Never ran
+  - button "Pause"
+  - button "Run now"
+  - text: Memory data Active memory provider The agent uses only the built-in layer below. Choose an external provider under Settings › Memory & Context to add one. None — built-in memory only Built-in layer MEMORY.md and USER.md are the agent’s own memory, separate from any external provider. Both load into chats by default; the memory and user profile toggles in Settings › Memory & Context turn each off. A provider adds to this layer; it never replaces it. On by default Agent memory (MEMORY.md)empty
+  - button "Reset memory" [disabled]
+  - text: User profile (USER.md)empty
+  - button "Reset user profile" [disabled]
+  - group: Logs
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

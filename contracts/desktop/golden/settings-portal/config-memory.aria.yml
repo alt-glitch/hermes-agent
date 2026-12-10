@@ -1,0 +1,47 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Memory & Context
+  - heading "Memory & Context" [level=1]
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - tablist "Memory & Context":
+    - tab "Persistent memory" [selected]
+    - tab "Context & compression"
+  - text: Active memory provider The agent uses only the built-in layer below. Choose an external provider under Settings › Memory & Context to add one. None — built-in memory only Built-in layer MEMORY.md and USER.md are the agent’s own memory, separate from any external provider. Both load into chats by default; the memory and user profile toggles in Settings › Memory & Context turn each off. A provider adds to this layer; it never replaces it. On Persistent Memory Save durable memories that can help future chats.
+  - switch "Persistent Memory" [checked]
+  - text: User Profile Maintain a compact profile of user preferences.
+  - switch "User Profile" [checked]
+  - text: Memory Budget
+  - spinbutton "Not set": "2200"
+  - text: Profile Budget
+  - spinbutton "Not set": "1375"
+  - text: Memory Provider Memory provider plugin
+  - combobox: Built-in only
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

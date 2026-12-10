@@ -1,0 +1,58 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "検索"
+  - button "チャット"
+  - button "エージェント"
+  - button "接続"
+  - button "Hermes Market"
+  - button "ライブラリ"
+  - button "ルーティン"
+  - button "受信トレイ"
+  - button "通知"
+  - button "設定"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - heading "設定" [level=1]
+  - text: すべてのエージェントに共通する Hermes の動作です。個々のエージェントの設定は、そのエージェントのページにあります。
+  - button "設定を検索": 設定を検索...
+  - region "これらの設定はすべてのエージェントに適用されます":
+    - paragraph: これらの設定はすべてのエージェントに適用されます
+    - paragraph: 各エージェントにも独自の設定があります。AI モデル、指示、ツール、確認を求めるタイミングなどです。エージェントのページで変更できます。
+    - button "了解"
+    - button "エージェント設定へ"
+  - heading "アカウントとデータ" [level=3]
+  - paragraph: サインインしているユーザー、プラン、使用量、過去のチャット。
+  - button "アカウントとプラン Nous アカウント、プラン、請求"
+  - button "使用状況 モデル別・エージェント別の AI 使用量"
+  - button "チャットと履歴 古いチャットのアーカイブと、新しいチャットの開始場所"
+  - heading "モデル" [level=3]
+  - paragraph: メインモデル、フォールバック、サブエージェント、プロバイダーキーを設定します。
+  - button "モデルとフォールバック メインモデル、フォールバック順序、サブエージェント、補助モデル"
+  - button "プロバイダーとキー アクティブなエージェントが AI モデルへのアクセスに使うアカウントと API キーを管理します。"
+  - heading "外観と通知" [level=3]
+  - paragraph: Hermes の見た目と、注意を引く方法。
+  - button "外観 ライトまたはダーク、文字サイズ、言語、背景"
+  - button "通知 Hermes があなたを必要とするときの通知とサウンド"
+  - button "キーボードショートカット よく使う操作のキーと、その変更方法"
+  - heading "コンピューター" [level=3]
+  - paragraph: エージェントが動作する場所と、そこで Hermes が正常に動いているか。
+  - button "マシン エージェントが動作するコンピューターと、さらに接続する方法"
+  - button "システム このコンピューターで Hermes が正常に動いているか確認し、問題を修正"
+  - heading "ヘルプと詳細設定" [level=3]
+  - paragraph: 更新、ガイド、パワーユーザー向けのオプション。ほとんどの人に詳細設定は不要です。
+  - button "情報とアップデート バージョンと最新版の入手方法"
+  - button "ドキュメント Hermes のウェブサイトにあるガイドと回答"
+  - button "詳細 起動、制限、インポートとエクスポート、その他の技術的なオプション"
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "スマート"
+- status
+- button "v0.0.0-judge"
+- button "ステータスバーを折りたたむ" [expanded]
+- region "通知"

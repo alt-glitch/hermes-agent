@@ -1,0 +1,37 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- region "Library":
+  - heading "Library" [level=1]
+  - text: Images, files and links your agents made or saved, all in one place.
+  - tablist "Library":
+    - tab "All, 0" [selected]: All
+    - tab "Images, 0": Images
+    - tab "Files, 0": Files
+    - tab "Links, 0": Links
+  - textbox "Search library"
+  - button "Refresh"
+  - text: Nothing here yet Images, files and links from your recent chats show up here.
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

@@ -1,0 +1,313 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Close"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Close settings"
+- complementary:
+  - button "Model":
+    - img
+    - text: Model
+  - 'button "Expand: Model"'
+  - button "Chat":
+    - img
+    - text: Chat
+  - 'button "Expand: Chat"'
+  - button "Appearance":
+    - img
+    - text: Appearance
+  - 'button "Expand: Appearance"'
+  - button "Workspace":
+    - img
+    - text: Workspace
+  - 'button "Expand: Workspace"'
+  - button "Safety":
+    - img
+    - text: Safety
+  - 'button "Expand: Safety"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Expand: Browser"'
+  - button "Passwords & Logins":
+    - img
+    - text: Passwords & Logins
+  - 'button "Expand: Passwords & Logins"'
+  - button "Memory & Context":
+    - img
+    - text: Memory & Context
+  - 'button "Expand: Memory & Context"'
+  - button "Voice":
+    - img
+    - text: Voice
+  - 'button "Expand: Voice"'
+  - button "Advanced":
+    - img
+    - text: Advanced
+  - 'button "Expand: Advanced"'
+  - button "Notifications":
+    - img
+    - text: Notifications
+  - 'button "Expand: Notifications"'
+  - button "Billing":
+    - img
+    - text: Billing
+  - 'button "Expand: Billing"'
+  - button "Providers":
+    - img
+    - text: Providers
+  - 'button "Expand: Providers"'
+  - button "Gateways":
+    - img
+    - text: Gateways
+  - 'button "Expand: Gateways"'
+  - button "Web access":
+    - img
+    - text: Web access
+  - button "Keyboard Shortcuts":
+    - img
+    - text: Keyboard Shortcuts
+  - 'button "Expand: Keyboard Shortcuts"'
+  - button "Tools & Keys":
+    - img
+    - text: Tools & Keys
+  - 'button "Collapse: Tools & Keys" [expanded]'
+  - button "Tools":
+    - img
+    - text: Tools
+  - button "Settings":
+    - img
+    - text: Settings
+  - button "Custom":
+    - img
+    - text: Custom
+  - button "Sessions":
+    - img
+    - text: Sessions
+  - 'button "Expand: Sessions"'
+  - button "Backup & Transfer":
+    - img
+    - text: Backup & Transfer
+  - button "Plugins"
+  - button "About":
+    - img
+    - text: About
+  - 'button "Expand: About"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "Tools & Keys":
+    - button "Settings"
+    - text: Tools & Keys Tools
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - button "BRAVE SEARCH":
+    - text: BRAVE SEARCH
+    - img
+    - textbox "Paste BRAVE SEARCH key"
+  - button "BROWSER USE":
+    - text: BROWSER USE
+    - img
+    - textbox "Paste BROWSER USE key"
+  - button "BROWSERBASE":
+    - text: BROWSERBASE
+    - img
+    - textbox "Paste BROWSERBASE key"
+  - button "BROWSERBASE PROJECT ID":
+    - text: BROWSERBASE PROJECT ID
+    - img
+    - textbox "Optional"
+  - button "CONNECTOR GATEWAY URL":
+    - text: CONNECTOR GATEWAY URL
+    - img
+    - textbox "https://…"
+  - button "ELEVENLABS":
+    - text: ELEVENLABS
+    - img
+    - textbox "Paste ELEVENLABS key"
+  - button "EXA":
+    - text: EXA
+    - img
+    - textbox "Paste EXA key"
+  - button "FAL":
+    - text: FAL
+    - img
+    - textbox "Paste FAL key"
+  - button "FIRECRAWL":
+    - text: FIRECRAWL
+    - img
+    - textbox "Paste FIRECRAWL key"
+  - button "FIRECRAWL API URL":
+    - text: FIRECRAWL API URL
+    - img
+    - textbox "https://…"
+  - button "FIRECRAWL BROWSER TTL":
+    - text: FIRECRAWL BROWSER TTL
+    - img
+    - textbox "Optional"
+  - button "FIRECRAWL GATEWAY URL":
+    - text: FIRECRAWL GATEWAY URL
+    - img
+    - textbox "https://…"
+  - button "GITHUB":
+    - text: GITHUB
+    - img
+    - textbox "Paste GITHUB key"
+  - button "HINDSIGHT":
+    - text: HINDSIGHT
+    - img
+    - textbox "Paste HINDSIGHT key"
+  - button "HINDSIGHT API URL":
+    - text: HINDSIGHT API URL
+    - img
+    - textbox "https://…"
+  - button "HONCHO":
+    - text: HONCHO
+    - img
+    - textbox "Paste HONCHO key"
+  - button "HONCHO BASE URL":
+    - text: HONCHO BASE URL
+    - img
+    - textbox "https://…"
+  - button "KEENABLE":
+    - text: KEENABLE
+    - img
+    - textbox "Paste KEENABLE key"
+  - button "KREA":
+    - text: KREA
+    - img
+    - textbox "Paste KREA key"
+  - button "MEM0":
+    - text: MEM0
+    - img
+    - textbox "Paste MEM0 key"
+  - button "MISTRAL":
+    - text: MISTRAL
+    - img
+    - textbox "Paste MISTRAL key"
+  - button "OPENVIKING":
+    - text: OPENVIKING
+    - img
+    - textbox "Paste OPENVIKING key"
+  - button "OPENVIKING ENDPOINT":
+    - text: OPENVIKING ENDPOINT
+    - img
+    - textbox "Optional"
+  - button "PARALLEL":
+    - text: PARALLEL
+    - img
+    - textbox "Paste PARALLEL key"
+  - button "PERPLEXITY":
+    - text: PERPLEXITY
+    - img
+    - textbox "Paste PERPLEXITY key"
+  - button "PORCUPINE ACCESS":
+    - text: PORCUPINE ACCESS
+    - img
+    - textbox "Paste PORCUPINE ACCESS key"
+  - button "SEARXNG URL":
+    - text: SEARXNG URL
+    - img
+    - textbox "https://…"
+  - button "SUPERMEMORY":
+    - text: SUPERMEMORY
+    - img
+    - textbox "Paste SUPERMEMORY key"
+  - button "TAVILY":
+    - text: TAVILY
+    - img
+    - textbox "Paste TAVILY key"
+  - button "TOOL GATEWAY DOMAIN":
+    - text: TOOL GATEWAY DOMAIN
+    - img
+    - textbox "Optional"
+  - button "TOOL GATEWAY SCHEME":
+    - text: TOOL GATEWAY SCHEME
+    - img
+    - textbox "Optional"
+  - button "TOOL GATEWAY URL":
+    - text: TOOL GATEWAY URL
+    - img
+    - textbox "https://…"
+  - button "TOOL GATEWAY USER":
+    - text: TOOL GATEWAY USER
+    - img
+    - textbox "Paste TOOL GATEWAY USER key"
+  - button "VOICE TOOLS OPENAI":
+    - text: VOICE TOOLS OPENAI
+    - img
+    - textbox "Paste VOICE TOOLS OPENAI key"
+- button "Search Ctrl K":
+  - img
+  - text: Search Ctrl K
+- region "Notifications"
+- region "Notifications"

@@ -1,0 +1,110 @@
+{
+  "name": "flow-approval-classic",
+  "description": "A command needs approval; the user approves it, classic shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Message"
+      },
+      "text": "Clean the build folder."
+    },
+    {
+      "do": "press",
+      "key": "Enter"
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.started",
+        "turn": "t1"
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.started",
+        "turn": "t1",
+        "id": "tool-1",
+        "name": "terminal",
+        "args": {
+          "command": "rm -rf build/"
+        }
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "approval.requested",
+        "turn": "t1",
+        "id": "appr-1",
+        "command": "rm -rf build/",
+        "description": "recursive delete"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "approval-card",
+      "description": "An approval card for a dangerous command."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Run ↵",
+        "exact": true
+      }
+    },
+    {
+      "do": "capture",
+      "name": "approved",
+      "description": "The user approved; the command runs."
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "tool.completed",
+        "turn": "t1",
+        "id": "tool-1",
+        "name": "terminal",
+        "result": "removed build/",
+        "status": "ok",
+        "durationMs": 300
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "text.delta",
+        "turn": "t1",
+        "segment": 0,
+        "offset": 0,
+        "text": "The build folder is gone."
+      }
+    },
+    {
+      "do": "push",
+      "event": {
+        "type": "turn.completed",
+        "turn": "t1",
+        "text": "The build folder is gone."
+      }
+    },
+    {
+      "do": "capture",
+      "name": "result",
+      "description": "The command result and the reply."
+    }
+  ]
+}

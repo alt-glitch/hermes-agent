@@ -1,0 +1,21 @@
+- status
+- group "Profiles":
+  - status
+- menu "Session actions":
+  - menuitem "Open in new tab"
+  - menuitem "New window"
+  - separator
+  - menuitem "Rename…"
+  - menuitem "Pin"
+  - menuitem "Mark as unread"
+  - menuitem "Appearance"
+  - menuitem "Copy ID":
+    - img
+    - text: Copy ID
+  - separator
+  - menuitem "Branch"
+  - menuitem "Export"
+  - menuitem "Move to project"
+  - separator
+  - menuitem "Archive"
+  - menuitem "Delete"

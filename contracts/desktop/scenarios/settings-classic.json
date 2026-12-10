@@ -1,0 +1,228 @@
+{
+  "name": "settings-classic",
+  "description": "Every settings tab, classic shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/settings"
+    },
+    {
+      "do": "capture",
+      "name": "home",
+      "description": "Settings home."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:model"
+    },
+    {
+      "do": "capture",
+      "name": "config-model",
+      "description": "Settings tab config:model."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:chat"
+    },
+    {
+      "do": "capture",
+      "name": "config-chat",
+      "description": "Settings tab config:chat."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance"
+    },
+    {
+      "do": "capture",
+      "name": "config-appearance",
+      "description": "Settings tab config:appearance."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:workspace"
+    },
+    {
+      "do": "capture",
+      "name": "config-workspace",
+      "description": "Settings tab config:workspace."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:safety"
+    },
+    {
+      "do": "capture",
+      "name": "config-safety",
+      "description": "Settings tab config:safety."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:browser"
+    },
+    {
+      "do": "capture",
+      "name": "config-browser",
+      "description": "Settings tab config:browser."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:memory"
+    },
+    {
+      "do": "capture",
+      "name": "config-memory",
+      "description": "Settings tab config:memory."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:voice"
+    },
+    {
+      "do": "capture",
+      "name": "config-voice",
+      "description": "Settings tab config:voice."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:advanced"
+    },
+    {
+      "do": "capture",
+      "name": "config-advanced",
+      "description": "Settings tab config:advanced."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=providers"
+    },
+    {
+      "do": "capture",
+      "name": "providers",
+      "description": "Settings tab providers."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=gateway"
+    },
+    {
+      "do": "capture",
+      "name": "gateway",
+      "description": "Settings tab gateway."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=web-access"
+    },
+    {
+      "do": "capture",
+      "name": "web-access",
+      "description": "Settings tab web-access."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=keybinds"
+    },
+    {
+      "do": "capture",
+      "name": "keybinds",
+      "description": "Settings tab keybinds."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=keys"
+    },
+    {
+      "do": "capture",
+      "name": "keys",
+      "description": "Settings tab keys."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=vault"
+    },
+    {
+      "do": "capture",
+      "name": "vault",
+      "description": "Settings tab vault."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=notifications"
+    },
+    {
+      "do": "capture",
+      "name": "notifications",
+      "description": "Settings tab notifications."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=billing"
+    },
+    {
+      "do": "capture",
+      "name": "billing",
+      "description": "Settings tab billing."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=usage"
+    },
+    {
+      "do": "capture",
+      "name": "usage",
+      "description": "Settings tab usage."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=system"
+    },
+    {
+      "do": "capture",
+      "name": "system",
+      "description": "Settings tab system."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=sessions"
+    },
+    {
+      "do": "capture",
+      "name": "sessions",
+      "description": "Settings tab sessions."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=backup"
+    },
+    {
+      "do": "capture",
+      "name": "backup",
+      "description": "Settings tab backup."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=plugins"
+    },
+    {
+      "do": "capture",
+      "name": "plugins",
+      "description": "Settings tab plugins."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=about"
+    },
+    {
+      "do": "capture",
+      "name": "about",
+      "description": "Settings tab about."
+    }
+  ]
+}

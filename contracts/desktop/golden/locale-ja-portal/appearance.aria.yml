@@ -1,0 +1,89 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "検索"
+  - button "チャット"
+  - button "エージェント"
+  - button "接続"
+  - button "Hermes Market"
+  - button "ライブラリ"
+  - button "ルーティン"
+  - button "受信トレイ"
+  - button "通知"
+  - button "設定"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "設定":
+    - button "設定"
+    - text: 外観
+  - heading "外観" [level=1]
+  - paragraph: Hermes の外観を選びます。基本設定は以下に、その他の設定は「詳細」にあります。
+  - textbox "外観を検索..."
+  - region "テーマ":
+    - heading "テーマ" [level=3]
+    - text: このコンピューターに保存 カラーモード ライトかダークを使うか、システム設定に合わせます。
+    - group "カラーモード":
+      - text: カラーモード
+      - radio "自動"
+      - text: 自動
+      - radio "ライト" [checked]
+      - text: ライト
+      - radio "ダーク"
+      - text: ダーク
+    - text: アクセント ハイライトと選択中の操作部品の色です。
+    - group "アクセント":
+      - text: アクセント
+      - radio "ブルー" [checked]
+      - radio "バイオレット"
+      - radio "ピンク"
+      - radio "レッド"
+      - radio "オレンジ"
+      - radio "イエロー"
+      - radio "グリーン"
+      - radio "シアン"
+    - text: サイドバーの表示 ゆったりしたカード。1台のデバイスで少数のエージェントを使う場合に最適です。
+    - group "サイドバーの表示":
+      - text: サイドバーの表示
+      - radio "標準" [checked]
+      - text: 標準
+      - radio "コンパクト"
+      - text: コンパクト
+      - radio "超コンパクト"
+      - text: 超コンパクト
+    - group "美しく彩る":
+      - text: 美しく彩る
+      - radio "No background" [checked]
+      - radio "Ascend"
+      - radio "Vanilla"
+  - heading "文字と表示" [level=3]
+  - text: このコンピューターに保存 インターフェースモード 表示される内容が変わるだけで、エージェントにできることは変わりません。
+  - button "シンプル"
+  - button "詳細" [pressed]
+  - text: 新しいインターフェース 新しいナビゲーション、サイドバー、チャットレイアウトを使用します。オフにすると従来のインターフェースに戻ります。
+  - switch "新しいインターフェース" [checked]
+  - text: 文字サイズ チャットと入力欄の文字サイズを変更します。
+  - button "90%"
+  - button "100%"
+  - button "110%" [pressed]
+  - button "125%"
+  - button "150%"
+  - button "175%"
+  - text: 言語 画面の表示言語です。チャットは入力した言語のままです。
+  - button "言語を切り替え": 日本語
+  - text: ヒントとガイドツアー アプリに慣れるまで、ときどきヒントを表示します。30日後にオフになります。
+  - switch "ヒントとガイドツアー" [checked]
+  - text: 背景アートワーク アプリの背景にアートワークを表示します。オフにすると、無地の背景と粒状感だけになります。
+  - switch "背景アートワーク"
+  - group: 詳細 テーマ、拡大率、フォント、チャットの詳細、ウィンドウの配置 21
+- button "Workspace":
+  - button "project"
+- button "Approvals":
+  - button "スマート"
+- status
+- button "v0.0.0-judge"
+- button "ステータスバーを折りたたむ" [expanded]
+- region "通知"

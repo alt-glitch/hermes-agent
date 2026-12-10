@@ -1,0 +1,22 @@
+{
+  "name": "window-secondary-classic",
+  "description": "A chat popped out into its own window. (classic shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light",
+    "window": "secondary"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/s-release"
+    },
+    {
+      "do": "capture",
+      "name": "secondary",
+      "description": "A chat popped out into its own window."
+    }
+  ]
+}

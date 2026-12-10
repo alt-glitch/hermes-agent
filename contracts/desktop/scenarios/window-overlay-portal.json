@@ -1,0 +1,22 @@
+{
+  "name": "window-overlay-portal",
+  "description": "Pet overlay window. (portal shell)",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light",
+    "window": "overlay"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "capture",
+      "name": "overlay",
+      "description": "Pet overlay window."
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Rechercher"
+  - button "Discussions"
+  - button "Agents"
+  - button "Connexions"
+  - button "Hermes Market"
+  - button "Bibliothèque"
+  - button "Routines"
+  - button "Boîte de réception"
+  - button "Notifications"
+  - button "Paramètres"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Paramètres":
+    - button "Paramètres"
+    - text: Apparence
+  - heading "Apparence" [level=1]
+  - paragraph: Choisissez l’apparence de Hermes. Les réglages essentiels sont ci-dessous, les autres dans Avancé.
+  - textbox "Rechercher dans l'apparence…"
+  - region "Thème":
+    - heading "Thème" [level=3]
+    - text: Enregistré sur cet ordinateur Mode de couleur Couleurs claires ou sombres, ou selon le réglage du système.
+    - group "Mode de couleur":
+      - text: Mode de couleur
+      - radio "Automatique"
+      - text: Automatique
+      - radio "Clair" [checked]
+      - text: Clair
+      - radio "Sombre"
+      - text: Sombre
+    - text: Accent La couleur des éléments mis en avant et des commandes sélectionnées.
+    - group "Accent":
+      - text: Accent
+      - radio "Bleu" [checked]
+      - radio "Violet"
+      - radio "Rose"
+      - radio "Rouge"
+      - radio "Orange"
+      - radio "Jaune"
+      - radio "Vert"
+      - radio "Cyan"
+    - text: Vue de la barre latérale Des cartes spacieuses, idéales avec quelques agents sur un appareil.
+    - group "Vue de la barre latérale":
+      - text: Vue de la barre latérale
+      - radio "Par défaut" [checked]
+      - text: Par défaut
+      - radio "Compacte"
+      - text: Compacte
+      - radio "Très compacte"
+      - text: Très compacte
+    - group "Rendez-le beau":
+      - text: Rendez-le beau
+      - radio "No background" [checked]
+      - radio "Ascend"
+      - radio "Vanilla"
+  - heading "Lecture et affichage" [level=3]
+  - text: Enregistré sur cet ordinateur Mode d’interface Modifie ce qui est affiché, pas ce que l’agent peut faire.
+  - button "Simple"
+  - button "Avancé" [pressed]
+  - text: Interface repensée Utiliser la nouvelle navigation, la barre latérale et la disposition des discussions. Désactiver pour retrouver l’interface classique.
+  - switch "Interface repensée" [checked]
+  - text: Taille du texte Ajuste le texte des conversations et de la saisie.
+  - button "90%"
+  - button "100%"
+  - button "110%" [pressed]
+  - button "125%"
+  - button "150%"
+  - button "175%"
+  - text: Langue Langue de l’interface. Les conversations restent dans la langue que vous utilisez.
+  - button "Changer de langue": Français
+  - text: Astuces et visites guidées Des conseils occasionnels pour découvrir l’application. Désactivés après 30 jours.
+  - switch "Astuces et visites guidées" [checked]
+  - text: Illustration d’arrière-plan Affiche une illustration derrière l’application. Désactivée, il reste le fond uni et son grain.
+  - switch "Illustration d’arrière-plan"
+  - group: Avancé Thèmes, échelle, polices, détails des discussions et disposition des fenêtres 21
+- button "Espace de travail":
+  - button "Accueil"
+- button "Approbations":
+  - button "Intelligent"
+- status
+- button "v0.0.0-judge"
+- button "Réduire la barre d’état" [expanded]
+- region "Notifications"
