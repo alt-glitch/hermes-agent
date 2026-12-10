@@ -46,6 +46,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "hypothesis" },
+    { name = "packaging" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "ty" },
@@ -62,6 +63,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "hypothesis", specifier = "==6.170.40" },
+    { name = "packaging", specifier = "==26.3" },
     { name = "pytest", specifier = "==9.1.1" },
     { name = "ruff", specifier = "==0.15.22" },
     { name = "ty", specifier = "==1.1.0" },
