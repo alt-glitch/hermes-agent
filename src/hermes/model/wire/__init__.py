@@ -3,6 +3,9 @@
 - `chat`: OpenAI-compatible chat completions.
 - `anthropic`: Anthropic Messages (Anthropic, MiniMax, Kimi Code, Bedrock Claude, relays).
 - `responses`: OpenAI Responses and the Codex backend (OpenAI, Codex, xAI, Ramp Router, Meta).
+- `bedrock`: Bedrock Converse (every Bedrock model but Claude, which speaks Messages there).
+- `gemini`: Gemini's native REST API (AI Studio, Vertex express).
+- `_sse`, `_eventstream`: the two stream framings (server-sent events, AWS event stream).
 """
 from __future__ import annotations
 
@@ -34,6 +37,14 @@ def build_request(route: Route, request: ChatRequest, *, stream: bool = True) ->
         from hermes.model.wire import responses
 
         return responses.build(route, request, stream=stream)
+    if route.api_mode is ApiMode.BEDROCK:
+        from hermes.model.wire import bedrock
+
+        return bedrock.build(route, request, stream=stream)
+    if route.api_mode is ApiMode.GEMINI:
+        from hermes.model.wire import gemini
+
+        return gemini.build(route, request, stream=stream)
     raise NotImplementedError(f"the {route.api_mode} wire is not built yet")
 
 
@@ -52,4 +63,12 @@ def accumulator(route: Route, request: ChatRequest) -> Accumulator:
         from hermes.model.wire import responses
 
         return responses.Accumulator.for_route(route, request)
+    if route.api_mode is ApiMode.BEDROCK:
+        from hermes.model.wire import bedrock
+
+        return bedrock.Accumulator(model=route.model)
+    if route.api_mode is ApiMode.GEMINI:
+        from hermes.model.wire import gemini
+
+        return gemini.Accumulator()
     raise NotImplementedError(f"the {route.api_mode} wire is not built yet")

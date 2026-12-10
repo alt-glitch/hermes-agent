@@ -2507,16 +2507,114 @@
   "removed": []
  },
  "stream:gemini-native": {
-  "added": {
-   "stream": true,
-   "timeout": "Timeout(connect=30.0, read=120.0, write=1800.0, pool=30.0)"
-  },
   "agent_attrs": {},
-  "api_mode": "chat_completions",
+  "api_mode": "gemini_native",
   "base_url": "https://generativelanguage.googleapis.com/v1beta",
   "model": "gemini-3-pro",
-  "provider": "gemini",
-  "removed": []
+  "network": {
+   "stream": {
+    "body": {
+     "contents": [
+      {
+       "parts": [
+        {
+         "text": "list files"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "functionCall": {
+          "args": {
+           "command": "ls"
+          },
+          "id": "call_1",
+          "name": "terminal"
+         },
+         "thoughtSignature": "skip_thought_signature_validator"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "functionResponse": {
+          "id": "call_1",
+          "name": "terminal",
+          "response": {
+           "output": "a.txt\nb.txt"
+          }
+         }
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "text": "[The previous response was interrupted before it completed.]"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "text": "thanks, now summarize"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "generationConfig": {
+      "maxOutputTokens": 65535
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "You are a test agent."
+       }
+      ],
+      "role": "system"
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "description": "Run a shell command.",
+         "name": "terminal",
+         "parametersJsonSchema": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "headers": {
+     "accept": "text/event-stream",
+     "content-type": "application/json",
+     "user-agent": "hermes-agent/unknown (gemini-native)",
+     "x-goog-api-client": "hermes-agent/unknown",
+     "x-goog-api-key": "sk-tes...0000"
+    },
+    "method": "POST",
+    "timeout": "Timeout(connect=30.0, read=120.0, write=1800.0, pool=30.0)",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:streamGenerateContent?alt=sse"
+   }
+  },
+  "provider": "gemini"
  },
  "stream:gemini-openai": {
   "added": {
@@ -4272,452 +4370,743 @@
   "agent_kwargs": {
    "max_tokens": 1024
   },
-  "api_mode": "chat_completions",
+  "api_mode": "gemini_native",
   "base_url": "https://generativelanguage.googleapis.com/v1beta",
-  "high": {
-   "extra_body": {
-    "thinking_config": {
-     "includeThoughts": true,
-     "thinkingLevel": "high"
-    }
-   },
-   "max_tokens": 65535,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
-      {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
-      }
-     ]
-    },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
-    },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "gemini-3-pro",
-   "timeout": 1800.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  },
-  "low": {
-   "extra_body": {
-    "thinking_config": {
-     "includeThoughts": true,
-     "thinkingLevel": "low"
-    }
-   },
-   "max_tokens": 65535,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
-      {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
-      }
-     ]
-    },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
-    },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "gemini-3-pro",
-   "timeout": 1800.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  },
-  "minimal": {
-   "extra_body": {
-    "thinking_config": {
-     "includeThoughts": true,
-     "thinkingLevel": "low"
-    }
-   },
-   "max_tokens": 65535,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
-      {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
-      }
-     ]
-    },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
-    },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "gemini-3-pro",
-   "timeout": 1800.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  },
   "model": "gemini-3-pro",
-  "none": {
-   "extra_body": {
-    "thinking_config": {
-     "includeThoughts": false,
-     "thinkingLevel": "low"
-    }
+  "network": {
+   "high": {
+    "body": {
+     "contents": [
+      {
+       "parts": [
+        {
+         "text": "list files"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "functionCall": {
+          "args": {
+           "command": "ls"
+          },
+          "id": "call_1",
+          "name": "terminal"
+         },
+         "thoughtSignature": "skip_thought_signature_validator"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "functionResponse": {
+          "id": "call_1",
+          "name": "terminal",
+          "response": {
+           "output": "a.txt\nb.txt"
+          }
+         }
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "text": "[The previous response was interrupted before it completed.]"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "text": "thanks, now summarize"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "generationConfig": {
+      "maxOutputTokens": 65535,
+      "thinkingConfig": {
+       "includeThoughts": true,
+       "thinkingLevel": "high"
+      }
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "You are a test agent."
+       }
+      ],
+      "role": "system"
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "description": "Run a shell command.",
+         "name": "terminal",
+         "parametersJsonSchema": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "headers": {
+     "accept": "application/json",
+     "content-type": "application/json",
+     "user-agent": "hermes-agent/unknown (gemini-native)",
+     "x-goog-api-client": "hermes-agent/unknown",
+     "x-goog-api-key": "sk-tes...0000"
+    },
+    "method": "POST",
+    "timeout": 1800.0,
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:generateContent"
    },
-   "max_tokens": 1024,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
+   "low": {
+    "body": {
+     "contents": [
       {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
+       "parts": [
+        {
+         "text": "list files"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "functionCall": {
+          "args": {
+           "command": "ls"
+          },
+          "id": "call_1",
+          "name": "terminal"
+         },
+         "thoughtSignature": "skip_thought_signature_validator"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "functionResponse": {
+          "id": "call_1",
+          "name": "terminal",
+          "response": {
+           "output": "a.txt\nb.txt"
+          }
+         }
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "text": "[The previous response was interrupted before it completed.]"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "text": "thanks, now summarize"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "generationConfig": {
+      "maxOutputTokens": 65535,
+      "thinkingConfig": {
+       "includeThoughts": true,
+       "thinkingLevel": "low"
+      }
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "You are a test agent."
+       }
+      ],
+      "role": "system"
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "description": "Run a shell command.",
+         "name": "terminal",
+         "parametersJsonSchema": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        }
+       ]
       }
      ]
     },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
+    "headers": {
+     "accept": "application/json",
+     "content-type": "application/json",
+     "user-agent": "hermes-agent/unknown (gemini-native)",
+     "x-goog-api-client": "hermes-agent/unknown",
+     "x-goog-api-key": "sk-tes...0000"
     },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "gemini-3-pro",
-   "timeout": 1800.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  },
-  "off": {
-   "extra_body": {
-    "thinking_config": {
-     "includeThoughts": false,
-     "thinkingLevel": "low"
-    }
+    "method": "POST",
+    "timeout": 1800.0,
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:generateContent"
    },
-   "max_tokens": 1024,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
+   "minimal": {
+    "body": {
+     "contents": [
       {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
+       "parts": [
+        {
+         "text": "list files"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "functionCall": {
+          "args": {
+           "command": "ls"
+          },
+          "id": "call_1",
+          "name": "terminal"
+         },
+         "thoughtSignature": "skip_thought_signature_validator"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "functionResponse": {
+          "id": "call_1",
+          "name": "terminal",
+          "response": {
+           "output": "a.txt\nb.txt"
+          }
+         }
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "text": "[The previous response was interrupted before it completed.]"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "text": "thanks, now summarize"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "generationConfig": {
+      "maxOutputTokens": 65535,
+      "thinkingConfig": {
+       "includeThoughts": true,
+       "thinkingLevel": "low"
+      }
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "You are a test agent."
+       }
+      ],
+      "role": "system"
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "description": "Run a shell command.",
+         "name": "terminal",
+         "parametersJsonSchema": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        }
+       ]
       }
      ]
     },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
+    "headers": {
+     "accept": "application/json",
+     "content-type": "application/json",
+     "user-agent": "hermes-agent/unknown (gemini-native)",
+     "x-goog-api-client": "hermes-agent/unknown",
+     "x-goog-api-key": "sk-tes...0000"
     },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "gemini-3-pro",
-   "timeout": 1800.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  },
-  "provider": "gemini",
-  "unset": {
-   "max_tokens": 1024,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
-      {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
-      }
-     ]
-    },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
-    },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "gemini-3-pro",
-   "timeout": 1800.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
-        }
-       },
-       "required": [
-        "command"
-       ],
-       "type": "object"
-      }
-     },
-     "type": "function"
-    }
-   ]
-  },
-  "xhigh": {
-   "extra_body": {
-    "thinking_config": {
-     "includeThoughts": true,
-     "thinkingLevel": "high"
-    }
+    "method": "POST",
+    "timeout": 1800.0,
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:generateContent"
    },
-   "max_tokens": 65535,
-   "messages": [
-    {
-     "content": "You are a test agent.",
-     "role": "system"
-    },
-    {
-     "content": "list files",
-     "role": "user"
-    },
-    {
-     "content": "",
-     "role": "assistant",
-     "tool_calls": [
+   "none": {
+    "body": {
+     "contents": [
       {
-       "function": {
-        "arguments": "{\"command\": \"ls\"}",
-        "name": "terminal"
-       },
-       "id": "call_1",
-       "type": "function"
+       "parts": [
+        {
+         "text": "list files"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "functionCall": {
+          "args": {
+           "command": "ls"
+          },
+          "id": "call_1",
+          "name": "terminal"
+         },
+         "thoughtSignature": "skip_thought_signature_validator"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "functionResponse": {
+          "id": "call_1",
+          "name": "terminal",
+          "response": {
+           "output": "a.txt\nb.txt"
+          }
+         }
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "text": "[The previous response was interrupted before it completed.]"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "text": "thanks, now summarize"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "generationConfig": {
+      "maxOutputTokens": 1024,
+      "thinkingConfig": {
+       "includeThoughts": false,
+       "thinkingLevel": "low"
+      }
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "You are a test agent."
+       }
+      ],
+      "role": "system"
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "description": "Run a shell command.",
+         "name": "terminal",
+         "parametersJsonSchema": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        }
+       ]
       }
      ]
     },
-    {
-     "content": "a.txt\nb.txt",
-     "role": "tool",
-     "tool_call_id": "call_1"
+    "headers": {
+     "accept": "application/json",
+     "content-type": "application/json",
+     "user-agent": "hermes-agent/unknown (gemini-native)",
+     "x-goog-api-client": "hermes-agent/unknown",
+     "x-goog-api-key": "sk-tes...0000"
     },
-    {
-     "content": "thanks, now summarize",
-     "role": "user"
-    }
-   ],
-   "model": "gemini-3-pro",
-   "timeout": 1800.0,
-   "tools": [
-    {
-     "function": {
-      "description": "Run a shell command.",
-      "name": "terminal",
-      "parameters": {
-       "properties": {
-        "command": {
-         "type": "string"
+    "method": "POST",
+    "timeout": 1800.0,
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:generateContent"
+   },
+   "off": {
+    "body": {
+     "contents": [
+      {
+       "parts": [
+        {
+         "text": "list files"
         }
-       },
-       "required": [
-        "command"
        ],
-       "type": "object"
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "functionCall": {
+          "args": {
+           "command": "ls"
+          },
+          "id": "call_1",
+          "name": "terminal"
+         },
+         "thoughtSignature": "skip_thought_signature_validator"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "functionResponse": {
+          "id": "call_1",
+          "name": "terminal",
+          "response": {
+           "output": "a.txt\nb.txt"
+          }
+         }
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "text": "[The previous response was interrupted before it completed.]"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "text": "thanks, now summarize"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "generationConfig": {
+      "maxOutputTokens": 1024,
+      "thinkingConfig": {
+       "includeThoughts": false,
+       "thinkingLevel": "low"
       }
      },
-     "type": "function"
-    }
-   ]
-  }
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "You are a test agent."
+       }
+      ],
+      "role": "system"
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "description": "Run a shell command.",
+         "name": "terminal",
+         "parametersJsonSchema": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "headers": {
+     "accept": "application/json",
+     "content-type": "application/json",
+     "user-agent": "hermes-agent/unknown (gemini-native)",
+     "x-goog-api-client": "hermes-agent/unknown",
+     "x-goog-api-key": "sk-tes...0000"
+    },
+    "method": "POST",
+    "timeout": 1800.0,
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:generateContent"
+   },
+   "unset": {
+    "body": {
+     "contents": [
+      {
+       "parts": [
+        {
+         "text": "list files"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "functionCall": {
+          "args": {
+           "command": "ls"
+          },
+          "id": "call_1",
+          "name": "terminal"
+         },
+         "thoughtSignature": "skip_thought_signature_validator"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "functionResponse": {
+          "id": "call_1",
+          "name": "terminal",
+          "response": {
+           "output": "a.txt\nb.txt"
+          }
+         }
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "text": "[The previous response was interrupted before it completed.]"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "text": "thanks, now summarize"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "generationConfig": {
+      "maxOutputTokens": 1024
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "You are a test agent."
+       }
+      ],
+      "role": "system"
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "description": "Run a shell command.",
+         "name": "terminal",
+         "parametersJsonSchema": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "headers": {
+     "accept": "application/json",
+     "content-type": "application/json",
+     "user-agent": "hermes-agent/unknown (gemini-native)",
+     "x-goog-api-client": "hermes-agent/unknown",
+     "x-goog-api-key": "sk-tes...0000"
+    },
+    "method": "POST",
+    "timeout": 1800.0,
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:generateContent"
+   },
+   "xhigh": {
+    "body": {
+     "contents": [
+      {
+       "parts": [
+        {
+         "text": "list files"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "functionCall": {
+          "args": {
+           "command": "ls"
+          },
+          "id": "call_1",
+          "name": "terminal"
+         },
+         "thoughtSignature": "skip_thought_signature_validator"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "functionResponse": {
+          "id": "call_1",
+          "name": "terminal",
+          "response": {
+           "output": "a.txt\nb.txt"
+          }
+         }
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "parts": [
+        {
+         "text": "[The previous response was interrupted before it completed.]"
+        }
+       ],
+       "role": "model"
+      },
+      {
+       "parts": [
+        {
+         "text": "thanks, now summarize"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "generationConfig": {
+      "maxOutputTokens": 65535,
+      "thinkingConfig": {
+       "includeThoughts": true,
+       "thinkingLevel": "high"
+      }
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "You are a test agent."
+       }
+      ],
+      "role": "system"
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "description": "Run a shell command.",
+         "name": "terminal",
+         "parametersJsonSchema": {
+          "properties": {
+           "command": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "command"
+          ],
+          "type": "object"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "headers": {
+     "accept": "application/json",
+     "content-type": "application/json",
+     "user-agent": "hermes-agent/unknown (gemini-native)",
+     "x-goog-api-client": "hermes-agent/unknown",
+     "x-goog-api-key": "sk-tes...0000"
+    },
+    "method": "POST",
+    "timeout": 1800.0,
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:generateContent"
+   }
+  },
+  "provider": "gemini"
  },
  "variant:minimax-m3-openai": {
   "agent_kwargs": {},

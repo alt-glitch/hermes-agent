@@ -82,7 +82,8 @@ def _project(kwargs: Mapping[str, Any], *, bedrock_messages: bool = False) -> di
 
 # Values that differ per run or per release, masked on both sides as `main`'s test does.
 VOLATILE = ((re.compile(r"client=hermes-client-v[^\"]*"), "client=hermes-client-v<VERSION>"),
-            (re.compile(r'"promptId": "[0-9a-f-]{36}"'), '"promptId": "<UUID>"'))
+            (re.compile(r'"promptId": "[0-9a-f-]{36}"'), '"promptId": "<UUID>"'),
+            (re.compile(r"hermes-agent/[^\" ]*"), "hermes-agent/<VERSION>"))
 
 
 def _scrub(value: Any) -> Any:
@@ -115,6 +116,8 @@ def _request(provider: str, model: str, base_url: str | None, reasoning: Reasoni
 
 def _rows(key: str, cell: Mapping[str, Any]) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
     """(row label, wanted projection, our projection) for each recorded row of *cell*."""
+    if "network" in cell:
+        return _network_rows(key, cell)
     if key.startswith("compat:"):
         return _compat_rows(cell)
     if key.startswith("stream:"):
@@ -155,6 +158,27 @@ def _stream_rows(key: str, cell: Mapping[str, Any]) -> list[tuple[str, dict[str,
     ours = {"added": json.loads(json.dumps(added)), "removed": sorted(set(base.body) - set(sent.body)),
             "timeout": {"connect": timeout.connect, "read": timeout.read, "write": timeout.total}}
     return [("added", want, ours)]
+
+
+def _network_rows(key: str, cell: Mapping[str, Any]) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """Cells recorded as the request on the network (`contracts/intended`, REASONS.md): `main`'s native
+    Gemini client builds its body from the chat-shaped kwargs `main`'s snapshot records, so those kwargs
+    are not what Google receives; the intended cell holds what that client sent."""
+    max_tokens = (cell.get("agent_kwargs") or {}).get("max_tokens")
+    rows = []
+    for label, want in cell["network"].items():
+        route = resolve(_request(cell["provider"], cell["model"], cell["base_url"], REASONING.get(label)), {})
+        sent = build_request(route, ChatRequest(MESSAGES, TOOLS, session_id=SESSION, max_tokens=max_tokens),
+                             stream=key.startswith("stream:"))
+        names = {name.lower() for name in want["headers"]}
+        recorded = want["timeout"]  # a float is one value for every phase; a string an httpx.Timeout
+        ours = {"method": sent.method, "url": sent.url, "body": sent.body,
+                "headers": {k.lower(): v for k, v in sent.headers if k.lower() in names},
+                "timeout": sent.timeout.total if isinstance(recorded, float) else {
+                    "connect": sent.timeout.connect, "read": sent.timeout.read, "write": sent.timeout.total}}
+        wanted = {**want, "timeout": recorded if isinstance(recorded, float) else _httpx_timeout(recorded)}
+        rows.append((label, _scrub(wanted), _scrub(ours)))
+    return rows
 
 
 # `main`'s compat cells call its chat-completions builder directly, with provider rows a plugin could

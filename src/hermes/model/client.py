@@ -1,4 +1,5 @@
-"""HTTP for model calls: one streaming POST, server-sent events in, classified errors out.
+"""HTTP for model calls: one streaming POST, server-sent events (or AWS's event stream) in, classified
+errors out. A request to Bedrock is signed here, over the exact bytes it sends.
 
 The stdlib client on purpose: a one-shot pays for every import before its first byte, and
 `httpx` alone costs ~80 ms to import against ~10 ms here. TLS uses certifi's bundle when it is
@@ -8,6 +9,7 @@ caller's environment, never for loopback.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import http.client
 import json
 import socket
@@ -41,6 +43,12 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
     data = json.dumps(request.body, ensure_ascii=False).encode()
     headers = {"User-Agent": f"HermesAgent/{route.client_version}", **dict(request.headers)}
     target = Endpoint.parse(request.url)
+    if target.host.endswith(".amazonaws.com"):  # the AWS modules load only for AWS
+        from hermes.model import _aws
+
+        if _aws.signs(target):  # over the exact bytes and path sent, so here and not in the pure builder
+            headers = _aws.authorize(request.method, target.request_url, headers, data, environ,
+                                     datetime.datetime.now(datetime.UTC))
     connection = _connect(target, request.timeout.read, environ)
     try:
         with cancel.on_cancel(lambda: _cut(connection)):
@@ -49,7 +57,8 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
                 response = connection.getresponse()
                 if response.status != 200:
                     raise ModelError(_http_error(response))
-                yield from _sse(response)
+                is_aws = (response.getheader("content-type") or "").startswith("application/vnd.amazon.eventstream")
+                yield from _aws_events(response) if is_aws else _sse(response)
             except (OSError, http.client.HTTPException, ModelError) as error:
                 cancel.check()
                 if isinstance(error, ModelError):
@@ -72,9 +81,14 @@ def _http_error(response: http.client.HTTPResponse) -> Any:
     raw = response.read(MAX_ERROR_BODY).decode("utf-8", "replace")
     message, code = raw, ""
     try:
-        error = json.loads(raw).get("error")
+        parsed = json.loads(raw)
+        error = parsed.get("error")
         message = error.get("message", raw) if isinstance(error, dict) else str(error or raw)
         code = str(error.get("code") or error.get("type") or "") if isinstance(error, dict) else ""
+        if error is None and isinstance(aws := parsed.get("message") or parsed.get("Message"), str):
+            # AWS names the error in a header and puts only `message` in the body.
+            kind = (response.getheader("x-amzn-errortype") or "").partition(":")[0]
+            message = f"{kind}: {aws}" if kind else aws
     except (ValueError, AttributeError):
         pass
     retry = response.getheader("retry-after")
@@ -95,13 +109,36 @@ def _sse(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
             raise ModelError(classify(None, f"stream interrupted: {error}")) from error
         events = decoder.feed(chunk) if chunk else decoder.close()
         for event in events:
-            if isinstance(event.get("error"), dict):
-                error = event["error"]
-                code = str(error.get("code") or error.get("type") or "")
-                raise ModelError(classify(None, str(error.get("message") or error), code=code))
-            yield event
+            yield _checked(event)
         if not chunk:
             return
+
+
+def _aws_events(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
+    """Bedrock's framed stream: Converse events, or the Anthropic events InvokeModel chunks carry."""
+    from hermes.model.wire import _eventstream
+
+    decoder = _eventstream.Decoder()
+    while True:
+        try:
+            chunk = response.read1(65536)
+        except (OSError, http.client.HTTPException) as error:
+            raise ModelError(classify(None, f"stream interrupted: {error}")) from error
+        if not chunk:
+            decoder.close()
+            return
+        for message in decoder.feed(chunk):
+            if (event := _eventstream.bedrock_event(message)) is not None:
+                yield _checked(event)
+
+
+def _checked(event: dict[str, Any]) -> dict[str, Any]:
+    """An error event mid-stream raises, classified."""
+    if isinstance(event.get("error"), dict):
+        error = event["error"]
+        code = str(error.get("code") or error.get("type") or "")
+        raise ModelError(classify(None, str(error.get("message") or error), code=code))
+    return event
 
 
 def _connect(endpoint: Endpoint, timeout: float, environ: Mapping[str, str]) -> http.client.HTTPConnection:

@@ -139,3 +139,175 @@ def test_a_subscription_token_speaks_as_claude_code(anthropic_server: StandIn) -
     assert sent["body"]["system"][0]["text"].startswith("You are Claude Code")
     assert [t["name"] for t in sent["body"]["tools"]] == ["mcp__terminal"]
     assert [c.name for c in turn.tool_calls] == ["terminal"]
+
+
+# Bedrock and Gemini ------------------------------------------------------------------------------
+#
+# Both wires only speak to their vendors' hosts, so the stand-in is reached as a plain-HTTP proxy: the
+# client sends the request it would send to AWS or Google (absolute URL, the vendor's Host header) to
+# the loopback server, which answers in the vendor's framing.
+
+AWS_KEYS = {"AWS_ACCESS_KEY_ID": "AKIDEXAMPLE", "AWS_SECRET_ACCESS_KEY": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+            "AWS_SESSION_TOKEN": "session-token", "AWS_CONFIG_FILE": "/nonexistent", "HOME": "/nonexistent"}
+BEDROCK = "http://bedrock-runtime.us-east-1.amazonaws.com"
+
+
+class RawStandIn(StandIn):
+    """Answers every POST with fixed bytes of the given content type, 7 bytes at a time."""
+
+    def __init__(self, payload: bytes, content_type: str) -> None:
+        super().__init__([], done=False)
+        stand_in = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                stand_in.requests.append({"path": self.path, "headers": dict(self.headers), "raw": raw,
+                                          "body": json.loads(raw)})
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.end_headers()
+                for start in range(0, len(payload), 7):
+                    self.wfile.write(payload[start:start + 7])
+                    self.wfile.flush()
+
+            def log_message(self, *args: Any) -> None:
+                pass
+
+        self.server.RequestHandlerClass = Handler
+
+
+def frames(*events: tuple[str, dict[str, Any]], kind: str = "event") -> bytes:
+    from hermes.model.wire._eventstream import encode
+
+    header = ":event-type" if kind == "event" else ":exception-type"
+    return b"".join(encode({header: name, ":content-type": "application/json", ":message-type": kind},
+                           json.dumps(payload).encode()) for name, payload in events)
+
+
+def assert_signed_as_sent(sent: dict[str, Any]) -> None:
+    """The signature covers the bytes and Host this request carried (recomputed at its own X-Amz-Date)."""
+    import datetime
+
+    from hermes.model._aws import Credentials, sign
+
+    headers = {k: v for k, v in sent["headers"].items() if k.lower() not in ("authorization", "content-length",
+                                                                           "accept-encoding")}
+    when = datetime.datetime.strptime(sent["headers"]["X-Amz-Date"], "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.UTC)
+    key = Credentials(AWS_KEYS["AWS_ACCESS_KEY_ID"], AWS_KEYS["AWS_SECRET_ACCESS_KEY"], "session-token")
+    again = sign("POST", sent["path"], headers, sent["raw"], key, "us-east-1", "bedrock", when)
+    assert sent["headers"]["Authorization"] == again["Authorization"]
+    assert "x-amz-security-token" in sent["headers"]["Authorization"]
+
+
+def test_bedrock_converse_round_trip() -> None:
+    """ConverseStream: signed request to `/model/{id}/converse-stream`, framed events folded into a turn."""
+    payload = frames(
+        ("messageStart", {"role": "assistant"}),
+        ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"reasoningContent": {"text": "plan é"}}}),
+        ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"reasoningContent": {"signature": "sig"}}}),
+        ("contentBlockStop", {"contentBlockIndex": 0}),
+        ("contentBlockDelta", {"contentBlockIndex": 1, "delta": {"text": "Looking"}}),
+        ("contentBlockStop", {"contentBlockIndex": 1}),
+        ("contentBlockStart", {"contentBlockIndex": 2, "start": {"toolUse": {"toolUseId": "t1", "name": "terminal"}}}),
+        ("contentBlockDelta", {"contentBlockIndex": 2, "delta": {"toolUse": {"input": "{\"comm"}}}),
+        ("contentBlockDelta", {"contentBlockIndex": 2, "delta": {"toolUse": {"input": "and\": \"ls\"}"}}}),
+        ("contentBlockStop", {"contentBlockIndex": 2}),
+        ("messageStop", {"stopReason": "tool_use"}),
+        ("metadata", {"usage": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 4}}))
+    with RawStandIn(payload, "application/vnd.amazon.eventstream") as server:
+        route = resolve(RouteRequest(provider="bedrock", model="us.amazon.nova-2-lite-v1:0", base_url=BEDROCK,
+                                     reasoning=Reasoning(True, "low")), {})
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS), {**AWS_KEYS, "http_proxy": server.url})
+    sent = server.requests[0]
+    assert sent["path"] == f"{BEDROCK}/model/us.amazon.nova-2-lite-v1%3A0/converse-stream"
+    assert_signed_as_sent(sent)
+    body = sent["body"]
+    assert body["system"] == [{"text": "You are a test agent."}, {"cachePoint": {"type": "default"}}]
+    assert body["messages"] == [{"role": "user", "content": [{"text": "list files"}]}]
+    assert body["toolConfig"]["tools"][0]["toolSpec"]["name"] == "terminal"  # Nova: no cachePoint on tools
+    assert body["additionalModelRequestFields"] == {"reasoningConfig": {"type": "enabled", "maxReasoningEffort": "low"}}
+    assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "plan é"
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("t1", "terminal", '{"command":"ls"}')]
+    assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
+    assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig"},
+                                      {"type": "bedrock.native_assistant", "model": "us.amazon.nova-2-lite-v1:0"})
+
+
+def test_bedrock_claude_streams_messages_events_inside_aws_frames() -> None:
+    """InvokeModelWithResponseStream: each `chunk` carries one Anthropic event, base64; a Bedrock API
+    key goes as a Bearer token instead of a signature."""
+    import base64
+
+    anthropic_events = [
+        {"type": "message_start", "message": {"usage": {"input_tokens": 3}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hi é"}},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}},
+    ]
+    payload = frames(*(("chunk", {"bytes": base64.b64encode(json.dumps(e).encode()).decode()})
+                       for e in anthropic_events))
+    with RawStandIn(payload, "application/vnd.amazon.eventstream") as server:
+        route = resolve(RouteRequest(provider="bedrock", model="us.anthropic.claude-opus-5-5-v1:0",
+                                     base_url=BEDROCK), {})
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS), {"AWS_BEARER_TOKEN_BEDROCK": "abk-1",
+                                                               "http_proxy": server.url})
+    sent = server.requests[0]
+    assert sent["path"].startswith(f"{BEDROCK}/model/us.anthropic.claude-opus-5-5-v1")
+    assert sent["path"].endswith("/invoke-with-response-stream")
+    assert sent["headers"]["Authorization"] == "Bearer abk-1" and "X-Amz-Date" not in sent["headers"]
+    assert turn.text == "hi é" and turn.finish is Finish.STOP
+
+
+def test_a_bedrock_exception_frame_is_a_classified_error() -> None:
+    from hermes.model import ModelError
+
+    payload = frames(("messageStart", {"role": "assistant"})) + frames(
+        ("throttlingException", {"message": "Too many requests, please wait before trying again."}), kind="exception")
+    with RawStandIn(payload, "application/vnd.amazon.eventstream") as server:
+        route = resolve(RouteRequest(provider="bedrock", model="amazon.nova-pro-v1:0", base_url=BEDROCK), {})
+        with pytest.raises(ModelError) as raised:
+            complete(route, ChatRequest(MESSAGES, TOOLS), {**AWS_KEYS, "http_proxy": server.url})
+    assert raised.value.classified.reason.value == "rate_limit"
+
+
+def test_gemini_native_round_trip_and_signature_replay() -> None:
+    """streamGenerateContent over SSE; the call's thought signature comes back on the next request."""
+    from hermes.model import build_request
+
+    events = [
+        {"candidates": [{"content": {"role": "model", "parts": [{"text": "weigh é", "thought": True}]}}]},
+        {"candidates": [{"content": {"role": "model", "parts": [{"text": "Looking"}]}}]},
+        {"candidates": [{"content": {"role": "model", "parts": [
+            {"functionCall": {"id": "fc1", "name": "terminal", "args": {"command": "ls"}},
+             "thoughtSignature": "c2ln"}]},
+            "finishReason": "STOP"}],
+         "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 4, "thoughtsTokenCount": 3,
+                           "totalTokenCount": 16, "cachedContentTokenCount": 2}},
+    ]
+    payload = "".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events).encode()
+    with RawStandIn(payload, "text/event-stream") as server:
+        route = resolve(RouteRequest(provider="gemini", model="gemini-3-pro", api_key="AIza-test",
+                                     base_url="http://generativelanguage.googleapis.com/v1beta",
+                                     reasoning=Reasoning(True, "high")), {})
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS), {"http_proxy": server.url})
+    sent = server.requests[0]
+    assert sent["path"] == "http://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:streamGenerateContent?alt=sse"
+    assert sent["headers"]["x-goog-api-key"] == "AIza-test" and sent["headers"]["Accept"] == "text/event-stream"
+    assert sent["body"]["systemInstruction"] == {"role": "system", "parts": [{"text": "You are a test agent."}]}
+    assert sent["body"]["generationConfig"] == {"maxOutputTokens": 65535, "thinkingConfig": {
+        "includeThoughts": True, "thinkingLevel": "high"}}
+    assert "parametersJsonSchema" in sent["body"]["tools"][0]["functionDeclarations"][0]
+    assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "weigh é"
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("fc1", "terminal", '{"command":"ls"}')]
+    assert turn.usage is not None and turn.usage.completion_tokens == 7 and turn.usage.cache_read_tokens == 2
+    call = turn.tool_calls[0]
+    history = (*MESSAGES, {"role": "assistant", "content": turn.text, "reasoning_details": list(turn.reasoning_details),
+                           "tool_calls": [{"id": call.id, "type": "function",
+                                           "function": {"name": call.name, "arguments": call.arguments}}]},
+               {"role": "tool", "tool_call_id": call.id, "content": "a.txt"})
+    replay = build_request(route, ChatRequest(history, TOOLS)).body["contents"]
+    assert replay[1] == {"role": "model", "parts": [{"text": "Looking"}, {
+        "functionCall": {"name": "terminal", "args": {"command": "ls"}, "id": "fc1"}, "thoughtSignature": "c2ln"}]}
+    assert replay[2]["parts"][0]["functionResponse"] == {"name": "terminal", "response": {"output": "a.txt"},
+                                                         "id": "fc1"}
