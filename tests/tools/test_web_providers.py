@@ -14,6 +14,7 @@ from typing import Any, Dict
 import pytest
 
 from tests.tools.conftest import register_all_web_providers
+from tools import web_tools_selection
 
 
 # ---------------------------------------------------------------------------
@@ -75,24 +76,24 @@ class TestPerCapabilityBackendSelection:
     def test_search_backend_overrides_generic(self, monkeypatch):
         from tools import web_tools
 
-        monkeypatch.setattr(web_tools, "_load_web_config", lambda: {
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {
             "backend": "firecrawl",
             "search_backend": "keenable",
         })
         monkeypatch.setenv("KEENABLE_API_KEY", "test-key")
-        assert web_tools._get_search_backend() == "keenable"
+        assert web_tools_selection._get_search_backend() == "keenable"
 
 
     def test_fully_backward_compatible_with_web_backend_only(self, monkeypatch):
         from tools import web_tools
 
-        monkeypatch.setattr(web_tools, "_load_web_config", lambda: {
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {
             "backend": "keenable",
         })
         monkeypatch.setenv("KEENABLE_API_KEY", "test-key")
         # No search_backend or extract_backend set — both fall through
-        assert web_tools._get_search_backend() == "keenable"
-        assert web_tools._get_extract_backend() == "keenable"
+        assert web_tools_selection._get_search_backend() == "keenable"
+        assert web_tools_selection._get_extract_backend() == "keenable"
 
 
 # ---------------------------------------------------------------------------
@@ -114,15 +115,15 @@ class TestWebSearchUsesSearchBackend:
         from tools import web_tools
 
         called_with = []
-        original_get_search = web_tools._get_search_backend
+        original_get_search = web_tools_selection._get_search_backend
 
         def tracking_get_search():
             result = original_get_search()
             called_with.append(("search", result))
             return result
 
-        monkeypatch.setattr(web_tools, "_get_search_backend", tracking_get_search)
-        monkeypatch.setattr(web_tools, "_load_web_config", lambda: {"backend": "firecrawl"})
+        monkeypatch.setattr(web_tools_selection, "_get_search_backend", tracking_get_search)
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {"backend": "firecrawl"})
         monkeypatch.setenv("FIRECRAWL_API_KEY", "fake")
 
         # The function will fail at Firecrawl client level but we just
@@ -184,10 +185,10 @@ class TestUnconfiguredErrorEnvelopeParity:
         self._clear_web_creds(monkeypatch)
         monkeypatch.setattr(web_tools, "_firecrawl_client", None, raising=False)
         monkeypatch.setattr(web_tools, "_firecrawl_client_config", None, raising=False)
-        monkeypatch.setattr(web_tools, "_ddgs_package_importable", lambda: False)
-        monkeypatch.setattr(web_tools, "_load_web_config", dict)
+        monkeypatch.setattr(web_tools_selection, "_ddgs_package_importable", lambda: False)
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", dict)
         monkeypatch.setattr(web_search_registry, "_keyless_tier_enabled", lambda: False)
-        monkeypatch.setattr(web_tools, "_is_tool_gateway_ready", lambda: False)
+        monkeypatch.setattr(web_tools_selection, "_is_tool_gateway_ready", lambda: False)
 
         result = json.loads(web_tools.web_search_tool("hello world", limit=3))
         assert "error" in result, f"expected top-level 'error' key, got {result}"
@@ -207,10 +208,10 @@ class TestUnconfiguredErrorEnvelopeParity:
         self._clear_web_creds(monkeypatch)
         monkeypatch.setattr(web_tools, "_firecrawl_client", None, raising=False)
         monkeypatch.setattr(web_tools, "_firecrawl_client_config", None, raising=False)
-        monkeypatch.setattr(web_tools, "_ddgs_package_importable", lambda: False)
-        monkeypatch.setattr(web_tools, "_load_web_config", lambda: {"backend": "firecrawl"})
-        monkeypatch.setattr(web_tools, "_is_tool_gateway_ready", lambda: False)
-        monkeypatch.setattr(web_tools, "check_firecrawl_api_key", lambda: False)
+        monkeypatch.setattr(web_tools_selection, "_ddgs_package_importable", lambda: False)
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", lambda: {"backend": "firecrawl"})
+        monkeypatch.setattr(web_tools_selection, "_is_tool_gateway_ready", lambda: False)
+        monkeypatch.setattr(web_tools_selection, "check_firecrawl_api_key", lambda: False)
         # Developer machines may carry FIRECRAWL_* in ~/.hermes/.env — the
         # config-aware lookup must see a truly keyless environment here.
         monkeypatch.setattr(
@@ -339,10 +340,10 @@ class TestDispatchersTriggerPluginDiscovery:
             # the test stays valid even if the import inside the helper is
             # later moved to module scope or renamed.
             monkeypatch.setattr(
-                web_tools, "_ensure_web_plugins_loaded", mock_hook
+                web_tools_selection, "_ensure_web_plugins_loaded", mock_hook
             )
             monkeypatch.setattr(
-                web_tools, "_load_web_config",
+                web_tools_selection, "_load_web_config",
                 lambda: {"extract_backend": "firecrawl"},
             )
             monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
@@ -411,10 +412,10 @@ class TestDispatchersTriggerPluginDiscovery:
 
             mock_hook = MagicMock(wraps=_register_fake)
             monkeypatch.setattr(
-                web_tools, "_ensure_web_plugins_loaded", mock_hook
+                web_tools_selection, "_ensure_web_plugins_loaded", mock_hook
             )
             monkeypatch.setattr(
-                web_tools, "_load_web_config",
+                web_tools_selection, "_load_web_config",
                 lambda: {"search_backend": "brave-free"},
             )
             assert web_search_registry.get_provider("brave-free") is None
@@ -487,9 +488,9 @@ class TestDisabledPluginDiagnostic:
 
         restore = self._clear_registry()
         try:
-            monkeypatch.setattr(web_tools, "_ensure_web_plugins_loaded", lambda: None)
+            monkeypatch.setattr(web_tools_selection, "_ensure_web_plugins_loaded", lambda: None)
             monkeypatch.setattr(
-                web_tools, "_load_web_config",
+                web_tools_selection, "_load_web_config",
                 lambda: {"search_backend": "firecrawl"},
             )
             import agent.web_search_registry as wsr

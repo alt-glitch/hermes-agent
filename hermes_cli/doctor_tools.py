@@ -123,7 +123,7 @@ def _doctor_web_capability_rows() -> list[tuple[str, str, str]]:
     rows: list[tuple[str, str, str]] = []
     try:
         from agent.web_search_registry import get_active_extract_provider, get_active_search_provider
-        from tools.web_tools import _ensure_web_plugins_loaded, _provider_is_ready
+        from tools.web_tools_selection import _ensure_web_plugins_loaded, _provider_is_ready
         # Fresh process: bundled web providers only register during plugin discovery (idempotent, cheap).
         _ensure_web_plugins_loaded()
     except Exception:

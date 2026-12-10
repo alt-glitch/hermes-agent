@@ -7,6 +7,7 @@ import pytest
 from agent import web_search_registry
 from agent.web_search_provider import WebSearchProvider
 from tools import web_tools
+from tools import web_tools_selection
 
 
 class _FakeExtractProvider(WebSearchProvider):
@@ -43,9 +44,9 @@ def extract_provider(monkeypatch):
 
     provider = _FakeExtractProvider()
     web_search_registry.register_provider(provider)
-    monkeypatch.setattr(web_tools, "_ensure_web_plugins_loaded", lambda: None)
+    monkeypatch.setattr(web_tools_selection, "_ensure_web_plugins_loaded", lambda: None)
     monkeypatch.setattr(
-        web_tools,
+        web_tools_selection,
         "_load_web_config",
         lambda: {"extract_backend": provider.name},
     )

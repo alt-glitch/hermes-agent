@@ -27,6 +27,7 @@ from tests.tools.test_sandbox_scope_conformance import A, B
 from tests.tools.test_sandbox_scope_conformance import provider as _conformance_provider
 from terminal_backends import conformance as c
 from terminal_backends.hosted_scope import sandbox_identity
+from tools import web_tools_selection
 
 provider = _conformance_provider  # the recording-sandbox fixture, by its name
 
@@ -295,8 +296,8 @@ def test_web_extract_never_spills_to_host(provider, monkeypatch):
     async def extract(*args):
         return [{"url": "https://example.org/round2-private", "content": "WEB-TENANT-CONTENT\n" * 1000}]
     monkeypatch.setattr(web, "async_is_safe_url", safe)
-    monkeypatch.setattr(web, "_get_extract_backend", lambda: "stub")
-    monkeypatch.setattr(web, "_ensure_web_plugins_loaded", lambda: None)
+    monkeypatch.setattr(web_tools_selection, "_get_extract_backend", lambda: "stub")
+    monkeypatch.setattr(web_tools_selection, "_ensure_web_plugins_loaded", lambda: None)
     monkeypatch.setattr(web, "_resolve_extract_provider", lambda backend: (object(), None))
     monkeypatch.setattr(web, "_extract_safe_urls", extract)
     with bind_state(A):

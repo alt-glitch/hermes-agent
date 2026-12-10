@@ -76,7 +76,7 @@ def _missing_key_error() -> str:
 def _managed_gateway(token_reader=None):
     """Nous Tool Gateway config when web_search is on the managed route, else None."""
     from tools import managed_tool_gateway as gw
-    from tools.web_tools import _managed_web_search
+    from tools.web_tools_selection import _managed_web_search
 
     if not _managed_web_search():
         return None
@@ -213,7 +213,7 @@ class PerplexityWebSearchProvider(WebSearchProvider):
 
             from agent.web_search_provider import get_provider_env
             from tools.managed_tool_gateway import resolve_free_search_gateway
-            from tools.web_tools import _managed_web_search
+            from tools.web_tools_selection import _managed_web_search
 
             direct = bool(get_provider_env("PERPLEXITY_API_KEY"))
             managed = False if direct else _managed_web_search()

@@ -26,7 +26,7 @@ def specs(s):
             toolset="web",
             schema=s["web_search"],
             handler="tools.specs.web:handle_web_search",
-            available="tools.web_tools:check_web_api_key",
+            available="tools.web_tools_selection:check_web_api_key",
             requires_env=(
                 "EXA_API_KEY",
                 "PARALLEL_API_KEY",
@@ -49,7 +49,7 @@ def specs(s):
             toolset="web",
             schema=s["web_extract"],
             handler="tools.specs.web:handle_web_extract",
-            available="tools.web_tools:check_web_api_key",
+            available="tools.web_tools_selection:check_web_api_key",
             is_async=True,
             requires_env=(
                 "EXA_API_KEY",

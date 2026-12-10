@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 from unittest.mock import MagicMock, patch
+from tools import web_tools_selection
 
 
 def _creds(api_key: str = "xai-test-key", base_url: str = "https://api.x.ai/v1") -> dict:
@@ -399,7 +400,7 @@ class TestXAIBackendWiring:
             "hermes_cli.auth_xai.resolve_xai_http_credentials",
             side_effect=AssertionError("must not call resolver"),
         ):
-            assert web_tools._is_backend_available("xai") is True
+            assert web_tools_selection._is_backend_available("xai") is True
 
 
     def test_xai_not_in_legacy_backend_candidate_chain(self, monkeypatch):
@@ -417,16 +418,16 @@ class TestXAIBackendWiring:
         """
         from tools import web_tools
 
-        monkeypatch.setattr(web_tools, "_load_web_config", dict)
+        monkeypatch.setattr(web_tools_selection, "_load_web_config", dict)
         for key in (
             "FIRECRAWL_API_KEY", "FIRECRAWL_API_URL", "PARALLEL_API_KEY",
             "EXA_API_KEY", "SEARXNG_URL", "BRAVE_SEARCH_API_KEY", "KEENABLE_API_KEY",
         ):
             monkeypatch.delenv(key, raising=False)
         monkeypatch.setenv("XAI_API_KEY", "xai-test-key")
-        monkeypatch.setattr(web_tools, "_is_tool_gateway_ready", lambda: False)
-        monkeypatch.setattr(web_tools, "_ddgs_package_importable", lambda: False)
-        assert web_tools._get_backend() != "xai"
+        monkeypatch.setattr(web_tools_selection, "_is_tool_gateway_ready", lambda: False)
+        monkeypatch.setattr(web_tools_selection, "_ddgs_package_importable", lambda: False)
+        assert web_tools_selection._get_backend() != "xai"
 
 
 # ---------------------------------------------------------------------------
