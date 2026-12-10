@@ -39,6 +39,8 @@ class _Legacy(Exception):
 
 def main() -> None:
     invocation = scan(sys.argv[1:])
+    if invocation.command_word == "pm" and not invocation.root_options and invocation.rest[:1] == ("pm",):
+        raise SystemExit(_run_pm(invocation))
     try:
         status = _run_new(invocation, os.environ)
     except _Legacy:
@@ -88,6 +90,17 @@ def _handler(invocation: Invocation, namespace: argparse.Namespace, path: tuple[
     if not chosen:
         raise _Legacy
     return chosen[0], table.ROOT.needs
+
+
+def _run_pm(invocation: Invocation) -> int:
+    """`hermes [-p NAME] pm ...` is pm's own subtree (its parser, help and handlers), as in main,
+    which routed it before building the command table. The launcher normally runs pm before this
+    package is imported; this covers a venv's own `hermes` (dev worktrees, bundles)."""
+    if invocation.profile is not None:
+        os.environ["HERMES_HOME"] = str(_home(invocation, os.environ).path)
+    from pm.cli import main as pm_main
+
+    return pm_main(list(invocation.rest[1:]))
 
 
 def _claim_or_hand_over(invocation: Invocation) -> None:
