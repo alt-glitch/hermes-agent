@@ -266,17 +266,17 @@ class Binding:
 
 
 def serves(row: PoolRow, endpoint: Endpoint | None, binding: Binding) -> bool:
-    """CRED-ENDPOINT-BINDING: a row goes to the origin it was added for (its `base_url`); a row added
-    for the provider's own endpoint follows the provider wherever the user pointed it."""
+    """CRED-ENDPOINT-BINDING: a key added for an endpoint goes to that origin only, never following
+    the provider to a new host (`main` f31621bf0a). An environment key, and a row added without an
+    endpoint, follow the provider wherever the user's own settings point it."""
     if endpoint is None:
         return True
-    if not row.base_url:
+    if not row.base_url or row.source.startswith("env:"):
         return binding.allows(endpoint)
     try:
-        own = Endpoint.parse(row.base_url)
+        return Endpoint.parse(row.base_url).origin == endpoint.origin
     except ValueError:
         return False
-    return own.origin == endpoint.origin or (binding.allows(own) and binding.allows(endpoint))
 
 
 def usable(rows: tuple[PoolRow, ...], endpoint: Endpoint | None, binding: Binding, now: float) -> list[PoolRow]:

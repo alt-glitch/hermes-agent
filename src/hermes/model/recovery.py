@@ -393,7 +393,7 @@ class Caller:
         if pool is None:
             pool = Pool(self.store, route.provider, self.environ, binding=Binding.of(route.quirks, self.environ),
                         strategy=Strategy.from_config(self.config, route.provider), clock=self.wall)
-            pool.seed(route.quirks.keys, route.quirks.base_url)
+            pool.seed(route.quirks.keys, route.endpoint.url)
             self._pools[route.provider] = pool
         pool.reload()
         row = next((r for r in pool.rows if (credential.row_id and r.id == credential.row_id)
