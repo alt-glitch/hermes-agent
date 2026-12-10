@@ -24,16 +24,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, Mapping, Optional
 
+from persistence.core.errors import StorageFault
 from persistence.sqlite._state.errors import (
-    _DISK_IO_ERROR_MARKER, DeletedWalGenerationError, StateDbCorruptError, StateDbReplacedError, _is_no_more_rows,
-    classify_persistence_error, is_malformed_schema_error,
+    DeletedWalGenerationError, StateDbCorruptError, StateDbReplacedError, _is_no_more_rows, classify,
+    is_malformed_schema_error, sqlite_result_code,
 )
 from persistence import (
     AwaitableStore, CorruptStoreError, DeletedWalGeneration, DiskFull, MalformedSchema,
     PermanentStoreError, PersistenceCapabilities, PersistenceError, ProfileScope, SearchIndexCorrupt, StoreContention,
     StoreQuarantined, StoreReplaced, StoreUnavailable, TransientStoreError,
 )
-from storage_errors import is_disk_full_error, is_fts_scoped_corruption_error, is_sqlite_lock_error
 
 from . import _registry
 from ._holder import StoreHolder
@@ -114,21 +114,22 @@ def register_repository(
 
 
 def _store_error(exc: sqlite3.Error) -> PersistenceError:
-    """The contract error for one SQLite error the store raised."""
+    """The contract error for one SQLite error the store raised, chosen by its fault and result code."""
     message = str(exc)
-    if is_disk_full_error(exc):
-        return DiskFull(message)
-    if is_sqlite_lock_error(exc) or _is_no_more_rows(exc):
+    fault = classify(exc)
+    if fault is StorageFault.LOCKED or _is_no_more_rows(exc):
         return StoreContention(message)
-    if _DISK_IO_ERROR_MARKER in message.lower():
-        return TransientStoreError(message)
-    if is_fts_scoped_corruption_error(exc):
+    if fault is StorageFault.DISK_FULL:
+        return DiskFull(message)
+    if fault is StorageFault.FTS_INDEX:
         return SearchIndexCorrupt(message)
-    if is_malformed_schema_error(exc):
-        return MalformedSchema(message)
-    if classify_persistence_error(exc) == "corrupt":
-        return CorruptStoreError(message)
-    if "unable to open database file" in message.lower():
+    if fault is StorageFault.CORRUPT:
+        return MalformedSchema(message) if is_malformed_schema_error(exc) else CorruptStoreError(message)
+    code = sqlite_result_code(exc)
+    primary = None if code is None else code & 0xFF
+    if primary == sqlite3.SQLITE_IOERR:
+        return TransientStoreError(message)
+    if primary == sqlite3.SQLITE_CANTOPEN:
         return StoreUnavailable(message)
     return PermanentStoreError(message)
 
