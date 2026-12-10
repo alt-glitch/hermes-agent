@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, List, Optional
 from agent.search_policy import SEARCH_PRUNE_DIR_NAMES
 from tools import context as tool_interrupt
 from tools.file_operations_common import ExecuteResult, SearchMatch, SearchResult
-from utils.path_safety import is_within
+from hermes_core.paths import is_within
 
 _MACOS_TCC_PROTECTED_HOME_DIRS = (
     "Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures",

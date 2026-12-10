@@ -20,7 +20,8 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from terminal_backends.workspace_paths import _expand_tilde
-from utils.path_safety import is_within, respell_home_prefix, validate_within_dir
+from hermes_core.paths import is_within
+from utils.path_safety import respell_home_prefix, validate_within_dir
 
 _SETTINGS = settings(max_examples=400, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 

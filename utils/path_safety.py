@@ -5,22 +5,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-
-def is_within(path: str | os.PathLike, root: str | os.PathLike, *, resolve: bool = True) -> bool:
-    """Whether *path* is *root* or lies below it.
-
-    Both sides are made absolute and normalized (real paths, symlinks and ``..`` followed, unless
-    ``resolve=False`` keeps them lexical for paths that name another machine), then compared by
-    whole components, so ``/`` contains everything and ``/a/b2`` is not inside ``/a/b``.
-    A path that cannot be normalized (embedded NUL, another drive) is never inside.
-    """
-    normalize = os.path.realpath if resolve else os.path.abspath
-    try:
-        target = os.path.normcase(normalize(os.fspath(path)))
-        base = os.path.normcase(normalize(os.fspath(root)))
-        return os.path.commonpath([target, base]) == base
-    except (OSError, ValueError):
-        return False
+from hermes_core.paths import is_within
 
 
 def validate_within_dir(path: Path, root: Path) -> Optional[str]:

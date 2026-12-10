@@ -27,7 +27,7 @@ from tools.binary_extensions import (
 from terminal_backends.workspace_paths import (
     _expand_tilde, _resolve_path_for_task, _ssh_path_escapes_home, _terminal_env_type_for_task)
 from tools.file_tools_read_tracking import Disk, _has_full_write_baseline, _is_own_blind_patch
-from utils.path_safety import is_within
+from hermes_core.paths import is_within
 import itertools
 
 # Prefixes matched after realpath. macOS: /private/var mirrors /var — block the
