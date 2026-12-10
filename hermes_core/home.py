@@ -9,7 +9,11 @@ One parser per concept:
   answer, and keeps the caller's spelling for display and for children's `HERMES_HOME`.
 - `resolve()` is the only reader of `HERMES_HOME`, `-p`, the sticky `active_profile` file and the
   platform default.
-- `ProfileStore` is the only enumerator of `profiles/` and the only reader of tombstones.
+- `ProfileStore` is the only enumerator of `profiles/`, the only reader and writer of tombstones,
+  and the only code that creates, deletes or renames a profile home.
+- `Home.mkdir` is how a writer makes directories in a home. It never creates a named profile's
+  home directory itself, so a writer still holding a home that was deleted or renamed away gets
+  `FileNotFoundError` instead of bringing the name back, with no check-then-act window.
 
 One process can serve many profiles (the gateway does): work done for a profile runs inside
 `bind(home)`, and `current()` answers the bound home, else the process home.
@@ -20,9 +24,13 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import enum
+import errno
 import os
 import re
+import shutil
+import stat
 import sys
+import time
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,6 +74,14 @@ class ProfileMissing(FileNotFoundError):
     def __init__(self, profile: ProfileId, path: Path, message: str, *, from_sticky: bool) -> None:
         super().__init__(message)
         self.profile, self.path, self.from_sticky = profile, path, from_sticky
+
+
+class ProfileExists(FileExistsError):
+    """The name is taken (a live profile, an unfinished delete, or files with no identity)."""
+
+
+class ProfileRetired(FileNotFoundError):
+    """A writer reached a named home that is missing, deleted or being deleted or renamed."""
 
 
 def suggest_name(raw: str) -> str:
@@ -186,6 +202,52 @@ class Home:
     def __truediv__(self, other: str | os.PathLike[str]) -> Path:
         return self.path / other
 
+    def mkdir(self, *parts: str) -> Path:
+        """Make the directory *parts* below this home, with its missing parents, and return it.
+
+        A root or custom home is created as needed. A named profile's home never is: it must exist
+        and carry no tombstone, and the walk creates the leaf first and climbs only to the home, so
+        a delete or rename that lands at any moment leaves its name gone (`ProfileRetired`)."""
+        target = os.path.normpath(os.path.join(self.path, *parts))
+        if not paths.contains(str(self.path), target):
+            raise ValueError(f"{os.path.join(*parts) if parts else ''!r} is not below {self.path}")
+        if self.profile.is_default:
+            make_dir(target, parents=True)
+            return Path(target)
+        store = self.store
+        if store.tomb(self.profile) is not Tomb.NONE:
+            raise ProfileRetired(errno.ENOENT, f"Profile '{self.profile}' was deleted or renamed; create it "
+                                 f"again with `hermes profile create {self.profile}`", str(self.path))
+        if target == os.path.normpath(self.path):
+            if not os.path.isdir(target):
+                raise ProfileRetired(errno.ENOENT, f"Named profile home does not exist: {target}. Create the "
+                                     "profile explicitly before using it.", target)
+            return Path(target)
+        self._mkdir_below(os.path.normpath(self.path), target)
+        return Path(target)
+
+    def _mkdir_below(self, home: str, target: str) -> None:
+        try:
+            make_dir(target)
+        except FileNotFoundError:
+            parent = os.path.dirname(target)
+            if parent == home:
+                raise ProfileRetired(errno.ENOENT, f"Profile '{self.profile}' home is gone: {home}", home) from None
+            self._mkdir_below(home, parent)
+            make_dir(target)
+
+
+def make_dir(path: str, *, parents: bool = False) -> None:
+    """`mkdir` that accepts an existing directory."""
+    try:
+        if parents:
+            os.makedirs(path, exist_ok=True)
+        else:
+            os.mkdir(path)
+    except FileExistsError:
+        if not os.path.isdir(path):
+            raise
+
 
 class Tomb(enum.Enum):
     """The `profiles/.deleted/<name>` record."""
@@ -290,6 +352,182 @@ class ProfileStore:
             return
         record.parent.mkdir(parents=True, exist_ok=True)
         fs.atomic_write(record, TOMBSTONE_DELETED if tomb is Tomb.DELETED else TOMBSTONE_INCOMPLETE)
+
+    def _record_finished(self, profile: ProfileId) -> None:
+        """Rewrite an existing record as a finished delete. Never creates one (no `O_CREAT`): a
+        same-name create in another process may have cleared it, and the name is that profile's."""
+        try:
+            fd = os.open(self.tombstone_path(profile), os.O_WRONLY | os.O_TRUNC)
+        except FileNotFoundError:
+            return
+        try:
+            os.write(fd, TOMBSTONE_DELETED)
+        finally:
+            os.close(fd)
+
+    def retarget_sticky(self, old: ProfileId, new: ProfileId) -> bool:
+        """Point `active_profile` at *new* if it names *old*; True when it did."""
+        sticky = self.read_sticky()
+        try:
+            named = ProfileId.parse(sticky) if sticky else ProfileId.DEFAULT
+        except InvalidProfileName:
+            return False
+        if named != old:
+            return False
+        self.write_sticky(new)
+        return True
+
+    def _taken(self, profile: ProfileId) -> ProfileExists:
+        path = self.profiles_dir / profile.name
+        state = self.state(profile)
+        if state is ProfileState.DELETE_INCOMPLETE:
+            return ProfileExists(delete_incomplete_message(profile, path))
+        if state is ProfileState.SHELL:
+            return ProfileExists(f"Cannot create profile '{profile}': {path} exists but carries no profile identity "
+                                 "file, so it is not listed as a profile. Move or remove that directory first.")
+        return ProfileExists(f"A profile named '{profile}' already exists. Switch to it with `hermes profile use "
+                             f"{profile}`, see all profiles with `hermes profile list`, or choose a different name.")
+
+    def create(self, profile: ProfileId, build: Callable[[Path], None]) -> Home:
+        """Bring *profile* into being: *build* fills a hidden staging directory on the same
+        filesystem, which is published with one rename, so no reader ever sees a half-built home.
+        A name with a live home, an unfinished delete or identity-less files is taken
+        (`ProfileExists`); the empty shell a stale writer left after a finished delete is replaced
+        (the caller checks that no runtime still owns it). The record is cleared just before the
+        publish, so a build that fails leaves a deleted name deleted."""
+        if profile.is_default:
+            raise ValueError("Cannot create a profile named 'default': it is the built-in profile.")
+        home = self.home(profile)
+        state = self.state(profile)
+        if state in (ProfileState.LIVE, ProfileState.DELETE_INCOMPLETE, ProfileState.SHELL):
+            raise self._taken(profile)
+        if state is ProfileState.RETIRED_SHELL:
+            remove_tree(home.path)
+        staging = self.profiles_dir / f".{profile.name}.staging-{os.getpid()}-{os.urandom(4).hex()}"
+        self.profiles_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            staging.mkdir()
+            build(staging)
+            self.mark(profile, Tomb.NONE)
+            self._publish(staging, home.path, profile)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        return home
+
+    def _publish(self, source: Path, target: Path, profile: ProfileId) -> None:
+        try:
+            source.rename(target)
+        except OSError as error:
+            lost = isinstance(error, FileExistsError) or error.errno in (errno.ENOTEMPTY, errno.EEXIST) or (
+                isinstance(error, PermissionError) and sys.platform == "win32" and os.path.lexists(target))
+            if lost:  # another create, import or rename published this name first
+                raise self._taken(profile) from error
+            raise
+
+    def delete(self, profile: ProfileId, *, prepare: Callable[[Home], None] | None = None) -> None:
+        """Delete *profile*'s home. The record is written as unfinished first, so from then on no
+        writer can rebuild the home and no listing serves it; `active_profile` naming it falls back
+        to `default`. *prepare* (stopping the runtimes that hold the home) runs next; then the tree
+        is removed and the record rewritten as finished. A failure in either step leaves the
+        delete unfinished: listed as such, and finished by deleting again."""
+        if profile.is_default:
+            raise ValueError("Cannot delete the default profile.")
+        home = self.home(profile)
+        if not home.path.is_dir():
+            raise ProfileMissing(profile, home.path, f"No profile named '{profile}'. See your profiles with: "
+                                 "hermes profile list", from_sticky=False)
+        self.mark(profile, Tomb.INCOMPLETE)
+        self.retarget_sticky(profile, ProfileId.DEFAULT)
+        if prepare is not None:
+            prepare(home)
+        remove_tree(home.path)
+        self._record_finished(profile)
+
+    def rename(self, old: ProfileId, new: ProfileId, *, prepare: Callable[[Home], None] | None = None) -> Home:
+        """Move *old*'s home to *new*. *old*'s record is written as unfinished before the move and
+        stays (a writer still holding the old home can never rebuild it; `create` may bring the
+        name back). A move that does not land gives the name back, unless it was already an
+        unfinished delete or a racing delete took the home. `active_profile` follows the move."""
+        if old.is_default or new.is_default:
+            raise ValueError("The default profile cannot be renamed or replaced.")
+        source, target = self.home(old), self.home(new)
+        if not source.path.is_dir():
+            raise ProfileMissing(old, source.path, f"No profile named '{old}'. See your profiles with: "
+                                 "hermes profile list", from_sticky=False)
+        if os.path.lexists(target.path):
+            raise self._taken(new)
+        unfinished = self.tomb(old) is not Tomb.NONE
+        identity = source.path.lstat()
+        moved = False
+        try:
+            self.mark(old, Tomb.INCOMPLETE)
+            if prepare is not None:
+                prepare(source)
+            self._publish(source.path, target.path, new)
+            moved = True
+        finally:
+            if not moved:  # an interrupt after the rename landed: FAT/CIFS may change the dir id
+                with contextlib.suppress(OSError):
+                    moved = os.path.samestat(target.path.lstat(), identity)
+            if moved:
+                self.mark(new, Tomb.NONE)
+            elif not unfinished and source.path.is_dir():
+                self.mark(old, Tomb.NONE)
+        self.retarget_sticky(old, new)
+        return target
+
+
+def refuses_mkdir(path: str, root: str | os.PathLike[str]) -> bool:
+    """`os.mkdir(path)` would bring back a named profile home of *root* that a delete or rename
+    retired: *path* is `<root>/profiles/<name>` in any spelling the OS opens as that directory
+    (`..`, a symlinked root, case on a case-insensitive volume), nothing is there, and the name
+    has a record. For code that still calls `os.mkdir` directly instead of `Home.mkdir`; called
+    on every mkdir, so the common case returns after one substring test."""
+    if "profiles" not in path.lower():
+        return False
+    spelled = paths.apply_pardir(path)
+    parent, name = os.path.split(spelled)
+    if os.path.basename(parent).lower() != PROFILES_DIR or name.startswith(".") or os.path.lexists(spelled):
+        return False
+    try:
+        profile = ProfileId.parse(name)
+        store = ProfileStore(Path(os.fspath(root)))
+        return os.path.samefile(parent, store.profiles_dir) and store.tomb(profile) is not Tomb.NONE
+    except (InvalidProfileName, OSError, ValueError):
+        return False
+
+
+def remove_tree(path: Path) -> None:
+    """`rmtree` that clears read-only bits and retries briefly: a process stopped a moment ago can
+    still land a write (SQLite `-wal`, a temp file) after the walk passed its directory."""
+
+    def make_writable(function: Callable[..., object], target: str, error: object) -> None:
+        """Add the owner's write bit to the entry and its parent on `PermissionError` (read-only
+        copies such as a Nix store tree), then retry; any other error propagates."""
+        exc = error[1] if isinstance(error, tuple) else error  # onerror (3.11) passes exc_info
+        if not isinstance(exc, PermissionError):
+            raise exc if isinstance(exc, BaseException) else OSError(target)
+        for entry in (target, os.path.dirname(target)):
+            with contextlib.suppress(OSError):
+                os.chmod(entry, os.stat(entry).st_mode | stat.S_IWUSR)
+        function(target)
+
+    for attempt in range(3):
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=make_writable)
+            else:
+                shutil.rmtree(path, onerror=make_writable)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if not os.path.lexists(path):
+                return
+            if attempt == 2:
+                raise
+            time.sleep(0.3 * (attempt + 1))
 
 
 def has_identity(home: str | os.PathLike[str]) -> bool:
