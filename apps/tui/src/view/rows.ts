@@ -204,11 +204,10 @@ export class RowsView {
     let previous: Row | undefined
     for (const row of rows) {
       // Notes always stand apart; other rows when the kind of block changes (a prompt has its own).
-      // A failed turn's text is the turn's reply (main draws it as one), so it follows its prompt.
+      // A prompt ends with its own blank row, so what follows it (a reply, a failed turn's text, a
+      // `!cmd`'s output) needs none.
       const gap =
-        (row.kind === 'note' &&
-          row.tone !== 'clarify' &&
-          !(row.tone === 'failure' && promptLike(previous))) ||
+        (row.kind === 'note' && row.tone !== 'clarify' && !promptLike(previous)) ||
         (previous !== undefined &&
           !promptLike(previous) &&
           groupAt(previous, ctx, 'end') !== groupAt(row, ctx, 'start'))

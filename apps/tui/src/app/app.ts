@@ -37,7 +37,7 @@ import type { Toolset } from '../view/intro'
 import { approvalChoices, type PaletteRow } from '../view/overlays'
 import { DARK, LIGHT, type Theme } from '../view/theme'
 import { lookup, type Action, type Context } from './bindings'
-import { runSlash } from './commands'
+import { isLocalCommand, runSlash } from './commands'
 import { editInEditor } from './editor'
 import { draw, drawInline } from './layout'
 import { offered, paletteItems, type Item } from './palette'
@@ -880,7 +880,12 @@ export class App {
     if (context === 'palette') {
       const rows = this.paletteRows()
       const typed = this.draft.text()
-      const exact = rows.some(r => r.name === typed)
+      // A fully typed command name runs as typed; only a partial word takes the selected row.
+      const word = typed.slice(1).toLowerCase()
+      const exact =
+        rows.some(r => r.name === typed) ||
+        isLocalCommand(word) ||
+        this.commands.some(c => c.name === word || c.aliases.includes(word))
       const row = rows[this.paletteSelected]
       if (!exact && row !== undefined) this.draft.set(row.name)
     }

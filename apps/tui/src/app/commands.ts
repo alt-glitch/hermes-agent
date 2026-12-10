@@ -185,6 +185,11 @@ async function serverCommand(app: App, line: string): Promise<void> {
 }
 
 /** Run a slash line: echo it, then the local handler or the backend's. */
+/** A command this UI runs itself, by name (Enter runs a fully typed one as typed). */
+export function isLocalCommand(name: string): boolean {
+  return Object.hasOwn(LOCAL, name.toLowerCase().replaceAll('_', '-'))
+}
+
 export async function runSlash(app: App, line: string, options: { echo?: boolean } = {}): Promise<void> {
   if (options.echo !== false) app.transcript.note('slash', line)
   const [word = '', ...rest] = line.slice(1).split(' ')
