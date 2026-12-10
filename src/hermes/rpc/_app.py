@@ -6,11 +6,12 @@ for each process, so a client's cursor from a previous process gets a `reset`.
 from __future__ import annotations
 
 import os
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
 from importlib import metadata
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hermes.rpc import methods
 from hermes.rpc._streams import Streams
@@ -19,7 +20,7 @@ from hermes.rpc.types import Epoch
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.rpc._live import Live
+    from hermes.rpc._live import Ended, Host, Job, Live
     from hermes.rpc.handlers._attachments import Attachments
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
@@ -48,14 +49,12 @@ class App:
         live.close()
         live.join(timeout=10)
         self.dispatcher.shutdown()
-        close = getattr(live.engine, "close", None)
-        if close is not None:
-            close()
+        if isinstance(live.engine, _Engine):
+            live.engine.close()
         self.services.state.close()
 
 
 def start(home: Home) -> App:
-    from hermes.rpc._agent import AgentEngine
     from hermes.rpc._busy import SessionLeases
     from hermes.rpc._live import Live
     from hermes.rpc.handlers import table
@@ -67,7 +66,7 @@ def start(home: Home) -> App:
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
     streams, catalog = Streams(epoch), Catalog(state)
-    engine = AgentEngine(home=home, catalog=catalog)
+    engine = _Engine(home, catalog)
     attachments = Attachments(home)
     live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
                 leases=SessionLeases(home.path))
@@ -79,6 +78,28 @@ def start(home: Home) -> App:
     dispatcher = Dispatcher(handlers, services, lambda connection, params: _hello(services, connection, params),
                             services.streams)
     return App(services, dispatcher)
+
+
+class _Engine:
+    """The agent adapter, imported on the first turn: `hermes.agent` costs ~65 ms to import, which a
+    client that only lists sessions should not wait for before `hello`."""
+
+    def __init__(self, home: Home, catalog: Catalog) -> None:
+        self.home, self.catalog = home, catalog
+        self._engine: Any = None
+        self._lock = threading.Lock()
+
+    def run(self, job: Job, host: Host) -> Ended:
+        with self._lock:
+            if self._engine is None:
+                from hermes.rpc._agent import AgentEngine
+
+                self._engine = AgentEngine(home=self.home, catalog=self.catalog)
+        return self._engine.run(job, host)
+
+    def close(self) -> None:
+        if self._engine is not None:
+            self._engine.close()
 
 
 def _hello(services: Services, connection: Connection, params: methods.HelloParams) -> methods.Hello:

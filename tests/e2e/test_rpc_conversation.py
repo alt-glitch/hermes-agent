@@ -357,3 +357,24 @@ def test_two_servers_on_one_profile_never_run_two_turns_in_one_session(world: An
             if proc.poll() is None:
                 proc.kill()
             proc.wait(timeout=10)
+
+
+def test_a_steer_sent_during_a_tool_joins_the_running_turn_under_its_request_id(stdio: Any) -> None:
+    peer, log = stdio([{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 1; echo slept"}}]},
+                       {"text": "Done, and noted."}])
+    peer.call("session.follow", {"session": "chat-s"})
+    first = peer.call("turn.send", {"session": "chat-s", "request": "s-1", "text": "Sleep.", "create": {}})
+    peer.until("tool.started")
+    steered = peer.call("turn.send", {"session": "chat-s", "request": "s-2", "text": "Also say noted.",
+                                      "mode": "steer"})
+    assert steered["status"] == "steered"
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    assert [e["event"]["turn"] for e in peer.events if e["event"]["kind"] == "turn.started"] == [first["turn"]]
+    committed = [e["event"]["message"] for e in peer.events if e["event"]["kind"] == "message.committed"]
+    assert [m["role"] for m in committed] == ["assistant", "tool", "user", "assistant"]
+    assert committed[2]["id"] == "s-2" and "Also say noted." in committed[2]["parts"][0]["text"]
+    sent = _requests(log)[1]["messages"]
+    assert sent[-1]["role"] == "user" and "Also say noted." in sent[-1]["content"]
+    again = peer.call("turn.send", {"session": "chat-s", "request": "s-2", "text": "Also say noted.",
+                                    "mode": "steer"})
+    assert again["duplicate"] and chat_requests(log) == 2

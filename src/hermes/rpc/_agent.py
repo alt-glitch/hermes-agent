@@ -2,7 +2,8 @@
 
 One `Session` per conversation stays open between turns, so a turn costs no re-assembly; it is
 resumed again when the store holds rows it did not write (another process ran a turn) or when the
-session's model was changed. The agent's events become the host's calls in the wire's terms
+session's model was changed. At most `KEEP_OPEN` idle ones are kept (each holds a `state.db`
+connection), the least recently used closed first. The agent's events become the host's calls in the wire's terms
 (`_Relay`); an interrupt reaches the agent through the job's cancel hook.
 
 Identity: the wire's message id is the stored `messages.message_uid`. The user row is stored under
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 import os
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -79,6 +80,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.store.catalog import Catalog
 
+KEEP_OPEN = 8
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
                                      "truncated": "truncated", "interrupted": "interrupted"}
 
@@ -96,25 +98,33 @@ class AgentEngine:
     catalog: Catalog
     environ: Mapping[str, str] = field(default_factory=lambda: dict(os.environ))
     platform: str = "cli"
-    _open: dict[SessionId, _Open] = field(default_factory=dict)
+    _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
+    _running: set[SessionId] = field(default_factory=set)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def run(self, job: Job, host: Host) -> Ended:
-        opened, created = self._session(job)
-        relay = _Relay(self.catalog, job, host, opened.session, created)
+        with self._lock:
+            self._running.add(job.session)
+        try:
+            opened, created = self._session(job)
+            relay = _Relay(self.catalog, job, host, opened.session, created)
 
-        def stop() -> None:
-            opened.session.interrupt(job.cancel.reason or "interrupted")
+            def stop() -> None:
+                opened.session.interrupt(job.cancel.reason or "interrupted")
 
-        with job.cancel.on_cancel(stop):
-            result = opened.session.run_turn(job.text, relay, uid=job.request)
-        host.steers_returned(relay.pushed)
-        opened.last = self.catalog.last_message(opened.session.id)
+            with job.cancel.on_cancel(stop):
+                result = opened.session.run_turn(job.text, relay, uid=job.request)
+            host.steers_returned(relay.pushed)
+            opened.last = self.catalog.last_message(opened.session.id)
+        finally:
+            with self._lock:
+                self._running.discard(job.session)
+            self._evict()
         return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.error or None)
 
     def close(self) -> None:
         with self._lock:
-            opened, self._open = list(self._open.values()), {}
+            opened, self._open = list(self._open.values()), OrderedDict()
         for entry in opened:
             entry.session.close()
 
@@ -130,7 +140,7 @@ class AgentEngine:
             return self._remember(job.session, self._new(job)), True
         choice = (row.model, row.provider)
         if cached is not None and cached.choice == choice and cached.last == self.catalog.last_message(row.tip):
-            return cached, False
+            return self._remember(job.session, cached), False
         if cached is not None:
             self._forget(job.session)
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
@@ -151,7 +161,15 @@ class AgentEngine:
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         with self._lock:
             self._open[key] = opened
+            self._open.move_to_end(key)
         return opened
+
+    def _evict(self) -> None:
+        with self._lock:
+            idle = [key for key in self._open if key not in self._running]
+            closing = [self._open.pop(key) for key in idle[:max(0, len(idle) - KEEP_OPEN)]]
+        for opened in closing:
+            opened.session.close()
 
     def _forget(self, key: SessionId) -> None:
         with self._lock:
@@ -164,8 +182,9 @@ class _Relay:
     """One turn's agent events told to the host, in order (the session serializes its sink).
 
     The agent stores each row before it reports it, so a client is told of a message only once the
-    store holds it. Steers are pushed into the agent when a tool round starts (it delivers them
-    after that round's results); the n-th user row after the turn's own is the n-th pushed steer.
+    store holds it. Steers are pushed into the agent as each tool call finishes (it delivers them with
+    the next request, after the round's results); the n-th user row after the turn's own is the n-th
+    pushed steer.
     """
 
     def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool) -> None:
@@ -192,13 +211,13 @@ class _Relay:
             case ToolStarted(call):
                 caller = self.callers.get(call.id) or self.streaming or MessageId("")
                 self.host.tool_started(caller, ToolCallId(call.id), call.name, call.arguments)
-                self._push_steer()
             case ToolProgress(call, text):
                 self.host.tool_progress(ToolCallId(call.id), text)
             case ToolFinished(call, status, _content):
                 result = self.results.get(call.id)
                 if result is not None:
                     self.host.tool_finished(ToolCallId(call.id), status is not Status.OK, result)
+                self._push_steer()
             case QuestionOpened(question):
                 self._ask(question)
             case QuestionClosed(question_id, _outcome):

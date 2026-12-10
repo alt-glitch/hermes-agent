@@ -31,9 +31,8 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-from hermes.model import Cancel
 from hermes.rpc import events as ev
 from hermes.rpc._streams import Streams
 from hermes.rpc.events import TurnOutcome
@@ -54,6 +53,9 @@ from hermes.rpc.types import (
     TurnPhase,
     Usage,
 )
+
+if TYPE_CHECKING:
+    from hermes.model import Cancel
 
 log = logging.getLogger("hermes.rpc.live")
 
@@ -366,6 +368,8 @@ class Live:
             live.lease = self.leases.take(key)
             if live.lease is None:
                 raise BusyElsewhere(key, self.leases.holder(key))
+        from hermes.model import Cancel  # the model package loads with the first turn, not before `hello`
+
         turn = TurnId(uuid.uuid4().hex)
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create)
