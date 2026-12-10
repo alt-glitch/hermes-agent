@@ -11,6 +11,10 @@ be one of these intended differences:
   a number (``0012345`` became 12345, ``1e3`` 1000.0); the new keeps the text where the schema
   says the field is text, and outside the table keeps it unless it is a canonical number or a
   YAML word.
+- ``kind_typed``: a numeric field stores its schema kind: ``1e3`` in an integer field is 1000,
+  not 1000.0.
+- ``text_listed``: the same rule on a list field: the old refused ``1e3`` there as a number,
+  the new stores the text as one item, as it does for any word.
 Secret paths and UPPER_SNAKE names (routed to ``.env`` on both sides) are not generated here;
 SECRET-ROUTING is a property test.
 """
@@ -119,12 +123,27 @@ def _at(tree: Any, path: list[str]) -> Any:
     return tree
 
 
+def _kind_typed(case: dict, old: Any, new: Any) -> bool:
+    path = case["key"].split(".")
+    o, n = _at(old, path), _at(new, path)
+    return (schema.kind(tuple(path)) is schema.Kind.INT and isinstance(o, float) and type(n) is int and o == n
+            and _without(old, path) == _without(new, path))
+
+
 def _text_kept(case: dict, old: Any, new: Any) -> bool:
     """The only difference is the set leaf: the old holds the coerced number, the new the text."""
     path = case["key"].split(".")
     o, n = _at(old, path), _at(new, path)
     return (isinstance(n, str) and n == case["value"] and isinstance(o, (int, float)) and not isinstance(o, bool)
             and _without(old, path) == _without(new, path))
+
+
+def _pruned(tree: Any) -> Any:
+    """``tree`` without the mappings left empty (a section a write created and nothing else)."""
+    if not isinstance(tree, dict):
+        return tree
+    kept = {k: _pruned(v) for k, v in tree.items()}
+    return {k: v for k, v in kept.items() if v != {}}
 
 
 def _without(tree: Any, path: list[str]) -> Any:
@@ -151,8 +170,13 @@ def test_config_set_matches_the_old_command() -> None:
         o, n = _read(old["text"]), _read(new["text"])
         if o == n and old["code"] == new["code"] and old["stdout"] == new["stdout"]:
             continue
-        if old["code"] == new["code"] == 0 and _text_kept(case, o, n):
-            counts["text_kept"] += 1
+        kind = next((name for name, test in (("text_kept", _text_kept), ("kind_typed", _kind_typed))
+                     if old["code"] == new["code"] == 0 and test(case, o, n)), None)
+        if kind is None and old["code"] == 1 and new["code"] == 0 and _pruned(o) == _pruned(_without(n, case["key"].split("."))) \
+                and _at(n, case["key"].split(".")) == [case["value"]] and schema.guess_scalar(case["value"]) == case["value"]:
+            kind = "text_listed"
+        if kind is not None:
+            counts[kind] += 1
             continue
         failures.append(f"{case}\n  old {old['code']} {o!r}\n      {old['stdout']!r}\n  new {new['code']} {n!r}\n"
                         f"      {new['stdout']!r}")

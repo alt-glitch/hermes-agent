@@ -45,7 +45,7 @@ from hermes_constants import (
 from hermes_constants import LAUNCH_ONLY_ENV_KEYS, get_hermes_home, is_launch_only_env_key, get_process_hermes_home
 from hermes_platform.host.runtime import is_container_in
 from utils import atomic_replace, fast_safe_load, file_cache_version, file_signature, mkstemp_beside
-from hermes_cli.config_set_scalars import _SCALAR_WORDS, _coerce_float, _coerce_int, _legacy_boolean_word, _quoted_bool
+from hermes_cli.config_set_scalars import _legacy_boolean_word
 from hermes_cli.config_issues import ConfigIssue, _issue
 from hermes_cli.config_env_refs import _env_ref_lookup, one_override_scope_per_read
 from hermes_cli.config_credential_values import (
@@ -2901,19 +2901,12 @@ def _coerce_config_set_value(key: str, value: str) -> Any:
     if isinstance(_default_value_for_key(key), str) and _legacy_boolean_word(key, value) is None and not (
             key == "model" and _looks_structured_value(value)):
         return value
-    stripped = value.strip()
-    lower = stripped.lower()
-    if lower in _SCALAR_WORDS:
-        return _SCALAR_WORDS[lower]
-    quoted = _quoted_bool(stripped) if isinstance(_default_value_for_key(key), bool) else None
-    if quoted is not None:
-        return quoted
-    for coerce in (_coerce_int, _coerce_float):
-        coerced = coerce(stripped)
-        if coerced is not None:
-            return coerced
     if not _looks_structured_value(value):
-        return value
+        # The schema types the text: a number only where the field is numeric or the text is a
+        # number's canonical spelling, so ``0012345`` and ``1e3`` keep what was typed.
+        from hermes_core.config.schema import parse_value
+
+        return parse_value(tuple(_split_key_path(key)), value)
     try:
         parsed = yaml.safe_load(value)
     except yaml.YAMLError as exc:
