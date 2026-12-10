@@ -60,6 +60,8 @@ SCENARIOS: dict[str, tuple[str, str, list[dict[str, Any]]]] = {
     "401 with a fallback: switch at once": (PRIMARY + FALLBACK, ONE_KEY, [REFUSED, OK]),
     "404 with a fallback: switch at once": (PRIMARY + FALLBACK, ONE_KEY, [MISSING, OK]),
     "500 with a fallback: the attempts first": (PRIMARY + FALLBACK, ONE_KEY, [DOWN, DOWN, DOWN, OK]),
+    "400 refusing stream_options: the same request without it": (PRIMARY, ONE_KEY, [
+        {"status": 400, "body": {"error": {"message": "Unrecognized request argument supplied: stream_options"}}}, OK]),
 }
 
 
@@ -84,7 +86,7 @@ def run(side: str, root: Path, config: str, env: str, steps: list[dict[str, Any]
     sent = [r for r in failing_provider.requests(log) if r["method"] == "POST" and r["turn"]]
     gaps = [later["at"] - earlier["at"] for earlier, later in zip(sent, sent[1:], strict=False)]
     return {"exit": proc.returncode, "stdout": proc.stdout.strip(), "gaps": gaps,
-            "sent": [(r["key"], r["model"], r["stream"], r["status"]) for r in sent]}
+            "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"]) for r in sent]}
 
 
 def _stop_gateways(home: Path) -> None:

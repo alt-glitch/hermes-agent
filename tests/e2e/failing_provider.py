@@ -68,6 +68,7 @@ class Handler(BaseHTTPRequestHandler):
         step = self.script.take() if turn else {"text": "Fake title"}
         self.script.record({"method": "POST", "path": self.path, "key": _credential(self.headers),
                             "model": body.get("model"), "turn": turn, "stream": bool(body.get("stream")),
+                            "stream_options": "stream_options" in body,
                             "status": step.get("status", 200),
                             "at": time.time()})
         if "status" in step:

@@ -33,7 +33,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from hermes.model import client
+from hermes.model import client, wire
 from hermes.model.cancel import Cancel
 from hermes.model.credentials import (
     AuthStore,
@@ -187,7 +187,18 @@ class Restored:
                 f"fallback {self.previous.model} via {self.previous.provider} is no longer active.")
 
 
-Notice = Waiting | Rotated | Refreshed | FellBack | Restored
+@dataclass(frozen=True, slots=True)
+class Reshaped:
+    """The refused request was reshaped and sent again (`note` says how; `main` logs it)."""
+
+    reason: Reason
+    note: str
+
+    def text(self) -> str:
+        return ""
+
+
+Notice = Waiting | Rotated | Refreshed | Reshaped | FellBack | Restored
 
 _FALLBACK_LABELS = {
     R.auth: "authentication failed", R.auth_permanent: "authentication permanently failed",
@@ -227,6 +238,8 @@ class _Attempt:
     auth_fallback: bool = False
     cycles: int = 0
     delivered: bool = False
+    request: ChatRequest | None = None                 # what the next attempt sends (a repair reshapes it)
+    repaired: set[Reason] = field(default_factory=set)
 
 
 class Caller:
@@ -275,7 +288,7 @@ class Caller:
     def complete(self, request: ChatRequest, *, on_delta: Callable[[Delta], None] | None = None,
                  on_notice: Callable[[Notice], None] | None = None, cancel: Cancel | None = None) -> AssistantTurn:
         cancel = cancel or Cancel()
-        attempt = _Attempt()
+        attempt = _Attempt(request=request)
         notify = on_notice or (lambda _notice: None)
 
         def delta(piece: Delta) -> None:
@@ -285,7 +298,7 @@ class Caller:
 
         while True:
             try:
-                return self._send(request, delta, cancel, attempt)
+                return self._send(attempt.request or request, delta, cancel, attempt)
             except ModelError as error:
                 delay = self._recover(error, attempt, notify)
             if delay and self.wait(cancel, delay):
@@ -347,13 +360,31 @@ class Caller:
 
     def _credential_step(self, found: Classified, attempt: _Attempt, notify: Callable[[Notice], None]
                          ) -> float | None:
-        """Rotation within the provider's pool, then the login's own refresh: 0.0 to resend now."""
+        """Rotation within the provider's pool, a repair of the request, then the login's own refresh:
+        0.0 to resend now."""
         if self._rotate(found, attempt, notify):
+            return 0.0
+        if self._repair(found, attempt, notify):
             return 0.0
         if found.status == 401 and found.reason is not R.timeout and self._refresh(attempt, found):
             notify(Refreshed(self.route.provider, found.status))
             return 0.0
         return None
+
+    def _repair(self, found: Classified, attempt: _Attempt, notify: Callable[[Notice], None]) -> bool:
+        """The reshaped request `main` resends for this refusal (once per reason per call). A change
+        that is a verdict about the route (a refused cache point, `stream_options`) stays with it."""
+        if found.reason in attempt.repaired or attempt.request is None:
+            return False
+        attempt.repaired.add(found.reason)
+        fixed = wire.repair(self.route, attempt.request, found)
+        if fixed is None:
+            return False
+        if _identity(self.route) == _identity(self.primary):
+            self.primary = fixed.route
+        self.route, attempt.request = fixed.route, fixed.request
+        notify(Reshaped(found.reason, fixed.note))
+        return True
 
     def _wait(self, found: Classified, attempt: _Attempt, notify: Callable[[Notice], None]) -> float:
         if found.retry_after is not None:
