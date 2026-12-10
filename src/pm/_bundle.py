@@ -43,9 +43,10 @@ def bundle(args: argparse.Namespace) -> int:
         python = next(e for e in entries if e.package == "python")
         uv = next(e for e in entries if e.package == "uv")
         _venv(session, staging, python.name, uv.name, args.cache or layout.uv_cache)
-        _launcher(staging, layout, python.name)
+        _launcher(staging, layout, python.name, _tool_env(session, entries, staging))
         write_json(staging / "manifest.json", {
             "schema": 1, "repo": "repo", "venv": "venv", "store": "store", "target": layout.target.value,
+            "commit": _commit(layout.checkout, args.ref or "HEAD"),
             "runtime": {"commands": {"hermes": "bin/hermes.cmd" if layout.target.windows else "bin/hermes"}}})
     except (InstallError, OSError, subprocess.CalledProcessError) as error:
         remove_tree(staging)
@@ -55,6 +56,30 @@ def bundle(args: argparse.Namespace) -> int:
     publish_tree(staging, out)
     print(f"✓ payload for {layout.target.value} in {out}")
     return 0
+
+
+def _commit(checkout: Path, ref: str) -> str:
+    return subprocess.run(["git", "-C", str(checkout), "rev-parse", ref], capture_output=True, text=True,
+                          check=True, timeout=60).stdout.strip()
+
+
+def _tool_env(session: Session, entries: list, staging: Path) -> dict[str, list[str] | str]:
+    """The env the payload's tools contribute, as paths relative to the payload root."""
+    from pm._install import make_tool
+
+    path_dirs: list[str] = []
+    other: dict[str, list[str] | str] = {}
+    for entry in entries:
+        package = get(entry.package)
+        if package.role is Role.INTERNAL:
+            continue
+        tool = make_tool(package, entry, staging / "store" / entry.name, session.target)
+        for key, value in tool.env.items():
+            if isinstance(value, tuple):
+                path_dirs.extend(os.path.relpath(v, staging) for v in value)
+            else:
+                other[key] = os.path.relpath(value, staging)
+    return {"PATH": path_dirs, **other}
 
 
 def _repo(checkout: Path, ref: str, dest: Path) -> None:
@@ -109,21 +134,36 @@ def _venv(session: Session, staging: Path, python_entry: str, uv_entry: str, cac
                    timeout=3600)
     if site_packages(venv) is None:
         raise InstallError("bundle", "the payload venv has no site-packages")
+    if os.name != "nt":
+        # bin/python links to the build machine's store; the launcher runs the payload's own
+        # Python on the venv's site-packages instead, so nothing in the payload points outside it
+        remove_tree(venv / "bin")
 
 
-def _launcher(staging: Path, layout: Layout, python_entry: str) -> None:
+def _launcher(staging: Path, layout: Layout, python_entry: str, env: dict[str, list[str] | str]) -> None:
     folder = staging / "bin"
     folder.mkdir()
-    snippet = ("import sys, pathlib; root = pathlib.Path(sys.argv.pop(1)); "
-               "import site; [site.addsitedir(str(p)) for p in sorted((root / 'venv').glob('lib*/**/site-packages'))]; "
+    snippet = ("import sys, pathlib; root = pathlib.Path(sys.argv.pop(1)); import site; "
+               "[site.addsitedir(str(p)) for p in sorted((root / 'venv').glob('lib*/**/site-packages'))]; "
                "from hermes.cli.entry import main; sys.exit(main())")
+    paths = env.get("PATH", [])
+    exports = {k: v for k, v in env.items() if k != "PATH" and isinstance(v, str)}
     if layout.target.windows:
+        lines = [f'set "PATH={";".join("%~dp0..\\" + p.replace("/", "\\") for p in paths)};%PATH%"']
+        lines += [f'set "{k}=%~dp0..\\{v.replace("/", "\\")}"' for k, v in exports.items()]
         (folder / "hermes.cmd").write_text(
-            f'@echo off\r\n"%~dp0..\\store\\{python_entry}\\python.exe" -I -c "{snippet}" "%~dp0.." %*\r\n',
-            encoding="utf-8")
+            "@echo off\r\nsetlocal\r\n" + "\r\n".join(lines) +
+            f'\r\n"%~dp0..\\store\\{python_entry}\\python.exe" -I -c "{snippet}" "%~dp0.." %*\r\n', encoding="utf-8")
         return
+    # a link to the launcher (~/.local/bin/hermes, a package's /usr/bin) still finds the payload
+    resolve = ('p="$0"\nwhile [ -L "$p" ]; do l=$(readlink "$p"); '
+               'case $l in /*) p=$l ;; *) p=$(dirname "$p")/$l ;; esac; done\n'
+               'root="$(cd "$(dirname "$p")/.." && pwd)"\n')
+    path_line = ":".join(f"$root/{p}" for p in paths)
+    lines = [f'export PATH="{path_line}${{PATH:+:$PATH}}"'] if paths else []
+    lines += [f'export {k}="$root/{v}"' for k, v in exports.items()]
     script = folder / "hermes"
-    script.write_text('#!/bin/sh\nroot="$(cd "$(dirname "$0")/.." && pwd)"\n'
+    script.write_text("#!/bin/sh\n" + resolve + "\n".join(lines) + "\n"
                       f'exec "$root/store/{python_entry}/bin/python3" -I -c "{snippet}" "$root" "$@"\n',
                       encoding="utf-8")
     script.chmod(0o755)

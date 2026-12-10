@@ -22,7 +22,7 @@ from pathlib import Path
 from pm._fs import Corrupt, Missing, empty_trash, lock_is_held, read_state, remove_tree
 from pm._generation import Family
 from pm._layout import Layout
-from pm._migrate import collect_legacy
+from pm._migrate import collect_legacy, convert_store
 from pm._state import InstallState
 from pm._store import EntryRecord, Store
 
@@ -112,6 +112,7 @@ def collect(layout: Layout, *, say: Callable[[str], None]) -> GcReport:
     store = Store(layout.store)
     if layout.store.is_dir():
         with store.lock() as lease:
+            convert_store(store, lease, layout.installs)  # main's records first: never judge without them
             outcome = store.collect(lease, _live_users)
         for name in outcome.removed:
             say(f"removing {name}")

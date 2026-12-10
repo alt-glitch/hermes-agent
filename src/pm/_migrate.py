@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from pm._fs import Corrupt, Missing, decode_json, lock_is_held, read_state, remove_tree, tree_digest
 from pm._lease import Lease
-from pm._store import EntryRecord
+from pm._store import EntryRecord, Store
 
 if TYPE_CHECKING:
     from pm._install import Session
@@ -35,7 +35,7 @@ def take_over(session: Session, install: Lease) -> None:
     converted = store_facts.exists()
     if converted:
         with session.lock_store() as store_lease:
-            _convert_store(session, store_lease, store_facts)
+            convert_store(session.store, store_lease, session.layout.installs)
     state_dir = session.layout.state
     if converted or any((state_dir / name).exists() for name in (*_LEGACY_FILES[:3], *_LEGACY_DIRS)):
         _convert_install(session, install)
@@ -52,10 +52,16 @@ def _rows(value: Any) -> list[tuple[str, dict[str, Any]]]:
     return rows
 
 
-def _convert_store(session: Session, lease: Lease, facts: Path) -> None:
+def convert_store(store: Store, lease: Lease, installs: Path) -> None:
+    """Record every entry `main`'s `<store>/facts.json` names (its owners as users), then drop
+    that file. Called under the store lock, before anything judges what the store records."""
+    facts = store.root / "facts.json"
+    if not facts.exists():
+        return
     found = read_state(facts, lambda value: value)
-    state = session.store.read()
-    installs = session.layout.installs
+    state = store.read()
+    main_installs = installs.iterdir() if installs.is_dir() else ()
+    unowned = frozenset(str(d) for d in main_installs if (d / "facts.json").exists())
     if not isinstance(found, (Missing, Corrupt)):
         for name, row in _rows(found):
             match row:
@@ -63,14 +69,17 @@ def _convert_store(session: Session, lease: Lease, facts: Path) -> None:
                     pass
                 case _:
                     continue  # a row from before identities were recorded: nothing proves what it holds
-            path = session.store.path(entry)
+            path = store.path(entry)
             if entry in state.entries or not path.is_dir() or "/" in entry or entry.startswith("."):
                 continue
-            owners = row.get("owners") if isinstance(row.get("owners"), list) else []
-            users = frozenset(str(installs / owner) for owner in owners or () if isinstance(owner, str))
+            owners = row.get("owners")
+            if isinstance(owners, list):
+                users = frozenset(str(installs / owner) for owner in owners if isinstance(owner, str))
+            else:
+                users = unowned  # main kept a row with no owners as long as anything might use it
             state = state.with_entry(EntryRecord(entry, name, version, target, tuple(map(str, shas)),
                                                  tree_digest(path), users))
-    session.store.write(lease, state)
+    store.write(lease, state)
     remove_tree(facts) if facts.is_dir() else facts.unlink(missing_ok=True)
 
 
@@ -103,7 +112,11 @@ def _convert_install(session: Session, lease: Lease) -> None:
 
 
 def collect_legacy(state_dir: Path) -> list[str]:
-    """Remove `main`'s venv and pm-runtime generations no `main` process still leases."""
+    """Remove `main`'s venv and pm-runtime generations no `main` process still leases, in an
+    install dir pm has taken over. A dir `main` still records (its `facts.json`) belongs to a
+    checkout that still runs `main`'s pm, whose selected generation is in use."""
+    if (state_dir / "facts.json").exists():
+        return []
     removed = []
     for family, generations in (("environments", state_dir / "environments"),
                                 ("pm-runtime", state_dir / "pm-runtime" / "generations")):

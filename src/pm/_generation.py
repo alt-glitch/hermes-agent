@@ -193,8 +193,12 @@ class Family:
 
     def collect(self, *, grace: float = GRACE_SECONDS, now: float | None = None,
                 timeout: float = 30.0) -> CollectReport:
+        """Remove what nothing uses. A root `main` still points into (`active.json`) is left to
+        `main`: it is taken over by the next build here, never by a gc pass."""
+        if (self.root / "active.json").exists():
+            return CollectReport(busy=True)
         try:
-            lease = self.acquire(timeout=timeout)
+            lease = acquire(self.root / ".lock", timeout=timeout)
         except LockBusy:
             return CollectReport(busy=True)
         except FileNotFoundError:
