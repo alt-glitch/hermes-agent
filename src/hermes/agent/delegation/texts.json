@@ -111,6 +111,10 @@
   "fork": {
     "prompt": "The user asked a quick SIDE question with /btw while the main work continues in the original session.\nRules:\n- Answer ONLY the side question, using the conversation above as context. Do not continue, redo, or critique the main task.\n- Do NOT call any tools — they are disabled for this side question. Answer directly in text.\n- If the conversation does not contain enough information to answer, say so plainly instead of guessing.\n- Be concise and direct.",
     "question": "\n\nSide question: {question}",
-    "denied": "Side question (/btw) denied tool call: {tool}. Tools are disabled here — answer directly from the conversation context."
+    "denied": "Side question (/btw) denied tool call: {tool}. Tools are disabled here — answer directly from the conversation context.",
+    "oneshot_instructions": "You are the same AI assistant that is currently working inside the conversation transcribed below. The user has asked a quick SIDE question with /btw while the main work continues.\nRules:\n- Answer ONLY the side question. Do not continue, redo, or critique the main task.\n- Use the transcript as your primary context; it is a snapshot and may not include the very latest activity.\n- If the transcript does not contain enough information to answer, say so plainly instead of guessing.\n- Be concise and direct.",
+    "oneshot_input": "Conversation transcript (snapshot):\n-----\n{transcript}\n-----\n\nSide question: {question}",
+    "omitted": "[...older conversation omitted...]\n",
+    "empty": "(no prior conversation)"
   }
 }

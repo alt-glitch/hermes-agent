@@ -25,6 +25,7 @@ from pathlib import Path
 from hermes.agent import _open
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
 from hermes.agent.compaction import Anchor, CompactionPolicy, compacted, plan, rough_tokens, summary_request
+from hermes.agent.delegation import fork
 from hermes.agent.delegation.calls import Delegations
 from hermes.agent.delegation.child import Family
 from hermes.agent.delegation.spec import ChildSpec
@@ -237,6 +238,12 @@ class Session:
         another process on this profile) and return them as the user messages `main` sends: run each
         as a turn of its own, oldest first. Between turns only."""
         return self._delegations.completions()
+
+    def side_question(self, question: str) -> str:
+        """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte
+        plus the side question; tools denied; at most three requests). Nothing is stored or changed;
+        callable while a turn runs. Raises `ModelError` when no answer could be had."""
+        return fork.side_question(self.route, self.surface, self.transcript.wire(), self._setup.environ, question)
 
     def on_completion(self, listener: Callable[[CompletionReady], None] | None) -> None:
         """Be told (from a delegation's thread) when a background result is waiting; None stops it."""
