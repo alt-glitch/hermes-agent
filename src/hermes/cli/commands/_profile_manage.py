@@ -74,7 +74,7 @@ def distribution_of(home: Path) -> tuple[Any, Any, Any]:
 def skill_count(home: Path) -> int:
     """SKILL.md files under skills/, skipping VCS, dependency and cache trees, a skill's own support
     folders, and link loops."""
-    from hermes.tools.skills.catalog import EXCLUDED_DIRS, SUPPORT_DIRS
+    from hermes.tools.skills._catalog import EXCLUDED_DIRS, SUPPORT_DIRS
 
     count, seen = 0, set()
     for root, dirs, files in os.walk(home / "skills", followlinks=True):

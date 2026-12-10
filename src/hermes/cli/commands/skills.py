@@ -15,8 +15,8 @@ from hermes.cli.context import NotBuilt
 if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.core.config.store import Config
-    from hermes.tools.skills.catalog import SkillEntry
-    from hermes.tools.skills.settings import SkillSettings
+    from hermes.tools.skills._catalog import SkillEntry
+    from hermes.tools.skills._settings import SkillSettings
 
 # Slash commands a skill's /<name> may not take: the built-in commands, their aliases and retired names.
 RESERVED_COMMANDS = frozenset((
@@ -39,7 +39,7 @@ _HUB_FILES = (("lock.json", '{"version": 1, "installed": {}}\n'), ("audit.log", 
 
 def list_skills(ctx: Context) -> int:
     from hermes.cli.commands._skills_table import console_width, table, wrap
-    from hermes.tools.skills.catalog import TIER_CREATE_DIR, TIER_EXTERNAL
+    from hermes.tools.skills._catalog import TIER_CREATE_DIR, TIER_EXTERNAL
     from hermes.tools.skills.sync import read_manifest_file
 
     source_filter = getattr(ctx.args, "source", "all") or "all"
@@ -90,7 +90,7 @@ def slash_slug(name: str) -> str:
 
 
 def _settings(ctx: Context) -> SkillSettings:
-    from hermes.tools.skills.settings import SkillSettings
+    from hermes.tools.skills._settings import SkillSettings
 
     config = _config(ctx)
     settings = SkillSettings.parse(ctx.home, config, ctx.environ)
@@ -114,7 +114,7 @@ def _listed(settings: SkillSettings) -> list[SkillEntry]:
     """What skill_view loads, minus what this host cannot offer: shadowed copies left out."""
     import logging
 
-    from hermes.tools.skills.catalog import load_catalog
+    from hermes.tools.skills._catalog import load_catalog
 
     # The catalog's warnings (a shadowed copy) belong in the log, never on a listing's stderr.
     logging.getLogger("hermes").addHandler(logging.NullHandler())
@@ -124,7 +124,7 @@ def _listed(settings: SkillSettings) -> list[SkillEntry]:
 
 def _category(entry: SkillEntry, settings: SkillSettings) -> str | None:
     """The top directory above the skill, under the profile's skills dir or an external dir."""
-    from hermes.tools.skills.catalog import TIER_CREATE_DIR
+    from hermes.tools.skills._catalog import TIER_CREATE_DIR
 
     return None if entry.root.tier == TIER_CREATE_DIR else entry.list_category
 

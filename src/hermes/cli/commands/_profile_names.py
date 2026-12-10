@@ -275,7 +275,7 @@ def initialize_home(home: Path) -> None:
     os.chmod(home, 0o700)
     soul = home / "SOUL.md"
     if not os.path.lexists(soul):
-        from hermes.agent.prompt.texts import DEFAULT_IDENTITY
+        from hermes.agent.prompt._texts import DEFAULT_IDENTITY
 
         fd = os.open(soul, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
