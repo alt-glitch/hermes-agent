@@ -1,0 +1,17 @@
+{
+  "name": "hermes",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Native desktop shell for Hermes Agent.",
+  "license": "MIT",
+  "author": "Nous Research",
+  "type": "module",
+  "main": "dist/main.js",
+  "dependencies": {
+    "@hermes/desktop-ipc": "workspace:*"
+  },
+  "devDependencies": {
+    "electron": "44.10.2"
+  },
+  "productName": "Hermes"
+}

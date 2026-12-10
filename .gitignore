@@ -9,3 +9,5 @@ node_modules/
 .env
 /.hermes/
 /.bytecode-fingerprint
+/apps/desktop/dist/
+/apps/desktop/release/

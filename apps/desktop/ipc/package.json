@@ -1,0 +1,11 @@
+{
+  "name": "@hermes/desktop-ipc",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The one table of IPC channels between the desktop renderer and the Electron main process.",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./window": "./window.d.ts"
+  }
+}
