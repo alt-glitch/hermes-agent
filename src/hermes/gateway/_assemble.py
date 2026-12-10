@@ -110,7 +110,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix)
         if configured is None:
             continue
-        served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None)
+        served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree)
         if served is not None:
             runtime.platforms[spec.name] = served
     return runtime
@@ -124,11 +124,13 @@ def _platform_of(source: str) -> str | None:
     return source if source in PLATFORM_TOOLSETS else None
 
 
-def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None) -> Platform | None:
+def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree: Mapping[str, Any]
+             ) -> Platform | None:
     from hermes.gateway._access import Access
     from hermes.gateway._egress import Lane
     from hermes.gateway._runtime import Platform
     from hermes.gateway.adapter import Fatal
+    from hermes.gateway.pairing import PairingStore
 
     try:
         adapter = given if given is not None else spec.load()(configured, home)
@@ -138,8 +140,26 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None) -> P
     except Exception:
         log.exception("%s could not be set up", spec.label)
         return None
-    access = Access.build(configured, spec.env_prefix, approved=lambda _user: False)
-    return Platform(settings=configured, adapter=adapter, lane=Lane(adapter), access=access)
+    store = PairingStore(home.path)
+    access = Access.build(configured, spec.env_prefix, approved=lambda user: store.is_approved(spec.name, user))
+    return Platform(settings=configured, adapter=adapter, lane=Lane(adapter), access=access,
+                    stranger=_stranger_policy(tree, configured, spec, access))
+
+
+def _stranger_policy(tree: Mapping[str, Any], configured: Any, spec: Any, access: Any) -> str:
+    """`unauthorized_dm_behavior`: the platform's own value, else a global one that is not `pair`,
+    else `ignore` where an allowlist silences pairing (Telegram), else `pair`."""
+    def valid(value: Any) -> str | None:
+        text = str(value or "").strip().lower()
+        return text if text in ("pair", "decline", "ignore") else None
+
+    own = valid(configured.extra.get("unauthorized_dm_behavior"))
+    if own:
+        return own
+    overall = valid(tree.get("unauthorized_dm_behavior"))
+    if overall and overall != "pair":
+        return overall
+    return "ignore" if spec.allowlist_silences_pairing and access.any_list else "pair"
 
 
 async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapping[str, str],

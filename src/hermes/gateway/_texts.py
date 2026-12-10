@@ -40,6 +40,13 @@ DENIED = "❌ Command denied."
 NO_PENDING_APPROVE = "No pending command to approve."
 NO_PENDING_DENY = "No pending command to deny."
 
+PAIRING_CODE = ("Hi! I don't recognize you yet, so I can't reply until the person running this bot approves you.\n\n"
+                "Your pairing code: `{code}` (valid for 1 hour)\n\nIf you run this bot, open a terminal and run: "
+                "`{approve_cmd}`. Otherwise send that command to the bot owner. After approval, send your message "
+                "again.")                                                         # gateway.pairing.code_reply
+PAIRING_LIMITED = "Too many pairing requests right now. Wait a few minutes, then send your message again."
+DECLINE = "Hi! I'm a personal assistant and can only chat with my owner, so I can't help you directly. Sorry!"
+
 APPROVE_WORDS = frozenset({"approve", "yes", "ok", "okay", "confirm", "y", "👍"})
 DENY_WORDS = frozenset({"deny", "no", "reject", "cancel", "n", "👎"})
 ALWAYS_WORDS = frozenset({"always", "approve always", "always approve"})

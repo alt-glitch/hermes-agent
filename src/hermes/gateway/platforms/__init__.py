@@ -9,7 +9,7 @@ from hermes.gateway.adapter import PlatformSpec
 
 SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="telegram", label="Telegram", factory="hermes.gateway.platforms.telegram:create",
-                 env_prefix="TELEGRAM", env=("TELEGRAM_BOT_TOKEN",)),
+                 env_prefix="TELEGRAM", env=("TELEGRAM_BOT_TOKEN",), allowlist_silences_pairing=True),
     PlatformSpec(name="loopback", label="Loopback", factory="hermes.gateway.platforms.loopback:create",
                  env_prefix="LOOPBACK"),
 )

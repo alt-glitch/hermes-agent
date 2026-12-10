@@ -143,3 +143,33 @@ def test_a_rejected_token_keeps_telegram_down(world) -> None:
         time.sleep(0.05)
     assert "generate a new one with @BotFather" in log.read_text()
     assert not [name for name, _ in standin.calls if name == "getUpdates"]
+
+
+def test_a_stranger_pairs_and_is_answered_after_approval(world) -> None:
+    standin, home, _log = world([{"text": "welcome aboard"}], allow="")
+    _connected(home)
+    standin.user_says("hello?", chat=555, user=555)
+    standin.wait(lambda: standin.sent())
+    reply = standin.sent()[0]["text"]
+    assert reply.startswith("Hi! I don't recognize you yet")
+    code = reply.split("Your pairing code: <code>")[1].split("</code>")[0]
+    assert f"hermes pairing approve telegram {code}" in reply
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")} | {"HERMES_HOME": str(home)}
+    listed = subprocess.run([HERMES, "pairing", "list"], env=env, capture_output=True, text=True).stdout
+    assert "Pending Pairing Requests (1):" in listed and "555" in listed and "Alice" in listed
+    approved = subprocess.run([HERMES, "pairing", "approve", "telegram", code.lower()], env=env,
+                              capture_output=True, text=True).stdout
+    assert "Approved! User Alice (555) on telegram can now use the bot~" in approved
+    standin.user_says("now?", chat=555, user=555)
+    standin.wait(lambda: len(standin.sent()) >= 2)
+    assert standin.sent()[-1]["text"] == "welcome aboard"
+
+
+def test_with_an_allowlist_a_stranger_hears_nothing(world) -> None:
+    standin, home, _log = world([{"text": "for the owner"}])
+    _connected(home)
+    standin.user_says("let me in", chat=555, user=555)
+    standin.user_says("hi", chat=111, user=111)
+    standin.wait(lambda: standin.sent())
+    time.sleep(0.5)
+    assert [(m["chat_id"], m["text"]) for m in standin.sent()] == [("111", "for the owner")]

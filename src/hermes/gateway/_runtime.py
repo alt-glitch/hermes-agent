@@ -66,6 +66,7 @@ class Platform:
     adapter: Adapter
     lane: Lane
     access: Access
+    stranger: str = "pair"      # what an unknown DM gets: pair | decline | ignore
     identity: Identity | None = None
 
 
@@ -164,6 +165,8 @@ class Runtime:
         if served.access.decide(inbound.chat, inbound.sender) is Verdict.DENY:
             log.warning("%s: unauthorized message from %s in %s dropped", platform, inbound.sender.id,
                         inbound.chat.chat_id)
+            if inbound.chat.is_dm and not inbound.sender.is_bot and inbound.sender.id:
+                await self._stranger(served, inbound)
             return
         if not inbound.addressed and not inbound.chat.is_dm:
             return
@@ -184,6 +187,25 @@ class Runtime:
         if await self._answer_prompt(route.session, target, text):
             return
         await self._send(route, inbound, target, request, text, self.settings.busy_mode)
+
+    async def _stranger(self, served: Platform, inbound: Inbound) -> None:
+        """An unknown sender's DM: a pairing code, one polite decline a day, or nothing. The
+        message itself is never processed."""
+        from hermes.gateway.pairing import PairingStore
+
+        store, sender, platform = PairingStore(self.home.path), inbound.sender, inbound.chat.platform
+        target = ReplyTarget(inbound.chat, None)
+        if served.stranger == "pair":
+            code = await asyncio.to_thread(store.request, platform, sender.id or "", sender.name)
+            profile = self.home.profile.name
+            command = ("hermes pairing approve" if profile in ("", "default") else
+                       f"hermes -p {profile} pairing approve") + f" {platform} {code}"
+            text = texts.PAIRING_CODE.format(code=code, approve_cmd=command) if code else texts.PAIRING_LIMITED
+            await self.say(None, target, text)
+        elif served.stranger == "decline" and not await asyncio.to_thread(
+                store.declined_recently, platform, sender.id or ""):
+            await self.say(None, target, str(served.settings.extra.get("unauthorized_dm_decline_message")
+                                             or texts.DECLINE))
 
     async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, request: str, text: str,
                     mode: BusyMode) -> None:

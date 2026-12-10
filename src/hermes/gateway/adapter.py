@@ -137,6 +137,8 @@ class PlatformSpec:
     env: tuple[str, ...] = ()
     extra: str | None = None
     defaults: Mapping[str, Any] = field(default_factory=dict)
+    allowlist_silences_pairing: bool = False
+    """With an allowlist set, an unknown DM is ignored instead of answered with a pairing code."""
 
     def load(self) -> Factory:
         """Import the adapter module. A missing SDK becomes `Fatal` naming the extra to install."""
