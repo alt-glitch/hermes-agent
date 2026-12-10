@@ -442,7 +442,8 @@ function blockLines(block: Block, theme: Theme): Rendered[] {
         if (inner.length === 0) return [{ first: [marker], rest: [hang], body: [] }]
         return inner.map((r, n) => ({
           first: n === 0 ? [marker, ...r.first] : [hang, ...r.first],
-          rest: [hang, ...r.rest],
+          // The item's own text wraps back to the marker's column, as main draws it.
+          rest: n === 0 ? [...r.rest] : [hang, ...r.rest],
           body: r.body,
         }))
       })

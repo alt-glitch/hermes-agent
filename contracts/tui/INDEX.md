@@ -9,8 +9,8 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 | Scenario | Size | Screen | Waits for | Note |
 |---|---|---|---|---|
 | start | 100x30 | 01-booting | "Hermes Agent" | racy; first paint, before the backend answers |
-| start | 100x30 | 02-ready | "/help for commands" |  |
-| start-small | 80x24 | 01-ready | "/help for commands" |  |
+| start | 100x30 | 02-ready | "· /help for commands" |  |
+| start-small | 80x24 | 01-ready | "· /help for commands" |  |
 | tool-turn | 100x30 | 01-typed |  |  |
 | tool-turn | 100x30 | 02-answered | "The tool printed" |  |
 | markdown | 100x40 | 01-answered | "Done." |  |
@@ -28,7 +28,7 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 | interrupt | 100x30 | 01-streaming | "A long" | racy |
 | interrupt | 100x30 | 02-interrupted | /\u2500 ready \u2502/ |  |
 | interrupt | 100x30 | 03-next-turn | "done" |  |
-| resize | 72x24 | 01-narrow | "the end" |  |
+| resize | 72x24 | 01-narrow | "the end" | the auto title lands a moment after the reply |
 | resize | 120x36 | 02-wide |  |  |
 | error | 100x30 | 01-shown | "Provider said" |  |
 | slash | 100x30 | 01-open |  |  |

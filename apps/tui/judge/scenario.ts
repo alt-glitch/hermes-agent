@@ -48,7 +48,7 @@ export interface Scenario {
 const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b\d{8}_\d{6}_[0-9a-f]{6,}\b/g, '<session-id>'],
   // The composer's empty-state example is picked at random.
-  [/Try "[^"]*"( for commands)?/g, 'Try <placeholder>'],
+  [/Try "[^"]*"( for commands)?|Try <placeholder>|Ask me anything…/g, '<placeholder>'],
   [/(Session:? +)[0-9a-f]{6,12}\b/g, '$1<id>'],
   // The version and its release date; the header is centred, so its padding moves with them.
   [/ +Hermes Agent (v\S+( \(\d{4}\.\d+\.\d+\))?|<version>) +/g, ' Hermes Agent <version> '],

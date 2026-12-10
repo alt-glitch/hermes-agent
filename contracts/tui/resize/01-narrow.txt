@@ -20,5 +20,5 @@
     • the end                                                          ┃
 
 
- ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0%       ─  write a lot
+ ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0%        ─  Fake title
  ❯

@@ -17,7 +17,7 @@
       },
       {
         "snap": "ready",
-        "until": "/help for commands"
+        "until": "· /help for commands"
       }
     ]
   },
@@ -32,7 +32,7 @@
     "steps": [
       {
         "snap": "ready",
-        "until": "/help for commands"
+        "until": "· /help for commands"
       }
     ]
   },
@@ -60,7 +60,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "Run echo for me"
@@ -91,7 +91,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "show markdown<enter>"
@@ -118,7 +118,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "think first<enter>"
@@ -153,7 +153,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "delete it<enter>"
@@ -195,7 +195,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "delete it<enter>"
@@ -244,7 +244,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "ask me<enter>"
@@ -303,7 +303,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "ask me twice<enter>"
@@ -352,7 +352,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "long one<enter>"
@@ -394,7 +394,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "write a lot<enter>"
@@ -410,7 +410,9 @@
       },
       {
         "snap": "narrow",
-        "until": "the end"
+        "until": "the end",
+        "settle": 2500,
+        "note": "the auto title lands a moment after the reply"
       },
       {
         "resize": [
@@ -438,7 +440,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "fail now<enter>"
@@ -459,7 +461,7 @@
     "model": [],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "/"
@@ -497,7 +499,7 @@
     "model": [],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "/help<enter>"
@@ -522,7 +524,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "hello<enter>"
@@ -592,7 +594,7 @@
     "model": [],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "/theme<enter>"
@@ -634,7 +636,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "line one<a-enter>line two"
@@ -687,7 +689,7 @@
     ],
     "steps": [
       {
-        "wait": "/help for commands"
+        "wait": "· /help for commands"
       },
       {
         "keys": "remember a word<enter>"

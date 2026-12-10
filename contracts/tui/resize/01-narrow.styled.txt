@@ -20,5 +20,5 @@
     {fg=#b8860b}• {/}{fg=#fff8dc}the end                                                          {/}{fg=#ffd700}┃{/}
 
 
- {fg=#cd7f32}─ {/}{fg=#4caf50}ready {/}{fg=#b8860b}│ fake model │ 10/256k │ {/}{fg=#8fbc8f}[░░░░░░░░░░] 0%       {/}{fg=#cd7f32}─  {/}{fg=#ffbf00,b}write a lot{/}
+ {fg=#cd7f32}─ {/}{fg=#4caf50}ready {/}{fg=#b8860b}│ fake model │ 10/256k │ {/}{fg=#8fbc8f}[░░░░░░░░░░] 0%        {/}{fg=#cd7f32}─  {/}{fg=#ffbf00,b}Fake title{/}
  {fg=#fff8dc,b}❯{/}
