@@ -32,5 +32,6 @@ def computer_use_available(ctx: SurfaceContext) -> bool:
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("computer_use", "computer_use", s["computer_use"], available=f"{_M}:computer_use_available"),
+        ToolSpec("computer_use", "computer_use", s["computer_use"], handler="hermes.tools.computer_use:computer_use",
+                 available=f"{_M}:computer_use_available"),
     )
