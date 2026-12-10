@@ -9,18 +9,19 @@ import os
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib import metadata
 from typing import TYPE_CHECKING, Any
 
 from hermes.rpc import methods
-from hermes.rpc._streams import Streams
+from hermes.rpc._streams import Observer, Streams
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.rpc._live import Ended, Host, Job, Live
+    from hermes.rpc._live import Ended, Engine, Host, Job, Live
     from hermes.rpc.handlers._attachments import Attachments
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
@@ -54,7 +55,11 @@ class App:
         self.services.state.close()
 
 
-def start(home: Home) -> App:
+def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
+          platform_of: Callable[[str], str | None] | None = None) -> App:
+    """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
+    event typed, from before the first recovered turn starts, and *platform_of* names the platform
+    a session's source runs as (an in-process host: the messaging gateway)."""
     from hermes.rpc._busy import SessionLeases
     from hermes.rpc._live import Live
     from hermes.rpc.handlers import table
@@ -65,8 +70,8 @@ def start(home: Home) -> App:
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
-    streams, catalog = Streams(epoch), Catalog(state)
-    engine = _Engine(home, catalog)
+    streams, catalog = Streams(epoch, observer=observer), Catalog(state)
+    engine = engine or _Engine(home, catalog, platform_of)
     attachments = Attachments(home)
     live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
                 leases=SessionLeases(home.path))
@@ -84,8 +89,8 @@ class _Engine:
     """The agent adapter, imported on the first turn: `hermes.agent` costs ~65 ms to import, which a
     client that only lists sessions should not wait for before `hello`."""
 
-    def __init__(self, home: Home, catalog: Catalog) -> None:
-        self.home, self.catalog = home, catalog
+    def __init__(self, home: Home, catalog: Catalog, platform_of: Callable[[str], str | None] | None) -> None:
+        self.home, self.catalog, self.platform_of = home, catalog, platform_of
         self._engine: Any = None
         self._lock = threading.Lock()
 
@@ -95,6 +100,8 @@ class _Engine:
                 from hermes.rpc._agent import AgentEngine
 
                 self._engine = AgentEngine(home=self.home, catalog=self.catalog)
+                if self.platform_of is not None:
+                    self._engine.platform_of = self.platform_of
         return self._engine.run(job, host)
 
     def close(self) -> None:

@@ -48,10 +48,16 @@ class Stream:
     state: LiveState | None = None
 
 
+type Observer = Callable[[SessionId | None, int, ev.Event], None]
+"""Told every event of every stream, typed, in each stream's seq order, under its lock (so it must
+not block): how a host in the same process (the messaging gateway) follows sessions."""
+
+
 class Streams:
-    def __init__(self, epoch: Epoch, capacity: int = LOG_CAPACITY) -> None:
+    def __init__(self, epoch: Epoch, capacity: int = LOG_CAPACITY, observer: Observer | None = None) -> None:
         self.epoch = epoch
         self.capacity = capacity
+        self.observer = observer
         self._streams: dict[SessionId | None, Stream] = {}
         self._lock = threading.Lock()
 
@@ -85,6 +91,8 @@ class Streams:
             stream.log.popleft()
         for follower in tuple(stream.followers):
             follower.deliver(text)
+        if self.observer is not None:
+            self.observer(stream.key, stream.seq, event)
         return stream.seq
 
     def follow(self, key: SessionId | None, follower: Follower, epoch: Epoch | None, after: int | None) -> int:

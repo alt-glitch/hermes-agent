@@ -1,0 +1,336 @@
+"""GD-04/GD-11 (a platform message id acts once, across redeliveries, adapter replacement and
+restarts), GD-10 (a redelivered control command acts once), GD-08 (follow-ups processed once, in
+order), GD-09 (no output of a stopped turn after "Stopped"), GD-06 at the chat (each answer shown
+once), GD-16 (nothing crosses profiles), over the real gateway runtime (`hermes.gateway._assemble`):
+the durable ledger, the router, `hermes.rpc`'s live registry on a real `state.db`, the feeds, and
+the loopback adapter. Only the agent is scripted: each turn stores its user row, then parks at a
+gate the test opens; an opened turn answers `echo:<text>`. Two profiles run side by side in one
+loop, each with its own home.
+
+Rules: a chat sends a new message; the platform redelivers one it sent before; a chat sends /stop;
+a parked turn finishes; a profile's process restarts (a new runtime and a new adapter over the same
+home), after which the platform replays every message it ever sent (Telegram keeps undelivered
+updates; a webhook retries). The busy mode is drawn per run (queue, steer, interrupt).
+
+Invariants: no message id starts a second turn; a `/stop` answers at most once, also when the
+platform replays it after a restart; within a chat turns start in arrival order; a
+session only ever sees one chat's messages and a profile only its own chats; nothing a stopped turn
+stores after its stop (the scripted agent stores `partial:<text>`, as the real one stores what it
+had streamed) reaches the chat; an answer is shown at most once and only for a turn that answered;
+at rest every message sent has run exactly once and every answer given while its process was up is
+shown exactly once.
+
+Baseline counterexample (`formal/gateway_delivery/README.md`, GD-04): in `main` a redelivery after
+an adapter reconnect, while the turn runs, joins the running admission as a second waiter and the
+answer is posted twice. Here: `send`, `restart` (replay of the running message), `release`; the
+`@example`-equivalent schedule is `test_redelivery_while_running_answers_once`.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import itertools
+import tempfile
+import threading
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from hypothesis import settings
+from hypothesis import strategies as st
+from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
+
+from hermes.core.home import Home
+from hermes.gateway import ChatRef, ChatType, Inbound, Sender
+from hermes.gateway._assemble import Running, start, stop
+from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.rpc.host import Ended, Host, Job
+from hermes.rpc.types import Message, MessageId, TextPart
+from hermes.store.records import MessageRecord, SessionRecord
+from hermes.store.sessions import SessionStore, open_state
+
+PROFILES = ("p0", "p1")
+CHATS = ("a", "b")
+
+
+class Agent:
+    """The scripted engine of one profile; its record survives restarts (the world's memory)."""
+
+    def __init__(self, home: Path, record: World) -> None:
+        self.db = open_state(home)
+        self.world = record
+
+    def run(self, job: Job, host: Host) -> Ended:
+        world = self.world
+        with world.lock:
+            world.started.append((job.session, job.text))
+            world.starts[job.text] += 1
+            gate = world.gates.setdefault(job.text, threading.Event())
+            world.in_body += 1
+        try:
+            store = SessionStore(self.db)
+            now = time.time()
+            user = MessageRecord(role="user", content=job.text, timestamp=now, uid=job.request)
+            created = store.row(job.session) is None
+            if created:
+                store.create(SessionRecord(id=job.session, source="loopback", model="m", started_at=now, cwd="/",
+                                           profile_name="default", user_id=None, system_prompt="p", tool_surface="[]",
+                                           billing_provider="custom", billing_base_url="http://x"), user)
+            else:
+                store.append(job.session, user)
+            host.begin(Message(id=MessageId(job.request), role="user", parts=(TextPart(text=job.text),),
+                               created_at=now), created)
+            with world.lock:
+                world.waiting.add(job.text)
+            while not gate.wait(0.005):
+                if job.cancel.is_set:
+                    # As the real agent may: what it had streamed is stored after the stop.
+                    uid = f"p-{job.request}"
+                    partial = f"partial:{job.text}"
+                    store.append(job.session, MessageRecord(role="assistant", content=partial, timestamp=time.time(),
+                                                            uid=uid))
+                    host.committed(Message(id=MessageId(uid), role="assistant", parts=(TextPart(text=partial),),
+                                           created_at=time.time()))
+                    return Ended("interrupted")
+            with world.lock:
+                world.waiting.discard(job.text)
+            answer = f"echo:{job.text}"
+            uid = f"a-{job.request}"
+            store.append(job.session, MessageRecord(role="assistant", content=answer, timestamp=time.time(), uid=uid))
+            host.committed(Message(id=MessageId(uid), role="assistant", parts=(TextPart(text=answer),),
+                                   created_at=time.time()))
+            with world.lock:
+                world.answered.add(job.text)
+            return Ended("answered")
+        finally:
+            with world.lock:
+                world.in_body -= 1
+                world.waiting.discard(job.text)
+
+    def close(self) -> None:
+        self.db.close()
+
+
+class World:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.started: list[tuple[str, str]] = []
+        self.starts: Counter[str] = Counter()
+        self.gates: dict[str, threading.Event] = {}
+        self.waiting: set[str] = set()
+        self.answered: set[str] = set()
+        self.in_body = 0
+
+
+class Profile:
+    def __init__(self, name: str, root: Path, mode: str) -> None:
+        self.name = name
+        self.path = root / name
+        self.path.mkdir()
+        self.home = Home.at(self.path)
+        self.world = World()
+        self.environ = {"LOOPBACK_ALLOW_ALL_USERS": "true", "HERMES_GATEWAY_LOCK_DIR": str(root / "locks")}
+        self.tree = {"loopback": {}, "display": {"busy_input_mode": mode, "busy_ack_enabled": False}}
+        self.adapters: list[LoopbackAdapter] = []
+        self.running: Running | None = None
+        self.agent: Agent | None = None
+        self.settled_answers: set[str] = set()
+
+    async def boot(self) -> None:
+        self.agent = Agent(self.path, self.world)
+        adapter = LoopbackAdapter(bot="bot")
+        self.adapters.append(adapter)
+        self.running = await start(self.home, self.environ, self.tree, {"loopback": {}}, engine=self.agent,
+                                   adapters={"loopback": adapter})
+
+    async def down(self) -> None:
+        assert self.running is not None and self.agent is not None
+        await stop(self.running)
+        self.running.runtime.app.services.live.join(timeout=5)
+        self.agent.close()
+
+    @property
+    def adapter(self) -> LoopbackAdapter:
+        return self.adapters[-1]
+
+    def shown(self) -> list[str]:
+        return [shown.text for adapter in self.adapters for shown in adapter.chat.messages.values()]
+
+    async def quiet(self) -> None:
+        """Until every turn the registry started is parked at its gate, and every event and write
+        has been handled."""
+        deadline = time.monotonic() + 15
+        stable = 0
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.004)
+            runtime = self.running.runtime if self.running else None
+            busy = runtime is not None and (
+                not self.adapter.idle or any(not f.queue.empty() for f in runtime.feeds.values()))
+            claims = [] if runtime is None else [runtime.app.services.live.session(key).claim for key in runtime.feeds]
+            with self.world.lock:
+                parked = self.world.in_body == len(self.world.waiting) and all(
+                    claim is None or claim.job.text in self.world.waiting for claim in claims)
+            stable = stable + 1 if parked and not busy else 0
+            if stable >= 4:
+                return
+        raise AssertionError(f"{self.name} never settled")
+
+
+def _inbound(profile: str, chat: str, message: str, text: str) -> Inbound:
+    return Inbound(chat=ChatRef("loopback", f"{profile}-{chat}", ChatType.DM), sender=Sender(id="u"),
+                   message_id=message, text=text, at=0.0)
+
+
+class GatewaySessions(RuleBasedStateMachine):
+    @initialize(mode=st.sampled_from(["queue", "steer", "interrupt"]))
+    def boot(self, mode: str) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.loop = asyncio.new_event_loop()
+        self.ids = itertools.count(1)
+        self.profiles = {name: Profile(name, Path(self.dir.name), mode) for name in PROFILES}
+        self.sent: dict[str, list[tuple[str, str, str]]] = defaultdict(list)   # profile -> (chat, id, text)
+        self.stops: dict[str, list[tuple[str, str]]] = defaultdict(list)       # profile -> (chat, id)
+        for profile in self.profiles.values():
+            self.loop.run_until_complete(profile.boot())
+
+    def _deliver(self, profile: Profile, inbound: Inbound) -> None:
+        profile.adapter.deliver(inbound)
+        self.loop.run_until_complete(profile.quiet())
+
+    @rule(profile=st.sampled_from(PROFILES), chat=st.sampled_from(CHATS))
+    def send(self, profile: str, chat: str) -> None:
+        message = str(next(self.ids))
+        text = f"{profile}/{chat}/{message}"
+        self.sent[profile].append((chat, message, text))
+        self._deliver(self.profiles[profile], _inbound(profile, chat, message, text))
+
+    @precondition(lambda self: any(self.sent.values()))
+    @rule(data=st.data())
+    def redeliver(self, data: st.DataObject) -> None:
+        profile = data.draw(st.sampled_from([p for p in PROFILES if self.sent[p]]))
+        chat, message, text = data.draw(st.sampled_from(self.sent[profile]))
+        self._deliver(self.profiles[profile], _inbound(profile, chat, message, text))
+
+    @rule(profile=st.sampled_from(PROFILES), chat=st.sampled_from(CHATS))
+    def stop_chat(self, profile: str, chat: str) -> None:
+        message = str(next(self.ids))
+        self.stops[profile].append((chat, message))
+        self._deliver(self.profiles[profile], _inbound(profile, chat, message, "/stop"))
+
+    @rule(profile=st.sampled_from(PROFILES))
+    def release(self, profile: str) -> None:
+        world = self.profiles[profile].world
+        with world.lock:
+            waiting = sorted(world.waiting, key=lambda t: int(t.rsplit("/", 1)[1]))
+        if waiting:
+            world.gates[waiting[0]].set()
+            self.loop.run_until_complete(self.profiles[profile].quiet())
+        self._settle_answers(self.profiles[profile])
+
+    @rule(profile=st.sampled_from(PROFILES))
+    def restart(self, profile: str) -> None:
+        target = self.profiles[profile]
+        self._settle_answers(target)
+        self.loop.run_until_complete(target.down())
+        self.loop.run_until_complete(target.boot())
+        self.loop.run_until_complete(target.quiet())
+        for chat, message, text in self.sent[profile]:  # the platform replays what it ever sent
+            self._deliver(target, _inbound(profile, chat, message, text))
+        for chat, message in self.stops[profile]:  # control commands too (GD-10)
+            self._deliver(target, _inbound(profile, chat, message, "/stop"))
+
+    def _settle_answers(self, profile: Profile) -> None:
+        with profile.world.lock:
+            profile.settled_answers |= profile.world.answered
+
+    @invariant()
+    def a_message_runs_at_most_once(self) -> None:
+        for profile in self.profiles.values():
+            assert all(count <= 1 for count in profile.world.starts.values()), profile.world.starts
+
+    @invariant()
+    def chats_run_in_arrival_order(self) -> None:
+        for profile in self.profiles.values():
+            by_chat: dict[str, list[int]] = defaultdict(list)
+            for _session, text in profile.world.started:
+                _p, chat, message = text.split("/")
+                by_chat[chat].append(int(message))
+            for order in by_chat.values():
+                assert order == sorted(order), order
+
+    @invariant()
+    def nothing_crosses_sessions_or_profiles(self) -> None:
+        for name, profile in self.profiles.items():
+            chats_of: dict[str, set[str]] = defaultdict(set)
+            for session, text in profile.world.started:
+                owner, chat, _message = text.split("/")
+                assert owner == name
+                chats_of[session].add(chat)
+            assert all(len(chats) == 1 for chats in chats_of.values()), chats_of
+
+    @invariant()
+    def a_command_acts_once(self) -> None:
+        for name, profile in self.profiles.items():
+            answers = [t for t in profile.shown() if t.startswith(("⚡ Stopped", "No active task to stop"))]
+            assert len(answers) <= len(self.stops[name]), answers
+
+    @invariant()
+    def nothing_of_a_stopped_turn_reaches_the_chat(self) -> None:
+        for profile in self.profiles.values():
+            assert not [text for text in profile.shown() if text.startswith("partial:")]
+
+    @invariant()
+    def answers_shown_at_most_once_and_only_when_given(self) -> None:
+        for profile in self.profiles.values():
+            shown = Counter(text.removeprefix("echo:") for text in profile.shown() if text.startswith("echo:"))
+            assert all(count == 1 for count in shown.values()), shown
+            assert set(shown) <= profile.world.answered
+
+    def teardown(self) -> None:
+        if not hasattr(self, "loop"):
+            return
+        try:
+            for profile in self.profiles.values():
+                self._drain(profile)
+            for name, profile in self.profiles.items():
+                ran = Counter(text for _session, text in profile.world.started)
+                assert {text for _chat, _id, text in self.sent[name]} == set(ran), (self.sent[name], ran)
+                shown = {t.removeprefix("echo:") for t in profile.shown() if t.startswith("echo:")}
+                assert profile.settled_answers <= shown | self._lost_at_restart(profile)
+        finally:
+            for profile in self.profiles.values():
+                with contextlib.suppress(Exception):
+                    self.loop.run_until_complete(profile.down())
+            self.loop.close()
+            self.dir.cleanup()
+
+    def _drain(self, profile: Profile) -> None:
+        for _ in range(64):
+            with profile.world.lock:
+                waiting = list(profile.world.waiting)
+            if not waiting:
+                break
+            for text in waiting:
+                profile.world.gates[text].set()
+            self.loop.run_until_complete(profile.quiet())
+        self._settle_answers(profile)
+
+    def _lost_at_restart(self, profile: Profile) -> set[str]:
+        return set()
+
+
+TestGatewaySessions = GatewaySessions.TestCase
+TestGatewaySessions.settings = settings(max_examples=25, stateful_step_count=14, deadline=None)
+
+
+def test_redelivery_while_running_answers_once() -> None:
+    """The GD-04 schedule: a message's turn is running when the process restarts; the platform
+    replays it; the turn is not run again and its answer is shown at most once."""
+    machine = GatewaySessions()
+    machine.boot(mode="queue")
+    machine.send(profile="p0", chat="a")
+    machine.restart(profile="p0")
+    machine.release(profile="p0")
+    machine.a_message_runs_at_most_once()
+    machine.answers_shown_at_most_once_and_only_when_given()
+    machine.teardown()

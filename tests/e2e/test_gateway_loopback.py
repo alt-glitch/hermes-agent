@@ -1,0 +1,197 @@
+"""A chat through the real gateway, end to end: `hermes gateway run` with the loopback platform on a
+local socket, `tests/e2e/fake_provider.py` as the model, a temp `HERMES_HOME`.
+
+What a chat user observes: the model's answer comes back as a reply to their message; a message the
+platform delivers twice is answered once (and the model asked once); while a turn runs, the busy
+mode decides (interrupt: the running turn stops and the new message is answered; queue: both are
+answered in order; steer: the new message reaches the running turn after its tool call); `/stop`
+answers "Stopped" and the stopped turn says nothing after it; `/new` starts a new conversation.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("fake_provider_gw", REPO / "tests" / "e2e" / "fake_provider.py")
+assert _spec is not None and _spec.loader is not None
+fake_provider = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fake_provider)
+HERMES = str(Path(sys.executable).parent / "hermes")
+pytestmark = pytest.mark.platforms("posix")
+
+
+class Chat:
+    """The platform side of the loopback socket: sends messages, reads what the bot writes."""
+
+    def __init__(self, port: int) -> None:
+        self.sock = socket.create_connection(("127.0.0.1", port))
+        self.buffer = b""
+        self.frames: list[dict[str, Any]] = []
+        self.ids = iter(range(1, 10_000))
+
+    def send(self, text: str, *, chat: str = "c1", message: str | None = None) -> str:
+        message = message or f"m{next(self.ids)}"
+        self.sock.sendall(json.dumps({"chat": chat, "user": "u1", "id": message, "text": text}).encode() + b"\n")
+        return message
+
+    def _read(self, deadline: float) -> bool:
+        """Read what arrives before *deadline* into `frames`; False when the socket closed."""
+        self.sock.settimeout(max(0.01, deadline - time.monotonic()))
+        try:
+            data = self.sock.recv(65536)
+        except TimeoutError:
+            return True
+        if not data:
+            return False
+        self.buffer += data
+        *lines, self.buffer = self.buffer.split(b"\n")
+        self.frames += [json.loads(line) for line in lines if line]
+        return True
+
+    def until(self, check: Callable[[dict[str, Any]], bool], timeout: float = 30) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        while True:
+            found = next((frame for frame in self.frames if check(frame)), None)
+            if found is not None:
+                return found
+            if time.monotonic() >= deadline or not self._read(deadline):
+                raise AssertionError(f"not seen; frames: {[f for f in self.frames if f['op'] != 'typing']}")
+
+    def said(self) -> list[str]:
+        return [f["text"] for f in self.frames if f["op"] == "send"]
+
+    def drain(self, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and self._read(deadline):
+            pass
+
+
+@pytest.fixture
+def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Chat, Path]]]:
+    procs: list[subprocess.Popen[bytes]] = []
+    servers: list[Any] = []
+
+    def start(steps: list[dict[str, Any]], config: str = "") -> tuple[Chat, Path]:
+        home, log = tmp_path / "home", tmp_path / "requests.jsonl"
+        home.mkdir()
+        server = fake_provider.serve(steps, log)
+        servers.append(server)
+        (home / "config.yaml").write_text(
+            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            f"loopback:\n  port: 0\n{config}")
+        (home / ".env").write_text("OPENAI_API_KEY=sk-fake\nLOOPBACK_ALLOW_ALL_USERS=true\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL))
+        record = home / "gateway" / "loopback.json"
+        deadline = time.monotonic() + 30
+        while not record.exists():
+            assert time.monotonic() < deadline and procs[-1].poll() is None, "the gateway did not start"
+            time.sleep(0.02)
+        time.sleep(0.05)
+        return Chat(json.loads(record.read_text())["port"]), log
+
+    yield start
+    for proc in procs:
+        proc.terminate()
+        proc.wait(timeout=20)
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def model_calls(log: Path) -> list[dict[str, Any]]:
+    if not log.exists():
+        return []
+    return [json.loads(line)["body"] for line in log.read_text().splitlines()
+            if json.loads(line)["body"].get("tools")]
+
+
+def last_user(body: dict[str, Any]) -> str:
+    users = [m for m in body["messages"] if m["role"] == "user"]
+    content = users[-1]["content"]
+    return content if isinstance(content, str) else "".join(p.get("text", "") for p in content)
+
+
+def test_an_answer_comes_back_once_even_when_the_platform_redelivers(gateway) -> None:
+    chat, log = gateway([{"text": "hello from the model"}, {"text": "second"}])
+    first = chat.send("hi")
+    reply = chat.until(lambda f: f["op"] == "send")
+    assert reply["text"] == "hello from the model" and reply["reply_to"] == first
+    chat.send("hi", message=first)
+    chat.send("again")
+    assert chat.until(lambda f: f["op"] == "send" and f["text"] == "second")
+    assert chat.said() == ["hello from the model", "second"]
+    assert len(model_calls(log)) == 2
+
+
+def test_interrupt_mode_stops_the_running_turn_and_answers_the_new_message(gateway) -> None:
+    chat, log = gateway([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}])
+    chat.send("first")
+    deadline = time.monotonic() + 20
+    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    chat.send("actually, this")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "fresh answer")
+    chat.drain(4.5)
+    said = chat.said()
+    assert "⚡ Interrupting current task. I'll respond to your message shortly." in said
+    assert "slow answer" not in said
+    assert last_user(model_calls(log)[-1]) == "actually, this"
+
+
+def test_queue_mode_answers_both_in_order(gateway) -> None:
+    chat, _log = gateway([{"text": "one", "delay": 1.5}, {"text": "two"}], "display:\n  busy_input_mode: queue\n")
+    chat.send("first")
+    time.sleep(0.4)
+    chat.send("second")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "two")
+    assert chat.said() == ["one", "two"]
+
+
+def test_steer_reaches_the_running_turn_after_its_tool_call(gateway) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2; echo done"}}]},
+             {"text": "steered answer"}]
+    chat, log = gateway(steps, "display:\n  busy_input_mode: steer\n")
+    chat.send("run the thing")
+    deadline = time.monotonic() + 20
+    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.3)
+    chat.send("also check the logs")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "steered answer")
+    assert "⏩ Steered into current run. Your message arrives after the next tool call." in chat.said()
+    assert "also check the logs" in json.dumps(model_calls(log)[1]["messages"])
+    assert len(model_calls(log)) == 2
+
+
+def test_stop_then_new(gateway, tmp_path: Path) -> None:
+    chat, log = gateway([{"text": "never shown", "delay": 3}, {"text": "after new"}])
+    chat.send("long task")
+    deadline = time.monotonic() + 20
+    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    chat.send("/stop")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "⚡ Stopped. You can continue this session.")
+    chat.send("/new")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "✨ Session reset! Starting fresh.")
+    chat.send("hello again")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "after new")
+    chat.drain(3.5)
+    assert "never shown" not in chat.said()
+    with sqlite3.connect(tmp_path / "home" / "state.db") as db:
+        rows = db.execute("SELECT session_key, end_reason FROM sessions ORDER BY started_at").fetchall()
+    assert rows == [("agent:main:loopback:dm:c1", "session_reset"), ("agent:main:loopback:dm:c1", None)]

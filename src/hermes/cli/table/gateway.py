@@ -11,6 +11,7 @@ NODES = (
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
     )),
     C(('gateway', 'run'),
+      handler='hermes.gateway.commands:run',
       config_free=True,
       help='Run gateway in foreground (recommended for WSL and Docker)',
       arguments=(
@@ -61,6 +62,7 @@ NODES = (
         A('--serve', action='store_true', help='Answer ticket requests on stdin until it closes', mutex=1),
     )),
     C(('gateway', 'start'),
+      handler='hermes.gateway.commands:start',
       help='Start the installed systemd/launchd background service',
       arguments=(
         A('--system', action='store_true', help='Target the Linux system-level gateway service'),
@@ -69,6 +71,7 @@ NODES = (
         A('--platform', help=SUPPRESS),
     )),
     C(('gateway', 'stop'),
+      handler='hermes.gateway.commands:stop',
       help='Stop gateway service',
       arguments=(
         A('--system', action='store_true', help='Target the Linux system-level gateway service'),
@@ -76,6 +79,7 @@ NODES = (
         A('-y', '--yes', '--interrupt', action='store_true', help='stop without asking even while sessions are live (turns, cron jobs, background delegations): they are interrupted. Without it the command names the live work and asks y/N (refuses when there is no terminal). --interrupt is the same flag', dest='interrupt'),
     )),
     C(('gateway', 'restart'),
+      handler='hermes.gateway.commands:restart',
       help='Restart gateway service',
       arguments=(
         A('--system', action='store_true', help='Target the Linux system-level gateway service'),
@@ -86,6 +90,7 @@ NODES = (
         A('--platform', help=SUPPRESS),
     )),
     C(('gateway', 'status'),
+      handler='hermes.gateway.commands:status',
       config_free=True,
       help='Show gateway status',
       arguments=(
@@ -95,6 +100,7 @@ NODES = (
         A('--platform', help=SUPPRESS),
     )),
     C(('gateway', 'install'),
+      handler='hermes.gateway.commands:install',
       help='Install gateway as a systemd/launchd background service',
       arguments=(
         A('--force', action='store_true', help='Force reinstall, and install even when the default multiplexer already serves this profile'),
@@ -110,6 +116,7 @@ NODES = (
         A('--decline', action='store_true', help='Record that you do not want the gateway service; installs nothing'),
     )),
     C(('gateway', 'uninstall'),
+      handler='hermes.gateway.commands:uninstall',
       help='Uninstall gateway service',
       arguments=(
         A('--system', action='store_true', help='Target the Linux system-level gateway service'),
@@ -117,6 +124,7 @@ NODES = (
         A('--keep-running', action='store_true', help='Only turn off start at login; leave a running gateway running'),
     )),
     C(('gateway', 'list'),
+      handler='hermes.gateway.commands:gateways',
       help='List all profiles and their gateway status'),
     C(('gateway', 'setup'),
       help='Configure messaging platforms'),

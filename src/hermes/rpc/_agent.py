@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 import threading
 from collections import OrderedDict, deque
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -98,6 +98,9 @@ class AgentEngine:
     catalog: Catalog
     environ: Mapping[str, str] = field(default_factory=lambda: dict(os.environ))
     platform: str = "cli"
+    platform_of: Callable[[str], str | None] = lambda _source: None
+    """The platform a session of this source runs as (a messaging host maps `telegram` to itself);
+    None: this server's own platform."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -144,19 +147,23 @@ class AgentEngine:
         if cached is not None:
             self._forget(job.session)
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
-                                 options=SessionOptions(source=row.source, platform=self.platform, model=row.model,
-                                                        provider=row.provider))
+                                 options=SessionOptions(source=row.source, platform=self._platform(row.source),
+                                                        model=row.model, provider=row.provider))
         return self._remember(job.session, _Open(session, choice, self.catalog.last_message(row.tip))), False
 
     def _new(self, job: Job) -> _Open:
         create = job.create
         choice = create.model if create else None
-        options = SessionOptions(source=create.source if create else "desktop", platform=self.platform,
+        source = create.source if create else "desktop"
+        options = SessionOptions(source=source, platform=self._platform(source),
                                  model=choice.model if choice else None, provider=choice.provider if choice else None)
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
         session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=job.session,
                                ask=_ask)
         return _Open(session, (session.route.model, session.route.provider), 0)
+
+    def _platform(self, source: str) -> str:
+        return self.platform_of(source) or self.platform
 
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         with self._lock:
