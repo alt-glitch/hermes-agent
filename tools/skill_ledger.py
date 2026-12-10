@@ -20,9 +20,9 @@ import re
 import tarfile
 import time as _time
 import uuid
-from datetime import datetime, timezone, UTC
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Optional
 
 from hermes_constants import get_hermes_home
 
@@ -41,7 +41,7 @@ _BLOB_GC_GRACE_SECS = 3600  # blobs younger than this may belong to an in-flight
 _NON_PACKAGE_TOPS = {".curator_backups", ".hub", ".archive", ".locks"}
 # Transient/regeneratable local artifacts that must never be swept into a
 # snapshot, no matter how deep they sit under the skill dir — a stray venv or
-# node_modules turns a multi-KB ledger capture into gigabytes of blobs (#107539).
+# node_modules turns a multi-KB ledger capture into gigabytes of blobs.
 # agent.curator_backup applies the same set to the whole-tree tarball.
 TRANSIENT_DIRS = frozenset({
     ".venv", "venv", "env", ".env",
@@ -452,8 +452,8 @@ def _compact_ledger_locked() -> tuple[int, int, int]:
 
 def gc_blobs() -> tuple[int, int]:
     """Delete blobs no ledger entry references; returns ``(deleted, bytes_freed)``. The store was
-    write-only: on one install 98.9% of 47k blobs (1.18 GB) were unreachable after a venv walk
-    (#107539). Malformed ledger lines, or an unreadable/undecodable ledger, abort the sweep
+    write-only: on one install 98.9% of 47k blobs (1.18 GB) were unreachable after a venv walk.
+    Malformed ledger lines, or an unreadable/undecodable ledger, abort the sweep
     (blobs are kept) — an entry we cannot read may still hold references. Blobs newer than
     ``_BLOB_GC_GRACE_SECS`` are kept too: ``snapshot_paths`` stores them before the referencing row.
     """
@@ -570,8 +570,6 @@ def rollback_entry(entry_id: str) -> tuple[bool, str]:
     """Restore the before-state of mutation *entry_id*. Fail-closed (mirrors
     agent/curator_backup.rollback): every before-blob must exist BEFORE any change, and a
     pre-rollback safety entry of every touched path's CURRENT state is appended first.
-
-    1. 2. See #63366.
     """
     entry = get_entry(entry_id)
     if entry is None:

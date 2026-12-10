@@ -12,6 +12,7 @@ from threading import Thread
 import pytest
 
 from tests.hermes_cli.anon_portal import as_local_desktop_backend
+from tools import web_tools_selection
 
 # Anonymous guest: NAS tier claim says "anonymous" — no Portal account behind the identity. It claimed
 # the desktop's welcome trial (``_write_home`` reads it on the local desktop backend).
@@ -113,8 +114,8 @@ def test_unentitled_nous_identity_autodetects_free_fast_search(monkeypatch, tmp_
     # for this identity and stays closed for extract.
     assert get_nous_portal_account_info().is_anonymous_tier is (state["auth_method"] == "anonymous")
     assert managed_nous_tools_enabled() is False
-    assert web_tools.check_firecrawl_api_key() is False
-    assert web_tools._get_extract_backend() != "perplexity"
+    assert web_tools_selection.check_firecrawl_api_key() is False
+    assert web_tools_selection._get_extract_backend() != "perplexity"
 
     result = _search()
 
@@ -147,8 +148,8 @@ def test_free_fast_search_needs_a_usable_identity_and_no_explicit_selection(monk
 
     _write_home(tmp_path / "home", monkeypatch, nous_state=state, config=config)
 
-    assert web_tools._managed_web_search() is False
-    assert web_tools._get_search_backend() != "perplexity"
+    assert web_tools_selection._managed_web_search() is False
+    assert web_tools_selection._get_search_backend() != "perplexity"
 
 
 def test_direct_perplexity_key_beats_free_fast_search(monkeypatch, tmp_path, gateway_server):
@@ -178,7 +179,7 @@ def test_free_fast_search_eligibility_follows_the_served_profile(monkeypatch, tm
         for home in (profile_a, profile_b, profile_a):
             reset_nous_portal_account_info_cache()
             with _profile_runtime_scope(home):
-                seen.append(web_tools._get_search_backend())
+                seen.append(web_tools_selection._get_search_backend())
     finally:
         set_multiplex_active(False)
     assert seen[0] == seen[2] == "perplexity"

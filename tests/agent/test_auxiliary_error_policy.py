@@ -414,10 +414,10 @@ def test_opencode_go_candidate_classifies_on_its_concrete_provider(monkeypatch, 
     profile: the upstream throttle quarantines the candidate without rotating its key. A discovered candidate keeps
     the route label ``api-key`` as its effective provider and names Go in its backend tag."""
     import tools.schemas  # registers the bundled provider profiles
-    from agent import auxiliary_error_policy as aux_errors
+    from providers import errors
 
-    seen, real = [], aux_errors.classify_api_error
-    monkeypatch.setattr(aux_errors, "classify_api_error", lambda exc, **kw: seen.append(
+    seen, real = [], errors.classify
+    monkeypatch.setattr(errors, "classify", lambda exc, **kw: seen.append(
         (kw["provider"], (v := real(exc, **kw)).reason, v.should_rotate_credential)) or v)
     body = {"error": {"type": "server_error", "message": "Upstream request failed: Rate limit exceeded."}}
     transport = httpx.MockTransport(lambda request: httpx.Response(429, json=body, request=request))
@@ -451,10 +451,11 @@ def test_discovered_api_key_client_classifies_on_its_concrete_provider(monkeypat
     """Auto discovery's API-key step builds the OpenCode Go client itself (no hand-set tag): its upstream
     throttle is judged on Go's profile, not under the route label "api-key", so the key is not rotated."""
     import tools.schemas  # registers the bundled provider profiles
-    from agent import auxiliary_client as aux, auxiliary_error_policy as aux_errors
+    from agent import auxiliary_client as aux
+    from providers import errors
 
-    seen, real = [], aux_errors.classify_api_error
-    monkeypatch.setattr(aux_errors, "classify_api_error", lambda exc, **kw: seen.append(
+    seen, real = [], errors.classify
+    monkeypatch.setattr(errors, "classify", lambda exc, **kw: seen.append(
         (kw["provider"], (v := real(exc, **kw)).reason, v.should_rotate_credential)) or v)
     monkeypatch.setenv("OPENCODE_GO_API_KEY", "sk-go")
     monkeypatch.setattr(aux, "_client_cache", {})

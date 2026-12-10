@@ -1,4 +1,4 @@
-"""Contract cases for the leases, admission, start, settlement and reads of ``persistence.gateway.hosted_rooms.HostedRoomDriverRepository``.
+"""Contract cases for the leases, admission, start, settlement and reads of ``SQLiteHostedRoomDriverRepository``.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs. The cases pin monotonic fenced leases, idempotent admission bound to one turn and one payload, start in room event order under the lease's run fence, settlement replays before the lease check, whose expiry term alone the live settle may drop. The caller-side validators stay with the caller; the cases pass what the callers pass.
 """
@@ -458,23 +458,3 @@ def test_the_member_check_reads_the_driver_task_rows(backend, scope_a):
     assert store.hosted_rooms.member_authorized(guard, epoch=epoch, operation="submit") is False
     assert store.hosted_rooms.member_authorized(guard, epoch=epoch, operation="cancel") is True
     assert attempt.execution_generation == guard.generation
-
-
-def test_reference_stored_payload_integrity_is_checked_on_every_read(backend, backend_name, scope_a):
-    if backend_name != "in_memory":
-        pytest.skip("rewrites a stored row through the reference's tables; a backend pins the same check with its own storage")
-    from tests.contracts._reference.gateway.hosted_room_tables import write_tables
-
-    store = backend.open(scope_a)
-    _room(store)
-    _admit(store)
-    with write_tables(store, "profile") as tables:
-        tables["hosted_room_driver_tasks"][ROOM]["task-1"]["payload_digest"] = "0" * 64
-    with pytest.raises(TaskConflictError, match="^stored task payload failed its integrity check$"):
-        store.hosted_room_driver.get_task(_identity(), placement="profile")
-    with write_tables(store, "profile") as tables:
-        tables["hosted_room_driver_tasks"][ROOM]["task-1"]["payload_json"] = '{"prompt":"x"}'
-    with pytest.raises(TaskConflictError, match="^stored task payload is invalid$"):
-        store.hosted_room_driver.list_tasks(placement="profile", room_id=ROOM)
-    with pytest.raises(TaskConflictError, match="^stored task payload is invalid$"):
-        store.hosted_room_driver.get_task_for_turn(_identity(), placement="profile")

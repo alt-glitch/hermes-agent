@@ -126,7 +126,8 @@ CRASH_OPERATIONS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     "fallback": lambda store, idn: store.worker_executions.set_compression_fallback_streak(**idn, streak=7),
     "append": lambda store, idn: store.worker_executions.append_transcript(
         **idn, messages=[{"role": "assistant", "content": "crash-window"}]),
-    "usage": lambda store, idn: store.worker_executions.record_usage(**idn, input_tokens=11, api_call_count=1, model="model-x"),
+    "usage": lambda store, idn: store.worker_executions.persist_operation(
+        **idn, operation="usage.main", payload={"input_tokens": 11, "api_call_count": 1, "model": "model-x"}),
 }
 
 

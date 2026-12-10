@@ -682,7 +682,7 @@ def _endpoint_url(entry: dict) -> str:
 def _drift_legacy_custom_providers(f: Finding, should_fix: bool, config_path) -> None:
     """Legacy ``custom_providers`` list entries with no ``providers:`` twin (raw-file diagnostic).
 
-    The v11→v12 migration (config_migrations._migrate_to_12) moves the list into ``providers:`` ONCE, at
+    The v11→v12 migration (hermes_core.config.migrations, step v12) moves the list into ``providers:`` ONCE, at
     the version bump; an entry hand-written afterwards lives on in the retired list store (dual-read by the
     picker and the Custom Endpoints page) instead of the ``providers:`` map every other surface edits.
     """

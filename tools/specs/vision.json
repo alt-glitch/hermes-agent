@@ -1,0 +1,53 @@
+{
+ "vision_analyze": {
+  "name": "vision_analyze",
+  "description": "Load an image into the conversation so you can see it. Call it any time the user references an image — then answer from what you see.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "image_url": {
+     "type": "string",
+     "description": "Image URL (http/https), local file path, or data: URL to load."
+    },
+    "question": {
+     "type": "string",
+     "description": "Your question or request about the image."
+    },
+    "region": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "minItems": 4,
+     "maxItems": 4,
+     "description": "Optional [x1, y1, x2, y2] crop in ORIGINAL-image pixel coordinates, applied before any downscaling — the crop keeps full resolution. Load the full image first, then re-call with a region to zoom into small text or fine detail."
+    }
+   },
+   "required": [
+    "image_url",
+    "question"
+   ]
+  }
+ },
+ "video_analyze": {
+  "name": "video_analyze",
+  "description": "Analyze a video from a URL or local file path using a multimodal AI model. Sends the video to a video-capable model (e.g. Gemini) for understanding. Use this for video files — for images, use vision_analyze instead. Supports mp4, webm, mov, avi, mkv, mpeg formats. Note: large videos (>20 MB) may be slow; max ~50 MB.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "video_url": {
+     "type": "string",
+     "description": "Video URL (http/https) or local file path to analyze."
+    },
+    "question": {
+     "type": "string",
+     "description": "Your specific question about the video. The AI will describe what happens in the video and answer your question."
+    }
+   },
+   "required": [
+    "video_url",
+    "question"
+   ]
+  }
+ }
+}

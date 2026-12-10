@@ -24,9 +24,8 @@ from persistence.sqlite.conversation._store.messages import (
 )
 from persistence.sqlite.conversation._store.messages_sql import _DISPLAY_INDEX_MISSING_SQL, DISPLAY_VISIBLE_SQL
 from persistence.sqlite.conversation._store.sessions import _workspace_key_clause, get_session
-from persistence.sqlite.conversation._store.sql_common import (
-    _in_one_read, _placeholders, _sql_preview_raw, _sql_session_last_active,
-)
+from persistence.sqlite.conversation._store.sql_common import _in_one_read, _sql_preview_raw, _sql_session_last_active
+from persistence.sqlite._state.common import _placeholders
 
 # The rows that can hold a compaction handoff (``ContextCompressor.classify_summary_content``'s prefixes,
 # the merged delimiter, or the stored flag) for each shown row: the row itself, or an earlier copy of its

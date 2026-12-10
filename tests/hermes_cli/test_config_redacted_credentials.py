@@ -191,7 +191,7 @@ def test_sudo_password_refuses_a_mask_of_the_stored_password(home):
 
 def test_config_password_leaf_refuses_only_a_mask_of_the_stored_password(home):
     from agent.redact import mask_secret
-    from hermes_cli.config import read_raw_config, save_config
+    from hermes_cli.config import load_config, read_raw_config, save_config
     from hermes_cli.config_backend import ConfigValueError
     stored = "correct-horse-" + "battery9"
     cfg = read_raw_config()
@@ -204,7 +204,7 @@ def test_config_password_leaf_refuses_only_a_mask_of_the_stored_password(home):
     for password in _SHAPED_PASSWORDS:
         cfg["dashboard"]["basic_auth"]["password"] = password
         save_config(cfg)
-        assert read_raw_config()["dashboard"]["basic_auth"]["password"] == password
+        assert load_config()["dashboard"]["basic_auth"]["password"] == password  # stored in .env
 
 
 def test_provider_keys_still_refuse_every_mask_shape(home):
@@ -218,7 +218,7 @@ def test_provider_keys_still_refuse_every_mask_shape(home):
 def test_password_with_whitespace_refuses_a_mask_of_itself(home):
     """``mask_secret("my secret password 2026")`` is ``my s...2026``: a mask with a space in it."""
     from agent.redact import _mask_token, mask_secret
-    from hermes_cli.config import get_config_path, load_env, read_raw_config, save_config, save_env_value
+    from hermes_cli.config import get_config_path, load_config, load_env, read_raw_config, save_config, save_env_value
     from hermes_cli.config_backend import ConfigValueError, write_config_key
     stored = "my secret password 2026"
     save_env_value("SUDO_PASSWORD", stored)
@@ -237,7 +237,7 @@ def test_password_with_whitespace_refuses_a_mask_of_itself(home):
         with pytest.raises(ConfigValueError, match="dashboard.basic_auth.password"):
             write_config_key(get_config_path(), "dashboard.basic_auth", {"username": "op", "password": mask})
     assert load_env()["SUDO_PASSWORD"] == stored
-    assert read_raw_config()["dashboard"]["basic_auth"]["password"] == stored
+    assert load_config()["dashboard"]["basic_auth"]["password"] == stored  # stored in .env
     save_env_value("SUDO_PASSWORD", "my new pass...word 2026")  # a new spaced password still saves
 
 

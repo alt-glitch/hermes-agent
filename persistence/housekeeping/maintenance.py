@@ -38,7 +38,6 @@ __all__ = [
     "SessionExport",
     "SessionExportRow",
     "SessionLineageExport",
-    "SessionMaintenance",
     "TreeServeFacts",
 ]
 
@@ -88,7 +87,7 @@ SESSION_PROJECTION_FIELDS: tuple[str, ...] = (
     "last_read_at", "handoff_state", "project_id",
 )
 
-#: One exported transcript row: the stored row ``MessageRepository.read_transcript`` serves; ``as_wire_row()`` is its exported wire dict.
+#: One exported transcript row: the stored row ``SQLiteMessageRepository.read_transcript`` serves; ``as_wire_row()`` is its exported wire dict.
 ExportedMessage = TranscriptRow
 
 
@@ -317,102 +316,3 @@ class TreeServeFacts:
     chat_ids: frozenset[str] = frozenset()
 
 
-@runtime_checkable
-class SessionMaintenance(Protocol):
-    """Maintenance verbs on the handle's bound profile; see the module docstring for the prune selection."""
-
-    def prune_sessions(self, older_than_days: Optional[float] = 90, source: Optional[str] = None, *, criteria: PruneCriteria = PruneCriteria(), exclude_active_write_guards: bool = False, media_root: str) -> PruneResult:
-        """Delete the ended rows the whole-lineage selection matches, in one write: a compression ancestor is kept while any continuation after it is not selected; with ``exclude_active_write_guards`` a row under a live turn lease or compression lock is skipped (expired guards are reclaimed); a row whose ledger holds work is skipped; deleted ids are retired. Children of deleted rows are detached, never cascaded. ``criteria.include_open`` raises ``ValueError``. ``media_root`` as for ``SessionRepository.delete``."""
-        ...
-
-    def prune_empty_ghost_sessions(self, *, media_root: str) -> tuple[SessionId, ...]:
-        """Delete every ended, untitled ``GHOST_SESSION_SOURCE`` row that started more than ``GHOST_SESSION_MIN_AGE`` ago and holds no message row, skipping rows whose ledger holds work, in one write; return the deleted ids. ``media_root`` as for ``SessionRepository.delete``."""
-        ...
-
-    def prune_stale_open_empty_sessions(self, *, media_root: str) -> tuple[SessionId, ...]:
-        """Delete every OPEN row of a ``STALE_OPEN_EMPTY_SOURCES`` source that started more than ``STALE_OPEN_EMPTY_MIN_AGE`` ago, has been equally idle, is untitled and holds no message row, in one write; return the deleted ids. Spared: pinned rows (and continuations of a pinned segment), rows a live turn lease or compression lock guards (expired guards are reclaimed), and rows whose ledger holds work; a local reset/compression conversation is swept only whole, as ``retire_prunable`` fences it. The sources are the fire-driven lifecycles only — a ``cli``/``api_server``/``acp`` row can be a live process's own empty session between turns, so those keep the orphan sweep's close-after-retention semantics. An empty row of a reaped source holds nothing to resume, so unlike the orphan sweep it is deleted outright rather than closed to age another retention window. ``media_root`` as for ``SessionRepository.delete``."""
-        ...
-
-    def sweep_orphaned_sessions(self, *, max_idle_seconds: float, sources: tuple[str, ...] = ('tui', 'desktop', 'subagent'), exclude_ids: tuple[str, ...] = (), exclude_pinned: bool = False, heartbeat_staleness_seconds: Optional[float] = None, heartbeat_ownership_grace_seconds: Optional[float] = None, respect_gateway_heartbeats: bool = True) -> tuple[SessionId, ...]:
-        """End the open rows of ``sources`` whose ``started_at`` and recency are both older than ``max_idle_seconds``, with ``end_reason = ORPHAN_REAP_END_REASON``, and return their ids. ``max_idle_seconds <= 0`` or no non-empty source returns () without store access. Spared: ``exclude_ids``, pinned rows (and continuations of a pinned segment) under ``exclude_pinned``, rows under a live turn lease or compression lock, and, with ``respect_gateway_heartbeats``, rows a live backend could own (a heartbeat within the staleness window, default ``2 * max_idle_seconds``, whose ``started_at`` is at most the row's ``started_at`` plus the grace, default the staleness). Selection and update are one write."""
-        ...
-
-    def compact_settled_results(self) -> int:
-        """Compact one bounded batch of the stored results of live sessions' admissions settled more than ``RETRY_HORIZON_S`` ago, as session retirement compacts a deleted session's, in one write: the final response, outcome flags and usage stay, the turn's transcript copies go. A result ages from the first call after its settlement and an admission that is not settled is never touched. Returns the number compacted; 0 without a write when nothing is due."""
-        ...
-
-    def auto_archive_lineage(self, session_id: SessionId) -> bool:
-        """The idle sweep's archive of one match: archive the session's compression lineage in one write, stamping ``auto_archived`` only on rows this call archives. True when the lineage exists."""
-        ...
-
-    def import_foreign_history(self, origin: ForeignOrigin, messages: Sequence[ForeignTurn], *, title: str, cwd: Optional[str], profile: str) -> ForeignImportResult:
-        """Adopt or mint the session for ``origin``. The id is minted and the payload validated by the ``import_sessions`` rules before the write (a refusal raises ``ValueError`` with the first error text); then one write re-checks the origin (already imported: its id with ``already_imported=True``), suffixes a title another row holds with `` (<last 12 id characters>)``, inserts the row and its messages as an import does, and stores ``{"imported_from": origin}`` as ``origin_json`` and ``profile`` as ``profile_name``."""
-        ...
-
-    def register_backend_heartbeat(self, *, backend_id: str, pid: int, started_at: float, last_heartbeat: Optional[float] = None, profile: str = '', host: str = '') -> None:
-        """Upsert this backend's liveness row by ``backend_id``; ``last_heartbeat`` None stamps now. An empty ``backend_id`` writes nothing."""
-        ...
-
-    def clear_backend_heartbeat(self, backend_id: str) -> bool:
-        """Delete the heartbeat row of ``backend_id``; True when a row was deleted. An empty id returns False without a write."""
-        ...
-
-    def import_sessions(self, sessions: Sequence[Mapping[str, JsonValue]]) -> ImportResult:
-        """Import session dicts as ``export_session`` / ``export_all`` produce them. More than ``IMPORT_MAX_SESSIONS`` entries raises ``ValueError``. Every entry is validated first (an object with an id, no duplicate id, a message list within the per-session and total limits, typed text, JSON and number fields); any rejection returns ``ok=False`` with every error and writes nothing. In one write: an id deleted here refuses the whole payload by name; an existing id is skipped; each new row is inserted with ``source`` defaulting to ``import``, the flags kept (``auto_archived`` only on an archived row), the routing, handoff, rewind and activity columns reset, and its messages inserted (a message with a false ``active`` restored archived, compacted per its flag); the counters count live rows. A parent edge is kept when the parent exists in the store or the payload and closes no cycle, else the child is detached and counted."""
-        ...
-
-    def list_prune_candidates(self, older_than_days: Optional[float] = None, source: Optional[str] = None, *, criteria: PruneCriteria = PruneCriteria(), whole_lineages: bool = False) -> tuple[PruneCandidate, ...]:
-        """The matching rows ordered by recency then ``started_at``; ``whole_lineages`` applies the prune's ancestor rule."""
-        ...
-
-    def count_prune_matches(self, older_than_days: Optional[float] = None, source: Optional[str] = None, *, criteria: PruneCriteria = PruneCriteria(), pinned_only: bool = False) -> int:
-        """The number of rows ``list_prune_candidates`` would return without ``whole_lineages``; ``pinned_only`` counts only rows carrying the pin themselves, pinned rows included."""
-        ...
-
-    def count_open_prune_matches(self, older_than_days: Optional[float] = None, source: Optional[str] = None, *, criteria: PruneCriteria = PruneCriteria()) -> int:
-        """The number of open rows the same selection would match with only the ended guard inverted; 0 without a read when ``criteria.include_open`` is set."""
-        ...
-
-    def prune_reclaim_estimate(self, older_than_days: Optional[float], source: Optional[str] = None, *, criteria: PruneCriteria = PruneCriteria(), whole_lineages: bool = True, measure_total_bytes: bool = True) -> PruneReclaimEstimate:
-        """The prune's selection counted against every row, then, only when it selects a row, the stored size of the selected rows' messages and, with ``measure_total_bytes``, of every message row (hermes_cli/prune_advisor.py:171-191). The selection and its cutoff are built once, as ``list_prune_candidates`` builds them. A message row's size is the summed stored length of its text and binary fields; active and inactive rows both count. A negative ``older_than_days`` raises ``ValueError``."""
-        ...
-
-    def list_idle_archive_candidates(self, idle_days: float, *, exclude_pinned: bool = True) -> tuple[SessionId, ...]:
-        """The unarchived lineage tips (``end_reason`` not ``compression``) whose recency is older than ``idle_days``, ordered by ``started_at``; pinned rows and continuations of a pinned segment are left out under ``exclude_pinned``, and the hidden canonical Bot Chat always. A negative ``idle_days`` returns ()."""
-        ...
-
-    def export_session(self, session_id: SessionId, include_compacted: bool = False, include_inactive: bool = False) -> Optional[SessionExport]:
-        """The session's row and its messages, or None for an unknown id. Messages are the active rows; ``include_compacted`` reads the display projection (compaction-archived turns included, deduplicated); ``include_inactive`` every row in storage order with its flags. Queued usage is flushed before the row is read."""
-        ...
-
-    def export_session_lineage(self, session_id: SessionId, include_compacted: bool = False, include_inactive: bool = False) -> Optional[SessionLineageExport]:
-        """The compression lineage of ``session_id`` exported root to tip: the lineage holds the later segments only when ``session_id`` itself is part of it; an explicit fork child is its own lineage. None for an unknown id."""
-        ...
-
-    def export_all(self, source: Optional[str] = None, include_compacted: bool = False, include_inactive: bool = False) -> tuple[SessionExport, ...]:
-        """Every session (of ``source`` when given) with its messages, ordered by recency, ``started_at`` and id descending, at most 100000. Rows carry ``last_active`` and the stored ``tool_names``; no usage flush."""
-        ...
-
-    def assert_export_safe(self, session_id: SessionId, max_messages: int) -> int:
-        """The session's stored message rows (every visibility) counted up to ``max_messages + 1``; above ``max_messages`` raises ``ExportTooLarge(session_id, message_count, limit)``. ``max_messages == 0`` returns 0 without a read; a negative value raises ``ValueError``."""
-        ...
-
-    def find_foreign_import(self, origin: ForeignOrigin) -> Optional[SessionId]:
-        """The session imported from ``origin``: a row of source ``origin.tool`` whose ``origin_json.imported_from`` names the tool and the same foreign id, or, without one, the same path."""
-        ...
-
-    def session_projection_revision(self, *, busy_timeout_s: float = 0.05) -> Optional[tuple[int, int]]:
-        """Opaque, comparable session-list revision and store generation stamp; None if the store keeps none (use ``session_projection_digest``)."""
-        ...
-
-    def session_projection_digest(self, *, busy_timeout_s: float = 0.05) -> Optional[tuple[tuple[str, ...], bytes]]:
-        """The ``SESSION_PROJECTION_FIELDS`` the store has and a 16-byte digest over those columns of every row ordered by id (tui_gateway/change_watcher.py:205-262); None when the store has no sessions table. Contention past ``busy_timeout_s`` raises ``StoreContention``."""
-        ...
-
-    def retained_tree_is_live(self, worktree_path: str, *, pending_only: bool = False) -> bool:
-        """Whether a session whose cwd is the tree or below it has a non-terminal admission, or (without ``pending_only``) any message (hermes_cli/worktree_ops.py:886-907)."""
-        ...
-
-    def tree_served_sessions(self, worktree_path: str) -> TreeServeFacts:
-        """Whether a session inside the tree is open or has an active ``loop:``, ``heartbeat:`` or ``goal:`` state row (a row that is not JSON, or has no status, counts as active); when not served, the chat ids of the sessions inside it (hermes_cli/worktree_ops.py:804-835)."""
-        ...

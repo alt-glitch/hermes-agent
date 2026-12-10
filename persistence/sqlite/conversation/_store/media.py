@@ -26,7 +26,7 @@ def retire_media(conn, payload, request_id='', *, media_root):
 def retire_spillover(conn, session_ids):
     """Record the archives (spillover and prune originals) the doomed sessions' messages point at, inside
     the delete transaction (the pointers vanish with the rows), as durable candidates (#126351)."""
-    from persistence.sqlite.conversation._store.sql_common import _id_chunks, _placeholders
+    from persistence.sqlite._state.common import _id_chunks, _placeholders
     from persistence.sqlite.conversation._store.rules import SPILLOVER_SQL_FILTER
     from session_rules.media import retirement_candidates_in_text
     for chunk in _id_chunks(list(session_ids)):

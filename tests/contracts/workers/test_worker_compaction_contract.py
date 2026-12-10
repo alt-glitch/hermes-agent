@@ -1,4 +1,4 @@
-"""Contract suite for the worker's row-carrying compression writes (``persistence.workers.compaction.WorkerCompactionVerbs``).
+"""Contract suite for the worker's row-carrying compression writes (``SQLiteWorkerExecutionRepository``).
 
 Each case writes through the worker's receipts and observes the result through the non-worker verbs that own the state (the transcript and model config, the session rows, ``state_meta``, the admission ledger's settlement, the binding receipt and the routing entry). Those reads detect private writes and missing side effects; the replay cases reject changed row ids.
 """
@@ -18,9 +18,7 @@ from persistence.conversation.sessions import END_REASON_COMPRESSION, NewSession
 from persistence.core.errors import CompressionBusy, CompressionInProgress, CompressionPublishRefused, TurnLeaseLost
 from persistence.workers.compaction import WorkerCompaction, WorkerCompressionPublication
 from session_rules.automation import GoalState
-from tests.contracts._reference._authority import InjectedFailure, authority_state
-from tests.contracts._reference.workers.receipt import WRITE_FAILPOINT
-from tests.contracts.conftest import require_capability, require_failpoints
+from tests.contracts.conftest import require_capability
 from tests.contracts.workers._support import EXECUTION, SESSION, begin_epoch, ident, last_sequence, refused, register, worker
 
 HOLDER = "compression-holder-a"
@@ -163,13 +161,14 @@ def test_publication_inherits_intent_without_creating_a_new_fork(backend, scope_
     _publish(store, epoch, generation, 1, _publication())
     child = store.sessions.get(CHILD)
     assert (child.lineage_kind, child.lineage_origin_id, child.parent_session_id) == (kind, ROOT, SESSION)
+    # The inherited marker names the fork's origin, not this parent: the child continues the parent's chain for every
+    # reader (lineage, tip, the shared turn lease, the descendants walk).
     assert store.lineage.lineage(CHILD) == (SESSION, CHILD)
-    assert store.lineage.tip(SESSION) == SESSION
+    assert store.lineage.tip(SESSION) == CHILD
     assert not store.lineage.is_fork_child(CHILD)
     assert store.coordination.try_acquire_turn_lease(session_id=SESSION, holder="parent", ttl_seconds=300) is True
     assert store.coordination.try_acquire_turn_lease(session_id=CHILD, holder="child", ttl_seconds=300) is False
-    # The continuation carries the intent it inherited, so the descendants walk stops at the parent.
-    assert [r.session_id for r in store.sessions.descendants(SESSION)] == [SESSION]
+    assert [r.session_id for r in store.sessions.descendants(SESSION)] == [SESSION, CHILD]
 
 
 def test_publication_child_continues_the_parents_whole_tool_pin(backend, scope_a):
@@ -255,22 +254,6 @@ def test_publication_refusal_from_the_payload_as_sent_is_the_typed_verbs(backend
         store.worker_executions.persist_operation(**ident(epoch, generation=generation), operation="compression.publish", payload=_publication().payload())
     assert store.sessions.get(CHILD) is None
     assert store.worker_executions.compression_lock_holder(**ident(epoch, generation=generation, sequence=1)) == HOLDER
-
-
-def test_publication_crash_window_publishes_nothing_then_retries_exactly_once(backend, scope_a):
-    require_failpoints(backend)
-    store, epoch, _, generation = _publication_worker(backend, scope_a)
-    _seed_rows(store, "a")
-    store.state_meta.set(f"goal:{SESSION}", GOAL)
-    _lease(store)
-    authority_state(backend, scope_a).failpoints.arm(WRITE_FAILPOINT)
-    with pytest.raises(InjectedFailure):
-        _publish(store, epoch, generation, 1, _publication())
-    assert (store.sessions.get(SESSION).ended_at, store.sessions.get(CHILD), store.state_meta.get(f"goal:{CHILD}")) == (None, None, None)
-    assert json.loads(store.state_meta.get(f"goal:{SESSION}"))["status"] == "active"
-    assert not store.messages.read_transcript(CHILD)
-    assert _publish(store, epoch, generation, 1, _publication()).session_id == CHILD
-    assert [r.content for r in store.messages.read_transcript(CHILD)] == ["summary"]
 
 
 ROUTE = "local-route"

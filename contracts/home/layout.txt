@@ -1,3 +1,4 @@
+.clean_shutdown
 .env
 .skills_prompt_snapshot.json
 SOUL.md
@@ -9,12 +10,15 @@ config.yaml
 cron/
 cron/executions.db
 cron/output/
+gateway/
+gateway/lifecycle_notice_loop.json
 gateway-starts.log
 gateway_state.json
 hooks/
 image_cache/
 installs/
 kanban/
+kanban.db
 log_hash_salt
 logs/
 memories/

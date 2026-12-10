@@ -1,4 +1,4 @@
-"""``SessionBindingRepository.reserve`` on SQLite refuses a chat id SQLite cannot bind as main's store does, and the refusal leaves no session row and no routing entry.
+"""``SQLiteSessionBindingRepository.reserve`` on SQLite refuses a chat id SQLite cannot bind as main's store does, and the refusal leaves no session row and no routing entry.
 
 An int outside SQLite's 64-bit range raises the driver's own ``OverflowError`` with no cause; a list or dict raises ``PermanentStoreError`` chained to the driver's ``ProgrammingError``.
 """

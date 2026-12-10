@@ -35,12 +35,10 @@ def profile_env(tmp_path, monkeypatch):
     return default_home
 
 
-def _get_api_profiles(profile_env, monkeypatch) -> list:
+def _get_api_profiles() -> list:
     """Rows of a real ``GET /api/profiles`` against the isolated home."""
-    import hermes_state
     from starlette.testclient import TestClient
     from hermes_cli.web_server import _SESSION_HEADER_NAME, _SESSION_TOKEN, app
-    monkeypatch.setattr(hermes_state, "DEFAULT_DB_PATH", profile_env / "state.db")
     resp = TestClient(app).get("/api/profiles", headers={_SESSION_HEADER_NAME: _SESSION_TOKEN})
     assert resp.status_code == 200, resp.text
     return resp.json()["profiles"]
@@ -90,16 +88,16 @@ class TestMetaAndValidation:
                                     "created": "2026-11-12"}}
         import hermes_cli.web_routers.profiles as router  # the normal path, not the fallback
         monkeypatch.setattr(router, "_fallback_profile_dicts", lambda _mod: pytest.fail("fallback served"))
-        assert _get_api_profiles(profile_env, monkeypatch)[0]["ui_meta"] == expected
+        assert _get_api_profiles()[0]["ui_meta"] == expected
         assert _fallback_profile_dicts(profiles)[0]["ui_meta"] == expected
         # Each caller gets its own copy of the cached value.
         read_profile_meta(profile_env)["ui_meta"]["hermes-bots"]["sectionId"] = "poisoned"
         assert read_profile_meta(profile_env)["ui_meta"] == expected
 
-    def test_non_json_bot_mode_ui_meta_never_fails_the_list(self, profile_env, monkeypatch):
+    def test_non_json_bot_mode_ui_meta_never_fails_the_list(self, profile_env):
         (profile_env / "profile.yaml").write_text(
             "ui_meta:\n  hermes-bots:\n    title: NaN Bot\n    score: .nan\n", encoding="utf-8")
-        row = _get_api_profiles(profile_env, monkeypatch)[0]
+        row = _get_api_profiles()[0]
         assert row["ui_meta"] == {} and row["bot_title"] == "NaN Bot"
 
     def test_empty_clears_key_from_file(self, profile_env):

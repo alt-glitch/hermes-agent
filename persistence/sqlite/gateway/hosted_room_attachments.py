@@ -1,4 +1,4 @@
-"""``HostedRoomAttachmentRepository`` on SQLite: room attachment rows and their content-deduplicated blob files
+"""``SQLiteHostedRoomAttachmentRepository`` on SQLite: room attachment rows and their content-deduplicated blob files
 in the hosted-room tables of either file.
 
 Blob bytes are files under ``<dir of the file>/hosted-room-attachments/blobs/`` (``HostedFiles.attachment_root``). A blob is written or verified inside the write transaction that records it, so a committed row always names a verified file; released blobs are unlinked after the commit, and the orphan sweep renames ``.tmp-`` staging files, ``.prune-`` quarantine files and unreferenced ``blob_*`` files inside its own write and unlinks them after it. The first attachment verb on a file in a process first runs the file's setup: the attachment tables in their own ``BEGIN IMMEDIATE``, the reconciliation of commitments their durable events name, then the prune with its sweep. ``put`` prunes again before it stores, so an expired upload never holds quota. On a read-only handle the read verbs skip that setup and only read: a file without the attachment tables holds no attachment, a missing blob reads as on a writable handle, a commitment its durable event names is never read as expired (the reconciliation's rule, applied on the read), and tables older than this version are refused, never migrated. The quotas are the ``session_rules.hosted_attachments`` constants.
@@ -589,6 +589,9 @@ class SQLiteHostedRoomAttachmentRepository:
 
     # The file's first-touch setup on its own, for a caller that runs it before any other verb.
     def prepare(self, *, placement: HostedPlacement, now: float | None = None) -> None:
+        """Run the store's attachment setup unless this process already ran it on that store: the attachment records,
+        the reconciliation of the commitments their durable events name, and the prune of expired rows and their
+        blobs. Every other verb runs it first too."""
         with translated():
             self._open(placement, clock(now))
 
@@ -598,6 +601,8 @@ class SQLiteHostedRoomAttachmentRepository:
     # ``upload_id`` with the same content returns the stored row.
     def put(self, *, placement: HostedPlacement, room_id: str, upload_id: str, kind: str, name: str, mime: str,
             data: bytes, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Prune expired uploads, then store one upload idempotently with its blob; ``AttachmentConflictError``,
+        ``AttachmentQuotaError``, ``AttachmentIntegrityError``. Returns the attachment metadata."""
         digest = hashlib.sha256(data).hexdigest()
         now = clock(now)
         with translated():
@@ -848,6 +853,8 @@ class SQLiteHostedRoomAttachmentRepository:
     # A committed attachment's metadata and verified bytes, for one recipient or for a viewer.
     def read(self, *, placement: HostedPlacement, room_id: str, attachment_id: str, recipient_member_id: str | None,
              event_id: str | None = None, viewer: bool = False, now: float | None = None) -> AttachmentData:
+        """A committed attachment's verified bytes for a recipient or viewer; ``AttachmentNotFoundError``,
+        ``AttachmentIntegrityError``."""
         now = clock(now)
 
         def _read(conn: sqlite3.Connection) -> sqlite3.Row:

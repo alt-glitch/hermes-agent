@@ -106,7 +106,7 @@ def test_sandbox_archive_is_read_at_the_path_the_sandbox_names(tmp_path, monkeyp
 
     import tools.file_tools as ft
     from tools.file_operations import ShellFileOperations
-    from tools.file_operations_common import ReadResult
+    from tools.file_operations_common import FileStat, ReadResult
     from tools.results import get_max_line_length
 
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
@@ -132,6 +132,9 @@ def test_sandbox_archive_is_read_at_the_path_the_sandbox_names(tmp_path, monkeyp
 
         def read_file(self, path, offset=1, limit=2000):  # the ordinary reader: the line cut at the cap
             return ReadResult(content=self._add_line_numbers(body, offset), total_lines=1, file_size=len(raw))
+
+        def probe_file(self, path):  # a sandbox that cannot version the file
+            return FileStat(None)
 
     monkeypatch.setattr(ft, "_get_file_ops", lambda task_id="default": SandboxOps())
 

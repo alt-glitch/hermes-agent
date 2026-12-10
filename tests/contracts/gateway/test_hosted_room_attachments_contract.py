@@ -1,4 +1,4 @@
-"""Contract cases for the write verbs of ``persistence.gateway.hosted_rooms.HostedRoomAttachmentRepository``: ``prepare``, ``put``, ``commit_message_with_receipt`` and ``abort_message_commit``.
+"""Contract cases for the write verbs of ``SQLiteHostedRoomAttachmentRepository``: ``prepare``, ``put``, ``commit_message_with_receipt`` and ``abort_message_commit``.
 
 Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs. The cases pin the metadata dict, idempotent replays, the refusals with their messages in their order, the quota order with the prune that runs first, the expiry a commitment takes, and the published commitment an abort never reverts.
 """

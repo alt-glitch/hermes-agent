@@ -143,7 +143,7 @@ class TestInodeReplacement:
 
         calls = {"n": 0}
 
-        def _fail_open(path):
+        def _fail_open(path, options):
             calls["n"] += 1
             raise OSError("disk temporarily gone")
 
@@ -159,7 +159,7 @@ class TestInodeReplacement:
         monkeypatch.setattr(
             registry,
             "_open_holder",
-            lambda path: _open_store_holder(path),
+            lambda path, options: _open_store_holder(path),
         )
         fresh = registry.acquire(db_path)
         assert fresh is not old
@@ -206,7 +206,7 @@ class TestTeardownOutsideLock:
             def close(self):
                 self.closed = True
 
-        def _blocked_open(path):
+        def _blocked_open(path, options):
             nonlocal open_calls
             with count_lock:
                 open_calls += 1
@@ -255,7 +255,7 @@ class TestTeardownOutsideLock:
             def close(self):
                 pass
 
-        def _fail_then_open(path):
+        def _fail_then_open(path, options):
             nonlocal open_calls
             open_calls += 1
             if open_calls == 1:
@@ -446,8 +446,8 @@ class TestAcquireSingleFlight:
         gate = threading.Event()
         opened = []
 
-        def _gated_open(path):
-            db = real_open(path)
+        def _gated_open(path, options):
+            db = real_open(path, options)
             opened.append(db)
             # Hold the first open so a second thread can race in.
             if len(opened) == 1:

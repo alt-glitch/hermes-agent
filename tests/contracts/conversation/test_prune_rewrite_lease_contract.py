@@ -1,6 +1,6 @@
-"""Contract cases for the turn-lease fence of ``MessageRepository.rewrite_pruned_rows``: a writer inside a turn rewrites only while its turn lease still names it, as its appends do.
+"""Contract cases for the turn-lease fence of ``SQLiteMessageRepository.rewrite_pruned_rows``: a writer inside a turn rewrites only while its turn lease still names it, as its appends do.
 
-Every case seeds through public protocol operations (``SessionRepository.create``, ``append``, the coordination turn-lease verbs) and observes through public reads; refusals are proven non-mutating against re-read rows and the stored lease deadline.
+Every case seeds through public protocol operations (``SQLiteSessionRepository.create``, ``append``, the coordination turn-lease verbs) and observes through public reads; refusals are proven non-mutating against re-read rows and the stored lease deadline.
 """
 
 from __future__ import annotations

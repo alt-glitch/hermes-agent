@@ -1,0 +1,132 @@
+"""The config store on a real temp home: CFG-LOST-UPDATE, CFG-BLANK-READ-CLOBBER, SECRET-ROUTING,
+and a no-op update that writes nothing.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+from hypothesis import HealthCheck, example, given, settings
+from hypothesis import strategies as st
+
+from hermes_core.config.env import UNWRITABLE
+from hermes_core.config.store import ConfigStore, Unreadable
+from hermes_core.config.yaml import parse, render
+
+WRITER = """
+import sys
+from pathlib import Path
+from hermes_core.config.store import ConfigStore
+root, me, count = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+store = ConfigStore(root)
+for i in range(count):
+    store.set(("writers", me, f"k{i}"), i)
+    store.set_secret(f"HX_{me}_{i}", f"v{i}")
+"""
+
+
+@given(st.integers(2, 6), st.integers(3, 12))
+@settings(max_examples=3, deadline=None)
+def test_concurrent_writers_lose_nothing(writers, count):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "config.yaml").write_text("# mine\nkeep: 1\n", encoding="utf-8")
+        procs = [subprocess.Popen([sys.executable, "-c", WRITER, tmp, f"w{n}", str(count)])
+                 for n in range(writers)]
+        assert all(p.wait(timeout=300) == 0 for p in procs)
+        store = ConfigStore(root)
+        data = store.document().data
+        assert data["keep"] == 1
+        assert data["writers"] == {f"w{n}": {f"k{i}": i for i in range(count)} for n in range(writers)}
+        env = store.env()
+        assert all(env.get(f"HX_w{n}_{i}") == f"v{i}" for n in range(writers) for i in range(count))
+        assert (root / "config.yaml").read_text(encoding="utf-8").startswith("# mine\n")
+
+
+faults = st.sampled_from(["invalid-utf8", "malformed-yaml", "not-a-mapping", "unreadable"])
+
+
+@given(st.dictionaries(st.sampled_from(["model", "agent", "x"]), st.integers(), min_size=1), faults)
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_a_file_that_does_not_read_is_never_replaced(tmp_path, data, fault):
+    root = Path(tempfile.mkdtemp(dir=tmp_path))
+    path = root / "config.yaml"
+    raw = render(data).encode()
+    if fault == "invalid-utf8":
+        raw += b"x: \xff\xfe\n"
+    elif fault == "malformed-yaml":
+        raw += b"broken: [unclosed\n"
+    elif fault == "not-a-mapping":
+        raw = b"- a\n- b\n"
+    path.write_bytes(raw)
+    if fault == "unreadable":
+        if os.geteuid() == 0:
+            return
+        path.chmod(0)
+    store = ConfigStore(root)
+    try:
+        for attempt in (lambda: store.set(("model", "default"), "x"),
+                        lambda: store.update(lambda doc: None),
+                        lambda: store.load(lookup=os.environ.get)):
+            with pytest.raises(Unreadable):
+                attempt()
+    finally:
+        path.chmod(0o600)
+    assert path.read_bytes() == raw
+
+
+secret_paths = st.one_of(
+    st.just(("model", "api_key")),
+    st.builds(lambda n: ("providers", n, "api_key"), st.from_regex(r"[a-z][a-z0-9.-]{0,8}", fullmatch=True)),
+    st.builds(lambda n: ("platforms", n, "token"), st.sampled_from(["telegram", "discord", "slack"])),
+    st.builds(lambda n: ("platforms", "matrix", "extra", n), st.sampled_from(["password", "access_token"])),
+    st.just(("auxiliary", "vision", "api_key")),
+)
+secret_values = st.text(min_size=1, max_size=24).filter(
+    lambda v: v.strip() and not UNWRITABLE.search(v) and not v.strip().startswith("${"))
+
+
+@given(secret_paths, secret_values)
+@example(("model", "api_key"), "sk-0012345")
+@example(("platforms", "matrix", "extra", "password"), "0012345")
+@example(("model", "api_key"), "pa$$${HOME}word")
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_a_literal_secret_lands_in_env_not_yaml(tmp_path, path, value):
+    root = Path(tempfile.mkdtemp(dir=tmp_path))
+    store = ConfigStore(root)
+    store.set(path, value)
+    stored = store.document().get(path)
+    assert isinstance(stored, str) and stored.startswith("${") and stored.endswith("}")
+    name = stored[2:-1]
+    assert store.env().get(name) == value
+    env = store.env().resolve({})
+    assert store.load(lookup=env.get).get(path) == value
+    assert all(value != leaf for leaf in leaves(parse((root / "config.yaml").read_text(encoding="utf-8"))))
+
+
+def leaves(tree):
+    if isinstance(tree, dict):
+        for v in tree.values():
+            yield from leaves(v)
+    elif isinstance(tree, list):
+        for v in tree:
+            yield from leaves(v)
+    else:
+        yield tree
+
+
+@given(st.dictionaries(st.sampled_from(["model", "agent", "x", "display"]),
+                       st.one_of(st.integers(), st.text(max_size=5)), max_size=4))
+@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_an_update_that_changes_nothing_writes_nothing(tmp_path, data):
+    root = Path(tempfile.mkdtemp(dir=tmp_path))
+    path = root / "config.yaml"
+    path.write_text("# hand written\n" + render(data), encoding="utf-8")
+    before = path.stat()
+    store = ConfigStore(root)
+    store.update(lambda doc: [doc.set((k,), v) for k, v in data.items()])
+    after = path.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)

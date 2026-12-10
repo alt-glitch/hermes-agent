@@ -26,6 +26,7 @@ from agent.context_compressor import (
     _SUMMARY_END_MARKER,
 )
 from persistence.sqlite._holder import StoreHolder
+from sqlite_support import DatabaseOptions
 from persistence.sqlite.conversation._store import messages as messages_store
 from persistence.sqlite.conversation._store.messages import (
     append_message,
@@ -228,9 +229,8 @@ class TestDisplayDedupe:
     ])
     def test_legacy_page_keeps_one_snapshot_during_rewind(self, tmp_path, monkeypatch, journal_mode):
         """WAL commits beside the snapshot; rollback journaling waits for its release."""
-        monkeypatch.setattr("sqlite_support.resolve_journal_mode", lambda: journal_mode)
         path = tmp_path / "snapshot.db"
-        writer = StoreHolder(path)
+        writer = StoreHolder(path, options=DatabaseOptions(journal_mode=journal_mode, journal_mode_explicit=True))
         assert writer._read_one("PRAGMA journal_mode")[0] == journal_mode
         create_session(writer, "snapshot", source="desktop")
         append_message(writer, "snapshot", "assistant", "visible-at-scan")

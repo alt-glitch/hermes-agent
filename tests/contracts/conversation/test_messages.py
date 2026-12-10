@@ -1,8 +1,8 @@
-"""Contract suite for the transcript reads of ``MessageRepository``.
+"""Contract suite for the transcript reads of ``SQLiteMessageRepository``.
 
-Backend-parametrized cases exercise the eleven transcript read verbs (``read_conversation``, ``read_resume_conversations``, ``assert_resume_safe``, ``read_around``, ``read_anchored_view``, ``find_pr_url_hits``, ``latest_conversation_role``, ``has_platform_message_id``, ``has_gateway_input_owner``, ``gateway_input_owner_row``, ``latest_conversation_boundary``). Record checks, reference refusal injection, and SQLite read-only paging also have backend-independent or backend-specific cases.
+Backend-parametrized cases exercise the eleven transcript read verbs (``read_conversation``, ``read_resume_conversations``, ``assert_resume_safe``, ``read_around``, ``read_anchored_view``, ``find_pr_url_hits``, ``latest_conversation_role``, ``has_platform_message_id``, ``has_gateway_input_owner``, ``gateway_input_owner_row``, ``latest_conversation_boundary``). Record checks and SQLite read-only paging also have backend-independent or backend-specific cases.
 
-The common scripts seed through public protocol operations (``append``, ``deactivate_message``, ``compact``, ``SessionRepository.create``/``end``); the counter-read case calls a reference-only helper and the reference refusal case replaces methods. Whole-projection checks use exact sequence equality.
+The common scripts seed through public protocol operations (``append``, ``deactivate_message``, ``compact``, ``SQLiteSessionRepository.create``/``end``). Whole-projection checks use exact sequence equality.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from persistence.conversation.messages import (
     TranscriptView,
 )
 from persistence.conversation.sessions import NewSession, SessionLineageKind
+from session_rules import turns
 
 SESSION = SessionId("reads-s1")
 OTHER = SessionId("reads-s2")
@@ -404,8 +405,8 @@ def test_latest_conversation_boundary_is_the_peer_generation(backend, backend_na
     assert repo.latest_conversation_boundary(peer) == 2
 
 
-def test_latest_conversation_boundary_reads_the_counter_the_end_transition_advances(backend, backend_name, scope_a, scope_b):
-    """CONTRACT (read half, both backends): the generation is a per-peer counter, None at 0, keyed by (key, source), profile-scoped; on the reference the write is driven through the seam the sessions family wires into ``end``."""
+def test_latest_conversation_boundary_reads_the_counter_the_end_transition_advances(backend, scope_a, scope_b):
+    """CONTRACT (read half): the generation is a per-peer counter, None at 0, keyed by (key, source), profile-scoped; ``end`` advances it."""
     store_b = backend.open(scope_b)
     peer = ConversationPeer(session_key="chat-1", source="telegram")
     repo, sessions = backend.open(scope_a).messages, backend.open(scope_a).sessions
@@ -414,12 +415,7 @@ def test_latest_conversation_boundary_reads_the_counter_the_end_transition_advan
     assert repo.latest_conversation_boundary(peer) is None
 
     def end(sid: str, reason: str) -> None:
-        if backend_name == "in_memory":
-            from tests.contracts._reference.conversation.transcript_store import advance_conversation_generation
-
-            advance_conversation_generation(backend, scope_a, sid, reason)
-        else:
-            sessions.end(SessionId(sid), reason)
+        sessions.end(SessionId(sid), reason)
 
     end("gw-1", "compression")
     assert repo.latest_conversation_boundary(peer) is None
@@ -438,7 +434,7 @@ def test_latest_conversation_boundary_reads_the_counter_the_end_transition_advan
 # ═══════════════════════════════════════════════════════════════════════════
 # Transcript writes
 #
-# Cases for eight after-the-fact write verbs. Store cases seed through public protocol operations and observe through public reads (``read_transcript`` for stored columns, ``read_conversation`` for the replay projection); record-only cases need no store, and the reference refusal case replaces methods to provoke post-read failures.
+# Cases for eight after-the-fact write verbs. Store cases seed through public protocol operations and observe through public reads (``read_transcript`` for stored columns, ``read_conversation`` for the replay projection); record-only cases need no store.
 # ═══════════════════════════════════════════════════════════════════════════
 
 from persistence import CompressionClosed, CompressionInProgress, Conflict, RewindRefused, TurnLeaseLost
@@ -447,12 +443,11 @@ from tests.contracts.conftest import require_capability
 from persistence.conversation.messages import (
     DelegationDelivery,
     MarkerPurgeReport,
-    ReplaceMode,
     RewindTargetUnavailable,
     UnseenReaction,
     UserTurnRewind,
 )
-from tests.contracts._scopes import MEDIA_ROOT, profile_scope
+from tests.contracts._scopes import MEDIA_ROOT
 from tests.contracts._waiting import wait_past
 
 W = SessionId("writes-s1")
@@ -775,10 +770,8 @@ def test_purge_stale_tool_call_markers_backup_false_takes_no_snapshot(backend, s
 
 
 def _carrier(ask: str = "REAL ASK") -> str:
-    """A composite compaction carrier: summary + live ask in one user row."""
-    from tests.contracts._reference.conversation._turn_policy import composite_carrier
-
-    return composite_carrier("old task", ask)
+    """A composite compaction carrier: the summary block and the live ask in one user row, as ``split_user_originated_turn`` parses it."""
+    return f"{turns.SUMMARY_PREFIX}\n{turns.HISTORICAL_TASK_HEADING}\nold task\n\n{turns._SUMMARY_END_MARKER}\n\n{ask}"
 
 
 def _replay(repo, sid=W):
@@ -948,91 +941,6 @@ def test_rewind_refused_is_a_transcript_conflict_carrying_its_reason_and_legacy_
     refused = RewindRefused(W, reason)
     assert isinstance(refused, Conflict) and type(refused) is not Conflict
     assert (refused.reason, refused.entity, refused.entity_id, str(refused)) == (reason, "transcript", str(W), text)
-
-
-def test_reference_rewind_user_turn_classifies_the_post_read_refusals():
-    """The reference arm of the refusals no public operation can provoke (a durable turn without row identity, a carrier rewind whose handoff did not come back, a target that vanishes or is edited between the snapshot and the write); the SQLite arm is pinned end to end in tests/tui_gateway/test_composite_carrier_rewind.py."""
-    from dataclasses import replace as dc_replace
-
-    from tests.contracts._reference.backend import open_reference_backend
-
-    scope = profile_scope("profile-a")
-    with open_reference_backend() as backend:
-        store = backend.open(scope)
-        repo = store.messages
-        store.sessions.create(NewSession(session_id=W, source="tui"))
-        repo.append(W, new("user", _carrier(), 0))
-        repo.append(W, new("assistant", "failed", 1))
-        read_conversation, rewind_to = repo.read_conversation, repo._rewind_to
-
-        def _unidentified(*args, **kwargs):
-            return tuple(dc_replace(m, row_id=None) for m in read_conversation(*args, **kwargs))
-
-        repo.read_conversation = _unidentified
-        with pytest.raises(RewindRefused) as refused:
-            repo.rewind_user_turn(W, -1)
-        assert refused.value.reason == "target_unidentified"
-        assert (totals(backend, scope, W)).rewind_count == 0
-        repo.read_conversation = read_conversation
-
-        def _without_handoff(*args, **kwargs):
-            return rewind_to(*args, **kwargs)[0], None
-
-        repo._rewind_to = _without_handoff
-        with pytest.raises(RewindRefused) as refused:
-            repo.rewind_user_turn(W, -1)
-        assert refused.value.reason == "handoff_lost"
-        # Checked after the write: the rewind itself committed.
-        assert (totals(backend, scope, W)).rewind_count == 1
-        del repo._rewind_to
-
-        # The target vanishes between the snapshot and the transaction: the active-id pin (and, ahead of it, a live lease) refuses before the missing target is looked up.
-        repo.append(W, new("user", "u2", 2))
-        repo.append(W, new("assistant", "a2", 3))
-
-        def _then_wipe(sid, request=ConversationRequest()):
-            snapshot = read_conversation(sid, request)
-            if request.repair_alternation:  # the plan's last read
-                repo.replace_transcript(W, [new("user", "fresh", 0)], ReplaceMode.DESTRUCTIVE)
-            return snapshot
-
-        repo.read_conversation = _then_wipe
-        with pytest.raises(RewindRefused) as race:
-            repo.rewind_user_turn(W, -1)
-        assert (race.value.reason, race.value.entity) == ("history_changed", "transcript")
-        assert backend.open(scope).coordination.try_acquire_turn_lease(session_id=W, holder="live-turn", ttl_seconds=300.0) is True
-        with pytest.raises((TurnLeaseLost, CompressionInProgress)):
-            repo.rewind_user_turn(W, -1)
-        backend.open(scope).coordination.release_turn_lease(session_id=W, holder="live-turn")
-
-        # The whole session vanishes (unadmitted discard): still the pin, not an unavailable target.
-        def _then_discard(sid, request=ConversationRequest()):
-            snapshot = read_conversation(sid, request)
-            if request.repair_alternation:
-                assert backend.open(scope).sessions.discard_unadmitted(W, media_root=MEDIA_ROOT) == (W,)
-            return snapshot
-
-        repo.read_conversation = _then_discard
-        with pytest.raises(RewindRefused) as race:
-            repo.rewind_user_turn(W, -1)
-        assert (race.value.reason, race.value.entity) == ("history_changed", "transcript")
-
-        # The target's live payload is edited in place between the snapshot and the write: target_changed, nothing rewound.
-        backend.open(scope).sessions.create(NewSession(session_id=W, source="tui"))
-        target_id = repo.append(W, new("user", "ask", 0))
-        repo.append(W, new("assistant", "answer", 1))
-
-        def _then_edit(sid, request=ConversationRequest()):
-            snapshot = read_conversation(sid, request)
-            if request.repair_alternation:
-                assert repo.set_user_message_content(W, target_id, "edited ask") is True
-            return snapshot
-
-        repo.read_conversation = _then_edit
-        with pytest.raises(RewindRefused) as refused:
-            repo.rewind_user_turn(W, -1)
-        assert refused.value.reason == "target_changed"
-        assert [r.visibility for r in repo.read_transcript(W, TranscriptRead(view=TranscriptView.ALL))] == [RowVisibility.ACTIVE] * 2
 
 
 # ── read_transcript (display paging) ──

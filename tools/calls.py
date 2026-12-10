@@ -20,7 +20,7 @@ from tools.arg_coercion import coerce_tool_args
 from tools.context import CallIds
 from tools.registry import registry, tool_error
 from tools.results import _sanitize_tool_error
-from tools.todo_tool import TODO_LEGACY_ALIASES, TODO_SCHEMA
+from tools.todo_tool import TODO_LEGACY_ALIASES
 from tools.toolsets import _select_tool_names
 from tools.user_device.dispatch import device_dispatch
 
@@ -67,7 +67,7 @@ _AGENT_LOOP_TOOLS = {"todo_list", "memory", "session_search", "delegate_task"}
 # Legacy tool-name aliases accepted at every dispatch seam (old sessions/saved
 # prompts keep working); schemas advertise only new names.
 _LEGACY_TOOL_ALIASES: dict[str, str] = {
-    **dict.fromkeys(TODO_LEGACY_ALIASES, str(TODO_SCHEMA["name"])), "cronjob": "cronjob_manage", "process": "process_manage",
+    **dict.fromkeys(TODO_LEGACY_ALIASES, "todo_list"), "cronjob": "cronjob_manage", "process": "process_manage",
     "tour": "gui_tour", "tip": "show_tip",
 }
 
@@ -140,14 +140,14 @@ def _emit_post_tool_call_hook(
 def _execute_code_tool_names(enabled_tools: list[str], enabled_toolsets: Optional[list[str]],
                              disabled_toolsets: Optional[list[str]]) -> list[str]:
     """Tools an execute_code script may import: the session's direct tools plus, when its
-    tool_call bridge is live, every deferred tool that bridge reaches. The execute_code
-    description is built before Tool Search deferral, so it already lists them (#161857)."""
+    tool_call bridge is live, every tool that bridge reaches. The execute_code description is
+    built before Tool Search deferral, so it already lists the deferred ones."""
     if "tool_call" not in enabled_tools:
         return enabled_tools
     from tools import deferral as ts
     reachable = ts.scoped_deferrable_names(schemas.get_tool_definitions(
         enabled_toolsets=enabled_toolsets, disabled_toolsets=disabled_toolsets,
-        quiet_mode=True, skip_tool_search_assembly=True) or [])
+        quiet_mode=True, skip_tool_search_assembly=True) or [], enabled_tools)
     return sorted(set(enabled_tools) | reachable)
 
 
@@ -182,12 +182,13 @@ def _resolve_parked_bridge_call(
 
 def _dispatch_bridge_tool(function_name: str, function_args: dict[str, Any],
                           enabled_toolsets: Optional[list[str]], disabled_toolsets: Optional[list[str]],
-                          ids: Optional[CallIds] = None):
+                          ids: Optional[CallIds] = None, pinned: Optional[list[str]] = None):
     """Handle a Tool Search bridge call (tool_search / tool_describe / tool_call).
 
     None when *function_name* is not a bridge tool; ``(result, None)`` for a
     finished catalog read or error; ``(None, (name, args))`` when a validated
-    tool_call should be re-dispatched as the real tool.
+    tool_call should be re-dispatched as the real tool. *pinned* is the session's tools[]
+    names: given it, the bridge also reaches every session tool that list does not carry.
     """
     try:
         from tools import deferral as ts
@@ -206,12 +207,14 @@ def _dispatch_bridge_tool(function_name: str, function_args: dict[str, Any],
     from tools.managed_gateway_identity import CallRef
     call = CallRef(turn_id=ids.turn_id, tool_call_id=ids.tool_call_id) if ids else None
     if function_name == ts.TOOL_SEARCH_NAME:
-        return ts.dispatch_tool_search(args, current_tool_defs=current_defs, call=call), None
+        return ts.dispatch_tool_search(args, current_tool_defs=current_defs, call=call, pinned=pinned), None
     if function_name == ts.TOOL_DESCRIBE_NAME:
-        return ts.dispatch_tool_describe(args, current_tool_defs=current_defs, call=call), None
+        return ts.dispatch_tool_describe(args, current_tool_defs=current_defs, call=call, pinned=pinned), None
+    reachable = ts.scoped_deferrable_names(current_defs, pinned)
     # Session-scoped names for the error path below: a core tool stripped from this
     # session (clarify in a subagent) must not be told to "call it directly".
-    underlying_name, underlying_args, err = ts.resolve_underlying_call(args, ts.session_tool_names(current_defs))
+    underlying_name, underlying_args, err = ts.resolve_underlying_call(
+        args, ts.session_tool_names(current_defs), reachable)
     if err or not underlying_name:
         if parked := _resolve_parked_bridge_call(ts, args, enabled_toolsets, disabled_toolsets):
             return parked
@@ -222,9 +225,9 @@ def _dispatch_bridge_tool(function_name: str, function_args: dict[str, Any],
         return None, (underlying_name, underlying_args, False)
     # Defense in depth: resolve_underlying_call only checks the global
     # registry; also require membership in the session-scoped catalog.
-    # Session-gated GUI tools fail fast with their real reason (#120413):
+    # Session-gated GUI tools fail fast with their real reason:
     # tool_search can never surface them in this session.
-    if underlying_name not in ts.scoped_deferrable_names(current_defs):
+    if underlying_name not in reachable:
         if parked := _resolve_parked_bridge_call(ts, args, enabled_toolsets, disabled_toolsets):
             return parked
         return tool_error(ts.scope_block_reason(underlying_name)), None
@@ -425,7 +428,7 @@ def handle_function_call(
     if function_name in {"tool_search", "tool_describe"}:
         _emit_on_tool_start_hook(function_name=function_name, function_args=function_args, ids=ids,
                                  middleware_trace=trace)
-    bridged = _dispatch_bridge_tool(function_name, function_args, enabled_toolsets, disabled_toolsets, ids)
+    bridged = _dispatch_bridge_tool(function_name, function_args, enabled_toolsets, disabled_toolsets, ids, enabled_tools)
     if bridged is not None:
         result, underlying = bridged
         if underlying is None:

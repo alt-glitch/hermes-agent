@@ -26,9 +26,8 @@ def test_built_in_name_collision_is_visible_on_every_listing_surface(monkeypatch
     from hermes_cli.skills_hub import do_list
     from tui_gateway import server
 
-    _write_skill("handoff")  # core CommandDef → dropped by scan_skill_commands
+    _write_skill("handoff")  # core CommandDef → dropped by get_skill_commands
     _write_skill("tidy-notes")  # control
-    monkeypatch.setattr(skills_tool, "_SKILLS_CACHE", {})
     monkeypatch.setattr(cli, "_skill_commands", None)
 
     sink = io.StringIO()
@@ -66,7 +65,6 @@ def test_catalog_discovery_failure_warning_outranks_the_collision_note(monkeypat
 
     _write_skill("handoff")
     _write_skill("tidy-notes")  # control: skills still list when a loader failed
-    monkeypatch.setattr(skills_tool, "_SKILLS_CACHE", {})
 
     def _broken_cfg():
         raise RuntimeError("config.yaml unreadable")

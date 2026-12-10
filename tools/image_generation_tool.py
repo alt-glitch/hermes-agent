@@ -13,6 +13,7 @@ import datetime
 import threading
 import uuid
 from typing import Any, Dict, Optional
+from tools.registry import tool_error
 
 # Imported lazily by _load_fal_client() (~64 ms on every CLI cold start); a test-monkeypatched
 # value short-circuits the loader.
@@ -39,10 +40,12 @@ from tools.image_generation_catalog import (
     UPSCALER_FACTOR, UPSCALER_GUIDANCE_SCALE, UPSCALER_MODEL, UPSCALER_NEGATIVE_PROMPT,
     UPSCALER_NUM_INFERENCE_STEPS, UPSCALER_RESEMBLANCE, UPSCALER_SAFETY_CHECKER, VALID_ASPECT_RATIOS,
 )
-from tools.managed_tool_gateway import resolve_managed_tool_gateway
+from tools.specs.media import _CREATIVE_CONTROL_PARAMS
+from tools.image_generation_selection import (
+    _get_plugin_provider, _managed_model_plugin, _plugin_provider_name, _read_configured_image_model,
+    _resolve_fal_model, _resolve_managed_fal_gateway)
 from tools.tool_backend_helpers import (
-    NOUS_MANAGED_PROVIDER, fal_key_is_configured, managed_nous_tools_enabled,
-    nous_tool_gateway_unavailable_message, read_selection, selection_error)
+    fal_key_is_configured, managed_nous_tools_enabled, nous_tool_gateway_unavailable_message)
 
 logger = logging.getLogger(__name__)
 
@@ -50,30 +53,6 @@ _debug = DebugSession("image_tools", env_var="IMAGE_TOOLS_DEBUG")
 _managed_fal_client = None
 _managed_fal_client_config = None
 _managed_fal_client_lock = threading.Lock()
-
-
-# --- Managed FAL gateway (Nous Subscription) ---
-def _resolve_managed_fal_gateway():
-    """Managed gateway config for the stored `hermes tools` selection, or ``None`` for direct FAL.
-
-    ``"nous"`` (or legacy ``use_gateway: true``) → managed ONLY (unreachable = selection-naming
-    error, never a silent FAL_KEY fallback). Other stored provider → direct ONLY (missing FAL_KEY
-    = error naming the selection). Never configured → autodetect: direct if FAL_KEY, else managed.
-    """
-    selected = read_selection("image_gen")
-    if selected == NOUS_MANAGED_PROVIDER:
-        gateway = resolve_managed_tool_gateway("fal-queue")
-        if gateway is None:
-            raise ValueError(selection_error(
-                "image_gen", NOUS_MANAGED_PROVIDER,
-                "the Nous Tool Gateway is not available (not entitled or unreachable)"))
-        return gateway
-    if selected is not None:
-        if fal_key_is_configured():
-            return None
-        raise ValueError(selection_error("image_gen", selected, "FAL_KEY is not set"))
-    # Never-configured category: legacy credential autodetect (do NOT persist).
-    return None if fal_key_is_configured() else resolve_managed_tool_gateway("fal-queue")
 
 
 def _get_managed_fal_client(managed_gateway):
@@ -154,58 +133,7 @@ def _submit_fal_request(model: str, arguments: dict[str, Any]):
         raise
 
 
-# --- Config readers, model resolution + payload construction ---
-def _read_image_gen_key(key: str) -> Optional[str]:
-    """Return the stripped ``image_gen.<key>`` string from config.yaml, or None."""
-    try:
-        from hermes_cli.config import load_config
-        cfg = load_config()
-        section = cfg.get("image_gen") if isinstance(cfg, dict) else None
-        value = section.get(key) if isinstance(section, dict) else None
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    except Exception as exc:
-        logger.debug("Could not read image_gen.%s: %s", key, exc)
-    return None
-
-
-def _read_configured_image_model():
-    """``image_gen.model`` from config.yaml, or None."""
-    return _read_image_gen_key("model")
-
-
-def _read_configured_image_provider():
-    """``image_gen.provider`` from config.yaml, or None (unset keeps the in-tree FAL fallback even
-    when other providers are registered; ``"fal"`` routes via ``plugins/image_gen/fal/``).
-
-    We only consult the plugin registry when this is explicitly set — an unset value keeps users on the
-    in-tree FAL fallback even when other providers happen to be registered (e.g. a user has OPENAI_API_KEY
-    set for other features but never asked for OpenAI image gen). ``"fal"`` explicitly routes through
-    ``plugins/image_gen/fal/`` (which delegates back into this module's pipeline via call-time indirection —
-    see issue #26241).
-    """
-    return _read_image_gen_key("provider")
-
-
-def _plugin_provider_name() -> Optional[str]:
-    """Configured provider that must go through the plugin registry; None for unset/fal/nous."""
-    configured = _read_configured_image_provider()
-    if not configured or configured in ("fal", NOUS_MANAGED_PROVIDER):
-        return None
-    return configured
-
-
-def _resolve_fal_model() -> tuple:
-    """Return ``(model_id, meta)`` for the configured FAL model, falling back to DEFAULT_MODEL (warned) when unknown."""
-    # FAL_IMAGE_MODEL is an undocumented escape hatch (backward-compat for tests/scripts).
-    model_id = _read_image_gen_key("model") or os.getenv("FAL_IMAGE_MODEL", "").strip()
-    if model_id and model_id not in FAL_MODELS:
-        logger.warning("Unknown FAL model '%s' in config; falling back to %s", model_id, DEFAULT_MODEL)
-        model_id = None
-    model_id = model_id or DEFAULT_MODEL
-    return model_id, FAL_MODELS[model_id]
-
-
+# --- Payload construction ---
 _SIZE_KEY_BY_STYLE = {"image_size_preset": "image_size", "gpt_literal": "image_size",
                       "aspect_ratio": "aspect_ratio"}
 
@@ -545,19 +473,6 @@ def image_generate_tool(
                       {"success": False, "image": None, "error": str(e), "error_type": type(e).__name__})
 
 
-def check_fal_api_key() -> bool:
-    """True if the selected FAL backend (never configured: any FAL backend) is available.
-
-    A stored-but-broken selection reports False here (registry gating); the naming error
-    surfaces at call time from ``_resolve_managed_fal_gateway``.
-    """
-    try:
-        gateway = _resolve_managed_fal_gateway()
-    except ValueError:
-        return False
-    return bool(gateway) or fal_key_is_configured()
-
-
 def _build_no_backend_setup_message() -> str:
     """Actionable no-backend error: FAL_KEY signup, managed-gateway status, plugin alternative."""
     managed = managed_nous_tools_enabled()
@@ -577,72 +492,6 @@ def _build_no_backend_setup_message() -> str:
     lines.append("  3. Configure a different image_gen provider via `hermes tools` → Image Generation "
                  "(run `hermes plugins list` to see installed backends)")
     return "\n".join(lines)
-
-
-def _get_plugin_provider(name: str, *, force: bool = False):
-    """Discover plugins (local import: importing this module must not trigger discovery) and return the named provider."""
-    from agent.image_gen_registry import get_provider  # ty: ignore[missing-module-member]  # dynamically exported by ProviderRegistry.export(globals())
-    from hermes_cli.plugins import _ensure_plugins_discovered
-    if force:
-        _ensure_plugins_discovered(force=True)
-    else:
-        _ensure_plugins_discovered()
-    return get_provider(name)
-
-
-def check_image_generation_requirements() -> bool:
-    """True if FAL or the explicitly configured image backend is available."""
-    try:
-        if check_fal_api_key():
-            # Lazy import doubles as the SDK presence check: ImportError falls through to plugins.
-            _load_fal_client()
-            return True
-    except ImportError:
-        pass
-    configured = _plugin_provider_name()
-    if configured is None:
-        return False
-    # Probe only the selected plugin: a cloud key alone must not opt a user into a paid backend.
-    provider = _get_plugin_provider(configured)
-    return bool(provider and provider.is_available())
-
-
-# --- Registry ---
-from tools.registry import registry, tool_error
-
-IMAGE_GENERATE_SCHEMA: dict[str, Any] = {
-    "name": "image_generate",
-    # Placeholder: description AND params are rebuilt at get_tool_definitions() time by
-    # _build_dynamic_image_schema() from the active backend's capabilities. Edit-only args
-    # and upscale are advertised ONLY when supported; the handler accepts them regardless
-    # (replay compat + teaching errors).
-    "description": (
-        "Generate or edit images with the configured model. Edit/reference "
-        "capabilities are rendered at serving time."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "prompt": {
-                "type": "string",
-                "description": (
-                    "The text prompt describing the desired image (text-to-"
-                    "image) or the edit to apply (image-to-image). Be detailed "
-                    "and descriptive."
-                ),
-            },
-            "aspect_ratio": {
-                "type": "string",
-                "enum": list(VALID_ASPECT_RATIOS),
-                "description": "The aspect ratio of the generated image. 'landscape' is 16:9 wide, 'portrait' is 16:9 tall, 'square' is 1:1.",
-                "default": DEFAULT_ASPECT_RATIO,
-            },
-            # image_url / reference_image_urls / upscale are added per-capability; never statically.
-        },
-        # See #95681.
-        "required": ["prompt"],
-    },
-}
 
 
 # --- Plugin provider dispatch + managed-mode Krea routing ---
@@ -745,16 +594,6 @@ def _normalize_krea_model(model_id: Optional[str]) -> Optional[str]:
 
     candidate = model_id.strip() if isinstance(model_id, str) else None
     return candidate if candidate in KREA_MODEL_IDS else None
-
-
-def _managed_model_plugin() -> Optional[tuple]:
-    """``(plugin_name, model_id)`` when the stored selection routes to the Krea or Portal gateway
-    (rule: :func:`tools.image_generation_managed.managed_route`), else ``None`` for the FAL path."""
-    from tools.image_generation_managed import KREA, PORTAL, managed_route
-
-    model_id = _read_configured_image_model()
-    return {KREA: ("krea", model_id), PORTAL: ("nous", model_id)}.get(
-        managed_route(_read_configured_image_provider(), model_id))
 
 
 def _maybe_route_managed_model(
@@ -883,187 +722,3 @@ def _fall_back_to_fal(raw: str, prompt: str, aspect_ratio: str, sources: dict[st
     return json.dumps(fal_result)
 
 
-# --- Dynamic schema — reflect the active backend's image-to-image capability ---
-# Advertising edit capability up front saves a wasted turn. Memoized by config.yaml mtime in
-# tools.schemas.get_tool_definitions(), so it rebuilds on switch.
-_NO_CAPABILITIES = {"modalities": ["text"], "max_reference_images": 0, "supports_upscale": False}
-
-
-def _active_image_capabilities() -> dict[str, Any]:
-    """Best-effort capabilities of the active backend/model; never raises.
-
-    Mirrors runtime dispatch: a Krea or Portal model id under the managed selection asks that
-    plugin, a set ``image_gen.provider`` asks that plugin, else the FAL catalog.
-    Fail-closed: an undeclared capability is advertised as absent.
-    """
-    info: dict[str, Any] = dict(_NO_CAPABILITIES)
-    configured_provider = _read_configured_image_provider()
-    managed = _managed_model_plugin()
-    if managed is not None:
-        plugin_name = managed[0]
-    elif configured_provider and configured_provider != "fal":
-        plugin_name = configured_provider
-    else:
-        plugin_name = None
-    if plugin_name:
-        try:
-            provider = _get_plugin_provider(plugin_name)
-            if provider is not None:
-                try:
-                    caps = provider.capabilities() or {}
-                except Exception:
-                    caps = {}
-                info["provider"] = provider.display_name
-                info["model"] = _read_configured_image_model() or (provider.default_model() or "")
-                if caps.get("modalities"):
-                    info["modalities"] = list(caps["modalities"])
-                if caps.get("max_reference_images"):
-                    info["max_reference_images"] = int(caps["max_reference_images"])
-                # Plugins opt in explicitly; absent = no upscale param.
-                info["supports_upscale"] = bool(caps.get("supports_upscale"))
-                if caps.get("creative_controls"):
-                    info["creative_controls"] = list(caps["creative_controls"])
-                if caps.get("source_image_role") == "style":
-                    info["source_image_role"] = "style"
-                return info
-        except Exception:
-            pass
-    # In-tree FAL path (provider unset or == "fal"); _resolve_fal_model() never raises.
-    model_id, meta = _resolve_fal_model()
-    can_edit = bool(meta.get("edit_endpoint"))
-    info["provider"] = "FAL.ai"
-    info["model"] = meta.get("display", model_id)
-    info["modalities"] = ["text", "image"] if can_edit else ["text"]
-    info["max_reference_images"] = int(meta.get("max_reference_images") or 1) if can_edit else 0
-    # Clarity is available on request for ANY catalog model (``upscale`` is only the default).
-    info["supports_upscale"] = True
-    return info
-
-
-# Param snippets assembled per-capability by _build_dynamic_image_schema.
-_IMAGE_URL_PARAM = {
-    "type": "string",
-    "description": (
-        "Source image to edit/transform (image-to-image). A public URL or "
-        "an absolute local file path from the conversation. Omit for "
-        "text-to-image."
-    ),
-}
-
-# Creative-control vocabulary (Krea 2 and Krea 3 today); a provider advertises the names it honors
-# via ``capabilities()["creative_controls"]`` and only those reach the schema and its ``generate()``.
-_CREATIVE_CONTROL_PARAMS = {
-    "creativity": {
-        "type": "string", "enum": ["raw", "low", "medium", "high"],
-        "description": "Prompt expansion: raw (none), low, medium or high.",
-    },
-    "thinking": {
-        "type": "string", "enum": ["fast", "high"],
-        "description": "How much the model plans before generating: fast (default) or high for complex multi-step edits.",
-    },
-    "resolution": {
-        "type": "string", "enum": ["1K", "2K"],
-        "description": "Output size: 1K (default) or 2K when small text or fine detail matters.",
-    },
-    "intensity": {
-        "type": "integer", "minimum": -100, "maximum": 100,
-        "description": "Style intensity, -100 muted to 100 highly stylized. 0 neutral.",
-    },
-    "complexity": {
-        "type": "integer", "minimum": -100, "maximum": 100,
-        "description": "Composition density, -100 minimal to 100 dense. 0 neutral.",
-    },
-    "movement": {
-        "type": "integer", "minimum": -100, "maximum": 100,
-        "description": "Motion in the scene, -100 static to 100 dynamic. 0 neutral.",
-    },
-}
-
-_STYLE_PROMPT_PARAM = {
-    "type": "string",
-    "description": (
-        "The subject and scene to generate. Be detailed and descriptive; "
-        "reference images supply only the look."
-    ),
-}
-
-_STYLE_IMAGE_URL_PARAM = {
-    "type": "string",
-    "description": (
-        "Style reference: its look is copied, the image itself is not edited. "
-        "A public URL or an absolute local file path. Describe the subject in "
-        "the prompt. Omit for text-to-image."
-    ),
-}
-
-_UPSCALE_PARAM = {
-    "type": "boolean",
-    "description": (
-        "Post-generation high-resolution pass (~2x, extra cost/latency), "
-        "off by default. A creative enhancer that can alter fine detail "
-        "(rendered text, faces) — use only when resolution matters more "
-        "than fidelity."
-    ),
-}
-
-
-def _build_dynamic_image_schema() -> dict[str, Any]:
-    """Render description AND params from the active model's capabilities; args it cannot
-    honor are NOT advertised (the handler still accepts them for replay compat)."""
-    base_desc = (
-        "{lead} {edit_clause}Use this rather than calling image APIs or scripts directly. "
-        "Returns the result in the `image` field — a URL or an absolute "
-        "file path; reference it in your response using the current "
-        "platform's file-delivery convention."
-    )
-    info = _active_image_capabilities()
-    max_refs = int(info.get("max_reference_images") or 0)
-    can_edit = "image" in set(info.get("modalities") or ["text"])
-    static_props = IMAGE_GENERATE_SCHEMA["parameters"]["properties"]
-    properties: dict[str, Any] = {
-        "prompt": static_props["prompt"], "aspect_ratio": static_props["aspect_ratio"]}
-    style_refs = info.get("source_image_role") == "style"
-    if can_edit:
-        if style_refs:
-            lead = "Generate images, optionally styled on reference images, via configured model."
-            edit_clause = "Pass style references in image_url. "
-            properties["prompt"] = _STYLE_PROMPT_PARAM
-            properties["image_url"] = _STYLE_IMAGE_URL_PARAM
-            refs_desc = "More style references. URLs or absolute local paths."
-        else:
-            lead = ("Generate or edit images (with reference images) using the configured model."
-                    if max_refs > 1 else "Generate or edit images using the configured image model.")
-            edit_clause = "Pass image_url to edit / transform an existing image. "
-            properties["image_url"] = _IMAGE_URL_PARAM
-            refs_desc = (
-                "Additional reference images (style, "
-                "character, or composition) guiding an edit. URLs or "
-                "absolute local paths."
-            )
-        if max_refs > 1:
-            properties["reference_image_urls"] = {
-                "type": "array",
-                "items": {"type": "string"},
-                "maxItems": max_refs,
-                "description": refs_desc,
-            }
-    else:
-        lead = "Generate images from text with the configured model (it cannot edit images)."
-        edit_clause = ""
-    if info.get("supports_upscale"):
-        properties["upscale"] = _UPSCALE_PARAM
-    for name in info.get("creative_controls") or []:
-        if name in _CREATIVE_CONTROL_PARAMS:
-            properties[name] = _CREATIVE_CONTROL_PARAMS[name]
-    return {"description": base_desc.format(lead=lead, edit_clause=edit_clause),
-            "parameters": {"type": "object", "properties": properties, "required": ["prompt"]}}
-
-
-registry.register(
-    name="image_generate", toolset="image_gen", schema=IMAGE_GENERATE_SCHEMA,
-    handler=_handle_image_generate, check_fn=check_image_generation_requirements, requires_env=[],
-    is_async=False,   # sync fal_client API to avoid "Event loop is closed" in gateway
-    emoji="🎨", dynamic_schema_overrides=_build_dynamic_image_schema,
-    # Advertised only for providers that support them, but always read by the handler.
-    compat_args=("image_url", "reference_image_urls", "upscale", *_CREATIVE_CONTROL_PARAMS),
-)

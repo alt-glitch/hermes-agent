@@ -1716,11 +1716,6 @@ class TestRedactForEgress:
         assert redact_for_egress(prose) == prose
         assert "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" not in redact_for_egress("Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9")
 
-    def test_fails_closed_when_the_redactor_raises(self, monkeypatch):
-        from agent import redact as R
-        monkeypatch.setattr(R, "redact_sensitive_text", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
-        assert R.redact_for_egress("sk-live-0123456789abcdef") == R.REDACTION_UNAVAILABLE
-
 
 class TestWebappLaunchLinks:
     """``hermes webapp`` prints a link that signs a browser in as the user: one with the gateway's

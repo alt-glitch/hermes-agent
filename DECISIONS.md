@@ -73,9 +73,48 @@ judge a restructured codebase. Parity is proven three ways instead:
 3. **Differential runs**: generated inputs go to the same function in both trees while
    the baseline checkout is available.
 
-## 4. Sections filled in as the work lands
+## 4. Architecture decisions
 
-- Architecture decisions
+`ARCHITECTURE.md` is the target shape. The decisions behind it, each with the evidence
+that forced it.
+
+| # | Decision | Evidence | Principle |
+|---|---|---|---|
+| A1 | Every concept is parsed once at the boundary into a frozen type. The rest of the code takes the type. | History mining found the same concept read by many parsers that disagree: home identity 15, profile name 5, path containment 6, endpoint URL 11, boolean coercion about 20, process liveness 4, tool-call pairing 9. About 190 recurring bug classes trace to this. | boundary-discipline, make-operations-idempotent |
+| A2 | A stdlib-only kernel `hermes_core` sits under everything (home, paths, fs, proc, clock, scalars, config, endpoint, text, redact, log, platform). Imports point down only, checked by a lint. | The old tree has upward imports everywhere: storage reads CLI config at open (about 315 ms), `pm` imports about 22 app modules, three servers import the CLI entry module as a library. | laziness-protocol |
+| A3 | `tools[]` and the system prompt are frozen when a conversation starts. A tool that appears later is reached through `tool_search` and joins `tools[]` next session. | The cache rule is the product's first principle, and an MCP `list_changed` notice rewrites `tools[]` mid-conversation today. | derive-dont-sync |
+| A4 | One `Transcript` type owns the rule that each tool call has exactly one result. | Nine separate repair passes exist today, and the repair is not idempotent (counterexample AC2). | derive-dont-sync |
+| A5 | A tool is a data row with a lazily imported handler. A CLI command is a data row with a lazily imported handler. | Building `tools[]` imports 38 modules in 1.4 s. `--help` builds 73 parsers and imports 810 modules in 357 ms. | laziness-protocol |
+| A6 | One process identity (pid plus start time) and one lease type serve every lock, marker and claim. | Liveness is judged by pid alone in the update marker, cron lease, kanban claim and token lock, each with a reproduced or suspected counterexample. | make-operations-idempotent |
+| A7 | Config is written only through one read-modify-write under a cross-process lock. The schema is one data table. | 6 of 60 parallel config writes were lost on the old code. The defaults are 3,000 lines of code today. | serialize-at-boundaries |
+| A8 | The old tests are not ported. Verification is formal models, property tests mined from history, and integration tests that run the real product. | 9,292 old test files; 16% drive real behavior; 464 imports in the gateway exist only so test patches resolve. | prove-it-works |
+| A9 | The old updater's import surface (605 names) is served by one mechanism, owned by one module. | Installed copies update by running old code that imports names from the new tree mid-update. | migrate-callers-then-delete |
+
+## 5. Product decisions taken by the lead
+
+| # | Question | Decision | Why |
+|---|---|---|---|
+| P1 | Both desktop shells or one | Keep both | The classic shell is user-selectable, so it is a shipped feature. |
+| P2 | `web/` dashboard, deprecated in 0bcab1caa6 | `hermes dashboard` stays. A dashboard feature is removed only when the Webapp offers the same feature. | 48 server routes are called only by `web/`, so a blanket delete would remove features. |
+| P3 | Termux packaging | Keep | It ships today, although it is outside the four named platforms. |
+| P4 | `scripts/whatsapp-bridge` | Move beside the WhatsApp adapter | It is product code, not a script. |
+| P5 | Late MCP tools | See A3 | Cache rule. |
+| P6 | Translated copy stored as TypeScript code (98.6k lines) | Move to one JSON file per locale, key type derived from `en` | Three sources of truth today. No string changes. |
+| P7 | Legacy RPC methods (268) | Keep a method when a client in this repository or the user docs uses it, cut the rest | The wire is a contract only where something speaks it. |
+
+## 6. How the work is organised
+
+Eighteen subsystem leads work in parallel, each in its own git worktree under
+`/home/dev/workspaces/_refs/wt/<id>` on branch `rw/<id>`, each with a plan file and the
+same gates: the contract check prints `PASS`, `ruff` and `ty` are clean, property and
+integration tests pass, and the line count goes down. The leads are kernel,
+kernel-config, pm, formal, persistence, tools, exec, agent, model, cli-core,
+cli-services, gateway, platforms, cron, rpc, desktop-electron, desktop-renderer and
+tui-web. Branches are merged into `rewrite/first-principles` one at a time and the
+gates are rerun after each merge.
+
+## 7. Sections filled in as the work lands
+
 - Conflicting systems and how each was reconciled
 - Misaligned features fixed toward their intent
 - Bug classes mined and their property tests

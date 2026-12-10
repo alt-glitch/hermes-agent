@@ -7,8 +7,17 @@ import pytest
 from tools.patch_parser import (
     OperationType,
     apply_v4a_operations,
+    lexical_overlay_key,
     parse_v4a_patch,
 )
+
+
+class _LexicalKeys:
+    """An in-memory backend has no symlinks or hard links: a path's spelling, normalized, is the
+    file it opens."""
+
+    def overlay_keys(self, paths):
+        return {p: lexical_overlay_key(p, None, "") for p in paths}
 
 
 class TestParseUpdateFile:
@@ -202,7 +211,7 @@ class TestApplyUpdate:
         operations, err = parse_v4a_patch(patch)
         assert err is None
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def __init__(self):
                 self.written = None
 
@@ -256,7 +265,7 @@ class TestAdditionOnlyHunks:
         assert all(l.prefix == '+' for l in hunk.lines)
 
         # Apply to a file that contains the context hint
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             written = None
             def read_file_raw(self, path):
                 return SimpleNamespace(
@@ -284,7 +293,7 @@ class TestAdditionOnlyHunks:
         ops, err = parse_v4a_patch(patch)
         assert err is None
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             written = None
             def read_file_raw(self, path):
                 return SimpleNamespace(
@@ -324,7 +333,7 @@ class TestReadFileRaw:
         lines[2200] = "old_value"
         file_content = "\n".join(lines)
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             written = None
             def read_file_raw(self, path):
                 return SimpleNamespace(content=file_content, error=None)
@@ -358,7 +367,7 @@ class TestReadFileRaw:
 
         file_content = f"def short_func():\n    return 1\n{long_line}\n"
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             written = None
             def read_file_raw(self, path):
                 return SimpleNamespace(content=file_content, error=None)
@@ -394,7 +403,7 @@ class TestValidationPhase:
 
         written = {}
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 files = {
                     "a.py": "def good():\n    return 1\n",
@@ -429,7 +438,7 @@ class TestValidationPhase:
         ops, err = parse_v4a_patch(patch)
         assert err is None
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 return SimpleNamespace(content="first = 1\n", error=None)
 
@@ -452,7 +461,7 @@ class TestValidationPhase:
         original = "def keep_me():\n    return 1\n"
         written = {}
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 if path == "exists.py":
                     return SimpleNamespace(content=original, error=None)
@@ -483,7 +492,7 @@ class TestValidationPhase:
 
         state = {"rewrite.py": "old = True\n"}
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 if path in state:
                     return SimpleNamespace(content=state[path], error=None)
@@ -517,7 +526,7 @@ class TestApplyDelete:
         ops, err = parse_v4a_patch(patch)
         assert err is None
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             deleted = False
 
             def read_file_raw(self, path):
@@ -552,7 +561,7 @@ class TestApplyDelete:
         ops, err = parse_v4a_patch(patch)
         assert err is None
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 return SimpleNamespace(content="", error=None)
 
@@ -643,7 +652,7 @@ class TestV4ALspDiagnosticsPropagation:
             "</diagnostics>"
         )
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 return SimpleNamespace(content=None, error=f"File not found: {path}", not_found=True)
 
@@ -677,7 +686,7 @@ class TestV4ALspDiagnosticsPropagation:
             "</diagnostics>"
         )
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 return SimpleNamespace(content="ctx\nold\nctx\n", error=None)
 
@@ -698,7 +707,7 @@ class TestV4ALspDiagnosticsPropagation:
         as an empty string in ``PatchResult.to_dict``)."""
         ops = self._build_ops_writing("foo.py", "x = 1\n")
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 return SimpleNamespace(content=None, error=f"File not found: {path}", not_found=True)
 
@@ -734,7 +743,7 @@ class TestV4ALspDiagnosticsPropagation:
             "b.ts": "<diagnostics file=\"b.ts\">\nERR b\n</diagnostics>",
         }
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 return SimpleNamespace(content=None, error=f"File not found: {path}", not_found=True)
 
@@ -752,7 +761,7 @@ class TestV4ALspDiagnosticsPropagation:
         assert per_file["b.ts"] in result.lsp_diagnostics
 
 
-class _DictFileOps:
+class _DictFileOps(_LexicalKeys):
     """In-memory file_ops backing store supporting update/move/delete/add."""
 
     def __init__(self, files):
@@ -938,7 +947,7 @@ class TestV4ABomRoundTrip:
         target = Path(file_path)
         _bom = self.BOM  # capture for inner class
 
-        class FakeFileOps:
+        class FakeFileOps(_LexicalKeys):
             def read_file_raw(self, path):
                 # Simulate BOM-stripped read — same as the real
                 # read_file_raw which strips the marker before returning.

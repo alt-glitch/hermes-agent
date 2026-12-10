@@ -12,7 +12,7 @@ def test_full_descriptions_survive_catalog_and_completion(monkeypatch):
 
     description = "Read the entire description before selecting a command. " * 8
     skills = {"/proof-skill": {"name": "proof-skill", "description": description}}
-    monkeypatch.setattr(skill_commands, "scan_skill_commands", lambda: skills)
+    monkeypatch.setattr(skill_commands, "get_skill_commands", lambda: skills)
     monkeypatch.setattr(plugins, "get_plugin_commands", lambda: {"proof-plugin": {"description": description}})
     monkeypatch.setattr(server, "_load_cfg", lambda: {"quick_commands": {"proof-quick": {"description": description}}})
     catalog = server._methods["commands.catalog"](1, {})["result"]

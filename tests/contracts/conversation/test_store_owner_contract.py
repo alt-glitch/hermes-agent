@@ -1,4 +1,4 @@
-"""Contract case for ``SessionRepository.store_owner``: the profile owning the store, from where the store lives in the profile tree; the rule is the verb's docstring."""
+"""Contract case for ``SQLiteSessionRepository.store_owner``: the profile owning the store, from where the store lives in the profile tree; the rule is the verb's docstring."""
 
 from __future__ import annotations
 

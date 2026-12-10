@@ -9,7 +9,7 @@ Lives in the ``desktop_ui`` toolset — desktop-app sessions only.
 
 from tools import desktop_ui
 from tools.open_preview_tool import _normalize_target, open_preview_tool
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 
 def preview_close(url: str = "") -> str:
@@ -38,41 +38,3 @@ def _handle_preview(args, **kw):
     if fn is None:
         return tool_error("action must be one of: open, close, read.")
     return fn(args)
-
-
-PREVIEW_SCHEMA = {
-    "name": "desktop_preview",
-    "description": (
-        "Open, close, or read the preview pane beside the chat. open: show "
-        "a web URL (bare domains fine), a localhost dev server, or a file path "
-        "(HTML renders live) — opens for the current window only. close: dismiss "
-        "the whole pane, or one tab via url. read: what the pane currently shows "
-        "— returns {kind, url, title, text, start, end, total_chars}; a Browser "
-        "tab's text is the rendered page's visible text, paged with start/count "
-        "(char offsets); a file tab answers identity only (read the file with "
-        "read_file)."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "action": {"type": "string", "enum": ["open", "close", "read"]},
-            "url": {
-                "type": "string",
-                "description": "open: the target. close: one tab (omit for the whole pane).",
-            },
-            "label": {"type": "string", "description": "open: optional tab label."},
-            "start": {"type": "integer", "description": "read: 0-indexed char offset."},
-            "count": {"type": "integer", "description": "read: chars to return (capped per read)."},
-        },
-        "required": ["action"],
-    },
-}
-
-
-registry.register(
-    name="desktop_preview",
-    toolset="desktop_ui",
-    schema=PREVIEW_SCHEMA,
-    handler=_handle_preview,
-    emoji="🖼️",
-)

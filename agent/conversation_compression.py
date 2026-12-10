@@ -1490,31 +1490,6 @@ def context_engine_persistence(hook, persistence):
     return {"persistence": persistence} if accepts_keyword_argument(hook, "persistence") else {}
 
 
-def context_engine_session_db(agent, session_db):
-    """The ``session_db`` the agent's context engine binds. The built-in compressor takes the agent's store; a plugin
-    engine is outside code written against ``SessionDB``, so over a storage interface handle it takes the deprecated
-    ``hermes_state.SessionDB`` on the same profile's store, one per agent (``close_context_engine_session_db``)."""
-    from agent.context_compressor import ContextCompressor
-    from persistence_assembly import Persistence
-
-    if type(agent.context_compressor) is ContextCompressor or not isinstance(session_db, Persistence):
-        return session_db
-    plugin_db = getattr(agent, "_context_engine_session_db", None)
-    if plugin_db is None:
-        import hermes_state
-
-        plugin_db = agent._context_engine_session_db = hermes_state._engine_session_db(
-            agent.context_compressor, session_db.scope.profile_dir / "state.db", read_only=session_db.read_only)
-    return plugin_db
-
-
-def close_context_engine_session_db(agent):
-    """Close the plugin context engine's ``SessionDB`` this agent opened, if any."""
-    plugin_db, agent._context_engine_session_db = getattr(agent, "_context_engine_session_db", None), None
-    if plugin_db is not None:
-        plugin_db.close()
-
-
 def _adopt_live_compression_child(
     agent: Any, session_db: Any, parent_session_id: str, store: Any = None
 ) -> Optional[list[dict[str, Any]]]:
@@ -1579,7 +1554,7 @@ def _adopt_live_compression_child(
         with _swallow('context engine compression-child adoption failed: %s'):
             on_session_start(
                 child_session_id, boundary_reason="compression", old_session_id=parent_session_id,
-                session_db=context_engine_session_db(agent, session_db),
+                session_db=session_db,
                 platform=getattr(agent, "platform", None) or "cli",
                 conversation_id=getattr(agent, "_gateway_session_key", None),
                 **context_engine_persistence(on_session_start, store),
@@ -1588,7 +1563,7 @@ def _adopt_live_compression_child(
         bind_state = getattr(agent.context_compressor, "bind_session_state", None)
         if callable(bind_state):
             with contextlib.suppress(Exception):
-                bind_state(session_db=context_engine_session_db(agent, session_db), session_id=child_session_id,
+                bind_state(session_db=session_db, session_id=child_session_id,
                            **context_engine_persistence(bind_state, store))
     with _swallow('memory manager compression-child adoption failed: %s'):
         if agent._memory_manager:

@@ -41,12 +41,13 @@ from agent.reasoning_effort import clamp_config_to_levels
 from agent.turn_context import substitute_api_content
 from agent.request_compat import apply_stream_policy, request_compat_inputs, resolve_request_compat
 # Never fingerprint a remote endpoint: Ollama-compat routes misidentify and 401 without a key (#89863).
-from agent.model_metadata import is_local_endpoint
+from providers.metadata import is_local_endpoint
 from agent.process_transport import waits_like_local
+from providers.wire.args import Complete as ArgsComplete, assemble as assemble_args
 from session_rules.turns import flatten_message_text
 from agent.message_metadata import PERSISTENCE_ONLY_MESSAGE_FIELDS, append_message, data_use_requirement, stamp_message_timestamp
 from agent.message_sanitization import (
-    _sanitize_messages_surrogates, _sanitize_surrogates, _repair_tool_call_arguments,
+    _sanitize_messages_surrogates, _sanitize_surrogates,
     normalize_finish_reason as _normalize_finish_reason, sanitize_outbound_kwargs, strip_images_for_rejecting_model,
 )
 from agent.reasoning_summaries import (append_streamed_reasoning_detail, redact_reasoning_fields,
@@ -94,12 +95,6 @@ def _join_worker_for_relay_teardown(worker, *, label: str) -> None:
     if worker.is_alive():
         logger.warning("%s worker still alive after interrupt abort (2.0s join "
             "timeout); Relay teardown will best-effort drain orphaned scopes (#81521).", label)
-
-
-def _ra():
-    """Lazy ``run_agent`` reference so ``patch("run_agent.cleanup_vm")`` etc. intercept."""
-    import run_agent
-    return run_agent
 
 
 class ProviderStreamError(Exception):
@@ -1908,7 +1903,7 @@ def _update_fallback_context_compressor(agent) -> None:
     compressor = getattr(agent, "context_compressor", None)
     if not compressor:
         return
-    from agent.model_metadata import get_model_context_length
+    from providers.metadata import get_model_context_length
     fb_context_length = get_model_context_length(
         agent.model, base_url=agent.base_url,
         api_key=agent.api_key if isinstance(agent.api_key, str) else "",  # callable (Entra ID) → probes need str
@@ -2254,13 +2249,13 @@ def cleanup_task_resources(agent, task_id: str) -> None:
     """Per-turn VM + browser cleanup for a task. Skips ``cleanup_vm`` for persistent
     terminal envs (``_cleanup_inactive_envs`` reaps them after ``terminal.lifetime_seconds``)
     and ``cleanup_browser`` in headed mode (the inactivity reaper handles idle sessions)."""
-    def _headed() -> bool:
-        from browser.session_cloud import is_headed_mode
-        return is_headed_mode()
+    from browser.session_cloud import is_headed_mode
+    from browser.session_lifecycle import cleanup_browser
+    from terminal_backends.lifecycle import cleanup_vm
 
     for label, skip, skip_what, cleanup in (
-        ("VM", is_persistent_env, "cleanup_vm for persistent env", lambda: _ra().cleanup_vm(task_id)),
-        ("browser", lambda _tid: _headed(), "cleanup_browser for headed session", lambda: _ra().cleanup_browser(task_id)),
+        ("VM", is_persistent_env, "cleanup_vm for persistent env", lambda: cleanup_vm(task_id)),
+        ("browser", lambda _tid: is_headed_mode(), "cleanup_browser for headed session", lambda: cleanup_browser(task_id)),
     ):
         try:
             if skip(task_id):
@@ -3173,20 +3168,14 @@ class _StreamingCall(StreamingWaitMonitor):
             tc = tool_calls_acc[idx]
             arguments = tc["function"]["arguments"]
             if arguments and arguments.strip():
-                try:
-                    json.loads(arguments)
-                except json.JSONDecodeError:
-                    # A dropped stream is never repaired: closing its prefix yields valid
-                    # JSON that silently lacks every key and digit not yet streamed.
-                    if finish_reason is None:
-                        has_truncated_tool_args = True
-                    else:
-                        # Repair before flagging (GLM via Ollama); "{}" = unrepairable.
-                        repaired = _repair_tool_call_arguments(arguments, tc["function"]["name"] or "?")
-                        if repaired != "{}":
-                            arguments = repaired
-                        else:
-                            has_truncated_tool_args = True
+                # Only a call the provider finished may be repaired (some local servers drop a
+                # closing brace), and only without changing a value; a dropped stream or an
+                # output cap cut it, and closing a prefix runs it without its tail.
+                assembled = assemble_args(arguments, provider_finished=finish_reason not in (None, "length"))
+                if isinstance(assembled, ArgsComplete):
+                    arguments = assembled.text
+                else:
+                    has_truncated_tool_args = True
                 # Parseable JSON does not prove that a dropped stream completed its
                 # action. Treat degenerate argument loops as partial calls too.
                 # A provider-confirmed call may legitimately write repetitive data.

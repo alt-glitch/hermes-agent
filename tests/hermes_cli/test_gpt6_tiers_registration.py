@@ -11,16 +11,18 @@ Invariant tests only, no list snapshots. They pin what would silently regress:
 """
 
 from agent.auxiliary_client import _compression_threshold_for_model
-from agent.model_metadata import (
-    _verified_codex_ctx_for_slug,
-    is_codex_900k_base,
-    strip_codex_context_variant_suffix,
-)
+from providers.metadata import is_codex_900k_base, strip_codex_context_variant_suffix
+from providers.metadata.codex import _resolve_codex_oauth_context_length_with_source
 from agent.reasoning_effort import CODEX_GPT56_EFFORTS, codex_supported_efforts
 from hermes_cli.codex_models import _finalize_codex_models
 from hermes_cli.model_switch import _model_sort_key
 
 GPT6_TIERS = ("gpt-6-sol", "gpt-6-luna")  # terra: never published by OpenAI, not on OpenRouter/Codex (2026-09-22)
+
+def _offline_codex_window(slug: str) -> int | None:
+    """The Codex OAuth window with no catalog: the base's, or the allowlisted ``-900k`` bump."""
+    return _resolve_codex_oauth_context_length_with_source(slug)[0]
+
 
 def test_model_gpt_resolves_flagship_across_gpt6_tiers():
     models = ["gpt-6-luna", "gpt-5.6-sol", "gpt-6-sol", "gpt-6-astra"]
@@ -35,7 +37,7 @@ def test_gpt6_tiers_share_the_codex_900k_contract_with_56():
         assert f"{base}-pro-900k" not in ids
         assert is_codex_900k_base(f"{base}-2026-09-22"), base  # dated snapshots inherit eligibility
         assert strip_codex_context_variant_suffix(f"openai/{base}-900k") == f"openai/{base}"
-        assert _verified_codex_ctx_for_slug(f"{base}-900k") == _verified_codex_ctx_for_slug("gpt-5.6-sol-900k")
+        assert _offline_codex_window(f"{base}-900k") == _offline_codex_window("gpt-5.6-sol-900k")
         assert _compression_threshold_for_model(base, provider="openai-codex") == \
             _compression_threshold_for_model("gpt-5.6-sol", provider="openai-codex")
         assert _compression_threshold_for_model(f"{base}-900k", provider="openai-codex") is None
@@ -69,7 +71,7 @@ def test_openrouter_omits_disable_the_openai_ladder_rejects(monkeypatch):
 
 
 def test_gpt61_sol_900k_is_opt_in_exact_and_billed_as_the_base():
-    from agent.model_metadata import is_codex_context_variant
+    from providers.metadata import is_codex_context_variant
     from agent.usage_pricing import _OFFICIAL_DOCS_PRICING
 
     ids = _finalize_codex_models(["gpt-6.1-sol"])  # what live discovery hands the picker
@@ -79,8 +81,8 @@ def test_gpt61_sol_900k_is_opt_in_exact_and_billed_as_the_base():
     assert is_codex_context_variant("openai/gpt-6.1-sol-900k")
     assert strip_codex_context_variant_suffix("gpt-6.1-sol-900k") == "gpt-6.1-sol"
     # The base keeps the advertised window; only the explicit variant opts into the bump.
-    assert _verified_codex_ctx_for_slug("gpt-6.1-sol") is None
-    assert 272_000 < _verified_codex_ctx_for_slug("gpt-6.1-sol-900k") < 922_000  # 1.05M context - 128K max output
+    assert _offline_codex_window("gpt-6.1-sol") < _offline_codex_window("gpt-6.1-sol-900k")
+    assert 272_000 < _offline_codex_window("gpt-6.1-sol-900k") < 922_000  # 1.05M context - 128K max output
     assert _OFFICIAL_DOCS_PRICING[("openai", "gpt-6.1-sol-900k")] is _OFFICIAL_DOCS_PRICING[("openai", "gpt-6.1-sol")]
     assert _compression_threshold_for_model("gpt-6.1-sol-900k", provider="openai-codex") is None
 
@@ -88,6 +90,6 @@ def test_gpt61_sol_900k_is_opt_in_exact_and_billed_as_the_base():
 def test_gpt61_tier_mates_share_the_codex_offline_default():
     """Regression for #155735: Sol and Terra publish the same 500K default on the Codex catalog,
     so with discovery unavailable they must resolve alike, not 272K vs 500K."""
-    from agent.model_metadata import _resolve_codex_oauth_context_length_with_source as resolve
+    from providers.metadata.codex import _resolve_codex_oauth_context_length_with_source as resolve
 
     assert resolve("gpt-6.1-sol") == resolve("gpt-6.1-terra") == (500_000, "fallback")

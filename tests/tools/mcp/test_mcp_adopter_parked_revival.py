@@ -93,7 +93,7 @@ def test_adopting_profile_restores_its_overlay_after_parked_tool_revival(tmp_pat
             )
             assert json.loads(adopter_res["result"])["item_id"] == "adopter-after"
             assert task_a.session is live_session
-            assert not task_a._reconnect_event.is_set()
+            assert not task_a._wake_event.is_set()
             assert registry.get_entry("mcp__shared__read_item") is not None
 
         force_park_http_server("shared", task_a, owner_home=owner_home)
@@ -103,7 +103,7 @@ def test_adopting_profile_restores_its_overlay_after_parked_tool_revival(tmp_pat
             assert try_revive_parked_tool("mcp__shared__read_item") is not None
             assert registry.get_entry("mcp__shared__read_item") is None
             assert task_a.session is None
-            assert not task_a._reconnect_event.is_set()
+            assert not task_a._wake_event.is_set()
 
 
 def test_adopter_revival_preserves_adopter_utilities_and_guards_grant_and_repark_races(tmp_path, monkeypatch) -> None:
@@ -150,7 +150,7 @@ def test_adopter_revival_preserves_adopter_utilities_and_guards_grant_and_repark
         with scoped_home(adopter_home):
             assert try_revive_parked_tool("mcp__shared__read_item") is not None
             assert task_obj.session is None
-            assert not task_obj._reconnect_event.is_set()
+            assert not task_obj._wake_event.is_set()
 
         with store.lock:
             store.tool_scopes.setdefault(shared_key, set()).add(adopter_scope)
@@ -228,7 +228,7 @@ def test_adopter_revival_handles_rotated_live_identity_unavailable_digest_and_st
         with scoped_home(adopter_home):
             assert try_revive_parked_tool("mcp__shared__read_item") is not None
             assert task_obj.session is None
-            assert not task_obj._reconnect_event.is_set()
+            assert not task_obj._wake_event.is_set()
             with store.lock:
                 assert adopter_scope in store.tool_scopes.get(shared_key, ())
             assert lookup_parked_mcp_tool("mcp__shared__read_item") == "shared"
@@ -273,7 +273,7 @@ def test_adopter_revival_preserves_admission_on_unresolved_header_secret_and_ser
         with scoped_home(adopter_home):
             assert try_revive_parked_tool("mcp__shared__read_item") is not None
             assert task_obj.session is None
-            assert not task_obj._reconnect_event.is_set()
+            assert not task_obj._wake_event.is_set()
             with store.lock:
                 assert adopter_scope in store.tool_scopes.get(shared_key, ())
             assert lookup_parked_mcp_tool("mcp__shared__read_item") == "shared"

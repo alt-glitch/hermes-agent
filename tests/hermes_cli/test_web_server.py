@@ -2904,7 +2904,7 @@ class TestNewEndpoints:
         assert cfg["web"]["backend"] == "firecrawl"
 
         # The REAL runtime resolution — not a parallel reimplementation.
-        from tools.web_tools import _get_extract_backend, _get_search_backend
+        from tools.web_tools_selection import _get_extract_backend, _get_search_backend
         assert _get_search_backend() == "searxng"
         assert _get_extract_backend() == "firecrawl"
 
@@ -4078,7 +4078,7 @@ class TestBulkDeleteSessionsEndpoint:
     1. Route-ordering: ``/api/sessions/bulk-delete`` must shadow the
        templated ``/api/sessions/{session_id}`` route below it (see
        the block comment in ``hermes_cli/web_server.py``).
-    2. Behaviour parity with ``SessionRepository.delete_many``: real
+    2. Behaviour parity with ``SQLiteSessionRepository.delete_many``: real
        deleted count, archive/active sessions deleted on explicit
        selection.
     3. The 500-ID payload cap is enforced.
@@ -4136,7 +4136,7 @@ class TestDeleteEmptySessionsEndpoint:
        above them. A regression here would route ``DELETE /api/sessions/
        empty`` to the single-session handler with ``session_id="empty"``
        (which 404s instead of bulk-deleting).
-    2. Behaviour parity with ``SessionRepository.delete_empty``:
+    2. Behaviour parity with ``SQLiteSessionRepository.delete_empty``:
        active sessions and archived sessions are both preserved.
     3. Auth gating: both routes require the session token like every
        other ``/api/*`` endpoint (issue #19533 contract).

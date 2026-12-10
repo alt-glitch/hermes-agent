@@ -30,10 +30,10 @@ class TestTTSProviderNullGuard:
 class TestWebBackendNullGuard:
     """tools/web_tools.py — _get_backend()"""
 
-    @patch("tools.web_tools._load_web_config", return_value={"backend": None})
+    @patch("tools.web_tools_selection._load_web_config", return_value={"backend": None})
     def test_explicit_null_backend_does_not_crash(self, _cfg):
         """YAML ``web: {backend: null}`` should not raise AttributeError."""
-        from tools.web_tools import _get_backend
+        from tools.web_tools_selection import _get_backend
 
         # Should not raise — the exact return depends on env key fallback
         result = _get_backend()

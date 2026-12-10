@@ -1,4 +1,4 @@
-"""``SessionRuntimeRepository`` on SQLite: the viewer closes, the policy refresh and the two ledger-gated ends each open
+"""``SQLiteSessionRuntimeRepository`` on SQLite: the viewer closes, the policy refresh and the two ledger-gated ends each open
 exactly one write transaction, which a write that fails right after its first mutating statement leaves unchanged.
 """
 

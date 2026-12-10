@@ -55,12 +55,12 @@ def _add_context_variants(model_ids: list[str], windows: Optional[dict] = None) 
     """Insert ``<slug>-900k`` large-context picker variants after eligible base slugs.
 
     ``windows`` is the live account catalog's ``{slug: (context_window, max_context_window)}``; each
-    slug is judged by :func:`agent.model_metadata.codex_extended_window`, so a new catalog model with
+    slug is judged by :func:`providers.metadata.codex_extended_window`, so a new catalog model with
     a larger max gets its variant with no code change, and a slug the catalog does not extend gets
     none. Slugs without catalog windows (offline hints, forward-compat rows) use the offline allowlist.
     Base slugs keep the cheaper advertised window; the suffix is stripped before the wire.
     """
-    from agent.model_metadata import CODEX_CONTEXT_VARIANT_SUFFIX, codex_extended_window
+    from providers.metadata import CODEX_CONTEXT_VARIANT_SUFFIX, codex_extended_window
 
     out: list[str] = []
     present = set(model_ids)
@@ -156,7 +156,7 @@ def _fetch_models_from_api(access_token: str, base_url: Optional[str] = None) ->
     catalog is fetched there, never from a host the credential does not belong to (#121486).
     """
     try:
-        from agent.model_metadata import _codex_catalog_probe_allowed
+        from providers.metadata.codex import _codex_catalog_probe_allowed
         from hermes_cli.auth_codex import _codex_base_url
         catalog_base = (base_url or "").strip().rstrip("/") or _codex_base_url()
         if not _codex_catalog_probe_allowed(access_token, catalog_base):
@@ -166,7 +166,7 @@ def _fetch_models_from_api(access_token: str, base_url: Optional[str] = None) ->
         # masquerades as "no models") and, for residency-enforced workspaces, the residency header.
         from agent.codex_headers import codex_account_headers
         headers = {"Authorization": f"Bearer {access_token}", **codex_account_headers(access_token)}
-        from agent.model_metadata import fetch_codex_catalog_entries
+        from providers.metadata import fetch_codex_catalog_entries
         entries, _status = fetch_codex_catalog_entries(
             lambda url: httpx.get(url, headers=headers, timeout=10), base_url=catalog_base)
     except Exception as exc:

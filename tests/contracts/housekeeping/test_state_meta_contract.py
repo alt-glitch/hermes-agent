@@ -1,4 +1,4 @@
-"""Contract cases for ``StateMetaRepository``.
+"""Contract cases for the ``state_meta`` repository.
 
 Every case runs against every registered backend. The read-only refusal arm lives in ``test_r4_translation_boundary.py`` (the sqlite-only typed-refusal suite), because only the SQLite backend has a read-only assembly to refuse from.
 """
@@ -8,12 +8,6 @@ from __future__ import annotations
 import pytest
 
 from persistence import PersistenceError
-from persistence.housekeeping.state_meta import StateMetaRepository
-
-
-def test_repository_satisfies_protocol(backend, scope_a):
-    # CONTRACT: the assembled attribute presents both state_meta get and set operations.
-    assert isinstance(backend.open(scope_a).state_meta, StateMetaRepository)
 
 
 def test_unknown_key_reads_none(backend, scope_a):

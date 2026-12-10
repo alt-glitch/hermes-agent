@@ -1,6 +1,6 @@
-"""Contract cases for ``persistence.gateway.hosted_rooms.HostedRoomPolicyRepository``, the room policy checkpoint.
+"""Contract cases for ``SQLiteHostedRoomPolicyRepository``, the room policy checkpoint.
 
-Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs: room events go in through ``HostedRoomRepository.append_event`` and the checkpoint reads them back through its own cursor. The cases pin these rules: each event is applied once by a durable cursor; the snapshot is the oldest active discussion after the stop fence, merged from the thread transcript and the active projection, with its member watermarks; terminal outcomes leave publication receipts.
+Every case runs on each registered backend through the ``backend`` fixture and seeds through public verbs: room events go in through ``SQLiteHostedRoomRepository.append_event`` and the checkpoint reads them back through its own cursor. The cases pin these rules: each event is applied once by a durable cursor; the snapshot is the oldest active discussion after the stop fence, merged from the thread transcript and the active projection, with its member watermarks; terminal outcomes leave publication receipts.
 """
 
 from __future__ import annotations

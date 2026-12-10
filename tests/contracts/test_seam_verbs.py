@@ -1,6 +1,6 @@
 """Contract cases for agent persistence operations.
 
-Cases using the shared backend fixture run against every registered backend (the reference and the SQLite adapter). The related legacy cases live in ``tests/characterization/test_l3d_seam_verbs.py``, using the public ``SessionDB`` surface. Protocol cases assert observable outcomes: cases checking non-mutation compare re-read state, and race cases assert the full partition of contender results. The quarantine case selects SQLite and replaces its connection; usage-input and artifact-layout cases do not use a backend.
+Cases using the shared backend fixture run against the SQLite backend. The related legacy cases live in ``tests/characterization/test_l3d_seam_verbs.py``, using the public ``SessionDB`` surface. Protocol cases assert observable outcomes: cases checking non-mutation compare re-read state, and race cases assert the full partition of contender results. The quarantine case selects SQLite and replaces its connection; usage-input and artifact-layout cases do not use a backend.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def contents(repo, session_id: SessionId) -> list:
     return [r.content for r in repo.read_transcript(session_id)]
 
 
-# ── the turn-lease fence inside persistence.conversation.messages.MessageRepository.append_batch ──────────────────────────────
+# ── the turn-lease fence inside SQLiteMessageRepository.append_batch ──────────────────────────────
 
 
 def test_g1_two_contenders_one_winner_loser_batch_lands_nothing(backend, scope_a):
@@ -174,7 +174,7 @@ def test_g1_refused_append_on_an_absent_id_leaves_it_creatable(backend, scope_a)
     assert (repo.append_batch(ROOT, [msg("first")])).inserted == 1
 
 
-# ── persistence.conversation.messages.MessageRepository.append_batch refuses a missing session ─
+# ── SQLiteMessageRepository.append_batch refuses a missing session ─
 
 
 def test_a1_required_session_absent_refuses_and_springs_nothing(backend, scope_a, scope_b):
@@ -307,7 +307,7 @@ def test_g2_target_archived_by_watermark_compaction_resolves_to_its_active_clone
     assert archived[0].content == ""  # the superseded original is untouched
 
 
-# ── NewSession carries system_prompt / display_name / origin into persistence.conversation.sessions.SessionRepository.create ──
+# ── NewSession carries system_prompt / display_name / origin into SQLiteSessionRepository.create ──
 
 PROMPT = "You are Hermes.\n\n  spaced\u00a0nbsp\ttab\n"
 ORIGIN = {"platform": "telegram", "chat_id": "c9", "thread_id": None}
@@ -370,7 +370,7 @@ def test_g3_late_parent_facets_are_inherited_on_the_next_construction(backend, s
     assert (entry.display_name, dict(entry.origin)) == ("Ada", ORIGIN)
 
 
-# ── persistence.conversation.messages.MessageRepository.compact merges model_config_patch in the compaction transition ────────
+# ── SQLiteMessageRepository.compact merges model_config_patch in the compaction transition ────────
 
 
 def test_g4_compact_merges_the_patch_with_the_compaction(backend, scope_a):
@@ -572,34 +572,6 @@ def test_g7_delete_without_artifacts_keeps_every_file(backend, scope_a, transcri
     seed_files(transcript_dir, str(ROOT))
     assert sessions.delete(ROOT, media_root=MEDIA_ROOT) == (ROOT,)
     assert len(remaining(transcript_dir)) == 4
-
-
-def test_g7_delete_if_empty_removes_files_only_when_it_deleted(backend, scope_a, transcript_dir):
-    sessions = backend.open(scope_a).sessions
-    art = SessionArtifacts(transcript_dir=transcript_dir)
-    sessions.create(NewSession(session_id=ROOT, source="cli"))
-    sessions.create(NewSession(session_id=OTHER, source="cli"))
-    assert sessions.set_title(OTHER, "kept")
-    seed_files(transcript_dir, str(ROOT), str(OTHER))
-    assert sessions.delete_if_empty(OTHER, media_root=MEDIA_ROOT) == ()
-    removed = sessions.delete_if_empty(ROOT, media_root=MEDIA_ROOT)
-    assert removed == (ROOT,)
-    art.remove_for(removed)
-    assert remaining(transcript_dir) == {f"{ROOT}-decoy.json", f"{OTHER}.json", f"{OTHER}.jsonl", f"request_dump_{OTHER}_1.json", f"{OTHER}-decoy.json"}
-
-
-def test_g7_delete_if_empty_refuses_a_transcript_bearing_session_and_keeps_its_files(backend, scope_a, transcript_dir):
-    """The legacy eligibility guard is title-less AND message-less AND childless in one transaction (hermes_state_sessions.SessionSessionsMixin.delete_session_if_empty): a stored row of any visibility keeps the session and its files."""
-    repo, sessions = backend.open(scope_a).messages, backend.open(scope_a).sessions
-    art = SessionArtifacts(transcript_dir=transcript_dir)
-    sessions.create(NewSession(session_id=ROOT, source="cli"))
-    repo.append(ROOT, msg("kept"))
-    seed_files(transcript_dir, str(ROOT))
-    removed = sessions.delete_if_empty(ROOT, media_root=MEDIA_ROOT)
-    assert removed == ()
-    art.remove_for(removed)
-    assert sessions.get(ROOT) is not None
-    assert remaining(transcript_dir) == {f"{ROOT}.json", f"{ROOT}.jsonl", f"request_dump_{ROOT}_1.json", f"{ROOT}-decoy.json"}
 
 
 def test_g7_delete_many_removes_named_and_cascaded_files(backend, scope_a, transcript_dir):

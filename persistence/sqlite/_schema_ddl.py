@@ -7,6 +7,7 @@ from typing import Sequence
 
 from persistence.housekeeping.maintenance import SESSION_PROJECTION_FIELDS
 from persistence.sqlite._state.keys import CRON_PRINCIPAL_ID
+from persistence.sqlite.conversation._store.rules import EPOCH_MAX, EPOCH_MIN
 
 # Pre-split logger identity so log filtering/capture is unchanged.
 logger = logging.getLogger("hermes_state")
@@ -40,6 +41,40 @@ def _non_continuation_child_sql(child: str = "", parent: str = "?") -> str:
         f"  AND COALESCE({_sql_json_extract(f'{child}model_config', f'$.{marker}')}, '') != {parent}\n"
         for marker in ("_branched_from", "_delegate_from", "_reset_from")
     ) + f"  AND COALESCE({child}source, '') != 'tool'\n"
+
+_SQL_IN_WINDOW = f"BETWEEN {EPOCH_MIN!r} AND {EPOCH_MAX!r}"
+
+
+def _sql_in_window(expr: str) -> str:
+    """*expr* when it is inside the ``coerce_epoch`` window, else NULL."""
+    return f"(SELECT _win.v FROM (SELECT {expr} AS v) _win WHERE _win.v {_SQL_IN_WINDOW})"
+
+
+def _sql_freshest_of(activity: str, session_id_expr: str, started: str) -> str:
+    """Freshest of *activity* and the latest message timestamp for *session_id_expr*, else *started*.
+    Heartbeats are rate-limited (~60s) so ``last_activity_at`` can lag a newer message; never use it alone.
+    Cells outside the ``coerce_epoch`` window (garbage doubles salvaged from a damaged page, TEXT) are
+    skipped, fallback included, or one bad row pins the session's recency far in the future; a
+    session with no trusted cell at all is NULL."""
+    # INDEXED BY: with stale planner stats SQLite otherwise reads and sorts the whole session.
+    msg_max = (f"(SELECT MAX(_act_m.timestamp) FROM messages _act_m INDEXED BY idx_messages_session"
+        f" WHERE _act_m.session_id = {session_id_expr}"
+        f" AND _act_m.timestamp {_SQL_IN_WINDOW})")
+    return (f"COALESCE((SELECT MAX(_act_v.v) FROM (SELECT {activity} AS v UNION ALL SELECT {msg_max}) _act_v"
+        f" WHERE _act_v.v {_SQL_IN_WINDOW}), {_sql_in_window(started)})")
+
+
+def _sql_session_last_active(alias: str = "s") -> str:
+    """Session recency expression for a ``sessions {alias}`` row."""
+    return _sql_freshest_of(f"{alias}.last_activity_at", f"{alias}.id", f"{alias}.started_at")
+
+
+def _sql_session_last_active_by_id(session_id_expr: str) -> str:
+    """Same freshest-of expression keyed by a session-id SQL expression."""
+    return _sql_freshest_of(
+        f"(SELECT last_activity_at FROM sessions _act_s WHERE _act_s.id = {session_id_expr})", session_id_expr,
+        f"(SELECT started_at FROM sessions _act_s WHERE _act_s.id = {session_id_expr})")
+
 
 # ── Session lineage predicates ({a} = sessions alias) ───────────────────────
 
@@ -121,7 +156,9 @@ def _first_segments_not_marked_with_their_parent(cursor: sqlite3.Cursor) -> list
 # v33: data-only — re-tag delegate subagent rows that lost ``_delegate_from`` (see _run_data_migrations).
 # v34: data-only — adopt markerless subagent rows a user asked to hand off (same place).
 # v35: data-only — re-bind a continued subagent's ``_delegate_from`` to the row's own parent (same place).
-SCHEMA_VERSION = 35
+# v36: ``sessions.lineage_root_id`` / ``lineage_activity_at`` with the triggers that keep them (LINEAGE_SQL), and
+# the trigram scope triggers on ``sessions`` (FTS_TRIGRAM_SCOPE_SQL); the backfill places every existing row.
+SCHEMA_VERSION = 36
 
 # FTS storage-layout version, tracked INDEPENDENTLY of SCHEMA_VERSION in the
 # state_meta key ``fts_storage_version``. The main schema version advances
@@ -254,6 +291,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     transcript_revision INTEGER NOT NULL DEFAULT 0,
     prompt_cache_clock TEXT,
     project_id TEXT,
+    lineage_root_id TEXT,
+    lineage_activity_at REAL,
     FOREIGN KEY (parent_session_id) REFERENCES sessions(id),
     FOREIGN KEY (system_prompt_hash) REFERENCES system_prompts(hash)
 );
@@ -576,6 +615,157 @@ WHEN {_LIST_REVISION_CHANGES}
 BEGIN
 {_LIST_REVISION_BUMP}END;
 """
+
+# ── Lineage as data (v36) ─────────────────────────────────────────────────────
+# ``lineage_root_id`` is the head of the compression chain a row belongs to: the conversation's stable id across
+# rotations. ``lineage_activity_at`` is, on a head, the freshest activity over its chain, which the session list
+# orders by. Triggers keep both from the one continuation relation below, so a row any writer adds (an older
+# build included) is placed, and every reader joins a column instead of walking the chain.
+
+
+def _marker_sql(row: str, key: str) -> str:
+    return _sql_json_extract(f"{row}.model_config", f"$.{key}")
+
+
+def continuation_edge_sql(child: str, parent: str) -> str:
+    """``child`` is a compression continuation of ``parent`` (row aliases, or ``new``/``old``).
+
+    The parent ended by compression; no fork marker of the child names this parent (a continuation copies
+    ``model_config`` verbatim, so a marker naming another row is inherited, not a fork of this one); it is no
+    tool session; and a chat's continuation is never a row one of its subagents created, while a worker's own
+    segments continue each other."""
+    worker_parent = (f"((COALESCE({parent}.created_source, '') = 'subagent' OR COALESCE({parent}.source, '') = 'subagent'"
+                     f" OR COALESCE({_marker_sql(parent, '_delegate_from')}, '') <> '')"
+                     f" AND {_marker_sql(parent, '_chat_adopted')} IS NULL)")
+    delegate_child = (f"((COALESCE({_marker_sql(child, '_delegate_from')}, '') <> ''"
+                      f" OR COALESCE({child}.created_source, '') = 'subagent')"
+                      f" AND {_marker_sql(child, '_reset_from')} IS NULL AND {_marker_sql(child, '_chat_adopted')} IS NULL)")
+    return (f"{parent}.end_reason = 'compression'"
+            + "".join(f" AND COALESCE({_marker_sql(child, key)}, '') != {parent}.id"
+                      for key in ("_branched_from", "_delegate_from", "_reset_from"))
+            + f" AND COALESCE({child}.source, '') != 'tool'"
+            + f" AND NOT (NOT {worker_parent} AND {delegate_child})")
+
+
+def _lineage_root_of_sql(row: str) -> str:
+    """The head ``row`` belongs to: its parent's head when it continues its parent, else itself."""
+    return (f"COALESCE((SELECT COALESCE(_lin_p.lineage_root_id, _lin_p.id) FROM sessions _lin_p"
+            f" WHERE _lin_p.id = {row}.parent_session_id AND {continuation_edge_sql(row, '_lin_p')}), {row}.id)")
+
+
+def _lineage_reroot_sql(seed_rows: str) -> str:
+    """Re-place every row under ``seed_rows`` (a ``SELECT id, root`` of the rows whose place may have changed),
+    walking all descendants by parent link: a child that stopped continuing its parent becomes a head and takes
+    its own continuations with it."""
+    return f"""    UPDATE sessions SET lineage_root_id = _lin_w.root FROM (
+        WITH RECURSIVE walk(id, root) AS (
+            {seed_rows}
+            UNION
+            SELECT _lin_c.id, CASE WHEN {continuation_edge_sql('_lin_c', '_lin_q')} THEN walk.root ELSE _lin_c.id END
+            FROM walk JOIN sessions _lin_q ON _lin_q.id = walk.id
+            JOIN sessions _lin_c ON _lin_c.parent_session_id = walk.id)
+        SELECT id, root FROM walk) AS _lin_w
+    WHERE sessions.id = _lin_w.id AND sessions.lineage_root_id IS NOT _lin_w.root;
+"""
+
+
+def _head_activity_sql(head: str) -> str:
+    """The freshest activity over the chain headed by ``head``."""
+    return f"(SELECT MAX({_sql_session_last_active('_lin_m')}) FROM sessions _lin_m WHERE _lin_m.lineage_root_id = {head})"
+
+
+def _refresh_heads_sql(heads: str) -> str:
+    return f"    UPDATE sessions SET lineage_activity_at = {_head_activity_sql('sessions.id')} WHERE id IN ({heads});\n"
+
+
+_SUBTREE_HEADS_SQL = ("SELECT lineage_root_id FROM sessions WHERE id IN (WITH RECURSIVE _lin_d(id) AS (SELECT new.id"
+                      " UNION SELECT _lin_k.id FROM _lin_d JOIN sessions _lin_k ON _lin_k.parent_session_id = _lin_d.id)"
+                      " SELECT id FROM _lin_d)")
+_EDGE_INPUTS = ("parent_session_id", "end_reason", "source", "created_source")
+_EDGE_MARKERS = ("_branched_from", "_delegate_from", "_reset_from", "_chat_adopted")
+_EDGE_CHANGED = "\n  OR ".join(
+    [f"old.{column} IS NOT new.{column}" for column in _EDGE_INPUTS]
+    + [f"{_marker_sql('old', key)} IS NOT {_marker_sql('new', key)}" for key in _EDGE_MARKERS])
+
+LINEAGE_TRIGGERS = ("sessions_lineage_insert", "sessions_lineage_update", "sessions_lineage_delete",
+                    "sessions_lineage_activity_update", "messages_lineage_activity_insert",
+                    "messages_lineage_activity_delete", "messages_lineage_activity_update")
+
+LINEAGE_SQL = f"""
+CREATE INDEX IF NOT EXISTS idx_sessions_lineage_root ON sessions(lineage_root_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_lineage_activity
+    ON sessions(lineage_activity_at DESC, started_at DESC, id DESC) WHERE lineage_root_id = id;
+DROP TRIGGER IF EXISTS sessions_lineage_insert;
+CREATE TRIGGER IF NOT EXISTS sessions_lineage_insert AFTER INSERT ON sessions
+BEGIN
+{_lineage_reroot_sql(f"SELECT new.id, {_lineage_root_of_sql('new')}")}{_refresh_heads_sql(_SUBTREE_HEADS_SQL)}END;
+DROP TRIGGER IF EXISTS sessions_lineage_update;
+CREATE TRIGGER IF NOT EXISTS sessions_lineage_update
+AFTER UPDATE OF {", ".join(_EDGE_INPUTS)}, model_config ON sessions
+WHEN {_EDGE_CHANGED}
+BEGIN
+{_lineage_reroot_sql(f"SELECT new.id, {_lineage_root_of_sql('new')}")}{_refresh_heads_sql(_SUBTREE_HEADS_SQL + " OR id = old.lineage_root_id")}END;
+DROP TRIGGER IF EXISTS sessions_lineage_delete;
+CREATE TRIGGER IF NOT EXISTS sessions_lineage_delete AFTER DELETE ON sessions
+BEGIN
+{_lineage_reroot_sql("SELECT _lin_o.id, _lin_o.id FROM sessions _lin_o WHERE _lin_o.parent_session_id = old.id")}{_refresh_heads_sql("SELECT old.lineage_root_id UNION SELECT id FROM sessions WHERE parent_session_id = old.id")}END;
+DROP TRIGGER IF EXISTS sessions_lineage_activity_update;
+CREATE TRIGGER IF NOT EXISTS sessions_lineage_activity_update AFTER UPDATE OF last_activity_at, started_at ON sessions
+WHEN old.last_activity_at IS NOT new.last_activity_at OR old.started_at IS NOT new.started_at
+BEGIN
+{_refresh_heads_sql("SELECT lineage_root_id FROM sessions WHERE id = new.id")}END;
+DROP TRIGGER IF EXISTS messages_lineage_activity_insert;
+CREATE TRIGGER IF NOT EXISTS messages_lineage_activity_insert AFTER INSERT ON messages
+WHEN new.timestamp {_SQL_IN_WINDOW}
+BEGIN
+    -- A newer timestamp is the chain's new freshest; an older one can still replace a fallback, so recompute.
+    UPDATE sessions SET lineage_activity_at = CASE
+        WHEN lineage_activity_at IS NULL OR lineage_activity_at <= new.timestamp THEN new.timestamp
+        ELSE {_head_activity_sql('sessions.id')} END
+    WHERE id = (SELECT lineage_root_id FROM sessions WHERE id = new.session_id);
+END;
+DROP TRIGGER IF EXISTS messages_lineage_activity_delete;
+CREATE TRIGGER IF NOT EXISTS messages_lineage_activity_delete AFTER DELETE ON messages
+WHEN old.timestamp {_SQL_IN_WINDOW}
+BEGIN
+{_refresh_heads_sql("SELECT lineage_root_id FROM sessions WHERE id = old.session_id")}END;
+DROP TRIGGER IF EXISTS messages_lineage_activity_update;
+CREATE TRIGGER IF NOT EXISTS messages_lineage_activity_update AFTER UPDATE OF timestamp, session_id ON messages
+WHEN old.timestamp IS NOT new.timestamp OR old.session_id IS NOT new.session_id
+BEGIN
+{_refresh_heads_sql("SELECT lineage_root_id FROM sessions WHERE id IN (old.session_id, new.session_id)")}END;
+"""
+
+# Places every row at once: heads first (rows that continue no parent), then their continuations.
+LINEAGE_BACKFILL_SQL = f"""
+UPDATE sessions SET lineage_root_id = _lin_w.root FROM (
+    WITH RECURSIVE walk(id, root) AS (
+        SELECT s.id, s.id FROM sessions s WHERE NOT EXISTS (
+            SELECT 1 FROM sessions _lin_p WHERE _lin_p.id = s.parent_session_id AND {continuation_edge_sql('s', '_lin_p')})
+        UNION
+        SELECT _lin_c.id, walk.root FROM walk JOIN sessions _lin_q ON _lin_q.id = walk.id
+        JOIN sessions _lin_c ON _lin_c.parent_session_id = walk.id WHERE {continuation_edge_sql('_lin_c', '_lin_q')})
+    SELECT id, root FROM walk) AS _lin_w
+WHERE sessions.id = _lin_w.id;
+UPDATE sessions SET lineage_root_id = id WHERE lineage_root_id IS NULL;
+UPDATE sessions SET lineage_activity_at = {_head_activity_sql('sessions.id')} WHERE lineage_root_id = id;
+"""
+
+
+# ``messages_fts_trigram`` admits a row by its session's ``source`` and ``_delegate_from`` marker, so a session
+# write that flips those moves its rows in or out of the index, and so does moving a message to another session;
+# the content triggers see neither write. These ride in FTS_TRIGRAM_SQL but stay out of ``_FTS_TRIGGERS``: their
+# absence on an older store is no index gap.
+FTS_TRIGRAM_SCOPE_TRIGGERS = ("sessions_fts_trigram_scope_leave", "sessions_fts_trigram_scope_enter",
+                              "messages_fts_trigram_move")
+
+
+def _fts_rebuild_window_sql(row_id: str) -> str:
+    return (f"({row_id} > COALESCE((SELECT CAST(value AS INTEGER) FROM state_meta"
+            " WHERE key = 'fts_rebuild_high_water'), -1)"
+            f" OR {row_id} <= COALESCE((SELECT CAST(value AS INTEGER) FROM state_meta"
+            " WHERE key = 'fts_rebuild_progress'), -1))")
+
 
 # Indexes on later-added columns must run AFTER _reconcile_columns(), or executescript fails on legacy DBs.
 # sessions_runtime_ledger_delete_guard: every delete path in this release retires a session's ledger rows
@@ -955,6 +1145,38 @@ BEGIN
     WHERE new.role <> 'tool'
       AND EXISTS (SELECT 1 FROM sessions
                   WHERE id = new.session_id AND {FTS_TRIGRAM_SESSION_SQL});
+END;
+
+CREATE TRIGGER IF NOT EXISTS {FTS_TRIGRAM_SCOPE_TRIGGERS[0]}
+AFTER UPDATE OF source, model_config ON sessions
+WHEN ({fts_trigram_session_sql('old')}) AND NOT ({fts_trigram_session_sql('new')})
+BEGIN
+    INSERT INTO messages_fts_trigram(messages_fts_trigram, rowid, content, tool_name)
+    SELECT 'delete', m.id, m.content, m.tool_name FROM messages m
+    WHERE m.session_id = old.id AND m.role <> 'tool' AND {_fts_rebuild_window_sql('m.id')};
+END;
+
+CREATE TRIGGER IF NOT EXISTS {FTS_TRIGRAM_SCOPE_TRIGGERS[1]}
+AFTER UPDATE OF source, model_config ON sessions
+WHEN NOT ({fts_trigram_session_sql('old')}) AND ({fts_trigram_session_sql('new')})
+BEGIN
+    INSERT INTO messages_fts_trigram(rowid, content, tool_name)
+    SELECT m.id, m.content, m.tool_name FROM messages m
+    WHERE m.session_id = new.id AND m.role <> 'tool' AND {_fts_rebuild_window_sql('m.id')};
+END;
+
+CREATE TRIGGER IF NOT EXISTS {FTS_TRIGRAM_SCOPE_TRIGGERS[2]}
+AFTER UPDATE OF session_id ON messages
+WHEN old.session_id IS NOT new.session_id AND old.role <> 'tool'
+   AND old.content IS new.content AND old.tool_name IS new.tool_name AND old.role IS new.role
+   AND {_fts_rebuild_window_sql('old.id')}
+BEGIN
+    INSERT INTO messages_fts_trigram(messages_fts_trigram, rowid, content, tool_name)
+    SELECT 'delete', old.id, old.content, old.tool_name
+    WHERE EXISTS (SELECT 1 FROM sessions WHERE id = old.session_id AND {FTS_TRIGRAM_SESSION_SQL});
+    INSERT INTO messages_fts_trigram(rowid, content, tool_name)
+    SELECT new.id, new.content, new.tool_name
+    WHERE EXISTS (SELECT 1 FROM sessions WHERE id = new.session_id AND {FTS_TRIGRAM_SESSION_SQL});
 END;
 """
 

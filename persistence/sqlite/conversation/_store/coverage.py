@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Optional
 from session_rules.turns import MESSAGE_UID, message_uid_or_none
-from persistence.sqlite.conversation._store.sql_common import _id_chunks, _placeholders
+from persistence.sqlite._state.common import _id_chunks, _placeholders
 from persistence.sqlite._holder import StoreHolder
 from persistence.sqlite.conversation._store.messages import (
     _decode_content, _encode_content, _loaded_view_content, _row_identity, _serialized_message_row,

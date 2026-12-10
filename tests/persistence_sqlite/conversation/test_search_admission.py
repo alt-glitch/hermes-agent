@@ -196,13 +196,13 @@ def test_slow_search_line_times_the_search_not_the_admission_wait(tmp_path, monk
             assert search_messages(holder, "needle")[0]["session_id"] == "s1"
         assert not any("slow session search" in r.getMessage() for r in caplog.records)
 
-        impl = search_module._search_messages_impl
+        impl = search_module._search
 
         def slow_impl(*args, **kwargs):
             clock[0] += 0.5
             return impl(*args, **kwargs)
 
-        monkeypatch.setattr(search_module, "_search_messages_impl", slow_impl)
+        monkeypatch.setattr(search_module, "_search", slow_impl)
         caplog.clear()
         with caplog.at_level(logging.INFO):
             search_messages(holder, "needle")

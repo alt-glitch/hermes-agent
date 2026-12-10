@@ -727,10 +727,9 @@ class GatewayTurnHygieneMixin:
             _hyg_engine = getattr(_hyg_agent, "context_compressor", None)
             _bind_hyg_state = getattr(_hyg_engine, "bind_session_state", None)
             if callable(_bind_hyg_state):
-                from agent.conversation_compression import context_engine_persistence, context_engine_session_db
+                from agent.conversation_compression import context_engine_persistence
 
-                # A plugin engine rebinds the SessionDB the agent bound it with, which the agent's close() closes.
-                _bind_hyg_state(context_engine_session_db(_hyg_agent, _hyg_session_db), session_entry.session_id,
+                _bind_hyg_state(_hyg_session_db, session_entry.session_id,
                                 **context_engine_persistence(_bind_hyg_state, _hyg_session_db))
             # Never finalize on close() — that would end the live gateway session row.
             _hyg_agent._end_session_on_close = False

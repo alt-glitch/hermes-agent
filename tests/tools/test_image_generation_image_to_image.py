@@ -254,13 +254,14 @@ class _LegacyProvider(ImageGenProvider):
 
 class TestPluginDispatchImageToImage:
     def test_dispatch_forwards_image_url(self, cfg_home, monkeypatch):
+        import tools.image_generation_selection as image_selection
         import tools.image_generation_tool as image_tool
         from hermes_cli import plugins as plugins_module
         from agent import image_gen_registry as reg
 
         provider = _EditCapableProvider()
         reg.register_provider(provider)
-        monkeypatch.setattr(image_tool, "_read_configured_image_provider", lambda: "editcap")
+        monkeypatch.setattr(image_selection, "_read_configured_image_provider", lambda: "editcap")
         monkeypatch.setattr(plugins_module, "_ensure_plugins_discovered", lambda *a, **k: None)
         monkeypatch.setattr(reg, "get_provider", lambda n: provider if n == "editcap" else None)
 
@@ -277,13 +278,14 @@ class TestPluginDispatchImageToImage:
 
 
     def test_legacy_provider_edit_request_surfaces_clear_error(self, cfg_home, monkeypatch):
+        import tools.image_generation_selection as image_selection
         import tools.image_generation_tool as image_tool
         from hermes_cli import plugins as plugins_module
         from agent import image_gen_registry as reg
 
         provider = _LegacyProvider()
         reg.register_provider(provider)
-        monkeypatch.setattr(image_tool, "_read_configured_image_provider", lambda: "legacy")
+        monkeypatch.setattr(image_selection, "_read_configured_image_provider", lambda: "legacy")
         monkeypatch.setattr(plugins_module, "_ensure_plugins_discovered", lambda *a, **k: None)
         monkeypatch.setattr(reg, "get_provider", lambda n: provider if n == "legacy" else None)
 

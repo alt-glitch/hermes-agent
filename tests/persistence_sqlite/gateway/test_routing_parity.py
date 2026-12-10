@@ -1,4 +1,4 @@
-"""The SQLite ``RoutingRepository``'s latest-peer read: the recovered session record carries the stored row's lineage markers, its decoded origin and model-config JSON and its title source.
+"""The SQLite ``SQLiteRoutingRepository``'s latest-peer read: the recovered session record carries the stored row's lineage markers, its decoded origin and model-config JSON and its title source.
 
 The seed runs through the backend's own session, message and SQL writes under a fixed clock.
 """

@@ -110,7 +110,8 @@ class _MovingAuthServer:
 
     def provider(self, **oauth_extra):
         from mcp.shared.auth import AuthorizationCodeResult
-        from tools.mcp.auth.coordinator import HermesMCPOAuthProvider, build_provider_kwargs
+        from tools.mcp.auth.coordinator import build_provider_kwargs
+        from tools.mcp.auth.provider import HermesMCPOAuthProvider
 
         oauth = {**self._configured_oauth(), **oauth_extra}
         cfg, storage = prepare_oauth_config(self.name, self.MCP_URL, oauth)

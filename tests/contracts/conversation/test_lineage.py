@@ -1,6 +1,6 @@
-"""Contract cases for ``LineageRepository``.
+"""Contract cases for the ``lineage`` repository.
 
-Every case runs against every registered backend. Fixtures build lineage shapes through the sessions and messages contract verbs, with lineage publication, coordination leases and direct backdating in the compression-write cases below: a compression continuation is ``end(parent, "compression")`` followed by ``create(child, parent_session_id=parent)``; a fork is ``create(..., lineage_kind=BRANCH|DELEGATE)`` or ``source="tool"``; a reset continuation is ``promote_to_reset(parent)`` followed by a child on the same ``session_key``.
+Every case runs against every registered backend. Fixtures build lineage shapes through the sessions and messages contract verbs, with lineage publication and coordination leases in the compression-write cases below: a compression continuation is ``end(parent, "compression")`` followed by ``create(child, parent_session_id=parent)``; a fork is ``create(..., lineage_kind=BRANCH|DELEGATE)`` or ``source="tool"``; a reset continuation is ``promote_to_reset(parent)`` followed by a child on the same ``session_key``.
 """
 
 from __future__ import annotations
@@ -8,21 +8,18 @@ from __future__ import annotations
 from itertools import pairwise
 
 import time
-from datetime import datetime, timedelta, UTC
+from datetime import datetime, UTC
 from typing import Optional
 
 import pytest
 
 from persistence import CompressionBusy, CompressionPublishRefused, Conflict, MessageId, RowVisibility, SessionId
-from persistence.conversation.lineage import CompressionChild, LineageRepository
+from persistence.conversation.lineage import CompressionChild
 from persistence.conversation.messages import NewMessage, RowDisposition, TranscriptRead, TranscriptView
-from persistence.conversation.sessions import AUTOMATIC_END_REASONS, END_REASON_ORPHANED_COMPRESSION, NewSession, SessionLineageKind
-from persistence.conversation.usage import UsageDelta
+from persistence.conversation.sessions import AUTOMATIC_END_REASONS, NewSession, SessionLineageKind
 from tests.contracts._concurrency import run_concurrently
 from tests.contracts._waiting import wait_past
 
-# The age past which an undriven continuation counts as orphaned (the protocol's seven days).
-_ORPHAN_AGE = timedelta(days=7)
 _T0 = datetime(2026, 9, 11, 10, tzinfo=UTC).timestamp()
 
 
@@ -50,11 +47,6 @@ def _chain(backend, scope, *ids: str) -> None:
 
 
 # ── protocol + input shape ────────────────────────────────────────────────────
-
-
-def test_repository_satisfies_protocol(backend, scope_a):
-    # CONTRACT: the assembled attribute presents every verb of the family.
-    assert isinstance(backend.open(scope_a).lineage, LineageRepository)
 
 
 def test_empty_id_projects_like_an_unknown_id(backend, scope_a):
@@ -187,16 +179,16 @@ def test_chain_walks_forward_from_the_segment_to_the_tip(backend, scope_a):
     assert store_a.lineage.chain(SessionId("lin-ch-ghost")) == (SessionId("lin-ch-ghost"),)
 
 
-def test_chain_follows_the_preferred_continuation_where_lineage_takes_the_oldest(backend, scope_a):
+def test_chain_and_lineage_follow_the_preferred_continuation(backend, scope_a):
     store_a = backend.open(scope_a)
     store_a.sessions.create(_new("lin-cp-root"))
     _continue(backend, scope_a, "lin-cp-root", "lin-cp-first")
     store_a.sessions.create(_new("lin-cp-second", parent_session_id=SessionId("lin-cp-root")))
     root = SessionId("lin-cp-root")
-    # CONTRACT: two open continuations: the chain steps into the most recently active one, as tip does, while lineage descends through the oldest.
+    # CONTRACT: two open continuations: the chain and the lineage both step into the most recently active one, as tip does.
     assert store_a.lineage.chain(root) == (root, SessionId("lin-cp-second"))
     assert store_a.lineage.chain(root)[-1] == store_a.lineage.tip(root)
-    assert store_a.lineage.lineage(root) == (root, SessionId("lin-cp-first"))
+    assert store_a.lineage.lineage(root) == (root, SessionId("lin-cp-second"))
 
 
 # ── lineage ───────────────────────────────────────────────────────────────────
@@ -227,9 +219,10 @@ def test_lineage_off_chain_segment_reads_itself(backend, scope_a):
     store_a.sessions.create(_new("lin-o-root"))
     _continue(backend, scope_a, "lin-o-root", "lin-o-first")
     store_a.sessions.create(_new("lin-o-second", parent_session_id=SessionId("lin-o-root")))
-    # CONTRACT: the descent takes the OLDEST continuation; the newer sibling is not on the computed chain and reads itself.
-    assert store_a.lineage.lineage(SessionId("lin-o-root")) == (SessionId("lin-o-root"), SessionId("lin-o-first"))
-    assert store_a.lineage.lineage(SessionId("lin-o-second")) == (SessionId("lin-o-second"),)
+    # CONTRACT: the descent takes the continuation tip takes (the most recently active); the other sibling is not on
+    # the chain and reads itself.
+    assert store_a.lineage.lineage(SessionId("lin-o-root")) == (SessionId("lin-o-root"), SessionId("lin-o-second"))
+    assert store_a.lineage.lineage(SessionId("lin-o-first")) == (SessionId("lin-o-first"),)
 
 
 # ── conversation_root ─────────────────────────────────────────────────────────
@@ -310,9 +303,10 @@ def test_continuation_inheriting_parent_config_is_not_a_fork(backend, scope_a):
     store_a.sessions.end(SessionId("lin-i-delegate"), "compression")
     store_a.sessions.create(_new(
         "lin-i-cont", parent_session_id=SessionId("lin-i-delegate"), model_config=dict(delegate.model_config)))
-    # CONTRACT: a copied delegate marker does not make a branch, but excludes the child from the compression chain.
+    # CONTRACT: a copied delegate marker names the delegator, not this parent: the child is neither a branch nor off
+    # the compression chain, so the delegate's tip is its continuation (one continuation relation for every reader).
     assert store_a.lineage.is_fork_child(SessionId("lin-i-cont")) is False
-    assert store_a.lineage.tip(SessionId("lin-i-delegate")) == SessionId("lin-i-delegate")
+    assert store_a.lineage.tip(SessionId("lin-i-delegate")) == SessionId("lin-i-cont")
 
 
 # ── resolve_resume_target ─────────────────────────────────────────────────────
@@ -530,8 +524,8 @@ def test_ancestor_display_prefix_keeps_the_live_ancestor_copy_when_the_session_a
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# Compression write side: publish, reopen, finalize, counters.
-# Fixtures shape rows through the sessions, messages, lineage and coordination contract verbs; backdating an existing row for finalize uses the reference's row dict, while an expired lease for reopen is acquired through the coordination contract and outlived.
+# Compression write side: publish, reopen, counters.
+# Fixtures shape rows through the sessions, messages, lineage and coordination contract verbs; an expired lease for reopen is acquired through the coordination contract and outlived.
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def _child(session_id: str, **kwargs) -> CompressionChild:
@@ -544,11 +538,6 @@ def _publish(backend, scope, parent: str, child: CompressionChild, handoff, *, h
     fenced = holder is not None
     return store.lineage.publish_compression_child(SessionId(parent), child, handoff, compression_lock_holder=holder,
                                                      require_compression_lease=fenced, require_lease_refresh=fenced, **kwargs)
-
-
-def _backdate_start(backend, scope, session_id: str, age: timedelta) -> None:
-    """Fixture seam (not a contract path): make a row look ``age`` old. Import can set ``started_at`` on a new row; this helper changes an existing row through the reference's row dict."""
-    backend.scope_store(scope)["sessions"][session_id]["started_at"] = datetime.now(UTC) - age
 
 
 _SHORT_TTL = 0.02
@@ -1037,60 +1026,6 @@ def test_stale_refresh_racing_a_reopen_never_both_succeed(backend, scope_a):
         assert holder is None and parent.ended_at is None
     else:
         assert holder == "compressor" and parent.end_reason == "compression"
-
-
-# ── finalize ───────────────────────────────────────────────────────────────────
-
-
-def _undriven_child(backend, scope, parent: str, child: str, *, age: timedelta = _ORPHAN_AGE + timedelta(hours=1)) -> None:
-    """A published continuation nobody ever drove: rows carried over, no API call, older than the window."""
-    _parent_with_history(backend, scope, parent)
-    _publish(backend, scope, parent, _child(child), [_msg("s")])
-    _backdate_start(backend, scope, child, age)
-
-
-def test_finalize_ends_undriven_continuations_once(backend, scope_a):
-    store_a = backend.open(scope_a)
-    _undriven_child(backend, scope_a, "cp-fin-p", "cp-fin-c")
-    assert store_a.lineage.finalize_orphaned_compression_children() == 1
-    row = store_a.sessions.get(SessionId("cp-fin-c"))
-    # CONTRACT: ended with the orphan stamp, transcript kept, and idempotent.
-    assert row.end_reason == END_REASON_ORPHANED_COMPRESSION and row.ended_at is not None
-    assert [r.content for r in store_a.messages.read_transcript(SessionId("cp-fin-c"), TranscriptRead(view=TranscriptView.ACTIVE))] == ["s"]
-    assert store_a.lineage.finalize_orphaned_compression_children() == 0
-    assert (store_a.sessions.get(SessionId("cp-fin-p"))).end_reason == "compression"
-
-
-def test_finalize_skips_every_non_orphan_shape(backend, scope_a, scope_b):
-    store_a = backend.open(scope_a)
-    store_b = backend.open(scope_b)
-    assert store_a.lineage.finalize_orphaned_compression_children() == 0
-    # Too young.
-    _undriven_child(backend, scope_a, "cp-fy-p", "cp-fy-c", age=_ORPHAN_AGE - timedelta(hours=1))
-    # Driven: an API call was accounted.
-    _undriven_child(backend, scope_a, "cp-fd-p", "cp-fd-c")
-    store_a.usage.queue_usage(SessionId("cp-fd-c"), UsageDelta(api_call_count=1))
-    # Already ended.
-    _undriven_child(backend, scope_a, "cp-fe-p", "cp-fe-c")
-    store_a.sessions.end(SessionId("cp-fe-c"), "session_reset")
-    # Parent not ended by compression (a plain child of a live parent).
-    store_a.sessions.create(_new("cp-fl-p"))
-    store_a.sessions.create(_new("cp-fl-c", parent_session_id=SessionId("cp-fl-p")))
-    store_a.messages.append(SessionId("cp-fl-c"), _msg("x"))
-    _backdate_start(backend, scope_a, "cp-fl-c", _ORPHAN_AGE * 2)
-    # No transcript rows at all.
-    store_a.sessions.create(_new("cp-fn-p"))
-    store_a.sessions.end(SessionId("cp-fn-p"), "compression")
-    store_a.sessions.create(_new("cp-fn-c", parent_session_id=SessionId("cp-fn-p")))
-    _backdate_start(backend, scope_a, "cp-fn-c", _ORPHAN_AGE * 2)
-    # Another scope's orphan.
-    _undriven_child(backend, scope_b, "cp-fs-p", "cp-fs-c")
-    assert store_a.lineage.finalize_orphaned_compression_children() == 0
-    for sid in ("cp-fy-c", "cp-fd-c", "cp-fl-c", "cp-fn-c"):
-        assert (store_a.sessions.get(SessionId(sid))).end_reason != END_REASON_ORPHANED_COMPRESSION
-    assert (store_a.sessions.get(SessionId("cp-fe-c"))).end_reason == "session_reset"
-    # CONTRACT: the other scope's orphan is that scope's to finalize.
-    assert store_b.lineage.finalize_orphaned_compression_children() == 1
 
 
 # ── legacy chain stamping ──────────────────────────────────────────────────────

@@ -26,6 +26,7 @@ import pytest
 
 from persistence.sqlite import _holder, _schema
 from persistence.sqlite._holder import StoreHolder
+from sqlite_support import process_database_options
 from persistence.sqlite.conversation._store.messages import append_message, get_messages
 from persistence.sqlite.conversation._store.sessions import create_session
 
@@ -179,7 +180,7 @@ def test_open_waits_out_lock_lost_inside_fts_constructor(tmp_path, monkeypatch, 
     xConnect reads %_config). The open must wait that out like any other lock, not fail."""
     _use_delete_journal_mode(monkeypatch, tmp_path)
     db_path = tmp_path / "state.db"
-    seed = StoreHolder(db_path)
+    seed = StoreHolder(db_path, options=process_database_options())
     assert not seed._wal_active
     create_session(seed, "s", "cli")
     append_message(seed, session_id="s", role="user", content="needle")
@@ -200,7 +201,7 @@ def test_open_waits_out_lock_lost_inside_fts_constructor(tmp_path, monkeypatch, 
     monkeypatch.setattr(_schema, "_fts_table_probe", probe_after_sibling_takes_lock)
     monkeypatch.setattr(_holder, "_fts_table_probe", probe_after_sibling_takes_lock)
     try:
-        db = StoreHolder(db_path, read_only=read_only)
+        db = StoreHolder(db_path, read_only=read_only, options=process_database_options())
     finally:
         if started.is_set():
             holder.join(timeout=10.0)

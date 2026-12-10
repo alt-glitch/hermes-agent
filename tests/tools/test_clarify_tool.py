@@ -6,8 +6,8 @@ from tools.clarify_tool import (
     clarify_tool,
     MAX_CHOICES,
     MAX_QUESTIONS,
-    CLARIFY_SCHEMA,
 )
+from tests._fixtures.tool_schemas import served
 
 
 def _ask(callback, questions):
@@ -88,7 +88,7 @@ class TestClarifySchema:
         """`questions` is the single documented way to call (a single question
         is a one-entry array) and carries the batch cap so the model sees the
         limit."""
-        params = CLARIFY_SCHEMA["parameters"]
+        params = served("clarify")["parameters"]
         assert params["required"] == ["questions"]
         assert params["properties"]["questions"]["maxItems"] == MAX_QUESTIONS
 

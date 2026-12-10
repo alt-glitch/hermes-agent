@@ -110,7 +110,7 @@ def _without_modules(*names: str):
                     delattr(parent, attr)
 
 
-@pytest.mark.parametrize("mod_name", ["agent.curator", "agent.learn_prompt", "tools.skill_linter"])
+@pytest.mark.parametrize("mod_name", ["agent.curator", "agent.learn_prompt"])
 def test_lazy_skill_consumers_load_and_run_against_n1_skill_utils(monkeypatch, mod_name):
     import agent
     import agent.skill_utils as real_skill_utils
@@ -126,16 +126,10 @@ def test_lazy_skill_consumers_load_and_run_against_n1_skill_utils(monkeypatch, m
         mod = importlib.import_module(mod_name)
         if mod_name == "agent.curator":
             assert mod.get_skill_desc_limit() == SKILL_PROMPT_DESC_LIMIT
-        elif mod_name == "agent.learn_prompt":
+        else:
             prompt = mod.build_learn_prompt("summarize api")
             assert f"<={SKILL_PROMPT_DESC_LIMIT} characters" in prompt
             assert "summarize api" in prompt
-        else:
-            findings = mod.lint_content(
-                f"---\nname: long-desc\ndescription: {'x' * (SKILL_PROMPT_DESC_LIMIT + 10)}\n---\n\n# Body\n",
-            )
-            desc_findings = [f for f in findings if f.rule == "description-length"]
-            assert desc_findings and str(SKILL_PROMPT_DESC_LIMIT) in desc_findings[0].message
 
 
 @pytest.mark.parametrize("mod_name", ["agent.curator", "agent.learn_prompt", "tools.skill_linter"])

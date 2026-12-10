@@ -78,19 +78,16 @@ def _recover(db_path: Path) -> list[tuple]:
 @pytest.mark.parametrize("requested_mode", [None, "DELETE", "WAL"])
 @pytest.mark.platforms("linux")
 def test_acknowledged_appends_survive_sigkill(tmp_path, requested_mode):
-    db_path = tmp_path / "state.db"
+    # A requested mode lives in the store home's own config.yaml, the file the store's open reads its
+    # database settings from: pre-seeding the file alone is not enough, because the open upgrades a
+    # non-WAL file to WAL whenever the configured mode says so (effective_mode_or_skip audits post-run).
+    home = make_hermes_home(tmp_path, requested_mode.lower()) if requested_mode is not None else tmp_path
+    db_path = home / "state.db"
     journal = tmp_path / "acked.jsonl"
 
     child_env = {}
     if requested_mode is not None:
-        # Steer the CHILD's own resolver via an isolated HERMES_HOME config:
-        # pre-seeding the file alone is not enough — the store's open runs
-        # apply_wal_with_fallback(), which upgrades a non-WAL file to WAL
-        # whenever the configured mode says so (the resolver's downgrade
-        # gates may still refuse; effective_mode_or_skip audits post-run).
-        child_env["HERMES_HOME"] = str(
-            make_hermes_home(tmp_path, requested_mode.lower())
-        )
+        child_env["HERMES_HOME"] = str(home)
 
     child = spawn_child(
         WRITER.format(db_path=str(db_path), journal=str(journal)), env=child_env

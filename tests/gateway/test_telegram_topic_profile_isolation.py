@@ -60,7 +60,8 @@ def test_legacy_rows_migrate_only_to_default(tmp_path: Path):
     conn.close()
 
     db = storage_handle(tmp_path)
-    db.routing.prepare_topic_storage()
+    # The /topic opt-in runs the migration; another chat keeps CHAT's migrated rows the only ones asserted.
+    db.routing.enable_topic_mode(chat_id="other-chat", user_id=CHAT)
     assert db.state_meta.get("telegram_dm_topic_schema_version") == "3"
     assert db.routing.is_topic_mode_enabled(
         chat_id=CHAT, user_id=CHAT, profile_name="default",

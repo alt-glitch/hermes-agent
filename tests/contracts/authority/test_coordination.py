@@ -1,4 +1,4 @@
-"""Contract cases for the turn lease, the hygiene streak and the stale-running handoff reclaim of ``CoordinationRepository``.
+"""Contract cases for the turn lease, the hygiene streak and the stale-running handoff reclaim of ``SQLiteCoordinationRepository``.
 
 Each case asserts a race or state outcome through acquire, refresh, release and ``turn_lease_expires_at`` results: one winner among contenders; a holder's re-acquire confirms without extending; refresh after expiry revives until a contender reclaims; release is holder-qualified and idempotent; a dead ``pid=`` holder stamped with this PID namespace is reclaimed before expiry (an unstamped one only where namespaces do not exist); the key is the conversation. :func:`acquire_turn_lease_waiting` is pinned with a scripted repository and an injected clock.
 """
@@ -6,6 +6,7 @@ Each case asserts a race or state outcome through acquire, refresh, release and 
 from __future__ import annotations
 
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -260,13 +261,9 @@ def test_turn_lease_is_shared_by_every_handle_on_the_profile(backend, scope_a):
     assert other.try_acquire_turn_lease(session_id=ROOT, holder="other-process", ttl_seconds=300.0) is False
 
 
-def test_turn_lease_attempt_under_a_held_writer_gives_up_within_the_attempt_patience(backend, backend_name, scope_a):
-    """SQLite arm: one attempt given the waiting loop's per-attempt patience (``patience_s=0.5``) against a writer held by another connection gives up with ``StoreContention`` within that patience, not the store's routine 20 s write patience, so ``acquire_turn_lease_waiting`` keeps its deadline."""
+def test_turn_lease_attempt_under_a_held_writer_gives_up_within_the_attempt_patience(backend, scope_a):
+    """One attempt given the waiting loop's per-attempt patience (``patience_s=0.5``) against a writer held by another connection gives up with ``StoreContention`` within that patience, not the store's routine 20 s write patience, so ``acquire_turn_lease_waiting`` keeps its deadline."""
     store_a = backend.open(scope_a)
-    if backend_name != "sqlite":
-        return
-    import sqlite3
-
     store_a.ready()
     blocker = sqlite3.connect(str(store_a.store_path), timeout=0)
     blocker.execute("BEGIN IMMEDIATE")

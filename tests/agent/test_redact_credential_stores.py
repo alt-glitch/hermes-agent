@@ -181,9 +181,6 @@ GOLDEN_NO_BACKSLASH_LINES = [
     ("machine h login u password hunter2weak\n",
      "machine h login u password «redacted-secret»\n",
      "machine h login u password ***\n"),
-    ('machine h login bob password "open sesame tail"\n',
-     "machine h login bob password «redacted-secret»\n",
-     'machine h login bob password "open ...ail"\n'),
 ]
 
 

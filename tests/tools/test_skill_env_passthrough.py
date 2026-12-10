@@ -9,6 +9,7 @@ import pytest
 
 import terminal_backends.env_passthrough as _ep_mod
 from terminal_backends.env_passthrough import clear_env_passthrough, is_env_passthrough
+from tests._fixtures.skills_root import skills_root_at
 
 # Real optional AgentMail skill — its CLI-first workflow runs `agentmail` through
 # the sandboxed terminal, which strips secrets unless the skill declares them.
@@ -55,9 +56,7 @@ class TestSkillViewRegistersPassthrough:
                 "    prompt: Enter your Tenor API key\n"
             ),
         )
-        monkeypatch.setattr(
-            "tools.skills_tool.SKILLS_DIR", tmp_path
-        )
+        skills_root_at(tmp_path)
         # Set the env var so it's "available"
         monkeypatch.setenv("TENOR_API_KEY", "test-value-123")
 
@@ -74,9 +73,7 @@ class TestSkillViewRegistersPassthrough:
     def test_no_env_vars_skill_no_registration(self, tmp_path, monkeypatch):
         """Skills without required_environment_variables shouldn't register anything."""
         _create_skill(tmp_path, "simple-skill")
-        monkeypatch.setattr(
-            "tools.skills_tool.SKILLS_DIR", tmp_path
-        )
+        skills_root_at(tmp_path)
 
         with patch("tools.skills_tool._secret_capture_callback", None):
             from tools.skills_tool import skill_view
@@ -96,7 +93,7 @@ class TestAgentMailKeyPassthrough:
     def _install_real_skill(self, tmp_path, monkeypatch):
         dest = tmp_path / "email" / "agentmail"
         shutil.copytree(_AGENTMAIL_SKILL_SRC, dest)
-        monkeypatch.setattr("tools.skills_tool.SKILLS_DIR", tmp_path)
+        skills_root_at(tmp_path)
         return dest
 
     def test_agentmail_api_key_registered_for_sandbox_when_set(self, tmp_path, monkeypatch):
@@ -148,7 +145,7 @@ class TestVaultBootstrapTokenRefusal:
             "required_environment_variables:\n"
             "  - name: OP_SERVICE_ACCOUNT_TOKEN\n"
             "    prompt: token\n"))
-        monkeypatch.setattr("tools.skills_tool.SKILLS_DIR", tmp_path)
+        skills_root_at(tmp_path)
         monkeypatch.setenv("OP_SERVICE_ACCOUNT_TOKEN", "ops_test")
 
         with patch("tools.skills_tool._secret_capture_callback", None):
@@ -162,7 +159,7 @@ class TestVaultBootstrapTokenRefusal:
         """The 1password skill must not prompt for a token it can never deliver."""
         src = Path(__file__).resolve().parents[2] / "optional-skills" / "security" / "1password"
         shutil.copytree(src, tmp_path / "security" / "1password")
-        monkeypatch.setattr("tools.skills_tool.SKILLS_DIR", tmp_path)
+        skills_root_at(tmp_path)
         monkeypatch.delenv("OP_SERVICE_ACCOUNT_TOKEN", raising=False)
 
         with patch("tools.skills_tool._secret_capture_callback", None):

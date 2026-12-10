@@ -84,13 +84,18 @@ def _pin_environment() -> None:
     # (psutil loads ``_pslinux`` and its POSIX-only imports); load them for the real host first.
     import psutil
     sys.platform = "linux"  # skills index ``platforms:`` gate
+    # A WSL host adds its own host line and hint; pin a plain Linux host before the prompt
+    # builder binds the probe by name.
+    import hermes_constants
+    from hermes_platform.host import runtime as host_runtime
+    hermes_constants.is_wsl = host_runtime.is_wsl = lambda: False  # type: ignore[assignment]
 
     import hermes_time
     hermes_time.now = lambda: FIXED_NOW  # type: ignore[assignment]
     # Every registered tool counts as available, as on a fully configured install: check_fns
     # read credentials, binaries and the tool store, which vary by host and would hide schemas.
     import tools.registry as registry_module
-    registry_module._check_fn_cached = lambda _fn: True  # type: ignore[assignment]
+    registry_module._check_fn_cached = registry_module.check_available = lambda _fn: True  # type: ignore[assignment]
     from agent import skill_utils
     skill_utils._ENV_DETECT_CACHE.update({"docker": False, "s6": False})
     # The toolchain probe line reports the host's python/node/pip; it is environment, not code.
@@ -152,6 +157,32 @@ def _enabled_toolsets(platform: str) -> list[str]:
     return sorted(_get_platform_tools(load_config(), platform))
 
 
+def _wire(tools: list) -> str:
+    return json.dumps(tools, indent=1, ensure_ascii=False) + "\n"
+
+
+def _reachable(home: Path, platform: str | None) -> list:
+    """Every tool a surface's model can reach (the visible ones and those behind tool_search), as
+    the bridge describes them: rendered and sanitized, before deferral collapses them. With no
+    platform, every registered tool (all toolsets enabled)."""
+    from tools.schemas import get_tool_definitions
+    enabled = _enabled_toolsets(platform) if platform else None
+    defs = get_tool_definitions(enabled_toolsets=enabled, quiet_mode=True, skip_tool_search_assembly=True)
+    return _scrub_obj(json.loads(json.dumps(defs)), home)
+
+
+def _toolset_table() -> dict:
+    """Each toolset name resolved to its tools, and each platform's stock toolset selection."""
+    from hermes_cli.config import load_config
+    from tools.toolsets import PLATFORMS, _get_platform_tools, get_toolset_names, resolve_toolset
+    from tools.toolsets import TOOLSETS
+    names = sorted(set(get_toolset_names()) | set(TOOLSETS))
+    return {
+        "resolve": {name: sorted(resolve_toolset(name)) for name in names},
+        "platforms": {p: sorted(_get_platform_tools(load_config(), p)) for p in sorted(PLATFORMS)},
+    }
+
+
 def _render_surface(home: Path, platform: str, model: str, code: bool) -> tuple[dict[str, str], dict]:
     from hermes_cli.config import load_config, save_config
     from agent.system_prompt import build_system_prompt_parts
@@ -169,7 +200,11 @@ def _render_surface(home: Path, platform: str, model: str, code: bool) -> tuple[
     )
     tiers = {tier: _scrub(text, home) for tier, text in build_system_prompt_parts(agent).items()}
     tools = _scrub_obj(json.loads(json.dumps(agent.tools)), home)
+    _WIRE[(platform, model, code)] = (tools, _reachable(home, platform))
     return tiers, {t["function"]["name"]: t["function"] for t in tools}
+
+
+_WIRE: dict[tuple, tuple[list, list]] = {}
 
 
 def _render_child(out: Path) -> int:
@@ -177,7 +212,7 @@ def _render_child(out: Path) -> int:
     (home / "plain").mkdir(parents=True, exist_ok=True)
     (home / "code").mkdir(parents=True, exist_ok=True)
     (home / "code" / "pyproject.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(_root()))
     failures = _ImportFailures()
     logging.getLogger().addHandler(failures)
     _pin_environment()
@@ -191,6 +226,16 @@ def _render_child(out: Path) -> int:
         print("\n".join(failures.failures), file=sys.stderr)
         return 1
     _write_snapshot(out, prompts, tools_by_surface)
+    (out / "wire").mkdir()
+    (out / "reachable").mkdir()
+    for surface, platform, family, code in SURFACES:
+        wire, reachable = _WIRE[(platform, MODELS[family], code)]
+        (out / "wire" / f"{surface}.json").write_text(_wire(wire), encoding="utf-8", newline="\n")
+        (out / "reachable" / f"{surface}.json").write_text(_wire(reachable), encoding="utf-8", newline="\n")
+    (out / "reachable" / "all.json").write_text(_wire(_reachable(Path(os.environ["HOME"]).resolve(), None)),
+                                                encoding="utf-8", newline="\n")
+    (out / "toolsets.json").write_text(json.dumps(_toolset_table(), indent=1, sort_keys=True) + "\n",
+                                       encoding="utf-8", newline="\n")
     return 0
 
 
@@ -221,8 +266,35 @@ def _write_snapshot(out: Path, prompts: dict[str, dict[str, str]], tools_by_surf
     (out / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
 
-def render(out: Path) -> int:
-    """Render into *out* from a fresh child process and home, so nothing from the caller's
+def _root() -> Path:
+    return Path(os.environ.get("PROMPT_SURFACE_ROOT") or ROOT)
+
+
+def check(root: Path) -> int:
+    """Render *root* into a temporary directory and compare it with the committed snapshot."""
+    with tempfile.TemporaryDirectory(prefix="prompt-surface-check-") as tmp:
+        out = Path(tmp) / "out"
+        code = render(out, root)
+        if code:
+            return code
+        want = {p.relative_to(SNAPSHOT): p for p in SNAPSHOT.rglob("*") if p.is_file()}
+        got = {p.relative_to(out): p for p in out.rglob("*") if p.is_file()}
+        bad = 0
+        for rel in sorted(want.keys() | got.keys()):
+            if rel not in got or rel not in want or want[rel].read_bytes() != got[rel].read_bytes():
+                state = "MISSING" if rel not in got else "EXTRA" if rel not in want else "DIFFERS"
+                print(f"{state}  {rel}")
+                if state == "DIFFERS":
+                    diff = difflib.unified_diff(want[rel].read_text().splitlines(), got[rel].read_text().splitlines(),
+                                                "snapshot", "render", lineterm="", n=1)
+                    print("\n".join(f"    {line}" for line in list(diff)[:16]))
+                bad += 1
+        print("prompt surface: PASS" if not bad else f"prompt surface: FAIL ({bad} files)")
+        return 1 if bad else 0
+
+
+def render(out: Path, root: Path = ROOT) -> int:
+    """Render *root* into *out* from a fresh child process and home, so nothing from the caller's
     environment, config or imported modules reaches the bytes."""
     with tempfile.TemporaryDirectory(prefix="prompt-surface-") as tmp:
         tmp = str(Path(tmp).resolve())  # the child scrubs the resolved home; macOS temp dirs sit behind a symlink
@@ -231,7 +303,8 @@ def render(out: Path) -> int:
         staging = Path(tmp) / "out"
         env = {
             "PATH": os.environ.get("PATH", ""), "HOME": str(home), "HERMES_HOME": str(home / ".hermes"),
-            "TZ": "UTC", "LANG": "C.UTF-8", "PYTHONHASHSEED": "0", "PYTHONPATH": str(ROOT),
+            "TZ": "UTC", "LANG": "C.UTF-8", "PYTHONHASHSEED": "0", "PYTHONPATH": str(root),
+            "PROMPT_SURFACE_ROOT": str(root),
             "TMPDIR": tmp, "PYTHONDONTWRITEBYTECODE": "1",
             # Windows resolves ``Path.home()`` from USERPROFILE, never HOME.
             "USERPROFILE": str(home),
@@ -361,6 +434,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("render", help="regenerate the committed snapshot (default) or --out DIR")
     r.add_argument("--out", type=Path, default=SNAPSHOT)
+    r.add_argument("--root", type=Path, default=ROOT, help="checkout to render (default: this one)")
+    k = sub.add_parser("check", help="render and compare with the committed snapshot")
+    k.add_argument("--root", type=Path, default=ROOT)
     d = sub.add_parser("diff", help="Markdown summary of two snapshot directories")
     d.add_argument("base", type=Path)
     d.add_argument("head", type=Path)
@@ -369,7 +445,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("out", type=Path)
     args = parser.parse_args(argv)
     if args.cmd == "render":
-        return render(args.out.resolve())
+        return render(args.out.resolve(), args.root.resolve())
+    if args.cmd == "check":
+        return check(args.root.resolve())
     if args.cmd == "_child":
         return _render_child(args.out)
     text = summarize(args.base, args.head)

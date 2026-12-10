@@ -19,6 +19,15 @@ def raw_holder(store):
     return _sqlite_store(store).holder()
 
 
+def clear_transcript(store, session_id):
+    """Delete every stored row of *session_id* and zero its message and tool-call counters, with no write guard, as a
+    delete landing beside the reader does."""
+    def clear(conn):
+        conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+        conn.execute("UPDATE sessions SET message_count = 0, tool_call_count = 0 WHERE id = ?", (session_id,))
+    raw_holder(store)._execute_write(clear)
+
+
 def while_writer_mutex_held(store, monkeypatch, read):
     """Run ``read()`` while another thread holds *store*'s writer mutex, with the holder's shared read pool
     exhausted so a read served from the store's own handle would wait on that mutex; assert it did not wait and return
@@ -239,7 +248,7 @@ def chain_cap():
 
 def holder_open_seam():
     """``(registry, name)``: the backend's store registry module and the name of its per-path holder open
-    (``name(path)`` builds the holder on a ``state.db`` the process has not opened yet, running the schema setup),
+    (``name(path, options)`` builds the holder on a ``state.db`` the process has not opened yet, running the schema setup),
     for a spy patched where the registry looks it up."""
     from persistence.sqlite import _registry
     return _registry, "_open_holder"

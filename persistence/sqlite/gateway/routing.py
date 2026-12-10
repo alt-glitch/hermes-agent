@@ -1,4 +1,4 @@
-"""``RoutingRepository`` on SQLite: the gateway routing index, the routing columns of the bound store's ``sessions``
+"""``SQLiteRoutingRepository`` on SQLite: the gateway routing index, the routing columns of the bound store's ``sessions``
 rows, orphan repair, never-active pruning and the Telegram DM topic tables, each verb one transaction (or a fixed
 sequence of them) through the store holder."""
 
@@ -116,6 +116,8 @@ class SQLiteRoutingRepository:
     # ── writes ──────────────────────────────────────────────────────────────
 
     def upsert_routing_entry(self, session_key: str, entry_json: str, *, routing_scope: str = "") -> None:
+        """Insert or replace the entry under ``session_key`` in ``routing_scope``. An empty key or entry is a silent
+        no-op; a retired route (``route_retired``) is silently skipped inside the same write."""
         if not session_key or not entry_json:
             return
         with translated():
@@ -131,6 +133,10 @@ class SQLiteRoutingRepository:
             )
 
     def replace_routing_entries(self, entries: Mapping[str, str], *, routing_scope: str = "") -> set[str]:
+        """Replace ``routing_scope``'s whole index with ``entries`` in one write (keys absent from ``entries`` go; other
+        routing scopes are untouched). Pairs with an empty key or entry are dropped; retired routes are skipped, and
+        their keys are returned so the sessions.json mirror leaves them out too. Only the difference is written: a
+        route whose entry is unchanged keeps its row as it was."""
         now = time.time()
         routes = [(k, v) for k, v in entries.items() if k and v]
         # Every payload is serialised before the write starts: the transaction below is a fixed
@@ -156,6 +162,11 @@ class SQLiteRoutingRepository:
             return holder._execute_write(_do)
 
     def fence_retired_routes(self, session_ids: Iterable[str], *, namespace: str, expiring: Iterable[str] = ()) -> None:
+        """Fence the routes of ``session_ids``, retired in the profile whose routing keys use the ``agent:<namespace>:``
+        slot, and drop them, in one write. Sweep fences older than the retry horizon are reclaimed first; each id
+        gets a fence for ``namespace`` and, when this store holds no session of that id, for ``main`` too; a fence of
+        an ``expiring`` id ages out at the horizon and never shortens a permanent one. Every routing row (any routing
+        scope) whose key's namespace is fenced for the id its entry names is deleted. No id: no write."""
         ids = sorted({str(sid) for sid in session_ids if sid})
         if not ids:
             return
@@ -172,6 +183,16 @@ class SQLiteRoutingRepository:
         display_name: str | None = None, origin_json: str | None = None, include_compression_ancestors: bool = False,
         messaging_lane: bool = False, transport_profile: str | None = None,
     ) -> None:
+        """Stamp the routing peer on the session row: ``source`` and the five routing columns are replaced (``None``
+        stores null); ``display_name``, ``origin_json`` and ``transport_profile`` replace only when given. An empty
+        ``session_id`` or ``session_key`` is a silent no-op. A missing row is inserted with the full identity,
+        ``created_source = source``, the store owner as ``profile_name`` and ``started_at`` now (no retirement
+        check). With ``include_compression_ancestors`` the stamp lands on the row and every compression ancestor
+        (parent ended ``compression``, child not a branch, delegate, reset or ``tool`` row) and nothing is inserted;
+        ``messaging_lane`` is the caller's answer whether ``source`` names a messaging platform, and when it is True
+        every local conversation whose receipt's current target is one of the stamped rows is handed off to that lane
+        in the same write, as ``SQLiteSessionBindingRepository.release_handed_off_receipts`` hands one off.
+        ``messaging_lane`` is read only with ``include_compression_ancestors``."""
         if not session_id or not session_key:
             return
         identity = (
@@ -228,6 +249,13 @@ class SQLiteRoutingRepository:
             holder._execute_write(_do)
 
     def adopt_orphan(self, orphan_id: str, donor_id: str) -> bool:
+        """Give ``orphan_id`` the routing identity of ``donor_id`` and retire the donor in one write. Both rows are
+        re-read inside the write: False, nothing written, when an id is empty, the ids are equal, a row is missing,
+        the donor is unkeyed, the orphan is keyed, the sources differ, or (store inside the profile tree) the
+        effective profiles differ. Otherwise the orphan takes the donor's key and fills its null ``chat_id``,
+        ``chat_type``, ``thread_id``, ``user_id``, ``origin``, ``display_name`` and ``parent_session_id`` (the
+        donor's id) from the donor; the donor is ended now unless already ended, with ``end_reason``
+        :data:`END_REASON_SUPERSEDED_BY_REPAIR`."""
         if not orphan_id or not donor_id or orphan_id == donor_id:
             return False
         owner = self._own_profile_name()
@@ -274,6 +302,16 @@ class SQLiteRoutingRepository:
     def prune_never_active(
         self, *, older_than_days: float, artifacts: SessionArtifacts | None = None, media_root: str,
     ) -> NeverActivePrune:
+        """Delete the ``never_active_keyed_sessions`` candidates (a sequence of transactions): local reset tips (a
+        candidate whose local conversation holds other segments) are excluded; the routing entries naming the rest
+        are counted; the rows are deleted as ``SQLiteSessionRepository.delete_many(skip_guarded=True)`` deletes them
+        (delegate cascade, retirement and route drop in one write; a row under a live turn lease or compression lock
+        is kept and counted skipped). The prune ends with that delete: the caller runs the delete's post-commit work,
+        then ``sweep_routing_entries_for_sessions`` over ``deleted_ids`` for the entries a concurrent writer
+        re-added. ``routing_entries_deleted`` counts the entries that named a candidate that was not kept, read
+        before the delete. With ``artifacts`` the transcript files of every removed id are unlinked after the delete
+        commits. ``older_than_days < 0`` raises ``ValueError``. ``media_root`` goes to that delete as
+        ``SQLiteSessionRepository.delete`` takes it."""
         candidates = self.never_active_keyed_sessions(older_than_days=older_than_days)
         # A fresh local reset tip is its conversation's current target, not a never-active chat:
         # the conversation holds the earlier segments' history and the owner's queued work.
@@ -300,17 +338,18 @@ class SQLiteRoutingRepository:
         )
 
     def sweep_routing_entries_for_sessions(self, session_ids: Iterable[str]) -> int:
+        """Drop every routing entry, in any routing scope, whose entry names one of ``session_ids``, in one write;
+        returns how many were dropped. No matching entry: no write."""
         with translated():
             return self._delete_routing_entries_for_sessions({str(sid) for sid in session_ids})
-
-    def prepare_topic_storage(self) -> None:
-        with translated():
-            apply_telegram_topic_migration(self._store.holder())
 
     def enable_topic_mode(
         self, *, chat_id: str, user_id: str, profile_name: str = "default", has_topics_enabled: bool | None = None,
         allows_users_to_create_topics: bool | None = None,
     ) -> None:
+        """Run the topic storage migration, then upsert the (profile, chat) mode row in a second write: enabled,
+        ``user_id`` the enabling user, the capability flags as given (``None`` unchecked), ``activated_at`` kept from
+        the first enable."""
         with translated():
             holder = self._store.holder()
             apply_telegram_topic_migration(holder)
@@ -337,6 +376,8 @@ class SQLiteRoutingRepository:
                       _to_int(has_topics_enabled), _to_int(allows_users_to_create_topics), now))
 
     def disable_topic_mode(self, *, chat_id: str, profile_name: str = "default", clear_bindings: bool = True) -> None:
+        """Flip the (profile, chat) mode off and, with ``clear_bindings``, delete the chat's bindings of that profile,
+        in one write. Never creates the tables; without them it is a no-op."""
         profile_name = normalize_topic_profile_name(profile_name)
 
         def _do(conn):
@@ -356,6 +397,8 @@ class SQLiteRoutingRepository:
             holder._execute_write(_do)
 
     def delete_topic_binding(self, *, chat_id: str, thread_id: str, profile_name: str = "default") -> int:
+        """Delete the (profile, chat, thread) binding and return the rows deleted (0 when absent or without the tables).
+        Removing the chat's last binding of that profile flips its mode off in the same write."""
         chat_id, thread_id = str(chat_id), str(thread_id)
         profile_name = normalize_topic_profile_name(profile_name)
 
@@ -392,6 +435,14 @@ class SQLiteRoutingRepository:
         managed_mode: str = "auto", profile_name: str = "default", expected_session_id: str | None = None,
         move_session: bool = False,
     ) -> bool:
+        """Run the topic storage migration, then bind the (profile, chat, thread) to the session in a second write. A
+        session already bound to another (profile, chat, thread) raises :class:`TopicAlreadyLinked`, unless
+        ``move_session`` (a handoff moves the conversation) and that binding is in the same profile: it is dropped in
+        the same write. Rebinding the same triple refreshes it (``linked_at`` kept); binding the triple to another
+        session replaces the old session's binding. A session id with no row raises ``SessionRowMissing``.
+        ``expected_session_id`` makes the bind a compare-and-swap inside that write: it goes through only while the
+        triple's stored binding names that id, and an absent binding or one naming another session (a concurrent /new
+        or /topic off that rebound or cleared the topic) returns ``False`` with nothing written. ``True`` otherwise."""
         with translated():
             holder = self._store.holder()
             apply_telegram_topic_migration(holder)
@@ -445,6 +496,9 @@ class SQLiteRoutingRepository:
     # ── reads ───────────────────────────────────────────────────────────────
 
     def route_retired(self, session_key: str, entry_json: str) -> bool:
+        """Whether a routing save must skip this entry, judged against the profile the route belongs to: this store's
+        own retirement marker of the entry's ``$.session_id`` for a ``main`` route, or a route fence for the key's
+        namespace that has not aged out (a ``main`` fence only while this store holds no session of that id)."""
         with translated():
             holder = self._store.holder()
             with holder._read_ctx() as conn:
@@ -452,6 +506,7 @@ class SQLiteRoutingRepository:
                                          route_retired_params(session_key, entry_json, time.time())).fetchone()[0])
 
     def load_routing_entries(self, *, routing_scope: str = "") -> dict[str, str]:
+        """``routing_scope``'s index as ``{session_key: entry_json}``, the text as stored."""
         with translated():
             holder = self._store.holder()
             rows = holder._read_all(
@@ -459,6 +514,8 @@ class SQLiteRoutingRepository:
         return {r["session_key"]: r["entry_json"] for r in rows}
 
     def routing_entry_for_session(self, session_id: str) -> Mapping[str, JsonValue] | None:
+        """The parsed entry, in any routing scope, whose ``session_id`` is the given id, or ``None``; malformed or
+        non-object entries are skipped and the first match wins."""
         with translated():
             holder = self._store.holder()
             rows = holder._read_all("SELECT entry_json FROM gateway_routing")
@@ -480,6 +537,16 @@ class SQLiteRoutingRepository:
         self, *, source: str, user_id: str | None = None, session_key: str | None = None,
         chat_id: str | None = None, chat_type: str | None = None, thread_id: str | None = None,
     ) -> RecoveredPeerSession | None:
+        """The latest recoverable session of a routing peer, one read; an empty ``session_key`` reads ``None``.
+
+        A candidate is open, ended with a reason in ``RECOVERABLE_END_REASONS``, or owned by a completed handoff; it
+        is fenced when a peer row (itself included) ended with a :data:`PEER_RESET_END_REASONS` reason after the
+        candidate's ``COALESCE(last_activity_at, started_at)``. Exact arm: rows with this ``session_key`` and
+        ``source``, messages first, then the newest recency. Tuple arm, only when the exact arm found nothing and
+        ``chat_id`` and ``chat_type`` are both given: same ``source`` and empty-string-equal ``user_id``,
+        ``chat_id``, ``chat_type``, ``thread_id``, with messages, newest recency; inside the profile tree a candidate
+        and a fencing row must carry the store owner's profile or none. Hidden and archived rows are candidates;
+        equal recency has no promised order."""
         if not session_key:
             return None
         with translated():
@@ -504,6 +571,11 @@ class SQLiteRoutingRepository:
     def session_for_origin(
         self, *, platform: str, chat_id: str, thread_id: str | None = None, user_id: str | None = None,
     ) -> str | None:
+        """The newest open keyed session whose ``source`` equals ``platform`` under ASCII case folding and whose
+        ``chat_id`` equals ``chat_id`` (with ``thread_id``: its empty-string-equal thread too), or ``None``. With
+        ``user_id`` the newest exact sender match wins and several rows without one read ``None``; without it, rows
+        carrying more than one distinct non-empty (stripped) user read ``None``. An empty ``platform`` or ``chat_id``
+        reads ``None``."""
         if not platform or chat_id in (None, ""):
             return None
         query = """
@@ -533,6 +605,15 @@ class SQLiteRoutingRepository:
         return str(rows[0]["id"])
 
     def orphaned_sessions(self, *, max_gap_s: float | None = None) -> tuple[OrphanReport, ...]:
+        """Every message-bearing session without a ``session_key`` that is no branch, delegate or ``tool`` row, oldest
+        ``started_at`` first, one read.
+
+        A row with a ``parent_session_id`` names its parent (``lineage``) when the parent is keyed with the same
+        source, else reads not adoptable. A row without one names the one keyed same-source row (``contiguity``)
+        whose user is compatible (either empty, or equal), whose last activity lies within ``max_gap_s`` (default
+        :data:`ORPHAN_ADOPTION_MAX_GAP_S`) of the orphan's start and is older than the orphan's last activity; none
+        or several read not adoptable. Inside the profile tree the donor's effective profile (``NULL`` reads as the
+        store owner) must equal the orphan's. Rows naming one donor are all demoted. Nothing is written."""
         gap = ORPHAN_ADOPTION_MAX_GAP_S if max_gap_s is None else float(max_gap_s)
         owner = self._own_profile_name()
         records: list[dict[str, Any]] = []
@@ -584,6 +665,9 @@ class SQLiteRoutingRepository:
         return tuple(OrphanReport(**record) for record in records)
 
     def never_active_keyed_sessions(self, *, older_than_days: float) -> tuple[NeverActiveSession, ...]:
+        """Keyed, still-open rows started more than ``older_than_days`` ago with no title, no activity stamp, zero
+        message, tool-call, API-call and token counters, no stored message, not pinned and not archived, ordered by
+        ``started_at``. ``older_than_days < 0`` raises ``ValueError``."""
         if older_than_days < 0:
             raise ValueError(
                 f"older_than_days must be >= 0, got {older_than_days!r}: a negative "
@@ -623,6 +707,7 @@ class SQLiteRoutingRepository:
             for r in rows)
 
     def is_topic_mode_enabled(self, *, chat_id: str, user_id: str, profile_name: str = "default") -> bool:
+        """Whether the (profile, chat) mode row of this user is enabled; ``False`` without the tables."""
         profile_name = normalize_topic_profile_name(profile_name)
         with translated():
             row = self._topic_read_one("""
@@ -632,6 +717,7 @@ class SQLiteRoutingRepository:
         return bool(row[0]) if row is not None else False
 
     def get_topic_binding(self, *, chat_id: str, thread_id: str, profile_name: str = "default") -> TopicBinding | None:
+        """The (profile, chat, thread) binding, or ``None``."""
         profile_name = normalize_topic_profile_name(profile_name)
         with translated():
             row = self._topic_read_one("""
@@ -641,6 +727,7 @@ class SQLiteRoutingRepository:
         return _topic_binding_from_row(row) if row else None
 
     def list_topic_bindings_for_chat(self, *, chat_id: str, profile_name: str = "default") -> tuple[TopicBinding, ...]:
+        """The chat's bindings of that profile, newest ``updated_at`` first; equal stamps have no promised order."""
         profile_name = normalize_topic_profile_name(profile_name)
         with translated():
             rows = self._topic_read_all(
@@ -651,6 +738,7 @@ class SQLiteRoutingRepository:
         return tuple(_topic_binding_from_row(row) for row in rows)
 
     def get_topic_binding_for_session(self, *, session_id: str) -> TopicBinding | None:
+        """The session's binding under any profile, or ``None``."""
         with translated():
             row = self._topic_read_one("""
                     SELECT * FROM telegram_dm_topic_bindings
@@ -659,6 +747,7 @@ class SQLiteRoutingRepository:
         return _topic_binding_from_row(row) if row else None
 
     def is_session_linked_to_topic(self, *, session_id: str) -> bool:
+        """Whether the session is bound to any topic under any profile."""
         with translated():
             row = self._topic_read_one("""
                     SELECT 1 FROM telegram_dm_topic_bindings

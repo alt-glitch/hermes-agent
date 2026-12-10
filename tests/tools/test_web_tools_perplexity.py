@@ -6,6 +6,7 @@ import os
 from unittest.mock import MagicMock, patch
 
 from tests.tools.conftest import register_all_web_providers
+from tools import web_tools_selection
 
 
 def _ok(payload):
@@ -40,7 +41,7 @@ def test_search_dispatch_maps_search_api_shape():
         "id": "abc",
     }
     with patch.dict(os.environ, {"PERPLEXITY_API_KEY": "pplx-test"}), \
-         patch.object(wt, "_get_search_backend", return_value="perplexity"), \
+         patch.object(web_tools_selection, "_get_search_backend", return_value="perplexity"), \
          patch("plugins.web.perplexity.provider.httpx.post", return_value=_ok(payload)) as post:
         out = json.loads(wt.web_search_tool("bloom filter", limit=3))
 
@@ -73,7 +74,7 @@ def test_extract_dispatch_snippets_per_url_and_missing_key(public_dns):
         {"url": urls[1], "error": "Page not found or unavailable."},
     ]}
     with patch.dict(os.environ, {"PERPLEXITY_API_KEY": "pplx-test"}), \
-         patch.object(wt, "_get_extract_backend", return_value="perplexity"), \
+         patch.object(web_tools_selection, "_get_extract_backend", return_value="perplexity"), \
          patch("plugins.web.perplexity.provider.httpx.post", return_value=_ok(payload)) as post:
         out = json.loads(asyncio.run(wt.web_extract_tool(urls)))
 

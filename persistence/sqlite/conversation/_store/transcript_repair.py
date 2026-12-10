@@ -8,7 +8,7 @@ from typing import Any, Callable, Mapping
 from session_rules.turns import (
     ABSORBED_MESSAGE_UIDS, MESSAGE_UID, TOOL_CALL_UIDS, TYPED_ASK, _DB_PERSISTED_MARKER, message_uid_or_none, is_content_blank,
 )
-from persistence.sqlite.conversation._store.sql_common import _id_chunks, _placeholders
+from persistence.sqlite._state.common import _id_chunks, _placeholders
 from persistence.sqlite.conversation._store.identity import _fill_missing_tool_call_uids, _restore_row_identity
 from persistence.sqlite.conversation._store.messages import _loaded_view_content
 from persistence.sqlite.conversation._store.messages_sql import _MESSAGE_WRITE_COLUMNS

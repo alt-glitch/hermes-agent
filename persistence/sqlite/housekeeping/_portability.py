@@ -1,6 +1,6 @@
-"""Logical export and import of sessions: the SessionMaintenance verbs over whole session rows and their messages.
+"""Logical export and import of sessions: the SQLiteSessionMaintenance verbs over whole session rows and their messages.
 
-``SessionPortability`` is mixed into the SQLite ``SessionMaintenance``; its verbs run on ``self._store``, the bound
+``SessionPortability`` is mixed into the SQLite ``SQLiteSessionMaintenance``; its verbs run on ``self._store``, the bound
 store handle. The import validation, the row writer and the parent re-attachment are module functions here; the
 session, lineage and message bodies they share are the conversation store's (``conversation._store``).
 """
@@ -439,7 +439,7 @@ def _attach_import_parents(conn, parent_updates: list[tuple]) -> int:
 
 
 class SessionPortability:
-    """Export, import and foreign-import verbs; mixed into the SQLite SessionMaintenance, which sets ``_store``."""
+    """Export, import and foreign-import verbs; mixed into the SQLite SQLiteSessionMaintenance, which sets ``_store``."""
 
     _store: SQLiteStore
 

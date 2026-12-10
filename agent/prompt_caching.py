@@ -56,27 +56,53 @@ def _text_part(text: str, cache_marker: dict | None = None) -> dict:
     return part
 
 
-def _apply_cache_marker(msg: dict, cache_marker: dict, native_anthropic: bool = False,
-                        tool_part_markers: bool = True) -> None:
-    """Add cache_control to a single message, handling all format variations."""
+def _markable_part(part: Any) -> bool:
+    """A content part the destination honours a marker on: any non-text part, or text that is not
+    blank (Anthropic rejects cache_control on a whitespace-only text block)."""
+    if not isinstance(part, dict):
+        return False
+    return part.get("type") != "text" or bool(str(part.get("text") or "").strip())
+
+
+def _marker_slot(msg: dict, native_anthropic: bool, tool_part_markers: bool = True) -> str | int | None:
+    """Where a marker on *msg* goes: ``"top"`` (message level), ``"wrap"`` (string content becomes one
+    marked text part), a part index, or None when no slot is honoured. The planner and the applier
+    both ask this one function, so a message counted as a carrier always receives its marker.
+
+    Native Anthropic: role:tool and empty content take a top-level marker that the adapter moves into
+    the block; a list marks its last part (the adapter relocates a marker off a blank block). The
+    OpenAI-style envelope only honours markers inside content parts, never a blank text block, and
+    ``tool_part_markers=False`` (LiteLLM-style proxies) excludes role:tool, whose part marker is a 400.
+    """
     role = msg.get("role", "")
     content = msg.get("content")
+    if native_anthropic:
+        if role == "tool" or content is None or content == "":
+            return "top"
+        if isinstance(content, str):
+            return "wrap"
+        return len(content) - 1 if isinstance(content, list) and content and isinstance(content[-1], dict) else None
+    if role == "tool" and not tool_part_markers:
+        return None
+    if isinstance(content, str):
+        return "wrap" if content.strip() else None
+    if isinstance(content, list):
+        return next((i for i in range(len(content) - 1, -1, -1) if _markable_part(content[i])), None)
+    return None
 
-    if role == "tool" and not native_anthropic and not tool_part_markers:
-        # LiteLLM-style envelope: a part marker → tool_result.content[0] → non-retryable 400.
-        return
-    if (role == "tool" and native_anthropic) or content is None or content == "":
-        # Native role:tool: top-level marker, the adapter moves it inside tool_result. Empty
-        # content: no part can carry it, and OpenRouter rejects a top-level marker on role:tool
-        # (silent hang) and ignores it on empty assistant turns — skip those on the envelope.
-        if not (role in ("tool", "assistant") and not native_anthropic):
-            msg["cache_control"] = cache_marker
-    elif isinstance(content, str):
+
+def _apply_cache_marker(msg: dict, cache_marker: dict, native_anthropic: bool = False,
+                        tool_part_markers: bool = True) -> None:
+    """Add cache_control to a single message at its :func:`_marker_slot` (copy-on-write for parts)."""
+    slot = _marker_slot(msg, native_anthropic, tool_part_markers)
+    if slot == "top":
+        msg["cache_control"] = cache_marker
+    elif slot == "wrap":
         # Builder-declared boundary: the scaffold carries the breakpoint and the volatile tail
         # rides unmarked. Request-local only — the stored message stays a string.
-        msg["content"] = _scaffold_parts(msg, cache_marker) or [_text_part(content, cache_marker)]
-    elif isinstance(content, list) and content and isinstance(content[-1], dict):
-        content[-1]["cache_control"] = cache_marker
+        msg["content"] = _scaffold_parts(msg, cache_marker) or [_text_part(msg["content"], cache_marker)]
+    elif isinstance(slot, int):
+        msg["content"][slot]["cache_control"] = cache_marker
 
 
 def _scaffold_parts(msg: dict, cache_marker: dict | None = None) -> list | None:
@@ -104,18 +130,8 @@ def _split_unmarked_scaffolds(messages: list[dict[str, Any]]) -> None:
 
 
 def _can_carry_marker(msg: dict, native_anthropic: bool, tool_part_markers: bool = True) -> bool:
-    """True if a marker on this message is actually honored by the provider.
-
-    Native Anthropic honors every message; the envelope layout only honors markers inside
-    content parts (empty content wastes a breakpoint) and ``tool_part_markers=False`` excludes
-    role:tool too (400). Must agree with :func:`_apply_cache_marker` (marks the LAST part).
-    """
-    if native_anthropic:
-        return True
-    if msg.get("role") == "tool" and not tool_part_markers:
-        return False
-    content = msg.get("content")
-    return isinstance(content[-1], dict) if isinstance(content, list) and content else isinstance(content, str) and content != ""
+    """True if a marker on this message is honoured by the provider (see :func:`_marker_slot`)."""
+    return _marker_slot(msg, native_anthropic, tool_part_markers) is not None
 
 
 def _build_marker(ttl: str) -> dict[str, str]:
@@ -238,7 +254,7 @@ _CEILING_TIERS = ("5m", "1h")
 def _route_names(provider: str, base_url: str) -> list[str]:
     """Canonical provider names a route answers to: the configured name, then the provider whose
     host serves ``base_url`` (a ``custom`` endpoint at the Nous Portal is the Nous route)."""
-    from agent.model_metadata import _infer_provider_from_url
+    from providers.metadata import infer_provider_from_url as _infer_provider_from_url
     from providers import get_provider_profile
 
     names: list[str] = []
@@ -261,7 +277,7 @@ def catalog_cache_markers(provider: str, base_url: str = "", model: str = "", ap
     """Whether the route's ``/models`` catalog prices ``model`` with a cache-write rate (explicit
     ``cache_control`` caching), on a provider that declares ``prompt_cache_markers_from_catalog``.
     None when the route declares nothing, or its catalog (or the model's row) is unavailable."""
-    from agent.model_metadata import fetch_endpoint_model_metadata
+    from providers.metadata import fetch_endpoint_model_metadata
     from providers import get_provider_profile
 
     profile = next((p for p in map(get_provider_profile, _route_names(provider, base_url))
@@ -374,9 +390,11 @@ def strip_anthropic_cache_control(api_messages: list[dict[str, Any]]) -> list[di
             continue
         role = msg.get("role")
         user_pair = role == "user" and len(content) == 2 and all(isinstance(p, dict) for p in content)
-        # The skill split is the only decoration marking the FIRST part of a user message, so the
-        # marked shape identifies it even after the prefix registry evicted the entry.
-        first_part_marked = user_pair and "cache_control" in content[0] and "cache_control" not in content[1]
+        # The skill split is the only decoration marking the FIRST part of a user message whose
+        # second part has text (its tail is never blank; a blank last part is skipped by the marker
+        # slot instead), so the marked shape identifies it even after the registry evicted the entry.
+        first_part_marked = (user_pair and "cache_control" in content[0] and "cache_control" not in content[1]
+                             and bool(str(content[1].get("text") or "").strip()))
         first_system_marked = role == "system" and bool(content) and isinstance(content[0], dict) and "cache_control" in content[0]
         if _has_part_marker(content):
             content = msg["content"] = [

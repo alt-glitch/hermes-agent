@@ -954,7 +954,7 @@ class SessionAuthority:
         settle interrupted (#134889 KB-8). Never a payload field: a client cannot supply it.
 
         ``replaces``, ``supersedes``, ``api_target`` and ``hosted`` are the admission's typed write
-        checks (``AdmissionRepository.admit``).
+        checks (``SQLiteAdmissionRepository.admit``).
 
         ``resumes_hold``: a person's ``prompt.submit``, which resumes the queue their Stop held
         (``session_queue_hold``) when, and only when, this write admitted it as new."""

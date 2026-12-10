@@ -1,7 +1,7 @@
 """The rewind body run inside a write transaction."""
 
 
-from persistence.sqlite.conversation._store.sql_common import _placeholders
+from persistence.sqlite._state.common import _placeholders
 from persistence.sqlite.conversation._store.messages import _active_transcript_counts, _check_transcript_write_guards, _insert_message_rows, _split_rewind_target
 from persistence.sqlite.conversation._store.messages_sql import _ACTIVE_IDS_SQL, _SET_COUNTERS_SQL
 

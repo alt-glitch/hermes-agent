@@ -274,7 +274,7 @@ class TestPerformancePragmasEndToEnd:
             "  mmap_size: 1048576\n",
         )
         db_path = home / "state.db"
-        db = StoreHolder(db_path=db_path)
+        db = StoreHolder(db_path=db_path, options=sqlite_support.process_database_options())
         try:
             # Writer connection.
             assert self._read(db._conn) == self.CONFIGURED
@@ -286,7 +286,7 @@ class TestPerformancePragmasEndToEnd:
             db.close()
 
         # Read-only cross-profile attach.
-        ro = StoreHolder(db_path=db_path, read_only=True)
+        ro = StoreHolder(db_path=db_path, read_only=True, options=sqlite_support.process_database_options())
         try:
             assert self._read(ro._conn) == self.CONFIGURED
         finally:

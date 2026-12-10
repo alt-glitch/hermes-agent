@@ -10,13 +10,14 @@ re-apply the policy at TCP connect and dial the validated IP while preserving Ho
 bypass is mitigated by response hooks re-validating each target (``redirect_target_from_response``).
 """
 
+import asyncio
 import ipaddress
 import logging
 import os
-import socket
-import asyncio
 import re
+import socket
 from contextlib import contextmanager
+from enum import Enum
 from typing import Any, Optional
 from urllib.parse import quote, unquote, urljoin, urlparse, urlsplit, urlunsplit
 
@@ -70,62 +71,83 @@ def normalize_url_for_request(url: str) -> str:
 # Cloud metadata hostnames — always blocked regardless of DNS or config toggle.
 _BLOCKED_HOSTNAMES = frozenset({"metadata.google.internal", "metadata.goog"})
 
-# Cloud metadata / credential endpoints (the #1 SSRF target) — always blocked, also in
-# IPv4-mapped IPv6 form (resolvers may return ``::ffff:x.x.x.x``; ipaddress treats those as distinct).
-_METADATA_V4 = (
-    "169.254.169.254",  # AWS/GCP/Azure/DO/Oracle metadata
-    "169.254.170.2",    # AWS ECS task metadata (task IAM creds)
-    "169.254.169.253",  # Azure IMDS wire server
-    "100.100.100.200",  # Alibaba Cloud metadata
-)
-_ALWAYS_BLOCKED_IPS = frozenset(
-    {ipaddress.ip_address(ip) for ip in _METADATA_V4}
-    | {ipaddress.ip_address("::ffff:" + ip) for ip in _METADATA_V4}
-    | {ipaddress.ip_address("fd00:ec2::254")}  # AWS metadata (IPv6)
-)
-# Entire link-local range (no legit agent target), plus its IPv4-mapped form.
-_ALWAYS_BLOCKED_NETWORKS = tuple(ipaddress.ip_network(n) for n in ("169.254.0.0/16", "::ffff:169.254.0.0/112"))
+class AddressClass(Enum):
+    """What an IP address reaches, read through any IPv6 form that carries an IPv4 target."""
+
+    PUBLIC = "public"
+    METADATA = "metadata"        # cloud metadata endpoints and IPv4 link-local: never dialed
+    LOOPBACK = "loopback"
+    UNSPECIFIED = "unspecified"
+    LINK_LOCAL = "link-local"
+    PRIVATE = "private"          # not globally reachable: RFC 1918, ULA, CGNAT, documentation, benchmarking
+    MULTICAST = "multicast"
+    RESERVED = "reserved"        # reserved, discard-only, deprecated site-local, ORCHIDv2, broadcast
+
+
+_A = AddressClass
+# The IANA IPv4 and IPv6 special-purpose registries as this guard reads them; the most specific
+# entry wins and anything unlisted is PUBLIC. Explicit so the verdict never depends on the stdlib's
+# tables, which differ across the Python releases Hermes runs on.
+_SPECIAL_PURPOSE = tuple((ipaddress.ip_network(net), cls) for net, cls in (
+    ("0.0.0.0/8", _A.PRIVATE), ("0.0.0.0/32", _A.UNSPECIFIED), ("10.0.0.0/8", _A.PRIVATE),
+    ("100.64.0.0/10", _A.PRIVATE), ("127.0.0.0/8", _A.LOOPBACK), ("172.16.0.0/12", _A.PRIVATE),
+    ("192.0.0.0/24", _A.PRIVATE), ("192.0.0.9/32", _A.PUBLIC), ("192.0.0.10/32", _A.PUBLIC),
+    ("192.0.2.0/24", _A.PRIVATE), ("192.168.0.0/16", _A.PRIVATE), ("198.18.0.0/15", _A.PRIVATE),
+    ("198.51.100.0/24", _A.PRIVATE), ("203.0.113.0/24", _A.PRIVATE), ("224.0.0.0/4", _A.MULTICAST),
+    ("240.0.0.0/4", _A.RESERVED), ("255.255.255.255/32", _A.RESERVED),
+    # Cloud metadata / credential endpoints (the #1 SSRF target) and all of IPv4 link-local.
+    ("169.254.0.0/16", _A.METADATA),    # incl. AWS/GCP/Azure/DO/Oracle, ECS task creds, Azure wire server
+    ("100.100.100.200/32", _A.METADATA),  # Alibaba Cloud
+    ("::/3", _A.RESERVED), ("::/128", _A.UNSPECIFIED), ("::1/128", _A.LOOPBACK),
+    ("64:ff9b:1::/48", _A.PRIVATE), ("100::/64", _A.RESERVED),
+    ("2001::/23", _A.PRIVATE), ("2001:1::1/128", _A.PUBLIC), ("2001:1::2/128", _A.PUBLIC),
+    ("2001:2::/48", _A.RESERVED),
+    ("2001:3::/32", _A.PUBLIC), ("2001:4:112::/48", _A.PUBLIC), ("2001:20::/28", _A.RESERVED),
+    ("2001:30::/28", _A.PUBLIC), ("2001:db8::/32", _A.PRIVATE), ("2002::/16", _A.PRIVATE),
+    ("3fff::/20", _A.PRIVATE), ("4000::/2", _A.RESERVED), ("8000::/1", _A.RESERVED),
+    ("fc00::/7", _A.PRIVATE), ("fd00:ec2::254/128", _A.METADATA), ("fe80::/10", _A.LINK_LOCAL),
+    ("fec0::/10", _A.RESERVED), ("ff00::/8", _A.MULTICAST),
+))
+_SPECIAL_BY_VERSION = {
+    version: tuple(sorted(((net, cls) for net, cls in _SPECIAL_PURPOSE if net.version == version),
+                          key=lambda entry: entry[0].prefixlen, reverse=True))
+    for version in (4, 6)
+}
+
+# IPv6 forms that deliver to the IPv4 address in their last 32 bits: IPv4-mapped (``::ffff:a.b.c.d``),
+# IPv4-translated (RFC 2765 ``::ffff:0:a.b.c.d``, which fake-ip TUN DNS returns) and the RFC 6052
+# NAT64 well-known prefix (``64:ff9b::a.b.c.d``, a DNS64 answer for an IPv4-only name).
+_NAT64_WELL_KNOWN_NETWORK = ipaddress.ip_network("64:ff9b::/96")
+_TRANSPARENT_IPV4_WRAPPERS = (ipaddress.ip_network("::ffff:0:0/96"), ipaddress.ip_network("::ffff:0:0:0/96"),
+                              _NAT64_WELL_KNOWN_NETWORK)
+# Forms that carry an IPv4 through a relay or with more than one reading: 6to4 (RFC 3056), Teredo
+# (RFC 4380), IPv4-compatible (RFC 4291) and the RFC 8215 local-use NAT64 block, whose RFC 6052
+# prefix length (and so the IPv4's bit position) is not visible in the address.
+_IPV4_COMPATIBLE_NETWORK = ipaddress.ip_network("::/96")
+_NAT64_LOCAL_USE_NETWORK = ipaddress.ip_network("64:ff9b:1::/48")
+_NAT64_LOCAL_USE_PREFIX_LENGTHS = (48, 56, 64, 96)
+
+
+def _table_class(ip: _IPAddress) -> AddressClass:
+    return next((cls for net, cls in _SPECIAL_BY_VERSION[ip.version] if ip in net), AddressClass.PUBLIC)
+
+
+def classify_address(ip: _IPAddress) -> AddressClass:
+    """The class of what *ip* reaches. An IPv4-mapped, -translated or NAT64 well-known-prefix address
+    is its embedded IPv4's class; a 6to4, Teredo, IPv4-compatible or local-use NAT64 address is
+    METADATA when any IPv4 it can carry is, else its own class (never PUBLIC)."""
+    ip = _embedded_ipv4(ip)
+    own = _table_class(ip)
+    if isinstance(ip, ipaddress.IPv6Address) and any(_table_class(v4) is AddressClass.METADATA
+                                                     for v4 in _relayed_ipv4(ip)):
+        return AddressClass.METADATA
+    return own
+
 
 # Exact HTTPS hostnames allowed to resolve to private/benchmark-space IPs
 # (QQ media legitimately resolves to 198.18.0.0/15 behind local proxy infra).
 _TRUSTED_PRIVATE_IP_HOSTS = frozenset({"multimedia.nt.qq.com.cn"})
 _MAX_SSRF_CONNECT_IPS = 8
-
-# 100.64.0.0/10 (CGNAT, RFC 6598) is neither is_private nor is_global in
-# ipaddress — must be blocked explicitly (Tailscale/WireGuard, cloud internal nets).
-_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
-
-# RFC 2765 IPv4-translated wrapper ``::ffff:0:a.b.c.d`` — the second form resolvers may use to
-# answer an IPv4 name (on the reporting macOS host, fake-IP TUN DNS returns it alongside the
-# plain address). ``ip.ipv4_mapped`` does not read it; ``_embedded_ipv4`` handles it explicitly.
-_IPV4_TRANSLATED_NETWORK = ipaddress.ip_network("::ffff:0:0:0/96")
-
-# IPv6 special-use ranges that are not general-purpose public destinations but that ipaddress
-# reports as global on some or all supported Python versions (fec0::/10 and 2001:20::/28 on every
-# 3.11-3.14 release). Listed explicitly so the verdict does not depend on the stdlib's tables.
-_BLOCKED_IPV6_SPECIAL_USE_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
-    "100::/64",      # Discard-only (RFC 6666)
-    "2001:2::/48",   # Benchmarking (RFC 5180)
-    "2001:20::/28",  # ORCHIDv2 (RFC 7343)
-    "fec0::/10",     # Deprecated site-local (RFC 3879)
-))
-
-# RFC 6052 NAT64 well-known prefix ``64:ff9b::a.b.c.d`` — on DNS64 networks resolvers answer
-# AAAA-less names with the IPv4 embedded there, and ``ipaddress`` flags the whole block
-# ``is_reserved``, which would block every public target behind the prefix. ``_embedded_ipv4``
-# unwraps it so the embedded address's verdict decides (private/CGNAT/metadata keep blocking).
-_NAT64_WELL_KNOWN_NETWORK = ipaddress.ip_network("64:ff9b::/96")
-
-# More IPv6 forms that deliver to an embedded IPv4: the RFC 8215 local-use NAT64 block, 6to4
-# (RFC 3056), IPv4-compatible (RFC 4291) and Teredo (RFC 4380). Only the metadata floor reads
-# them (``_floor_ipv4_readings``): ``ipaddress`` reports each block private or reserved on current
-# Python releases, so with ``allow_private_urls`` off they stay blocked whatever they carry.
-_NAT64_LOCAL_USE_NETWORK = ipaddress.ip_network("64:ff9b:1::/48")
-_IPV4_COMPATIBLE_NETWORK = ipaddress.ip_network("::/96")
-# RFC 6052 prefix lengths a network can carve from 64:ff9b:1::/48. The IPv4 follows the prefix and
-# skips bits 64-71 (the "u" octet): a /48 puts it in bits 48-63 and 72-87, a /96 in the last 32.
-# Which length a network uses is not visible in the address, so the floor checks every reading.
-_NAT64_LOCAL_USE_PREFIX_LENGTHS = (48, 56, 64, 96)
 
 # Address classes a ``security.fake_ip_ranges`` declaration can never excuse: a local proxy owns
 # none of them, and a declaration is trusted like ``allow_private_urls`` for whatever it names,
@@ -349,21 +371,16 @@ def _getaddrinfo(hostname: str, port: Optional[int] = None):
 
 
 def _embedded_ipv4(ip: _IPAddress) -> _IPAddress:
-    """The IPv4 address an IPv6 wrapper stands for — IPv4-mapped (``::ffff:x.x.x.x``),
-    IPv4-translated (``::ffff:0:x.x.x.x``) or NAT64 well-known-prefix (``64:ff9b::x.x.x.x``);
-    *ip* unchanged otherwise. ``ipaddress`` reads these wrappers as distinct IPv6 addresses (it
-    even flags the NAT64 block ``is_reserved``), so every classification must see through them,
-    or a resolver's sentinel / a cloud-metadata answer arrives as unrelated IPv6 space."""
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None:
-            return ip.ipv4_mapped
-        if ip in _IPV4_TRANSLATED_NETWORK or ip in _NAT64_WELL_KNOWN_NETWORK:
-            return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    """The IPv4 address a transparent IPv6 wrapper (mapped, translated, NAT64 well-known prefix)
+    stands for; *ip* unchanged otherwise."""
+    if isinstance(ip, ipaddress.IPv6Address) and any(ip in net for net in _TRANSPARENT_IPV4_WRAPPERS):
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return ip
 
 
 def _rfc6052_ipv4(ip: ipaddress.IPv6Address, prefix_len: int) -> ipaddress.IPv4Address:
-    """The IPv4 address RFC 6052 embeds after a *prefix_len*-bit NAT64 prefix (32-64 or 96)."""
+    """The IPv4 address RFC 6052 embeds after a *prefix_len*-bit NAT64 prefix (32-64 or 96): it follows
+    the prefix and skips bits 64-71 (the "u" octet)."""
     value = int(ip)
     if prefix_len == 96:
         return ipaddress.IPv4Address(value & 0xFFFFFFFF)
@@ -371,28 +388,21 @@ def _rfc6052_ipv4(ip: ipaddress.IPv6Address, prefix_len: int) -> ipaddress.IPv4A
     return ipaddress.IPv4Address((without_u_octet >> (88 - prefix_len)) & 0xFFFFFFFF)
 
 
-def _floor_ipv4_readings(ip: _IPAddress) -> list[_IPAddress]:
-    """*ip* (unwrapped by ``_embedded_ipv4``) plus every IPv4 address it carries as a 6to4,
-    Teredo (server and client), IPv4-compatible or local-use NAT64 address, for the metadata floor."""
-    ip = _embedded_ipv4(ip)
-    readings = [ip]
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.sixtofour is not None:
-            readings.append(ip.sixtofour)
-        if ip.teredo is not None:
-            readings.extend(ip.teredo)
-        if ip in _IPV4_COMPATIBLE_NETWORK:
-            readings.append(_rfc6052_ipv4(ip, 96))
-        if ip in _NAT64_LOCAL_USE_NETWORK:
-            readings.extend(_rfc6052_ipv4(ip, n) for n in _NAT64_LOCAL_USE_PREFIX_LENGTHS)
+def _relayed_ipv4(ip: ipaddress.IPv6Address) -> list[ipaddress.IPv4Address]:
+    """Every IPv4 address *ip* can carry as a 6to4, Teredo (server and client), IPv4-compatible or
+    local-use NAT64 address."""
+    readings = [ip.sixtofour] if ip.sixtofour is not None else []
+    readings += list(ip.teredo) if ip.teredo is not None else []
+    if ip in _IPV4_COMPATIBLE_NETWORK:
+        readings.append(_rfc6052_ipv4(ip, 96))
+    if ip in _NAT64_LOCAL_USE_NETWORK:
+        readings += [_rfc6052_ipv4(ip, n) for n in _NAT64_LOCAL_USE_PREFIX_LENGTHS]
     return readings
 
 
 def _is_always_blocked_ip(ip: _IPAddress) -> bool:
-    return any(
-        addr in _ALWAYS_BLOCKED_IPS or any(addr in net for net in _ALWAYS_BLOCKED_NETWORKS)
-        for addr in _floor_ipv4_readings(ip)
-    )
+    """The metadata floor: refused whatever ``allow_private_urls`` or a fake-ip declaration says."""
+    return classify_address(ip) is AddressClass.METADATA
 
 
 def _is_declared_fake_ip(ip: _IPAddress) -> bool:
@@ -406,16 +416,6 @@ def _is_declared_fake_ip(ip: _IPAddress) -> bool:
     if ip in _NAT64_WELL_KNOWN_NETWORK and not any(embedded in net for net in _FAKE_IP_UNDECLARABLE_NETWORKS):
         readings.append(ip)
     return any(addr in net for addr in readings for net in _global_fake_ip_ranges())
-
-
-def _is_blocked_ip(ip: _IPAddress) -> bool:
-    """Return True if the IP should be blocked for SSRF protection."""
-    # IPv4-wrapped IPv6 (mapped ``::ffff:x.x.x.x`` or translated ``::ffff:0:x.x.x.x``) is
-    # classified by its embedded IPv4.
-    ip = _embedded_ipv4(ip)
-    return (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-            or ip.is_multicast or ip.is_unspecified or ip in _CGNAT_NETWORK
-            or any(ip in net for net in _BLOCKED_IPV6_SPECIAL_USE_NETWORKS))
 
 
 def is_always_blocked_url(url: str) -> bool:
@@ -471,9 +471,10 @@ def _allows_private_ip_resolution(hostname: str, scheme: str) -> bool:
 def _resolved_ip_block_reason(ip: _IPAddress, allow_private: bool) -> Optional[str]:
     """Why a resolved answer must be rejected, or None if it may be dialed. The metadata floor
     ignores ``allow_private``; ordinary private/internal classes are blocked only when it is False."""
-    if _is_always_blocked_ip(ip):
+    cls = classify_address(ip)
+    if cls is AddressClass.METADATA:
         return "cloud metadata address"
-    if not allow_private and _is_blocked_ip(ip) and not _is_declared_fake_ip(ip):
+    if not allow_private and cls is not AddressClass.PUBLIC and not _is_declared_fake_ip(ip):
         return "private/internal address"
     return None
 
@@ -699,7 +700,7 @@ def _install_ssrf_guard_on_client(client: Any, *, is_async: bool = False) -> Non
 
 
 # Identifying UA for Hermes-owned direct downloads: CDNs with basic bot detection
-# (upload.wikimedia.org, #89260) 403 the bare ``python-httpx/x`` default. Names the agent
+# (upload.wikimedia.org) 403 the bare ``python-httpx/x`` default. Names the agent
 # rather than spoofing a browser (Wikimedia's User-Agent policy asks clients to identify).
 DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; HermesAgent/1.0)"
 

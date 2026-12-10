@@ -6,7 +6,7 @@ reply. Lives in ``desktop_ui`` and withdraws itself when the user turns tips off
 import json
 
 from tools import desktop_ui
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 SIDES = ("top", "right", "bottom", "left")
 
@@ -31,50 +31,3 @@ def tip_tool(text: str, selector: str, title: str = "", side: str = "") -> str:
     if not ok:
         return tool_error("tip is only available in the Hermes desktop app.")
     return json.dumps({"success": True, "selector": selector}, ensure_ascii=False)
-
-
-TIP_SCHEMA = {
-    "name": "show_tip",
-    "description": (
-        "Point at one desktop UI element with a small arrow bubble (no dimming or tour). "
-        "For when a sentence is clearer with a finger on its subject. Get selectors from tour(action='targets'), "
-        "prefer stable:true, never guess. One tip at a time (new replaces "
-        "last); say the same thing in chat too — the bubble is a pointer, "
-        "not the message. Sparingly: a bubble every turn stops being read."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "text": {
-                "type": "string",
-                "description": "The one-sentence bubble text.",
-            },
-            "selector": {
-                "type": "string",
-                "description": "Selector from tour targets.",
-            },
-            "title": {
-                "type": "string",
-                "description": "Optional heading.",
-            },
-            "side": {
-                "type": "string",
-                "enum": list(SIDES),
-                "description": "Omit for 'top'; flips at screen edges.",
-            },
-        },
-        "required": ["text", "selector"],
-    },
-}
-
-
-def check_tips_enabled() -> bool:
-    """The user's Settings → Appearance switch. On unless they turned it off."""
-    return desktop_ui.user_enabled("in_app_tips", default=True)
-
-
-registry.register(
-    name="show_tip", toolset="desktop_ui", schema=TIP_SCHEMA, check_fn=check_tips_enabled,
-    handler=lambda args, **kw: tip_tool(
-        **{k: args.get(k, "") for k in ("text", "selector", "title", "side")}),
-    emoji="💡", self_checked_args=("text", "selector"))

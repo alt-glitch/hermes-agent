@@ -31,17 +31,8 @@ def test_attribution_uses_stored_provider_and_coalesces_keys(backend, scope_a, p
     assert len(auxiliary) == 1
     assert auxiliary["vision"].api_call_count == 2
     assert auxiliary["vision"].tokens.input_tokens == 3
-    if hasattr(backend, "session_db"):
-        row = backend.session_db(scope_a)._read_one("SELECT model,billing_provider,billing_base_url,billing_mode FROM session_model_usage WHERE session_id=? AND task='vision'", (sid,))
-        assert tuple(row) == ("aux", "", "", "")
-    else:
-        routes = backend.open(scope_a).usage._tables(scope_a)["routes"]
-        auxiliary_routes = [value.route for (session, key), value in routes.items() if session == sid and key[0] == "vision"]
-        assert len(auxiliary_routes) == 1
-        assert auxiliary_routes[0].model == "aux"
-        assert not auxiliary_routes[0].billing_provider
-        assert not auxiliary_routes[0].billing_base_url
-        assert not auxiliary_routes[0].billing_mode
+    row = backend.session_db(scope_a)._read_one("SELECT model,billing_provider,billing_base_url,billing_mode FROM session_model_usage WHERE session_id=? AND task='vision'", (sid,))
+    assert tuple(row) == ("aux", "", "", "")
 
 
 def test_routeless_delta_inherits_only_for_main_loop(backend, scope_a):

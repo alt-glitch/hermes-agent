@@ -44,9 +44,9 @@ def holder(backend, scope_a):
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("sarah standup scheduled", "sarah OR standup OR scheduled"),
-    ("alpha AND beta", "alpha OR beta"),
-    ('"docker networking" tls', '"docker networking" OR tls'),
+    ("sarah standup scheduled", '"sarah" OR "standup" OR "scheduled"'),
+    ("alpha AND beta", '"alpha" OR "beta"'),
+    ('"docker networking" tls', '"docker networking" OR "tls"'),
     ("standup", None),
     ('"docker networking"', None),
     ("alpha OR beta", None),
@@ -55,7 +55,8 @@ def holder(backend, scope_a):
 def test_or_relaxed_query_rewrite(query, expected):
     """Implicit-AND terms and explicit AND become an any-term OR query; a quoted phrase is one
     unit; a single unit or explicit OR/NOT (exact semantics already expressed) does not relax."""
-    assert search._or_relaxed_query(query) == expected
+    relaxed = search.parse_query(query).any_term()
+    assert (relaxed.render() if relaxed else None) == expected
 
 
 def test_paraphrased_query_recovers_via_or_retry(holder):
@@ -84,6 +85,6 @@ def test_relaxation_does_not_fire_for_exact_semantics_or_absent_terms(holder, mo
     assert search_messages(holder, "zebra xylophone quantum") == []
 
     calls = []
-    monkeypatch.setattr(search, "_or_relaxed_query", lambda q: calls.append(q))
+    monkeypatch.setattr(search.FtsQuery, "any_term", lambda q: calls.append(q))
     assert search_messages(holder, "站会 周五") == []
     assert calls == []

@@ -5,20 +5,13 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import os
-import typing
 from pathlib import Path
 
 import pytest
 
 from persistence import ProfileScope
-from persistence.authority.runtime import SessionRuntimeRepository
-from persistence.conversation.messages import MessageRepository
-from persistence.conversation.sessions import SessionRepository
 from persistence.core.backend import PersistenceStore
 from persistence.core.context import canonical_home_key
-from persistence.gateway.routing import RoutingRepository
-from persistence.housekeeping.maintenance import SessionMaintenance
-from persistence.workers.executions import WorkerExecutionRepository
 
 
 def test_scope_identity_is_the_canonical_key_of_the_home_folder(tmp_path):
@@ -75,19 +68,16 @@ def test_scope_is_frozen_and_needs_a_folder_and_a_label(tmp_path):
     assert isinstance(ProfileScope(profile_dir=str(tmp_path), name="p").profile_dir, Path)  # type: ignore[arg-type]
 
 
-def _repository_protocols():
-    """The protocol of every repository attribute ``PersistenceStore`` declares."""
-    return [hint for hint in typing.get_type_hints(PersistenceStore).values() if getattr(hint, "_is_protocol", False)]
-
-
-def test_no_repository_verb_takes_a_scope():
-    protocols = _repository_protocols()
-    assert {MessageRepository, SessionRepository, SessionRuntimeRepository, RoutingRepository, WorkerExecutionRepository, SessionMaintenance} <= set(protocols)
+def test_no_repository_verb_takes_a_scope(backend, scope_a):
+    store = backend.open(scope_a)
+    declared = sorted(set(PersistenceStore.__annotations__) - {"scope", "read_only", "capabilities", "aio"})
+    repositories = {name: type(getattr(store, name)) for name in declared}
+    assert {"messages", "sessions", "runtime", "routing", "worker_executions", "maintenance"} <= set(repositories)
     # CONTRACT: the store is bound to one profile when opened; no verb takes a scope parameter.
     offenders = [
-        f"{proto.__name__}.{verb}"
-        for proto in protocols
-        for verb, fn in inspect.getmembers(proto, inspect.isfunction)
+        f"{name}.{verb}"
+        for name, cls in repositories.items()
+        for verb, fn in inspect.getmembers(cls, inspect.isfunction)
         if not verb.startswith("_") and any(
             p.name == "scope" or "ProfileScope" in str(p.annotation) for p in inspect.signature(fn).parameters.values()
         )

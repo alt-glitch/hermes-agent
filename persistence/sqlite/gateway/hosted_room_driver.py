@@ -1,4 +1,4 @@
-"""``HostedRoomDriverRepository`` on SQLite: the room driver's fenced leases and task state machine in the hosted-room
+"""``SQLiteHostedRoomDriverRepository`` on SQLite: the room driver's fenced leases and task state machine in the hosted-room
 tables of either file, each verb one ``BEGIN IMMEDIATE`` transaction or one
 read context on the placement's file.
 
@@ -451,6 +451,8 @@ class SQLiteHostedRoomDriverRepository:
     # under another authority.
     def acquire_lease(self, *, placement: HostedPlacement, room_id: str, gateway_id: str, authority_epoch: int,
                       process_generation: str, ttl_seconds: float, now: float | None = None) -> DriverLease:
+        """Acquire, extend or take over the room's driver lease; ``RoomUnavailableError``, ``StaleLeaseError``,
+        ``LeaseHeldError``."""
         now = clock(now)
         expires_at = now + float(ttl_seconds)
 
@@ -490,6 +492,7 @@ class SQLiteHostedRoomDriverRepository:
     # Extends a live lease; its expiry never moves backwards.
     def renew_lease(self, lease: DriverLease, *, placement: HostedPlacement, ttl_seconds: float,
                     now: float | None = None) -> DriverLease:
+        """Extend an active lease; ``StaleLeaseError('driver lease changed during renewal')``."""
         now = clock(now)
         requested_expiry = now + float(ttl_seconds)
 
@@ -507,6 +510,7 @@ class SQLiteHostedRoomDriverRepository:
 
     # Releases the lease unless a task is running; releasing it again replays.
     def release_lease(self, lease: DriverLease, *, placement: HostedPlacement, now: float | None = None) -> LeaseRelease:
+        """Release an idle lease; an already released lease replays with ``idempotent=True``."""
         now = clock(now)
 
         def _txn(conn: sqlite3.Connection) -> LeaseRelease:
@@ -534,6 +538,8 @@ class SQLiteHostedRoomDriverRepository:
     # Queues a task in a live room; the same task with the same payload replays.
     def admit_task(self, identity: HostedTaskIdentity, *, placement: HostedPlacement, payload: Mapping[str, JsonValue],
                    now: float | None = None) -> Mapping[str, JsonValue]:
+        """Admit a queued task for a live room; an identical task replays, a different one refuses
+        ``TaskConflictError``."""
         normalized_payload, payload_json, payload_digest = normalize_task_payload(dict(payload))
         now = clock(now)
 
@@ -563,6 +569,7 @@ class SQLiteHostedRoomDriverRepository:
     # Starts the next queued task in event order under the lease, once no earlier task awaits recovery.
     def start_task(self, identity: HostedTaskIdentity, lease: DriverLease, *, placement: HostedPlacement,
                    expected_cancel_generation: int, now: float | None = None) -> TaskAttempt:
+        """Start the room's next queued task under an active lease."""
         now = clock(now)
 
         def _txn(conn: sqlite3.Connection) -> TaskAttempt:
@@ -601,6 +608,9 @@ class SQLiteHostedRoomDriverRepository:
     def settle_task(self, attempt: TaskAttempt, *, placement: HostedPlacement, settlement_id: str,
                     status: TerminalStatus, result: JsonValue, now: float | None = None,
                     allow_expired_lease: bool = False) -> Mapping[str, JsonValue]:
+        """Settle a running attempt; the settlement replays before the lease check. ``allow_expired_lease`` drops only
+        that check's expiry term, for the live in-process terminal settle: the room authority, the lease generation
+        and an unreleased lease are still required."""
         now = clock(now)
         replay, set_params = _settlement(settlement_id, status, result, now)
         return self._run_fence_transition(
@@ -612,6 +622,7 @@ class SQLiteHostedRoomDriverRepository:
     def settle_stopping_task(self, identity: HostedTaskIdentity, lease: DriverLease, *, placement: HostedPlacement,
                              expected_execution_generation: int, expected_cancel_generation: int, settlement_id: str,
                              status: TerminalStatus, result: JsonValue, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Settle a stopping task that completed before its stop."""
         now = clock(now)
         replay, set_params = _settlement(settlement_id, status, result, now)
         return self._transition(
@@ -624,6 +635,7 @@ class SQLiteHostedRoomDriverRepository:
                                    expected_execution_generation: int, expected_cancel_generation: int,
                                    settlement_id: str, status: TerminalStatus, result: JsonValue,
                                    now: float | None = None) -> Mapping[str, JsonValue]:
+        """Settle an indeterminate task from reconciled evidence."""
         now = clock(now)
         replay, set_params = _settlement(settlement_id, status, result, now)
         return self._generation_transition(
@@ -635,6 +647,7 @@ class SQLiteHostedRoomDriverRepository:
                                            placement: HostedPlacement, expected_execution_generation: int,
                                            expected_cancel_generation: int, cancel_id: str,
                                            now: float | None = None) -> Mapping[str, JsonValue]:
+        """Cancel an indeterminate task with a cancellation proof."""
         now = clock(now)
         return self._generation_transition(
             placement, identity, lease, "resolve_cancel", expected_execution_generation, expected_cancel_generation,
@@ -644,6 +657,7 @@ class SQLiteHostedRoomDriverRepository:
     def requeue_indeterminate_task(self, identity: HostedTaskIdentity, lease: DriverLease, *, placement: HostedPlacement,
                                    expected_execution_generation: int, expected_cancel_generation: int,
                                    now: float | None = None) -> Mapping[str, JsonValue]:
+        """Return an indeterminate task to the queue."""
         now = clock(now)
         return self._generation_transition(
             placement, identity, lease, "requeue", expected_execution_generation, expected_cancel_generation, now=now,
@@ -653,6 +667,7 @@ class SQLiteHostedRoomDriverRepository:
     def defer_indeterminate_task(self, identity: HostedTaskIdentity, lease: DriverLease, *, placement: HostedPlacement,
                                  expected_execution_generation: int, expected_cancel_generation: int, reason: str,
                                  now: float | None = None) -> Mapping[str, JsonValue]:
+        """Defer an indeterminate task as retryable."""
         return self._defer(placement, identity, lease, "defer", expected_execution_generation,
                            expected_cancel_generation, reason=reason, now=now)
 
@@ -660,6 +675,9 @@ class SQLiteHostedRoomDriverRepository:
     def defer_unconfirmed_stop(self, identity: HostedTaskIdentity, lease: DriverLease, *, placement: HostedPlacement,
                                expected_execution_generation: int, expected_cancel_generation: int, reason: str,
                                now: float | None = None) -> Mapping[str, JsonValue]:
+        """Defer a stopping task its member never confirmed stopped, as retryable, never cancelled: lease first, then
+        the task must be ``stopping`` at both generations (``StaleTaskError('stopping task generation changed')``);
+        the same deferral replays with ``idempotent=True``."""
         return self._defer(placement, identity, lease, "defer_stopping", expected_execution_generation,
                            expected_cancel_generation, reason=reason, now=now)
 
@@ -680,6 +698,7 @@ class SQLiteHostedRoomDriverRepository:
     def requeue_deferred_task(self, identity: HostedTaskIdentity, lease: DriverLease, *, placement: HostedPlacement,
                               expected_execution_generation: int, expected_cancel_generation: int,
                               now: float | None = None) -> Mapping[str, JsonValue]:
+        """Return a deferred task to the queue."""
         now = clock(now)
         return self._generation_transition(
             placement, identity, lease, "requeue_deferred", expected_execution_generation, expected_cancel_generation,
@@ -689,6 +708,10 @@ class SQLiteHostedRoomDriverRepository:
     def reopen_deferred_task(self, identity: HostedTaskIdentity, lease: DriverLease, *, placement: HostedPlacement,
                              expected_execution_generation: int, expected_cancel_generation: int,
                              now: float | None = None) -> Mapping[str, JsonValue]:
+        """Return a deferred task to ``indeterminate`` at its same generations (its peer still owns that generation):
+        lease first, then ``deferred`` at both generations (``StaleTaskError('deferred task generation changed')``);
+        the result and terminal time clear and ``started_at`` and ``indeterminate_at`` become ``now``, so the
+        attempt's time limit counts from the retry."""
         now = clock(now)
         return self._generation_transition(
             placement, identity, lease, "reopen_deferred", expected_execution_generation, expected_cancel_generation,
@@ -697,6 +720,7 @@ class SQLiteHostedRoomDriverRepository:
     # Requeues a running attempt that was not admitted, under its exact lease; a NULL run lease generation reads 0.
     def requeue_not_admitted_task(self, attempt: TaskAttempt, *, placement: HostedPlacement,
                                   now: float | None = None) -> Mapping[str, JsonValue]:
+        """Return a running attempt the member never admitted to the queue."""
         now = clock(now)
 
         def replay(row: Row) -> dict[str, Any] | None:
@@ -711,6 +735,7 @@ class SQLiteHostedRoomDriverRepository:
     # Cancels a queued or deferred task; running work goes through ``begin_task_cancel``.
     def cancel_task(self, identity: HostedTaskIdentity, *, placement: HostedPlacement, cancel_id: str,
                     expected_cancel_generation: int, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Cancel a queued or deferred task directly."""
         now = clock(now)
 
         def guard(row: Row) -> None:
@@ -727,6 +752,7 @@ class SQLiteHostedRoomDriverRepository:
     # Moves a running or indeterminate task to ``stopping`` under the next cancel generation.
     def begin_task_cancel(self, identity: HostedTaskIdentity, *, placement: HostedPlacement, cancel_id: str,
                           expected_cancel_generation: int, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Request the two-phase stop of running work."""
         now = clock(now)
 
         def guard(row: Row) -> None:
@@ -741,6 +767,7 @@ class SQLiteHostedRoomDriverRepository:
     # Cancels a stopping task once its stop is acknowledged.
     def complete_task_cancel(self, identity: HostedTaskIdentity, *, placement: HostedPlacement, cancel_id: str,
                              expected_cancel_generation: int, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Complete an acknowledged stop."""
         now = clock(now)
 
         def guard(row: Row) -> None:
@@ -756,6 +783,10 @@ class SQLiteHostedRoomDriverRepository:
     # an attempt no longer running at its generations is left as it is.
     def mark_attempt_indeterminate(self, attempt: TaskAttempt, lease: DriverLease, *, placement: HostedPlacement,
                                    now: float | None = None) -> None:
+        """Mark exactly ``attempt`` indeterminate in one write, under ``lease`` (an active lease of the room, which need
+        not be the one the attempt ran under): the lease check (``StaleLeaseError``), then a task no longer
+        ``running`` at the attempt's generations is left as it is; else ``status='indeterminate'`` with
+        ``indeterminate_at`` at ``now``, and the work-record capture."""
         now = clock(now)
         identity = attempt.identity
 
@@ -773,6 +804,7 @@ class SQLiteHostedRoomDriverRepository:
 
     # Marks running tasks of other leases indeterminate and lists the room's queued and indeterminate tasks.
     def recover_room(self, lease: DriverLease, *, placement: HostedPlacement, now: float | None = None) -> RoomRecovery:
+        """Mark running tasks of other leases indeterminate and read the queued and indeterminate identities."""
         now = clock(now)
         foreign_running = f"room_id=? AND status='running' AND NOT ({_RUN_FENCE})"
         fence = (lease.room_id, *_run_fence(lease))
@@ -797,6 +829,7 @@ class SQLiteHostedRoomDriverRepository:
     def prune_published_terminal_tasks(self, *, placement: HostedPlacement, room_id: str, now: float | None = None,
                                        retention_seconds: float = TERMINAL_TASK_RETENTION_SECONDS,
                                        retain: int = MAX_RETAINED_TERMINAL_TASKS) -> int:
+        """Delete published terminal tasks past the retention and count bounds; returns the deleted count."""
         now = clock(now)
 
         def _txn(conn: sqlite3.Connection) -> int:
@@ -827,6 +860,8 @@ class SQLiteHostedRoomDriverRepository:
     # ── reads ───────────────────────────────────────────────────────────────
 
     def get_task(self, identity: HostedTaskIdentity, *, placement: HostedPlacement) -> Mapping[str, JsonValue]:
+        """One task view; ``TaskConflictError`` for a missing task, another turn or a stored payload that fails its
+        check."""
         def _read(conn: sqlite3.Connection) -> dict[str, Any]:
             return _task_from_row(_load_task(conn, identity))
         with translated():
@@ -834,6 +869,7 @@ class SQLiteHostedRoomDriverRepository:
 
     def list_tasks(self, *, placement: HostedPlacement, room_id: str,
                    status: TaskStatus | None = None) -> tuple[Mapping[str, JsonValue], ...]:
+        """The room's tasks in ``(source_event_seq, created_at, task_id)`` order, optionally of one status."""
         def _read(conn: sqlite3.Connection) -> tuple[dict[str, Any], ...]:
             return tuple(_task_from_row(row) for row in _tasks_in_order(conn, room_id, status))
         with translated():
@@ -841,6 +877,8 @@ class SQLiteHostedRoomDriverRepository:
 
     def room_task_summary(self, *, placement: HostedPlacement, room_id: str,
                           statuses: Collection[str]) -> tuple[Mapping[str, int], tuple[Mapping[str, JsonValue], ...]]:
+        """``({status: count}, the tasks in ``statuses`` in ``list_tasks`` order)`` for one room from one read: every
+        status is counted, only the asked ones are read as task views."""
         statuses = tuple(statuses)
 
         def _read(conn: sqlite3.Connection) -> tuple[dict[str, int], tuple[dict[str, Any], ...]]:
@@ -866,6 +904,8 @@ class SQLiteHostedRoomDriverRepository:
 
     def room_change_rows(self, *, placement: HostedPlacement,
                          statuses: Collection[str] = SHOWN_TASK_STATUSES) -> Mapping[str, RoomChangeRows]:
+        """Each live room of the placement by ``room_id``, with its ``RoomChangeRows`` over the tasks in ``statuses``;
+        disbanded rooms are left out, and a placement holding no rooms answers no rows."""
         statuses = tuple(statuses)
 
         # Each room's rows are read through the status index (``room_id, status`` prefix) and sorted here: an
@@ -897,6 +937,7 @@ class SQLiteHostedRoomDriverRepository:
     # The task bound to this thread and turn, or None.
     def get_task_for_turn(self, identity: HostedTaskIdentity, *,
                           placement: HostedPlacement) -> Mapping[str, JsonValue] | None:
+        """The task bound to the identity's thread and turn, whatever its task id, or None."""
         def _read(conn: sqlite3.Connection) -> dict[str, Any] | None:
             row = conn.execute(
                 """SELECT * FROM hosted_room_driver_tasks

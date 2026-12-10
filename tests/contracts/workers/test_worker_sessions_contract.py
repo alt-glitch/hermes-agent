@@ -1,4 +1,4 @@
-"""Contract suite for the worker session family (``persistence.workers.sessions.WorkerSessionVerbs``).
+"""Contract suite for the worker session family (``SQLiteWorkerExecutionRepository``).
 
 Each verb is driven through ``worker_executions`` by a registered worker on its own session, and each write is read back through the owning capability's public reads (sessions, messages, usage), which proves it reached the tables every other reader uses. The receipt transaction itself is pinned in ``test_worker_receipt_contract.py``.
 """
@@ -15,9 +15,6 @@ from persistence.conversation.messages import NewMessage
 from persistence.conversation.sessions import END_REASON_COMPRESSION, NewSession, SessionLifecycleStatus, SessionLineageKind, TitleSource
 from persistence.core.errors import CompressionClosed, TurnLeaseLost
 from persistence.workers.sessions import RowAnnotation, WorkerActivity, WorkerAppendResult, WorkerBillingRoute, WorkerTitleResult
-from tests.contracts._reference._authority import InjectedFailure, authority_state
-from tests.contracts._reference.workers.receipt import WRITE_FAILPOINT
-from tests.contracts.conftest import require_failpoints
 from tests.contracts.workers._support import SESSION, assistant, begin_epoch, ident, last_sequence, refused, register, seed, user
 
 OTHER = SessionId("sess-other")
@@ -416,13 +413,3 @@ def test_transcript_rows_keep_the_stored_content_encoding(backend, scope_a):
     worker = _Worker(backend, scope_a)
     worker.append_transcript(messages=[assistant("before\ud800after"), assistant([{"type": "text", "text": "x"}])])
     assert [r.content for r in worker.store.messages.read_transcript(SESSION)] == ["before\ufffdafter", [{"type": "text", "text": "x"}]]
-
-
-def test_a_crash_between_the_session_write_and_its_receipt_publishes_nothing(backend, scope_a):
-    require_failpoints(backend)
-    worker = _Worker(backend, scope_a)
-    authority_state(backend, scope_a).failpoints.arm(WRITE_FAILPOINT)
-    with pytest.raises(InjectedFailure):
-        worker.set_session_title(sequence=1, title="Half", source=TitleSource.USER)
-    assert worker.store.sessions.get(SESSION).title is None
-    assert worker.set_session_title(sequence=1, title="Half", source=TitleSource.USER) == WorkerTitleResult(value=True)

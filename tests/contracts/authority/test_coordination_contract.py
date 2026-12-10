@@ -1,4 +1,4 @@
-"""Executable contract suite for the compression lock and the handoff verbs of ``CoordinationRepository``.
+"""Executable contract suite for the compression lock and the handoff verbs of ``SQLiteCoordinationRepository``.
 
 Backend cases run a real assembled backend from the shared fixture. Contested cases require ``transactional_claims``, race contenders on threads (``run_concurrently``), collect every outcome and assert the exact partition (one winner, typed losers). The cross-process cases at the end re-prove the partitions under real process contention on backends declaring ``cross_process``. The delegation ledger is pinned in ``test_delegation_ledger_contract.py``, the obligation ledger in ``test_delivery_ledger_contract.py``.
 """

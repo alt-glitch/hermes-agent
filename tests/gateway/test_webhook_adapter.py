@@ -1295,7 +1295,6 @@ class TestMultiplexProfileWebhookAuthentication:
         skills/ dir (#67277). Before the fix the lookup ran with no profile
         scope, so it scanned the launch profile and logged "Skill not found".
         """
-        import agent.skill_commands as sc_mod
 
         worker = tmp_path / "profiles" / "worker"
         skill_dir = worker / "skills" / "worker-only"
@@ -1336,13 +1335,10 @@ class TestMultiplexProfileWebhookAuthentication:
             "Content-Type": "application/json",
             "X-Hub-Signature-256": _github_signature(body, route_secret),
         }
-        with (
-            patch.object(sc_mod, "_skill_commands_by_key", {}),
-        ):
-            async with TestClient(TestServer(self._app(adapter))) as cli:
-                resp = await cli.post("/p/worker/webhooks/gh", data=body, headers=headers)
-                assert resp.status == 202
-                await asyncio.sleep(0.05)
+        async with TestClient(TestServer(self._app(adapter))) as cli:
+            resp = await cli.post("/p/worker/webhooks/gh", data=body, headers=headers)
+            assert resp.status == 202
+            await asyncio.sleep(0.05)
         assert len(seen) == 1
         assert seen[0][0] == "worker"
         assert "Body of worker-only." in seen[0][1]

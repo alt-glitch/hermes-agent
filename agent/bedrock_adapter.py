@@ -1591,13 +1591,13 @@ def _extract_provider_from_arn(arn: str) -> str:
 
 
 # --- Bedrock model context lengths ---
-# Static fallback when the live probe is unavailable (agent/model_metadata.py). Keys match by longest
+# Static fallback when the live probe is unavailable (providers/metadata/resolve.py). Keys match by longest
 # substring, so versioned entries win over the generic "anthropic.claude-opus-4".
 
 BEDROCK_CONTEXT_LENGTHS: dict[str, int] = {
     # https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-xai-grok-4-6.html
     "xai.grok-4.6": 500_000,
-    # Anthropic Claude: 1M GA vs 200K. The 1M entries must match agent/model_metadata.py
+    # Anthropic Claude: 1M GA vs 200K. The 1M entries must match providers/metadata/table.py
     # DEFAULT_CONTEXT_LENGTHS or context compresses early — Opus 5 reached that table and not this
     # one, so the offline path resolved 128K for a 1M model (#74263); the pairing is now tested.
     **dict.fromkeys((
@@ -1658,7 +1658,7 @@ def probe_bedrock_context_length(model_id: str, region: str) -> Optional[int]:
     """Discover a model's real context window by provoking a length error — the only authoritative source
     ("prompt is too long: 1300032 tokens > 1000000 maximum"); length validation runs before inference so the
     probe costs nothing. An accepted tier is a safe lower bound; None (no creds/network/unparseable) → static table."""
-    from agent.model_metadata import parse_context_limit_from_error
+    from providers.metadata import parse_context_limit_from_error
     try:
         client = _get_bedrock_runtime_client(region, model_id)
     except Exception as exc:  # boto3 missing / credential resolution failure
@@ -1697,7 +1697,7 @@ def bedrock_static_context_length(model_id: str) -> Optional[int]:
     family = _CATALOG_FAMILY_ID_RE.search(lowered)
     if family is None:
         return None
-    from agent.model_metadata import DEFAULT_CONTEXT_LENGTHS, _longest_key_match
+    from providers.metadata import DEFAULT_CONTEXT_LENGTHS, longest_key_match as _longest_key_match
     hit = _longest_key_match(DEFAULT_CONTEXT_LENGTHS, family.group(1))
     return hit[1] if hit else None
 
@@ -1748,7 +1748,7 @@ def get_bedrock_context_length(model_id: str, region: str = "", probe: bool = Tr
 # (#114476). System-defined `inference-profile/us.anthropic...` ARNs embed the model id and need no
 # lookup. The ARN's own region (field 4) is authoritative for the control-plane call: the runtime
 # region / base_url may differ, and an empty region must not skip the lookup because the
-# production caller (agent/model_metadata.py::_resolve_bedrock_context_length) passes none.
+# production caller (providers/metadata/resolve.py::_bedrock) passes none.
 _APPLICATION_PROFILE_ARN_RE = re.compile(r":application-inference-profile/")
 _ARN_REGION_RE = re.compile(r"^arn:[^:]+:bedrock:([a-z0-9-]+):", re.IGNORECASE)
 _inference_profile_model_cache: dict[str, str] = {}

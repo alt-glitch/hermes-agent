@@ -5,7 +5,7 @@ from typing import Any
 
 from hermes_cli.version_info import hermes_user_agent
 from providers import register_provider
-from providers.base import LazyHeaders, ProviderProfile
+from providers.base import ATTRIBUTION_HEADERS, LazyHeaders, ProviderProfile
 
 
 class FireworksProfile(ProviderProfile):
@@ -34,8 +34,7 @@ fireworks = FireworksProfile(
     # Attribution headers (canonical Hermes set); via default_headers so they
     # survive switch_model and credential rotation.
     default_headers=LazyHeaders({
-        "HTTP-Referer": "https://hermes-agent.nousresearch.com",
-        "X-Title": "Hermes Agent",
+        **ATTRIBUTION_HEADERS,
         "User-Agent": lambda: hermes_user_agent("HermesAgent"),
     }),
     default_aux_model="accounts/fireworks/models/glm-5p2",

@@ -1,4 +1,4 @@
-"""``lineage_adoption.adopt_session_lineage`` over two reference stores: the donor's compression lineage imported into the adopting store and the donor segments retired.
+"""``lineage_adoption.adopt_session_lineage`` over two profile stores: the donor's compression lineage imported into the adopting store and the donor segments retired.
 """
 
 from __future__ import annotations

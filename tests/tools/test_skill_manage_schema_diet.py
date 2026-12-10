@@ -11,7 +11,9 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from tools.skill_manager_tool import SKILL_MANAGE_SCHEMA
+from tools.specs import family_schemas
+
+SKILL_MANAGE_SCHEMA = family_schemas("skills")["skill_manage"]
 
 
 class TestSkillManageSchemaDiet(unittest.TestCase):

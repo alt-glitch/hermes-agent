@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 
 import pytest
+from tests._fixtures.skills_root import skills_root_at
 
 
 @pytest.fixture
@@ -207,7 +208,7 @@ def test_pinned_skill_is_never_touched(curator_env):
     data["precious"]["last_used_at"] = super_old
     data["precious"]["created_at"] = super_old
     data["precious"]["pinned"] = True
-    u.save_usage(data)
+    u._usage_file().write_text(json.dumps(data), encoding="utf-8")
 
     counts = c.apply_automatic_transitions()
     assert counts["archived"] == 0
@@ -231,7 +232,7 @@ def _backdate(u, name: str, days: int, *, use_count: int = 1):
     data[name]["last_used_at"] = ts if use_count else None
     data[name]["last_activity_at"] = ts if use_count else None
     data[name]["use_count"] = use_count
-    u.save_usage(data)
+    u._usage_file().write_text(json.dumps(data), encoding="utf-8")
 
 
 
@@ -254,7 +255,7 @@ def _write_cron_job(home: Path, skill_ref: str, monkeypatch):
     import json
 
     from tools import skills_tool
-    monkeypatch.setattr(skills_tool, "SKILLS_DIR", home / "skills")
+    skills_root_at(home / "skills")
 
     cron_dir = home / "cron"
     cron_dir.mkdir(parents=True, exist_ok=True)
@@ -455,7 +456,7 @@ def test_prune_builtins_still_archives_bundled_via_deterministic_pass(
     data["bundled-fixture"]["last_used_at"] = super_old
     data["bundled-fixture"]["created_at"] = super_old
     data["bundled-fixture"]["use_count"] = 1
-    u.save_usage(data)
+    u._usage_file().write_text(json.dumps(data), encoding="utf-8")
 
     # Eligible for the deterministic walk...
     names = set(u.list_agent_created_skill_names())
@@ -500,7 +501,7 @@ def test_protected_builtin_never_archived_even_when_stale(curator_env, monkeypat
     data = u.load_usage()
     data[name] = u._empty_record()
     data[name]["last_used_at"] = super_old
-    u.save_usage(data)
+    u._usage_file().write_text(json.dumps(data), encoding="utf-8")
 
     counts = c.apply_automatic_transitions()
     assert counts["archived"] == 0
@@ -525,7 +526,7 @@ def test_preseeded_never_used_builtin_is_reanchored_not_staled(curator_env, monk
     super_old = (datetime.now(UTC) - timedelta(days=365)).isoformat()
     data = u.load_usage()
     data["bundled-helper"] = {**u._empty_record(), "created_at": super_old, "state": u.STATE_STALE}
-    u.save_usage(data)
+    u._usage_file().write_text(json.dumps(data), encoding="utf-8")
 
     t0 = datetime.now(UTC)
     counts = c.apply_automatic_transitions(now=t0)

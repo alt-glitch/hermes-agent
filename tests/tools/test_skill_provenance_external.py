@@ -31,9 +31,7 @@ def external_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(home))
 
     from agent import skill_utils
-    skill_utils._external_dirs_cache_clear()
     yield home
-    skill_utils._external_dirs_cache_clear()
 
 
 def _write_local_skill(home, name: str):

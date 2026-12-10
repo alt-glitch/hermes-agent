@@ -26,7 +26,6 @@ __all__ = [
     "WorkerBillingRoute",
     "WorkerMessage",
     "WorkerSessionCreate",
-    "WorkerSessionVerbs",
     "WorkerTitleResult",
 ]
 
@@ -130,77 +129,3 @@ class WorkerAppendResult:
     annotations: tuple[RowAnnotation, ...]
 
 
-class WorkerSessionVerbs(Protocol):
-    """The worker session operations; each runs the receipt transaction of :mod:`persistence.workers.executions` on the worker's session ``session_id``."""
-
-    def set_session_title(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, title: str | None, source: TitleSource) -> WorkerTitleResult:
-        """``session.title`` with ``{"title", "source"}``: the title store's write under provenance precedence; a refusal of the title store is the receipt ``value`` False with ``error`` and ``title_candidate``, not an error."""
-        ...
-
-    def set_session_title_source(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, source: TitleSource) -> bool:
-        """``session.title_source`` with ``{"source"}``: overwrite the provenance of a titled session; False when untitled."""
-        ...
-
-    def next_session_title(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, base_title: str) -> str:
-        """``session.next_title`` with ``{"base_title"}``: ``base_title`` must be the session's title or the ``title_candidate`` of a receipt of a running execution on the session (``permission_denied``); answers ``base`` when no stored title equals it or starts ``"base #"``, else ``"base #N"`` one past the highest number (at least 2). No row changes."""
-        ...
-
-    def touch_session_activity(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, activity: WorkerActivity) -> None:
-        """``session.activity``: stamp and bounded labels move together, only when the stamp moves strictly forward."""
-        ...
-
-    def clear_session_activity(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int) -> None:
-        """``session.activity_clear``: description ``""`` and provenance ``unknown``; the stamp stays."""
-        ...
-
-    def set_session_billing_route(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, route: WorkerBillingRoute) -> None:
-        """``session.billing_route``: provider and base URL replaced, ``billing_mode`` kept when ``None``. The stored system prompt is not touched."""
-        ...
-
-    def set_latest_user_api_content(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, content: JsonValue, api_content: str) -> int:
-        """``session.api_content``: ``api_content`` (surrogates scrubbed) on the newest active user row when its stored content equals ``content`` encoded; the rows changed, 0 or 1."""
-        ...
-
-    def set_message_api_content(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, row_id: MessageId, content: JsonValue, api_content: str) -> int:
-        """``session.message_api_content``: as ``set_latest_user_api_content`` on the active user row ``row_id`` of this session; ``row_id`` a positive int."""
-        ...
-
-    def set_user_message_content(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, row_id: MessageId, content: JsonValue, display_metadata: Optional[Mapping[str, JsonValue]] = None) -> int:
-        """``session.user_content``: rewrite the content of the active user row ``row_id`` of this session; the rows changed, 0 or 1. With ``display_metadata`` (sent as the payload key ``display_metadata``) it is merge-patched into the row's display metadata (its keys win, a ``None`` value removes the key, other keys stay) and its ``api_content`` cleared; a payload key other than ``row_id``, ``content`` and ``display_metadata`` is ``invalid_params``."""
-        ...
-
-    def create_session(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, **fields: Unpack[WorkerSessionCreate]) -> SessionId:
-        """``session.create``: the row must exist with the same ``source`` and every non-None identity facet equal to the stored one (``permission_denied``); text keys must be strings and ``model_config`` keys within the constructor set (``invalid_params``). The keep-existing upsert fills unset facets (a retired id is ``not_found``); on an owner-reserved child row (``_delegate_from``) the constructor keys merge beside the marker. Returns ``session_id``."""
-        ...
-
-    def end_session(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, end_reason: str) -> None:
-        """``session.end``: end with a non-empty ``end_reason`` unless already ended."""
-        ...
-
-    def session_lifecycle(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int) -> SessionLifecycleStatus:
-        """``session.lifecycle``: the status the newest row of any visibility implies, ``empty`` without rows."""
-        ...
-
-    def set_session_system_prompt(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, system_prompt: str | None) -> None:
-        """``session.prompt``: replace the stored prompt snapshot (``None`` clears)."""
-        ...
-
-    def patch_session_sidecars(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, patch: Mapping[str, JsonValue]) -> None:
-        """``session.sidecars``: merge ``patch`` (keys within :data:`persistence.workers.vocabulary.SIDECAR_KEYS`, ``None`` deletes) into ``model_config``."""
-        ...
-
-    def set_session_tool_pin(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, tool_pin: ToolPin | None) -> None:
-        """``session.tools`` with ``{"tool_names"}``: ``None`` clears; a list of 1..256-character names, or a mapping with ``version`` (str) and ``tools`` (list) and an optional ``delegation_backend`` (str of at most 64), encoding to at most 4 MiB."""
-        ...
-
-    def latest_conversation_role(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int) -> str | None:
-        """``session.tail_role``: the role of the newest active row that is not ``session_meta`` or ``system``."""
-        ...
-
-    def message_role(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, row_id: int) -> str | None:
-        """``session.row_role``: the role of active row ``row_id`` of this session, else ``None``; ``row_id`` an int."""
-        ...
-
-    def append_transcript(self, *, epoch: AuthorityEpoch, execution_id: WorkerExecutionId, session_id: SessionId, generation: ExecutionGeneration, sequence: int, messages: Sequence[WorkerMessage], **options: Unpack[TranscriptAppendOptions]) -> WorkerAppendResult:
-        """``transcript.append`` with ``{"messages"[, "turn_lease_holder"]}``: at most 1000 dicts within :data:`persistence.workers.vocabulary.WORKER_MESSAGE_FIELDS` with role user, assistant, system or tool (``invalid_params``); a ``_row_id`` outside this transcript is ``permission_denied``; then the transcript append with its write guards (``TurnLeaseLost``, ``CompressionInProgress``, ``CompressionClosed``). Backend lease reclaim: a stale compression lock or turn lease whose holder process is dead is deleted inside the append guard."""
-        ...

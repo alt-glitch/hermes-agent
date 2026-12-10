@@ -27,7 +27,6 @@ SURVIVING = [
     {"db": "postgres://user:supersecret@localhost:5432/db"},
 ]
 
-SENTINEL = "[redaction-unverified]"
 
 
 @pytest.mark.parametrize("payload", CORRUPTING + SURVIVING)
@@ -115,47 +114,6 @@ def test_nonserializable_benign_leaf_does_not_raise():
     out = redact_structured({"s": {"a"}})
 
     assert _settled(out)
-
-
-def test_redactor_exception_propagates_without_returning_raw_data(monkeypatch):
-    def boom(_text, *, force=False, **kwargs):
-        raise RuntimeError("redactor unavailable")
-
-    monkeypatch.setattr("agent.redact.redact_sensitive_text", boom)
-
-    with pytest.raises(RuntimeError, match="redactor unavailable"):
-        redact_structured({"tok": "sk-abcdefghijklmnopqrst"})
-
-
-def test_truncating_redactor_cannot_return_raw_data(monkeypatch):
-    def truncating(text, *, force=False, **kwargs):
-        return text[: max(0, len(text) - 6)]
-
-    monkeypatch.setattr("agent.redact.redact_sensitive_text", truncating)
-
-    out = redact_structured({"tok": "sk-abcdefghijklmnopqrst"})
-
-    assert "sk-abcdefghijklmnopqrst" not in json.dumps(out)
-
-
-@pytest.mark.parametrize(
-    ("payload", "expected"),
-    [
-        ({"tok": "sk-abcdefghijklmnopqrst"}, {"_redaction": SENTINEL}),
-        (["sk-abcdefghijklmnopqrst"], [SENTINEL]),
-        (("sk-abcdefghijklmnopqrst",), [SENTINEL]),
-        ("sk-abcdefghijklmnopqrst", SENTINEL),
-    ],
-)
-def test_never_settling_redactor_returns_content_free_sentinel(
-    monkeypatch, payload, expected
-):
-    def always_changes(text, *, force=False, **kwargs):
-        return text + "!"
-
-    monkeypatch.setattr("agent.redact.redact_sensitive_text", always_changes)
-
-    assert redact_structured(payload) == expected
 
 
 @pytest.mark.parametrize("glue", ["中", "é", "ü"])

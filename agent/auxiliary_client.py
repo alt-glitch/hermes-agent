@@ -52,6 +52,8 @@ from agent.codex_headers import (
 )
 from agent.codex_runtime import _codex_event_has_content
 from agent.sdk_transform_bypass import bypass_chat_sdk_request_transform
+from providers.base import ATTRIBUTION_HEADERS
+from providers.table import canonical_id
 
 # `openai.OpenAI` is imported lazily (~240 ms cold); `OpenAI` below is a proxy
 # so in-module calls, `auxiliary_client.OpenAI` reads and
@@ -133,7 +135,7 @@ from agent.credential_pool_model_cooldowns import pool_failure_reason
 from agent.credential_pool_plugin import external_process_client_credentials, main_pool_row
 from agent.custom_entry_pool import builtin_pool_address, custom_header_name, entry_scoped_pool, pool_for_aux_provider, runtime_header_name
 from agent.message_metadata import data_use_requirement, without_data_use
-from agent.model_metadata import MINIMUM_CONTEXT_LENGTH, get_model_context_length
+from providers.metadata import MINIMUM_CONTEXT_LENGTH, get_model_context_length
 from tools.connectors.data_use import bind_session_data_use, session_data_use
 from hermes_cli.config import get_hermes_home
 from hermes_cli.auth import has_usable_secret
@@ -551,24 +553,6 @@ _LOCAL_SERVER_ALIASES = {
     "llama.cpp": "custom", "llama-cpp": "custom",
 }
 
-_ALIAS_TABLES: dict[str, tuple[int, dict[str, str]]] = {}  # home key -> (registry generation, table)
-
-
-def _provider_alias_table() -> dict[str, str]:
-    """The alias table the main provider path resolves against (hermes_cli.auth), per home and registry
-    generation: plugin aliases are per home. A hand-copied mirror rots silently (#106010); local-server
-    names stay in: they guard the /v1 tail and the custom-branch no-key-borrow rule."""
-    from providers import bound_registry_key
-    home, generation = bound_registry_key()
-    cached = _ALIAS_TABLES.get(home)
-    if cached is None or cached[0] != generation:
-        cached = (generation, dict(_LOCAL_SERVER_ALIASES))
-        with contextlib.suppress(Exception):
-            from hermes_cli.auth import _plugin_aliases
-            cached[1].update(_plugin_aliases())
-        _ALIAS_TABLES[home] = cached
-    return cached[1]
-
 def _normalize_aux_provider(provider: Optional[str]) -> str:
     normalized = (provider or "auto").strip().lower()
     if normalized.startswith("custom:"):
@@ -584,7 +568,7 @@ def _normalize_aux_provider(provider: Optional[str]) -> str:
         if not main_prov or main_prov in {"auto", "main"}:
             return "custom"
         normalized = main_prov
-    return _provider_alias_table().get(normalized, normalized)
+    return canonical_id(normalized)
 
 
 # Sentinel from _fixed_temperature_for_model(): callers strip ``temperature`` entirely.
@@ -626,7 +610,7 @@ def _is_codex_gpt54_or_gpt55(model: Optional[str], provider: Optional[str] = Non
     bare = _codex_route_bare_model(model, provider)
     if bare is None:
         return False
-    from agent.model_metadata import CODEX_CONTEXT_VARIANT_SUFFIX
+    from providers.metadata import CODEX_CONTEXT_VARIANT_SUFFIX
     if bare.endswith(CODEX_CONTEXT_VARIANT_SUFFIX):  # an opted-in large window keeps the global threshold
         return False
     if "astra" in bare:
@@ -875,8 +859,7 @@ _PROVIDERS_WITHOUT_VISION: frozenset = frozenset({"kimi-coding-cn"})
 
 # OpenRouter app attribution (always sent). `X-Title` is what the dashboard reads.
 _OR_HEADERS_BASE = {
-    "HTTP-Referer": "https://hermes-agent.nousresearch.com",
-    "X-Title": "Hermes Agent",
+    **ATTRIBUTION_HEADERS,
     "X-OpenRouter-Categories": "productivity,cli-agent",
 }
 
@@ -939,8 +922,7 @@ from hermes_cli.version_info import hermes_user_agent
 
 
 def _ai_gateway_headers() -> dict[str, str]:
-    return {"HTTP-Referer": "https://hermes-agent.nousresearch.com", "X-Title": "Hermes Agent",
-            "User-Agent": hermes_user_agent("HermesAgent")}
+    return {**ATTRIBUTION_HEADERS, "User-Agent": hermes_user_agent("HermesAgent")}
 
 # Nous Portal attribution tags, built per call. They come from agent.portal_tags so the client=
 # marker tracks the canonical base version — never inline a literal here.
@@ -4488,7 +4470,7 @@ def _to_async_client(sync_client, model: str, is_vision: bool = False):
     else:
         # Provider for the profile-header fallback is inferred from the hostname.
         try:
-            from agent.model_metadata import _infer_provider_from_url
+            from providers.metadata import infer_provider_from_url as _infer_provider_from_url
             inferred = _infer_provider_from_url(sync_base_url) or ""
         except Exception:
             inferred = ""

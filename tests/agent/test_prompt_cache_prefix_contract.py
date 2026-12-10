@@ -93,12 +93,12 @@ def test_tool_rounds_and_follow_up_turns_only_append(caching_route):
 
 
 def test_skill_turn_keeps_its_scaffold_bytes_across_the_tool_loop(caching_route):
-    from agent.skill_commands import build_skill_invocation_message, scan_skill_commands
+    from agent.skill_commands import build_skill_invocation_message, get_skill_commands
 
     srv, home = caching_route
     srv.push(ToolCall("terminal", {"command": "echo one"}), ToolCall("terminal", {"command": "echo two"}),
              Text("done"))
-    scan_skill_commands()
+    get_skill_commands()
     message = build_skill_invocation_message("/demo", "do the thing", task_id="t")
     assert message and SKILL_BODY.strip() in message
     agent = _agent(srv, home)

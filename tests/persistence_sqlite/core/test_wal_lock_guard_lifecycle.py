@@ -34,18 +34,21 @@ def _foreign_exclusive_ok(path: str) -> bool:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
 
 
-def test_reopened_writer_is_guarded_again(tmp_path, monkeypatch):
+def test_reopened_writer_is_guarded_while_it_serves_and_closed_after(tmp_path, monkeypatch):
     pin_wal(monkeypatch)
     db = make_db(tmp_path / "state.db", "s", "seed")
     require_wal(db)
     db.close()
-    append_message(db, "s", role="user", content="after close")  # #94736 teardown/worker reopen
-    try:
-        assert db._conn is not None and db._wal_lock_guard, "reopen returned an unguarded writer"
-        assert not _foreign_exclusive_ok(str(db.db_path))
-    finally:
-        db.close()
-    assert _foreign_exclusive_ok(str(db.db_path))  # a true last close lifts the guard
+    seen = []
+
+    def write(conn):
+        seen.append((db._conn is conn, bool(db._wal_lock_guard), _foreign_exclusive_ok(str(db.db_path))))
+
+    db._execute_write(write)  # #94736 teardown/worker reopen
+    assert seen == [(True, True, False)], "reopen served an unguarded writer"
+    # Nobody owns a closed holder: the straggler's connection closes with its write and lifts the guard.
+    assert db._conn is None
+    assert _foreign_exclusive_ok(str(db.db_path))
 
 
 def test_guard_never_outlives_the_handle_under_fd_reuse(tmp_path, monkeypatch):

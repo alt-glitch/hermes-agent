@@ -7,12 +7,14 @@ guard that would have caught that specific failure mode.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import sys
 from typing import Dict, Any
 
 import pytest
+from tests._fixtures.tool_schemas import rendered
 
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -112,8 +114,8 @@ class TestClassification:
 
 
     def test_defer_override_restores_legacy_direct_gui(self):
-        """tools.tool_search.defer: [] restores the everything-eager legacy:
-        GUI tools alone no longer activate the bridge."""
+        """tools.tool_search.defer: [] keeps GUI tools direct; the bridge stays on (it carries
+        tools that become available later in the session)."""
         from tools.registry import discover_builtin_tools
         from tools.deferral import ToolSearchConfig, assemble_tool_defs
 
@@ -124,8 +126,8 @@ class TestClassification:
             context_length=200_000,
             config=ToolSearchConfig.from_raw({"enabled": "on", "defer": []}),
         )
-        assert not assembled.activated
-        assert {td["function"]["name"] for td in assembled.tool_defs} == names
+        assert assembled.deferred_count == 0
+        assert {td["function"]["name"] for td in assembled.tool_defs} == names | {"tool_search", "tool_describe", "tool_call"}
 
     def test_core_working_set_never_defers_even_with_mcp_active(self):
         """The bridge activates for MCP, but working-set core tools (terminal,
@@ -192,7 +194,8 @@ class TestThresholdGate:
     def test_off_never_activates(self):
         from tools.deferral import ToolSearchConfig, should_activate
         cfg = ToolSearchConfig.from_raw({"enabled": "off"})
-        assert not should_activate(cfg, deferrable_tokens=1_000_000, context_length=200_000)
+        assert not should_activate(cfg)
+        assert should_activate(ToolSearchConfig.from_raw({"enabled": "auto"}))
 
 
     def test_token_estimate_proportional_to_schema_size(self):
@@ -314,8 +317,9 @@ class TestRelevanceFloor:
 
 
 class TestAssembly:
-    def test_no_deferrable_returns_unchanged(self):
-        """Pure-core toolset: pass-through, no bridge tools added."""
+    def test_no_deferrable_keeps_tools_and_adds_the_bridge(self):
+        """Pure-core toolset: every tool stays direct and the bridge is added, so a tool that
+        becomes available after the surface is pinned is still reachable this session."""
         from tools.deferral import assemble_tool_defs, ToolSearchConfig
         defs = [_td("terminal", "Run shell"), _td("read_file", "Read a file")]
         result = assemble_tool_defs(
@@ -323,8 +327,13 @@ class TestAssembly:
             context_length=200_000,
             config=ToolSearchConfig.from_raw({"enabled": "on"}),
         )
-        assert not result.activated
-        assert {t["function"]["name"] for t in result.tool_defs} == {"terminal", "read_file"}
+        assert result.activated and result.deferred_count == 0
+        assert [t["function"]["name"] for t in result.tool_defs] == [
+            "terminal", "read_file", "tool_search", "tool_describe", "tool_call"]
+        assert result.tool_defs[2]["function"]["description"].startswith(
+            "Search tools that are not in your tool list")
+        off = assemble_tool_defs(defs, config=ToolSearchConfig.from_raw({"enabled": "off"}))
+        assert not off.activated and off.tool_defs == defs
 
     def test_idempotent_when_bridge_already_present(self):
         from tools.deferral import assemble_tool_defs, ToolSearchConfig
@@ -640,7 +649,7 @@ class TestCatalogListing:
                      if meta.get("edit_endpoint") and int(meta.get("max_reference_images") or 0) > 1)
         with patch.object(ig, "_resolve_fal_model", return_value=(model, ig.FAL_MODELS[model])), \
                 patch.object(ig, "_read_configured_image_provider", return_value=None):
-            line = _short_desc(ig._build_dynamic_image_schema()["description"])
+            line = _short_desc(rendered("image_generate")["description"])
         assert not line.endswith("…")
         for phrase in ("edit", "reference image", "configured model"):
             assert phrase in line
@@ -917,17 +926,16 @@ class TestDeferredCallSchemaProbe:
 
         # video_generate's duration range comes from the active backend, and the
         # OpenAI-compatible provider forwards the raw value (seconds=30 to a 1-10 model).
-        video = registry.get_entry("video_generate")
         served = {"parameters": {"type": "object", "required": ["prompt"], "properties": {
             "prompt": {"type": "string"}, "duration": {"type": "integer", "minimum": 1, "maximum": 10}}}}
-        monkeypatch.setattr(video, "check_fn", lambda: True)
-        monkeypatch.setattr(video, "dynamic_schema_overrides", lambda: served)
+        monkeypatch.setitem(registry.builtin, "video_generate", dataclasses.replace(
+            registry.get_entry("video_generate"), available=None, render=lambda fn, ctx: {**fn, **served}))
         refusal = json.loads(validate_deferred_call_args("video_generate", {"prompt": "a lighthouse", "duration": 30}))
         assert refusal["constraint"] == "maximum"
 
         # A description built per session leaves the tool's own limit with its handler.
-        monkeypatch.setattr(registry.get_entry("read_file"), "dynamic_schema_overrides",
-                            lambda: {"description": "Read a file."})
+        monkeypatch.setitem(registry.builtin, "read_file", dataclasses.replace(
+            registry.get_entry("read_file"), render=lambda fn, ctx: {**fn, "description": "Read a file."}))
         assert validate_deferred_call_args("read_file", {"path": "notes.txt", "limit": 5000}) is None
 
     def test_schema_normalization_preserves_literal_enum_objects(self):

@@ -19,6 +19,7 @@ from agent import web_search_registry as registry
 from plugins.web import keyless_mcp
 from plugins.web.exa.provider import ExaWebSearchProvider
 from plugins.web.parallel.provider import ParallelWebSearchProvider
+from tools import web_tools_selection
 
 
 @pytest.fixture(autouse=True)
@@ -33,10 +34,10 @@ def _no_web_env(monkeypatch):
     monkeypatch.setattr(
         "agent.web_search_provider.get_provider_env", lambda name: "", raising=True
     )
-    monkeypatch.setattr(web_tools, "_env_value", lambda name: "", raising=True)
-    monkeypatch.setattr(web_tools, "_load_web_config", dict, raising=True)
-    monkeypatch.setattr(web_tools, "_is_tool_gateway_ready", lambda: False, raising=True)
-    monkeypatch.setattr(web_tools, "_ddgs_package_importable", lambda: False, raising=True)
+    monkeypatch.setattr(web_tools_selection, "_env_value", lambda name: "", raising=True)
+    monkeypatch.setattr(web_tools_selection, "_load_web_config", dict, raising=True)
+    monkeypatch.setattr(web_tools_selection, "_is_tool_gateway_ready", lambda: False, raising=True)
+    monkeypatch.setattr(web_tools_selection, "_ddgs_package_importable", lambda: False, raising=True)
     yield
 
 
@@ -413,46 +414,46 @@ class TestResolutionOrder:
     def test_get_backend_keyless_last(self, monkeypatch):
         # No creds at all -> a keyless vendor per the process-stable split.
         monkeypatch.setattr(
-            web_tools, "_registered_web_provider",
+            web_tools_selection, "_registered_web_provider",
             lambda name: {"parallel": ParallelWebSearchProvider(),
                           "exa": ExaWebSearchProvider()}.get(name),
         )
-        monkeypatch.setattr(web_tools, "_list_registered_web_providers", list)
+        monkeypatch.setattr(web_tools_selection, "_list_registered_web_providers", list)
         from agent.web_search_registry import _keyless_preference
         expected = next(
             v for v in _keyless_preference() if v in ("exa", "parallel")
         )
-        assert web_tools._get_backend() == expected
+        assert web_tools_selection._get_backend() == expected
 
     def test_get_backend_key_beats_keyless(self, monkeypatch):
         monkeypatch.setattr(
-            web_tools, "_env_value",
+            web_tools_selection, "_env_value",
             lambda name: "sk-x" if name == "EXA_API_KEY" else "",
         )
-        assert web_tools._get_backend() == "exa"
+        assert web_tools_selection._get_backend() == "exa"
 
     def test_get_backend_keyless_disabled(self, monkeypatch):
         monkeypatch.setattr(
-            web_tools, "_registered_web_provider",
+            web_tools_selection, "_registered_web_provider",
             lambda name: {"parallel": ParallelWebSearchProvider(),
                           "exa": ExaWebSearchProvider()}.get(name),
         )
-        monkeypatch.setattr(web_tools, "_list_registered_web_providers", list)
+        monkeypatch.setattr(web_tools_selection, "_list_registered_web_providers", list)
         monkeypatch.setattr(registry, "_keyless_tier_enabled", lambda: False)
-        assert web_tools._get_backend() == "firecrawl"  # legacy sentinel
+        assert web_tools_selection._get_backend() == "firecrawl"  # legacy sentinel
 
     def test_check_web_api_key_true_on_keyless_install(self, fresh_registry, monkeypatch):
         monkeypatch.setattr(registry, "_read_config_key", lambda *p: None)
-        monkeypatch.setattr(web_tools, "_ensure_web_plugins_loaded", lambda: None)
-        monkeypatch.setattr(web_tools, "check_firecrawl_api_key", lambda: False)
-        assert web_tools.check_web_api_key() is True
+        monkeypatch.setattr(web_tools_selection, "_ensure_web_plugins_loaded", lambda: None)
+        monkeypatch.setattr(web_tools_selection, "check_firecrawl_api_key", lambda: False)
+        assert web_tools_selection.check_web_api_key() is True
 
     def test_check_web_api_key_false_when_disabled(self, fresh_registry, monkeypatch):
         monkeypatch.setattr(registry, "_read_config_key", lambda *p: None)
         monkeypatch.setattr(registry, "_keyless_tier_enabled", lambda: False)
-        monkeypatch.setattr(web_tools, "_ensure_web_plugins_loaded", lambda: None)
-        monkeypatch.setattr(web_tools, "check_firecrawl_api_key", lambda: False)
-        assert web_tools.check_web_api_key() is False
+        monkeypatch.setattr(web_tools_selection, "_ensure_web_plugins_loaded", lambda: None)
+        monkeypatch.setattr(web_tools_selection, "check_firecrawl_api_key", lambda: False)
+        assert web_tools_selection.check_web_api_key() is False
 
 
 # ---------------------------------------------------------------------------
