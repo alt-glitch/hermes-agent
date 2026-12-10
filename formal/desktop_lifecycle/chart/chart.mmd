@@ -1,0 +1,61 @@
+---
+title: "Desktop app lifecycle: quit and its children, one instance per user data dir"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: running
+    lg1: quitting
+    lg2: gone
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 tan
+  state "At the same time" as all {
+    state "App" as r0 {
+      s0: Running
+      s1: Quitting: teardown runs, quit held
+      s2: Quit: the app process is gone
+      s3: Asking: keep running or quit
+      [*] --> s0
+      s0 --> s1: you quit: teardown starts [when Renderer is No turn reported]
+      s1 --> s2: the registry is empty: the app exits [when Ensure client is one of Ensure client exited, No ensure client and SSH is not SSH backend up]
+      s0 --> s3: you quit, a turn is live: the app asks [when Renderer is A turn is reported]
+      s3 --> s0: you choose Keep Running
+      s3 --> s1: you choose Quit Anyway: teardown starts
+    }
+    --
+    state "Ensure client" as r1 {
+      s4: No ensure client
+      s5: registered ensure client starting the gateway
+      s6: registered ensure client running, gateway up
+      s7: Ensure client exited
+      [*] --> s4
+      s4 --> s5: a dial spawns #96;hermes gateway ensure#96; [when App is one of Asking: keep running or quit, Running and SSH is not SSH backend closed]
+      s5 --> s6: the client starts the gateway
+      s5 --> s7: quit stops the registered client [when App is Quitting: teardown runs, quit held]
+      s6 --> s7: the client answers and exits
+      s6 --> s7: quit stops the registered client [when App is Quitting: teardown runs, quit held]
+    }
+    --
+    state "SSH" as r2 {
+      s8: No SSH backend
+      s9: SSH backend up
+      s10: SSH backend closed
+      [*] --> s8
+      s8 --> s9: an SSH backend connects [when App is one of Asking: keep running or quit, Running]
+      s9 --> s10: quit closes the SSH backend [when App is Quitting: teardown runs, quit held]
+    }
+    --
+    state "Renderer" as r3 {
+      s11: No turn reported
+      s12: A turn is reported
+      [*] --> s11
+      s11 --> s12: a renderer reports a live turn [when App is not Quit: the app process is gone]
+      s12 --> s11: the turn ends [when App is not Quit: the app process is gone]
+    }
+  }
+  class s0 blue
+  class s1 orange
+  class s2 tan
+  class s3 blue

@@ -1,0 +1,76 @@
+---
+title: "Desktop app lifecycle: quit and its children, one instance per user data dir"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: no owner
+    lg1: one owner
+  }
+  class lg0 yellow
+  class lg1 teal
+  state "At the same time" as all {
+    state "Launch A" as r0 {
+      s0: launching
+      s1: holds the instance FileLock
+      s2: refused: owner answers kill(pid, 0)
+      s3: second launch: hands its argv over, exits
+      s4: judged the owner a zombie
+      s5: removed SingletonLock
+      s6: primary: owns the user data dir
+      s7: crashed into a zombie
+      [*] --> s0
+      s0 --> s1: A takes the FileLock [when Launch B is one of crashed into a zombie, launching and Lock is not no SingletonLock]
+      s1 --> s2: A is refused the lock
+      s0 --> s3: A finds the FileLock held [when Launch B is none of crashed into a zombie, launching]
+      s2 --> s4: A sees state Z: stale
+      s4 --> s5: A unlinks SingletonLock
+      s5 --> s6: A retries and creates SingletonLock
+      s6 --> s7: A crashes, unreaped
+    }
+    --
+    state "Launch B" as r1 {
+      s8: launching
+      s9: holds the instance FileLock
+      s10: second launch: hands its argv over, exits
+      s11: refused: owner answers kill(pid, 0)
+      s12: judged the owner a zombie
+      s13: removed SingletonLock
+      s14: primary: owns the user data dir
+      s15: crashed into a zombie
+      [*] --> s8
+      s8 --> s9: B takes the FileLock [when Launch A is one of crashed into a zombie, launching and Lock is not no SingletonLock]
+      s8 --> s10: B finds the FileLock held [when Launch A is none of crashed into a zombie, launching]
+      s9 --> s11: B is refused the lock
+      s11 --> s12: B sees state Z: stale
+      s12 --> s13: B unlinks SingletonLock
+      s13 --> s14: B retries and creates SingletonLock
+      s14 --> s15: B crashes, unreaped
+    }
+    --
+    state "Lock" as r2 {
+      s16: SingletonLock names a zombie
+      s17: no SingletonLock
+      s18: SingletonLock names A
+      s19: SingletonLock names B
+      [*] --> s16
+      s16 --> s17: A unlinks SingletonLock [when Launch A is judged the owner a zombie and Launch B is one of launching, second launch: hands its argv over, exits]
+      s16 --> s17: B unlinks SingletonLock [when Launch A is one of launching, second launch: hands its argv over, exits and Launch B is judged the owner a zombie]
+      s17 --> s18: A retries and creates SingletonLock [when Launch A is removed SingletonLock and Launch B is not removed SingletonLock]
+      s17 --> s19: B retries and creates SingletonLock [when Launch A is not removed SingletonLock and Launch B is removed SingletonLock]
+      s19 --> s17: A unlinks SingletonLock [when Launch A is judged the owner a zombie and Launch B is crashed into a zombie]
+      s18 --> s17: B unlinks SingletonLock [when Launch A is crashed into a zombie and Launch B is judged the owner a zombie]
+    }
+  }
+  class s1 yellow
+  class s2 yellow
+  class s4 yellow
+  class s5 yellow
+  class s6 teal
+  class s9 yellow
+  class s11 yellow
+  class s12 yellow
+  class s13 yellow
+  class s14 teal
+  class s16 yellow
+  class s17 yellow

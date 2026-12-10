@@ -1,0 +1,83 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed 1552061752330852512 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 2081915] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/tmp/formal/desktop_lifecycle/sc/AppQuitOld.tla
+Parsing file /tmp/statechart-KA0j5t/statechart-8izmrw/tmp-verdict-1/tlc-10942028494520664577/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module AppQuitOld
+Linting of module AppQuitOld
+Starting... (2026-12-10 18:08:57)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 18:08:57.
+Error: Invariant QuitIsOneWay is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ teardown = "idle"
+/\ prompt = FALSE
+/\ gw = "absent"
+/\ work = 0
+/\ reg = FALSE
+/\ torn = FALSE
+/\ late = FALSE
+/\ phase = "running"
+/\ ens = "none"
+/\ confirmed = FALSE
+/\ ssh = "none"
+
+State 2: <SshConnects line 95, col 5 to line 97, col 87 of module AppQuitOld>
+/\ teardown = "idle"
+/\ prompt = FALSE
+/\ gw = "absent"
+/\ work = 0
+/\ reg = FALSE
+/\ torn = FALSE
+/\ late = FALSE
+/\ phase = "running"
+/\ ens = "none"
+/\ confirmed = FALSE
+/\ ssh = "up"
+
+State 3: <UserQuits line 121, col 5 to line 123, col 56 of module AppQuitOld>
+/\ teardown = "waiting"
+/\ prompt = FALSE
+/\ gw = "absent"
+/\ work = 0
+/\ reg = FALSE
+/\ torn = TRUE
+/\ late = FALSE
+/\ phase = "quitting"
+/\ ens = "none"
+/\ confirmed = FALSE
+/\ ssh = "up"
+
+State 4: <RendererReportsWork line 115, col 5 to line 117, col 86 of module AppQuitOld>
+/\ teardown = "waiting"
+/\ prompt = FALSE
+/\ gw = "absent"
+/\ work = 1
+/\ reg = FALSE
+/\ torn = TRUE
+/\ late = FALSE
+/\ phase = "quitting"
+/\ ens = "none"
+/\ confirmed = FALSE
+/\ ssh = "up"
+
+State 5: <TeardownEndsQuitReenters line 144, col 5 to line 149, col 62 of module AppQuitOld>
+/\ teardown = "done"
+/\ prompt = TRUE
+/\ gw = "absent"
+/\ work = 1
+/\ reg = FALSE
+/\ torn = TRUE
+/\ late = FALSE
+/\ phase = "running"
+/\ ens = "none"
+/\ confirmed = FALSE
+/\ ssh = "closed"
+
+67 states generated, 38 distinct states found, 16 states left on queue.
+The depth of the complete state graph search is 5.
+Finished in 00s at (2026-12-10 18:08:57)
+
