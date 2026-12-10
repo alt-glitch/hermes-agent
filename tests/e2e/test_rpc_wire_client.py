@@ -8,21 +8,25 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_rpc_conversation import TOOL_TURN, environ, world  # noqa: E402, F401 - world is a fixture
+import test_rpc_conversation as conversation  # a sibling module, found through the path above
+
+world = conversation.world  # its fixture: a temp home against the fake provider
 
 REPO = Path(__file__).resolve().parents[2]
 BUN = shutil.which("bun") or "/home/dev/ci-lab/.bun/bin/bun"
 
 
 @pytest.mark.skipif(not Path(BUN).exists(), reason="bun is not installed")
-def test_the_typescript_client_follows_a_turn_across_a_reconnect(world) -> None:  # noqa: ANN001 - fixture
-    home, log = world([{"delay": 1.0, **TOOL_TURN[0]}, TOOL_TURN[1]])
+def test_the_typescript_client_follows_a_turn_across_a_reconnect(world: Any) -> None:
+    turn = conversation.TOOL_TURN
+    home, _log = world([{"delay": 1.0, **turn[0]}, turn[1]])
     proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--ws", "127.0.0.1:0"], stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, env=environ(home), cwd=home)
+                            stderr=subprocess.DEVNULL, env=conversation.environ(home), cwd=home)
     try:
         assert proc.stdout is not None
         ready = json.loads(proc.stdout.readline())
