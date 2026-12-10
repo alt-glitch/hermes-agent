@@ -28,6 +28,8 @@ export function valid(node: Node): fc.Arbitrary<unknown> {
       return fc.constantFrom(...node.values)
     case 'array':
       return fc.array(valid(node.item), { maxLength: Math.min(node.max, 5) })
+    case 'nullable':
+      return fc.option(valid(node.inner), { nil: null })
     case 'object': {
       const required = Object.keys(node.fields).filter(key => !node.optional.includes(key))
       const fields = Object.fromEntries(
@@ -40,6 +42,10 @@ export function valid(node: Node): fc.Arbitrary<unknown> {
 
 const SAMPLES: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^[a-z0-9][a-z0-9_-]{0,63}$/, ['default', 'work', 'a', 'x-1_y', '0']],
+  [
+    /^(hermes\.desktop\.|hermes-desktop-|hermes-onboarding-)/,
+    ['hermes.desktop.theme', 'hermes-desktop-sidebar', 'hermes-onboarding-done'],
+  ],
   [
     /^data:image\/(png|jpeg|webp|gif);base64,/,
     ['data:image/png;base64,iVBORw0KGgo=', 'data:image/gif;base64,R0lG'],
@@ -77,6 +83,8 @@ function sameType(node: Node, value: unknown): boolean {
       return node.values.includes(value as string)
     case 'array':
       return Array.isArray(value)
+    case 'nullable':
+      return value === null || sameType(node.inner, value)
     case 'object':
       return typeof value === 'object' && value !== null && !Array.isArray(value)
   }

@@ -18,6 +18,7 @@ export type Node =
   | { readonly type: 'none' }
   | { readonly type: 'literal'; readonly values: readonly (string | number | boolean)[] }
   | { readonly type: 'array'; readonly item: Node; readonly max: number }
+  | { readonly type: 'nullable'; readonly inner: Node }
   | {
       readonly type: 'object'
       readonly fields: Readonly<Record<string, Node>>
@@ -104,6 +105,12 @@ export const literal = <const V extends readonly (string | number | boolean)[]>(
 })
 
 export const optional = <T>(inner: Schema<T>): Optional<T> => ({ ...inner, optional: true })
+
+/** The inner value, or `null`. */
+export const nullable = <T>(inner: Schema<T>): Schema<T | null> => ({
+  node: { type: 'nullable', inner: inner.node },
+  parse: (input, path = '') => (input === null ? ok(null) : inner.parse(input, path)),
+})
 
 export const array = <T>(item: Schema<T>, rules: { readonly max?: number } = {}): Schema<readonly T[]> => {
   const { max = 10_000 } = rules

@@ -23,6 +23,7 @@ import { registerHandlers } from './ipc.ts'
 import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
 import { menuTemplate } from './menu.ts'
+import { Preferences, preferencesHandlers } from './preferences.ts'
 import { quitPrompt } from './quit-prompt.ts'
 import { Settings } from './settings.ts'
 import { parseArgs } from './startup.ts'
@@ -115,6 +116,7 @@ export async function start(
     windows.pushTo(main.id, 'app.deepLink', link)
   })
 
+  const preferences = new Preferences(startup.hermesHome)
   const resourcesPath = app.isPackaged ? process.resourcesPath : null
   // A tree run (not packaged) runs the tree's own Hermes when it has one: apps/desktop -> repository.
   const sourceRoot = app.isPackaged ? null : join(appRoot, '..', '..')
@@ -259,11 +261,16 @@ export async function start(
         },
         {
           ...runtimeHandlers(installer, () => void backends.get(backends.primary).retry()),
+          ...preferencesHandlers(preferences, snapshot => windows.broadcast('prefs.changed', snapshot)),
         },
       ),
       event => windows.trust(event),
       log,
     ),
+  )
+  lifecycle.onTeardown(
+    'preferences',
+    preferences.watch(snapshot => windows.broadcast('prefs.changed', snapshot)),
   )
   lifecycle.onTeardown('tray', () => tray.destroy())
   lifecycle.onTeardown('updates', () => updater.stop())

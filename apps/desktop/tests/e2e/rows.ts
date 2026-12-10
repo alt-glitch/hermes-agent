@@ -5,11 +5,12 @@
 
 import type { ChannelName } from '@hermes/desktop-ipc'
 import type { Driver } from './harness.ts'
+import { preferencesRows } from './rows/preferences.ts'
 import { runtimeRows } from './rows/runtime.ts'
 
 export type Rows = Partial<Record<ChannelName, () => Promise<void>>>
 
 /** `driver` is read when a check runs, after the app is up. */
 export function featureRows(driver: () => Driver): Rows {
-  return { ...runtimeRows(driver) }
+  return { ...runtimeRows(driver), ...preferencesRows(driver) }
 }
