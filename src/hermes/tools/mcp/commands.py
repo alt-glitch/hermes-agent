@@ -236,3 +236,12 @@ def get(home: Home, name: str) -> dict[str, Any]:
     return {"name": name, "transport": "http" if "url" in cfg else "stdio", "enabled": server_enabled(cfg),
             "url": cfg.get("url"), "command": cfg.get("command"), "args": [str(a) for a in cfg.get("args") or ()],
             "tools": cfg.get("tools")}
+
+
+def login(home: Home, name: str) -> Any:
+    """`hermes mcp login <name>`: start the browser sign-in; returns `Started` (`url` to open, `done`
+    to wait on, `error` when it failed). Raises `NotConfigured`, or `ValueError` with the reason."""
+    from hermes.tools.mcp._oauth import authorize
+
+    entry = _entry(home, name)
+    return authorize(home.path, name, str(entry.get("url") or ""), entry.get("oauth"))

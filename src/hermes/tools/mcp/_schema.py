@@ -108,12 +108,13 @@ class _Builder:
     names: list[dict[str, str]] = field(default_factory=list)       # model -> server
     forward: list[dict[str, str]] = field(default_factory=list)     # server -> model
     taken: list[set[str]] = field(default_factory=list)
-    fields: list[dict[str, int]] = field(default_factory=list)
+    fields: list[dict[str, int]] = field(default_factory=list)       # server spelling -> position
     items: list[int | None] = field(default_factory=list)
     rest: list[int | None] = field(default_factory=list)
     also: list[list[int]] = field(default_factory=list)
     defs: dict[str, int] = field(default_factory=dict)
     renamed: bool = False
+    claiming: bool = True      # the first pass only reserves the conforming keys of every position
 
     def new(self) -> int:
         for column in (self.names, self.forward, self.fields):
@@ -136,20 +137,13 @@ class _Builder:
             self.fields[at][name] = self.new()
         return self.fields[at][name]
 
-    def claim(self, node: Mapping[str, Any], at: int) -> None:
-        """Reserve the conforming keys of *node* and of every branch describing the same position."""
-        props = node.get("properties")
-        if isinstance(props, Mapping):
-            self.taken[at].update(k for k in props if _KEY_OK.match(k))
-        for key in _SAME:
-            sub = node.get(key)
-            for branch in sub if isinstance(sub, list) else [sub]:
-                if isinstance(branch, Mapping):
-                    self.claim(branch, at)
-
     def spell(self, at: int, key: str) -> str:
-        """The model's spelling of *key* at position *at*, the same for every branch there."""
+        """The model's spelling of *key* at position *at*, the same for every branch there. While
+        claiming, conforming keys are reserved so no rename can take one later."""
         if _KEY_OK.match(key):
+            self.taken[at].add(key)
+            return key
+        if self.claiming:
             return key
         if key in self.forward[at]:
             return self.forward[at][key]
@@ -167,8 +161,9 @@ class _Builder:
             return None
         def ids(value: int | None) -> tuple[int, ...]:
             return () if value is None else (value,)
-        return Keys(tuple(_Place(self.names[i], self.fields[i], ids(self.items[i]), ids(self.rest[i]),
-                                 tuple(self.also[i])) for i in range(len(self.taken))))
+        return Keys(tuple(_Place(self.names[i], {self.forward[i].get(k, k): v for k, v in self.fields[i].items()},
+                                 ids(self.items[i]), ids(self.rest[i]), tuple(sorted(set(self.also[i]))))
+                          for i in range(len(self.taken))))
 
 
 # --- the normalising passes (each bottom-up over the whole tree, in this order) ------------------
@@ -288,7 +283,6 @@ def _walk(node: Any, at: int, b: _Builder) -> Any:
         return [_walk(item, at, b) for item in node]
     if not isinstance(node, dict):
         return node
-    b.claim(node, at)
     props = node.get("properties")
     spelled = {k: b.spell(at, k) for k in props} if isinstance(props, dict) else {}
     out: dict[str, Any] = {}
@@ -302,7 +296,7 @@ def _walk(node: Any, at: int, b: _Builder) -> Any:
 
 def _child(key: str, value: Any, at: int, b: _Builder, spelled: Mapping[str, str]) -> Any:
     if key == "properties" and isinstance(value, dict):
-        return {spelled[k]: _walk(v, b.field_of(at, spelled[k]), b) for k, v in value.items()}
+        return {spelled[k]: _walk(v, b.field_of(at, k), b) for k, v in value.items()}
     if key == "required" and isinstance(value, list):
         return [b.forward[at].get(r, r) if isinstance(r, str) else r for r in value]
     if key == "$defs" and isinstance(value, dict):
@@ -336,7 +330,10 @@ def parameters(raw: Any) -> tuple[dict[str, Any], Keys | None]:
     if not isinstance(normalized, dict):
         return sanitize.parameters({"type": "object", "properties": {}}), None
     builder = _Builder()
-    walked = _walk(normalized, builder.new(), builder)
+    root = builder.new()
+    _walk(normalized, root, builder)            # the same walk twice: reserve, then rename
+    builder.claiming = False
+    walked = _walk(normalized, root, builder)
     return _drop_ref_defaults(sanitize.parameters(walked)), builder.freeze()
 
 
