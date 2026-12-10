@@ -31,7 +31,7 @@ RESET_REASON = "session_reset"
 class Route:
     key: str
     session: str
-    created: bool
+    created: bool   # the conversation's row is not stamped yet: its first turn will stamp it
 
 
 def new_session_id(now: datetime.datetime | None = None) -> str:
@@ -82,6 +82,7 @@ class Router:
         self.profile = profile
         self.policy = policy
         self._current: dict[str, str] = {}
+        self._fresh: set[str] = set()   # made here, row not yet stamped
         self._lock = threading.Lock()
 
     def key(self, chat: ChatRef, sender: Sender) -> str:
@@ -93,7 +94,7 @@ class Router:
         with self._lock:
             known = self._current.get(key)
             if known is not None:
-                return Route(key, known, False)
+                return Route(key, known, known in self._fresh)
             stored = self.routes.get(self.scope, key)
             if stored is not None and self.routes.is_open(stored["session_id"]) is not False:
                 self._current[key] = stored["session_id"]
@@ -118,11 +119,14 @@ class Router:
         self.routes.put(self.scope, key, entry(key, session, chat, chat.name, source, fresh_reset=fresh_reset),
                         datetime.datetime.now().timestamp())
         self._current[key] = session
+        self._fresh.add(session)
         return Route(key, session, True)
 
     def stamp(self, session: str, key: str, chat: ChatRef, sender: Sender, message_id: str | None) -> None:
         """Fill the session row's peer columns once the agent has stored it."""
         source = origin(chat, sender, message_id, self.profile)
+        with self._lock:
+            self._fresh.discard(session)
         self.routes.stamp(session, Peer(source=chat.platform, session_key=key, chat_id=chat.chat_id or None,
                                         chat_type=chat.chat_type.value, thread_id=chat.thread_id, user_id=sender.id,
                                         display_name=chat.name, origin_json=json.dumps(source)))
