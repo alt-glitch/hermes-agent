@@ -48,7 +48,9 @@ class SessionStore:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def create(self, record: SessionRecord) -> None:
+    def create(self, record: SessionRecord, first: MessageRecord) -> None:
+        """The session row and its first message in one transaction: a session never exists
+        without the message that started it."""
         prompt_hash, tools_hash = text_hash(record.system_prompt), text_hash(record.tool_surface)
 
         def insert(conn: sqlite3.Connection) -> None:
@@ -62,32 +64,13 @@ class SessionStore:
                  json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
                  record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
                  record.profile_name, tools_hash, record.started_at))
+            _insert_message(conn, record.id, first, None)
 
         self.db.write(insert)
 
-    def append(self, session_id: str, message: MessageRecord) -> int:
-        calls = json.dumps([dict(call) for call in message.tool_calls]) if message.tool_calls else None
-
-        def insert(conn: sqlite3.Connection) -> int:
-            cursor = conn.execute(
-                "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
-                " finish_reason, reasoning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (session_id, message.role, message.content, message.tool_call_id, calls, message.tool_name,
-                 message.timestamp, message.finish_reason, message.reasoning))
-            conn.execute("UPDATE sessions SET message_count = message_count + 1,"
-                         " tool_call_count = tool_call_count + ?, last_activity_at = ? WHERE id = ?",
-                         (len(message.tool_calls), message.timestamp, session_id))
-            return int(cursor.lastrowid or 0)
-
-        return self.db.write(insert)
-
-    def add_usage(self, session_id: str, delta: UsageDelta) -> None:
-        self.db.write(lambda conn: conn.execute(
-            "UPDATE sessions SET api_call_count = api_call_count + ?, input_tokens = input_tokens + ?,"
-            " output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,"
-            " reasoning_tokens = reasoning_tokens + ? WHERE id = ?",
-            (delta.api_calls, delta.input_tokens, delta.output_tokens, delta.cache_read_tokens,
-             delta.reasoning_tokens, session_id)))
+    def append(self, session_id: str, message: MessageRecord, usage: UsageDelta | None = None) -> int:
+        """One row, and the usage of the model call that produced it, in one transaction."""
+        return self.db.write(lambda conn: _insert_message(conn, session_id, message, usage))
 
     def stored_prefix(self, session_id: str) -> tuple[str, str] | None:
         """The pinned (system prompt, tools[] document) of a session, byte for byte."""
@@ -106,3 +89,22 @@ class SessionStore:
         return [MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name,
                               finish, reasoning)
                 for role, content, timestamp, calls, call_id, name, finish, reasoning in rows]
+
+
+def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageRecord,
+                    usage: UsageDelta | None) -> int:
+    calls = json.dumps([dict(call) for call in message.tool_calls]) if message.tool_calls else None
+    cursor = conn.execute(
+        "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
+        " finish_reason, reasoning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (session_id, message.role, message.content, message.tool_call_id, calls, message.tool_name,
+         message.timestamp, message.finish_reason, message.reasoning))
+    usage = usage or UsageDelta()
+    conn.execute(
+        "UPDATE sessions SET message_count = message_count + 1, tool_call_count = tool_call_count + ?,"
+        " last_activity_at = ?, api_call_count = api_call_count + ?, input_tokens = input_tokens + ?,"
+        " output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,"
+        " reasoning_tokens = reasoning_tokens + ? WHERE id = ?",
+        (len(message.tool_calls), message.timestamp, usage.api_calls, usage.input_tokens, usage.output_tokens,
+         usage.cache_read_tokens, usage.reasoning_tokens, session_id))
+    return int(cursor.lastrowid or 0)

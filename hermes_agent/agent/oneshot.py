@@ -77,18 +77,18 @@ def run(prompt: str, home: Home, options: OneshotOptions = OneshotOptions()) -> 
             provider=route.provider, platform="cli", session_id=None, started=Instant(started),
             tool_names=frozenset(surface.names)),
             Extras(oneshot=True, toolchain=toolchain.result() if toolchain else ""))
+    session_id = f"{datetime.fromtimestamp(started):%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
+    record = SessionRecord(
+        id=session_id, source="oneshot", model=route.model, started_at=started, cwd=str(cwd),
+        profile_name=home.profile.name, user_id=None, system_prompt=snapshot.text,
+        tool_surface=surface.to_json(version.result()), billing_provider=route.provider,
+        billing_base_url=route.endpoint.url)
     try:
-        session_id = f"{datetime.fromtimestamp(started):%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
-        store.create(SessionRecord(
-            id=session_id, source="oneshot", model=route.model, started_at=started, cwd=str(cwd),
-            profile_name=home.profile.name, user_id=None, system_prompt=snapshot.text,
-            tool_surface=surface.to_json(version.result()), billing_provider=route.provider, billing_base_url=route.endpoint.url))
         conversation = Conversation(
-            route=route, surface=surface, transcript=Transcript(snapshot.text, _sink(store, session_id)),
+            route=route, surface=surface, transcript=Transcript(snapshot.text, _Sink(store, record)),
             tools=ToolContext(home=home, cwd=cwd, environ={**environ, "TMPDIR": str(scratch)}, config=config,
                               session_id=session_id, platform="cli", state=ConversationState()),
             environ=environ)
-        conversation.observer.on_usage = lambda usage: store.add_usage(session_id, _delta(usage))
         end = run_turn(conversation, prompt, _limits(config))
     finally:
         store.db.close()
@@ -161,18 +161,30 @@ def _limits(config: Config) -> Limits:
     return Limits(max_iterations=cap if cap > 0 else None, max_retries=int(retries) if retries is not None else 3)
 
 
-def _delta(usage: Usage) -> UsageDelta:
+def _delta(usage: Usage | None) -> UsageDelta | None:
+    if usage is None:
+        return None
     return UsageDelta(api_calls=1, input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
                       cache_read_tokens=usage.cache_read_tokens, reasoning_tokens=usage.reasoning_tokens)
 
 
-def _sink(store: SessionStore, session_id: str):
-    def persist(message: Mapping[str, Any], meta: RowMeta) -> None:
-        store.append(session_id, MessageRecord(
+class _Sink:
+    """Stores each transcript row as it is appended. The session row is written with the first
+    message, and a reply's usage with the reply: one commit per row (each commit is an fsync)."""
+
+    def __init__(self, store: SessionStore, record: SessionRecord) -> None:
+        self.store, self.record, self.created = store, record, False
+
+    def __call__(self, message: Mapping[str, Any], meta: RowMeta) -> None:
+        row = MessageRecord(
             role=message["role"], content=message.get("content"), timestamp=time.time(),
             tool_calls=tuple(message.get("tool_calls") or ()), tool_call_id=message.get("tool_call_id"),
-            tool_name=meta.call.name if meta.call else None, finish_reason=meta.finish))
-    return persist
+            tool_name=meta.call.name if meta.call else None, finish_reason=meta.finish)
+        if not self.created:
+            self.store.create(self.record, row)
+            self.created = True
+            return
+        self.store.append(self.record.id, row, _delta(meta.usage))
 
 
 def main(argv: list[str]) -> int:

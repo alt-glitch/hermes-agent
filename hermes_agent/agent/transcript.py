@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes_agent.model.types import AssistantTurn
+from hermes_agent.model.types import AssistantTurn, Usage
 from hermes_agent.tools.types import Status, ToolCall, ToolOutcome
 
 
@@ -55,6 +55,7 @@ class RowMeta:
     call: ToolCall | None = None
     status: Status | None = None
     finish: str | None = None
+    usage: Usage | None = None
 
 
 # Called with each appended row before the next request can see it: a row is stored before
@@ -99,7 +100,7 @@ class Transcript:
         # The round opens before the row is stored: if storing fails, the turn's exit still
         # finds the calls open and answers each one.
         self._round = _Round(turn.tool_calls) if turn.tool_calls else None
-        self._append(message, RowMeta(finish=turn.finish.value))
+        self._append(message, RowMeta(finish=turn.finish.value, usage=turn.usage))
         return turn.tool_calls
 
     def start(self, call_id: str) -> None:
