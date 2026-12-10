@@ -1,9 +1,9 @@
 """`hermes`: from argv to the handler of one command path.
 
-Order: scan argv (`argv.scan`) -> resolve the profile home -> `hermes pm` (its own command line) ->
-container routing -> argparse for the selected path only (help and usage errors are printed here)
--> the path's handler, imported only now. A path with no handler is a command this build does not have yet: one line on stderr
-and exit `NOT_BUILT`; its help page still renders from the table.
+Order: scan argv (`argv.scan`) -> resolve the profile home -> `hermes pm` (its own command
+line) -> container routing -> argparse for the selected path only (help and usage errors are
+printed here) -> the path's handler, imported only now. A path with no handler is a command this
+build does not have yet: one line on stderr and exit `NOT_BUILT`; its help page still renders from the table.
 """
 
 from __future__ import annotations
