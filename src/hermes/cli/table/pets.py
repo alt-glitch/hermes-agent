@@ -43,7 +43,7 @@ NODES = (
     C(('pets', 'scale'),
       help='Resize the pet everywhere (display.pet.scale)',
       arguments=(
-        A('factor', help='Scale factor, e.g. 0.5 (clamped 0.1–3.0)'),
+        A('factor', help='Scale factor, e.g. 0.5 (clamped 0.1–3.0)'),  # noqa: RUF001 -- the help text users read
     )),
     C(('pets', 'remove'),
       help='Delete an installed pet',

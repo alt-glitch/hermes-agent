@@ -69,7 +69,7 @@ def test_profile_placement_never_changes_the_profile(roots, command, name, where
 @given(spelled=st.one_of(st.text(max_size=70), st.sampled_from(["WORK", " work ", "work\n", "﻿work", "Default",
                                                                   "x" * 65, "../work", "a/b", ""])))
 @settings(max_examples=500, deadline=None)
-@example(spelled="WORK")  # Kelvin sign: `main`'s `-p` casefolded it to `work`; the kernel rejects it
+@example(spelled="WOR\u212a")  # Kelvin sign: `main`'s `-p` casefolded it to `work`; the kernel rejects it
 @example(spelled="Bad!")       # `main` refused `-p Bad!` with exit 2 but took `--profile=Bad!` to exit 1
 def test_every_spelling_gate_decides_alike(spelled: str) -> None:
     """PP-04: `-p X`, `--profile X` and `--profile=X` before the command make the decision

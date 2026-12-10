@@ -3,13 +3,14 @@
 `scan()` is total: it never raises and never prints. It reads only the root's options and the
 top-level command names from the table root, so it imports no command's rows.
 
-The `-p`/`--profile` rules are kept exactly because users' scripts depend on them: the flag counts anywhere before `--` and before `mcp add ... --args` (whose argv belongs to
-the MCP server). Every spelling goes through the kernel's one name parser (`ProfileId.parse`):
+The `-p`/`--profile` rules are kept exactly because users' scripts depend on them: the flag
+counts anywhere before `--` and before `mcp add ... --args` (whose argv belongs to the MCP
+server). Every spelling goes through the kernel's one name parser (`ProfileId.parse`):
 `--profile=NAME` that is not a name is refused (exit 2); a `-p` value that is not one is refused
 only when it comes before the command word and does not look like another tool's option
-(`no:xdist`, `--flag`), else it stays in argv for argparse to report. The command word is found with argparse's own rules for
-root options: exact flags, `--flag=value`, unique `--prefix` abbreviations, `-xVALUE` and short
-clusters, negative numbers and words with spaces as positionals.
+(`no:xdist`, `--flag`), else it stays in argv for argparse to report. The command word is found
+with argparse's own rules for root options: exact flags, `--flag=value`, unique `--prefix`
+abbreviations, `-xVALUE` and short clusters, negative numbers and words with spaces as positionals.
 """
 
 from __future__ import annotations

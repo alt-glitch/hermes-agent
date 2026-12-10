@@ -72,7 +72,8 @@ def route(home: Home, environ: Mapping[str, str], argv: tuple[str, ...]) -> None
     if field:
         _fail(f"Error: {marker} has {field}={getattr(target, field)!r}, which container routing does not accept "
               f"(backend is one of {', '.join(sorted(_RUNTIMES))}; container_name and exec_user are plain names; "
-              "hermes_bin is an absolute path).\nRe-run the NixOS activation (nixos-rebuild switch) to rewrite the file.")
+              "hermes_bin is an absolute path).\n"
+              "Re-run the NixOS activation (nixos-rebuild switch) to rewrite the file.")
     _exec(target, dict(environ), list(argv))
 
 
@@ -103,7 +104,8 @@ def _probe(command: list[str], label: str, environ: Mapping[str, str]) -> int:
                               timeout=15, check=False, env=dict(environ)).returncode
     except subprocess.TimeoutExpired:
         backend = label.removeprefix("sudo ")
-        _fail(f"Error: timed out waiting for {label} to respond.\nThe {backend} daemon may be unresponsive or starting up.")
+        _fail(f"Error: timed out waiting for {label} to respond.\n"
+              f"The {backend} daemon may be unresponsive or starting up.")
 
 
 def _sudo_help(target: Target, runtime: str, environ: Mapping[str, str], argv: list[str]) -> str:

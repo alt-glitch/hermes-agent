@@ -16,6 +16,7 @@ NODES = (
       handler='hermes.cli.commands.config:show',
       help='Show current configuration'),
     C(('config', 'edit'),
+      handler='hermes.cli.commands.config_write:edit',
       help='Open config file in editor'),
     C(('config', 'get'),
       config_free=True,
@@ -27,6 +28,7 @@ NODES = (
         A('--raw', action='store_true', help='Print credential values unmasked (default masks api_key/token/secret-shaped values)'),
     )),
     C(('config', 'set'),
+      handler='hermes.cli.commands.config_write:set_value',
       help='Set a configuration value',
       arguments=(
         A('key', nargs='?', help='Configuration key (e.g., model, terminal.backend)'),
@@ -34,6 +36,7 @@ NODES = (
         A('--force', action='store_true', help="Write a key the running version doesn't recognize: an unknown path under a known section is otherwise refused, and an unknown top-level key is written with a notice."),
     )),
     C(('config', 'unset'),
+      handler='hermes.cli.commands.config_write:unset_value',
       help='Remove a configuration value',
       arguments=(
         A('key', nargs='?', help='Configuration key to remove'),
@@ -48,7 +51,9 @@ NODES = (
       help='Print .env file path'),
     C(('config', 'check'),
       config_free=True,
+      handler='hermes.cli.commands.config_check:check',
       help='Check for missing/outdated config'),
     C(('config', 'migrate'),
+      handler='hermes.cli.commands.config_check:migrate',
       help='Update config with new options'),
 )

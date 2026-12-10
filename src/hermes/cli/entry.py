@@ -153,7 +153,8 @@ def _unknown_hint(prog: str, value: str, home: Home) -> str:
         return ""
     if not memory:
         return ""
-    return f"The '{value}' memory plugin is not installed. Install it with: {_command_for(home, f'plugins install {value}')}"
+    install = _command_for(home, f"plugins install {value}")
+    return f"The '{value}' memory plugin is not installed. Install it with: {install}"
 
 
 def _command_for(home: Home, command: str) -> str:
