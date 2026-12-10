@@ -3,7 +3,7 @@
  * to the lifecycle, and opens the first window. Runs only in the primary instance.
  */
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -27,6 +27,7 @@ import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
 import { Editing } from './edit.ts'
 import { menuTemplate } from './menu.ts'
+import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
 import { Preferences, preferencesHandlers } from './preferences.ts'
 import { quitPrompt } from './quit-prompt.ts'
 import { Settings } from './settings.ts'
@@ -139,6 +140,13 @@ export async function start(
   })
 
   const preferences = new Preferences(startup.hermesHome)
+  // One environment for every Hermes child; its PATH gains the login shell's once that answers.
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, HERMES_HOME: startup.hermesHome }
+  const widenPath = async (): Promise<void> => {
+    const path = await loginShellPath(children, process.env['SHELL'])
+    if (path !== null) childEnv['PATH'] = mergePath(path, childEnv['PATH'] ?? '', ':')
+  }
+  const shellPath = app.isPackaged && platform !== 'win32' ? widenPath() : Promise.resolve()
   const editing = new Editing({
     contentsOf: caller => windows.window(caller.windowId)?.webContents ?? null,
     isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
@@ -165,7 +173,7 @@ export async function start(
     {
       children,
       log,
-      env: { ...process.env, HERMES_HOME: startup.hermesHome },
+      env: childEnv,
       remote:
         startup.remote === null
           ? null
@@ -192,7 +200,7 @@ export async function start(
     installDir: installDirOf(startup.hermesHome, platform),
     hermesHome: startup.hermesHome,
     pin: pinOf(stamp),
-    env: { ...process.env, HERMES_HOME: startup.hermesHome },
+    env: childEnv,
     onStatus: status => windows.broadcast('runtime.changed', status),
     onLine: line => windows.broadcast('runtime.line', line),
   })
@@ -349,6 +357,7 @@ export async function start(
 
   await app.whenReady()
   editing.seedLanguages()
+  installDownloads(session.defaultSession, app.getPath('downloads'))
   if ((startup.rendererAccessibility ?? config.rendererAccessibility) === true) {
     app.setAccessibilitySupportEnabled(true)
   }
@@ -387,7 +396,8 @@ export async function start(
   void attachUpdates().catch((error: unknown) =>
     log.warn('updates', 'updater unavailable', { error: String(error) }),
   )
-  void backends.get(primary).connect()
+  // The backend's start needs the user's PATH (the launcher finds its tools there); the window does not.
+  void shellPath.then(() => backends.get(primary).connect())
 }
 
 /** A remote backend serves the wire at `/api/ws` (rpc's server takes any path). */

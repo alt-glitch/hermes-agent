@@ -4,6 +4,7 @@
  */
 
 import {
+  app,
   clipboard,
   ClipboardItem,
   dialog,
@@ -149,6 +150,13 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
       })
       notification.on('close', () => notifications.delete(id))
       notification.show()
+      // Until the user looks: the taskbar entry flashes, the Dock icon bounces once.
+      const main = ctx.windows.main
+      if (main !== null && !main.isFocused()) {
+        if (ctx.platform === 'darwin') app.dock?.bounce('informational')
+        else main.flashFrame(true)
+        main.once('focus', () => main.flashFrame(false))
+      }
       return true
     },
     'permission.microphone': async () => {

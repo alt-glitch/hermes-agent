@@ -18,6 +18,10 @@ import { isRemoteDisplay, LaunchRemedy, plan, readRecord, REMEDY_FILE, writeReco
 import type { LaunchFacts } from './launch-remedy.ts'
 import { readStartup } from './startup.ts'
 
+// `hermes desktop` checks that Electron can start here at all (an AppArmor or sandbox refusal
+// kills it before this line): reaching this line is the answer.
+if (process.argv.includes('--hermes-sandbox-probe')) app.exit(0)
+
 const startup = readStartup(process.argv, process.env, process.platform, app.isPackaged)
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 

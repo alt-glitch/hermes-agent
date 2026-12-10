@@ -51,6 +51,13 @@ describe('launch', () => {
     page.close()
   })
 
+  test('--hermes-sandbox-probe exits 0 before any window or instance claim', async () => {
+    const app = await App.launch({ args: ['--hermes-sandbox-probe'] })
+    apps.push(app)
+    expect(await app.exited).toBe(0)
+    expect(await app.targets()).toEqual([])
+  })
+
   test('a GPU process that dies at start relaunches the app once with the GPU off', async () => {
     const marker = `--e2e-run=${Date.now()}`
     const app = await App.launch({ args: [marker] })
