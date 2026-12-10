@@ -43,6 +43,7 @@ const runtimeIdentity = {
   channel: identity.channel,
   feedBase,
   light: identity.variant === 'light',
+  msix: { identityName: identity.msixIdentityName, applicationId: identity.appNamePascal },
 }
 run(process.execPath, [
   '--no-install',

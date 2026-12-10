@@ -31,7 +31,7 @@ import { quitPrompt } from './quit-prompt.ts'
 import { Settings } from './settings.ts'
 import { parseArgs } from './startup.ts'
 import type { Startup } from './startup.ts'
-import { FeedMechanism } from './update-feed.ts'
+import { mechanismFor } from './update-mechanism.ts'
 import { updatePlan } from './update-plan.ts'
 import { Updater } from './updater.ts'
 import { KeepAwakeBlocker } from './keep-awake.ts'
@@ -144,6 +144,17 @@ export async function start(
   const stamp = resourcesPath === null ? null : readStamp(join(resourcesPath, 'install-stamp.json'))
   const primary: ProfileId = startup.args.profile ?? settings.activeProfile.get() ?? DEFAULT_PROFILE
   if (startup.args.profile !== null) void settings.activeProfile.update(() => startup.args.profile)
+  const locate = (): ReturnType<typeof locateHermes> =>
+    locateHermes({
+      platform,
+      resourcesPath,
+      override: startup.hermesCommand,
+      overrideRoot: startup.hermesRoot,
+      sourceRoot,
+      hermesHome: startup.hermesHome,
+      home: homedir(),
+      ignoreExisting: startup.ignoreExisting,
+    })
   const backends = new Backends(
     primary,
     {
@@ -158,17 +169,7 @@ export async function start(
               httpOrigin: new URL(startup.remote.url).origin,
               token: startup.remote.token ?? '',
             },
-      locate: () =>
-        locateHermes({
-          platform,
-          resourcesPath,
-          override: startup.hermesCommand,
-          overrideRoot: startup.hermesRoot,
-          sourceRoot,
-          hermesHome: startup.hermesHome,
-          home: homedir(),
-          ignoreExisting: startup.ignoreExisting,
-        }),
+      locate,
     },
     status => windows.broadcast('backend.changed', status),
   )
@@ -204,25 +205,19 @@ export async function start(
     status => windows.broadcast('updates.changed', status),
   )
   async function attachUpdates(): Promise<void> {
-    if (plan.kind !== 'feed') return
-    const { autoUpdater } = await import('electron-updater')
-    autoUpdater.forceDevUpdateConfig = !app.isPackaged
-    const current = app.getVersion()
-    updater.attach(
-      new FeedMechanism({
-        client: autoUpdater,
-        url: plan.url,
-        channel: plan.channel,
-        current,
-        log,
-        emit: status => updater.report(status),
-        installOnQuit: install => {
-          exitAction = install
-          lifecycle.requestQuit(true)
-        },
-      }),
-      current,
-    )
+    const mechanism = await mechanismFor(plan, {
+      identity,
+      children,
+      log,
+      hermes: () => locate()?.command ?? null,
+      emit: status => updater.report(status),
+      quit: exit => {
+        if (exit !== undefined) exitAction = exit
+        lifecycle.requestQuit(true)
+      },
+    })
+    if (mechanism === null) return
+    updater.attach(mechanism, app.getVersion())
     setTimeout(() => void updater.check(false), 10_000).unref()
   }
 
