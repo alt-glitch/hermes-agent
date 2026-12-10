@@ -5,7 +5,7 @@
 #   packaging/termux/build-deb.sh --docker [...]                              anywhere with docker
 #
 # `hermes pm bundle` stages the linux-arm64-bionic payload (repo, tool store, venv), which becomes
-# $PREFIX/lib/hermes-agent with $PREFIX/bin/hermes linked to its launcher. The package depends on
+# $PREFIX/lib/hermes-agent with $PREFIX/bin/hermes running its launcher. The package depends on
 # nothing: Python, Node and the venv ship inside. --docker runs the same build in the termux-docker
 # image pinned in src/pm/lock.json (an arm64 host, or qemu binfmt on another).
 set -eu
@@ -55,7 +55,9 @@ launcher=$("$python" -c 'import json, sys; print(json.load(open(sys.argv[1]))["r
 root=$work/root
 mkdir -p "$root$PREFIX/lib" "$root$PREFIX/bin" "$root/DEBIAN"
 mv "$work/payload" "$root$PREFIX/lib/hermes-agent"
-ln -s "../lib/hermes-agent/$launcher" "$root$PREFIX/bin/hermes"
+# A script, not a symlink: the payload launcher finds its payload from its own path.
+printf '#!%s/bin/sh\nexec %s/lib/hermes-agent/%s "$@"\n' "$PREFIX" "$PREFIX" "$launcher" > "$root$PREFIX/bin/hermes"
+chmod 0755 "$root$PREFIX/bin/hermes"
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: hermes-agent
 Version: $version
