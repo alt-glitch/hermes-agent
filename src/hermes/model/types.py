@@ -92,6 +92,9 @@ class ChatRequest:
     timeout: float | None = None
     extra_body: Mapping[str, Any] | None = None
     system_prefix: str | None = None   # the session-stable head of the system prompt (its own cache breakpoint)
+    # OpenAI's structured-output object (`{"type": "json_schema", "json_schema": {...}}` or `json_object`);
+    # each wire spells it its own way or drops it where the provider has no such field.
+    response_format: Mapping[str, Any] | None = None
 
 
 def join(endpoint: Endpoint, suffix: str) -> str:

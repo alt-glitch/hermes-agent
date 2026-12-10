@@ -35,7 +35,7 @@ from hermes.model.types import (
     Usage,
 )
 from hermes.model.wire.anthropic import forbids_sampling, output_limit, thinking_fields
-from hermes.model.wire.chat import canonical_arguments
+from hermes.model.wire.chat import canonical_arguments, output_cap
 
 PLACEHOLDER = "(empty)"  # Converse rejects blank text, a lone space included
 CACHE_POINT = {"cachePoint": {"type": "default"}}
@@ -57,8 +57,8 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     tools = [_tool_spec(t) for t in request.tools] if not any(p in model.lower() for p in NO_TOOLS) else []
     messages = request.messages if tools else _tool_history_as_text(request.messages)
     system, converted = convert(messages, model)
-    max_tokens = request.max_tokens if request.max_tokens is not None else (
-        output_limit(model) if "claude" in model.lower() else None)
+    cap = output_cap(route, request)
+    max_tokens = cap if cap is not None else (output_limit(model) if "claude" in model.lower() else None)
     inference: dict[str, Any] = {} if max_tokens is None else {"maxTokens": max_tokens}
     body: dict[str, Any] = {"messages": converted}
     if system:

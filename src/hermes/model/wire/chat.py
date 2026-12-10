@@ -19,6 +19,7 @@ from hermes.model import _moonshot
 from hermes.model import _reasoning as reasoning_rules
 from hermes.model._cache import envelope_markers
 from hermes.model.types import (
+    ApiMode,
     AssistantTurn,
     ChatRequest,
     Delta,
@@ -70,6 +71,11 @@ CLAUDE_SAMPLING_OK = ("claude-opus-4-6", "claude-opus-4.6", "claude-sonnet-4-6",
                       "claude-opus-4.5", "claude-sonnet-4-5", "claude-sonnet-4.5", "claude-haiku-4-5",
                       "claude-haiku-4.5")
 MAX_COMPLETION_TOKENS_MODELS = ("gpt-4o", "gpt-4.1", "gpt-5", "o1", "o3", "o4")
+ANTHROPIC_COMPAT = frozenset({"minimax", "minimax-oauth", "minimax-cn"})
+# Structured-output types a provider refuses outright (DeepSeek: 400 "This response_format type is
+# unavailable now"); a side task sends without the field there, as main does up front.
+REFUSED_FORMATS: tuple[tuple[str, str, frozenset[str]], ...] = (
+    ("deepseek", "api.deepseek.com", frozenset({"json_schema"})),)
 
 
 def _on_host(host: str, domain: str) -> bool:
@@ -104,16 +110,11 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
         moonshot = _moonshot.is_moonshot(route.model) and route.purpose is Purpose.MAIN
         body["tools"] = _moonshot.tools(request.tools) if moonshot else list(request.tools)
     _max_tokens(body, route, request, reasoning)
-    auxiliary = route.purpose is Purpose.AUXILIARY
-    # A side task states a setting or none; there is no conversation default to protect.
-    supports = reasoning is not None if auxiliary else reasoning_rules.supports_reasoning(
-        quirks.supports_reasoning, route.model)
-    context = reasoning_rules.Context(host=route.endpoint.host, port=route.endpoint.port, path=route.endpoint.path,
-                                      supports_reasoning=supports, auxiliary=auxiliary)
-    dialect = "nested" if auxiliary and quirks.reasoning == "none" else quirks.reasoning
-    body.update(reasoning_rules.DIALECTS[dialect](reasoning, route.model, context))
+    body.update(reasoning_body(route, reasoning))
     body.update(_provider_fields(route, request))
     body.update(_caller_body(request.extra_body, reasoning))
+    if (response_format := structured_output(route, request)) is not None:
+        body["response_format"] = response_format
     _prompt_cache_key(body, route, request)
     if stream:
         body["stream"] = True
@@ -130,6 +131,18 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     return HttpRequest("POST", join(route.endpoint, "/chat/completions"), tuple(headers), body, timeouts)
 
 
+def reasoning_body(route: Route, reasoning: reasoning_rules.Reasoning | None) -> dict[str, Any]:
+    """The body fields the route's reasoning dialect writes for *reasoning* (already clamped)."""
+    auxiliary = route.purpose is Purpose.AUXILIARY
+    # A side task states a setting or none; there is no conversation default to protect.
+    supports = reasoning is not None if auxiliary else reasoning_rules.supports_reasoning(
+        route.quirks.supports_reasoning, route.model)
+    context = reasoning_rules.Context(host=route.endpoint.host, port=route.endpoint.port, path=route.endpoint.path,
+                                      supports_reasoning=supports, auxiliary=auxiliary)
+    dialect = "nested" if auxiliary and route.quirks.reasoning == "none" else route.quirks.reasoning
+    return reasoning_rules.DIALECTS[dialect](reasoning, route.model, context)
+
+
 def _caller_body(extra: Mapping[str, Any] | None, reasoning: reasoning_rules.Reasoning | None) -> dict[str, Any]:
     """Body fields a side task adds. Its own `reasoning` object rides beside the route's setting,
     clamped to the wire vocabulary, and goes when the call turns reasoning off."""
@@ -142,6 +155,18 @@ def _caller_body(extra: Mapping[str, Any] | None, reasoning: reasoning_rules.Rea
             effort = str(own["effort"]).strip().lower()
             fields["reasoning"] = {**own, "effort": reasoning_rules.clamp(effort, reasoning_rules.OPENAI_COMPAT)}
     return fields
+
+
+def structured_output(route: Route, request: ChatRequest) -> dict[str, Any] | None:
+    """The request's `response_format`, unless this route refuses its type."""
+    wanted = request.response_format
+    if not isinstance(wanted, Mapping):
+        return None
+    kind = str(wanted.get("type") or "")
+    for provider, host, refused in REFUSED_FORMATS:
+        if (route.provider == provider or _on_host(route.endpoint.host, host)) and kind in refused:
+            return None
+    return dict(wanted)
 
 
 def fixed_sampling(model: str) -> bool:
@@ -307,11 +332,9 @@ def _qwen_parts(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _max_tokens(body: dict[str, Any], route: Route, request: ChatRequest,
                 reasoning: reasoning_rules.Reasoning | None) -> None:
-    quirks = route.quirks
-    if route.purpose is Purpose.AUXILIARY:
-        value = request.max_tokens if _forwards_max_tokens(route) else None
-    else:
-        value = request.max_tokens if request.max_tokens is not None else quirks.max_tokens
+    value = output_cap(route, request)
+    if route.purpose is Purpose.MAIN and value is None:
+        value = route.quirks.max_tokens
     if value is None:
         return
     config = reasoning_rules.gemini_thinking(reasoning, route.model)
@@ -320,10 +343,18 @@ def _max_tokens(body: dict[str, Any], route: Route, request: ChatRequest,
     body[max_tokens_field(route)] = value
 
 
-def _forwards_max_tokens(route: Route) -> bool:
-    """A side task's cap goes only where a route needs or honors it (OpenRouter budgets the whole window
-    without one, NIM answers empty); elsewhere the provider's default applies."""
-    return route.quirks.forwards_max_tokens or route.task == "moa_reference" or _native_gemini(route)
+def output_cap(route: Route, request: ChatRequest) -> int | None:
+    """The caller's output cap as this route sends it. A side task's goes only where a route needs or
+    honors it (OpenRouter budgets the whole window without one, NIM answers empty, Messages endpoints
+    other than Anthropic's own take it, a managed llama-server decodes to the window); elsewhere the
+    provider's default applies. Every wire reads the cap through here."""
+    if route.purpose is Purpose.MAIN:
+        return request.max_tokens
+    forwards = (route.quirks.forwards_max_tokens or route.task == "moa_reference" or _native_gemini(route)
+                or route.local_runtime or route.provider in ANTHROPIC_COMPAT
+                or "/anthropic" in route.endpoint.path.lower()
+                or (route.provider == "nous" and route.api_mode is ApiMode.ANTHROPIC))
+    return request.max_tokens if forwards else None
 
 
 def max_tokens_field(route: Route) -> str:
@@ -345,8 +376,8 @@ def _provider_fields(route: Route, request: ChatRequest) -> dict[str, Any]:
         if request.session_id:
             tags.append(f"conversation={request.session_id}")
         fields["tags"] = tags
-    if quirks.session_body and request.session_id:
-        fields["session_id"] = request.session_id
+    if quirks.session_body and request.session_id and route.purpose is Purpose.MAIN:
+        fields["session_id"] = request.session_id  # sticky routing for the conversation; side tasks go anywhere
     if quirks.qwen_metadata and request.session_id:
         fields["metadata"] = {"sessionId": request.session_id, "promptId": str(uuid.uuid4())}
     return fields

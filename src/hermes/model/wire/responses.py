@@ -126,7 +126,9 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
     body: dict[str, Any] = {"model": model, "instructions": instructions, "store": False, "input": items or (
         [{"type": "message", "role": "user", "content": ""}] if side_task else [])}
     if tools:
-        body.update(tools=tools, tool_choice="auto", parallel_tool_calls=True)
+        body["tools"] = tools
+        if not side_task:  # main's side-task client sends the tools alone
+            body.update(tool_choice="auto", parallel_tool_calls=True)
     scope = _cache_scope(request.session_id)
     # A side task keys only on its static prefix; the conversation falls back to its own scope.
     key = bounded_cache_key(content_cache_key(instructions, tools, scope) or ("" if side_task else scope))
@@ -184,7 +186,9 @@ def _side_task_fields(route: Route, backend: Backend, extra: Mapping[str, Any] |
         fields["service_tier"] = tier.strip()
     if isinstance(extra.get("provider"), Mapping):
         fields["provider"] = dict(extra["provider"])
-    setting = route.reasoning
+    # The route's own setting rides only where the provider has no reasoning dialect of its own (main
+    # puts it in the generic `reasoning` object then; a dialect's top-level field never reaches this wire).
+    setting = route.reasoning if route.quirks.reasoning in ("none", "nested") else None
     if isinstance(own := extra.get("reasoning"), Mapping):
         setting = rules.Reasoning(own.get("enabled") is not False, str(own.get("effort") or "") or None)
     # main's side tasks take the OpenAI vocabulary on every Responses route, xAI's included.

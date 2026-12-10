@@ -1,0 +1,401 @@
+{
+ "anthropic": {
+  "base_url": "https://api.anthropic.com",
+  "config": "",
+  "model": "claude-sonnet-4-5",
+  "provider": "anthropic",
+  "request": {
+   "body": {
+    "max_tokens": 64000,
+    "messages": [
+     {
+      "content": "how do I rotate my postgres logs on ubuntu?",
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "output_config": {
+     "format": {
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    },
+    "stream": true,
+    "system": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}"
+   },
+   "headers": {
+    "anthropic-beta": "interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14",
+    "anthropic-version": "2023-06-01",
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://api.anthropic.com/v1/messages"
+  }
+ },
+ "bedrock": {
+  "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+  "config": "",
+  "model": "us.amazon.nova-pro-v1:0",
+  "provider": "bedrock",
+  "request": {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "how do I rotate my postgres logs on ubuntu?"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}"
+     }
+    ]
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-pro-v1%3A0/converse"
+  }
+ },
+ "custom-local": {
+  "base_url": "http://127.0.0.1:8080/v1",
+  "config": "model:\n  provider: custom\n  base_url: http://127.0.0.1:8080/v1\n  default: my-local-model\n",
+  "model": "my-local-model",
+  "provider": "custom",
+  "request": {
+   "body": {
+    "messages": [
+     {
+      "content": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}",
+      "role": "system"
+     },
+     {
+      "content": "how do I rotate my postgres logs on ubuntu?",
+      "role": "user"
+     }
+    ],
+    "model": "my-local-model",
+    "reasoning_effort": "none",
+    "response_format": {
+     "json_schema": {
+      "name": "session_title",
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "strict": true
+     },
+     "type": "json_schema"
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "http://127.0.0.1:8080/v1/chat/completions"
+  }
+ },
+ "deepseek": {
+  "base_url": "https://api.deepseek.com/v1",
+  "config": "",
+  "model": "deepseek-chat",
+  "provider": "deepseek",
+  "request": {
+   "body": {
+    "messages": [
+     {
+      "content": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}",
+      "role": "system"
+     },
+     {
+      "content": "how do I rotate my postgres logs on ubuntu?",
+      "role": "user"
+     }
+    ],
+    "model": "deepseek-flash",
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://api.deepseek.com/v1/chat/completions"
+  }
+ },
+ "kimi-coding": {
+  "base_url": "https://api.kimi.com/coding/v1",
+  "config": "",
+  "model": "kimi-k2-turbo-preview",
+  "provider": "kimi-coding",
+  "request": {
+   "body": {
+    "max_tokens": 128000,
+    "messages": [
+     {
+      "content": "how do I rotate my postgres logs on ubuntu?",
+      "role": "user"
+     }
+    ],
+    "model": "kimi-k2-turbo-preview",
+    "output_config": {
+     "format": {
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    },
+    "stream": true,
+    "system": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}",
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "headers": {
+    "anthropic-beta": "interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14",
+    "anthropic-version": "2023-06-01",
+    "content-type": "application/json",
+    "http-referer": "https://hermes-agent.nousresearch.com",
+    "user-agent": "HermesAgent/unknown",
+    "x-title": "Hermes Agent"
+   },
+   "method": "POST",
+   "url": "https://api.kimi.com/coding/v1/messages"
+  }
+ },
+ "minimax": {
+  "base_url": "https://api.minimax.io/anthropic",
+  "config": "",
+  "model": "MiniMax-M2",
+  "provider": "minimax",
+  "request": {
+   "body": {
+    "max_tokens": 512,
+    "messages": [
+     {
+      "content": "how do I rotate my postgres logs on ubuntu?",
+      "role": "user"
+     }
+    ],
+    "model": "MiniMax-M2",
+    "output_config": {
+     "format": {
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    },
+    "stream": true,
+    "system": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}"
+   },
+   "headers": {
+    "anthropic-beta": "interleaved-thinking-2025-05-14",
+    "anthropic-version": "2023-06-01",
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://api.minimax.io/anthropic/v1/messages"
+  }
+ },
+ "openai-api": {
+  "base_url": "https://api.openai.com/v1",
+  "config": "",
+  "model": "gpt-5.5",
+  "provider": "openai-api",
+  "request": {
+   "body": {
+    "input": [
+     {
+      "content": "how do I rotate my postgres logs on ubuntu?",
+      "role": "user",
+      "type": "message"
+     }
+    ],
+    "instructions": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}",
+    "model": "gpt-5.5",
+    "prompt_cache_key": "pck_b512359a6d671e20d2f3da56",
+    "reasoning": {
+     "effort": "none"
+    },
+    "store": false,
+    "stream": true
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://api.openai.com/v1/responses"
+  }
+ },
+ "openrouter": {
+  "base_url": "https://openrouter.ai/api/v1",
+  "config": "",
+  "model": "anthropic/claude-opus-5.5",
+  "provider": "openrouter",
+  "request": {
+   "body": {
+    "max_tokens": 512,
+    "messages": [
+     {
+      "content": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}",
+      "role": "system"
+     },
+     {
+      "content": "how do I rotate my postgres logs on ubuntu?",
+      "role": "user"
+     }
+    ],
+    "model": "anthropic/claude-opus-5.5",
+    "response_format": {
+     "json_schema": {
+      "name": "session_title",
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "strict": true
+     },
+     "type": "json_schema"
+    }
+   },
+   "headers": {
+    "content-type": "application/json",
+    "http-referer": "https://hermes-agent.nousresearch.com",
+    "x-openrouter-cache": "true",
+    "x-openrouter-cache-ttl": "300",
+    "x-openrouter-categories": "productivity,cli-agent",
+    "x-title": "Hermes Agent"
+   },
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/chat/completions"
+  }
+ },
+ "xai": {
+  "base_url": "https://api.x.ai/v1",
+  "config": "",
+  "model": "grok-4",
+  "provider": "xai",
+  "request": {
+   "body": {
+    "input": [
+     {
+      "content": "how do I rotate my postgres logs on ubuntu?",
+      "role": "user",
+      "type": "message"
+     }
+    ],
+    "instructions": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}",
+    "model": "grok-4",
+    "store": false,
+    "stream": true
+   },
+   "headers": {
+    "content-type": "application/json",
+    "user-agent": "Hermes-Agent/unknown"
+   },
+   "method": "POST",
+   "url": "https://api.x.ai/v1/responses"
+  }
+ },
+ "zai": {
+  "base_url": "https://api.z.ai/api/paas/v4",
+  "config": "",
+  "model": "glm-4.6",
+  "provider": "zai",
+  "request": {
+   "body": {
+    "messages": [
+     {
+      "content": "You name chat sessions. Given the user's opening message, write a title that lets them find this conversation again in a list.\n\nRules:\n- 3 to 7 words, sentence case (capitalize only the first word and proper nouns).\n- Name what the user wants DONE, not that they asked a question.\n- Keep technical terms, filenames, numbers, and error codes exact.\n- Drop filler words: the, this, my, a, an.\n- No trailing punctuation, no quotes, no tool names, no 'Title:' prefix.\n- Never answer the message. Name it.\n- Always produce something, even for a bare greeting.\n- Write the title in the same language as the user's message.\nGood: {\"title\": \"Fix login button on mobile\"}\nGood: {\"title\": \"Postgres connection pool exhaustion\"}\nGood: {\"title\": \"Friendly greeting\"}\nToo vague: {\"title\": \"Code changes\"}\nToo long: {\"title\": \"Investigate and fix the issue where the login button does not respond on mobile devices\"}\n\nReply with JSON only: {\"title\": \"...\"}",
+      "role": "system"
+     },
+     {
+      "content": "how do I rotate my postgres logs on ubuntu?",
+      "role": "user"
+     }
+    ],
+    "model": "glm-4.6",
+    "response_format": {
+     "json_schema": {
+      "name": "session_title",
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "strict": true
+     },
+     "type": "json_schema"
+    },
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "headers": {
+    "content-type": "application/json"
+   },
+   "method": "POST",
+   "url": "https://api.z.ai/api/paas/v4/chat/completions"
+  }
+ }
+}

@@ -45,9 +45,6 @@ STREAM_KEYS = ("stream", "stream_options")
 # Cells this build does not produce yet; each must fail (strict), so a cell that starts matching
 # has to leave this list.
 PENDING: frozenset[str] = frozenset({
-    # Side tasks on the Messages and Responses wires: `main` records its chat-shaped keyword arguments
-    # before its adapter translates them, so the recorded cell is not what goes over the network.
-    "aux:kimi-coding", "aux:custom-direct-openai-moa",
     # A plugin hook rewriting messages is code; provider rows are data (no such hook here).
     "compat:profile-prepared",
 })
@@ -83,7 +80,8 @@ def _project(kwargs: Mapping[str, Any], *, bedrock_messages: bool = False) -> di
 # Values that differ per run or per release, masked on both sides as `main`'s test does.
 VOLATILE = ((re.compile(r"client=hermes-client-v[^\"]*"), "client=hermes-client-v<VERSION>"),
             (re.compile(r'"promptId": "[0-9a-f-]{36}"'), '"promptId": "<UUID>"'),
-            (re.compile(r"hermes-agent/[^\" ]*"), "hermes-agent/<VERSION>"))
+            (re.compile(r"hermes-agent/[^\" ]*"), "hermes-agent/<VERSION>"),
+            (re.compile(r"HermesAgent/[^\" ]*"), "HermesAgent/<VERSION>"))
 
 
 def _scrub(value: Any) -> Any:
@@ -165,11 +163,21 @@ def _network_rows(key: str, cell: Mapping[str, Any]) -> list[tuple[str, dict[str
     Gemini client builds its body from the chat-shaped kwargs `main`'s snapshot records, so those kwargs
     are not what Google receives; the intended cell holds what that client sent."""
     max_tokens = (cell.get("agent_kwargs") or {}).get("max_tokens")
+    options = cell.get("aux_options") or {}
     rows = []
     for label, want in cell["network"].items():
-        route = resolve(_request(cell["provider"], cell["model"], cell["base_url"], REASONING.get(label)), {})
-        sent = build_request(route, ChatRequest(MESSAGES, TOOLS, session_id=SESSION, max_tokens=max_tokens),
-                             stream=key.startswith("stream:"))
+        if key.startswith("aux:"):
+            # A side task through `main`'s adapters (they stream on the Messages and Responses wires).
+            route = resolve(_request(cell["provider"], cell["model"], cell["base_url"], REASONING[label],
+                                     purpose="auxiliary", task=options.get("task"),
+                                     config=_yaml(options.get("config"))), {})
+            chat = ChatRequest(MESSAGES, TOOLS, session_id="aux-snapshot", temperature=0.3, max_tokens=1024,
+                               timeout=30.0, extra_body=options.get("extra_body"))
+            sent = build_request(route, chat, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
+        else:
+            route = resolve(_request(cell["provider"], cell["model"], cell["base_url"], REASONING.get(label)), {})
+            sent = build_request(route, ChatRequest(MESSAGES, TOOLS, session_id=SESSION, max_tokens=max_tokens),
+                                 stream=key.startswith("stream:"))
         names = {name.lower() for name in want["headers"]}
         recorded = want["timeout"]  # a float is one value for every phase; a string an httpx.Timeout
         ours = {"method": sent.method, "url": sent.url, "body": sent.body,

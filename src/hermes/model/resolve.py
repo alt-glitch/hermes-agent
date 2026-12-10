@@ -109,6 +109,8 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     own = {name.lower() for name, _ in request.headers}
     headers = tuple((name, value.replace("{user_agent}", user_agent)) for name, value in quirks.headers.items()
                     if name.lower() not in own) + request.headers
+    if endpoint.host == "openrouter.ai":
+        headers += response_cache_headers(_section(request.config, "openrouter"), environ)
     local = _is_local(endpoint)
     named = row.id not in ("", "custom")
     found = credential_for(auth, row.id, endpoint, environ) if auth is not None and named else None
@@ -139,6 +141,21 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
         if str(main.get("provider") or "").strip() in ("custom", ""):
             base_url = str(main.get("base_url") or "").strip()  # a side task follows the main custom endpoint
     return row, base_url
+
+
+def response_cache_headers(section: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+    """OpenRouter's response cache (identical requests answered free), on by default: config
+    `openrouter.response_cache` / `response_cache_ttl` (1-86400 s), overridden by
+    `HERMES_OPENROUTER_CACHE` / `HERMES_OPENROUTER_CACHE_TTL`."""
+    flag = environ.get("HERMES_OPENROUTER_CACHE", "").strip().lower()
+    if not (flag in ("1", "true", "yes", "on") if flag else section.get("response_cache", True)):
+        return ()
+    headers = [("X-OpenRouter-Cache", "true")]
+    env_ttl = environ.get("HERMES_OPENROUTER_CACHE_TTL", "").strip()
+    ttl: Any = int(env_ttl) if env_ttl.isdigit() else None if env_ttl else section.get("response_cache_ttl", 300)
+    if isinstance(ttl, int | float) and not isinstance(ttl, bool) and 1 <= ttl <= 86400:
+        headers.append(("X-OpenRouter-Cache-TTL", str(int(ttl))))
+    return tuple(headers)
 
 
 def _section(config: Mapping[str, Any], *path: str) -> Mapping[str, Any]:
