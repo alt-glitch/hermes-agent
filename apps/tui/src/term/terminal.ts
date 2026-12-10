@@ -100,6 +100,31 @@ export class Terminal {
     this.io.stdin.pause()
   }
 
+  /**
+   * Hand the terminal to another program (`$EDITOR`) until it exits: main screen, cooked mode,
+   * no reads. Writes are dropped meanwhile; `run`'s end re-enters and repaints in full.
+   */
+  async suspend<T>(run: () => Promise<T>): Promise<T> {
+    if (!this.active) return run()
+    this.active = false
+    if (this.escapeTimer !== null) clearTimeout(this.escapeTimer)
+    this.escapeTimer = null
+    this.io.stdin.off('data', this.read)
+    this.io.stdout.write(leaveBytes({ ...this.mode, clearOnExit: false }))
+    this.io.stdin.setRawMode(false)
+    this.io.stdin.pause()
+    try {
+      return await run()
+    } finally {
+      this.active = true
+      this.io.stdin.setRawMode(true)
+      this.io.stdin.on('data', this.read)
+      this.io.stdin.resume()
+      this.io.stdout.write(enterBytes(this.mode))
+      this.onResize()
+    }
+  }
+
   private readonly resized = (): void => this.onResize()
 
   private readonly read = (chunk: Buffer | string): void => {

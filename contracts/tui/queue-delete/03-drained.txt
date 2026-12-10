@@ -1,0 +1,30 @@
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      other: tool_call, tool_describe, tool_search            │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      (and 4 more toolsets…)                                  │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                              │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      ▸ Available Skills (39) in 10 categories                │  │
+ │  fake-model · Nous Research                                                                  │  │
+ │  /home/dev/workspaces/_refs/tmp/tj…  ▸ System Prompt — 10,309 chars                          │  │
+ │  Session: <id>                   20 tools · 39 skills · /help for commands               │  │
+ │                                                                                              │  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯  │
+                                                                                                   │
+                                                                                                   │
+ ❯ first                                                                                           ┃
+                                                                                                   ┃
+ ┊  First answer.                                                                                  ┃
+                                                                                                   ┃
+ ───                                                                                               ┃
+                                                                                                   ┃
+ ❯ one                                                                                             ┃
+                                                                                                   ┃
+ ┊  Next answer.                                                                                   ┃
+                                                                                                   ┃
+ ───                                                                                               ┃
+                                                                                                   ┃
+ ❯ three                                                                                           ┃
+                                                                                                   ┃
+ ┊  Last answer.                                                                                   ┃
+
+
+ ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur> │ ✓ <dur> │ voice off           ─  Fake title
+ ❯

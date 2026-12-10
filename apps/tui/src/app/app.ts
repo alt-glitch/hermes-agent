@@ -8,14 +8,13 @@ import { createHash } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  newRequestId,
   newSessionId,
-  RpcError,
   type ApprovalDecision,
   type Command,
   type Event,
   type NewSession,
   type Prompt,
+  type RequestId,
   type SessionId,
   type Skill,
   type Usage,
@@ -39,9 +38,11 @@ import { approvalChoices, type PaletteRow } from '../view/overlays'
 import { DARK, LIGHT, type Theme } from '../view/theme'
 import { lookup, type Action, type Context } from './bindings'
 import { runSlash } from './commands'
-import { offered, paletteItems, type Item } from './palette'
-import { Reports, type Outcome, type ReportState } from './reports'
+import { editInEditor } from './editor'
 import { draw, drawInline } from './layout'
+import { offered, paletteItems, type Item } from './palette'
+import { Inputs } from './queue'
+import { Reports, type Outcome, type ReportState } from './reports'
 import { PLACEHOLDERS } from '../view/chrome'
 
 export interface Facts {
@@ -75,6 +76,9 @@ export interface Picker {
 }
 
 const DEFAULT_CONTEXT = 256_000
+/** Main's double-Esc and double-Enter windows (`src/config/timing.ts`, `useSubmission.ts`). */
+const DOUBLE_ESC_MS = 500
+const DOUBLE_ENTER_MS = 450
 
 export class App {
   readonly transcript = new Transcript()
@@ -83,6 +87,8 @@ export class App {
   /** The model's recent latency and tokens per second (main's agent keeps it per session). */
   readonly speed = new Speed()
   readonly history: History
+  /** What was sent and waits: the journal, the queued strip, busy modes, `!cmd`. */
+  readonly inputs: Inputs
   readonly startedAt = Date.now()
   readonly facts: Facts = {
     version: null,
@@ -121,6 +127,10 @@ export class App {
   private outcome: Outcome = null
   /** Sessions the backend has stored (a resume record names only those). */
   private readonly stored = new Set<string>()
+  /** An Esc on an idle, empty composer primes the next one (main's backtrack prime). */
+  escPrimed = false
+  private escAt = 0
+  private emptyEnterAt = 0
   private previous: Frame | null = null
   /** The transcript as last drawn: which content line is at the top and how many show. */
   view: { start: number; rows: number; content: readonly Line[]; cols: number } | null = null
@@ -145,6 +155,7 @@ export class App {
     this.reports = new Reports(launch, bytes => this.term.write(bytes))
     this.inline = launch.inline ? new InlineWriter() : null
     this.theme = launch.theme === 'light' ? LIGHT : DARK
+    this.inputs = new Inputs(this)
   }
 
   start(): void {
@@ -223,8 +234,18 @@ export class App {
       this.unfollow = await client.follow(session, event => this.onEvent(event)).catch(() => null)
     }
     await Promise.all([this.loadFacts(), this.loadCommands()])
+    this.inputs.reload(request => this.delivered(request))
     this.status = 'ready'
     this.render()
+  }
+
+  /** The server has this request: stored, running, or waiting in the queue. */
+  private delivered(request: RequestId): boolean {
+    return (
+      this.inputs.queue.server.some(q => q.request === request) ||
+      this.transcript.turns().some(t => t.request === request) ||
+      this.transcript.rows().some(r => r.kind === 'user' && r.id === request && !r.pending)
+    )
   }
 
   private useSession(id: SessionId): void {
@@ -270,8 +291,20 @@ export class App {
   }
 
   /** How a send creates this session when it is not stored yet (`session.info` takes the same). */
-  private create(): NewSession {
+  create(): NewSession {
     return { source: 'tui', cwd: this.launch.cwd }
+  }
+
+  /** An idle send: the turn is the user's from Enter on, titled by the prompt until named. */
+  startSending(request: RequestId, text: string): void {
+    this.move({ m: 'send', request, at: Date.now() })
+    this.provisionalTitle = text.split('\n')[0] ?? text
+  }
+
+  /** The send of `request` failed before admission: its row goes and the turn is idle again. */
+  refused(request: RequestId): void {
+    this.transcript.retract(request)
+    this.move({ m: 'refused', request })
   }
 
   private async loadFacts(): Promise<void> {
@@ -291,6 +324,7 @@ export class App {
           'display.program_resume',
           'display.bell_on_complete',
           'display.bell_on_prompt',
+          'display.busy_input_mode',
         ],
       }),
     ])
@@ -331,6 +365,10 @@ export class App {
       }
       const theme = config.value.values['display.tui_theme']
       if (this.launch.theme === null && theme === 'light') this.theme = LIGHT
+      // `interrupt` is also what an unset key reads as (the config default every surface shares),
+      // and an unset key means the TUI's own default, `queue`; config.get cannot tell them apart.
+      const mode = config.value.values['display.busy_input_mode']
+      if (mode === 'steer' || mode === 'queue') this.inputs.mode = mode
     }
   }
 
@@ -343,7 +381,7 @@ export class App {
     this.paletteItems = null
   }
 
-  private move(move: TurnMove): void {
+  move(move: TurnMove): void {
     this.turn = step(this.turn, move)
   }
 
@@ -356,6 +394,10 @@ export class App {
         this.move({ m: 'started', turn: event.turn, at: now })
         this.outcome = null
         if (this.session !== null) this.stored.add(this.session)
+        this.escPrimed = false
+        break
+      case 'queue.changed':
+        this.inputs.queue.server = event.queue
         break
       case 'turn.stopping':
         this.move({ m: 'stopping', turn: event.turn })
@@ -384,6 +426,7 @@ export class App {
         break
       case 'reset':
         this.move({ m: 'reset', turn: event.state?.turn?.id ?? null, at: now })
+        this.inputs.queue.server = event.state?.queue ?? []
         break
       case 'session.updated':
         this.facts.title = event.session.title
@@ -428,8 +471,21 @@ export class App {
   }
 
   private input(events: readonly InputEvent[]): void {
+    // Characters typed in one read are one edit, so one undo step (main commits a key burst once).
+    let typed = ''
+    const flush = (): void => {
+      if (typed !== '') this.typeText(typed, false)
+      typed = ''
+    }
     for (const event of events) {
+      if (event.kind === 'key' && this.plainChar(event)) {
+        this.escPrimed = false
+        typed += event.text
+        continue
+      }
+      flush()
       if (event.kind === 'paste') {
+        this.escPrimed = false
         this.typeText(event.text, true)
       } else if (event.kind === 'key') {
         this.key(event)
@@ -437,6 +493,7 @@ export class App {
         this.mouse(event)
       }
     }
+    flush()
     this.render()
   }
 
@@ -496,9 +553,23 @@ export class App {
     this.selection = null
   }
 
+  /** A printable key with no binding, typed into the composer. */
+  private plainChar(key: Key): boolean {
+    const context = this.context()
+    return (
+      (context === 'composer' || context === 'palette') &&
+      key.name === 'char' &&
+      !key.ctrl &&
+      !key.alt &&
+      !key.meta &&
+      lookup(context, key) === null
+    )
+  }
+
   private key(key: Key): void {
     const context = this.context()
     const action = lookup(context, key)
+    if (action !== 'escape') this.escPrimed = false
     if (action !== null) {
       this.act(action, context, key)
       return
@@ -610,6 +681,28 @@ export class App {
       case 'model-picker':
         void runSlash(this, '/model')
         return
+      case 'undo':
+        this.draft.undo()
+        return
+      case 'redo':
+        this.draft.redo()
+        return
+      case 'kill-end':
+        this.draft.killToLineEnd()
+        this.inputs.retry()
+        return
+      case 'retry':
+        this.inputs.retry()
+        return
+      case 'queue-delete':
+        if (this.inputs.queue.editing !== null) {
+          this.inputs.remove(this.inputs.queue.editing)
+          this.draft.clear()
+        }
+        return
+      case 'editor':
+        void this.openEditor()
+        return
       case 'backspace':
         if (context === 'clarify' && this.promptUi !== null && this.promptUi.typing !== null)
           this.promptUi.typing = this.promptUi.typing.slice(0, -1)
@@ -657,6 +750,7 @@ export class App {
     }
     if (!this.draft.empty) {
       this.draft.clear()
+      this.inputs.queue.editing = null
       return
     }
     if (busy(this.turn)) {
@@ -668,12 +762,54 @@ export class App {
 
   private escape(context: Context): void {
     if (this.selection !== null) this.selection = null
+    else if (context === 'composer' || context === 'palette') this.composerEscape()
     else if (context === 'picker') this.picker = null
     else if (context === 'approval') this.answerApproval('deny')
     else if (context === 'clarify') {
       if (this.promptUi !== null && this.promptUi.typing !== null) this.promptUi.typing = null
       else void this.answerClarify(true)
     }
+  }
+
+  /**
+   * Esc in the composer (`INVENTORY.md` §5.1): cancels a queue edit; twice within 500 ms discards
+   * the draft into history, or interrupts a running turn when there is no draft; on an idle, empty
+   * composer one Esc primes `esc again to edit previous message`.
+   */
+  private composerEscape(): void {
+    if (this.inputs.queue.editing !== null) {
+      this.inputs.queue.editing = null
+      this.draft.clear()
+      return
+    }
+    const now = Date.now()
+    const double = now - this.escAt <= DOUBLE_ESC_MS
+    this.escAt = now
+    if (double && !this.draft.empty) {
+      const text = this.draft.text()
+      if (text.trim() !== '') this.history.add(text)
+      this.draft.clear()
+      this.escAt = 0
+      this.escPrimed = false
+      return
+    }
+    if (double && busy(this.turn)) {
+      void this.interrupt()
+      this.escAt = 0
+      this.escPrimed = false
+      return
+    }
+    // The second Esc of a prime opens main's rewind browser, which needs a rewind verb on the
+    // wire (none yet): it only takes the hint down.
+    const eligible = !busy(this.turn) && this.draft.empty && this.session !== null
+    this.escPrimed = eligible && !this.escPrimed
+  }
+
+  /** The hint row's text, when it has one. */
+  hint(): string | null {
+    return this.escPrimed && this.transcript.rows().some(r => r.kind === 'user')
+      ? 'esc again to edit previous message'
+      : null
   }
 
   private vertical(context: Context, direction: -1 | 1): void {
@@ -693,6 +829,12 @@ export class App {
       return
     }
     if (this.draft.vertical(direction)) return
+    // The queue comes before history: Up selects its first row, Down its last (main's order).
+    const row = this.inputs.queue.cycle(direction < 0 ? 1 : -1)
+    if (row !== null) {
+      this.draft.set(row.text)
+      return
+    }
     const entry = this.history.step(direction, this.draft.text())
     if (entry !== null) this.draft.set(entry)
   }
@@ -743,55 +885,60 @@ export class App {
       if (!exact && row !== undefined) this.draft.set(row.name)
     }
     const text = this.draft.text()
-    if (text.trim() === '') return
+    if (text.trim() === '') {
+      this.emptyEnter()
+      return
+    }
+    this.emptyEnterAt = 0
+    if (this.inputs.queue.editing !== null) {
+      void this.inputs.commitEdit(text)
+      return
+    }
+    this.dispatch(text)
+  }
+
+  /** A submitted line: a slash command runs at once (never queued), `!cmd` runs here, the rest is sent. */
+  private dispatch(text: string): void {
     const shown = [...this.draft.view()]
     const display = shown.map(u => (typeof u === 'string' ? u : u.label)).join('')
     const pastes = shown.flatMap(u => (typeof u === 'string' ? [] : [u.text]))
-    this.draft.clear()
     this.history.add(text)
     this.scroll = 0
     if (text.startsWith('/')) {
-      void runSlash(this, text)
+      this.draft.clear()
+      if (!this.inputs.command(text)) void runSlash(this, text)
       return
     }
-    void this.send(text, shown.some(u => typeof u !== 'string') ? display : null, pastes)
+    if (text.startsWith('!')) {
+      this.draft.clear()
+      void this.inputs.shell(text.slice(1).trim())
+      return
+    }
+    // The journal clears the composer once the input is on disk.
+    void this.inputs.submit(text, shown.some(u => typeof u !== 'string') ? display : null, pastes)
   }
 
-  private async send(
-    text: string,
-    display: string | null = null,
-    pastes: readonly string[] = [],
-  ): Promise<void> {
-    const session = this.session
-    if (session === null) {
-      this.transcript.note(
-        'warn',
-        'Hermes is still starting; your message was not sent. Try again in a moment.',
-      )
-      this.draft.set(text)
-      return
-    }
-    const request = newRequestId()
-    const running = busy(this.turn)
-    this.transcript.submit(request, text, display, pastes)
-    if (!running) {
-      this.move({ m: 'send', request, at: Date.now() })
-      this.provisionalTitle = text.split('\n')[0] ?? text
-    }
-    this.render()
+  /** Enter twice on an empty composer: interrupts a running turn, else resends an unconfirmed input. */
+  private emptyEnter(): void {
+    const now = Date.now()
+    const double = now - this.emptyEnterAt < DOUBLE_ENTER_MS
+    this.emptyEnterAt = now
+    if (!double) return
+    if (busy(this.turn)) void this.interrupt()
+    else this.inputs.retry()
+  }
+
+  /** Ctrl+G / Alt+G: the draft in `$EDITOR`; what it saves is submitted. */
+  private async openEditor(): Promise<void> {
+    let edited: string | null = null
     try {
-      await this.backend.client.call('turn.send', {
-        session,
-        request,
-        text,
-        mode: 'queue',
-        create: this.create(),
-      })
+      edited = await this.term.suspend(() => editInEditor(this.draft.text()))
     } catch (error) {
-      this.transcript.retract(request)
-      this.move({ m: 'refused', request })
-      this.draft.set(text)
-      this.transcript.note('error', `error: ${error instanceof RpcError ? error.message : String(error)}`)
+      this.transcript.note('system', `failed to open editor: ${(error as Error).message}`)
+    }
+    if (edited !== null) {
+      this.draft.set(edited)
+      this.dispatch(edited)
     }
     this.render()
   }
@@ -921,6 +1068,7 @@ export class App {
   }
 
   newConversation(): void {
+    this.inputs.reset()
     this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()
@@ -936,6 +1084,7 @@ export class App {
   }
 
   async switchTo(id: string): Promise<void> {
+    this.inputs.reset()
     this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()

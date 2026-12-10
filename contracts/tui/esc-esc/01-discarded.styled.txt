@@ -1,0 +1,30 @@
+ {fg=#cd7f32}│                                                                                              │  {/}{fg=#614b1e}│{/}
+{~} │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⣀⣀⠀⢀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀ Hermes Agent <version> │  │
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⢀⣠⣴⣾⣿⣿⣇⠸⣿⣿⠇⣸⣿⣿⣷⣦⣄⡀⠀⠀⠀⠀⠀⠀                                                              │  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⢀⣠⣴⣶⠿⠋⣩⡿⣿⡿⠻⣿⡇⢠⡄⢸⣿⠟⢿⣿⢿⣍⠙⠿⣶⣦⣄⡀⠀                                                              {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⠀⠉⠉⠁⠶⠟⠋⠀⠉⠀⢀⣈⣁⡈⢁⣈⣁⡀⠀⠉⠀⠙⠻⠶⠈⠉⠉⠀⠀      ▾ {/}{fg=#ffbf00,b}Available Tools                                       {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffd700}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⣿⡿⠛⢁⡈⠛⢿⣿⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}browser-use: {/}{fg=#dcbf74}browser_exec                               {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffd700}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠿⣿⣦⣤⣈⠁⢠⣴⣿⠿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}clarify: {/}{fg=#dcbf74}clarify                                        {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠻⢿⣿⣦⡉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}code_execution: {/}{fg=#dcbf74}execute_code                            {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⢷⣦⣈⠛⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}connections: {/}{fg=#dcbf74}manage_connections                         {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}delegation: {/}{fg=#dcbf74}delegate_task                               {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}file: {/}{fg=#dcbf74}patch, read_file, search_files, write_file        {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}memory: {/}{fg=#dcbf74}memory                                          {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}other: {/}{fg=#dcbf74}tool_call, tool_describe, tool_search            {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      (and 4 more toolsets…)                                  {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                              {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#ffbf00}▸ {/}{fg=#ffbf00,b}Available Skills {/}{fg=#b8860b}(39) in 10 categories                {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}fake-model {/}{fg=#b8860b}· Nous Research                                                                  {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}/home/dev/workspaces/_refs/tmp/tj…  {/}{fg=#ffbf00}▸ {/}{fg=#ffbf00,b}System Prompt {/}{fg=#b8860b}— 10,289 chars                          {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+{~} │  Session: <id>                   20 tools · 39 skills · /help for commands               │  ┃
+ {fg=#cd7f32}│                                                                                              │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}╰──────────────────────────────────────────────────────────────────────────────────────────────╯  {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#daa520,b}❯ {/}{fg=#daa520}hello                                                                                           {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#cd7f32}┊  {/}{fg=#fff8dc}First answer.                                                                                  {/}{fg=#ffd700}┃{/}
+
+
+{~} ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0% │ <dur> │ ✓ <dur> │ voice off            ─  Fake title
+ {fg=#fff8dc,b}❯{/}

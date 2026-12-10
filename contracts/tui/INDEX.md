@@ -52,6 +52,30 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 | composer | 100x30 | 05-history |  |  |
 | resume | 100x30 | 01-resumed | "tangerine" |  |
 | resume | 100x30 | 02-continued | "The word was" |  |
+| queue | 100x30 | 01-queued | "queued (2)" |  |
+| queue | 100x30 | 02-editing | "editing 1" |  |
+| queue | 100x30 | 03-edit-cancelled |  |  |
+| queue | 100x30 | 04-drained | "Third answer." |  |
+| queue-delete | 100x30 | 01-selected | "editing 2" |  |
+| queue-delete | 100x30 | 02-deleted | "queued (2)" |  |
+| queue-delete | 100x30 | 03-drained | "Last answer." |  |
+| queue-edit | 100x30 | 01-changed | "edited" |  |
+| queue-edit | 100x30 | 02-resent |  |  |
+| queue-edit | 100x30 | 03-drained | "Last answer." |  |
+| busy-interrupt | 100x30 | 01-after | "Answer to the second." |  |
+| busy-default | 100x30 | 01-after | "Answer to the second." |  |
+| busy-command | 100x30 | 01-status | "busy input mode" |  |
+| busy-command | 100x30 | 02-set | "busy input mode: steer" |  |
+| shell | 100x30 | 01-typed |  |  |
+| shell | 100x30 | 02-ran | /\b42\b/ |  |
+| shell | 100x30 | 03-spliced | "You said six." |  |
+| esc-esc | 100x30 | 01-discarded |  |  |
+| esc-esc | 100x30 | 02-recalled |  |  |
+| esc-esc | 100x30 | 03-primed | "esc again" |  |
+| undo | 100x30 | 01-cut |  |  |
+| undo | 100x30 | 02-undone |  |  |
+| undo | 100x30 | 03-redone |  |  |
+| undo | 100x30 | 04-undone-three |  |  |
 
 ## Scenarios
 
@@ -73,3 +97,12 @@ not the default). The steps that lead to each screen are in `apps/tui/judge/scen
 - **theme** (100x30): /theme shows the mode, /theme light switches it, /skin ares switches the skin
 - **composer** (100x30): multiline input, a large paste collapsed to a chip, send, then Up recalls history
 - **resume** (100x30): one turn, quit, launch again with --continue: the conversation is back
+- **queue** (100x30): two messages typed while a held reply runs fill the queued strip; Up edits, Esc cancels; the queue drains
+- **queue-delete** (100x30): three queued messages; the second is selected (Up, Up) and Ctrl+X deletes it
+- **queue-edit** (100x30): two queued messages; the first is selected, changed and sent back with Enter
+- **busy-interrupt** (100x30): busy_input_mode interrupt: a message typed while a reply streams stops it and runs next
+- **busy-default** (100x30): no busy_input_mode in config: a message typed while a reply streams
+- **busy-command** (100x30): /busy shows the mode; /busy steer sets it
+- **shell** (100x30): `!cmd` runs a shell command; `{!cmd}` splices its output into the message sent
+- **esc-esc** (100x30): Esc Esc discards a draft into history, Up recalls it; on an idle empty composer one Esc primes
+- **undo** (100x30): Ctrl+W deletes a word, Ctrl+Z puts it back, Ctrl+Y takes it out again, two more Ctrl+Z

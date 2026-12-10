@@ -12,6 +12,7 @@ import type { Line } from '../text/styled'
 import { composer, scrollbar, statusRule, type StatusFacts } from '../view/chrome'
 import { banner, sessionPanel } from '../view/intro'
 import { approvalCard, clarifyPanel, palette, picker } from '../view/overlays'
+import { queueStrip, shellGlyph } from '../view/queue'
 import { RowsView, spinnerFrame } from '../view/rows'
 import type { App } from './app'
 
@@ -117,7 +118,12 @@ function bottomZone(app: App, cols: number, now: number): Zone {
     placeholder,
     cols - 2 - 2 - (cols - 4 >= 24 ? 2 : 0),
   )
-  lines.push([], [], rule)
+  // `!cmd` swaps the prompt glyph for `$` (main's shell prompt).
+  if (app.draft.text().startsWith('!') && view.lines[0] !== undefined)
+    view.lines[0] = [shellGlyph(theme), ...view.lines[0].slice(1)]
+  const strip = queueStrip(theme, app.inputs.queue.shown(), app.inputs.queue.editIndex(), cols)
+  const backtrack = app.hint()
+  lines.push(...strip, backtrack === null ? [] : [{ text: backtrack, style: { fg: theme.muted } }], [], rule)
   const composerAt = lines.length
   lines.push(...view.lines)
   if (app.draft.hasChip)
