@@ -390,9 +390,11 @@ def strip_anthropic_cache_control(api_messages: list[dict[str, Any]]) -> list[di
             continue
         role = msg.get("role")
         user_pair = role == "user" and len(content) == 2 and all(isinstance(p, dict) for p in content)
-        # The skill split is the only decoration marking the FIRST part of a user message, so the
-        # marked shape identifies it even after the prefix registry evicted the entry.
-        first_part_marked = user_pair and "cache_control" in content[0] and "cache_control" not in content[1]
+        # The skill split is the only decoration marking the FIRST part of a user message whose
+        # second part has text (its tail is never blank; a blank last part is skipped by the marker
+        # slot instead), so the marked shape identifies it even after the registry evicted the entry.
+        first_part_marked = (user_pair and "cache_control" in content[0] and "cache_control" not in content[1]
+                             and bool(str(content[1].get("text") or "").strip()))
         first_system_marked = role == "system" and bool(content) and isinstance(content[0], dict) and "cache_control" in content[0]
         if _has_part_marker(content):
             content = msg["content"] = [

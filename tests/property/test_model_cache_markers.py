@@ -44,6 +44,8 @@ def _markers(messages):
     {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}, {"type": "text", "text": "  "}]}],
     False, True)
 @example([{"role": "system", "content": "s"}, {"role": "user", "content": " "}], False, True)
+@example([{"role": "system", "content": "s"}, {"role": "user", "content": [
+    {"type": "text", "text": "hi"}, {"type": "text", "text": ""}]}], False, False)
 def test_markers_only_where_honoured(history, native, tool_part_markers):
     before = copy.deepcopy(history)
     out = apply_anthropic_cache_control(history, native_anthropic=native, tool_part_markers=tool_part_markers)
