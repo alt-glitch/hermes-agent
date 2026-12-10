@@ -17,6 +17,30 @@ So the rewrite has one structural rule:
 
 Everything below follows from it.
 
+## Where the new code lives
+
+The product is written from scratch in a new tree. The old tree is frozen and is deleted
+a whole package at a time, when no command routes to it.
+
+| Tree | Packages |
+|---|---|
+| New | `hermes_core/` (the kernel, layer 0) and `hermes_agent/` (the application, layers 1 to 4). `pm/` stays a separate top-level package. |
+| Old | every other top-level Python module (`agent/`, `tools/`, `gateway/`, `hermes_cli/`, `cron/`, `persistence/`, `providers/`, `tui_gateway/`, `acp_adapter/`, `approval/`, `terminal_backends/`, `plugins/`, the root modules). |
+
+The layer names below map onto `hermes_agent/` like this: `store` (persistence),
+`model` (providers and credentials), `tools` (with `exec` and `approval` inside),
+`agent`, then the surfaces `cli`, `rpc`, `gateway`, `cron`, `services`.
+
+Three rules keep the two trees apart:
+
+- New code never imports an old module.
+- The `hermes` entry point is new. Its command table marks each command `new` or
+  `legacy`, and a `legacy` command hands the whole process to the old entry. A command
+  runs in one tree only. `HERMES_ASSERT_NEW=1` fails a `new` command that loaded an old
+  module.
+- Both trees read and write the same files (config, databases, locks), so on-disk
+  formats and locking agree while both exist.
+
 ## Layers
 
 A module may import from its own layer and the layers below it, never above.
