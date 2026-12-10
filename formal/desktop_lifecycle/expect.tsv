@@ -1,0 +1,6 @@
+AppQuitOld.tla AppQuitOld.cfg fail:QuitStopsEveryChild
+AppQuitOld.tla AppQuitOld_OneWay.cfg fail:QuitIsOneWay
+AppQuitOld.tla AppQuitOld_NoSpawn.cfg pass
+AppQuitNew.tla AppQuitNew.cfg pass
+AppInstanceOld.tla AppInstanceOld.cfg fail:OneAppInstance
+AppInstanceNew.tla AppInstanceNew.cfg pass
