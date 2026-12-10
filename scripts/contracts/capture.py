@@ -254,7 +254,8 @@ def run_turn(prefix: str, name: str, prompt: str, steps: list[dict], home: Path)
         return node
 
     requests = []
-    for line in log.read_text().splitlines() if log.exists() else []:
+    # Not splitlines(): a reply may hold U+0085 or U+2028, which are text here, not record ends.
+    for line in filter(None, log.read_text().split("\n")) if log.exists() else []:
         record = json.loads(line)
         if record["path"].rstrip("/").endswith("/chat/completions") and record["body"].get("tools"):
             requests.append(clean_tree(record["body"]))
