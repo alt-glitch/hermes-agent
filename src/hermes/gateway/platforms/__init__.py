@@ -13,6 +13,9 @@ SPECS: tuple[PlatformSpec, ...] = (
                  display={"tool_progress": "off", "busy_ack_detail": False}),
     PlatformSpec(name="loopback", label="Loopback", factory="hermes.gateway.platforms.loopback:create",
                  env_prefix="LOOPBACK"),
+    PlatformSpec(name="email", label="Email", factory="hermes.gateway.platforms.email:create", env_prefix="EMAIL",
+                 env=("EMAIL_ADDRESS",), tier="minimal", home_env="EMAIL_HOME_ADDRESS",
+                 allowlist_silences_pairing=True),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
