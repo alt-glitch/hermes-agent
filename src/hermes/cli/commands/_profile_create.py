@@ -26,7 +26,6 @@ from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 
 if TYPE_CHECKING:
-    from argparse import Namespace
     from collections.abc import Mapping
 
     from hermes.cli.context import Context
@@ -53,7 +52,7 @@ class _Made:
 def create_profile(ctx: Context) -> int:
     args, store = ctx.args, ctx.home.store
     try:
-        profile = _refuse(args, store)
+        profile = _refuse(ctx)
     except names.Refused as refused:
         return refused.report()
     _not_built_forms(ctx)
@@ -68,8 +67,9 @@ def create_profile(ctx: Context) -> int:
     return 0
 
 
-def _refuse(args: Namespace, store: homes.ProfileStore) -> homes.ProfileId:
+def _refuse(ctx: Context) -> homes.ProfileId:
     """The old refusals, in the old order. Returns the name to create."""
+    args, store = ctx.args, ctx.home.store
     cloned = bool(args.clone or args.clone_from is not None or args.clone_all)
     if args.clone_from is not None and not args.clone_from.strip():
         raise names.Refused("Error: profile name cannot be empty")
