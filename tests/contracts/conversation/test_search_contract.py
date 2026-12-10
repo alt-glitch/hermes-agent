@@ -86,13 +86,22 @@ def test_query_syntax_phrases_prefixes_and_operators(backend, scope_a):
         assert set(ids(backend, scope_a, query)) == named(lex, expected), query
 
 
-@pytest.mark.parametrize("query", ["", "   ", ":::", "OR", "AND NOT", '""', "(^~)", "((((", "a OR NOT b", "-quick", "quick.", "fox -brown",
-                                   "\x00quick", "\x000\x00", "quick AND AND fox", "and"])
-def test_text_with_nothing_searchable_or_rejected_syntax_matches_nothing(backend, scope_a, query):
+@pytest.mark.parametrize("query", ["", "   ", ":::", "OR", "AND NOT", '""', "(^~)", "((((", "a OR NOT b", "\x000\x00"])
+def test_text_with_nothing_searchable_matches_nothing(backend, scope_a, query):
     store_a = backend.open(scope_a)
     seed_rows(backend, scope_a, "lex", LEXICON + [("user", "or not and")])
-    # CONTRACT: blank text, text that sanitizes to nothing and text the syntax still rejects return () without a retry.
+    # CONTRACT: blank text, text with no term left and terms no row holds return ().
     assert store_a.search.search_messages(query) == ()
+
+
+@pytest.mark.parametrize("query, expected", [
+    ("-quick", [0, 3, 4, 6, 7, 14]), ("quick.", [0, 3, 4, 6, 7, 14]), ("\x00quick", [0, 3, 4, 6, 7, 14]),
+    ("fox -brown", [0, 4]), ("quick AND AND fox", [0, 4, 14]), ("quick AND NOT fox", [3, 6, 7]), ("and", [15]),
+])
+def test_every_text_is_a_query_over_its_words(backend, scope_a, query, expected):
+    lex = seed_rows(backend, scope_a, "lex", LEXICON + [("user", "or not and")])
+    # CONTRACT: punctuation around a word and a NUL separate words, the last of a run of operators wins and lowercase operators are words.
+    assert set(ids(backend, scope_a, query)) == named(lex, expected), query
 
 
 def test_a_miss_retries_substrings_then_any_word(backend, scope_a):

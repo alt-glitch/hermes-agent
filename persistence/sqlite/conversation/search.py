@@ -11,7 +11,7 @@ from persistence.conversation.search import SearchContext, SearchHit, SearchInde
 
 from .._backend import SQLiteStore, register_repository
 from .._schema import retry_deferred_fts_recovery
-from ._store.search import _or_relaxed_query, _sanitize_fts5_query, fts_rebuild_status, rebuild_fts, search_messages
+from ._store.search import fts_rebuild_status, parse_query, rebuild_fts, search_messages
 from ._errors import refusals
 
 __all__ = ["SQLiteSessionSearch"]
@@ -79,7 +79,8 @@ class SQLiteSessionSearch:
         return tuple(_hit(match) for match in matches)
 
     def any_term_query(self, query: str) -> Optional[str]:
-        return _or_relaxed_query(_sanitize_fts5_query(query or ""))
+        relaxed = parse_query(query or "").any_term()
+        return None if relaxed is None else relaxed.render()
 
     def search_index_rebuild_status(self) -> Optional[SearchIndexRebuildStatus]:
         holder = self._store.holder()

@@ -327,7 +327,9 @@ def test_a_plain_ioerr_inside_a_caller_handling_corruption_stays_an_ioerr(tmp_pa
         try:
             raise sqlite3.DatabaseError("database disk image is malformed")
         except sqlite3.DatabaseError:
-            assert search_messages(holder, "healthyword") == []
+            # The read's own IOERR surfaces (never an empty result, never the caller's error).
+            with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+                search_messages(holder, "healthyword")
         assert storage_state(path) == STORAGE_OK
     finally:
         holder.close()
