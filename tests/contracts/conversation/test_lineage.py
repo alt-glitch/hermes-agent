@@ -184,16 +184,16 @@ def test_chain_walks_forward_from_the_segment_to_the_tip(backend, scope_a):
     assert store_a.lineage.chain(SessionId("lin-ch-ghost")) == (SessionId("lin-ch-ghost"),)
 
 
-def test_chain_follows_the_preferred_continuation_where_lineage_takes_the_oldest(backend, scope_a):
+def test_chain_and_lineage_follow_the_preferred_continuation(backend, scope_a):
     store_a = backend.open(scope_a)
     store_a.sessions.create(_new("lin-cp-root"))
     _continue(backend, scope_a, "lin-cp-root", "lin-cp-first")
     store_a.sessions.create(_new("lin-cp-second", parent_session_id=SessionId("lin-cp-root")))
     root = SessionId("lin-cp-root")
-    # CONTRACT: two open continuations: the chain steps into the most recently active one, as tip does, while lineage descends through the oldest.
+    # CONTRACT: two open continuations: the chain and the lineage both step into the most recently active one, as tip does.
     assert store_a.lineage.chain(root) == (root, SessionId("lin-cp-second"))
     assert store_a.lineage.chain(root)[-1] == store_a.lineage.tip(root)
-    assert store_a.lineage.lineage(root) == (root, SessionId("lin-cp-first"))
+    assert store_a.lineage.lineage(root) == (root, SessionId("lin-cp-second"))
 
 
 # ── lineage ───────────────────────────────────────────────────────────────────
@@ -224,9 +224,10 @@ def test_lineage_off_chain_segment_reads_itself(backend, scope_a):
     store_a.sessions.create(_new("lin-o-root"))
     _continue(backend, scope_a, "lin-o-root", "lin-o-first")
     store_a.sessions.create(_new("lin-o-second", parent_session_id=SessionId("lin-o-root")))
-    # CONTRACT: the descent takes the OLDEST continuation; the newer sibling is not on the computed chain and reads itself.
-    assert store_a.lineage.lineage(SessionId("lin-o-root")) == (SessionId("lin-o-root"), SessionId("lin-o-first"))
-    assert store_a.lineage.lineage(SessionId("lin-o-second")) == (SessionId("lin-o-second"),)
+    # CONTRACT: the descent takes the continuation tip takes (the most recently active); the other sibling is not on
+    # the chain and reads itself.
+    assert store_a.lineage.lineage(SessionId("lin-o-root")) == (SessionId("lin-o-root"), SessionId("lin-o-second"))
+    assert store_a.lineage.lineage(SessionId("lin-o-first")) == (SessionId("lin-o-first"),)
 
 
 # ── conversation_root ─────────────────────────────────────────────────────────
@@ -307,9 +308,10 @@ def test_continuation_inheriting_parent_config_is_not_a_fork(backend, scope_a):
     store_a.sessions.end(SessionId("lin-i-delegate"), "compression")
     store_a.sessions.create(_new(
         "lin-i-cont", parent_session_id=SessionId("lin-i-delegate"), model_config=dict(delegate.model_config)))
-    # CONTRACT: a copied delegate marker does not make a branch, but excludes the child from the compression chain.
+    # CONTRACT: a copied delegate marker names the delegator, not this parent: the child is neither a branch nor off
+    # the compression chain, so the delegate's tip is its continuation (one continuation relation for every reader).
     assert store_a.lineage.is_fork_child(SessionId("lin-i-cont")) is False
-    assert store_a.lineage.tip(SessionId("lin-i-delegate")) == SessionId("lin-i-delegate")
+    assert store_a.lineage.tip(SessionId("lin-i-delegate")) == SessionId("lin-i-cont")
 
 
 # ── resolve_resume_target ─────────────────────────────────────────────────────

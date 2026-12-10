@@ -163,13 +163,14 @@ def test_publication_inherits_intent_without_creating_a_new_fork(backend, scope_
     _publish(store, epoch, generation, 1, _publication())
     child = store.sessions.get(CHILD)
     assert (child.lineage_kind, child.lineage_origin_id, child.parent_session_id) == (kind, ROOT, SESSION)
+    # The inherited marker names the fork's origin, not this parent: the child continues the parent's chain for every
+    # reader (lineage, tip, the shared turn lease, the descendants walk).
     assert store.lineage.lineage(CHILD) == (SESSION, CHILD)
-    assert store.lineage.tip(SESSION) == SESSION
+    assert store.lineage.tip(SESSION) == CHILD
     assert not store.lineage.is_fork_child(CHILD)
     assert store.coordination.try_acquire_turn_lease(session_id=SESSION, holder="parent", ttl_seconds=300) is True
     assert store.coordination.try_acquire_turn_lease(session_id=CHILD, holder="child", ttl_seconds=300) is False
-    # The continuation carries the intent it inherited, so the descendants walk stops at the parent.
-    assert [r.session_id for r in store.sessions.descendants(SESSION)] == [SESSION]
+    assert [r.session_id for r in store.sessions.descendants(SESSION)] == [SESSION, CHILD]
 
 
 def test_publication_child_continues_the_parents_whole_tool_pin(backend, scope_a):

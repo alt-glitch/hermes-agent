@@ -146,8 +146,11 @@ class SQLiteLineageRepository:
     def is_compression_child(self, child: SessionRecord) -> bool:
         holder = self._store.holder()
         with refusals(holder, child.session_id):
-            row = holder._read_one("SELECT lineage_root_id FROM sessions WHERE id = ?", (str(child.session_id),))
-        return row is not None and row[0] is not None and row[0] != str(child.session_id)
+            # The stored edge to the parent the record names: a parent the store does not hold is no compression parent.
+            row = holder._read_one(
+                "SELECT c.lineage_root_id != c.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
+                " WHERE c.id = ? AND p.id = ?", (str(child.session_id), str(child.parent_session_id)))
+        return bool(row and row[0])
 
     def resolve_resume_target(self, session_id: SessionId) -> SessionId:
         holder = self._store.holder()

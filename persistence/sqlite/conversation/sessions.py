@@ -29,7 +29,7 @@ from session_rules.legacy_local import same_owner
 from .._backend import SQLiteStore, register_repository
 from .._holder import StoreHolder
 from .._schema import TITLE_SOURCE_USER
-from .._schema_ddl import _RESET_CHILD_SQL, _sql_json_extract
+from .._schema_ddl import _RESET_END_REASONS_SQL, _legacy_reset_child_sql, _non_continuation_child_sql
 from .._state.common import _shape_preview
 from ._store import stored_reads
 from ._store.compression import _compression_tip_on, reopen_if_explicitly_closed
@@ -91,13 +91,11 @@ _DESCENDANTS_SQL = f"""
                 SELECT s.id, s.parent_session_id, s.started_at
                 FROM sessions s
                 JOIN descendants d ON s.parent_session_id = d.id
-                -- Continuation edges only (same predicate as the session list's chain CTE): a subagent run,
-                -- a /branch fork, a /new reset child or a tool-owned row is its own conversation, and resuming
-                -- INTO one parks the user's chat in a row the sidebar never lists (#115092).
-                WHERE {_sql_json_extract('s.model_config', '$._delegate_from')} IS NULL
-                  AND {_sql_json_extract('s.model_config', '$._branched_from')} IS NULL
-                  AND NOT ({_RESET_CHILD_SQL.format(a='s')})
-                  AND COALESCE(s.source, '') != 'tool'
+                -- Non-fork children only: a subagent run, a /branch fork, a /new reset child or a tool-owned row
+                -- is its own conversation, and resuming INTO one parks the user's chat in a row the sidebar never
+                -- lists. A marker is a fork of the row it names (a continuation inherits its parent's markers).
+                WHERE 1 {_non_continuation_child_sql("s.", "d.id")}
+                  AND NOT ({_legacy_reset_child_sql("s", _RESET_END_REASONS_SQL)})
             )
             SELECT id, parent_session_id, started_at FROM descendants
             """
