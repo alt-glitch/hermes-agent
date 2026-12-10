@@ -28,20 +28,19 @@ importers:
         version: 7.1.0-rc.3
 
   apps/desktop:
-    dependencies:
+    devDependencies:
       '@hermes/desktop-ipc':
         specifier: workspace:*
         version: link:ipc
-      electron-updater:
-        specifier: 6.8.10
-        version: 6.8.10(supports-color@7.2.0)
-    devDependencies:
       electron:
         specifier: 44.10.2
         version: 44.10.2(supports-color@7.2.0)
       electron-builder:
         specifier: 27.0.0-alpha.6
         version: 27.0.0-alpha.6(electron-builder-squirrel-windows@27.0.0-alpha.6)(supports-color@7.2.0)
+      electron-updater:
+        specifier: 6.8.10
+        version: 6.8.10(supports-color@7.2.0)
 
   apps/desktop/ipc: {}
 
