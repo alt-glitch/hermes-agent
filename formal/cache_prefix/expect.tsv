@@ -1,0 +1,8 @@
+CachePrefixOld.tla CachePrefixOld.cfg fail:PrefixStable
+CachePrefixOld.tla CachePrefixOld_BotChat.cfg fail:PrefixStable
+CachePrefixOld.tla CachePrefixOld_FlipRelist.cfg fail:PrefixStable
+CachePrefixOld.tla CachePrefixOld_Restart.cfg fail:PrefixStable
+CachePrefixOld.tla CachePrefixOld_Reachable.cfg fail:LateToolReachable
+CachePrefixOld.tla CachePrefixOld_Benign.cfg pass
+CachePrefixNew.tla CachePrefixNew.cfg pass
+CachePrefixNew.tla CachePrefixNewChart.cfg pass
