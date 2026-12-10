@@ -383,7 +383,11 @@ export async function start(
     powerMonitor,
     platform,
     state => windows.broadcast('power.changed', state),
-    () => windows.broadcast('power.resumed', { at: Date.now() }),
+    () => {
+      windows.broadcast('power.resumed', { at: Date.now() })
+      // A wake can leave the backend gone (a laptop's gateway killed, a tunnel dropped): check now.
+      void backends.get(backends.primary).connect()
+    },
   )
   lifecycle.onTeardown('power', () => power?.stop())
   installDownloads(session.defaultSession, app.getPath('downloads'))
