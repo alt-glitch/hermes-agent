@@ -359,3 +359,20 @@ def test_availability_and_render(tmp_path: Path) -> None:
     eleven = render_text_to_speech(schema, RenderContext(surface("tts:\n  provider: elevenlabs\n", {}), frozenset()))
     assert list(eleven["parameters"]["properties"])[-2:] == ["voice_id", "find_voices"]
     assert eleven["parameters"]["required"] == [] and "pick a voice per call" in eleven["description"]
+
+
+@needs_ffmpeg
+def test_nous_selection_uses_the_managed_gateway_only(tmp_path: Path, vendor: StandIn) -> None:
+    """`provider: nous` speaks through the gateway with the gateway token (never OPENAI_API_KEY), and a model
+    the gateway does not price falls back to gpt-4o-mini-tts."""
+    vendor.route("POST", "/v1/audio/speech", (200, {"Content-Type": "audio/mpeg"}, audio("mp3")))
+    ctx = context(tmp_path / "home", "tts:\n  provider: nous\n  openai:\n    model: gpt-4o-tts-large\n",
+                  {"OPENAI_API_KEY": "sk-direct", "TOOL_GATEWAY_USER_TOKEN": "nous-tok",
+                   "OPENAI_AUDIO_GATEWAY_URL": vendor.url})
+    assert speak(ctx, text="Hi.")["provider"] == "openai"
+    sent = vendor.seen[0]
+    assert sent.headers["authorization"] == "Bearer nous-tok" and sent.json()["model"] == "gpt-4o-mini-tts"
+    gone = context(tmp_path / "gone", "tts:\n  provider: nous\n", {"OPENAI_API_KEY": "sk-direct"})
+    assert speak(gone, text="Hi.")["error"].endswith(
+        "tts is configured to use nous (set via hermes tools), but the Nous Tool Gateway is not available (not "
+        "entitled or unreachable). Run 'hermes tools' to change it.")
