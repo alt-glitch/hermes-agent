@@ -42,6 +42,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
         report(name, "connecting")
         running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
     await _api(running, tree, environ, report)
+    running.tasks.append(asyncio.create_task(runtime.replay(), name="replay"))
     return running
 
 
@@ -72,6 +73,7 @@ async def stop(running: Running) -> None:
     """Close the adapters, stop running turns (queued ones stay in the ledger for the next
     process), close the stores."""
     runtime = running.runtime
+    await runtime.bursts.close()   # what they held stays in the ledger for the next process
     for server in running.servers:
         server.close()
     for served in runtime.platforms.values():
@@ -112,7 +114,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix)
         if configured is None:
             continue
-        served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree)
+        served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree, user)
         if served is not None:
             runtime.platforms[spec.name] = served
     return runtime
@@ -126,8 +128,9 @@ def _platform_of(source: str) -> str | None:
     return source if source in PLATFORM_TOOLSETS else None
 
 
-def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree: Mapping[str, Any]
-             ) -> Platform | None:
+def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree: Mapping[str, Any],
+             user: Mapping[str, Any]) -> Platform | None:
+    from hermes.gateway import _display
     from hermes.gateway._access import Access
     from hermes.gateway._egress import Lane
     from hermes.gateway._runtime import Platform
@@ -145,7 +148,8 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree
     store = PairingStore(home.path)
     access = Access.build(configured, spec.env_prefix, approved=lambda user: store.is_approved(spec.name, user))
     return Platform(settings=configured, adapter=adapter, lane=Lane(adapter), access=access,
-                    stranger=_stranger_policy(tree, configured, spec, access))
+                    stranger=_stranger_policy(tree, configured, spec, access),
+                    display=_display.resolve(user, spec.name, spec.tier, spec.display))
 
 
 def _stranger_policy(tree: Mapping[str, Any], configured: Any, spec: Any, access: Any) -> str:

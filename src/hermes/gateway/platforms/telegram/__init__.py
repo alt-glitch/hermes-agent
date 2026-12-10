@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import zlib
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -33,8 +34,10 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    ReplyTarget,
     Sender,
     SendResult,
+    Settle,
     Wait,
 )
 
@@ -50,7 +53,7 @@ _CHAT_TYPES = {"private": ChatType.DM, "group": ChatType.GROUP, "supergroup": Ch
                "channel": ChatType.CHANNEL}
 _GONE = ("bot was blocked", "chat not found", "bot was kicked", "user is deactivated", "have no rights to send")
 CAPS = AdapterCaps(max_len=4096, length=Length.UTF16, edit=True, delete=True, typing=True, typing_every=4.0,
-                   reactions=True, threads=True, buttons=True, max_parts=8,
+                   reactions=True, threads=True, buttons=True, max_parts=8, settle=Settle(), drafts=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
                                     MediaKind.VIDEO}))
 
@@ -152,9 +155,18 @@ class TelegramAdapter:
         if out.target.reply_to and out.target.reply_to.isdigit():
             params["reply_parameters"] = {"message_id": int(out.target.reply_to), "allow_sending_without_reply": True}
         if out.buttons:
-            params["reply_markup"] = {"inline_keyboard": [[{"text": b.label, "callback_data": b.data[:64]}]
-                                                          for b in out.buttons]}
+            params["reply_markup"] = {"inline_keyboard": [[{"text": b.label, "callback_data": b.data[:64]}
+                                                           for b in row] for row in out.buttons]}
         return await self._write("sendMessage", params, out.text)
+
+    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
+        """`sendMessageDraft` (Bot API 9.5): private chats only, as `main` streams DMs."""
+        if not target.chat.is_dm:
+            return SendResult.refused("drafts are shown in private chats only")
+        number = int(draft) if draft.isdigit() else zlib.crc32(draft.encode()) or 1   # a non-zero int
+        params = self._target(Outbound(target)) | {"draft_id": number, "text": to_html(text), "parse_mode": "HTML"}
+        result = await self._write("sendMessageDraft", params, text)
+        return SendResult.ok(None) if result.outcome.value == "ok" else result
 
     async def edit(self, message_id: str, out: Outbound) -> SendResult:
         params = {"chat_id": out.target.chat.chat_id, "message_id": int(message_id), "text": to_html(out.text),

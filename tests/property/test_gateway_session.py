@@ -7,7 +7,8 @@ the loopback adapter. Only the agent is scripted: each turn stores its user row,
 gate the test opens; an opened turn answers `echo:<text>`. Two profiles run side by side in one
 loop, each with its own home.
 
-Rules: a chat sends a new message; the platform redelivers one it sent before; a chat sends /stop;
+Rules: a chat sends a new message; a chat sends two or three messages in a row (a burst, nothing
+waited for between them); the platform redelivers one it sent before; a chat sends /stop;
 a parked turn finishes; a profile's process restarts (a new runtime and a new adapter over the same
 home), after which the platform replays every message it ever sent (Telegram keeps undelivered
 updates; a webhook retries). The busy mode is drawn per run (queue, steer, interrupt).
@@ -18,7 +19,9 @@ session only ever sees one chat's messages and a profile only its own chats; not
 stores after its stop (the scripted agent stores `partial:<text>`, as the real one stores what it
 had streamed) reaches the chat; an answer is shown at most once and only for a turn that answered;
 at rest every message sent has run exactly once and every answer given while its process was up is
-shown exactly once.
+shown exactly once. Queued messages merge as `main` merges them: in queue mode the messages of a
+burst that arrive while the chat's turn runs become one turn (their texts joined by newlines, in
+order); in steer and interrupt modes, and outside a burst, every message is its own turn.
 
 Baseline counterexample (`formal/gateway_delivery/README.md`, GD-04): in `main` a redelivery after
 an adapter reconnect, while the turn runs, joins the running admission as a second waiter and the
@@ -156,9 +159,9 @@ class Profile:
     def shown(self) -> list[str]:
         return [shown.text for adapter in self.adapters for shown in adapter.chat.messages.values()]
 
-    async def quiet(self) -> None:
+    async def quiet(self, *, holding: bool = False) -> None:
         """Until every turn the registry started is parked at its gate, and every event and write
-        has been handled."""
+        has been handled (*holding*: a burst may still be held)."""
         deadline = time.monotonic() + 15
         stable = 0
         while time.monotonic() < deadline:
@@ -170,10 +173,16 @@ class Profile:
             with self.world.lock:
                 parked = self.world.in_body == len(self.world.waiting) and all(
                     claim is None or claim.job.text in self.world.waiting for claim in claims)
+            busy = busy or (not holding and runtime is not None and runtime.bursts.held)
             stable = stable + 1 if parked and not busy else 0
             if stable >= 4:
                 return
         raise AssertionError(f"{self.name} never settled")
+
+
+def parts(turn_text: str) -> list[str]:
+    """The messages one turn ran: a merged turn joins them with newlines."""
+    return turn_text.split("\n")
 
 
 def _inbound(profile: str, chat: str, message: str, text: str) -> Inbound:
@@ -190,6 +199,8 @@ class GatewaySessions(RuleBasedStateMachine):
         self.profiles = {name: Profile(name, Path(self.dir.name), mode) for name in PROFILES}
         self.sent: dict[str, list[tuple[str, str, str]]] = defaultdict(list)   # profile -> (chat, id, text)
         self.stops: dict[str, list[tuple[str, str]]] = defaultdict(list)       # profile -> (chat, id)
+        self.mode = mode
+        self.bursts: list[tuple[str, bool, bool, list[str]]] = []   # (profile, chat busy, crashed, texts)
         for profile in self.profiles.values():
             self.loop.run_until_complete(profile.boot())
 
@@ -203,6 +214,27 @@ class GatewaySessions(RuleBasedStateMachine):
         text = f"{profile}/{chat}/{message}"
         self.sent[profile].append((chat, message, text))
         self._deliver(self.profiles[profile], _inbound(profile, chat, message, text))
+
+    @rule(profile=st.sampled_from(PROFILES), chat=st.sampled_from(CHATS), size=st.integers(2, 3),
+          crash=st.booleans())
+    def burst(self, profile: str, chat: str, size: int, crash: bool) -> None:
+        """*crash*: the process stops while it still holds the burst (it is in the ledger only)."""
+        target = self.profiles[profile]
+        with target.world.lock:
+            busy = any(text.split("/")[1] == chat for text in target.world.waiting)
+        texts = []
+        for _ in range(size):
+            message = str(next(self.ids))
+            text = f"{profile}/{chat}/{message}"
+            self.sent[profile].append((chat, message, text))
+            texts.append(text)
+            target.adapter.deliver(_inbound(profile, chat, message, text))
+        self.bursts.append((profile, busy, crash, texts))
+        if crash:
+            self.loop.run_until_complete(target.quiet(holding=True))
+            self.restart(profile)
+        else:
+            self.loop.run_until_complete(target.quiet())
 
     @precondition(lambda self: any(self.sent.values()))
     @rule(data=st.data())
@@ -246,15 +278,17 @@ class GatewaySessions(RuleBasedStateMachine):
     @invariant()
     def a_message_runs_at_most_once(self) -> None:
         for profile in self.profiles.values():
-            assert all(count <= 1 for count in profile.world.starts.values()), profile.world.starts
+            ran = Counter(part for text in profile.world.starts.elements() for part in parts(text))
+            assert all(count <= 1 for count in ran.values()), ran
 
     @invariant()
     def chats_run_in_arrival_order(self) -> None:
         for profile in self.profiles.values():
             by_chat: dict[str, list[int]] = defaultdict(list)
             for _session, text in profile.world.started:
-                _p, chat, message = text.split("/")
-                by_chat[chat].append(int(message))
+                for part in parts(text):
+                    _p, chat, message = part.split("/")
+                    by_chat[chat].append(int(message))
             for order in by_chat.values():
                 assert order == sorted(order), order
 
@@ -263,9 +297,10 @@ class GatewaySessions(RuleBasedStateMachine):
         for name, profile in self.profiles.items():
             chats_of: dict[str, set[str]] = defaultdict(set)
             for session, text in profile.world.started:
-                owner, chat, _message = text.split("/")
-                assert owner == name
-                chats_of[session].add(chat)
+                for part in parts(text):
+                    owner, chat, _message = part.split("/")
+                    assert owner == name
+                    chats_of[session].add(chat)
             assert all(len(chats) == 1 for chats in chats_of.values()), chats_of
 
     @invariant()
@@ -293,16 +328,31 @@ class GatewaySessions(RuleBasedStateMachine):
             for profile in self.profiles.values():
                 self._drain(profile)
             for name, profile in self.profiles.items():
-                ran = Counter(text for _session, text in profile.world.started)
+                ran = Counter(part for _session, text in profile.world.started for part in parts(text))
                 assert {text for _chat, _id, text in self.sent[name]} == set(ran), (self.sent[name], ran)
                 shown = {t.removeprefix("echo:") for t in profile.shown() if t.startswith("echo:")}
                 assert profile.settled_answers <= shown | self._lost_at_restart(profile)
+            self._bursts_merged_as_main_merges()
         finally:
             for profile in self.profiles.values():
                 with contextlib.suppress(Exception):
                     self.loop.run_until_complete(profile.down())
             self.loop.close()
             self.dir.cleanup()
+
+    def _bursts_merged_as_main_merges(self) -> None:
+        for name, profile in self.profiles.items():
+            turn_of = {part: text for _session, text in profile.world.started for part in parts(text)}
+            merged = [text for _session, text in profile.world.started if len(parts(text)) > 1]
+            if self.mode != "queue":
+                assert not merged, merged
+                continue
+            for owner, busy, crashed, texts in self.bursts:
+                if owner != name or crashed:   # a burst cut by a restart is sent message by message
+                    continue
+                turns = {turn_of[text] for text in texts}
+                # Idle, the first message starts a turn at once and the rest join while it runs.
+                assert len(turns) == (1 if busy else len(turns)) and len(turns) <= 2, (busy, turns)
 
     def _drain(self, profile: Profile) -> None:
         for _ in range(64):

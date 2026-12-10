@@ -36,6 +36,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    ReplyTarget,
     Sender,
     SendResult,
 )
@@ -71,9 +72,10 @@ class Chat:
 
 class LoopbackAdapter:
     def __init__(self, *, max_len: int = 4096, edit: bool = True, fate: Fate | None = None,
-                 port: int | None = None, home: Home | None = None, bot: str = "loopback") -> None:
+                 port: int | None = None, home: Home | None = None, bot: str = "loopback",
+                 drafts: bool = False) -> None:
         self.caps = AdapterCaps(max_len=max_len, length=Length.CHARS, edit=edit, delete=True, typing=True,
-                                typing_every=2.0, reactions=False, threads=True)
+                                typing_every=2.0, reactions=False, threads=True, buttons=True, drafts=drafts)
         self.chat = Chat()
         self.fate = fate
         self.port = port
@@ -125,9 +127,18 @@ class LoopbackAdapter:
         if decided.outcome is Outcome.UNKNOWN and decided.error != "landed":
             return decided
         self.chat.messages[message_id] = Shown(message_id, chat.chat_id, chat.thread_id, out.text, out.target.reply_to)
-        self._emit({"op": "send", "chat": chat.chat_id, "thread": chat.thread_id, "message_id": message_id,
-                    "text": out.text, "reply_to": out.target.reply_to})
+        frame: dict[str, Any] = {"op": "send", "chat": chat.chat_id, "thread": chat.thread_id,
+                                 "message_id": message_id, "text": out.text, "reply_to": out.target.reply_to}
+        if out.buttons:
+            frame["buttons"] = [[[b.label, b.data] for b in row] for row in out.buttons]
+        self._emit(frame)
         return decided if decided.outcome is Outcome.UNKNOWN else SendResult.ok(message_id)
+
+    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
+        if not self.caps.drafts:
+            return SendResult.refused("drafts are off")
+        self._emit({"op": "draft", "chat": target.chat.chat_id, "draft": draft, "text": text})
+        return SendResult.ok(None)
 
     async def edit(self, message_id: str, out: Outbound) -> SendResult:
         shown = self.chat.messages.get(message_id)
@@ -206,4 +217,5 @@ def create(settings: PlatformSettings, home: Home) -> LoopbackAdapter:
     port = settings.extra.get("port")
     return LoopbackAdapter(max_len=int(settings.extra.get("max_len", 4096)),
                            edit=bool(settings.extra.get("edit", True)),
+                           drafts=bool(settings.extra.get("drafts", False)),
                            port=int(port) if port is not None else 0, home=home)

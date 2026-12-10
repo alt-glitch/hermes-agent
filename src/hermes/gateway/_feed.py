@@ -26,8 +26,9 @@ from typing import TYPE_CHECKING
 
 from hermes.gateway import _texts as texts
 from hermes.gateway._egress import Lane, Reply
+from hermes.gateway._progress import Lines, parse_arguments
 from hermes.gateway.config import Streaming
-from hermes.gateway.types import ReplyTarget
+from hermes.gateway.types import Outcome, ReplyTarget
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
 
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
     from hermes.gateway._runtime import Runtime
 
 log = logging.getLogger("hermes.gateway.feed")
+
+PROGRESS_EVERY = 1.5   # the progress message is edited at most this often (`main`'s flood budget)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +61,11 @@ class Served:
     buffers: dict[str, str] = field(default_factory=dict)
     flushed_at: float = 0.0
     shown: bool = False
+    drafting: bool | None = None    # None: not tried yet; False: the chat shows no drafts, edit instead
+    progress: Lines | None = None
+    bubble: Reply | None = None     # the one progress message (grouping `accumulate`)
+    progress_due: bool = False
+    progress_at: float = 0.0
 
 
 def text_of(message: Message) -> str:
@@ -118,6 +126,8 @@ class Feed:
                 if served is not None and self.streaming.enabled:
                     current = served.buffers.get(message, "")
                     served.buffers[message] = current[:offset] + text
+            case ev.ToolStarted(turn=turn, name=name, arguments=arguments):
+                await self._tool(turn, name, arguments)
             case ev.MessageCommitted(message=message, turn=turn):
                 await self._committed(message, turn)
             case ev.PromptOpened(prompt=prompt):
@@ -132,6 +142,9 @@ class Feed:
                 pass
 
     def _turn_started(self, turn: str, request: str) -> None:
+        self.runtime.turn_started(self.session, request)
+        if turn in self.fenced:   # stopped before it began (an interrupt can beat `turn.started`)
+            return
         target = self.runtime.target_of(request)
         lane = self.runtime.lane(target.chat.platform) if target is not None else None
         if target is None or lane is None:
@@ -140,11 +153,41 @@ class Feed:
         self.turns[turn] = served
         if self.runtime.typing_on(target.chat.platform) and lane.caps.typing:
             served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
-        self.runtime.turn_started(self.session, request)
 
     def _served_by_message(self, message: str) -> Served | None:
         turn = self.messages.get(message)
         return self.turns.get(turn) if turn is not None else None
+
+    async def _tool(self, turn: str, name: str, arguments: str) -> None:
+        """A progress line for the call, where the platform shows them (`display.tool_progress`)."""
+        served = self.turns.get(turn)
+        if served is None:
+            return
+        display = self.runtime.display(served.target.chat.platform)
+        if display.tool_progress == "off" or not served.lane.caps.edit:   # `main`: no edits, no progress
+            return
+        if display.tool_progress == "log":
+            log.info("tool %s %s", name, arguments[:200])
+            return
+        lines = served.progress = served.progress or Lines(display.tool_progress, display.preview_length)
+        if not lines.add(name, parse_arguments(arguments)):
+            return
+        if display.grouping == "separate":
+            await Reply(served.lane, served.target, key=f"tool:{time.monotonic_ns()}", silent=True).show(
+                lines.lines[-1], final=True)
+            return
+        served.progress_due = True
+        if time.monotonic() - served.progress_at >= PROGRESS_EVERY:
+            await self._show_progress(served)
+
+    async def _show_progress(self, served: Served) -> None:
+        if served.progress is None or not served.progress_due:
+            return
+        served.progress_due, served.progress_at = False, time.monotonic()
+        if served.bubble is None:
+            served.bubble = Reply(served.lane, ReplyTarget(served.target.chat), key=f"progress:{served.turn}",
+                                  silent=True)
+        await served.bubble.show(served.progress.text(), final=True)
 
     async def _committed(self, message: Message, turn: str | None) -> None:
         if message.role != "assistant" or turn is None or turn not in self.turns:
@@ -153,8 +196,9 @@ class Feed:
         text = text_of(message).strip()
         served.buffers.pop(message.id, None)
         has_calls = any(part.kind == "tool_call" for part in message.parts)
-        if not text or (has_calls and not self.runtime.settings.interim_messages):
+        if not text or (has_calls and not self.runtime.display(served.target.chat.platform).interim):
             return
+        await self._show_progress(served)   # the lines so far stay above what the model says next
         reply = served.replies.setdefault(message.id, Reply(served.lane, served.target, key=message.id))
         if await reply.show(text, final=True):
             served.shown = True
@@ -189,6 +233,10 @@ class Feed:
             return
         if served.typing is not None:
             served.typing.cancel()
+        await self._show_progress(served)
+        if outcome == "answered" and served.bubble is not None and \
+                self.runtime.display(served.target.chat.platform).cleanup_progress:
+            await served.bubble.retract()
         if outcome == "failed":
             await self._say(served, texts.turn_failed(error))
         elif outcome == "answered" and not served.shown:
@@ -198,16 +246,18 @@ class Feed:
         await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}").show(text, final=True)
 
     def _next_flush(self) -> float | None:
-        if not self.streaming.enabled:
-            return None
-        pending = [s for s in self.turns.values() if s.buffers]
-        if not pending:
-            return None
-        due = min(s.flushed_at for s in pending) + self.streaming.edit_interval
-        return max(0.0, due - time.monotonic())
+        dues = [s.progress_at + PROGRESS_EVERY for s in self.turns.values() if s.progress_due]
+        if self.streaming.enabled:
+            dues += [s.flushed_at + self.streaming.edit_interval for s in self.turns.values() if s.buffers]
+        return max(0.0, min(dues) - time.monotonic()) if dues else None
 
     async def _flush_due(self) -> None:
         now = time.monotonic()
+        for served in list(self.turns.values()):
+            if served.progress_due and now - served.progress_at >= PROGRESS_EVERY:
+                await self._show_progress(served)
+        if not self.streaming.enabled:
+            return
         for served in list(self.turns.values()):
             if not served.buffers or now - served.flushed_at < self.streaming.edit_interval:
                 continue
@@ -215,8 +265,23 @@ class Feed:
             for message, text in list(served.buffers.items()):
                 if len(text.strip()) < self.streaming.buffer_threshold and message not in served.replies:
                     continue
+                if await self._draft(served, message, text):
+                    continue
                 reply = served.replies.setdefault(message, Reply(served.lane, served.target, key=message))
                 await reply.show(text + self.streaming.cursor, final=False)
+
+    async def _draft(self, served: Served, message: str, text: str) -> bool:
+        """Preview as a draft where the platform and chat show one (Telegram DMs); the committed
+        message is then sent once, fresh."""
+        caps = served.lane.caps
+        if served.drafting is False or not caps.drafts or self.streaming.transport == "edit":
+            return False
+        fit = served.lane.cut(text, indicators=False)[-1]
+        result = await served.lane.write(lambda: served.lane.adapter.draft(served.target, message, fit),
+                                         served.target.chat, patient=False)
+        if served.drafting is None:   # the first frame decides; a later refused frame is only skipped
+            served.drafting = result.outcome is Outcome.OK
+        return served.drafting
 
     async def _typing(self, lane: Lane, target: ReplyTarget) -> None:
         every = max(1.0, lane.caps.typing_every)

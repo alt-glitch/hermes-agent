@@ -4,9 +4,9 @@ local socket, `tests/e2e/fake_provider.py` as the model, a temp `HERMES_HOME`.
 What a chat user observes: the model's answer comes back as a reply to their message; a message the
 platform delivers twice is answered once (and the model asked once); while a turn runs, the busy
 mode decides (interrupt: the running turn stops and the new message is answered; queue: both are
-answered in order; steer: the new message reaches the running turn after its tool call); `/stop`
-answers "Stopped" and the stopped turn says nothing after it; `/new` starts a new conversation (and the
-legacy `sessions/sessions.json` mirror names it).
+answered in order, and a burst sent while busy is one turn; steer: the new message reaches the
+running turn after its tool call); `/stop` answers "Stopped" and the stopped turn says nothing after
+it; `/new` starts a new conversation (and the legacy `sessions/sessions.json` mirror names it).
 """
 from __future__ import annotations
 
@@ -163,6 +163,21 @@ def test_queue_mode_answers_both_in_order(gateway) -> None:
     assert chat.said() == ["one", "two"]
 
 
+def test_queue_mode_merges_a_burst_sent_while_busy_into_one_turn(gateway) -> None:
+    """`main`'s busy debounce: messages sent within 0.35 s of each other while a turn runs are
+    one next turn, joined by newlines, and nothing acknowledges them."""
+    chat, log = gateway([{"text": "one", "delay": 1.5}, {"text": "two"}], "display:\n  busy_input_mode: queue\n")
+    chat.send("first")
+    deadline = time.monotonic() + 20
+    while len(model_calls(log)) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    chat.send("second")
+    chat.send("third")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "two")
+    assert chat.said() == ["one", "two"]
+    assert len(model_calls(log)) == 2 and last_user(model_calls(log)[1]) == "second\nthird"
+
+
 def test_steer_reaches_the_running_turn_after_its_tool_call(gateway) -> None:
     steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2; echo done"}}]},
              {"text": "steered answer"}]
@@ -203,3 +218,30 @@ def test_stop_then_new(gateway, tmp_path: Path) -> None:
     assert list(mirror) == ["_README", "agent:main:loopback:dm:c1"]
     assert mirror["agent:main:loopback:dm:c1"]["session_id"] == current
     assert mirror_file.stat().st_mode & 0o777 == 0o600
+
+
+def test_tool_progress_lines_then_the_answer(gateway) -> None:
+    """A platform of `main`'s high display tier shows each tool call as a progress line (one
+    message, edited as calls accumulate), the terminal command as a code block, before the answer."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]},
+             {"tool_calls": [{"name": "read_file", "arguments": {"path": "notes.txt"}}]},
+             {"text": "all done"}]
+    chat, _log = gateway(steps)
+    chat.send("do it")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "all done")
+    chat.drain(2.0)
+    progress = [f for f in chat.frames if f["op"] in ("send", "edit") and f["text"].startswith("💻")]
+    assert progress[0]["text"] == "💻 terminal\n```\necho hi\n```"
+    assert progress[-1]["text"] == "💻 terminal\n```\necho hi\n```\n📖 Reading notes.txt"
+    assert len({f["message_id"] for f in progress}) == 1
+    assert chat.said()[-1] == "all done"
+
+
+def test_typing_indicator_off_sends_no_typing(gateway) -> None:
+    """`typing_indicator: false` stops every typing action (intended difference: `main` still sent
+    them from its progress and follow-up paths)."""
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2.5"}}]}, {"text": "done"}]
+    chat, _log = gateway(steps, "  typing_indicator: false\n")
+    chat.send("go")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "done")
+    assert not [f for f in chat.frames if f["op"] == "typing"]

@@ -14,11 +14,13 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from hermes.gateway import _texts as texts
 from hermes.gateway._access import Access, Verdict
+from hermes.gateway._burst import Burst, Bursts
+from hermes.gateway._display import Display
 from hermes.gateway._egress import Lane
 from hermes.gateway._feed import Feed, Say
 from hermes.gateway._ledger import Ledger
@@ -68,6 +70,7 @@ class Platform:
     access: Access
     stranger: str = "pair"      # what an unknown DM gets: pair | decline | ignore
     identity: Identity | None = None
+    display: Display = field(default_factory=Display)
 
 
 @dataclass(slots=True)
@@ -119,6 +122,11 @@ class Runtime:
     targets: dict[str, ReplyTarget] = field(default_factory=dict)
     pending: dict[str, Pending] = field(default_factory=dict)
     acked: dict[str, float] = field(default_factory=dict)
+    order: dict[str, asyncio.Lock] = field(default_factory=dict)
+    bursts: Bursts = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.bursts = Bursts(self._flush)
 
     def feed(self, session: str) -> Feed:
         feed = self.feeds.get(session)
@@ -142,12 +150,18 @@ class Runtime:
         served = self.platforms.get(platform)
         return served.lane if served is not None else None
 
+    def display(self, platform: str) -> Display:
+        served = self.platforms.get(platform)
+        return served.display if served is not None else Display()
+
     def typing_on(self, platform: str) -> bool:
         served = self.platforms.get(platform)
         return served is not None and served.settings.typing
 
     def turn_started(self, session: str, request: str) -> None:
-        """A served turn began: a new conversation's row now exists, so stamp its peer columns."""
+        """A turn began: its input needs no resending, and a new conversation's row now exists, so
+        stamp its peer columns."""
+        self.ledger.started(request)
         pending = self.pending.pop(session, None)
         if pending is not None:
             try:
@@ -172,21 +186,53 @@ class Runtime:
             return
         reply_to = inbound.message_id if served.settings.reply_to_mode != "off" else None
         target = ReplyTarget(inbound.chat, reply_to)
-        request = self.ledger.admit(platform, served.identity.id, inbound.chat.chat_id, inbound.message_id,
-                                    inbound.edit, target)
+        text = inbound.text.strip()
+        command = text.startswith("/")
+        request = self.ledger.admit(platform, served.identity.id, inbound, target, keep=not command)
         if request is None:
             log.info("%s: message %s in %s was already admitted; dropped", platform, inbound.message_id,
                      inbound.chat.chat_id)
             return
         self.targets[request] = target
-        text = inbound.text.strip()
-        if text.startswith("/"):
+        route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
+        if command:
+            await self.bursts.release(route.session)
             await self._command(served, inbound, target, request, text)
             return
-        route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
-        if await self._answer_prompt(route.session, target, text):
+        if not self.bursts.holding(route.session) and await self._answer_prompt(route.session, target, text):
+            self.ledger.bind([request], route.session, None)
             return
-        await self._send(route, inbound, target, request, text, self.settings.busy_mode)
+        await self._text(served, route, inbound, target, request, text)
+
+    async def _text(self, served: Platform, route: Route, inbound: Inbound, target: ReplyTarget, request: str,
+                    text: str) -> None:
+        """Send now, or hold to join what the same sender sends next (`_burst`)."""
+        settle = served.adapter.caps.settle
+        running = self.app.services.live.running(SessionId(route.session)) is not None
+        busy = self.settings.busy_window if running and self.settings.busy_mode == "queue" else None
+        if settle is None and busy is None:
+            await self.bursts.release(route.session)
+            await self._send(route, inbound, target, [request], text, self.settings.busy_mode)
+            return
+        await self.bursts.hold(route.session, inbound, target, request, text, settle=settle, busy=busy)
+
+    async def _flush(self, burst: Burst) -> None:
+        route = self.router.route(burst.head.chat, burst.head.sender, burst.head.message_id)
+        await self._send(route, burst.head, burst.target, [burst.request, *burst.absorbed], burst.text,
+                         self.settings.busy_mode)
+
+    async def replay(self) -> None:
+        """Send again what an earlier process admitted whose turn never began (held in a burst, or
+        queued only in its memory); an input the session still has queued runs once."""
+        for platform, request, session, inbound in await asyncio.to_thread(self.ledger.unsent):
+            target = self.ledger.target(request)
+            if target is None or platform not in self.platforms:
+                continue
+            self.targets[request] = target
+            route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
+            if session is not None and session != route.session:
+                continue   # its conversation was replaced (`/new`) since
+            await self._send(route, inbound, target, [request], inbound.text, self.settings.busy_mode)
 
     async def _stranger(self, served: Platform, inbound: Inbound) -> None:
         """An unknown sender's DM: a pairing code, one polite decline a day, or nothing. The
@@ -207,23 +253,27 @@ class Runtime:
             await self.say(None, target, str(served.settings.extra.get("unauthorized_dm_decline_message")
                                              or texts.DECLINE))
 
-    async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, request: str, text: str,
+    async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, requests: list[str], text: str,
                     mode: BusyMode) -> None:
+        """Hand *text* to the session as one request (the first of *requests*; the rest were joined
+        into it), in the session's order."""
         from hermes.rpc.host import BusyElsewhere
 
         app = self._app()
-        self.ledger.bind(request, route.session)
-        if route.created:
-            self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
-        self.feed(route.session)
-        send = Send(session=SessionId(route.session), request=RequestId(request), text=text, mode=mode,
-                    create=NewSession(source=inbound.chat.platform))
-        live, catalog = app.services.live, app.services.catalog
-        try:
-            receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
-        except BusyElsewhere:
-            await self.say(route.session, target, texts.BUSY_ELSEWHERE)
-            return
+        lock = self.order.setdefault(route.session, asyncio.Lock())
+        async with lock:
+            self.ledger.bind(requests, route.session, replace(inbound, text=text))
+            if route.created:
+                self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
+            self.feed(route.session)
+            send = Send(session=SessionId(route.session), request=RequestId(requests[0]), text=text, mode=mode,
+                        create=NewSession(source=inbound.chat.platform))
+            live, catalog = app.services.live, app.services.catalog
+            try:
+                receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
+            except BusyElsewhere:
+                await self.say(route.session, target, texts.BUSY_ELSEWHERE)
+                return
         if receipt.duplicate or receipt.status == "started":
             return
         await self._ack(route.session, target, receipt.status, mode)
@@ -299,14 +349,14 @@ class Runtime:
                 if not rest:
                     await self.say(route.session, target, texts.QUEUE_USAGE)
                     return
-                await self._send(route, inbound, target, request, rest, "queue")
+                await self._send(route, inbound, target, [request], rest, "queue")
                 if running:
                     await self.say(route.session, target, texts.QUEUED_CMD)
             case "steer" | "s":
                 if not rest:
                     await self.say(route.session, target, texts.STEER_USAGE)
                     return
-                await self._send(route, inbound, target, request, rest, "steer" if running else "queue")
+                await self._send(route, inbound, target, [request], rest, "steer" if running else "queue")
             case "approve" | "deny":
                 handled = await self._answer_prompt(route.session, target, "approve" if name == "approve" else "deny")
                 if not handled:

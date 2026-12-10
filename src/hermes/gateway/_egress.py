@@ -122,6 +122,7 @@ class Reply:
     parts: list[Part] = field(default_factory=list)
     uncertain: bool = False        # a send of this reply may have landed unseen: later parts are marked
     failed: bool = False
+    silent: bool = False           # no notification (progress lines, as `main`'s "important" mode)
 
     async def show(self, text: str, *, final: bool) -> bool:
         """Make the chat show *text* as this reply. True when every part is known to be shown."""
@@ -182,6 +183,10 @@ class Reply:
             self.uncertain = True
         return result.outcome is Outcome.OK
 
+    async def retract(self) -> None:
+        """Delete every part the chat shows (where the platform can)."""
+        await self._drop_extra(0)
+
     async def _drop_extra(self, keep: int) -> None:
         extra, self.parts = self.parts[keep:], self.parts[:keep]
         for part in extra:
@@ -191,4 +196,5 @@ class Reply:
 
     def _out(self, text: str, index: int) -> Outbound:
         reply_to = self.target.reply_to if index == 0 else None
-        return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}")
+        return Outbound(target=ReplyTarget(self.target.chat, reply_to), text=text, key=f"{self.key}:{index}",
+                        silent=self.silent)
