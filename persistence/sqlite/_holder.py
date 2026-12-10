@@ -30,6 +30,7 @@ from typing import Any, Callable, Generator, Literal, Optional, Protocol, TypeVa
 from hermes_constants import mkdir_under_hermes_home
 from persistence.core.io_guard import check_storage_io
 from persistence.sqlite._state.common import escape_like as _escape_like, stat_db_file_identity as _stat_db_file_identity
+from persistence.sqlite._projection import project_declared_shape
 from persistence.sqlite._state.holders import read_only_db_uri
 from persistence.sqlite._state.health import (
     STORAGE_CORRUPT, mark_storage_corrupt, note_storage_error, storage_corrupt_reason, storage_state,
@@ -519,6 +520,11 @@ class StoreHolder:
             check_same_thread=False, timeout=timeout, isolation_level=None,
         )
         conn.row_factory = sqlite3.Row
+        try:
+            project_declared_shape(conn, self.db_path.parent)
+        except BaseException:
+            self._close_connection_quietly(conn)
+            raise
         return conn
 
     def _handle_quarantine_if_invalid(self, already_locked: bool = False) -> None:
@@ -1588,7 +1594,7 @@ class StoreHolder:
         :meth:`update_token_counts`). After close() stopped the writer, falls back to the
         synchronous path and may raise."""
         if _token_delta_applier is None:
-            from . import SQLiteBackend  # loads the repositories; the usage family registers the applier
+            pass  # loads the repositories; the usage family registers the applier
         with self._token_queue_cond:
             thread = self._token_writer_thread
             writer_alive = thread is not None and thread.is_alive()

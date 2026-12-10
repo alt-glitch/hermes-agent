@@ -5,11 +5,10 @@ from __future__ import annotations
 
 from persistence.conversation.messages import QUEUED_PROMPT_METADATA_KEY
 from persistence.sqlite._schema_ddl import (
-    _BRANCH_CHILD_SQL, _RESET_CHILD_SQL, _non_continuation_child_sql, _sql_json_extract, _sql_literal,
+    _BRANCH_CHILD_SQL, _RESET_CHILD_SQL, _SQL_IN_WINDOW, _non_continuation_child_sql, _sql_freshest_of, _sql_in_window,
+    _sql_json_extract, _sql_literal, _sql_session_last_active, _sql_session_last_active_by_id, continuation_edge_sql,
 )
-from persistence.sqlite.conversation._store.rules import (
-    AUTO_LOAD_SCAFFOLD_SQL_LIKE, EPOCH_MAX, EPOCH_MIN, SKILL_SCAFFOLD_SQL_LIKE,
-)
+from persistence.sqlite.conversation._store.rules import AUTO_LOAD_SCAFFOLD_SQL_LIKE, SKILL_SCAFFOLD_SQL_LIKE
 from session_rules.turns import (
     LEGACY_SUMMARY_PREFIX, SKILL_EXCERPT_JOINT, SUMMARY_PREFIX, _MERGED_PRIOR_CONTEXT_HEADER, _MERGED_SUMMARY_DELIMITER,
     _SUMMARY_END_MARKER,
@@ -151,40 +150,6 @@ _LISTABLE_CHILD_SQL = (f"(s.parent_session_id IS NULL OR {_BRANCH_CHILD_SQL.form
     f" OR {_RESET_CHILD_SQL.format(a='s')})")
 
 
-_SQL_IN_WINDOW = f"BETWEEN {EPOCH_MIN!r} AND {EPOCH_MAX!r}"
-
-
-def _sql_in_window(expr: str) -> str:
-    """*expr* when it is inside the ``coerce_epoch`` window, else NULL."""
-    return f"(SELECT _win.v FROM (SELECT {expr} AS v) _win WHERE _win.v {_SQL_IN_WINDOW})"
-
-
-def _sql_freshest_of(activity: str, session_id_expr: str, started: str) -> str:
-    """Freshest of *activity* and the latest message timestamp for *session_id_expr*, else *started*.
-    Heartbeats are rate-limited (~60s) so ``last_activity_at`` can lag a newer message; never use it alone.
-    Cells outside the ``coerce_epoch`` window (garbage doubles salvaged from a damaged page, TEXT) are
-    skipped, fallback included, or one bad row pins the session's recency to ``5e+246`` (#91536); a
-    session with no trusted cell at all is NULL."""
-    # Pinned for the same reason as _sql_preview_raw (#119403).
-    msg_max = (f"(SELECT MAX(_act_m.timestamp) FROM messages _act_m INDEXED BY idx_messages_session"
-        f" WHERE _act_m.session_id = {session_id_expr}"
-        f" AND _act_m.timestamp {_SQL_IN_WINDOW})")
-    return (f"COALESCE((SELECT MAX(_act_v.v) FROM (SELECT {activity} AS v UNION ALL SELECT {msg_max}) _act_v"
-        f" WHERE _act_v.v {_SQL_IN_WINDOW}), {_sql_in_window(started)})")
-
-
-def _sql_session_last_active(alias: str = "s") -> str:
-    """Session recency expression for a ``sessions {alias}`` row."""
-    return _sql_freshest_of(f"{alias}.last_activity_at", f"{alias}.id", f"{alias}.started_at")
-
-
-def _sql_session_last_active_by_id(session_id_expr: str) -> str:
-    """Same freshest-of expression keyed by a session-id SQL expression."""
-    return _sql_freshest_of(
-        f"(SELECT last_activity_at FROM sessions _act_s WHERE _act_s.id = {session_id_expr})", session_id_expr,
-        f"(SELECT started_at FROM sessions _act_s WHERE _act_s.id = {session_id_expr})")
-
-
 # Cap on user-controlled FTS5 query input before sanitizer processing.
 MAX_FTS5_QUERY_CHARS = 2_048
 
@@ -264,22 +229,14 @@ def _in_one_read(holder, read):
     return holder._read_retrying_ioerr(run)
 
 
-# Child ``c`` continues compression-ended ``p`` (same predicate as compression's child lookup).
-_CONTINUATION_EDGE_SQL = "p.end_reason = 'compression'\n" + _non_continuation_child_sql("c.", "p.id")
-
-
-# A pin covers the whole conversation, but a store can hold a pinned segment whose later
-# continuations were published unpinned; those still belong to the pinned chat.
-_PINNED_TAIL_SQL = ("WITH RECURSIVE tail(id) AS ("
-                    " SELECT c.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
-                    f" WHERE COALESCE(p.pinned, 0) = 1 AND {_CONTINUATION_EDGE_SQL}"
-                    " UNION"
-                    " SELECT c.id FROM tail t JOIN sessions p ON p.id = t.id JOIN sessions c ON c.parent_session_id = p.id"
-                    f" WHERE {_CONTINUATION_EDGE_SQL}"
-                    ") SELECT id FROM tail")
+# Child ``c`` continues ``p``: the one continuation relation the lineage columns are kept from.
+_CONTINUATION_EDGE_SQL = continuation_edge_sql("c", "p")
 
 
 def _not_pinned_sql(alias: str = "s") -> str:
-    """Predicate sparing pinned rows and the unpinned continuations a pinned segment covers: pinned is a
-    durable keep flag, so every bulk prune, sweep and archive (``delete_empty_sessions`` too) applies it."""
-    return f"COALESCE({alias}.pinned, 0) = 0 AND {alias}.id NOT IN ({_PINNED_TAIL_SQL})"
+    """Predicate sparing every row of a conversation any of whose rows is pinned: a pin covers the whole
+    conversation, and pinned is a durable keep flag, so every bulk prune, sweep and archive applies it."""
+    return (f"NOT EXISTS (SELECT 1 FROM sessions _pin WHERE _pin.lineage_root_id = {alias}.lineage_root_id"
+            " AND COALESCE(_pin.pinned, 0) = 1)")
+
+

@@ -18,7 +18,7 @@ from ._store.compression import (
     get_compression_recovery_deadline, get_compression_tip, get_tool_rotation_root, increment_compression_overload_streak,
     publish_compression_child, reopen_orphaned_compression_session, set_compression_fallback_streak,
     set_compression_ineffective_count, set_compression_overload_streak, set_compression_recovery_deadline,
-    stamp_legacy_compression_chains, _is_compression_child_row,
+    stamp_legacy_compression_chains,
 )
 from ._store.messages import (
     _resume_lineage_ids, get_ancestor_display_prefix, get_conversation_root, is_explicit_fork_child,
@@ -145,9 +145,9 @@ class SQLiteLineageRepository:
 
     def is_compression_child(self, child: SessionRecord) -> bool:
         holder = self._store.holder()
-        row = {"source": child.source, "model_config": child.model_config, "parent_session_id": child.parent_session_id}
         with refusals(holder, child.session_id):
-            return _is_compression_child_row(holder, row)
+            row = holder._read_one("SELECT lineage_root_id FROM sessions WHERE id = ?", (str(child.session_id),))
+        return row is not None and row[0] is not None and row[0] != str(child.session_id)
 
     def resolve_resume_target(self, session_id: SessionId) -> SessionId:
         holder = self._store.holder()

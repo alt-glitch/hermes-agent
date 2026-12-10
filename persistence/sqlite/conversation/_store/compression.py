@@ -8,11 +8,11 @@ import sqlite3
 import time
 from typing import Any, Optional
 from persistence.sqlite._state.common import _BOUNDARY_END_REASONS, _ended_by_compression, is_automatic_end_reason
-from persistence.sqlite._schema_ddl import _RESET_CHILD_SQL, _non_continuation_child_sql, _sql_json_extract
+from persistence.sqlite._schema_ddl import continuation_edge_sql
 from persistence.sqlite.conversation._store.core import _session_row_dict
 from persistence.sqlite.conversation._store.messages import _carry_parent_timestamps, _clone_message_rows, _execute_transcript_write, _insert_message_rows, _is_explicit_fork_child_row, _tail_rows_after_watermark
 from persistence.sqlite.conversation._store.sql_common import (
-    _COMPRESSION_LOCK_ROW_SQL as _LOCK_ROW_SQL, _DELEGATE_CHILD_SQL, _ENDED_ROW_SQL, _sql_session_last_active,
+    _COMPRESSION_LOCK_ROW_SQL as _LOCK_ROW_SQL, _ENDED_ROW_SQL, _sql_session_last_active,
 )
 from persistence.sqlite._holder import ReadHolder, StoreHolder
 
@@ -25,26 +25,13 @@ _COOLDOWN_ROW_SQL = (
 )
 
 
-# A worker run's own segment, however an older row records it: ``created_source`` is unset on a row from
-# before schema history 29 (nothing backfills it), and the peer stamp may have relabelled ``source``. A row a chat
-# adopted is the chat's conversation: its continuation carries ``_chat_adopted``, its new workers do not.
-_WORKER_PARENT_SQL = ("((COALESCE(parent.created_source, '') = 'subagent' OR COALESCE(parent.source, '') = 'subagent'"
-    f" OR COALESCE({_sql_json_extract('parent.model_config', '$._delegate_from')}, '') <> '')"
-    f" AND {_sql_json_extract('parent.model_config', '$._chat_adopted')} IS NULL)")
-# A chat's continuation is never a row its subagent created; a worker's own segments continue each other
-# (compression copies ``created_source`` from the parent, so a subagent parent's continuation is one too).
-_SUBAGENT_CHILD_CLAUSE = f"AND NOT (NOT {_WORKER_PARENT_SQL} AND {_DELEGATE_CHILD_SQL.format(a='child')})"
+# The preferred next segment of a compressed session: a continuation (the one relation, ``continuation_edge_sql``),
+# preferring one that continues the chain further, then a live one, then the freshest.
 _CHAIN_STEP_SQL = f"""
                     SELECT child.id
                     FROM sessions parent
                     JOIN sessions child ON child.parent_session_id = parent.id
-                    WHERE parent.id = ?
-                      AND parent.end_reason = 'compression'
-                      AND {_sql_json_extract('child.model_config', '$._branched_from')} IS NULL
-                      AND {_sql_json_extract('child.model_config', '$._delegate_from')} IS NULL
-                      AND NOT ({_RESET_CHILD_SQL.format(a='child')})
-                      AND COALESCE(child.source, '') != 'tool'
-                      {_SUBAGENT_CHILD_CLAUSE}
+                    WHERE parent.id = ? AND {continuation_edge_sql('child', 'parent')}
                     ORDER BY
                       CASE
                         WHEN child.end_reason = 'compression' THEN 0
@@ -56,9 +43,6 @@ _CHAIN_STEP_SQL = f"""
                       child.id DESC
                     LIMIT 1
                     """
-# A reader never migrates, so a store from before ``created_source`` lacks the column; none of its rows can
-# then be subagent-created without the ``_delegate_from`` marker the step already excludes.
-_CHAIN_STEP_SQL_WITHOUT_CREATED = _CHAIN_STEP_SQL.replace(_SUBAGENT_CHILD_CLAUSE, "")
 
 
 def _cooldown_row(exists: bool, cooldown_until, error) -> dict[str, Any]:
@@ -123,7 +107,7 @@ _UNSET_ANCESTOR_SQL = """
 """
 
 
-def stamp_compression_ancestors(conn, session_id: str) -> None:
+def stamp_compression_ancestors(conn, session_id: str) -> int:
     """Copy *session_id*'s ``created_source`` onto compression ancestors that have none.
 
     A list page shows a compressed conversation as its root, painted as the tip, and filters on
@@ -138,27 +122,28 @@ def stamp_compression_ancestors(conn, session_id: str) -> None:
     row = conn.execute(_CREATED_ROW_SQL, (session_id,)).fetchone()
     surface = row["created_source"] if row else None
     if surface in _UNSET_CREATED_SOURCES:
-        return
+        return 0
     if conn.execute(_UNSET_ANCESTOR_SQL, (session_id, surface, _CHAIN_CAP)).fetchone() is None:
-        return
+        return 0
+    stamped = 0
     current, parent_id = session_id, row["parent_session_id"]
     for _ in range(_CHAIN_CAP):
         parent = parent_id and conn.execute(_CREATED_ROW_SQL, (parent_id,)).fetchone()
         if not parent or parent["created_source"] not in (*_UNSET_CREATED_SOURCES, surface):
-            return
+            return stamped
         step = conn.execute(_CHAIN_STEP_SQL, (parent_id,)).fetchone()
         if step is None or step["id"] != current:
-            return
+            return stamped
         if parent["created_source"] != surface:
-            conn.execute("UPDATE sessions SET created_source = ? WHERE id = ?", (surface, parent_id))
+            stamped += conn.execute("UPDATE sessions SET created_source = ? WHERE id = ?", (surface, parent_id)).rowcount
         current, parent_id = parent_id, parent["parent_session_id"]
+    return stamped
 
 
 _UNSTAMPED_EDGE_CHILD_SQL = f"""
     SELECT child.id FROM sessions parent JOIN sessions child ON child.parent_session_id = parent.id
-    WHERE parent.end_reason = 'compression' AND {_UNSET_CREATED_SQL.format(col="parent.created_source")}
-      AND NOT {_UNSET_CREATED_SQL.format(col="child.created_source")}
-{_non_continuation_child_sql("child.", "parent.id")}"""
+    WHERE {continuation_edge_sql('child', 'parent')} AND {_UNSET_CREATED_SQL.format(col="parent.created_source")}
+      AND NOT {_UNSET_CREATED_SQL.format(col="child.created_source")}"""
 
 
 def reopen_if_explicitly_closed(
@@ -214,10 +199,7 @@ def stamp_legacy_compression_chains(holder: StoreHolder) -> int:
     a one-hop walk per stamped child of an unset compression parent that the walk does not
     follow (a non-preferred sibling). Returns the rows stamped."""
     def _do(conn):
-        before = conn.total_changes
-        for row in conn.execute(_UNSTAMPED_EDGE_CHILD_SQL).fetchall():
-            stamp_compression_ancestors(conn, row["id"])
-        return conn.total_changes - before
+        return sum(stamp_compression_ancestors(conn, row["id"]) for row in conn.execute(_UNSTAMPED_EDGE_CHILD_SQL).fetchall())
     return holder._execute_write(_do)
 
 
@@ -644,30 +626,13 @@ def increment_compression_overload_streak(holder: StoreHolder, session_id: str) 
 
 
 def _session_turn_lease_key_on_conn(holder: StoreHolder, conn, session_id: str) -> str:
-    """Walk compression parents on ``conn`` to the conversation lease key. Must share
-    the connection of the lease INSERT/UPDATE/DELETE: a failed lookup must not yield a
-    child id the write then persists. Markers bind to ``parent_session_id``. Lock
-    errors propagate so ``_execute_write`` can retry."""
+    """The conversation lease key of *session_id*, its chain's head, read on ``conn``: it must share the connection
+    of the lease INSERT/UPDATE/DELETE so a failed lookup cannot yield a key the write then persists. Lock errors
+    propagate so ``_execute_write`` can retry. An unknown id is its own key."""
     if not session_id:
         return session_id
-    def _row(sid: str):
-        row = conn.execute(
-            "SELECT id, parent_session_id, source, model_config, end_reason FROM sessions WHERE id = ?",
-            (sid,)).fetchone()
-        return dict(row) if row else None
-
-    current = _row(session_id)
-    seen = {session_id}
-    while current:
-        parent_id = current.get("parent_session_id")
-        if not parent_id or parent_id in seen or _is_explicit_fork_child_row(holder, current, include_reset=True):
-            break
-        parent = _row(parent_id)
-        if not parent or parent.get("end_reason") != "compression":
-            break
-        seen.add(parent_id)
-        current = parent
-    return str(current.get("id") or session_id) if current else session_id
+    row = conn.execute("SELECT lineage_root_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    return str(row[0]) if row is not None and row[0] else session_id
 
 
 def finalize_orphaned_compression_sessions(holder: StoreHolder) -> int:
@@ -711,17 +676,9 @@ def get_compression_chain(holder: ReadHolder, session_id: str) -> list[str]:
     written, while a stale websocket later creates a sibling that passes it). Instead exclude
     branch/delegate/tool children and prefer children that continue the chain or are still live over
     stale closed siblings such as ``ws_orphan_reap``."""
-    sql = [_CHAIN_STEP_SQL]  # an old store's first "no such column" switches the rest of the walk
-
     def step(current: str):
         with holder._read_ctx() as conn:
-            try:
-                return conn.execute(sql[0], (current,)).fetchone()
-            except sqlite3.OperationalError as exc:
-                if "created_source" not in str(exc):
-                    raise
-                sql[0] = _CHAIN_STEP_SQL_WITHOUT_CREATED
-                return conn.execute(sql[0], (current,)).fetchone()
+            return conn.execute(_CHAIN_STEP_SQL, (current,)).fetchone()
     return _walk_compression_chain(session_id, step)
 
 
@@ -749,37 +706,13 @@ def _is_compression_child_row(holder: ReadHolder, child: dict[str, Any]) -> bool
 
 
 def get_compression_lineage(holder: ReadHolder, session_id: str) -> list[str]:
-    """Return compression ancestors through tip in chronological order."""
-    from persistence.sqlite.conversation._store.sessions import get_session
-    session = get_session(holder, session_id)
-    if not session or _is_explicit_fork_child_row(holder, session):
-        return [session_id] if session else []
-    root = session
-    ancestors = {root["id"]}
-    while _is_compression_child_row(holder, root):
-        parent = get_session(holder, root["parent_session_id"])
-        if not parent or parent["id"] in ancestors:
-            break
-        root = parent
-        ancestors.add(root["id"])
-    lineage = [root["id"]]
-    seen = {root["id"]}
-    current = root
-    while current.get("end_reason") == "compression":
-        rows = holder._read_all(
-            """
-                SELECT * FROM sessions
-                WHERE parent_session_id = ?
-                ORDER BY started_at ASC
-                """, (current["id"],))
-        next_child = next((dict(row) for row in rows if _is_compression_child_row(holder, dict(row))), None)
-        if not next_child or next_child["id"] in seen:
-            break
-        lineage.append(next_child["id"])
-        seen.add(next_child["id"])
-        current = next_child
-    # Later tips are included only when the requested session itself was compacted.
-    return lineage if session_id in lineage else [session_id]
+    """The chain *session_id* belongs to, head through tip in order, when *session_id* is on the path the tip walk
+    takes; else ``[session_id]`` (a sibling segment the chain left behind). Empty for an unknown id."""
+    row = holder._read_one("SELECT lineage_root_id FROM sessions WHERE id = ?", (session_id,))
+    if row is None:
+        return []
+    chain = get_compression_chain(holder, row[0] or session_id)
+    return chain if session_id in chain else [session_id]
 
 
 def get_tool_rotation_root(holder: ReadHolder, session_id: str) -> str:

@@ -1694,34 +1694,19 @@ def get_resume_conversations(holder: StoreHolder, session_id: str) -> tuple[list
 
 
 def _resume_lineage_ids(holder: ReadHolder, session_id: str) -> list[str]:
-    """Session ids a display resume materializes: the VERIFIED compression lineage (root → tip; each
-    hop's parent ended ``compression`` and the child is a genuine continuation), or the session alone
-    for anything else — an explicit ``/branch`` copy, an API fork, a reset child, or a plain session.
-    The raw parent walker ``_session_lineage_root_to_tip`` is intentionally NOT used here: it crosses
-    fork/reset boundaries and misclassifies API forks (parent ended ``branched``, no marker) as
-    compression lineages. Shared with the resume guard so it counts exactly what a resume loads."""
-    from persistence.sqlite.conversation._store.compression import _is_compression_child_row
-    from persistence.sqlite.conversation._store.sessions import get_session
+    """Session ids a display resume materializes, head first: the segments of *session_id*'s chain up to and
+    including it (a branch, reset, delegate or API fork heads its own chain, so it resumes alone). Shared with
+    the resume guard so it counts exactly what a resume loads."""
     if not session_id:
         return [session_id]
-    session = get_session(holder, session_id)
-    if not session or _is_explicit_fork_child_row(holder, session):
-        return [session_id]
-    # _is_compression_child_row is the per-hop gate: the child must not be an explicit
-    # branch/delegate/tool child AND its parent must have ended 'compression'.
-    chain = [session_id]
-    current = session
-    seen = {session_id}
-    while len(chain) < 100:  # defensive bound, same as _session_lineage_root_to_tip
-        if not _is_compression_child_row(holder, current):
-            break
-        parent = get_session(holder, current["parent_session_id"])
-        if not parent or parent["id"] in seen:
-            break
-        seen.add(parent["id"])
-        chain.append(parent["id"])
-        current = parent
-    return list(reversed(chain))
+    rows = holder._read_all(
+        """WITH RECURSIVE up(id, depth) AS (
+               SELECT ?, 0
+               UNION ALL
+               SELECT s.parent_session_id, up.depth + 1 FROM up JOIN sessions s ON s.id = up.id
+               WHERE s.lineage_root_id <> s.id AND up.depth < 100)
+           SELECT id FROM up ORDER BY depth DESC""", (session_id,))
+    return [row[0] for row in rows]
 
 
 def _resume_count_scope(holder: StoreHolder, session_id: str, tip_only: bool) -> tuple[list[str], str]:
