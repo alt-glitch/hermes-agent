@@ -589,6 +589,7 @@ dev = [
   "ty==1.1.0",
   "ruff==0.15.22",
   "setuptools==84.1.0",
+  "hypothesis==6.170.40",
 ] # starlette: CVE-2026-48710; setuptools: 84.1.0 (GHSA-xmj3-9gf7-h52w; torch >=2.13 requires setuptools 83+)
 # Native launcher and provider-catalog E2E dependencies belong in the test
 # environment, not the core runtime. Keep the Anthropic SDK at the same
