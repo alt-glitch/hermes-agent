@@ -1,6 +1,7 @@
 /**
- * Where the main window opens: the saved bounds when they still land on a display, otherwise a
- * share of the primary display's work area. Pure, so the rules are testable without Electron.
+ * Where windows open: the main window at its saved bounds when they still land on a display,
+ * otherwise a share of the primary display's work area; the overlays (HUD, pet, quick entry, wake
+ * cue) by their own rules below. Pure, so the rules are testable without Electron.
  */
 
 import type { WindowGeometry } from './settings.ts'
@@ -79,4 +80,175 @@ export function restoredBounds(
     x: clamp(saved.x, area.x, area.x + area.width - width),
     y: clamp(saved.y, area.y, area.y + area.height - height),
   }
+}
+
+// The windows beyond the main one.
+
+export interface Size {
+  readonly width: number
+  readonly height: number
+}
+
+export interface Point {
+  readonly x: number
+  readonly y: number
+}
+
+export const HUD_MIN: Size = { width: 380, height: 160 }
+export const PET_MIN = 80
+export const BROWSER_SIZE: Size = { width: 960, height: 720 }
+export const BROWSER_MIN: Size = { width: 480, height: 400 }
+export const WAKE_SIZE: Size = { width: 176, height: 52 }
+
+const HUD_SIZE: Size = { width: 620, height: 320 }
+const HUD_BOTTOM_MARGIN = 72
+const QUICK_ENTRY_SIZE: Size = { width: 640, height: 168 }
+const QUICK_ENTRY_TOP = 0.22
+const CASCADE = 32
+/** An overlay keeps at least this much over a work area in each direction, so it can be grabbed. */
+export const OVERLAY_MIN_VISIBLE = 40
+
+const area = (r: Rect): number => Math.max(0, r.width) * Math.max(0, r.height)
+const overlapArea = (a: Rect, b: Rect): number => {
+  const o = overlap(a, b)
+  return o.width > 0 && o.height > 0 ? o.width * o.height : 0
+}
+
+/** The HUD's first place: a wide, short bar centred near the bottom of the display, like a game's chat. */
+export function hudDefault(work: Rect): Rect {
+  const width = Math.min(HUD_SIZE.width, work.width)
+  const height = Math.min(HUD_SIZE.height, work.height)
+  return {
+    width,
+    height,
+    x: Math.round(work.x + (work.width - width) / 2),
+    y: Math.round(Math.max(work.y, work.y + work.height - height - HUD_BOTTOM_MARGIN)),
+  }
+}
+
+/**
+ * A remembered overlay rect on today's displays: kept as it was while enough of it is still over
+ * some work area to grab, otherwise `fallback` (a display was unplugged, or the layout changed).
+ */
+export function restoredOverlay(saved: Rect, workAreas: readonly Rect[], fallback: Rect): Rect {
+  const visible = workAreas.some(a => {
+    const o = overlap(saved, a)
+    return (
+      o.width >= Math.min(OVERLAY_MIN_VISIBLE, a.width) && o.height >= Math.min(OVERLAY_MIN_VISIBLE, a.height)
+    )
+  })
+  return visible ? saved : fallback
+}
+
+/** `rect` moved, and shrunk if it must, to lie wholly inside `work`; never smaller than `min`. */
+export function inside(rect: Rect, work: Rect, min: Size): Rect {
+  const width = clamp(Math.round(rect.width), min.width, Math.max(min.width, Math.round(work.width)))
+  const height = clamp(Math.round(rect.height), min.height, Math.max(min.height, Math.round(work.height)))
+  return {
+    width,
+    height,
+    x: clamp(Math.round(rect.x), work.x, work.x + work.width - width),
+    y: clamp(Math.round(rect.y), work.y, work.y + work.height - height),
+  }
+}
+
+/**
+ * Where the pet may sit: wholly inside the work area it overlaps most; one on no display at all
+ * is centred on `home` (the main window's display), because a transparent, non-activating window
+ * that is mostly off screen can never be found again.
+ */
+export function placedInside(
+  requested: Rect,
+  workAreas: readonly Rect[],
+  home: Rect | null,
+  min: Size,
+): Rect {
+  let best: Rect | null = null
+  for (const a of workAreas) {
+    if (overlapArea(requested, a) > (best === null ? 0 : overlapArea(requested, best))) best = a
+  }
+  if (best !== null) return inside(requested, best, min)
+  const target = home ?? workAreas[0]
+  if (target === undefined) return requested
+  const placed = inside(requested, target, min)
+  return {
+    ...placed,
+    x: Math.round(target.x + (target.width - placed.width) / 2),
+    y: Math.round(target.y + (target.height - placed.height) / 2),
+  }
+}
+
+/** Quick entry: centred, a fifth of the way down the display the cursor is on, wholly inside it. */
+export function quickEntryBounds(work: Rect): Rect {
+  const width = Math.min(QUICK_ENTRY_SIZE.width, work.width)
+  const height = Math.min(QUICK_ENTRY_SIZE.height, work.height)
+  return {
+    width,
+    height,
+    x: Math.round(work.x + (work.width - width) / 2),
+    y: Math.round(clamp(work.y + work.height * QUICK_ENTRY_TOP, work.y, work.y + work.height - height)),
+  }
+}
+
+/** The wake cue: centred on the top edge of the display. */
+export function wakeBounds(display: Rect): Rect {
+  return {
+    ...WAKE_SIZE,
+    x: Math.round(display.x + (display.width - WAKE_SIZE.width) / 2),
+    y: Math.round(display.y),
+  }
+}
+
+/**
+ * The HUD origin that puts `anchor` (page pixels, scaled by the page zoom) under the cursor, kept
+ * with at least a grab's width over the cursor's work area.
+ */
+export function snapOrigin(cursor: Point, anchor: Point, size: Size, zoom: number, work: Rect): Point {
+  const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+  const x = Math.round(cursor.x - anchor.x * scale)
+  const y = Math.round(cursor.y - anchor.y * scale)
+  return {
+    x: clamp(x, work.x + OVERLAY_MIN_VISIBLE - size.width, work.x + work.width - OVERLAY_MIN_VISIBLE),
+    y: clamp(y, work.y + OVERLAY_MIN_VISIBLE - size.height, work.y + work.height - OVERLAY_MIN_VISIBLE),
+  }
+}
+
+/** The cursor in the window's page pixels, or null outside it (the HUD's hit test on Wayland). */
+export function cursorInWindow(cursor: Point, bounds: Rect, zoom: number): Point | null {
+  const dx = cursor.x - bounds.x
+  const dy = cursor.y - bounds.y
+  if (dx < 0 || dy < 0 || dx >= bounds.width || dy >= bounds.height) return null
+  const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+  return { x: dx / scale, y: dy / scale }
+}
+
+/** A new instance window steps down and right of the one it came from, then lands like a restored main window. */
+export function cascaded(source: Rect, workAreas: readonly Rect[], platform: NodeJS.Platform): Bounds {
+  return restoredBounds(
+    {
+      x: source.x + CASCADE,
+      y: source.y + CASCADE,
+      width: source.width,
+      height: source.height,
+      isMaximized: false,
+      boundsCapturedFullScreen: false,
+    },
+    workAreas,
+    platform,
+  )
+}
+
+/** The work area holding `point`, else the nearest by centre distance. */
+export function workAreaAt(point: Point, workAreas: readonly Rect[]): Rect | null {
+  let best: Rect | null = null
+  let bestDistance = Infinity
+  for (const a of workAreas) {
+    if (point.x >= a.x && point.x < a.x + a.width && point.y >= a.y && point.y < a.y + a.height) return a
+    const distance = Math.hypot(point.x - (a.x + a.width / 2), point.y - (a.y + a.height / 2))
+    if (distance < bestDistance && area(a) > 0) {
+      best = a
+      bestDistance = distance
+    }
+  }
+  return best
 }
