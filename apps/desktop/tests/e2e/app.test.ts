@@ -327,6 +327,20 @@ describe('quitting', () => {
     }
   }, 30_000)
 
+  test('with minimize-to-tray on but no tray host, closing the window still quits: never stranded', async () => {
+    const trayless = await App.launch()
+    try {
+      const trayPage = await trayless.firstPage()
+      await trayPage.eval(`window.hermes.invoke('settings.set', { minimizeToTray: true })`)
+      await trayPage.eval(`window.hermes.send('window.control', { action: 'close' })`)
+      expect(await trayless.exited).toBe(0)
+      expect(JSON.parse(readFileSync(join(trayless.userData, 'minimize-to-tray.json'), 'utf8'))).toEqual({ enabled: true })
+    } finally {
+      await trayless.kill()
+      stopStandins(trayless.dir)
+    }
+  }, 30_000)
+
   test('a failed backend start reaches the renderer as a failure it can show', async () => {
     const failing = await App.launch({ env: { STANDIN_FAIL: '1' } })
     try {

@@ -30,6 +30,8 @@ export interface WindowsDeps {
   /** Decides what closing the main window does: hide it (tray), close it, or quit the app. */
   readonly mainClose: () => 'hide' | 'close' | 'quit'
   readonly requestQuit: () => void
+  /** Whether minimizing the main window hides it to the tray. */
+  readonly minimizeHides: () => boolean
   readonly onWindowClosed: (windowId: number) => void
   readonly onZoom: (level: number) => void
 }
@@ -83,6 +85,12 @@ export class Windows {
       if (policy === 'hide') window.hide()
       else this.#deps.requestQuit()
     })
+    // Hide after the minimize settles, not inside it: hiding mid-minimize wedges the restore on Windows.
+    window.on('minimize', () =>
+      setImmediate(() => {
+        if (!window.isDestroyed() && window.isMinimized() && this.#deps.minimizeHides()) window.hide()
+      }),
+    )
     window.on('closed', () => {
       clearTimeout(timer)
       if (this.#main === window) this.#main = null

@@ -37,6 +37,7 @@ export interface HandlerContext {
   readonly updater: Updater
   readonly relaunch: () => void
   readonly settingsChanged: () => void
+  readonly workChanged: () => void
 }
 
 const EXTERNAL = /^(https?|mailto):/i
@@ -59,7 +60,10 @@ export function buildHandlers(ctx: HandlerContext): Handlers {
       return backend.status
     },
 
-    'app.activeWork': (work, caller) => ctx.lifecycle.reportWork(caller.windowId, work),
+    'app.activeWork': (work, caller) => {
+      ctx.lifecycle.reportWork(caller.windowId, work)
+      ctx.workChanged()
+    },
     'app.quit': () => ctx.lifecycle.requestQuit(),
     'app.relaunch': () => ctx.relaunch(),
     'app.deepLinkReady': (_params, caller) => {

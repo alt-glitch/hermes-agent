@@ -25,6 +25,8 @@ import { Settings } from './settings.ts'
 import { parseArgs } from './startup.ts'
 import type { Startup } from './startup.ts'
 import { Updater } from './updater.ts'
+import { KeepAwakeBlocker } from './keep-awake.ts'
+import { TrayMode } from './tray.ts'
 import { toggleDevTools, Windows } from './windows.ts'
 import type { RendererSource } from './windows.ts'
 
@@ -76,7 +78,15 @@ export async function start(
     settings,
     log,
     facts,
-    mainClose: () => (lifecycle.phase === 'quitting' || platform === 'darwin' ? 'close' : 'quit'),
+    mainClose: () =>
+      lifecycle.phase === 'quitting'
+        ? 'close'
+        : tray.hides
+          ? 'hide'
+          : platform === 'darwin'
+            ? 'close'
+            : 'quit',
+    minimizeHides: () => tray.hides,
     requestQuit: () => lifecycle.requestQuit(),
     onWindowClosed: windowId => {
       lifecycle.forgetWindow(windowId)
@@ -84,6 +94,15 @@ export async function start(
     },
     onZoom: level => void settings.set({ zoomLevel: level }).then(applySettings),
   })
+  const tray = new TrayMode({
+    platform,
+    iconPath: join(appRoot, 'assets', platform === 'darwin' ? 'icon-mac.png' : 'icon.png'),
+    children,
+    log,
+    show: () => void windows.showMain(),
+    quit: () => lifecycle.requestQuit(),
+  })
+  const keepAwake = new KeepAwakeBlocker()
   const deepLinks = new DeepLinks(link => {
     const main = windows.showMain()
     windows.pushTo(main.id, 'app.deepLink', link)
@@ -127,6 +146,8 @@ export async function start(
   function applySettings(): void {
     const current = settings.get()
     windows.applyZoom(current.zoomLevel)
+    keepAwake.apply(current.keepAwake, lifecycle.work.count > 0)
+    void tray.apply(current.minimizeToTray)
     windows.broadcast('settings.changed', current)
   }
 
@@ -173,11 +194,13 @@ export async function start(
           lifecycle.requestQuit(true)
         },
         settingsChanged: applySettings,
+        workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
       }),
       event => windows.trust(event),
       log,
     ),
   )
+  lifecycle.onTeardown('tray', () => tray.destroy())
   lifecycle.onTeardown('log', () => log.flush())
 
   app.on('before-quit', event => {
@@ -206,6 +229,7 @@ export async function start(
   })
   if (app.isPackaged && !startup.skipProtocolRegistration) app.setAsDefaultProtocolClient('hermes')
   windows.showMain()
+  applySettings()
   // The menu goes in after the first window: AppKit can crash on a key equivalent with no window.
   if (platform === 'darwin') {
     Menu.setApplicationMenu(
