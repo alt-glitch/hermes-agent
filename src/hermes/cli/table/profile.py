@@ -1,12 +1,6 @@
-"""`hermes profile` and its subcommands.
+"""`hermes profile`: its command paths, in the order its help lists them."""
 
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
-
-from hermes.cli.spec import A, C, Need, S
+from hermes.cli.spec import A, C, S
 
 NODES = (
     C(('profile',),
@@ -15,7 +9,7 @@ NODES = (
         S(dest='profile_action'),
     )),
     C(('profile', 'list'),
-      handler='hermes.cli.commands.profile:list_profiles', needs=frozenset({Need.USER_CONFIG}),
+      handler='hermes.cli.commands.profile:list_profiles',
       help='List all profiles'),
     C(('profile', 'use'),
       help='Set sticky default profile',

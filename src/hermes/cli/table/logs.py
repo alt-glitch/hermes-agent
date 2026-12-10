@@ -1,15 +1,10 @@
-"""`hermes logs` and its subcommands.
-
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
+"""`hermes logs`: its command paths, in the order its help lists them."""
 
 from hermes.cli.spec import A, C
 
 NODES = (
     C(('logs',),
+      config_free=True,
       help='View and filter Hermes log files',
       formatter='raw_description',
       description='View, tail, and filter agent.log / errors.log / gateway.log / gui.log / desktop.log / update.log / desktop-update-handoff.log',

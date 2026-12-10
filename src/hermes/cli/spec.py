@@ -1,49 +1,39 @@
 """The data shapes of the `hermes` command table.
 
 A `CommandSpec` is one command path: its row in the parent's command list, the keywords of its
-argparse parser, the `add_argument` calls that build it (in order, the subparsers action at its
-position), and what runs it: a new handler named `module:function`, or `LEGACY` (the old
-`hermes_cli.main` gets the process). The modules under `hermes.cli.table` hold only these.
+parser, its arguments in order (`Arg`, with the subcommand slot `Sub` at its position), and the
+handler that runs it, named `module:function` and imported only when that path is chosen. A row
+with no handler is a command this build does not have yet: its help page still renders.
 
-The types are immutable named tuples rather than dataclasses: every `hermes` run, a legacy one
-included, imports this module, and decorating seven dataclasses costs more than the scan itself.
+The table is the source of truth for help, completion, the argv scan and dispatch. Argument
+options are argparse's keywords because argparse renders the help pages users already know, byte
+for byte; nothing else about argparse leaks into the rows.
+
+The types are named tuples: a table module builds dozens of rows when it is imported, and a
+named tuple is the cheapest immutable record Python has.
 """
 
 from __future__ import annotations
 
-import enum
-from collections import namedtuple
+from collections.abc import Mapping
 from types import MappingProxyType
+from typing import Final, NamedTuple
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from typing import Final
-
-LEGACY: Final = "legacy"
 SUPPRESS: Final = "==SUPPRESS=="  # equal to argparse.SUPPRESS; the builder swaps in argparse's object
-_EMPTY: Mapping[str, object] = MappingProxyType({})
+_EMPTY: Final[Mapping[str, object]] = MappingProxyType({})
 
 
-class Need(enum.Enum):
-    """What a new handler depends on beyond the resolved home, which every new command gets."""
+class Home(NamedTuple):
+    """Help text that names the profile home, filled when a parser is built: `{home}` as displayed
+    (`~/...` under the account home), `{home_path}` in full."""
 
-    USER_CONFIG = "config"   # reads config.yaml: a run told to ignore it (HERMES_IGNORE_USER_CONFIG=1) goes legacy
-
-
-class Home(namedtuple("Home", "template")):
-    """Help text that names the profile home, filled when the parser is built: `{home}` as the
-    old help spelled it for display (`~/...` under the account home), `{home_path}` in full."""
-
-    __slots__ = ()
     template: str
 
 
-class Type(namedtuple("Type", "target")):
-    """An argparse `type=` callable named `module:function`. Only a new-tree or standard-library
-    callable is ever imported; calling an old one hands the run to the old code."""
+class Type(NamedTuple):
+    """An argument's value parser named `module:function` (in `hermes.cli.types` or the standard
+    library), imported only when the argument is parsed."""
 
-    __slots__ = ()
     target: str
 
     @property
@@ -51,56 +41,50 @@ class Type(namedtuple("Type", "target")):
         return self.target.rpartition(":")[2]
 
 
-class Arg(namedtuple("Arg", "flags options mutex", defaults=(_EMPTY, 0))):
-    """One `add_argument` call; `mutex` is 1-based into the node's mutually exclusive groups."""
+class Arg(NamedTuple):
+    """One argument; `mutex` is 1-based into the command's mutually exclusive groups."""
 
-    __slots__ = ()
     flags: tuple[str, ...]
-    options: Mapping[str, object]
-    mutex: int
+    options: Mapping[str, object] = _EMPTY
+    mutex: int = 0
 
 
-class Sub(namedtuple("Sub", "options", defaults=(_EMPTY,))):
-    """The node's `add_subparsers` call."""
+class Sub(NamedTuple):
+    """Where the command's subcommands go among its arguments."""
 
-    __slots__ = ()
-    options: Mapping[str, object]
+    options: Mapping[str, object] = _EMPTY
 
 
-class CommandSpec(namedtuple("CommandSpec", "path aliases help arguments handler needs parser groups defaults flags",
-                             defaults=((), None, (), LEGACY, frozenset(), _EMPTY, (), _EMPTY, _EMPTY))):
-    """One command path. `help` is its row in the parent's list (None: added without one, so
-    unlisted). `parser` holds the ArgumentParser keywords (`formatter` names the formatter class).
-    `groups` holds the `required` flag of each mutually exclusive group. `flags` (root only) maps a
-    top-level option's dest to the handler that runs when it is set and no command is given."""
+class CommandSpec(NamedTuple):
+    """One command path.
 
-    __slots__ = ()
+    `help`: its row in the parent's list (None: unlisted). `handler`: `module:function`, or None
+    when this build does not have the command yet. `parser`: the parser keywords (`formatter`
+    names the help layout). `groups`: whether each mutually exclusive group is required.
+    `defaults`: values the handler finds in its namespace without a flag. `flags` (root only):
+    a root option's dest -> the handler that runs when it is set and no command is given.
+    `config_free`: the command runs while `--ignore-user-config`/`--safe-mode` is on (it changes no
+    settings); a tuple names the options that, when given, make it change settings after all."""
+
     path: tuple[str, ...]
-    aliases: tuple[str, ...]
-    help: str | Home | None
-    arguments: tuple[Arg | Sub, ...]
-    handler: str
-    needs: frozenset[Need]
-    parser: Mapping[str, object]
-    groups: tuple[bool, ...]
-    defaults: Mapping[str, object]
-    flags: Mapping[str, str]
-
-    @property
-    def is_new(self) -> bool:
-        return self.handler != LEGACY
+    aliases: tuple[str, ...] = ()
+    help: str | Home | None = None
+    arguments: tuple[Arg | Sub, ...] = ()
+    handler: str | None = None
+    parser: Mapping[str, object] = _EMPTY
+    groups: tuple[bool, ...] = ()
+    defaults: Mapping[str, object] = _EMPTY
+    flags: Mapping[str, str] = MappingProxyType({})
+    config_free: bool | tuple[str, ...] = False
 
 
-class TopRow(namedtuple("TopRow", "name aliases help module new", defaults=(False,))):
-    """A top-level command as the root lists it, without importing its module. `new`: some path
-    under it has a new handler, so the entry must look closer before handing it to the old code."""
+class TopRow(NamedTuple):
+    """A top-level command as the root lists it, without importing the module that holds its rows."""
 
-    __slots__ = ()
     name: str
     aliases: tuple[str, ...]
     help: str | None
     module: str
-    new: bool
 
 
 _PARSER_KEYS: Final = frozenset({"prog", "usage", "description", "epilog", "formatter", "prefix_chars",
@@ -110,14 +94,14 @@ _PARSER_KEYS: Final = frozenset({"prog", "usage", "description", "epilog", "form
 
 def C(path: tuple[str, ...], *, arguments: tuple[Arg | Sub, ...] = (), groups: tuple[bool, ...] = (),
       defaults: Mapping[str, object] | None = None, aliases: tuple[str, ...] = (),
-      help: str | Home | None = None, handler: str = LEGACY, needs: frozenset[Need] = frozenset(),
-      flags: Mapping[str, str] | None = None, **parser: object) -> CommandSpec:
-    """A `CommandSpec`, with the ArgumentParser keywords given flat."""
+      help: str | Home | None = None, handler: str | None = None, flags: Mapping[str, str] | None = None,
+      config_free: bool | tuple[str, ...] = False, **parser: object) -> CommandSpec:
+    """A `CommandSpec`, with the parser keywords given flat."""
     unknown = set(parser) - _PARSER_KEYS
     if unknown:
-        raise TypeError(f"{path}: not ArgumentParser keywords: {sorted(unknown)}")
-    return CommandSpec(path, aliases, help, arguments, handler, needs, MappingProxyType(parser), groups,
-                       MappingProxyType(defaults or {}), MappingProxyType(flags or {}))
+        raise TypeError(f"{path}: not parser keywords: {sorted(unknown)}")
+    return CommandSpec(path, aliases, help, arguments, handler, MappingProxyType(parser), groups,
+                       MappingProxyType(defaults or {}), MappingProxyType(flags or {}), config_free)
 
 
 def A(*flags: str, mutex: int = 0, **options: object) -> Arg:

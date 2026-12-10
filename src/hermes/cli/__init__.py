@@ -1,12 +1,14 @@
-"""The `hermes` command line on new code.
+"""The `hermes` command line.
 
-- `entry`: the console script; routes argv to a new handler or to the old code (`legacy`).
-- `argv`: the one argv scan (`Invocation`).
+- `entry`: the console script, from argv to one command path's handler.
+- `argv`: the one argv scan (`Invocation`): profile flag, command word, help.
 - `spec`: the command table's types; `table/` holds the table, one module per top-level command.
 - `parser`: argparse for the selected command path only, built from the table.
+- `types`: value parsers the table's arguments name.
 - `completion`: shell completion scripts from the table.
-- `context`: what a handler gets (`Context`) and how it declines (`Decline`).
-- `stdio`: UTF-8 streams before a new command prints.
-- `legacy`: the one seam to the old `hermes_cli.main`.
-- `commands/`: the handlers of commands that run on new code.
+- `context`: what a handler gets (`Context`) and how it says a form is not built (`NotBuilt`).
+- `container`: NixOS container mode, the whole invocation re-run inside the container.
+- `stdio`: UTF-8 streams before a command prints.
+- `install`: the install stamp `--version` reads.
+- `commands/`: the handlers.
 """

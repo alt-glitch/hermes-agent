@@ -1,28 +1,25 @@
-"""`hermes config` and its subcommands.
+"""`hermes config`: its command paths, in the order its help lists them."""
 
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
-
-from hermes.cli.spec import A, C, Need, S
+from hermes.cli.spec import A, C, S
 
 NODES = (
     C(('config',),
-      handler='hermes.cli.commands.config:show', needs=frozenset({Need.USER_CONFIG}),
+      config_free=True,
+      handler='hermes.cli.commands.config:show',
       help='View and edit configuration',
       description='Manage Hermes Agent configuration',
       arguments=(
         S(dest='config_command'),
     )),
     C(('config', 'show'),
-      handler='hermes.cli.commands.config:show', needs=frozenset({Need.USER_CONFIG}),
+      config_free=True,
+      handler='hermes.cli.commands.config:show',
       help='Show current configuration'),
     C(('config', 'edit'),
       help='Open config file in editor'),
     C(('config', 'get'),
-      handler='hermes.cli.commands.config:get', needs=frozenset({Need.USER_CONFIG}),
+      config_free=True,
+      handler='hermes.cli.commands.config:get',
       help='Print a resolved configuration value',
       arguments=(
         A('key', nargs='?', help='Configuration key (e.g., model)'),
@@ -42,12 +39,15 @@ NODES = (
         A('key', nargs='?', help='Configuration key to remove'),
     )),
     C(('config', 'path'),
+      config_free=True,
       handler='hermes.cli.commands.config_paths:config_path',
       help='Print config file path'),
     C(('config', 'env-path'),
+      config_free=True,
       handler='hermes.cli.commands.config_paths:env_path',
       help='Print .env file path'),
     C(('config', 'check'),
+      config_free=True,
       help='Check for missing/outdated config'),
     C(('config', 'migrate'),
       help='Update config with new options'),

@@ -1,21 +1,17 @@
-"""`hermes sessions` and its subcommands.
-
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
+"""`hermes sessions`: its command paths, in the order its help lists them."""
 
 from hermes.cli.spec import A, C, S, T
 
 NODES = (
     C(('sessions',),
+      config_free=True,
       help='Manage session history (list, rename, export, prune, delete)',
       description='View and manage the SQLite session store; with no subcommand, pick a recent conversation to resume (prints the list when not on a terminal)',
       arguments=(
         S(dest='sessions_action'),
     )),
     C(('sessions', 'list'),
+      config_free=True,
       help='List recent sessions',
       arguments=(
         A('--source', help='Filter by source (cli, telegram, discord, etc.)'),
@@ -24,6 +20,7 @@ NODES = (
         A('--workspace', help='Only sessions in one workspace: a git repo root or project dir (matched by path substring or basename).', metavar='NEEDLE'),
     )),
     C(('sessions', 'export'),
+      config_free=True,
       help='Export sessions to JSONL, Markdown, or QMD',
       arguments=(
         A('output', nargs='?', help='Where to write. jsonl/html/trace: a file path, or a directory (existing, or ending in /) to write a default-named file into; - for stdout (jsonl/trace only; jsonl requires OUTPUT). md/qmd: a directory, one file per session (default: <hermes home>/session-exports)', metavar='OUTPUT'),
@@ -208,6 +205,7 @@ NODES = (
         A('--report', type=T('pathlib:Path'), help='JSON report path (defaults to <output>.recovery.json)'),
     )),
     C(('sessions', 'stats'),
+      config_free=True,
       help='Show session store statistics'),
     C(('sessions', 'rename'),
       help="Set or change a session's title",
@@ -241,6 +239,7 @@ NODES = (
         A('session_ids', nargs='+', help='Session ID(s) or unique prefix(es) to unpin'),
     )),
     C(('sessions', 'pinned'),
+      config_free=True,
       help='List pinned sessions',
       arguments=(
         A('--json', action='store_true', help='Emit machine-readable JSON (for backup/restore scripting)'),
@@ -253,6 +252,7 @@ NODES = (
         A('--limit', default=200, type=int, help='Maximum sessions to examine (default: 200)'),
     )),
     C(('sessions', 'browse'),
+      config_free=True,
       help='Interactive session picker — browse, search, and resume sessions',
       arguments=(
         A('--source', help='Filter by source (cli, telegram, discord, etc.)'),

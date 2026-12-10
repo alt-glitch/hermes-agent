@@ -28,13 +28,13 @@ from pathlib import Path
 import pytest
 
 from hermes.cli.install import install_id
+from main_tree import CHECKOUT, requires_main, venv
 
 ROOT = Path(__file__).resolve().parents[2]
-REFS = Path("/home/dev/workspaces/_refs")
-BASELINE = REFS / "hermes-baseline"
+BASELINE = CHECKOUT
 BASELINE_COMMIT = "770108ef16638b5bbedc279ec6aa7e65e4c881f6"
-VENV = REFS / "baseline-home/installs/d556304942465951/environments/7157f3a74a714911bda81c415b8b479c/venv"
-RUNTIME = REFS / "baseline-runtime"
+VENV = venv() if CHECKOUT else Path("/nonexistent")
+RUNTIME = CHECKOUT.parent / "baseline-runtime" if CHECKOUT else Path("/nonexistent")
 SPARSE = ["/*", *(f"!/{d}/" for d in ("apps", "tests", "contributors", "plugin-catalog", "optional-skills",
                                       "ui-tui", "web", "skills", "evals", "website", "docs"))]
 OLD_TOPS = {"hermes_cli", "hermes_constants", "hermes_platform", "agent", "tools", "gateway", "utils",
@@ -42,7 +42,7 @@ OLD_TOPS = {"hermes_cli", "hermes_constants", "hermes_platform", "agent", "tools
 DEAD_PROXY = "http://127.0.0.1:9"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
-pytestmark = pytest.mark.skipif(not (VENV / "bin/python").exists(), reason="baseline venv absent")
+pytestmark = requires_main
 
 NEW_DRIVER = """
 import os, sys
@@ -354,7 +354,7 @@ def test_dirty_is_as_of_the_last_refresh(world: World) -> None:
 
 
 def test_real_entry_matches_the_old_entry_on_this_checkout(world: World) -> None:
-    """`hermes --version` through the new console script, under HERMES_ASSERT_NEW=1, against the
+    """`hermes --version` through the new console script, against the
     old `hermes_cli/main.py --version` of the same checkout (this worktree still holds the old tree)."""
     if not (ROOT / "hermes_cli/main.py").exists() or not (ROOT / ".venv/bin/hermes").exists():
         pytest.skip("no old tree or console script in this checkout")

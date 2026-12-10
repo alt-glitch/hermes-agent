@@ -1,14 +1,13 @@
-"""The root of the `hermes` command table.
+"""The root of the `hermes` command table: the root parser's own row and the top-level commands.
 
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
+Each top-level command's rows live in the module its `TopRow` names, imported only when the
+command is chosen; the root help page and the argv scan need nothing beyond this module.
 """
 
 from hermes.cli.spec import A, C, H, S, TopRow
 
 ROOT = C((),
+      config_free=True,
       flags={'version': 'hermes.cli.commands.version:main',
              'oneshot': 'hermes.cli.commands.oneshot:main'},
       formatter='raw_description',
@@ -86,7 +85,7 @@ COMMANDS = (
     TopRow('checkpoints', (), 'Inspect / prune / clear ~/.hermes/checkpoints/', 'checkpoints'),
     TopRow('import', (), 'Restore a Hermes backup from a zip file', 'import_'),
     TopRow('cloud', (), 'Move this Hermes into a Hermes Cloud agent', 'cloud'),
-    TopRow('config', (), 'View and edit configuration', 'config', new=True),
+    TopRow('config', (), 'View and edit configuration', 'config'),
     TopRow('skin', (), 'List, switch, and tweak skins', 'skin'),
     TopRow('console', (), 'Open the safe Hermes command console', 'console'),
     TopRow('pairing', (), 'Manage DM pairing codes for user authorization', 'pairing'),
@@ -110,8 +109,8 @@ COMMANDS = (
     TopRow('update', (), 'Update Hermes Agent to the latest version', 'update'),
     TopRow('uninstall', (), 'Uninstall Hermes Agent', 'uninstall'),
     TopRow('acp', (), 'Run Hermes Agent as an ACP (Agent Client Protocol) server', 'acp'),
-    TopRow('profile', (), 'Manage profiles — multiple isolated Hermes instances', 'profile', new=True),
-    TopRow('completion', (), 'Print shell completion script (bash, zsh, or fish)', 'completion', new=True),
+    TopRow('profile', (), 'Manage profiles — multiple isolated Hermes instances', 'profile'),
+    TopRow('completion', (), 'Print shell completion script (bash, zsh, or fish)', 'completion'),
     TopRow('dashboard', (), 'Start the web UI dashboard (deprecated)', 'dashboard'),
     TopRow('serve', (), 'Start the Hermes backend server (headless; powers the desktop app and remote backends)', 'serve'),
     TopRow('webapp', (), 'Open the Hermes Desktop workspace in a browser', 'webapp'),

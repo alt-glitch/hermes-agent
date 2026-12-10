@@ -1,10 +1,4 @@
-"""`hermes kanban` and its subcommands.
-
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
+"""`hermes kanban`: its command paths, in the order its help lists them."""
 
 from hermes.cli.spec import SUPPRESS, A, C, S, T
 
@@ -429,8 +423,8 @@ NODES = (
     C(('kanban', 'gc'),
       help='Garbage-collect archived-task workspaces, old events, and old logs',
       arguments=(
-        A('--event-retention-days', default=30, type=T('hermes_cli.kanban_parser:_nonnegative_int'), help='Delete task_events older than N days for terminal tasks (default: 30; 0 disables)'),
-        A('--log-retention-days', default=30, type=T('hermes_cli.kanban_parser:_nonnegative_int'), help='Delete worker log files older than N days (default: 30; 0 disables)'),
+        A('--event-retention-days', default=30, type=T('hermes.cli.types:retention_days'), help='Delete task_events older than N days for terminal tasks (default: 30; 0 disables)'),
+        A('--log-retention-days', default=30, type=T('hermes.cli.types:retention_days'), help='Delete worker log files older than N days (default: 30; 0 disables)'),
     )),
     C(('kanban', 'repair'),
       help='Check kanban.db integrity and auto-repair index-only corruption',

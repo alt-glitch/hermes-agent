@@ -1,10 +1,4 @@
-"""`hermes gateway` and its subcommands.
-
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
+"""`hermes gateway`: its command paths, in the order its help lists them."""
 
 from hermes.cli.spec import SUPPRESS, A, C, S
 
@@ -17,6 +11,7 @@ NODES = (
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),
     )),
     C(('gateway', 'run'),
+      config_free=True,
       help='Run gateway in foreground (recommended for WSL and Docker)',
       arguments=(
         A('-v', '--verbose', action='count', default=0, help='Increase stderr log verbosity (-v=INFO, -vv=DEBUG)'),
@@ -89,6 +84,7 @@ NODES = (
         A('--platform', help=SUPPRESS),
     )),
     C(('gateway', 'status'),
+      config_free=True,
       help='Show gateway status',
       arguments=(
         A('--deep', action='store_true', help='Deep status check'),

@@ -22,7 +22,7 @@ from hermes.core.config import layers, schema
 from hermes.core.config.env import EnvFile
 from hermes.core.config.store import ConfigStore, Unreadable
 
-from hermes.cli.context import Decline
+from hermes.cli.context import NotBuilt
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -81,7 +81,7 @@ class Profile:
 def load(ctx: Context) -> Profile:
     home, environ = ctx.home, ctx.environ
     if os.path.lexists(home.root / "profiles_run_elsewhere"):
-        raise Decline  # a plugin may run this profile elsewhere: its .env is then not read here
+        raise NotBuilt("hermes config (this case)")  # a plugin may run this profile elsewhere: its .env is then not read here
     store = ConfigStore(home.path)
     env_file = store.env() if store.env_path.exists() else None
     managed_dir = _managed_dir(environ)
@@ -91,7 +91,7 @@ def load(ctx: Context) -> Profile:
     if (env_file or managed_env_file) and any(
             name.endswith(("_API_KEY", "_TOKEN", "_SECRET", "_KEY")) and not value.isascii()
             for name, value in env.items()):
-        raise Decline  # the old loader strips non-ASCII from credentials and explains it on stderr
+        raise NotBuilt("hermes config (this case)")  # the old loader strips non-ASCII from credentials and explains it on stderr
     sys.stderr.write("".join(notes))
     user, failed = _user_tree(store)
     config = layers.effective(user, lookup=env.get, managed=managed)
@@ -588,7 +588,7 @@ _USAGE = ("Usage: hermes config get <key> [--json] [--raw]\n\nExamples:\n  herme
 def get(ctx: Context) -> int:
     key = getattr(ctx.args, "key", None)
     if key and "." not in key and not _ENV_SHAPE.match(key) and not _is_env_key(key) and key not in _roots():
-        raise Decline  # a bare name may be a registered env setting (`discord_home_channel`): old code knows them
+        raise NotBuilt("hermes config (this case)")  # a bare name may be a registered env setting (`discord_home_channel`): old code knows them
     p = load(ctx)  # before the usage text: its warnings came first in the old startup too
     if not key:
         sys.stdout.write(_USAGE)

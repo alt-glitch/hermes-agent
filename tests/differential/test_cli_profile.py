@@ -3,10 +3,9 @@
 Each seed builds one home (assorted `model` shapes, display names, distributions, alias wrappers,
 shells, tombstones, sticky profile, `-p`, HERMES_HOME at a profile, shared bot tokens, run-elsewhere
 markers) and one gateway scenario backed by real helper processes whose command line reads as a
-gateway. New code runs first under `HERMES_ASSERT_NEW=1`: it leaves the tree as it found it unless
-it handed the run to the old code, which writes, and only where the old code warns about a broken
-config.yaml or a missing sticky profile; the tree is then put back. The old code runs after. stdout, stderr
-and exit code must be identical.
+gateway. New code runs first and must leave the tree as it found it; main runs after, and writes
+only where it warns about a broken config.yaml or a missing sticky profile. stdout, stderr and exit
+code must be identical.
 """
 
 from __future__ import annotations
@@ -21,14 +20,12 @@ import time
 from pathlib import Path
 
 import pytest
+from main_tree import CHECKOUT, environment, hermes, requires_main
 
 NEW = Path(sys.executable).parent / "hermes"
-REFS = Path("/home/dev/workspaces/_refs")
-BASELINE = REFS / "baseline-home/installs/d556304942465951/environments/7157f3a74a714911bda81c415b8b479c/venv/bin/hermes"
 CAPTURE = {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb", "LC_ALL": "C.UTF-8", "TZ": "UTC", "PATH": "/usr/bin:/bin"}
 # The helpers are stub children this test reaps: gateway-shaped command lines, nothing listening.
-pytestmark = [pytest.mark.skipif(not BASELINE.exists(), reason="baseline tree not on this host"),
-              pytest.mark.spawns_gateway_lookalike]
+pytestmark = requires_main
 
 NAMES = ["work", "coder", "a1", "ops_2", "this-profile-name-is-longer-than-26-chars", "zeta"]
 BROKEN = ["model: [unclosed\n", "- top\n- level\n"]
@@ -153,10 +150,10 @@ def restore(case: Path, before: dict[str, bytes]) -> None:
 
 def run(argv: list[str], env: dict[str, str], new: bool) -> tuple[str, str, int]:
     if new:
-        command, cwd, env = [str(NEW), *argv], Path(__file__).resolve().parents[2], dict(env, HERMES_ASSERT_NEW="1")
+        command, cwd, env = [str(NEW), *argv], Path(__file__).resolve().parents[2], dict(env)
     else:
-        base = dict(line.split("=", 1) for line in (REFS / "baseline.env").read_text().splitlines() if "=" in line)
-        command, cwd = [str(BASELINE), *argv], REFS / "hermes-baseline"
+        base = environment()
+        command, cwd = [str(hermes()), *argv], CHECKOUT
         env = dict(env, **{k: base[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
     done = subprocess.run(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
                           check=False)
@@ -184,7 +181,7 @@ def test_profile_list_matches_original(seed: int, tmp_path: Path) -> None:
             proc.wait()
 
 
-HANDED_OVER = {  # what the new handler leaves to the old code, and the file that brings it there
+NOT_BUILT = {  # forms of `profile list` this build does not have yet, and the file that brings each about
     "host-gateway record": ("u/.local/state/hermes/gateway-locks/host-gateway.json", "{}"),
     "${VAR} in a bot token": ("h/profiles/work/.env", "TELEGRAM_BOT_TOKEN=${T}\n"),
     "profile plugins and a shared token": ("h/profiles/work/plugins/p/plugin.yaml", "name: p\n"),
@@ -192,11 +189,11 @@ HANDED_OVER = {  # what the new handler leaves to the old code, and the file tha
 }
 
 
-@pytest.mark.parametrize("name", HANDED_OVER)
-def test_unported_cases_run_the_old_code(name: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", NOT_BUILT)
+def test_forms_not_built_say_so_and_write_nothing(name: str, tmp_path: Path) -> None:
     for home in ("h", "h/profiles/work"):
         write(tmp_path / home / ".env", "TELEGRAM_BOT_TOKEN=1:a\n")
-    relative, text = HANDED_OVER[name]
+    relative, text = NOT_BUILT[name]
     procs = []
     if text is None:  # a live `python -c SRC gateway run` holding the lock: not a launcher this port knows
         procs.append(subprocess.Popen([sys.executable, "-c", HELPER, "gateway", "run"], stdout=subprocess.PIPE, text=True,
@@ -207,10 +204,9 @@ def test_unported_cases_run_the_old_code(name: str, tmp_path: Path) -> None:
     env = dict(CAPTURE, HOME=str(tmp_path / "u"), HERMES_HOME=str(tmp_path / "h"))
     try:
         before = snapshot(tmp_path)
-        new = run(["profile", "list"], env, new=True)
-        assert snapshot(tmp_path) != before, "the new handler answered instead of handing over"
-        restore(tmp_path, before)
-        assert new == run(["profile", "list"], env, new=False)
+        _, err, code = run(["profile", "list"], env, new=True)
+        assert (code, "not in this build" in err) == (69, True)
+        assert snapshot(tmp_path) == before
     finally:
         for proc in procs:
             proc.kill()

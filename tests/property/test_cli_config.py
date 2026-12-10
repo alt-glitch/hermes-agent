@@ -24,7 +24,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.cli.commands import config as cmd
-from hermes.cli.context import Context, Decline
+from hermes.cli.context import Context, NotBuilt
 from hermes.core import home as homes
 
 NAMES = ["work", "ops", "dev-2", "q_1"]
@@ -120,7 +120,7 @@ def test_get_never_prints_a_secret_unmasked(path, leaf, secret, shape, as_json, 
         for key in keys:
             try:
                 code, out = _run(cmd.get, environ, None, key=key, json=as_json, raw=False)
-            except Decline:  # a bare custom root: the old code answers it
+            except NotBuilt:  # a bare custom root: not built yet
                 continue
             assert code == 0 and shown not in out, (key, out)
             code, out = _run(cmd.get, environ, None, key=key, json=as_json, raw=True)

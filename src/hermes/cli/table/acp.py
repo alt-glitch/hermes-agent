@@ -1,15 +1,10 @@
-"""`hermes acp` and its subcommands.
-
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
+"""`hermes acp`: its command paths, in the order its help lists them."""
 
 from hermes.cli.spec import SUPPRESS, A, C
 
 NODES = (
     C(('acp',),
+      config_free=('setup', 'setup_browser'),
       help='Run Hermes Agent as an ACP (Agent Client Protocol) server',
       description='Start Hermes Agent in ACP mode for editor integration (VS Code, Zed, JetBrains)',
       arguments=(

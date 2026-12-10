@@ -1,27 +1,26 @@
 """argparse for the selected command path only, built from the command table.
 
-`parse()` builds the root parser; its subparser map holds a placeholder per command, and a
+`parse()` builds the root parser; its subcommand map holds a placeholder per command, and a
 child's parser (with its own placeholders) is built only when argparse routes to it. The root
 help page lists the commands from the top-level rows, so it imports no command's table module.
 
-argparse stays the authority on what argv means, so every help page, wrap and abbreviation
-matches the old tree, which used the same argparse. Where the old tree would print an error,
-this raises `Handoff` instead and prints nothing: the old code then runs the same argv and
-prints its own message (its parsers word some errors differently from stock argparse).
+argparse renders every help page and every usage error, so wrapping, abbreviations and messages
+are the ones users already know. One error is Hermes' own: an unknown subcommand gets three short
+lines with the closest names instead of argparse's dump of every choice.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib
-import sys
+
 from hermes.cli import table
 from hermes.cli.spec import SUPPRESS, Arg, CommandSpec, Home, TopRow, Type
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
-    from typing import Any, NoReturn
+    from typing import Any
 
 Path = tuple[str, ...]
 FORMATTERS: dict[object, type[argparse.HelpFormatter]] = {
@@ -29,20 +28,6 @@ FORMATTERS: dict[object, type[argparse.HelpFormatter]] = {
     "raw_description": argparse.RawDescriptionHelpFormatter,
     "raw_text": argparse.RawTextHelpFormatter,
 }
-NEW_TREE = ("hermes.", "hermes.core.")
-
-
-class Handoff(Exception):
-    """The old code must run this argv: argparse would report an error, or a value needs a
-    conversion only the old tree has."""
-
-
-class Finished(Exception):
-    """argparse ended the run itself (it printed help); `status` is the exit code."""
-
-    def __init__(self, status: int) -> None:
-        super().__init__(status)
-        self.status = status
 
 
 class _NoValidation:
@@ -51,21 +36,38 @@ class _NoValidation:
 
 
 class TableParser(argparse.ArgumentParser):
-    # Every row was checked when the table was written (each page renders its golden text).
-    # argparse's per-argument check builds a formatter, which imports `_colorize`, on every run.
+    """An argparse parser built from table rows.
+
+    `unknown_hint` adds a line to the unknown-subcommand error (the root's plugin install hint)."""
+
+    unknown_hint: Callable[[str, str], str] | None = None
+
+    # The help-page test renders every row, which is the check argparse repeats per argument on
+    # every run; that check builds a formatter, and the formatter imports `_colorize`.
     def _get_validation_formatter(self) -> _NoValidation:  # type: ignore[override]
         return _NoValidation()
 
     def _check_help(self, action: argparse.Action) -> None:
         pass
 
-    def error(self, message: str) -> NoReturn:
-        raise Handoff(message)
+    def _check_value(self, action: argparse.Action, value: Any) -> None:
+        if isinstance(action, argparse._SubParsersAction) and value not in (action.choices or {}):
+            self.exit(2, unknown_command(self.prog, str(value), list(action.choices or ()), self.unknown_hint))
+        super()._check_value(action, value)
 
-    def exit(self, status: int = 0, message: str | None = None) -> NoReturn:
-        if status or message:
-            raise Handoff(message or f"exit {status}")
-        raise Finished(status)
+
+def unknown_command(prog: str, value: str, choices: list[str], hint: Callable[[str, str], str] | None) -> str:
+    import difflib
+
+    lines = [f"{prog}: '{value}' is not a `{prog}` command."]
+    extra = hint(prog, value) if hint else ""
+    close = difflib.get_close_matches(value, choices, n=3, cutoff=0.6)
+    if extra:
+        lines.append(extra)
+    elif close:
+        lines.append(f"Did you mean: {', '.join(close)}?")
+    lines.append(f"Run `{prog} --help` to see all commands.")
+    return "\n".join(lines) + "\n"
 
 
 def top_rows() -> dict[str, TopRow]:
@@ -94,18 +96,8 @@ def children(path: Path) -> Iterator[tuple[str, tuple[str, ...], object, Path]]:
             yield spec.path[-1], spec.aliases, spec.help, spec.path
 
 
-def _old_type(name: str) -> Callable[[str], object]:
-    def convert(_value: str) -> NoReturn:
-        raise Handoff(f"type {name} lives in the old tree")
-
-    convert.__name__ = name
-    return convert
-
-
 def resolve_type(ref: Type) -> Callable[[str], object]:
     module, _, attr = ref.target.partition(":")
-    if not (module.startswith(NEW_TREE) or module.partition(".")[0] in sys.stdlib_module_names):
-        return _old_type(ref.name)
     target: Any = importlib.import_module(module)
     for part in attr.split("."):
         target = getattr(target, part)
@@ -120,7 +112,7 @@ class _Pending:
 
 
 class _LazySubParsers(argparse._SubParsersAction):
-    """argparse's subparsers action whose children are built when routed to."""
+    """argparse's subcommand action whose children are built when routed to."""
 
     builder: Builder
 
@@ -152,13 +144,13 @@ class Builder:
         return argparse.SUPPRESS if value == SUPPRESS else value  # argparse tests SUPPRESS by identity
 
     def parser(self, spec: CommandSpec, prog: str) -> TableParser:
-        kw = {key: self._value(value) for key, value in spec.parser.items() if key != "formatter"}
+        kw: dict[str, Any] = {key: self._value(value) for key, value in spec.parser.items() if key != "formatter"}
         kw.setdefault("prog", prog)
         parser = TableParser(formatter_class=FORMATTERS[spec.parser.get("formatter")], **kw)
         parser.register("action", "parsers", _LazySubParsers)
         groups = [parser.add_mutually_exclusive_group(required=required) for required in spec.groups]
         for argument in spec.arguments:
-            options = {key: self._value(value) for key, value in argument.options.items()}
+            options: dict[str, Any] = {key: self._value(value) for key, value in argument.options.items()}
             if isinstance(argument, Arg):
                 (groups[argument.mutex - 1] if argument.mutex else parser).add_argument(*argument.flags, **options)
             else:
@@ -189,14 +181,15 @@ def render(text: Home, placeholders: Mapping[str, str]) -> str:
     return rendered
 
 
-def parse(argv: list[str], home: Callable[[], Mapping[str, str]]) -> tuple[argparse.Namespace, Path]:
-    """Parse argv (no program name, `-p` removed) as the old `hermes` did: the namespace and the
-    command path argparse routed to. Raises `Finished` once argparse printed help, `Handoff` where
-    the old tree would print an error."""
+def parse(argv: list[str], home: Callable[[], Mapping[str, str]],
+          unknown_hint: Callable[[str, str], str] | None = None) -> tuple[argparse.Namespace, Path]:
+    """Parse argv (no program name, `-p` removed): the namespace and the command path argparse
+    routed to. argparse prints help and usage errors itself and exits (`SystemExit`)."""
     builder = Builder(home)
     root = builder.parser(table.ROOT, "hermes")
+    root.unknown_hint = unknown_hint
     commands = next(a for a in root._actions if isinstance(a, _LazySubParsers))
-    # The old entry required a command whenever a word of argv names one (its bpo-9338 workaround);
-    # it changes the usage error, never a successful parse, but help must be rendered the same way.
+    # A command is required once any word of argv names one: an unknown word after a known one
+    # (`hermes status bogus`) is then reported against the command list, not as an extra argument.
     commands.required = any(word in commands.choices for word in argv if not word.startswith("-"))
     return root.parse_args(argv), builder.selected

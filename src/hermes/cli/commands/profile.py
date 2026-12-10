@@ -5,9 +5,9 @@ A gateway counts as running only on proof: the home's `gateway.lock` is held and
 (`gateway.pid`, then the lock's own) names a live process whose command line is that home's
 gateway; else `gateway_state.json` says running for such a process; else, for a named profile,
 the live default gateway lists it in `served_profiles` (or, with no such list, `multiplex_profiles`
-is on). Cases the old code still covers alone raise `Decline` before any output: a machine-wide
-host-gateway record, a `profiles/` this process may not list, a launcher shape not ported here,
-and a `${VAR}` in a bot credential.
+is on). Cases not built yet raise `NotBuilt` before any output: a machine-wide host-gateway record, a
+`profiles/` this process may not list, a launcher shape not handled, and a `${VAR}` in a bot
+credential.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.context import Decline
+from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 from hermes.core import paths, proc
 
@@ -54,19 +54,19 @@ _WRAPPER_HEAD = 8192  # characters: real wrappers carry `hermes -p` near the top
 def list_profiles(ctx: Context) -> int:
     home, environ = ctx.home, ctx.environ
     if os.path.lexists(_host_record(environ)):
-        raise Decline  # the host gateway's served set comes from its control socket
+        raise NotBuilt("hermes profile list (this home's case)")  # the host gateway's served set comes from its control socket
     store = home.store
     try:
         named = store.profiles()
         unfinished = store.profiles(frozenset({homes.ProfileState.DELETE_INCOMPLETE}))
     except PermissionError:
-        raise Decline from None  # a backend denied profiles/ lists only its own profile
+        raise NotBuilt("hermes profile list (this home's case)") from None  # a backend denied profiles/ lists only its own profile
     homes_by_name = {"default": home.root, **{p.name: store.profiles_dir / p.name for p in named}}
     trees = {name: _yaml(path / "config.yaml") for name, path in homes_by_name.items()}
     active = _active(home)
     own = trees[active] if active in trees else _yaml(home.path / "config.yaml")
     if own is None or own is _NOT_A_MAPPING:
-        raise Decline  # the old startup warns about a broken config.yaml and backs it up
+        raise NotBuilt("hermes profile list (this home's case)")  # the old startup warns about a broken config.yaml and backs it up
     aliases = _alias_map(Path(paths.user_home(environ) or "~") / ".local" / "bin") if named else {}
     running = _gateways(home.root, [p.name for p in named], trees["default"], environ)
     lines = ["", f" {'Profile':<16} {'Model':<28} {'Gateway':<12} {'Alias':<12} {'Distribution'}",
@@ -446,7 +446,7 @@ def _bootstrap_argv(tokens: list[str]) -> list[str] | None:
             if "func" in match.groupdict() and argv[:1] == ["--run-module"] and len(argv) > 1:
                 return [tokens[0], "-m", *argv[1:]]  # the launcher's own `--run-module <module>` switch
             return [tokens[0], "-m", match["target"], *argv]
-    raise Decline
+    raise NotBuilt("hermes profile list (this home's case)")
 
 
 # --- shared bot credentials ----------------------------------------------------------------------
@@ -467,7 +467,7 @@ def _shared_credential_warnings(root: Path, homes_by_name: dict[str, Path],
         shared = {_CREDENTIALS[k] for k, v in _env_credentials(path, marked).items() if theirs.get(k) == v}
         shared |= {pid for pid, token in mine_cfg.items() if theirs_cfg.get(pid) == token}
         if shared and any(trees[n] is _NOT_A_MAPPING or _has_plugins(homes_by_name[n]) for n in ("default", name)):
-            raise Decline  # the old code loads both profiles' plugins: config warnings, non-exclusive platforms
+            raise NotBuilt("hermes profile list (this home's case)")  # the old code loads both profiles' plugins: config warnings, non-exclusive platforms
         if shared:
             platforms = ", ".join(sorted(shared))
             lines.append(
@@ -523,7 +523,7 @@ def _env_credentials(home: Path, marked) -> dict[str, str]:
     last = {a.name: a.value for a in assignments}  # a later bare `NAME` line unsets it
     values = {k: v.strip() for k, v in last.items() if k in _CREDENTIALS and v and v.strip()}
     if any("${" in v for v in values.values()):
-        raise Decline  # the old reader expands it against a per-home environment not ported here
+        raise NotBuilt("hermes profile list (this home's case)")  # the old reader expands it against a per-home environment not ported here
     return values
 
 
