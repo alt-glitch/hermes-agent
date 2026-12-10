@@ -9,10 +9,17 @@ import { editRows } from './rows/edit.ts'
 import { preferencesRows } from './rows/preferences.ts'
 import { runtimeRows } from './rows/runtime.ts'
 import { windowRows } from './rows/windows.ts'
+import { workspaceRows } from './rows/workspace.ts'
 
 export type Rows = Partial<Record<ChannelName, () => Promise<void>>>
 
 /** `driver` is read when a check runs, after the app is up. */
 export function featureRows(driver: () => Driver): Rows {
-  return { ...runtimeRows(driver), ...preferencesRows(driver), ...editRows(driver), ...windowRows(driver) }
+  return {
+    ...runtimeRows(driver),
+    ...preferencesRows(driver),
+    ...editRows(driver),
+    ...windowRows(driver),
+    ...workspaceRows(driver),
+  }
 }
