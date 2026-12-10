@@ -11,10 +11,16 @@ _FILE_TOOLS = frozenset({"read_file", "search_files", "patch", "write_file"})
 
 
 def terminal_available(ctx: SurfaceContext) -> bool:
-    """The configured backend can run commands. Only the local backend exists in this build, so a
-    session configured for another backend gets no terminal rather than one that runs on the host it
-    meant to sandbox."""
-    return _host.terminal_backend(ctx) == "local"
+    """The configured backend can run here, judged from configuration, PATH and the package
+    provisioner only (no subprocess). A backend that cannot run gives no terminal rather than one
+    that runs on the host it meant to sandbox."""
+    from hermes.tools.exec.policy import PolicyError, policy, unavailable
+
+    try:
+        chosen = policy(ctx.config, ctx.environ)
+    except PolicyError:
+        return True     # the call itself reports the bad value, in main's words
+    return unavailable(chosen, ctx.environ, ctx.packages, lambda name: _host.which(ctx, name)) is None
 
 
 def render_terminal(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
@@ -31,5 +37,6 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("terminal", "terminal", s["terminal"], handler="hermes.tools.exec.terminal:terminal",
                  available=f"{_M}:terminal_available", render=f"{_M}:render_terminal", max_result_chars=100_000),
-        ToolSpec("process_manage", "terminal", s["process_manage"]),
+        ToolSpec("process_manage", "terminal", s["process_manage"],
+                 handler="hermes.tools.exec.process_manage:process_manage"),
     )

@@ -127,10 +127,27 @@ class ToolOutcome:
 @dataclass(slots=True)
 class ConversationState:
     """Mutable state one conversation's tools share (read stamps for the stale-write guard,
-    background processes, ...). Owned by the conversation, never global."""
+    background processes, ...). Owned by the conversation, never global.
+
+    A tool that starts something outliving one call (a background process, a sandbox) registers its
+    teardown with `on_close`; the conversation's owner calls `close()` once when the conversation
+    ends."""
 
     read_stamps: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
+    closers: list[Callable[[], None]] = field(default_factory=list)
+
+    def on_close(self, teardown: Callable[[], None]) -> None:
+        self.closers.append(teardown)
+
+    def close(self) -> None:
+        """Run every registered teardown, newest first. Idempotent."""
+        while self.closers:
+            teardown = self.closers.pop()
+            try:
+                teardown()
+            except Exception:
+                continue
 
 
 def _quiet(_text: str) -> None:
@@ -153,6 +170,9 @@ class ToolContext:
     turn: int = 0                      # which user turn of the conversation the call belongs to
     ask: Asker | None = None           # put a question to the user; None when nobody can answer
     progress: Callable[[str], None] = _quiet   # a line of progress for the host to show
+    approval_note: str | None = None   # what the approval gate decided about this call, for the result
+    async_delivery: bool = True        # a notice can reach the conversation after the turn ends
+                                       # (False: one-shot runs, cron, a kanban worker)
 
 
 class Handler(Protocol):

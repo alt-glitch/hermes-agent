@@ -1,0 +1,154 @@
+"""What every backend is: a place where bash scripts run (`Backend`), what that place can do
+(`Capabilities`), and a background process started there (`Job`). Plus `FileJob`, the background
+process of any backend without a local handle: started under `nohup` with its output, pid and exit
+status in files inside the environment, read back through `Backend.run`."""
+from __future__ import annotations
+
+import shlex
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+from hermes.tools.exec._spawn import Finished
+
+
+class BackendError(Exception):
+    """The environment cannot be created or reached; the message is shown to the model."""
+
+
+_RETRY_HINT = ("This is an infrastructure failure, not a command failure. Verify the backend is reachable (network, "
+               "service running, credentials), then retry the same command — recovery is automatic once the backend "
+               "is back.")
+
+
+class BackendDegraded(BackendError):
+    """The backend's host or daemon does not answer (docker daemon down, ssh host unreachable)."""
+
+    def __init__(self, reason: str, retry_hint: str = _RETRY_HINT) -> None:
+        super().__init__(reason)
+        self.reason, self.retry_hint = reason, retry_hint
+
+
+class BackendMissing(BackendError):
+    """A package the backend needs is not installed and cannot be installed now."""
+
+
+@dataclass(frozen=True, slots=True)
+class Capabilities:
+    isolated: bool              # cannot read or write the host's files or signal its processes
+    host_files: bool            # paths mean the same as on the host (the file tools see what commands see)
+    pty: bool                   # background processes may run on a pseudo-terminal
+    stdin: bool                 # a background process can be written to
+
+
+class Job(Protocol):
+    """A background process. `read` and `poll` never block."""
+
+    pid: int | None
+    stdin: str | None           # "pty", "pipe" or None (no input channel)
+    interval: float             # how often the monitor reads it when it has no descriptor
+
+    def fileno(self) -> int | None: ...
+
+    def read(self) -> bytes | None:
+        """Output that arrived since the last read (b"" when none); None once it is all read."""
+        ...
+
+    def poll(self) -> int | None: ...
+
+    def kill(self, grace: float) -> bool:
+        """End the process tree; True when it is proven gone."""
+        ...
+
+    def write(self, data: bytes) -> int: ...
+
+    def close_stdin(self) -> None: ...
+
+    def release(self) -> None: ...
+
+
+class Backend(Protocol):
+    name: str
+    caps: Capabilities
+    scratch: str                # a writable directory inside the environment (snapshots, job files)
+    home: str                   # where `~` and a relative default cwd point inside the environment
+
+    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+            stdin: bytes | None = None) -> Finished:
+        """Run a bash script to its end or the deadline; stdout and stderr merged."""
+        ...
+
+    def start(self, script: str, *, cwd: str, pty: bool) -> Job: ...
+
+    def close(self) -> None:
+        """Tear down what this backend started (a kept container is left running)."""
+        ...
+
+
+_POLL_TIMEOUT = 30.0
+
+
+class FileJob:
+    """A background process inside a remote environment, observed through files it writes."""
+
+    stdin = None
+    interval = 2.0
+
+    def __init__(self, backend: Backend, script: str, cwd: str) -> None:
+        self._backend, self._offset, self._code, self._eof, self._misses = backend, 0, None, False, 0
+        base = f"{backend.scratch}/hermes_bg_{uuid.uuid4().hex[:12]}"
+        self._log, self._pidf, self._exitf = base + ".log", base + ".pid", base + ".exit"
+        body = f"bash -c {shlex.quote(script)} > {self._log} 2>&1; echo $? > {self._exitf}"
+        launch = (f"mkdir -p {shlex.quote(backend.scratch)}; : > {self._log}; "
+                  f"if command -v setsid >/dev/null 2>&1; then nohup setsid bash -c {shlex.quote(body)} "
+                  f">/dev/null 2>&1 & else nohup bash -c {shlex.quote(body)} >/dev/null 2>&1 & fi; "
+                  f"echo $! > {self._pidf}; cat {self._pidf}")
+        done = backend.run(launch, cwd=cwd, timeout=_POLL_TIMEOUT, stop=lambda: False)
+        text = done.output.decode("utf-8", "replace").strip()
+        if done.returncode != 0 or not text.splitlines() or not text.splitlines()[-1].isdigit():
+            raise BackendError(f"could not start the process: {text[-500:] or done.returncode}")
+        self.pid: int | None = int(text.splitlines()[-1])
+
+    def fileno(self) -> int | None:
+        return None
+
+    def read(self) -> bytes | None:
+        if self._eof:
+            return None
+        sep = b"\0HERMES-EXIT:"
+        done = self._backend.run(f"tail -c +{self._offset + 1} {self._log} 2>/dev/null; printf '\\0HERMES-EXIT:'; "
+                                 f"cat {self._exitf} 2>/dev/null", cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
+        out, found, status = done.output.rpartition(sep)
+        if not found:
+            self._misses += 1
+            if self._misses >= 3:
+                raise BackendError("the environment no longer answers")
+            return b""
+        self._misses = 0
+        self._offset += len(out)
+        if status.strip().lstrip(b"-").isdigit():
+            self._code = int(status.strip())
+            if not out:
+                self._eof = True
+        return out
+
+    def poll(self) -> int | None:
+        return self._code
+
+    def kill(self, grace: float) -> bool:
+        pid = self.pid
+        script = (f"kill -TERM -- -{pid} 2>/dev/null || kill -TERM {pid} 2>/dev/null; sleep {max(0.0, grace):.1f}; "
+                  f"kill -KILL -- -{pid} 2>/dev/null; kill -KILL {pid} 2>/dev/null; sleep 0.2; "
+                  f"kill -0 {pid} 2>/dev/null && echo alive || echo gone")
+        done = self._backend.run(script, cwd="/", timeout=_POLL_TIMEOUT + grace, stop=lambda: False)
+        return done.output.decode("utf-8", "replace").strip().endswith("gone")
+
+    def write(self, data: bytes) -> int:
+        raise BrokenPipeError("no stdin on a remote backend")
+
+    def close_stdin(self) -> None:
+        raise BrokenPipeError("no stdin on a remote backend")
+
+    def release(self) -> None:
+        pass
