@@ -56,6 +56,10 @@ export function launchFor(
       HERMES_HOME: world.home,
       HERMES_PYTHON: join(REPO, '.venv', 'bin', 'python'),
       HERMES_CWD: world.work,
+      // A stand-in backend for a check (e.g. one serving a registry not merged yet), as JSON argv.
+      ...(process.env['HERMES_TUI_BACKEND'] === undefined
+        ? {}
+        : { HERMES_TUI_BACKEND: process.env['HERMES_TUI_BACKEND'] }),
     },
     cwd: world.work,
     cols,

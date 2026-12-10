@@ -234,7 +234,7 @@ export function composer(
     offset += text.length
   })
   if (cursor >= units.length) cursorOffset = offset
-  const wrapped = wrap(spans, Math.max(4, width))
+  const wrapped = wrap(spans, Math.max(4, width), { edgeSpace: false })
   const lines: Line[] = []
   let consumed = 0
   let at = { row: 0, col: 0 }

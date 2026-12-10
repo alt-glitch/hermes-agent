@@ -17,6 +17,7 @@ import {
   type NewSession,
   type Prompt,
   type SessionId,
+  type Skill,
   type Usage,
 } from '@hermes/wire'
 import type { Launch } from '../launch'
@@ -35,6 +36,7 @@ import { approvalChoices, type PaletteRow } from '../view/overlays'
 import { DARK, LIGHT, type Theme } from '../view/theme'
 import { lookup, type Action, type Context } from './bindings'
 import { runSlash } from './commands'
+import { offered, paletteItems, type Item } from './palette'
 import { draw } from './layout'
 import { PLACEHOLDERS } from '../view/chrome'
 
@@ -95,6 +97,9 @@ export class App {
   sessionLabel: string | null = null
   status = 'summoning hermes…'
   commands: readonly Command[] = []
+  /** The skills the backend lists (the palette offers the ones not bundled when browsing). */
+  skillList: readonly Skill[] = []
+  private paletteItems: Item[] | null = null
   promptUi: PromptUi | null = null
   picker: Picker | null = null
   paletteSelected = 0
@@ -247,6 +252,8 @@ export class App {
       this.facts.contextMax = tools.value.context_window
     }
     if (skills.status === 'fulfilled') {
+      this.skillList = skills.value.skills
+      this.paletteItems = null
       const byCategory = new Map<string, string[]>()
       for (const skill of skills.value.skills) {
         if (!skill.enabled || !skill.available) continue
@@ -277,6 +284,7 @@ export class App {
     } catch {
       this.commands = []
     }
+    this.paletteItems = null
   }
 
   private move(move: TurnMove): void {
@@ -575,27 +583,8 @@ export class App {
   paletteRows(): PaletteRow[] {
     const text = this.draft.text()
     if (!/^\/[\w-]*$/.test(text)) return []
-    const word = text.slice(1).toLowerCase()
-    const rows: { row: PaletteRow; rank: number }[] = []
-    for (const command of this.commands) {
-      const usage = command.args === '' ? '' : ` (usage: /${command.name} ${command.args})`
-      const names = [command.name, ...command.aliases]
-      names.forEach((name, i) => {
-        const rank = name.startsWith(word) ? 0 : name.includes(word) ? 1 : -1
-        if (rank < 0) return
-        rows.push({
-          row: {
-            name: `/${name}`,
-            description:
-              i === 0
-                ? `${command.description}${usage}`
-                : `${command.description} (alias for /${command.name})`,
-          },
-          rank,
-        })
-      })
-    }
-    return rows.toSorted((a, b) => a.rank - b.rank).map(r => r.row)
+    this.paletteItems ??= paletteItems(this.commands, this.skillList)
+    return offered(this.paletteItems, text)
   }
 
   private completePalette(): void {

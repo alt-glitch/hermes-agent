@@ -150,7 +150,11 @@ export function draw(app: App, frame: Frame): void {
     if (rowsOfPalette.length > 0) {
       const box = palette(theme, rowsOfPalette, app.paletteSelected, Math.max(28, cols - 2))
       const composerTop = rows - (bottom.length - 3)
-      placeLines(frame, Math.max(0, composerTop - box.length), 1, box, cols - 1)
+      // The box floats above the composer; one taller than that space keeps its top (and its
+      // selected row) one row under the screen's top, as main's (its margin row), and is cut
+      // above the input row, which main lets it run into.
+      const top = Math.max(1, composerTop - box.length)
+      placeLines(frame, top, 1, box.slice(0, Math.max(0, composerTop - top)), cols - 1)
     }
   }
   frame.cursor = cursor

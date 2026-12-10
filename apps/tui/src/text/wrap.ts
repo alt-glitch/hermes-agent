@@ -2,7 +2,9 @@
  * Word wrapping of styled text into lines of at most `width` cells.
  *
  * Breaks at the last space before the edge (the spaces at a break are not drawn), splits a word
- * longer than a line at the edge, and breaks at every `\n`. A grapheme cluster is never split; one
+ * longer than a line at the edge, and breaks at every `\n`. As Ink's text wrap does (wrap-ansi with
+ * `trim: false`), a word that ends exactly at the edge sends the space after it to the start of the
+ * next line, where it is drawn; `edgeSpace: false` drops it instead (the composer's rule). A grapheme cluster is never split; one
  * wider than the whole line gets a line of its own. Each line records what was taken out at its
  * end (`dropped`, `hard`), so the input is exactly the lines' text with those put back.
  */
@@ -38,17 +40,20 @@ function widthOf(row: readonly Cell[]): number {
   return w
 }
 
-export function wrap(line: Line, width: number): Wrapped[] {
+export function wrap(line: Line, width: number, options: { readonly edgeSpace?: boolean } = {}): Wrapped[] {
+  const edgeSpace = options.edgeSpace ?? true
   const limit = Math.max(1, Math.floor(width))
   const out: { row: Cell[]; dropped: string; hard: boolean }[] = []
   let row: Cell[] = []
   let used = 0
   let spaceRun = -1 // where the latest run of spaces in `row` starts
+  let carried = false // `row` starts with the space carried over an edge (Ink's rule)
   const emit = (cells: Cell[], dropped: string, hard: boolean): void => {
     out.push({ row: cells, dropped, hard })
     row = []
     used = 0
     spaceRun = -1
+    carried = false
   }
   for (const cell of cellsOf(line)) {
     const previous = out[out.length - 1]
@@ -58,13 +63,31 @@ export function wrap(line: Line, width: number): Wrapped[] {
       if (row.length === 0 && previous !== undefined && !previous.hard) {
         previous.dropped += ' ' // spaces that would begin a soft-wrapped line belong to its break
       } else if (used + 1 > limit) {
-        emit(row, ' ', false)
+        if (edgeSpace) {
+          emit(row, '', false)
+          row.push(cell)
+          used = 1
+          carried = true
+        } else emit(row, ' ', false)
       } else {
         if (row[row.length - 1]?.g !== ' ') spaceRun = row.length
         row.push(cell)
         used += 1
       }
     } else if (used + cell.w <= limit || row.length === 0) {
+      row.push(cell)
+      used += cell.w
+    } else if (carried && spaceRun < 0) {
+      // The word after a carried space does not fit beside it: the space keeps a line of its own.
+      let end = 0
+      while (row[end]?.g === ' ') end += 1
+      const tail = row.slice(end)
+      emit(row.slice(0, end), '', false)
+      if (widthOf(tail) + cell.w > limit && tail.length > 0) emit(tail, '', false)
+      else {
+        row = tail
+        used = widthOf(tail)
+      }
       row.push(cell)
       used += cell.w
     } else if (spaceRun > 0) {
