@@ -74,6 +74,7 @@ class SinkMachine(RuleBasedStateMachine):
         self.tombstoned: set[str] = set()
         self.released: set[str] = set()
         self.moved: dict[Path, set[int]] = {}  # an externally rotated file -> the records it held
+        self.rotations = 0  # names each rotated file uniquely: a rename onto an older one would lose it
 
     def teardown(self) -> None:
         log.shutdown()
@@ -161,7 +162,8 @@ class SinkMachine(RuleBasedStateMachine):
         current = self.paths[name] / "logs" / kind
         if not current.exists():
             return
-        moved = current.with_name(f"{kind}.moved-{self.count}-{len(self.moved)}")
+        self.rotations += 1
+        moved = current.with_name(f"{kind}.moved-{self.rotations}")
         current.rename(moved)
         self.moved[moved] = set(map(int, ID.findall(moved.read_text())))
         if recreate:  # logrotate's `create`: a fresh file at the path before the next write
