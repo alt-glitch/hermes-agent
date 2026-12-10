@@ -23,6 +23,7 @@ import type {
 import { BOOT_ARG } from '../preload/boot-arg.ts'
 import { BROWSER_SIZE, cascaded, defaultBounds, restoredBounds } from './geometry.ts'
 import type { Bounds, Rect } from './geometry.ts'
+import { errorPageUrl } from './error-page.ts'
 import { push } from './ipc.ts'
 import type { Logger } from './log.ts'
 import type { Settings } from './settings.ts'
@@ -415,7 +416,25 @@ export class Windows {
       const now = Date.now()
       crashes.push(now)
       while (crashes.length > 0 && (crashes[0] ?? now) < now - 60_000) crashes.shift()
-      if (details.reason !== 'clean-exit' && crashes.length <= 3 && !window.isDestroyed()) contents.reload()
+      if (details.reason === 'clean-exit' || window.isDestroyed()) return
+      if (crashes.length <= 3) contents.reload()
+      else {
+        void contents.loadURL(
+          errorPageUrl({
+            title: 'Hermes\u2019s window keeps crashing',
+            description: `The page stopped ${crashes.length} times in a minute`,
+            code: details.reason,
+          }),
+        )
+      }
+    })
+    // The app's own page failing to load (a missing or damaged bundle) shows why, not a blank window.
+    contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+      if (!isMainFrame || code === -3 || !this.isAppUrl(url)) return
+      this.#deps.log.error('windows', 'page failed to load', { code, description, url })
+      void contents.loadURL(
+        errorPageUrl({ description: 'The desktop UI could not be loaded', code: description, url }),
+      )
     })
   }
 

@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { App, Page, stopStandins, until } from './harness.ts'
+import { App, FIXTURE, Page, stopStandins, until } from './harness.ts'
 
 let apps: App[] = []
 
@@ -49,6 +49,30 @@ describe('launch', () => {
     const limit = await page.eval<number>('performance.memory.jsHeapSizeLimit')
     expect(limit).toBeGreaterThan(3000 * 1024 * 1024)
     page.close()
+  })
+
+  test('a page that cannot load shows why, with the repair command, not a blank window', async () => {
+    const app = await App.launch({
+      env: { HERMES_DESKTOP_DEV_SERVER: `file://${join(FIXTURE, 'missing.html')}` },
+    })
+    apps.push(app)
+    const shown = await until(
+      async () => {
+        try {
+          const list = (await (await fetch(`http://127.0.0.1:${app.cdpPort}/json/list`)).json()) as {
+            url: string
+            title: string
+          }[]
+          return list.find(target => target.url.startsWith('data:text/html')) ?? null
+        } catch {
+          return null
+        }
+      },
+      20_000,
+      'the error page',
+    )
+    expect(shown.title).toBe('Hermes couldn\u2019t start the desktop UI')
+    expect(decodeURIComponent(shown.url)).toContain('hermes desktop --force-build')
   })
 
   test('--hermes-sandbox-probe exits 0 before any window or instance claim', async () => {
