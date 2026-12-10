@@ -1,0 +1,50 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -9002879799029044226 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 2632859] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/wt/formal/formal/kanban_claim/KanbanOld.tla
+Parsing file /tmp/statechart-3brofp/statechart-6r2IbG/tmp-verdict-1/tlc-4555898853779796236/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module KanbanOld
+Linting of module KanbanOld
+Starting... (2026-12-10 12:53:53)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 12:53:54.
+Error: Invariant ReadyOnlyWhenParentsDone is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ openRuns = 0
+/\ failures = 0
+/\ tripped = FALSE
+/\ linked = FALSE
+/\ pdone = FALSE
+/\ status = "ready"
+
+State 2: <DispatcherClaims line 55, col 5 to line 59, col 53 of module KanbanOld>
+/\ openRuns = 1
+/\ failures = 0
+/\ tripped = FALSE
+/\ linked = FALSE
+/\ pdone = FALSE
+/\ status = "running"
+
+State 3: <WorkerLinksOpenParent line 64, col 5 to line 66, col 63 of module KanbanOld>
+/\ openRuns = 1
+/\ failures = 0
+/\ tripped = FALSE
+/\ linked = TRUE
+/\ pdone = FALSE
+/\ status = "running"
+
+State 4: <OperatorReclaims line 90, col 5 to line 92, col 43 of module KanbanOld>
+/\ openRuns = 0
+/\ failures = 0
+/\ tripped = FALSE
+/\ linked = TRUE
+/\ pdone = FALSE
+/\ status = "ready"
+
+13 states generated, 8 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 4.
+Finished in 02s at (2026-12-10 12:53:55)
+
