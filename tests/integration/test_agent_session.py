@@ -225,3 +225,25 @@ def test_the_todo_list_survives_a_resume(tmp_path: Path) -> None:
             assert again.run_turn("what is left?").text == "Still planned."
             last_tool = [m for m in again.transcript.messages if m["role"] == "tool"][-1]
     assert "write the tests" in last_tool["content"] and "in_progress" in last_tool["content"]
+
+
+def test_a_personality_rides_on_each_request_and_is_never_stored(tmp_path: Path) -> None:
+    """`display.personality` (and `/personality`) append to the system message sent, not to the
+    stored prompt: switching it changes no stored byte."""
+    from hermes.agent import personalities
+
+    config = ("display:\n  personality: pirate\n"
+              "agent:\n  personalities:\n    terse: {system_prompt: Be terse., tone: dry}\n")
+    with provider(tmp_path, [{"text": "Arr."}, {"text": "Ok."}, {"text": "Plain."}], config) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="persona-1") as session:
+            session.run_turn("hi")
+            assert session.set_personality("terse") == "terse"
+            session.run_turn("again")
+            session.set_personality("none")
+            session.run_turn("plain")
+        stored = sqlite3.connect(home.path / "state.db").execute(
+            "SELECT p.prompt FROM sessions s JOIN system_prompts p ON p.hash = s.system_prompt_hash"
+            " WHERE s.id = 'persona-1'").fetchone()[0]
+        systems = [body["messages"][0]["content"] for body in bodies(log)]
+    pirate = personalities(type("C", (), {"get": lambda self, k, d=None: None})())["pirate"]
+    assert systems == [f"{stored}\n\n{pirate}", f"{stored}\n\nBe terse.\nTone: dry", stored]

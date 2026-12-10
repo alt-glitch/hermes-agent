@@ -29,6 +29,8 @@ from hermes.agent.events import (
     UsageReported,
 )
 from hermes.agent.oneshot import run as run_oneshot
+from hermes.agent.prompt.personality import UnknownPersonality
+from hermes.agent.prompt.personality import available as personalities
 from hermes.agent.questions import Ask, OpenQuestion, QuestionClosed, QuestionOpened
 from hermes.agent.session import Session, SessionBusy, SessionNotFound, SessionOptions
 from hermes.agent.transcript import IllegalAppend, Transcript
@@ -53,6 +55,6 @@ __all__ = [
     "Decision", "EndReason", "Event", "EventSink", "IllegalAppend", "MessageStarted", "NoReply", "OpenQuestion",
     "Outcome", "Question", "QuestionClosed", "QuestionOpened", "ReasoningDelta", "Reply", "Retrying", "RowStored",
     "Secret", "SecretReply", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "TextDelta",
-    "ToolFinished", "ToolProgress", "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UsageReported",
-    "run_oneshot",
+    "ToolFinished", "ToolProgress", "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UnknownPersonality",
+    "UsageReported", "personalities", "run_oneshot",
 ]

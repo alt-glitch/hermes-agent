@@ -26,6 +26,7 @@ from hermes.agent import _open
 from hermes.agent._turn import Turn, run_turn
 from hermes.agent.compaction import Anchor, CompactionPolicy, compacted, plan, rough_tokens, summary_request
 from hermes.agent.events import Compacted, Event, EventSink, RowStored, TurnEnded, TurnResult
+from hermes.agent.prompt import personality
 from hermes.agent.questions import Ask, Asking
 from hermes.agent.transcript import Transcript
 from hermes.core.home import Home
@@ -112,6 +113,7 @@ class Session:
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url)
         session = cls(setup, session_id, cwd, pinned.surface, Transcript(pinned.prompt), ask)
+        session.transcript.overlay = personality.overlay(setup.config, setup.environ)
         session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
         return session
 
@@ -136,6 +138,7 @@ class Session:
                                billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
         transcript = Transcript.restore(stored.system_prompt, (_open.wire(m) for m in stored.messages))
         session = cls(setup, session_id, cwd.resolve(), surface, transcript, ask)
+        transcript.overlay = personality.overlay(setup.config, setup.environ)
         restore_todos(transcript.messages, session._tools.state)
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session
@@ -173,6 +176,14 @@ class Session:
         exactly once, or comes back in `TurnResult.unsent_steers`. False when no turn is running
         (send it as a turn of its own)."""
         return self._inbox.put(text)
+
+    def set_personality(self, name: str) -> str:
+        """Use personality *name* (none/default/neutral: no overlay) from the next request on; returns
+        its canonical name. Raises `UnknownPersonality`. Nothing stored changes; saving the choice in
+        config (`display.personality`) is the caller's."""
+        canonical, text = personality.resolve(name, self._setup.config)
+        self.transcript.overlay = text
+        return canonical
 
     def interrupt(self, reason: str = "interrupted") -> bool:
         """Stop the running turn; False when no turn is running."""
