@@ -1,0 +1,492 @@
+# Hermes Agent installer for Windows (x64 and ARM64).
+#
+#   irm https://hermes-agent.nousresearch.com/install.ps1 | iex
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -SkipBrowser
+#
+# Clones Hermes into $HermesHome\hermes-agent (git from PATH, else the pinned Git for Windows),
+# finds or downloads a Python >= 3.12 to run pm, lets pm install the pinned tools and the Python
+# environment, and puts <checkout>\.hermes\bin on the user PATH. Re-running converges: a clean
+# checkout moves forward, and when pm fails after the move the checkout is put back, so the
+# install that worked keeps working. `hermes` lands on PATH only once it runs.
+#
+#   -Channel stable|main   stable (default for the official main branch): the latest vX.Y.Z
+#                          release; main: every commit. Under `irm | iex` use
+#                          $env:HERMES_INSTALL_CHANNEL (iex passes no parameters).
+#   -Branch NAME, -Commit SHA, -InstallDir PATH, -HermesHome PATH
+#   -SkipBrowser           leave Chromium out, now and on later updates (`hermes pm install chromium`)
+#   -SkipComputerUse       leave cua-driver out (`hermes pm install cua-driver`)
+#   -NonInteractive        skip the stages that ask questions. Alias: -SkipSetup
+#   -InstallGatewayService | -NoGatewayService
+#   -PrintPython           print a Python that can run pm for -InstallDir, downloading it if needed
+#   -ShowResolvedPaths     print the paths this run would use, as JSON, and change nothing
+#   Hermes-Setup's stage protocol: -Manifest, -Stage NAME -NonInteractive -Json, -ProtocolVersion
+#
+# $env:HERMES_REPO_URL may name another git URL or a local repository.
+# The file is ASCII on purpose: Windows PowerShell reads a BOM-less script in the ANSI code page.
+[CmdletBinding(PositionalBinding = $false)]
+param(
+    [string]$Branch = 'main',
+    [string]$Commit = '',
+    [string]$Channel = "$env:HERMES_INSTALL_CHANNEL",
+    [string]$HermesHome = $(if ($env:HERMES_HOME) { $env:HERMES_HOME } else { Join-Path $env:LOCALAPPDATA 'hermes' }),
+    [string]$InstallDir = "$env:HERMES_INSTALL_DIR",
+    [switch]$Manifest,
+    [string]$Stage = '',
+    [switch]$Json,
+    [switch]$ProtocolVersion,
+    [switch]$NonInteractive,
+    [switch]$SkipSetup,
+    [switch]$IncludeDesktop,
+    [switch]$InstallGatewayService,
+    [switch]$NoGatewayService,
+    [switch]$SkipBrowser,
+    [switch]$SkipComputerUse,
+    [switch]$PrintPython,
+    [switch]$ShowResolvedPaths
+)
+
+# Native tools report failure through $LASTEXITCODE; under 'Stop', Windows PowerShell 5.1 would turn
+# their stderr lines into terminating errors. Failures are thrown explicitly instead.
+$ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
+$script:AsFile = [bool]{}.File
+$script:Ok = [char]0x2713; $script:No = [char]0x2717; $script:Arrow = [char]0x2192; $script:Warn = [char]0x26A0
+$script:Reason = ''
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+# BEGIN GENERATED from src/pm/lock.json packages.git (tests/integration/test_packaging_pins.py checks it)
+$script:GitPins = @{
+    'win32-arm64' = @{ Version = '2.56.1+1'; Url = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/PortableGit-2.56.1-arm64.7z.exe'; Sha256 = '0dca0d9f760924a7e6752235d7dd6eb1a9b508ee714b6ed15d89252e5a58c5c9' }
+    'win32-x64' = @{ Version = '2.56.1+1'; Url = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/PortableGit-2.56.1-64-bit.7z.exe'; Sha256 = '9dd04a608ceb5f6ab32a73709e0ecb159d211da71b697c45ff81f6dd0c6b49c7' }
+}
+$script:MirrorPrefix = 'https://hermes-assets.nousresearch.com/upstream/sha256/'
+# END GENERATED
+
+# config comes before python-deps, so the new `hermes` is tried against the files it will read.
+$Stages = @('prerequisites', 'repository', 'config', 'python-deps', 'command', 'setup', 'gateway', 'complete')
+$Titles = @{
+    'prerequisites' = @('System prerequisites', 'runtime', $false)
+    'repository'    = @('Download Hermes Agent', 'runtime', $false)
+    'python-deps'   = @('Install tools and Python dependencies', 'runtime', $false)
+    'config'        = @('Prepare config and skills', 'configuration', $false)
+    'command'       = @('Install the hermes command', 'runtime', $false)
+    'setup'         = @('Configure API keys and settings', 'configuration', $true)
+    'gateway'       = @('Configure gateway service', 'configuration', $true)
+    'complete'      = @('Finish install', 'runtime', $false)
+}
+
+function Say([string]$Text) { Write-Host "$script:Arrow $Text" }
+function Done([string]$Text) { Write-Host "$script:Ok $Text" }
+function Warn([string]$Text) { Write-Host "$script:Warn $Text" }
+function Fail([string]$Text) { $script:Reason = $Text; throw $Text }
+
+function Get-Target {
+    $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    switch ($arch) {
+        'ARM64' { return 'win32-arm64' }
+        'AMD64' { return 'win32-x64' }
+        default { Fail "unsupported architecture: $arch (Hermes supports x64 and ARM64)" }
+    }
+}
+
+# The data root above a profile home, and pm's tool store (src/pm/_layout.py).
+function Get-DataRoot {
+    $parent = [IO.Path]::GetDirectoryName($HermesHome)
+    if ([IO.Path]::GetFileName($parent) -eq 'profiles') { return [IO.Path]::GetDirectoryName($parent) }
+    return $HermesHome
+}
+function Get-Store { if ($env:HERMES_RUNTIME_DIR) { $env:HERMES_RUNTIME_DIR } else { Join-Path (Get-DataRoot) 'tools' } }
+
+# The verified file in pm's own download cache (<store>\.downloads\<sha256>), so pm reuses it.
+function Save-Pinned([string]$Url, [string]$Sha256) {
+    $downloads = Join-Path (Get-Store) '.downloads'
+    $final = Join-Path $downloads $Sha256
+    if ([IO.File]::Exists($final)) { return $final }
+    [void][IO.Directory]::CreateDirectory($downloads)
+    $part = Join-Path $downloads ".$Sha256.installer-$PID"
+    foreach ($source in @($Url, "$script:MirrorPrefix$Sha256")) {
+        Say "Downloading $source"
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri $source -OutFile $part -ErrorAction Stop
+            $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $part).Hash.ToLowerInvariant()
+            if ($got -eq $Sha256) { [IO.File]::Move($part, $final); return $final }
+            Warn "sha256 mismatch from ${source}: got $got, pinned $Sha256"
+        } catch { Warn "download failed: $($_.Exception.Message)" }
+        if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }
+    }
+    Fail "could not download $Url"
+}
+
+function Test-Runs([string]$Exe, [string[]]$Arguments) {
+    try { & $Exe @Arguments *> $null; return $LASTEXITCODE -eq 0 } catch { return $false }
+}
+
+function Get-Git {
+    if ($script:GitExe) { return $script:GitExe }
+    $found = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $candidates = @()
+    if ($found) { $candidates += $found.Source }
+    $candidates += @(Get-ChildItem -Path (Join-Path (Get-Store) 'git-*\cmd\git.exe') -ErrorAction SilentlyContinue | ForEach-Object FullName)
+    foreach ($candidate in $candidates) {
+        if (Test-Runs $candidate @('--version')) { $script:GitExe = $candidate; return $candidate }
+    }
+    $pin = $script:GitPins[(Get-Target)]
+    $dest = Join-Path (Get-DataRoot) ("cache\bootstrap\git-" + $pin.Sha256.Substring(0, 12))
+    $exe = Join-Path $dest 'cmd\git.exe'
+    if (-not (Test-Runs $exe @('--version'))) {
+        $archive = Save-Pinned $pin.Url $pin.Sha256
+        $staging = "$dest.staging-$PID"
+        if ([IO.Directory]::Exists($staging)) { [IO.Directory]::Delete($staging, $true) }
+        # PortableGit is a 7-Zip self-extractor; copied to .exe so Windows will start it.
+        $sfx = "$archive.exe"
+        [IO.File]::Copy($archive, $sfx, $true)
+        & $sfx -y "-o$staging" | Out-Null
+        [IO.File]::Delete($sfx)
+        if ($LASTEXITCODE -ne 0) { Fail "could not unpack Git for Windows" }
+        if ([IO.Directory]::Exists($dest)) { [IO.Directory]::Delete($dest, $true) }
+        [IO.Directory]::Move($staging, $dest)
+    }
+    if (-not (Test-Runs $exe @('--version'))) { Fail "the pinned Git for Windows does not run" }
+    $script:GitExe = $exe
+    return $exe
+}
+
+function Test-Python([string]$Exe) {
+    Test-Runs $Exe @('-c', 'import sys; sys.exit(sys.version_info < (3, 12))')
+}
+
+# A Python that can run pm for $Checkout: one on PATH (not the Microsoft Store alias), else pm's
+# store Python, else the pinned python-build-standalone build from the checkout's lock.json.
+function Get-BootstrapPython([string]$Checkout) {
+    if ($env:HERMES_INSTALL_SYSTEM_PYTHON -ne '0') {
+        $launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        foreach ($minor in @('3.14', '3.13', '3.12')) {
+            if ($launcher) {
+                $exe = & $launcher.Source "-$minor" -c 'import sys; print(sys.executable)' 2>$null
+                if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Python $exe)) { return "$exe".Trim() }
+            }
+        }
+        foreach ($name in @('python.exe', 'python3.exe')) {
+            foreach ($command in @(Get-Command $name -CommandType Application -ErrorAction SilentlyContinue)) {
+                if ($command.Source -notlike '*\WindowsApps\*' -and (Test-Python $command.Source)) { return $command.Source }
+            }
+        }
+    }
+    foreach ($exe in @(Get-ChildItem -Path (Join-Path (Get-Store) 'python-*\python.exe') -ErrorAction SilentlyContinue)) {
+        if (Test-Python $exe.FullName) { return $exe.FullName }
+    }
+    $lockPath = Join-Path $Checkout 'src\pm\lock.json'
+    if (-not [IO.File]::Exists($lockPath)) { Fail "$lockPath is missing: not a checkout this installer understands" }
+    $target = Get-Target
+    $pin = (Get-Content -Raw -LiteralPath $lockPath | ConvertFrom-Json).packages.python.artifacts.$target
+    if (-not $pin) { Fail "src\pm\lock.json pins no Python for $target" }
+    $dest = Join-Path (Get-DataRoot) ("cache\bootstrap\python-" + $pin.sha256.Substring(0, 12))
+    $exe = Join-Path $dest 'python\python.exe'
+    if (-not (Test-Python $exe)) {
+        $archive = Save-Pinned $pin.url $pin.sha256
+        $staging = "$dest.staging-$PID"
+        if ([IO.Directory]::Exists($staging)) { [IO.Directory]::Delete($staging, $true) }
+        [void][IO.Directory]::CreateDirectory($staging)
+        & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $staging | Out-Host
+        if ($LASTEXITCODE -ne 0) { Fail "could not unpack $archive" }
+        if ([IO.Directory]::Exists($dest)) { [IO.Directory]::Delete($dest, $true) }
+        [IO.Directory]::Move($staging, $dest)
+        if (-not (Test-Python $exe)) { Fail "the pinned Python does not run on this host" }
+    }
+    return $exe
+}
+
+function Invoke-Pm([string[]]$Arguments) {
+    $python = Get-BootstrapPython $InstallDir
+    $saved = $env:PYTHONPATH
+    $env:PYTHONPATH = Join-Path $InstallDir 'src'
+    Push-Location -LiteralPath (Join-Path $InstallDir 'src')
+    try { & $python -s -m pm @Arguments | Out-Host; return $LASTEXITCODE -eq 0 }
+    finally { Pop-Location; $env:PYTHONPATH = $saved }
+}
+
+# git -C <checkout>: Invoke-Git streams and answers success; Get-GitText returns the output.
+function Invoke-Git { & (Get-Git) -C $InstallDir @args | Out-Host; return $LASTEXITCODE -eq 0 }
+function Get-GitText { $text = & (Get-Git) -C $InstallDir @args 2>$null; if ($LASTEXITCODE -eq 0) { "$text".Trim() } else { '' } }
+
+function Test-OfficialRepo([string]$Url) {
+    $Url -match '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)nousresearch/hermes-agent(\.git)?/?$'
+}
+
+# The release to install, '' to follow the branch, or '-' when stable applies but none answered.
+function Get-StableRelease([string]$Url) {
+    if ($Commit -or $Channel -eq 'main') { return '' }
+    if ($Channel -ne 'stable' -and -not ($Branch -eq 'main' -and (Test-OfficialRepo $Url))) { return '' }
+    $tags = & (Get-Git) ls-remote --tags --refs $Url 'refs/tags/v*' 2>$null
+    $best = $tags | ForEach-Object { if ($_ -match 'refs/tags/v(\d+)\.(\d+)\.(\d+)$') { [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])" } } |
+        Sort-Object | Select-Object -Last 1
+    if ($best) { return "v$best" }
+    return '-'
+}
+
+function Stage-prerequisites {
+    if ([Environment]::OSVersion.Version.Major -lt 10) { Fail 'Hermes needs Windows 10 or later' }
+    $target = Get-Target
+    [void](Get-Git)
+    if (-not [IO.File]::Exists("$env:SystemRoot\System32\tar.exe")) { Fail 'tar.exe is missing (Windows 10 1803 or later ships it)' }
+    Done "prerequisites ($target, git $((& (Get-Git) --version) -replace '^git version ', ''))"
+}
+
+function Stage-repository {
+    foreach ($name in 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR') {
+        Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+    }
+    $env:GIT_CEILING_DIRECTORIES = [IO.Path]::GetDirectoryName($InstallDir)
+    $gitDir = Join-Path $InstallDir '.git'
+    if (([IO.Directory]::Exists($gitDir) -or [IO.File]::Exists($gitDir)) -and -not (Get-GitText rev-parse --verify -q HEAD)) {
+        $aside = "$InstallDir.broken-$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))"
+        Warn "$InstallDir is not a usable git checkout; moving it aside to $aside"
+        [IO.Directory]::Move($InstallDir, $aside)
+    }
+    if ([IO.Directory]::Exists($gitDir)) { Update-Checkout } else { New-Checkout }
+}
+
+function New-Checkout {
+    if ([IO.Directory]::Exists($InstallDir)) {
+        if (@([IO.Directory]::EnumerateFileSystemEntries($InstallDir)).Count -gt 0) {
+            Fail "$InstallDir exists and is not a Hermes checkout; move it aside or pass -InstallDir"
+        }
+        [IO.Directory]::Delete($InstallDir)
+    } elseif ([IO.File]::Exists($InstallDir)) { Fail "$InstallDir is a file" }
+    $release = Get-StableRelease $RepoUrl
+    if ($release -eq '-') { Fail 'could not look up the latest stable release; re-run, or pass -Channel main' }
+    $parent = [IO.Path]::GetDirectoryName($InstallDir)
+    $staged = Join-Path $parent ".hermes-clone-$PID"
+    $tree = Join-Path $staged 'tree'
+    if ([IO.Directory]::Exists($staged)) { [IO.Directory]::Delete($staged, $true) }
+    [void][IO.Directory]::CreateDirectory($staged)
+    $git = Get-Git
+    $cloned = $false
+    foreach ($attempt in 1..3) {
+        Say "Cloning $RepoUrl ($Branch)"
+        & $git clone -q -c core.longpaths=true --filter=blob:none --no-checkout --branch $Branch $RepoUrl $tree | Out-Host
+        if ($LASTEXITCODE -eq 0) { $cloned = $true; break }
+        if ([IO.Directory]::Exists($tree)) { [IO.Directory]::Delete($tree, $true) }
+        Start-Sleep -Seconds (5 * $attempt)
+    }
+    try {
+        if (-not $cloned) { Fail "git clone of $RepoUrl failed" }
+        $checkout = @('reset', '-q', '--hard', 'HEAD')
+        if ($Commit) {
+            & $git -C $tree merge-base --is-ancestor $Commit "origin/$Branch"
+            if ($LASTEXITCODE -ne 0) { Fail "commit $Commit is not on branch $Branch" }
+            $checkout = @('checkout', '-q', '--detach', $Commit)
+        } elseif ($release) {
+            & $git -C $tree fetch -q origin "+refs/tags/${release}:refs/tags/$release" | Out-Host
+            if ($LASTEXITCODE -ne 0) { Fail "could not fetch $release" }
+            Say "Installing the latest stable release ($release); -Channel main follows every commit"
+            $checkout = @('checkout', '-q', '--detach', $release)
+        }
+        & $git -C $tree @checkout | Out-Host
+        if ($LASTEXITCODE -ne 0) { Fail "could not check out the clone" }
+        [IO.Directory]::Move($tree, $InstallDir)
+    } finally {
+        if ([IO.Directory]::Exists($staged)) { [IO.Directory]::Delete($staged, $true) }
+    }
+    Done "Hermes Agent cloned into $InstallDir"
+}
+
+# Move a clean checkout forward (never back, never over local work), remembering where it was.
+function Update-Checkout {
+    if ($env:HERMES_REPO_URL -and -not (Invoke-Git remote set-url origin $RepoUrl)) { Fail 'cannot set origin' }
+    if (Get-GitText status --porcelain --untracked-files=no) {
+        Warn "$InstallDir has local changes; leaving its code as it is (``hermes update`` moves it)"
+        return
+    }
+    $before = Get-GitText rev-parse HEAD
+    $branchBefore = Get-GitText symbolic-ref -q --short HEAD
+    $release = Get-StableRelease (Get-GitText config --get remote.origin.url)
+    if ($release -eq '-') { Warn 'could not look up the latest stable release; keeping the checkout where it is'; return }
+    if ($release) {
+        if (-not (Invoke-Git fetch -q origin "+refs/tags/${release}:refs/tags/$release")) { Fail "could not fetch $release" }
+        if (Invoke-Git merge-base --is-ancestor HEAD $release) {
+            if (-not (Invoke-Git checkout -q --detach $release)) { Fail "could not check out $release" }
+        } else { Say "Keeping the checkout: it is not behind $release" }
+    } else {
+        if (-not (Invoke-Git fetch -q origin "+refs/heads/${Branch}:refs/remotes/origin/$Branch")) { Fail 'git fetch failed' }
+        if ($Commit) {
+            if (-not (Invoke-Git merge-base --is-ancestor $Commit "origin/$Branch")) { Fail "commit $Commit is not on branch $Branch" }
+            if (-not (Invoke-Git checkout -q --detach $Commit)) { Fail "could not check out $Commit" }
+        } elseif ($branchBefore -eq $Branch) {
+            if (-not (Invoke-Git merge --ff-only -q "origin/$Branch")) { Warn "$Branch has diverged from origin/$Branch; keeping it" }
+        } elseif (Get-GitText show-ref --verify -q "refs/heads/$Branch") {
+            if (-not ((Invoke-Git checkout -q $Branch) -and (Invoke-Git merge --ff-only -q "origin/$Branch"))) { Fail "could not move to $Branch" }
+        } elseif (-not (Invoke-Git checkout -q -b $Branch "origin/$Branch")) { Fail "could not check out $Branch" }
+    }
+    if ((Get-GitText rev-parse HEAD) -ne $before) {
+        [void][IO.Directory]::CreateDirectory((Join-Path $InstallDir '.hermes'))
+        [IO.File]::WriteAllText((Join-Path $InstallDir '.hermes\install-rollback'), "$before $branchBefore")
+        Done "checkout moved to $(Get-GitText rev-parse --short HEAD)"
+    } else { Done 'checkout is current' }
+}
+
+function Undo-CheckoutMove {
+    $file = Join-Path $InstallDir '.hermes\install-rollback'
+    if (-not [IO.File]::Exists($file)) { return }
+    $before, $branchBefore = ([IO.File]::ReadAllText($file).Trim() -split ' ', 2)
+    $moved = if ($branchBefore) { Invoke-Git checkout -q -B $branchBefore $before } else { Invoke-Git checkout -q --detach $before }
+    if ($moved) {
+        [IO.File]::Delete($file)
+        Warn "the checkout is back at $(Get-GitText rev-parse --short HEAD), the code that was installed"
+    }
+}
+
+function Stage-python-deps {
+    if (-not [IO.File]::Exists((Join-Path $InstallDir 'src\pm\lock.json'))) { Fail "$InstallDir has no src\pm" }
+    $arguments = @('install')
+    if ($SkipBrowser) { $arguments += @('--without', 'chromium') }
+    if ($SkipComputerUse) { $arguments += @('--without', 'cua-driver') }
+    $launcher = Join-Path $InstallDir '.hermes\bin\hermes.cmd'
+    $installed = $false
+    try { $installed = (Invoke-Pm $arguments) -and (Test-Runs $launcher @('--version')) } catch { Write-Host "$script:No $_" }
+    if (-not $installed) { Undo-CheckoutMove; Fail 'pm install failed; re-run the installer to retry' }
+    [IO.File]::Delete((Join-Path $InstallDir '.hermes\install-rollback'))
+    # pm's store has Python and Git now; the downloaded bootstrap copies are not needed.
+    $bootstrap = Join-Path (Get-DataRoot) 'cache\bootstrap'
+    if ([IO.Directory]::Exists($bootstrap) -and -not "$script:GitExe".StartsWith($bootstrap)) { [IO.Directory]::Delete($bootstrap, $true) }
+    Done 'tools and Python environment installed'
+}
+
+function Stage-config {
+    foreach ($dir in 'cron', 'sessions', 'logs', 'pairing', 'hooks', 'image_cache', 'audio_cache', 'memories', 'skills') {
+        [void][IO.Directory]::CreateDirectory((Join-Path $HermesHome $dir))
+    }
+    $envFile = Join-Path $HermesHome '.env'
+    if (-not [IO.File]::Exists($envFile)) {
+        $example = Join-Path $InstallDir '.env.example'
+        if ([IO.File]::Exists($example)) { [IO.File]::Copy($example, $envFile) } else { [IO.File]::WriteAllText($envFile, '') }
+    }
+    $config = Join-Path $HermesHome 'config.yaml'
+    $example = Join-Path $InstallDir 'cli-config.yaml.example'
+    if (-not [IO.File]::Exists($config) -and [IO.File]::Exists($example)) { [IO.File]::Copy($example, $config) }
+    Done "config prepared in $HermesHome"
+}
+
+# The user PATH is read and written raw, so %VARIABLE% entries stay unexpanded.
+function Stage-command {
+    $bin = Join-Path $InstallDir '.hermes\bin'
+    if (-not [IO.File]::Exists((Join-Path $bin 'hermes.cmd'))) { Fail "$bin\hermes.cmd is missing; run the python-deps stage first" }
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $entries = @($raw -split ';' | Where-Object { $_ })
+        if ($entries -notcontains $bin) {
+            $key.SetValue('Path', (@($bin) + $entries) -join ';', [Microsoft.Win32.RegistryValueKind]::ExpandString)
+            # Setting and clearing a variable through .NET broadcasts WM_SETTINGCHANGE to Explorer.
+            [Environment]::SetEnvironmentVariable('HERMES_PATH_REFRESH', '1', 'User')
+            [Environment]::SetEnvironmentVariable('HERMES_PATH_REFRESH', $null, 'User')
+            Done "added $bin to your PATH"
+        }
+    } finally { $key.Close() }
+    if (($env:Path -split ';') -notcontains $bin) { $env:Path = "$bin;$env:Path" }
+    Done "hermes command in $bin"
+}
+
+function Get-Hermes { Join-Path $InstallDir '.hermes\bin\hermes.cmd' }
+
+function Stage-setup {
+    if ($NoGatewayService) { & (Get-Hermes) gateway install --decline | Out-Host }
+    if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
+        Say "no console: run 'hermes setup' to configure Hermes"; return
+    }
+    & (Get-Hermes) setup
+    if ($LASTEXITCODE -ne 0) { Warn "setup did not finish; run 'hermes setup' later" }
+}
+
+function Stage-gateway {
+    if ($NoGatewayService) { & (Get-Hermes) gateway install --decline | Out-Host; return }
+    if ($InstallGatewayService) {
+        & (Get-Hermes) gateway install --if-missing --start-on-login --no-start-now | Out-Host
+        if ($LASTEXITCODE -ne 0) { $script:Reason = 'gateway service not enabled'; Warn "run 'hermes gateway install' later" }
+        return
+    }
+    if ([Console]::IsInputRedirected) { Say "no console: run 'hermes gateway install' to set up the gateway"; return }
+    & (Get-Hermes) gateway install --if-missing
+    if ($LASTEXITCODE -ne 0) { Warn "run 'hermes gateway install' later" }
+}
+
+function Stage-complete {
+    $commitNow = Get-GitText rev-parse HEAD
+    $marker = Join-Path $InstallDir '.hermes-bootstrap-complete'
+    $current = if ([IO.File]::Exists($marker)) { [IO.File]::ReadAllText($marker) } else { '' }
+    # Read by Hermes-Setup and the desktop app; rewritten only when the install changed.
+    if ($commitNow -and -not ($current.Contains("`"pinnedCommit`": `"$commitNow`"") -and $current.Contains("`"pinnedBranch`": `"$Branch`""))) {
+        $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+        $text = "{`n  `"schemaVersion`": 1,`n  `"pinnedCommit`": `"$commitNow`",`n  `"pinnedBranch`": `"$Branch`",`n  `"completedAt`": `"$stamp`"`n}`n"
+        [IO.File]::WriteAllText("$marker.tmp", $text)
+        if ([IO.File]::Exists($marker)) { [IO.File]::Delete($marker) }
+        [IO.File]::Move("$marker.tmp", $marker)
+    }
+    if ($Channel) {
+        & (Get-Hermes) update --set-channel $Channel | Out-Host
+        if ($LASTEXITCODE -ne 0) { Warn "could not save the $Channel update channel" }
+    }
+    Done 'Hermes Agent is installed. Open a new terminal and run: hermes'
+}
+
+function Invoke-Stage([string]$Name) {
+    $script:Reason = ''
+    $skipped = $false
+    $ok = $true
+    try {
+        if (-not $Titles.ContainsKey($Name)) { Fail "unknown stage: $Name" }
+        $choice = $InstallGatewayService -or $NoGatewayService
+        if ($NonInteractive -and ($Name -eq 'setup' -or ($Name -eq 'gateway' -and -not $choice))) {
+            $skipped = $true
+            $script:Reason = 'needs user input'
+        } else {
+            $null = & "Stage-$Name"
+        }
+    } catch {
+        $ok = $false
+        if (-not $script:Reason) { $script:Reason = "$($_.Exception.Message)" }
+        Write-Host "$script:No $script:Reason"
+    }
+    if ($Json) {
+        $frame = [ordered]@{ ok = $ok; stage = $Name; skipped = $skipped }
+        if ($script:Reason) { $frame.reason = $script:Reason }
+        [Console]::Out.WriteLine(($frame | ConvertTo-Json -Compress))
+    }
+    return $ok
+}
+
+function Invoke-Main {
+    if ($SkipSetup) { $script:NonInteractive = $true }
+    if ($Channel -notin @('', 'stable', 'main')) { Write-Host '-Channel must be stable or main'; return 2 }
+    if (-not $InstallDir) { $script:InstallDir = Join-Path $HermesHome 'hermes-agent' }
+    $script:InstallDir = [IO.Path]::GetFullPath($InstallDir)
+    $script:HermesHome = [IO.Path]::GetFullPath($HermesHome)
+    $env:HERMES_HOME = $HermesHome
+    $env:UV_NO_CONFIG = '1'
+    $script:RepoUrl = if ($env:HERMES_REPO_URL) { $env:HERMES_REPO_URL } else { 'https://github.com/NousResearch/hermes-agent.git' }
+    if ($IncludeDesktop) { Warn '-IncludeDesktop: building the desktop app from source is not part of this installer' }
+    if ($ProtocolVersion) { [Console]::Out.WriteLine('1'); return 0 }
+    if ($ShowResolvedPaths) {
+        $paths = [ordered]@{ HermesHome = $HermesHome; InstallDir = $InstallDir; Store = (Get-Store); Bin = (Join-Path $InstallDir '.hermes\bin') }
+        [Console]::Out.WriteLine(($paths | ConvertTo-Json -Compress)); return 0
+    }
+    if ($Manifest) {
+        $list = foreach ($name in $Stages) {
+            [ordered]@{ name = $name; title = $Titles[$name][0]; category = $Titles[$name][1]; needs_user_input = $Titles[$name][2] }
+        }
+        [Console]::Out.WriteLine(([ordered]@{ protocol_version = 1; stages = @($list) } | ConvertTo-Json -Compress -Depth 4))
+        return 0
+    }
+    if ($PrintPython) {
+        try { [Console]::Out.WriteLine((Get-BootstrapPython $InstallDir)); return 0 } catch { Write-Host "$script:No $_"; return 1 }
+    }
+    if ($Stage) { if (Invoke-Stage $Stage) { return 0 } else { return 1 } }
+    Write-Host "`n  Hermes Agent installer`n"
+    foreach ($name in $Stages) { if (-not (Invoke-Stage $name)) { return 1 } }
+    return 0
+}
+
+$code = Invoke-Main
+# Under `irm | iex` this text runs in the caller's session, where `exit` would close the window.
+if ($script:AsFile) { exit $code } elseif ($code -ne 0) { Write-Host "$script:No the install did not finish" }

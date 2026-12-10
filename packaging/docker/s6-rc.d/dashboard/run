@@ -1,0 +1,13 @@
+#!/command/with-contenv sh
+# The web dashboard, when HERMES_DASHBOARD is true: HERMES_DASHBOARD_HOST (0.0.0.0) and
+# HERMES_DASHBOARD_PORT (9119). Off, it exits and ./finish keeps the slot down.
+case "${HERMES_DASHBOARD:-}" in
+    1 | true | TRUE | True | yes | YES | Yes) ;;
+    *) exit 0 ;;
+esac
+export HOME=/opt/data
+cd /opt/data || exit 1
+set -- hermes dashboard --host "${HERMES_DASHBOARD_HOST:-0.0.0.0}" --port "${HERMES_DASHBOARD_PORT:-9119}" \
+    --no-open --external-supervisor
+[ "$(id -u)" = 0 ] && set -- s6-setuidgid hermes "$@"
+exec "$@"

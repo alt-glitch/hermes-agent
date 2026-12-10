@@ -30,6 +30,7 @@ hermes = "hermes.cli.entry:main"
 [dependency-groups]
 dev = [
   "hypothesis==6.170.40",
+  "packaging==26.3",  # the PEP 440 oracle pm's Version is checked against (pm itself is stdlib only)
   "pytest==9.1.1",
   "ruff==0.15.22",
   "ty==1.1.0",
@@ -44,6 +45,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md"]
+pm = ["lock.json", "artifact-mirror.json"]
 
 [tool.uv]
 default-groups = []

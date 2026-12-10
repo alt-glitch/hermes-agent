@@ -1,0 +1,6 @@
+#!/command/with-contenv sh
+# A nested s6-svscan, run as hermes, over the scandir where `hermes gateway` registers one
+# service per profile at run time. Those service scripts are hermes-writable, so they must never
+# be supervised as root.
+[ "$(id -u)" = 0 ] && exec s6-setuidgid hermes s6-svscan /run/hermes-service
+exec s6-svscan /run/hermes-service

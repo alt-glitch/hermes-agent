@@ -1,0 +1,8 @@
+# The build context is the checkout; pm bundle reads .git to snapshot it, so .git stays in.
+.venv
+**/node_modules
+.hermes
+**/__pycache__
+.hypothesis
+.ruff_cache
+.pytest_cache

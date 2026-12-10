@@ -1,0 +1,80 @@
+# Hermes developer environment for bash and zsh:
+#
+#   source packaging/activate [--test-extras a,b]
+#
+# Brings this checkout's install up to date through pm (tools, Python environment, and the test
+# environment with [all] or the given extras), puts pm's tools on PATH, binds `hermes` to this
+# checkout, and defines `deactivate`, which restores exactly what activation changed. A failure
+# leaves the shell as it was. fish: activate.fish; PowerShell: activate.ps1.
+# shellcheck shell=bash disable=SC2034,SC2154
+
+if [ -n "${BASH_SOURCE:-}" ]; then
+    _hermes_here=${BASH_SOURCE[0]}
+elif [ -n "${ZSH_VERSION:-}" ]; then
+    eval '_hermes_here=${(%):-%x}'
+else
+    echo "activate: source this from bash or zsh (fish: activate.fish)" >&2
+    return 1
+fi
+_hermes_repo=$(cd "$(dirname "$_hermes_here")/.." && pwd -P)
+
+# Arguments are read, not shifted: a bare `source` sees the caller's own positional parameters.
+_hermes_test=--test-environment
+_hermes_next=""
+for _hermes_arg in "$@"; do
+    if [ -n "$_hermes_next" ]; then _hermes_test="--test-environment=$_hermes_arg"; _hermes_next=""; continue; fi
+    case "$_hermes_arg" in
+        --test-extras) _hermes_next=1 ;;
+        --test-extras=*) _hermes_test="--test-environment=${_hermes_arg#--test-extras=}" ;;
+        --) break ;;
+    esac
+done
+
+if [ -n "${__HERMES_REPO:-}" ] && command -v deactivate >/dev/null 2>&1; then deactivate; fi
+
+if ! _hermes_env=$(
+    python=$(sh "$_hermes_repo/packaging/install.sh" --dir "$_hermes_repo" --print-python) || exit 1
+    cd "$_hermes_repo/src" || exit 1
+    PYTHONPATH="$_hermes_repo/src" "$python" -s -m pm install --trust-recorded "$_hermes_test" >&2 || exit 1
+    # pm env is JSON; this turns it into `_hermes_set KEY 'value'` lines for this shell.
+    PYTHONPATH="$_hermes_repo/src" "$python" -s -m pm env | "$python" -s -c '
+import json, shlex, sys
+for key, value in json.load(sys.stdin).items():
+    print(f"_hermes_set {key} {shlex.quote(value)}")'
+); then
+    echo "activate: the install did not finish; the shell is unchanged" >&2
+    unset _hermes_here _hermes_repo _hermes_test _hermes_next _hermes_arg _hermes_env
+    return 1
+fi
+
+__HERMES_REPO=$_hermes_repo
+__HERMES_KEYS=""
+__HERMES_OLD_PS1=${PS1-}
+# Remember each variable's old value (or that it was unset), then set it; PATH gets pm's entries
+# in front of what was there.
+_hermes_set() {
+    __HERMES_KEYS="$__HERMES_KEYS $1"
+    eval "__HERMES_OLD_$1=\${$1-__HERMES_UNSET__}"
+    if [ "$1" = PATH ]; then export PATH="$2:$PATH"; else export "$1=$2"; fi
+}
+eval "$_hermes_env"
+_hermes_set __HERMES_ACTIVATED "$__HERMES_REPO"
+unset -f _hermes_set
+unset _hermes_here _hermes_repo _hermes_test _hermes_next _hermes_arg _hermes_env
+
+hermes() { "$__HERMES_REPO/.hermes/bin/hermes" "$@"; }
+PS1="(hermes) ${PS1-}"
+
+deactivate() {
+    # A command substitution, which zsh splits as bash does (a bare $VAR it would not).
+    for _hermes_key in $(printf '%s' "$__HERMES_KEYS"); do
+        eval "_hermes_old=\$__HERMES_OLD_$_hermes_key"
+        if [ "$_hermes_old" = __HERMES_UNSET__ ]; then unset "$_hermes_key"; else export "$_hermes_key=$_hermes_old"; fi
+        unset "__HERMES_OLD_$_hermes_key"
+    done
+    PS1=$__HERMES_OLD_PS1
+    unset __HERMES_REPO __HERMES_KEYS __HERMES_OLD_PS1 _hermes_key _hermes_old
+    unset -f hermes deactivate
+    hash -r 2>/dev/null
+}
+hash -r 2>/dev/null

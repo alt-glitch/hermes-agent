@@ -12,3 +12,4 @@ node_modules/
 /apps/desktop/dist/
 /apps/desktop/release/
 /apps/desktop/build/
+.hermes-bootstrap-complete
