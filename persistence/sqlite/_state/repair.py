@@ -32,6 +32,7 @@ from persistence.sqlite._state.common import (
     is_advisory_lock_contention,
 )
 from storage_errors import is_disk_full_error
+from utils.files import atomic_write_text
 
 # Tests pin the "hermes_state" logger name.
 logger = logging.getLogger("hermes_state")
@@ -144,8 +145,9 @@ def _try_lock_nonblocking(handle) -> None:
 
 
 def _release_lock_handle(handle, *, clear_record: bool = False) -> None:
-    """Drop the advisory lock on *handle* (best effort) and close it."""
-    with contextlib.closing(handle), contextlib.suppress(OSError):  # best-effort release; always close
+    """Drop the advisory lock on *handle* (best effort) and close it. On a full disk the holder record never left
+    the buffer and ``close()`` raises while flushing it; the descriptor (and so the flock) is closed regardless."""
+    with contextlib.suppress(OSError), contextlib.closing(handle):
         if _IS_WINDOWS:
             _msvcrt_lock(handle, "LK_UNLCK")
         else:
@@ -376,29 +378,45 @@ def _backup_content_identity(db_path: Path) -> Optional[str]:
     return _read_offline(db_path, "backup-identity", _digest)
 
 
-def _read_repair_ledger(db_path: Path) -> dict[str, Any]:
-    with contextlib.suppress(OSError, ValueError):
-        raw = json.loads(_repair_ledger_path(db_path).read_text(encoding="utf-8"))
-        return raw if isinstance(raw, dict) else {}
-    return {}
+def _read_repair_ledger(db_path: Path) -> Optional[dict[str, Any]]:
+    """The recorded repair budget: ``{}`` when no ledger exists, None when one exists but cannot be read or is not a
+    whole ``{"fingerprint": str, "failed_attempts": int, ...}`` object. None reads as exhausted: a torn, foreign or
+    unreadable ledger must never pass for "never tried", or every write a full disk cuts short resets the budget."""
+    try:
+        raw = _repair_ledger_path(db_path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    try:
+        ledger = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(ledger, dict) or not isinstance(ledger.get("fingerprint"), str):
+        return None
+    attempts = ledger.get("failed_attempts")
+    return ledger if type(attempts) is int and attempts >= 0 else None
 
 
 def _persistent_repair_attempts_exhausted(db_path: Path) -> bool:
     """Whether *db_path* has already burned its cross-restart repair budget.
 
-    True only when the ledger records ``_MAX_PERSISTENT_REPAIR_ATTEMPTS`` failures against the CURRENT
-    fingerprint. Never raises; a missing/corrupt ledger or unstatable DB reads as "not exhausted" (the
-    in-process claim and cross-process lock still bound one run). Fingerprint unavailable (live connection) ->
+    True when the ledger records ``_MAX_PERSISTENT_REPAIR_ATTEMPTS`` failures against the CURRENT fingerprint, and
+    when the ledger exists but cannot be read (fail closed; the exhausted error names the file to delete). Never
+    raises; a missing ledger or unstatable DB reads as "not exhausted". Fingerprint unavailable (live connection) ->
     compare the SIZE the ledger recorded, otherwise a peer connection hides an exhausted budget on every pass."""
     ledger = _read_repair_ledger(db_path)
-    recorded = ledger.get("fingerprint")
+    if ledger is None:
+        return True
+    if not ledger:
+        return False
+    recorded = ledger["fingerprint"]
     fp = _db_fingerprint(db_path)
     try:  # size is the one key component that needs no raw read
-        same = recorded == fp if fp is not None else (
-            isinstance(recorded, str) and recorded.startswith(f"{db_path.stat().st_size}:"))
+        same = recorded == fp if fp is not None else recorded.startswith(f"{db_path.stat().st_size}:")
     except OSError:
         return False
-    return same and int(ledger.get("failed_attempts", 0)) >= _MAX_PERSISTENT_REPAIR_ATTEMPTS
+    return same and ledger["failed_attempts"] >= _MAX_PERSISTENT_REPAIR_ATTEMPTS
 
 
 def _persistent_repair_exhausted_error(db_path: Path) -> str:
@@ -406,40 +424,78 @@ def _persistent_repair_exhausted_error(db_path: Path) -> str:
     carry the profile selector: a bare ``hermes`` follows ``active_profile`` (#105887)."""
     from hermes_constants import profile_cli_selector
     profile_arg = profile_cli_selector()
-    return (f"automatic repair has already failed {_MAX_PERSISTENT_REPAIR_ATTEMPTS} times on this exact file — the "
-            f"corruption is beyond the schema/FTS repair strategies (likely b-tree page damage). Manual recovery "
+    ledger = _repair_ledger_path(db_path).name
+    lead = (f"the repair ledger {ledger} cannot be read, so it counts as an exhausted budget" if
+            _read_repair_ledger(db_path) is None else
+            f"automatic repair has already failed {_MAX_PERSISTENT_REPAIR_ATTEMPTS} times on this exact file — the "
+            "corruption is beyond the schema/FTS repair strategies (likely b-tree page damage)")
+    return (f"{lead}. Manual recovery "
             f"required: restore a backup, or salvage with `hermes {profile_arg}sessions recover --source {db_path} "
             f"--inspect-only`, then (if it reports recoverable) `hermes {profile_arg}sessions recover --source {db_path} "
             f"--output recovered-state.db` (recovery snapshots the damaged file first, then runs the page-level "
             f"`.recover` lane on the copy; do NOT point a raw `sqlite3` shell at the live database). "
-            f"Delete {_repair_ledger_path(db_path).name} to force another automatic attempt.")
+            f"Delete {ledger} to force another automatic attempt.")
 
 
-def _record_repair_outcome(db_path: Path, *, repaired: bool, fingerprint: Optional[str] = None) -> None:
-    """Update the persistent attempt ledger after a repair pass. Never raises.
-
-    Keys on the post-attempt fingerprint (what the NEXT exhaustion probe sees). If a live connection makes it
-    unavailable, keep the recorded key and still increment — dropping the pass lets a peer reset the budget
-    every time. Never write a differently shaped key."""
-    ledger_path = _repair_ledger_path(db_path)
+def _write_repair_ledger(db_path: Path, ledger: dict[str, Any]) -> bool:
+    """Publish *ledger* whole (temp file beside it, fsync, rename, fsync of the directory), so a reader sees the
+    previous ledger or this one and never a torn file. False when it could not be written; the previous one stands."""
     try:
-        if repaired:
-            ledger_path.unlink(missing_ok=True)
-            return
-        ledger = _read_repair_ledger(db_path)
-        recorded = ledger.get("fingerprint")
-        fp = fingerprint if fingerprint is not None else _db_fingerprint(db_path)
-        if fp is None:
-            if not isinstance(recorded, str):
-                # No prior key to extend and no safe way to mint one; the in-process claim and cross-process lock
-                # still bound this run.
-                return
-            fp = recorded
-        attempts = int(ledger.get("failed_attempts", 0)) + 1 if recorded == fp else 1
-        stamp = datetime.datetime.now().isoformat(timespec="seconds")
-        ledger_path.write_text(json.dumps({"fingerprint": fp, "failed_attempts": attempts, "last_attempt": stamp}), encoding="utf-8")
-    except Exception as exc:  # pragma: no cover - best effort
+        atomic_write_text(_repair_ledger_path(db_path), json.dumps(ledger), fsync_dir=True)
+    except OSError as exc:
         logger.warning("Could not update state.db repair ledger: %s", exc)
+        return False
+    return True
+
+
+def _record_repair_outcome(db_path: Path, *, repaired: bool, fingerprint: Optional[str] = None) -> bool:
+    """Count one failed repair attempt in the persistent ledger, or clear it after a repair. True when the ledger now
+    holds the outcome; never raises.
+
+    The repair path counts an attempt BEFORE it runs and refunds it if the attempt never reached a strategy: an
+    attempt whose count could not be published (full disk, unreadable ledger) does not run, so no sequence of failed
+    writes buys more than ``_MAX_PERSISTENT_REPAIR_ATTEMPTS`` attempts on one file. Keys on *fingerprint*, else the
+    file's current one; if a live connection makes that unavailable, keep the recorded key and still increment —
+    dropping the pass lets a peer reset the budget every time. Never write a differently shaped key."""
+    if repaired:
+        try:
+            _repair_ledger_path(db_path).unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Could not clear state.db repair ledger: %s", exc)
+            return False
+        return True
+    ledger = _read_repair_ledger(db_path)
+    if ledger is None:
+        return False
+    recorded = ledger.get("fingerprint")
+    fp = fingerprint if fingerprint is not None else _db_fingerprint(db_path)
+    if fp is None:
+        if recorded is None:
+            # No prior key to extend and no safe way to mint one.
+            return False
+        fp = recorded
+    attempts = ledger["failed_attempts"] + 1 if recorded == fp else 1
+    stamp = datetime.datetime.now().isoformat(timespec="seconds")
+    return _write_repair_ledger(db_path, {"fingerprint": fp, "failed_attempts": attempts, "last_attempt": stamp})
+
+
+def _settle_repair_attempt(db_path: Path, before: dict[str, Any], *, repaired: bool, counted: bool) -> None:
+    """Settle the attempt counted before it ran. A repair clears the ledger; an abort before any strategy ran (disk,
+    staging, lock) puts back the ledger as it was; a failed strategy keeps the count, re-keyed to the file as the next
+    exhaustion probe will see it (releasing the repair guard can checkpoint the WAL into the main file). Any of these
+    writes failing leaves the count in place: over-counting an attempt is the safe direction."""
+    if repaired:
+        _record_repair_outcome(db_path, repaired=True)
+        return
+    if not counted:
+        if before:
+            _write_repair_ledger(db_path, before)
+        else:
+            _record_repair_outcome(db_path, repaired=True)
+        return
+    ledger, fp = _read_repair_ledger(db_path), _db_fingerprint(db_path)
+    if ledger and fp is not None and fp != ledger["fingerprint"]:
+        _write_repair_ledger(db_path, {**ledger, "fingerprint": fp})
 
 
 def _existing_malformed_backups(db_path: Path) -> list[Path]:
@@ -988,15 +1044,25 @@ def repair_state_db_schema(db_path: Path, *, backup: bool = True) -> dict[str, A
             # The open-time WAL-reset gate never sees this flip because it happens inside the repair path
             # (distinct from the open-time flip #89393 warns about).
             before_mode = _probe_journal_mode_for_repair(db_path)
-            result = _repair_state_db_schema_locked(db_path, backup=backup, report=report,
-                                                    journal_mode_before=before_mode)
-            if result.get("repaired"):
-                result["journal_mode_before"] = before_mode
-        # Environmental aborts (before a strategy mutates the snapshot) are retriable, not proof of exhaustion;
-        # the private marker stays out of the public report. The ledger update stays under the cross-process
-        # lock so two repairers cannot lose each other's updates; a queued loser must not record at all.
-        if result.pop("_repair_attempted", False) or result.get("repaired"):
-            _record_repair_outcome(db_path, repaired=bool(result.get("repaired")))
+            # Count the attempt before it runs (write-ahead): a pass whose count cannot be published, or one killed
+            # mid-surgery, must not leave the budget where it was. The ledger stays under the cross-process lock so
+            # two repairers cannot lose each other's updates; a queued loser never counts at all.
+            before = _read_repair_ledger(db_path)
+            if before is None or not _record_repair_outcome(db_path, repaired=False):
+                _repair_skip(report, "aborted", f"could not record this attempt in {_repair_ledger_path(db_path).name} "
+                             "(the disk may be full, or a connection to state.db is open in this process); skipped "
+                             "schema surgery so a failed attempt cannot go uncounted. Free some disk space, close "
+                             "other Hermes sessions on this profile and retry.")
+            else:
+                result = _repair_state_db_schema_locked(db_path, backup=backup, report=report,
+                                                        journal_mode_before=before_mode)
+                if result.get("repaired"):
+                    result["journal_mode_before"] = before_mode
+                # Environmental aborts (before a strategy mutates the snapshot) are retriable, not proof of
+                # exhaustion; the private marker stays out of the public report.
+                _settle_repair_attempt(db_path, before, repaired=bool(result.get("repaired")),
+                                       counted=bool(result.get("_repair_attempted")))
+        result.pop("_repair_attempted", None)
     return result
 
 
