@@ -139,6 +139,7 @@ class Session:
         transcript = Transcript.restore(stored.system_prompt, (_open.wire(m) for m in stored.messages))
         session = cls(setup, session_id, cwd.resolve(), surface, transcript, ask)
         transcript.overlay = personality.overlay(setup.config, setup.environ)
+        setup.store.reopen(session_id)
         restore_todos(transcript.messages, session._tools.state)
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session
@@ -189,6 +190,12 @@ class Session:
         """Stop the running turn; False when no turn is running."""
         cancel = self._cancel
         return cancel.set(reason) if cancel is not None else False
+
+    def end(self, reason: str) -> bool:
+        """Record why the conversation ended (`sessions.end_reason`: cli_close, user_exit, ...);
+        the first reason wins, and resuming clears it. False when it had ended already or was never
+        stored (no message yet)."""
+        return self._setup.store.end(self.id, reason, time.time())
 
     def close(self) -> None:
         self.interrupt("the session was closed")

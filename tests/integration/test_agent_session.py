@@ -247,3 +247,17 @@ def test_a_personality_rides_on_each_request_and_is_never_stored(tmp_path: Path)
         systems = [body["messages"][0]["content"] for body in bodies(log)]
     pirate = personalities(type("C", (), {"get": lambda self, k, d=None: None})())["pirate"]
     assert systems == [f"{stored}\n\n{pirate}", f"{stored}\n\nBe terse.\nTone: dry", stored]
+
+
+def test_an_ended_session_is_live_again_once_resumed(tmp_path: Path) -> None:
+    """`main` marks a closed CLI session `cli_close` and clears the mark when it is resumed."""
+    with provider(tmp_path, [{"text": "One."}, {"text": "Two."}]) as (home, environ, _log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="ends-1") as session:
+            session.run_turn("hi")
+            assert session.end("cli_close") and not session.end("user_exit")
+        db = sqlite3.connect(home.path / "state.db")
+        assert db.execute("SELECT end_reason FROM sessions WHERE id = 'ends-1'").fetchone() == ("cli_close",)
+        with Session.resume(home, "ends-1", environ=environ) as session:
+            row = db.execute("SELECT end_reason, ended_at FROM sessions WHERE id = 'ends-1'").fetchone()
+            assert row == (None, None)
+            session.run_turn("again")

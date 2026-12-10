@@ -92,6 +92,15 @@ class SessionStore:
 
         return self.db.write(change)
 
+    def reopen(self, session_id: str) -> bool:
+        """A resumed session is live again: its end mark is cleared. False when it was not ended."""
+        def change(conn: sqlite3.Connection) -> bool:
+            cursor = conn.execute("UPDATE sessions SET ended_at = NULL, end_reason = NULL WHERE id = ? "
+                                  "AND ended_at IS NOT NULL", (session_id,))
+            return cursor.rowcount == 1
+
+        return self.db.write(change)
+
     def load(self, session_id: str) -> StoredSession | None:
         """The session to continue, or None when there is no such id. The prompt and tools[] are the
         pinned bytes; a prompt stored inline (older rows) is read from the row itself."""
