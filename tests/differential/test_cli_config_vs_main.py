@@ -11,7 +11,6 @@ is absent.
 from __future__ import annotations
 
 import json
-import os
 import random
 import shutil
 import subprocess
@@ -20,14 +19,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from main_tree import CHECKOUT, hermes, launcher, requires_main
 
 ROOT = Path(__file__).resolve().parents[2]
-REFS = Path("/home/dev/workspaces/_refs")
-BASELINE = REFS / "hermes-baseline"
-BASELINE_HERMES = REFS / "baseline-home/installs/d556304942465951/environments/7157f3a74a714911bda81c415b8b479c/venv/bin/hermes"
+BASELINE = CHECKOUT
 NEW_HERMES = ROOT / ".venv/bin/hermes"
 
-pytestmark = pytest.mark.skipif(not BASELINE_HERMES.exists(), reason="baseline venv absent")
+pytestmark = requires_main
 
 
 @dataclass
@@ -174,9 +172,8 @@ def run(tree: str, home: Path, fake_home: Path, argv: list[str], extra: dict[str
     env = _env(home, fake_home, extra)
     if tree == "old":
         env["BENCH_HOME"] = str(home)
-        cmd = [str(REFS / "b.sh"), str(BASELINE_HERMES), *argv]
+        cmd = [str(launcher()), str(hermes()), *argv]
     else:
-        env["HERMES_ASSERT_NEW"] = "1"
         cmd = [str(ROOT / ".venv/bin/python"), str(NEW_HERMES), *argv]
     done = subprocess.run(cmd, check=False, env=env, capture_output=True, text=True, timeout=120,
                           cwd=BASELINE if tree == "old" else ROOT)

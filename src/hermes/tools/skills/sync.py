@@ -397,3 +397,28 @@ def ensure_bundled(home: Home, *, bundled_dir: Path | None = None, config: Confi
     out = {k: tuple(v) for k, v in run.out.items()}
     return SyncResult(skipped=run.skipped, cleaned=tuple(cleaned), total_bundled=len(found),
                       essential_only=essential_only, **out)
+
+
+def bundled_by_name(bundled: Path) -> dict[str, Path]:
+    """Each bundled skill's name and its stock directory (the last one of a repeated name wins)."""
+    return {skill_name_of(md, md.parent.name): md.parent for md in _skill_mds(bundled, relative=True)}
+
+
+def modified_bundled(skills: Path, bundled: Path) -> list[tuple[str, Path, Path]]:
+    """Bundled skills whose copy under *skills* no longer hashes to the origin the manifest recorded
+    (the ones a sync keeps as user-modified): (name, the user's copy, the stock copy), by name."""
+    manifest = read_manifest_file(skills / MANIFEST)
+    if not manifest:
+        return []
+    found = []
+    for md in _skill_mds(bundled, relative=True):
+        name, stock = skill_name_of(md, md.parent.name), md.parent
+        mine = skills / stock.relative_to(bundled)
+        if manifest.get(name) and mine.exists() and not _matches_origin(mine, manifest[name]):
+            found.append((name, mine, stock))
+    return sorted(found, key=lambda entry: entry[0])
+
+
+def package_files(directory: Path) -> list[str]:
+    """The files of a skill package as posix paths relative to it, runtime caches left out."""
+    return sorted("/".join(parts) for parts, _ in _package_files(directory, False))

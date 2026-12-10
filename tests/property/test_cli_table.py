@@ -1,16 +1,20 @@
-"""The command table is the source of truth for help and completion (HELP-GOLDEN, COMPLETION-PURE).
+"""The command table is the source of truth for help, completion and dispatch.
 
 HELP-GOLDEN: every command path in the table renders, through argparse built for that path only,
-the help page captured from the old code (`contracts/cli/`), byte for byte after the capture
-harness's normalisation, and building it imports no other command's table module.
+the help page captured from `main` (`contracts/cli/`), byte for byte after the capture harness's
+normalisation, and building it imports no other command's table module.
 
 COMPLETION-PURE: the completion scripts are a function of the table alone: whatever the account
-home, the Hermes home or the terminal width, each script equals the one captured from the old code.
+home, the Hermes home or the terminal width, each script equals the one captured from `main`.
+
+TABLE-CLOSED: every handler and value parser a row names exists; the table holds every one of
+the 444 paths `main`'s help pages list.
 """
 
 from __future__ import annotations
 
 import contextlib
+import importlib
 import io
 import os
 import re
@@ -21,7 +25,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from hermes.cli import completion, parser
+from hermes.cli import completion, parser, table
+from hermes.cli.spec import Type
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = REPO / "contracts"
@@ -48,9 +53,9 @@ def test_every_row_renders_its_golden_help_page(path, monkeypatch):
     for name in [m for m in sys.modules if m.startswith("hermes.cli.table.")]:
         monkeypatch.delitem(sys.modules, name)
     out = io.StringIO()
-    with contextlib.redirect_stdout(out), pytest.raises(parser.Finished) as done:
+    with contextlib.redirect_stdout(out), pytest.raises(SystemExit) as done:
         parser.parse([*path, "--help"], lambda: {"home": CAPTURE_HOME, "home_path": CAPTURE_HOME})
-    assert done.value.status == 0
+    assert done.value.code == 0
     assert normalize(out.getvalue()) == golden_page(path)
     loaded = {m.rsplit(".", 1)[1] for m in sys.modules if m.startswith("hermes.cli.table.")}
     assert loaded <= ({parser.top_rows()[path[0]].module} if path else set())
@@ -75,3 +80,26 @@ def test_completion_is_a_function_of_the_table_alone(account, home, columns, she
         os.environ.clear()
         os.environ.update(saved)
     assert script == golden_output(f"completion-{shell}")
+
+
+def all_specs():
+    yield table.ROOT
+    for row in table.COMMANDS:
+        yield from parser.module_nodes(row.module).values()
+
+
+def test_every_named_handler_and_value_parser_exists():
+    """TABLE-CLOSED."""
+    targets = []
+    for spec in all_specs():
+        targets += [t for t in (spec.handler, *spec.flags.values()) if t]
+        targets += [v.target for a in spec.arguments for v in a.options.values() if isinstance(v, Type)]
+    for target in targets:
+        module, _, name = target.partition(":")
+        assert callable(getattr(importlib.import_module(module), name)), target
+
+
+def test_the_table_holds_every_path_main_lists():
+    """TABLE-CLOSED. The table also holds paths `main`'s help pages do not list (`login`), which the
+    capture's crawl cannot reach."""
+    assert set(PATHS) <= {spec.path for spec in all_specs()}

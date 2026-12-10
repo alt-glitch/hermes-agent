@@ -10,11 +10,13 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import re
 import sqlite3
 import uuid
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from hermes.store.db import SCHEMA_VERSION, Database
+from hermes.store.db import SCHEMA_VERSION, Database, SchemaMismatch
 from hermes.store.records import MessageRecord, SessionRecord, UsageDelta
 
 FTS_STORAGE_VERSION = 3
@@ -82,6 +84,36 @@ class SessionStore:
 
         return self.db.read(query)
 
+    def resolve_id(self, id_or_prefix: str) -> str | None:
+        return self.db.read(lambda conn: resolve_id(conn, id_or_prefix))
+
+    def row(self, session_id: str) -> tuple[str | None, bool] | None:
+        """(title, pinned) of a session, or None when there is none."""
+        found = self.db.read(lambda conn: conn.execute(
+            "SELECT title, pinned FROM sessions WHERE id = ?", (session_id,)).fetchone())
+        return (found[0], bool(found[1])) if found else None
+
+    def rename(self, session_id: str, title: str | None) -> bool:
+        """Give a session the user's title (None or nothing printable clears it). False when the
+        session is gone; `TitleRefused` when the title cannot be stored."""
+        return self.db.write(lambda conn: _rename(conn, session_id, title))
+
+    def set_pinned(self, session_id: str, pinned: bool) -> bool:
+        return self.db.write(lambda conn: _set_pinned(conn, session_id, pinned))
+
+    def delete_blocker(self, session_id: str) -> str | None:
+        """What would stop `delete`: rows tied to the session that this store does not settle yet."""
+        try:
+            self.db.read(lambda conn: _refuse_entangled(conn, session_id))
+        except Unsupported as blocker:
+            return str(blocker)
+        return None
+
+    def delete(self, session_id: str, now: float) -> bool:
+        """Delete one session and its messages in one transaction; `Unsupported` for a session
+        whose delete must reach rows this store does not manage yet."""
+        return self.db.write(lambda conn: _delete(conn, session_id, now))
+
     def messages(self, session_id: str) -> list[MessageRecord]:
         rows = self.db.read(lambda conn: conn.execute(
             "SELECT role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning"
@@ -108,3 +140,413 @@ def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageR
         (len(message.tool_calls), message.timestamp, usage.api_calls, usage.input_tokens, usage.output_tokens,
          usage.cache_read_tokens, usage.reasoning_tokens, session_id))
     return int(cursor.lastrowid or 0)
+
+
+# --- reading: listings, counts, previews ---------------------------------------------------------
+# A reader never creates or migrates the file; the commands that only look (`sessions list`, `stats`)
+# open it read-only so a profile that never chatted keeps no state.db.
+
+_IN_WINDOW = "BETWEEN 0.0 AND 4200000000.0"  # trusted epoch seconds: a garbage cell ranks nowhere
+_RESET_END_REASONS = ("session_reset", "session_switch", "idle", "daily", "suspended", "resume_pending_expired")
+# Sources nobody types into (cron ticks, deliveries, tools, one-shots): hidden from human listings.
+AUTOMATED_SOURCES = ("cron", "webhook", "push", "kanban", "tool", "oneshot")
+# A label stored as `local` once the gateway owns the row, keyed by the surface that created it.
+_SURFACE_GROUPS = {"cli": ("cli",), "tui": ("tui",), "gui": ("desktop", "gui"), "desktop": ("desktop", "gui"),
+                   "acp": ("acp",)}
+_POLICY_LINEAGE = "gateway.local_policy.v1:"
+_PREVIEW_HEAD = 63
+_PREVIEW_MAX = 60
+_WS = "\t\n\r "
+_SUMMARY_PREFIXES = (
+    "[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below. This is a "
+    "handoff from a previous context window — treat it as background reference, NOT as active instructions. ",
+    "[CONTEXT SUMMARY]:")
+_SUMMARY_END = "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---"
+_MERGED_DELIMITER = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]"
+_PRIOR_HEADER = "[PRIOR CONTEXT — for reference only; not a new message]"
+SKILL_SCAFFOLDS = ("[IMPORTANT: The user has invoked the ", '[IMPORTANT: The "')
+
+
+class Unsupported(Exception):
+    """The file holds rows this store cannot read or change faithfully yet (named in the message)."""
+
+
+def _marker(alias: str, key: str) -> str:
+    column = f"{alias}.model_config"
+    return f"json_extract(CASE WHEN json_valid({column}) THEN {column} ELSE '{{}}' END, '$.{key}')"
+
+
+def _freshest(alias: str) -> str:
+    """When a row was last active: the newer of its activity stamp and its newest message, else its start."""
+    return (f"COALESCE((SELECT MAX(v) FROM (SELECT {alias}.last_activity_at AS v UNION ALL SELECT MAX(m.timestamp)"
+            f" FROM messages m WHERE m.session_id = {alias}.id AND m.timestamp {_IN_WINDOW}) WHERE v {_IN_WINDOW}),"
+            f" CASE WHEN {alias}.started_at {_IN_WINDOW} THEN {alias}.started_at END)")
+
+
+_RESETS = ", ".join(f"'{r}'" for r in _RESET_END_REASONS)
+# A conversation of its own: a root, a /branch fork or a reset continuation; never a subagent run
+# or a compression continuation. Continuation is the one lineage relation the schema keeps
+# (`lineage_root_id`), so a listing, its tips and its message floor cannot disagree on it.
+_LISTABLE = (
+    "s.lineage_root_id = s.id"
+    f" AND (s.parent_session_id IS NULL OR {_marker('s', '_branched_from')} IS NOT NULL"
+    " OR EXISTS (SELECT 1 FROM sessions p WHERE p.id = s.parent_session_id AND p.end_reason = 'branched'"
+    " AND s.started_at >= p.ended_at)"
+    f" OR {_marker('s', '_reset_from')} IS NOT NULL"
+    f" OR EXISTS (SELECT 1 FROM sessions p WHERE p.id = s.parent_session_id AND p.end_reason IN ({_RESETS})"
+    " AND s.session_key IS NOT NULL AND s.session_key != '' AND s.session_key = p.session_key))"
+    f" AND {_marker('s', '_delegate_from')} IS NULL")
+
+
+@dataclass(frozen=True, slots=True)
+class SessionFilter:
+    """Which conversations a listing or count admits. `sources=None` admits every source."""
+
+    sources: tuple[str, ...] | None = None
+    exclude_sources: tuple[str, ...] = ()
+    min_messages: int = 0
+    include_archived: bool = False
+    listable_only: bool = True
+
+    def where(self) -> tuple[str, list[object]]:
+        clauses: list[str] = ["s.hidden = 0"] if self.listable_only else []
+        params: list[object] = []
+        if self.listable_only:
+            clauses.append(_LISTABLE)
+        if self.sources:
+            clauses.append(_source_clause(self.sources, params))
+        if self.exclude_sources:
+            clauses.append(f"s.source NOT IN ({', '.join('?' * len(self.exclude_sources))})")
+            params.extend(self.exclude_sources)
+        if self.min_messages > 0:
+            clauses.append("(s.message_count >= ? OR EXISTS (SELECT 1 FROM sessions l"
+                           " WHERE l.lineage_root_id = s.id AND l.message_count >= ?))")
+            params += [self.min_messages, self.min_messages]
+        if not self.include_archived:
+            clauses.append("s.archived = 0")
+        return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
+
+
+def _source_clause(sources: tuple[str, ...], params: list[object]) -> str:
+    """A surface name also matches the gateway's `local` rows that surface created."""
+    created = sorted({c for s in sources for c in _SURFACE_GROUPS.get(s, ())})
+    if not created:
+        params.extend(sources)
+        return f"s.source IN ({', '.join('?' * len(sources))})"
+    live = sorted(set(sources) | set(created))
+    params.extend([*live, *created])
+    return (f"(s.source IN ({', '.join('?' * len(live))}) OR (s.source = 'local'"
+            f" AND s.created_source IN ({', '.join('?' * len(created))})))")
+
+
+@dataclass(frozen=True, slots=True)
+class ListedSession:
+    """One conversation as a listing shows it: a compressed conversation shows its live tip's id,
+    title, activity, preview and place, under its root's source."""
+
+    id: str
+    source: str
+    created_source: str | None
+    title: str | None
+    preview: str
+    last_active: float | None
+    cwd: str | None
+    git_repo_root: str | None
+    message_count: int = 0
+    pinned: bool = False
+
+    @property
+    def workspace(self) -> str | None:
+        """The git repo root, else the working directory."""
+        return (self.git_repo_root or "").strip() or (self.cwd or "").strip() or None
+
+
+_ROW = (f"SELECT s.id, s.source, s.created_source, s.title, s.end_reason, s.cwd, s.git_repo_root, {_freshest('s')},"
+        " s.message_count, s.pinned FROM sessions s")
+
+
+def open_state_reader(home_path: Path) -> Database | None:
+    """`state.db` opened read-only, or None when the profile has none."""
+    path = (home_path / "state.db").absolute()
+    if not path.exists():
+        return None
+    conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None, check_same_thread=False)
+    try:
+        conn.execute("PRAGMA busy_timeout=5000")
+        version = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
+    except sqlite3.Error:
+        conn.close()
+        raise
+    if version is None or version[0] != SCHEMA_VERSION:
+        conn.close()
+        raise SchemaMismatch(f"{path} has schema {version and version[0]}, this reader reads {SCHEMA_VERSION}")
+    return Database(path, conn)
+
+
+class SessionReader:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    def list_conversations(self, admit: SessionFilter, limit: int) -> list[ListedSession]:
+        """Conversations, most recently active first (a compressed one by its newest segment).
+        A negative *limit* means no limit."""
+        return self.db.read(lambda conn: _list(conn, admit, limit))
+
+    def count(self, admit: SessionFilter) -> int:
+        where, params = admit.where()
+        sql = f"SELECT COUNT(*) FROM sessions s{where}"
+        return self.db.read(lambda conn: int(conn.execute(sql, params).fetchone()[0]))
+
+    def message_total(self) -> int:
+        return self.db.read(lambda conn: int(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]))
+
+    def pinned(self, admit: SessionFilter) -> list[ListedSession]:
+        """Pinned conversations: the newest-started admitted one when it is pinned, then every pinned
+        one (archived too: a pin is a keep), newest-started first."""
+        return self.db.read(lambda conn: _pinned(conn, admit))
+
+
+def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int) -> list[ListedSession]:
+    _refuse_local_lineages(conn)
+    where, params = admit.where()
+    rank = f"COALESCE(CASE WHEN s.lineage_root_id = s.id THEN s.lineage_activity_at END, {_freshest('s')})"
+    rows = conn.execute(f"{_ROW}{where} ORDER BY {rank} DESC, s.started_at DESC, s.id DESC LIMIT ?",
+                        [*params, limit]).fetchall()
+    return [_listed(conn, row) for row in rows]
+
+
+def _refuse_local_lineages(conn: sqlite3.Connection) -> None:
+    """Gateway reset lineages list as one row per conversation; this reader does not fold them yet."""
+    found = conn.execute(
+        "SELECT 1 FROM state_meta WHERE key GLOB ? AND json_valid(value)"
+        " AND json_array_length(value, '$.lineage') > 1 LIMIT 1", (_POLICY_LINEAGE + "*",)).fetchone()
+    if found:
+        raise Unsupported("gateway reset lineages")
+
+
+def _pinned(conn: sqlite3.Connection, admit: SessionFilter) -> list[ListedSession]:
+    _refuse_local_lineages(conn)
+    where, params = admit.where()
+    first = conn.execute(f"{_ROW}{where} ORDER BY s.started_at DESC LIMIT 1", params).fetchall()
+    keep = replace(admit, include_archived=True).where()
+    rows = conn.execute(f"{_ROW}{keep[0]} AND s.pinned = 1 ORDER BY s.started_at DESC", keep[1]).fetchall()
+    ordered = [r for r in dict((r[0], r) for r in [*first, *rows] if r[-1]).values()]  # first sighting wins
+    return [_listed(conn, row) for row in ordered]
+
+
+def _listed(conn: sqlite3.Connection, row: tuple) -> ListedSession:
+    sid, source, created, title, end_reason, cwd, repo, active, count, pinned = row
+    chain = _compression_chain(conn, sid) if end_reason == "compression" else [sid]
+    if len(chain) > 1:
+        tip = conn.execute(f"{_ROW} WHERE s.id = ?", (chain[-1],)).fetchone()
+        _, _, _, tip_title, _, cwd, repo, active, count, _ = tip
+        title = tip_title if tip_title is not None else _nearest_title(conn, chain[:-1], title)
+    return ListedSession(chain[-1], source or "", created, title, preview(conn, chain[-1]), active, cwd, repo,
+                         int(count or 0), bool(pinned))
+
+
+def _compression_chain(conn: sqlite3.Connection, root: str) -> list[str]:
+    """Root first, through the live tip: at each step the continuation that itself rotated, else
+    the open one, else the freshest."""
+    chain, seen = [root], {root}
+    for _ in range(1000):
+        step = conn.execute(
+            "SELECT c.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
+            " WHERE c.parent_session_id = ? AND c.lineage_root_id = ? AND p.end_reason = 'compression'"
+            " ORDER BY CASE WHEN c.end_reason = 'compression' THEN 0 WHEN c.ended_at IS NULL THEN 1 ELSE 2 END,"
+            f" {_freshest('c')} DESC, c.started_at DESC, c.id DESC LIMIT 1", (chain[-1], root)).fetchone()
+        if step is None or step[0] in seen:
+            break
+        seen.add(step[0])
+        chain.append(step[0])
+    return chain
+
+
+def _nearest_title(conn: sqlite3.Connection, ancestors: list[str], fallback: str | None) -> str | None:
+    for sid in reversed(ancestors):
+        found = conn.execute("SELECT title FROM sessions WHERE id = ? AND title IS NOT NULL", (sid,)).fetchone()
+        if found and found[0]:
+            return found[0]
+    return fallback
+
+
+def preview(conn: sqlite3.Connection, session_id: str) -> str:
+    """The first thing the user typed in *session_id*, on one line, clipped."""
+    rows = conn.execute(
+        "SELECT content FROM messages WHERE session_id = ? AND role = 'user' AND content IS NOT NULL"
+        " AND COALESCE(display_kind, '') <> 'hidden' ORDER BY timestamp, id", (session_id,))
+    for (content,) in rows:
+        raw = _typed_text(str(content))
+        if raw is not None:
+            return _shape(raw)
+    return ""
+
+
+def _typed_text(content: str) -> str | None:
+    """What the user typed in one stored user row, or None for a row that only carries a compaction
+    summary. A carrier keeps the user's text after the summary (or before it, when merged)."""
+    if content.lstrip(_WS).startswith(_SUMMARY_PREFIXES):
+        _, found, after = content.partition(_SUMMARY_END)
+        return after if found and after.strip(_WS) else None
+    before, found, after = content.partition(_MERGED_DELIMITER)
+    if found and after.lstrip(_WS).startswith(_SUMMARY_PREFIXES):
+        prior = before.strip(_WS)
+        if prior.startswith(_PRIOR_HEADER):
+            prior = prior[len(_PRIOR_HEADER):].lstrip(_WS)
+        return prior if prior.strip(_WS) else None
+    if content[:40].lower().startswith(tuple(p.lower() for p in SKILL_SCAFFOLDS)):
+        raise Unsupported("previews of /skill invocations")
+    return content.replace("\n", " ").replace("\r", " ").lstrip(_WS)[:_PREVIEW_HEAD]
+
+
+def _shape(raw: str) -> str:
+    text = raw.strip().replace("\n", " ").replace("\r", " ")
+    if text.startswith(SKILL_SCAFFOLDS):
+        raise Unsupported("previews of /skill invocations")
+    text = text.split("\x1e")[0]  # an excerpt joint: the head is what the user typed
+    return text[:_PREVIEW_MAX] + "..." if len(text) > _PREVIEW_MAX else text
+
+
+# --- user edits: titles, pins, deletes ----------------------------------------------------------
+
+TITLE_MAX = 100
+BOT_CHAT_TITLE = "Bot Chat"  # a hidden row holding it is a bot's canonical chat: its title is its identity
+_TITLE_DROPPED = re.compile(  # controls (not tab or line ends), zero-width, bidi, object marks
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufffc\ufff9-\ufffb]")
+_GHOST = ("message_count = 0 AND ended_at IS NOT NULL AND archived = 0"
+          " AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.session_id = sessions.id)")
+RETIRED_PREFIX = "gateway.retired_session.v1."
+_ROUTE_KEYS = ("gateway.api.settings.v1.", "gateway.viewer_close.v1:")
+
+
+class TitleRefused(ValueError):
+    """The title cannot be stored (too long, held by another session, a bot's canonical chat)."""
+
+
+def clean_title(title: str | None) -> str | None:
+    """The stored form of a title: lone surrogates replaced, control and invisible characters
+    dropped, whitespace runs collapsed; None when nothing printable remains."""
+    if not title:
+        return None
+    cleaned = re.sub(r"\s+", " ", _TITLE_DROPPED.sub("", re.sub(r"[\ud800-\udfff]", "\ufffd", title))).strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > TITLE_MAX:
+        raise TitleRefused(f"Title too long ({len(cleaned)} chars, max {TITLE_MAX})")
+    return cleaned
+
+
+def _lineage_of(conn: sqlite3.Connection, session_id: str) -> list[str]:
+    """*session_id* with every compression segment before and after it on its own line."""
+    rows = conn.execute(
+        "WITH RECURSIVE up(id) AS (SELECT ? UNION SELECT p.id FROM up JOIN sessions c ON c.id = up.id"
+        " JOIN sessions p ON p.id = c.parent_session_id AND c.lineage_root_id = p.lineage_root_id AND c.id != p.id),"
+        " down(id) AS (SELECT ? UNION SELECT c.id FROM down JOIN sessions p ON p.id = down.id"
+        " JOIN sessions c ON c.parent_session_id = p.id AND c.lineage_root_id = p.lineage_root_id AND c.id != p.id)"
+        " SELECT id FROM up UNION SELECT id FROM down", (session_id, session_id)).fetchall()
+    return [r[0] for r in rows]
+
+
+def _free_title(conn: sqlite3.Connection, session_id: str, title: str) -> None:
+    """Take *title* from the session holding it when it may be taken: a compression ancestor of
+    *session_id* (the title moves to the tip) or an ended, empty, visible ghost."""
+    held = conn.execute(f"SELECT id, hidden, {_GHOST} FROM sessions WHERE title = ? AND id != ?",
+                        (title, session_id)).fetchone()
+    if held is None:
+        return
+    holder, hidden, ghost = held
+    if _is_ancestor(conn, holder, session_id):
+        conn.execute("UPDATE sessions SET title = NULL WHERE id = ?", (holder,))
+    elif title == BOT_CHAT_TITLE:
+        raise Unsupported("renames onto a bot's Bot Chat title")
+    elif ghost and not hidden:
+        conn.execute("UPDATE sessions SET title = NULL, title_source = NULL WHERE id = ?", (holder,))
+    else:
+        raise TitleRefused(f"Title '{title}' is already in use by session {holder}")
+
+
+def _is_ancestor(conn: sqlite3.Connection, ancestor: str, session_id: str) -> bool:
+    current, seen = session_id, {session_id}
+    while True:
+        row = conn.execute("SELECT p.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
+                           " WHERE c.id = ? AND c.lineage_root_id = p.lineage_root_id AND c.id != p.id",
+                           (current,)).fetchone()
+        if row is None or row[0] in seen:
+            return False
+        if row[0] == ancestor:
+            return True
+        current = row[0]
+        seen.add(current)
+
+
+def _rename(conn: sqlite3.Connection, session_id: str, title: str | None) -> bool:
+    clean = clean_title(title)
+    row = conn.execute("SELECT title, hidden FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    if row is None:
+        return False
+    if (row[0] or "") == BOT_CHAT_TITLE and row[1] and clean != BOT_CHAT_TITLE:
+        raise TitleRefused("This is the bot's canonical Bot Chat — its name is its identity, and renaming it would "
+                           "orphan the conversation. To start fresh, create a new bot instead.")
+    if clean:
+        _free_title(conn, session_id, clean)
+    conn.execute("UPDATE sessions SET title = ?, title_source = ? WHERE id = ?",
+                 (clean, "user" if clean else None, session_id))
+    return True
+
+
+def _set_pinned(conn: sqlite3.Connection, session_id: str, pinned: bool) -> bool:
+    """A pin keeps the whole compression line; pinning also unhides it (never a bot's canonical chat)."""
+    line = _lineage_of(conn, session_id)
+    marks = ", ".join("?" * len(line))
+    changed = conn.execute(f"UPDATE sessions SET pinned = ? WHERE id IN ({marks})", [int(pinned), *line]).rowcount
+    if pinned:
+        row = conn.execute("SELECT hidden, title FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if row is not None and not (row[0] and (row[1] or "") == BOT_CHAT_TITLE):
+            conn.execute(f"UPDATE sessions SET hidden = 0 WHERE id IN ({marks})", line)
+    return changed > 0
+
+
+def _delete(conn: sqlite3.Connection, session_id: str, now: float) -> bool:
+    """One session, its messages and its routes; a tombstone keeps late writers from recreating it."""
+    if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
+        return False
+    _refuse_entangled(conn, session_id)
+    tomb = json.dumps({"retired_at": now, "own": True})
+    conn.execute(
+        "INSERT INTO state_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE"
+        " WHEN NOT json_valid(state_meta.value) THEN json_remove(excluded.value, '$.own')"
+        " WHEN json_extract(state_meta.value, '$.own') IS NOT NULL OR json_extract(state_meta.value, '$.expires')"
+        " THEN excluded.value ELSE json_remove(excluded.value, '$.own') END", (RETIRED_PREFIX + session_id, tomb))
+    conn.executemany("DELETE FROM state_meta WHERE key = ?", [(prefix + session_id,) for prefix in _ROUTE_KEYS])
+    conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+    conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+    conn.execute("DELETE FROM system_prompts WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE"
+                 " s.system_prompt_hash = system_prompts.hash OR s.tool_names = system_prompts.hash)")
+    return True
+
+
+def _refuse_entangled(conn: sqlite3.Connection, session_id: str) -> None:
+    """What a delete must also settle and this store does not settle yet: children (subagent runs
+    cascade, forks and continuations are cut loose), gateway routes and receipts, live turns."""
+    checks = (
+        ("sessions with children", "SELECT 1 FROM sessions WHERE parent_session_id = ?1"),
+        ("sessions with gateway routes", "SELECT 1 FROM gateway_routing WHERE instr(entry_json, ?1) > 0"),
+        ("sessions with gateway receipts", "SELECT 1 FROM state_meta WHERE instr(value, ?1) > 0"
+         " OR (instr(key, ?1) > 0 AND key NOT IN ('gateway.retired_session.v1.' || ?1))"),
+        ("sessions with admitted turns", "SELECT 1 FROM session_admissions WHERE target_session_id = ?1"),
+        ("sessions with a live turn", "SELECT 1 FROM session_turn_leases WHERE conversation_id = ?1"),
+        ("sessions being compressed", "SELECT 1 FROM compression_locks WHERE session_id = ?1"),
+    )
+    for what, sql in checks:
+        if conn.execute(sql + " LIMIT 1", (session_id,)).fetchone():
+            raise Unsupported(what)
+
+
+def resolve_id(conn: sqlite3.Connection, id_or_prefix: str) -> str | None:
+    """The exact id, else the one session whose id starts with it."""
+    if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (id_or_prefix,)).fetchone():
+        return id_or_prefix
+    escaped = id_or_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    rows = conn.execute("SELECT id FROM sessions WHERE id LIKE ? ESCAPE '\\' ORDER BY started_at DESC LIMIT 2",
+                        (escaped + "%",)).fetchall()
+    return rows[0][0] if len(rows) == 1 else None

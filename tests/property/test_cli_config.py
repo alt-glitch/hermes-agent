@@ -24,7 +24,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.cli.commands import config as cmd
-from hermes.cli.context import Context, Decline
+from hermes.cli.context import Context
 from hermes.core import home as homes
 
 NAMES = ["work", "ops", "dev-2", "q_1"]
@@ -51,8 +51,12 @@ def _key(name: str) -> str:
 
 
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(target=st.sampled_from(NAMES + ["default"]), launch=st.sampled_from(NAMES + ["default"]),
-       via_sticky=st.booleans(), spelling=spellings)
+@given(
+    target=st.sampled_from([*NAMES, "default"]),
+    launch=st.sampled_from([*NAMES, "default"]),
+    via_sticky=st.booleans(),
+    spelling=spellings,
+)
 @example(target="work", launch="ops", via_sticky=True, spelling="\ufeff{}\r\n")
 def test_show_reads_only_the_target_profile(target: str, launch: str, via_sticky: bool, spelling: str) -> None:
     """PP-06, PP-04."""
@@ -62,8 +66,11 @@ def test_show_reads_only_the_target_profile(target: str, launch: str, via_sticky
             _profile_files(root if name == "default" else root / "profiles" / name, name)
         launch_home = root if launch == "default" else root / "profiles" / launch
         # The old CLI had already loaded the launch profile's .env into the process environment.
-        environ = {"HOME": tmp, "HERMES_HOME": str(root if via_sticky else launch_home),
-                   "OPENROUTER_API_KEY": _key(launch)}
+        environ = {
+            "HOME": tmp,
+            "HERMES_HOME": str(root if via_sticky else launch_home),
+            "OPENROUTER_API_KEY": _key(launch),
+        }
         written = target.upper() if spelling == "upper" else spelling.format(target)
         if via_sticky:
             (root / "active_profile").write_text(written, encoding="utf-8")
@@ -78,12 +85,32 @@ def test_show_reads_only_the_target_profile(target: str, launch: str, via_sticky
         assert not any(f"model-of-{n}\n" in out or f"tz-{n}\n" in out for n in others)
 
 
-SECRET_LEAVES = ["api_key", "token", "client_secret", "password", "private_key", "bot_token", "X-API-Key",
-                 "access_token", "jwt", "openai_api_key"]
+SECRET_LEAVES = [
+    "api_key",
+    "token",
+    "client_secret",
+    "password",
+    "private_key",
+    "bot_token",
+    "X-API-Key",
+    "access_token",
+    "jwt",
+    "openai_api_key",
+]
 secret_values = st.text(string.ascii_letters + string.digits, min_size=4, max_size=30).map(lambda s: "zzQ" + s)
-paths = st.sampled_from([("model",), ("providers", "p"), ("custom_providers", 0), ("platforms", "telegram"),
-                         ("mcp_servers", "srv", "headers"), ("mcp_servers", "srv", "env"), ("auxiliary", "vision"),
-                         ("fallback_model",), ("my_plugin", "nested")])
+paths = st.sampled_from(
+    [
+        ("model",),
+        ("providers", "p"),
+        ("custom_providers", 0),
+        ("platforms", "telegram"),
+        ("mcp_servers", "srv", "headers"),
+        ("mcp_servers", "srv", "env"),
+        ("auxiliary", "vision"),
+        ("fallback_model",),
+        ("my_plugin", "nested"),
+    ]
+)
 
 
 def _place(tree: dict, path: tuple, leaf: str, value) -> dict:
@@ -100,10 +127,15 @@ def _place(tree: dict, path: tuple, leaf: str, value) -> dict:
 
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(path=paths, leaf=st.sampled_from(SECRET_LEAVES), secret=secret_values,
-       shape=st.sampled_from(["str", "list", "int"]), as_json=st.booleans(), env_name=st.booleans())
-@example(path=("providers", "p"), leaf="api_key", secret="zzQabcdefghijk", shape="list", as_json=False,
-         env_name=False)
+@given(
+    path=paths,
+    leaf=st.sampled_from(SECRET_LEAVES),
+    secret=secret_values,
+    shape=st.sampled_from(["str", "list", "int"]),
+    as_json=st.booleans(),
+    env_name=st.booleans(),
+)
+@example(path=("providers", "p"), leaf="api_key", secret="zzQabcdefghijk", shape="list", as_json=False, env_name=False)
 def test_get_never_prints_a_secret_unmasked(path, leaf, secret, shape, as_json, env_name) -> None:
     """SECRET-DISPLAY. The `list` example is the old code's hole: a list under a secret-named key
     printed every item in clear."""
@@ -115,13 +147,16 @@ def test_get_never_prints_a_secret_unmasked(path, leaf, secret, shape, as_json, 
         (home / "config.yaml").write_text(json.dumps(_place({}, path, leaf, value)))
         (home / ".env").write_text(f"SOMETHING_API_KEY={secret}\n")
         environ = {"HOME": tmp, "HERMES_HOME": str(home)}
-        keys = ["SOMETHING_API_KEY"] if env_name else [
-            ".".join(str(p) for p in path[:n]) + ("." + leaf if n == len(path) else "") for n in range(1, len(path) + 1)]
+        keys = (
+            ["SOMETHING_API_KEY"]
+            if env_name
+            else [
+                ".".join(str(p) for p in path[:n]) + ("." + leaf if n == len(path) else "")
+                for n in range(1, len(path) + 1)
+            ]
+        )
         for key in keys:
-            try:
-                code, out = _run(cmd.get, environ, None, key=key, json=as_json, raw=False)
-            except Decline:  # a bare custom root: the old code answers it
-                continue
+            code, out = _run(cmd.get, environ, None, key=key, json=as_json, raw=False)
             assert code == 0 and shown not in out, (key, out)
             code, out = _run(cmd.get, environ, None, key=key, json=as_json, raw=True)
             assert code == 0 and shown in out, (key, out)

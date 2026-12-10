@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 
 def main(ctx: Context) -> int:
     # The tree holding this package is the install: src/hermes/cli/commands/version.py.
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(os.path.dirname(__file__))))))
+    root = os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(os.path.dirname(__file__)))))
+    )
     for line in report(root, ctx.home, ctx.environ):
         print(line)
     return 0
@@ -110,7 +112,7 @@ def _openai_source(base: str) -> str | None:
     try:
         with open(os.path.join(base, "openai", "_version.py"), encoding="utf-8-sig") as handle:
             return handle.read()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         pass
     if not base or os.path.isdir(base) or not os.path.exists(base):
         return None
@@ -119,5 +121,5 @@ def _openai_source(base: str) -> str | None:
     try:
         importer = zipimport.zipimporter(base)
         return importer.get_data(os.path.join(importer.prefix, "openai", "_version.py")).decode("utf-8-sig")
-    except (OSError, zipimport.ZipImportError, UnicodeDecodeError):
+    except OSError, zipimport.ZipImportError, UnicodeDecodeError:
         return None

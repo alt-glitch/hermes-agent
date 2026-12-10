@@ -5,9 +5,10 @@ A gateway counts as running only on proof: the home's `gateway.lock` is held and
 (`gateway.pid`, then the lock's own) names a live process whose command line is that home's
 gateway; else `gateway_state.json` says running for such a process; else, for a named profile,
 the live default gateway lists it in `served_profiles` (or, with no such list, `multiplex_profiles`
-is on). Cases the old code still covers alone raise `Decline` before any output: a machine-wide
-host-gateway record, a `profiles/` this process may not list, a launcher shape not ported here,
-and a `${VAR}` in a bot credential.
+is on). Cases not built yet raise `NotBuilt` before any output: a machine-wide host-gateway record
+that may name a live owner (its served set comes from its control socket), a `profiles/` this process
+may not list, a launcher shape not handled, and a `${VAR}` in a bot
+credential.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.context import Decline
+from hermes.cli.commands import _profile_names as names
+from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 from hermes.core import paths, proc
 
@@ -48,26 +50,25 @@ _CREDENTIALS = {
 }
 _TRUE, _FALSE = frozenset({"1", "true", "yes", "on"}), frozenset({"0", "false", "no", "off"})
 _NOT_A_MAPPING: Mapping[str, Any] = MappingProxyType({})
-_WRAPPER_HEAD = 8192  # characters: real wrappers carry `hermes -p` near the top; ~/.local/bin holds big binaries
+_HOST_ROLES = ("gateway", "serve", "desktop-serve")
 
 
 def list_profiles(ctx: Context) -> int:
     home, environ = ctx.home, ctx.environ
-    if os.path.lexists(_host_record(environ)):
-        raise Decline  # the host gateway's served set comes from its control socket
     store = home.store
     try:
         named = store.profiles()
         unfinished = store.profiles(frozenset({homes.ProfileState.DELETE_INCOMPLETE}))
     except PermissionError:
-        raise Decline from None  # a backend denied profiles/ lists only its own profile
+        # A backend denied profiles/ lists only its own profile.
+        raise NotBuilt("hermes profile list (this home's case)") from None
+    if named and host_owner_may_live(environ):
+        raise NotBuilt("hermes profile list (this home's case)")  # its served set comes from its control socket
     homes_by_name = {"default": home.root, **{p.name: store.profiles_dir / p.name for p in named}}
     trees = {name: _yaml(path / "config.yaml") for name, path in homes_by_name.items()}
-    active = _active(home)
-    own = trees[active] if active in trees else _yaml(home.path / "config.yaml")
-    if own is None or own is _NOT_A_MAPPING:
-        raise Decline  # the old startup warns about a broken config.yaml and backs it up
-    aliases = _alias_map(Path(paths.user_home(environ) or "~") / ".local" / "bin") if named else {}
+    active = active_name(home)
+    _warn_if_broken(home.path / "config.yaml")
+    aliases = names.alias_map(environ) if named else {}
     running = _gateways(home.root, [p.name for p in named], trees["default"], environ)
     lines = ["", f" {'Profile':<16} {'Model':<28} {'Gateway':<12} {'Alias':<12} {'Distribution'}",
              f" {'─' * 15}    {'─' * 27}    {'─' * 11}    {'─' * 11}    {'─' * 20}"]
@@ -95,7 +96,28 @@ def _host_record(environ: Mapping[str, str]) -> Path:
     return base / "hermes" / "gateway-locks" / "host-gateway.json"
 
 
-def _active(home: homes.Home) -> str:
+def host_owner_may_live(environ: Mapping[str, str]) -> bool:
+    """Whether the machine-wide host-gateway record may name a live owner. Only a live owner's
+    served set (asked over its control socket) can mark a named profile running; a record that is
+    foreign, unreadable, malformed, of another protocol, without a start stamp, whose host lock
+    nobody holds or whose pid is gone names no one."""
+    path = _host_record(environ)
+    try:
+        if sys.platform != "win32" and any(p.stat().st_uid != os.getuid() for p in (path, path.parent)):
+            return False  # written by another account: not a record at all
+    except OSError:
+        return False
+    record = _read_json(path)
+    if record is None or record.get("protocolVersion") != 1 or record.get("role") not in _HOST_ROLES:
+        return False
+    pid, start, created = record.get("pid"), record.get("startTime"), record.get("createTime")
+    stamped = isinstance(created, (int, float)) or (type(start) is int and start > 0)
+    lock = path.parent / f"host-{record['role']}.lock"
+    if not isinstance(pid, int) or pid <= 0 or not stamped or not lock.exists():
+        return False
+    return lock_held(lock) and proc.ProcessId.read(pid) is not None
+
+def active_name(home: homes.Home) -> str:
     """The row `◆` marks: the process home's profile; `custom` (no row) for any other directory."""
     here, root = os.path.realpath(home.path), os.path.realpath(home.root)
     if here == root:
@@ -118,13 +140,90 @@ def _yaml(path: Path) -> Mapping[str, Any] | None:
         return None
     try:
         return yaml.parse(raw.decode("utf-8-sig"))
-    except yaml.NotAMapping:
-        return _NOT_A_MAPPING
+    except yaml.NotAMapping as top:
+        return _NOT_A_MAPPING if top.value else {}  # the old readers took an empty or false document as no settings
     except (UnicodeDecodeError, yaml.YamlError):
         return None
 
 
-def _model(tree: dict[str, Any] | None) -> str | None:
+def _warn_if_broken(path: Path) -> None:
+    """The old startup's notice when the process home's config.yaml is not settings: one line for
+    the log handler and one for the user, both on stderr, and for a malformed file a `corrupt` copy
+    under backups/config. The details repeat the old reader's own error text."""
+    from hermes.core.config import yaml
+
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        fix = ("Fix the file permissions or move it aside first." if isinstance(error, PermissionError)
+               else "Try again; run `hermes config check` if it keeps failing.")
+        _config_notice(f"Your settings file ({path}) could not be read. {_DEFAULTS_NOTE} {fix}", str(error))
+        return
+    where = ""
+    try:
+        yaml.parse(raw.decode("utf-8"))
+        return
+    except UnicodeDecodeError as error:
+        details = str(error)
+    except yaml.NotAMapping as top:
+        if not top.value:
+            return
+        kind = type(top.value)
+        name = kind.__name__ if kind.__module__ == "builtins" else f"{kind.__module__}.{kind.__qualname__}"
+        details = (f"'{name}' object has no attribute 'items'" if isinstance(top.value, (str, list))
+                   else f"argument of type '{name}' is not a container or iterable")
+    except yaml.YamlError as error:
+        cause = error.__cause__
+        mark = getattr(cause, "problem_mark", None) or getattr(cause, "context_mark", None)
+        if cause is None or mark is None:
+            # Duplicate or non-scalar keys: the old reader words them its own way.
+            raise NotBuilt("hermes profile list (this home's case)") from None
+        where, details = f"line {mark.line + 1}", " ".join(str(getattr(cause, "problem", None) or cause).split())
+    saved = _backup_corrupt(path, raw)
+    message = (f"Your settings file ({path}) has a formatting error{f' at {where}' if where else ''}. {_DEFAULTS_NOTE} "
+               f"Open it with `hermes config edit`, fix {where or 'the problem'}, then run `hermes config check`."
+               + (f" A copy of the broken file was saved to {saved}." if saved else ""))
+    _config_notice(message, details)
+
+
+_DEFAULTS_NOTE = "Hermes is running on default settings until it is fixed, so none of your saved settings are applied."
+_KEEP_BACKUPS = 5
+
+
+def _config_notice(message: str, details: str) -> None:
+    sys.stderr.write(f"{message} Details: {details}\n⚠️  hermes config: {message}\n    Details: {details}\n")
+
+
+def _backup_corrupt(path: Path, raw: bytes) -> Path | None:
+    """`backups/config/config.yaml.corrupt.<stamp>` holding *raw* (0600), unless the newest such copy
+    already does; only the newest five are kept. None when skipped or not writable."""
+    import time
+
+    folder, prefix = path.parent / "backups" / "config", f"{path.name}.corrupt."
+    if not raw:
+        return None
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        existing = sorted((p for p in folder.iterdir() if p.name.startswith(prefix) and p.is_file()),
+                          key=lambda p: p.name, reverse=True)
+        if existing and existing[0].read_bytes() == raw:
+            return None
+        target = folder / f"{prefix}{time.strftime('%Y%m%d-%H%M%S')}"
+        if os.path.lexists(target):
+            return None
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+        for stale in existing[_KEEP_BACKUPS - 1:]:
+            stale.unlink(missing_ok=True)
+    except OSError:
+        return None
+    return target
+
+
+def _model(tree: Mapping[str, Any] | None) -> str | None:
     """`model` as written in the user's config.yaml: a string, or a mapping's `default`/`model`. A
     value that is not text is no model name (the old renderer raised TypeError on one)."""
     value = (tree or {}).get("model")
@@ -145,49 +244,21 @@ def _distribution(path: Path) -> str:
     return f"{name}@{version or '?'}"[:30] if name else "—"
 
 
-def _alias_map(wrapper_dir: Path) -> dict[str, str]:
-    """{profile: alias} from the `hermes -p <profile>` wrappers in *wrapper_dir*; a custom alias
-    (file name other than the profile) wins over the profile-named one."""
-    found: dict[str, str] = {}
-    try:
-        entries = sorted(wrapper_dir.iterdir())
-    except OSError:
-        return found
-    for entry in entries:
-        if not entry.is_file() or entry.suffix:
-            continue
-        try:
-            with open(entry, encoding="utf-8-sig", errors="strict") as handle:
-                head = handle.read(_WRAPPER_HEAD)
-        except (OSError, UnicodeDecodeError):  # a binary on PATH, not a wrapper
-            continue
-        _, hit, rest = head.partition("hermes -p ")
-        target = rest.split(None, 1)[0].strip() if hit and rest.strip() else ""
-        if not target:
-            continue
-        target = "default" if target.casefold() == "default" else target.lower()
-        if entry.name == target:
-            found.setdefault(target, entry.name)
-        else:
-            found[target] = entry.name
-    return found
-
-
 # --- gateway liveness -------------------------------------------------------------------------
 
 
-def _gateways(root: Path, named: list[str], root_tree: dict[str, Any] | None,
+def _gateways(root: Path, named: list[str], root_tree: Mapping[str, Any] | None,
               environ: Mapping[str, str]) -> dict[str, bool]:
-    default_pid = _gateway_pid(root)
+    default_pid = gateway_pid(root)
     running = {"default": default_pid is not None}
     served = _served(root, root_tree, environ) if default_pid is not None and named else None
     for name in named:
-        running[name] = _gateway_pid(root / homes.PROFILES_DIR / name) is not None or (
+        running[name] = gateway_pid(root / homes.PROFILES_DIR / name) is not None or (
             served is not None and served(name))
     return running
 
 
-def _served(root: Path, root_tree: dict[str, Any] | None, environ: Mapping[str, str]):
+def _served(root: Path, root_tree: Mapping[str, Any] | None, environ: Mapping[str, str]):
     """Which named profiles the live default gateway multiplexes: its recorded `served_profiles`
     (a blank entry made every old reader fail, so it serves none), else the explicit opt-in."""
     roster = (_read_json(root / "gateway_state.json") or {}).get("served_profiles")
@@ -201,7 +272,12 @@ def _served(root: Path, root_tree: dict[str, Any] | None, environ: Mapping[str, 
     return lambda _name: on
 
 
-def _multiplex_flag(tree: dict[str, Any] | None, environ: Mapping[str, str]) -> bool:
+def served_by_default(root: Path, environ: Mapping[str, str]):
+    """Whether the live default gateway multiplexes a named profile (see `_served`)."""
+    return _served(root, _yaml(root / "config.yaml"), environ)
+
+
+def _multiplex_flag(tree: Mapping[str, Any] | None, environ: Mapping[str, str]) -> bool:
     raw = environ.get("GATEWAY_MULTIPLEX_PROFILES", "").strip().lower()
     if raw in _TRUE or raw in _FALSE:
         return raw in _TRUE
@@ -216,11 +292,13 @@ def _multiplex_flag(tree: dict[str, Any] | None, environ: Mapping[str, str]) -> 
     return bool(value)
 
 
-def _gateway_pid(home: Path) -> int | None:
+def gateway_pid(home: Path) -> int | None:
     """The pid of the gateway proven to serve *home*, or None. Never writes or unlinks anything."""
-    if _lock_held(home / "gateway.lock"):
-        for record in (_read_json(home / "gateway.pid", bare_pid=True), _read_json(home / "gateway.lock", bare_pid=True)):
-            pidns = (record or {}).get("pidns")
+    if lock_held(home / "gateway.lock"):
+        for name in ("gateway.pid", "gateway.lock"):
+            found = _read_json(home / name, bare_pid=True)
+            record = found or {}
+            pidns = record.get("pidns")
             if pidns is not None and sys.platform.startswith("linux") and pidns != proc.pid_namespace():
                 continue  # a pid of another namespace names nothing here
             pid = _live_pid(record)
@@ -237,7 +315,7 @@ def _gateway_pid(home: Path) -> int | None:
     return pid
 
 
-def _lock_held(lock: Path) -> bool:
+def lock_held(lock: Path) -> bool:
     from hermes.core import fs
 
     try:
@@ -276,17 +354,17 @@ def _read_json(path: Path, *, bare_pid: bool = False) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def _live_pid(record: dict[str, Any] | None) -> int | None:
+def _live_pid(record: dict[str, Any]) -> int | None:
     """The record's pid when it runs now and its start time matches the recorded one (raw
     `/proc` ticks, which are the kernel's ticks: Linux fixes USER_HZ at 100)."""
     try:
-        pid = int(record["pid"])  # type: ignore[index]
+        pid = int(record["pid"])
         live = proc.ProcessId.read(pid)
     except (KeyError, TypeError, ValueError, OverflowError):
         return None
     if live is None:
         return None
-    start = record.get("start_time")  # type: ignore[union-attr]
+    start = record.get("start_time")
     return None if start is not None and live.start_ticks is not None and start != live.start_ticks else pid
 
 
@@ -352,7 +430,8 @@ def _subcommand(command: str) -> str | None:
             or {"desktop-gateway.py", "hermes-gateway", "hermes-gateway.exe"} & set(bases)):
         return "run"
     joined = " ".join(tokens)
-    if "hermes_cli.main" not in joined and "hermes_cli/main.py" not in joined and not {"hermes", "hermes.exe"} & set(bases):
+    launched = "hermes_cli.main" in joined or "hermes_cli/main.py" in joined
+    if not launched and not {"hermes", "hermes.exe"} & set(bases):
         return None
     kept = [t for i, t in enumerate(tokens) if t not in ("--profile", "-p") and not t.startswith(("--profile=", "-p="))
             and not (i and tokens[i - 1] in ("--profile", "-p"))]
@@ -446,14 +525,14 @@ def _bootstrap_argv(tokens: list[str]) -> list[str] | None:
             if "func" in match.groupdict() and argv[:1] == ["--run-module"] and len(argv) > 1:
                 return [tokens[0], "-m", *argv[1:]]  # the launcher's own `--run-module <module>` switch
             return [tokens[0], "-m", match["target"], *argv]
-    raise Decline
+    raise NotBuilt("hermes profile list (this home's case)")
 
 
 # --- shared bot credentials ----------------------------------------------------------------------
 
 
 def _shared_credential_warnings(root: Path, homes_by_name: dict[str, Path],
-                                trees: dict[str, dict[str, Any] | None]) -> list[str]:
+                                trees: dict[str, Mapping[str, Any] | None]) -> list[str]:
     """One warning per named profile whose bot credential equals the default's, byte for byte."""
     if len(homes_by_name) == 1:
         return []
@@ -467,7 +546,8 @@ def _shared_credential_warnings(root: Path, homes_by_name: dict[str, Path],
         shared = {_CREDENTIALS[k] for k, v in _env_credentials(path, marked).items() if theirs.get(k) == v}
         shared |= {pid for pid, token in mine_cfg.items() if theirs_cfg.get(pid) == token}
         if shared and any(trees[n] is _NOT_A_MAPPING or _has_plugins(homes_by_name[n]) for n in ("default", name)):
-            raise Decline  # the old code loads both profiles' plugins: config warnings, non-exclusive platforms
+            # The old code loads both profiles' plugins here: config warnings, non-exclusive platforms.
+            raise NotBuilt("hermes profile list (this home's case)")
         if shared:
             platforms = ", ".join(sorted(shared))
             lines.append(
@@ -495,7 +575,8 @@ def _run_elsewhere(root: Path):
         return lambda _home: False
     except OSError:
         return lambda _home: True  # an unreadable marker folder marks every profile
-    marked = [n[:-5] for n in names if n.endswith(".json") and (n == "default.json" or homes.PROFILE_ID_RE.fullmatch(n[:-5]))]
+    marked = [n[:-5] for n in names
+              if n.endswith(".json") and (n == "default.json" or homes.PROFILE_ID_RE.fullmatch(n[:-5]))]
 
     def covers(home: Path) -> bool:
         for name in marked:
@@ -523,11 +604,12 @@ def _env_credentials(home: Path, marked) -> dict[str, str]:
     last = {a.name: a.value for a in assignments}  # a later bare `NAME` line unsets it
     values = {k: v.strip() for k, v in last.items() if k in _CREDENTIALS and v and v.strip()}
     if any("${" in v for v in values.values()):
-        raise Decline  # the old reader expands it against a per-home environment not ported here
+        # The old reader expands it against a per-home environment not ported here.
+        raise NotBuilt("hermes profile list (this home's case)")
     return values
 
 
-def _platform_tokens(tree: dict[str, Any] | None) -> dict[str, str] | None:
+def _platform_tokens(tree: Mapping[str, Any] | None) -> dict[str, str] | None:
     if tree is None:
         return None
     gateway = tree["gateway"] if isinstance(tree.get("gateway"), dict) else {}

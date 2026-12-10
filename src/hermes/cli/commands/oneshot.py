@@ -1,35 +1,39 @@
-"""`hermes -z PROMPT`: one conversation turn on the new agent, only the reply on stdout.
+"""`hermes -z PROMPT`: one conversation turn on the agent, only the reply on stdout.
 
-Until the `core` lead's `hermes.agent.oneshot` exists, importing this module fails on that
-name and the entry hands `-z` to the old code.
+A thin caller: the flags parsed once into the agent's options, then `hermes.agent`'s one-shot.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.agent.oneshot import run
-from hermes.agent.types import OneshotOptions
-from hermes.cli.context import Decline
+from hermes.agent.oneshot import OneshotOptions, run
+from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
 
-# Flags that pick another launch (TUI, worktree, resumed session, profiler): the old code's for now.
-_OTHER_LAUNCH = ("tui", "tui_native", "cli", "tui_dev", "worktree", "in_dir", "no_restore_cwd", "cpu_profile",
-                 "resume", "continue_last")
+# Flags that pick another launch (TUI, worktree, resumed session, profiler) around the one turn.
+_OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "cli": "--cli", "tui_dev": "--dev",
+                 "worktree": "--worktree", "in_dir": "--in", "no_restore_cwd": "--no-restore-cwd",
+                 "cpu_profile": "--cpu-profile", "resume": "--resume", "continue_last": "--continue",
+                 "skills": "--skills", "usage_file": "--usage-file", "yolo": "--yolo",
+                 "accept_hooks": "--accept-hooks", "pass_session_id": "--pass-session-id",
+                 "checkpoints": "--checkpoints", "ignore_rules": "--ignore-rules", "safe_mode": "--safe-mode"}
 
 
 def main(ctx: Context) -> int:
     args = ctx.args
-    if any(getattr(args, dest, None) for dest in _OTHER_LAUNCH):
-        raise Decline
-    safe = bool(args.safe_mode)
-    options = OneshotOptions(
-        model=args.model, provider=args.provider, reasoning=args.reasoning, toolsets=args.toolsets,
-        skills=tuple(args.skills or ()), usage_file=args.usage_file, yolo=bool(args.yolo),
-        accept_hooks=bool(args.accept_hooks), pass_session_id=bool(args.pass_session_id),
-        checkpoints=bool(args.checkpoints), safe_mode=safe,
-        ignore_user_config=safe or bool(args.ignore_user_config) or ctx.environ.get("HERMES_IGNORE_USER_CONFIG") == "1",
-        ignore_rules=safe or bool(args.ignore_rules))
+    unbuilt = next((flag for dest, flag in _OTHER_LAUNCH.items() if getattr(args, dest, None)), None)
+    if unbuilt is None and ctx.ignores_user_config:
+        unbuilt = "--ignore-user-config"
+    if unbuilt:
+        raise NotBuilt(f"hermes -z {unbuilt}")
+    options = OneshotOptions(cwd=Path.cwd(), model=args.model, provider=args.provider, reasoning=args.reasoning,
+                             toolsets=_split(args.toolsets), environ=ctx.environ)
     return run(args.oneshot, ctx.home, options)
+
+
+def _split(value: str | None) -> tuple[str, ...] | None:
+    return None if value is None else tuple(part.strip() for part in value.split(",") if part.strip())

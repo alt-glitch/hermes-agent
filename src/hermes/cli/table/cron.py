@@ -1,10 +1,4 @@
-"""`hermes cron` and its subcommands.
-
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
+"""`hermes cron`: its command paths, in the order its help lists them."""
 
 from hermes.cli.spec import SUPPRESS, A, C, S, T
 
@@ -31,7 +25,7 @@ NODES = (
         A('--deliver', help="Delivery target: origin, local, telegram, discord, signal, platform:chat_id, or bot-chat[:profile] (inject output into a local profile's canonical Bot Chat as a message the bot responds to), or room:<room_id>[@profile] (post into a Group Chat; wakes only the Bots it @mentions)"),
         A('--failure-deliver', help="Override target for FAILURE notices only (same grammar as --deliver). 'local' suppresses failure notices entirely; run state stays visible in `hermes cron list`. Omit = failures follow --deliver."),
         A('--repeat', type=int, help='Optional repeat count'),
-        A('--catch-up', type=T('hermes_cli.subcommands.cron:_catch_up_flag'), help="Runs missed while the machine was off: 'on' runs once on return, 'off' skips them (each is booked as a 'missed' row in `hermes cron runs`). Default: cron.catch_up_missed for recurring jobs; one-shots skip.", metavar='{on,off}'),
+        A('--catch-up', type=T('hermes.cli.types:on_off'), help="Runs missed while the machine was off: 'on' runs once on return, 'off' skips them (each is booked as a 'missed' row in `hermes cron runs`). Default: cron.catch_up_missed for recurring jobs; one-shots skip.", metavar='{on,off}'),
         A('--wrap-response', action='store_const', const=True, help="Wrap this job's output in the cron header/footer ('Cronjob Response: ...' / 'To stop or manage this job...'), overriding the global cron.wrap_response."),
         A('--no-wrap-response', action='store_const', const=False, help="Deliver this job's output raw, without the cron header/footer.", dest='wrap_response'),
         A('--skill', action='append', help='Attach a skill. Repeat to add multiple skills.', dest='skills'),
@@ -62,7 +56,7 @@ NODES = (
         A('--deliver', help='New delivery target'),
         A('--failure-deliver', help="Override target for failure notices (same grammar as --deliver; 'local' suppresses; '' clears the override)"),
         A('--repeat', type=int, help='New repeat count'),
-        A('--catch-up', type=T('hermes_cli.subcommands.cron:_catch_up_flag'), help="Runs missed while the machine was off: 'on' runs once on return, 'off' skips them (each is booked as a 'missed' row in `hermes cron runs`). Default: cron.catch_up_missed for recurring jobs; one-shots skip.", metavar='{on,off}'),
+        A('--catch-up', type=T('hermes.cli.types:on_off'), help="Runs missed while the machine was off: 'on' runs once on return, 'off' skips them (each is booked as a 'missed' row in `hermes cron runs`). Default: cron.catch_up_missed for recurring jobs; one-shots skip.", metavar='{on,off}'),
         A('--wrap-response', action='store_const', const=True, help="Wrap this job's output in the cron header/footer ('Cronjob Response: ...' / 'To stop or manage this job...'), overriding the global cron.wrap_response."),
         A('--no-wrap-response', action='store_const', const=False, help="Deliver this job's output raw, without the cron header/footer.", dest='wrap_response'),
         A('--inherit-wrap-response', action='store_const', const='inherit', help="Remove this job's override so it follows the global cron.wrap_response again.", dest='wrap_response'),

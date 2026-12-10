@@ -1,0 +1,877 @@
+"""`hermes profile list`, differential: generated homes through the original code and through new code.
+
+Each seed builds one home (assorted `model` shapes, display names, distributions, alias wrappers,
+shells, tombstones, sticky profile, `-p`, HERMES_HOME at a profile, shared bot tokens, run-elsewhere
+markers) and one gateway scenario backed by real helper processes whose command line reads as a
+gateway. New code runs first and must leave the tree as it found it; main runs after, and writes
+only where it warns about a broken config.yaml or a missing sticky profile. stdout, stderr and exit
+code must be identical.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from main_tree import CHECKOUT, environment, hermes, requires_main
+
+NEW = Path(sys.executable).parent / "hermes"
+CAPTURE = {"COLUMNS": "100", "NO_COLOR": "1", "TERM": "dumb", "LC_ALL": "C.UTF-8", "TZ": "UTC", "PATH": "/usr/bin:/bin"}
+# The helpers are stub children this test reaps: gateway-shaped command lines, nothing listening.
+pytestmark = requires_main
+
+NAMES = ["work", "coder", "a1", "ops_2", "this-profile-name-is-longer-than-26-chars", "zeta"]
+BROKEN = ["model: [unclosed\n", "- top\n- level\n"]
+MODELS = [None, "gpt-4o", "anthropic/claude-sonnet-4-5-20250929-extended", "模型-ü", {"default": "opus"}, ["listed"],
+          {"model": "m2", "provider": "p"}, {"default": "", "model": "fallback"}, {"provider": "only"}, "model: on\n",
+          {"default": "x" * 40}, "platforms:\n  telegram:\n    token: ' 9:z '\n", *BROKEN]
+GATEWAYS = ["none", "lock", "pid-no-lock", "state", "state-stopped", "dead", "not-gateway", "other-profile",
+            "start-mismatch", "home-mismatch", "served", "served-blank", "multiplex-flag", "foreign-pidns", "bare-pid",
+            "launcher"]
+HELPER = "import fcntl, os, time\nif os.environ['LOCK']:\n    f = open(os.environ['LOCK'], 'a+')\n" \
+         "    fcntl.flock(f, fcntl.LOCK_EX)\nprint('ready', flush=True)\ntime.sleep(600)\n"
+# Shaped like the POSIX launcher old Hermes publishes (`python -I -c <source> ARGV`), minus the import.
+LAUNCHER = "import os, re, sys\n" + HELPER.replace(
+    "time.sleep(600)", "if False:\n    from hermes_cli.main import main\ntime.sleep(600)\nsys.exit(main())")
+STAMP = r"\d{8}-\d{6}"
+MARKERS = ("config.yaml", ".env", "SOUL.md", "profile.yaml")
+
+
+def write(path: Path, data: str | bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data if isinstance(data, bytes) else data.encode())
+
+
+def config(rng: random.Random) -> str:
+    value = rng.choice(MODELS)
+    return value if isinstance(value, str) and value.endswith("\n") else "model: " + json.dumps(value) + "\n"
+
+
+def build(rng: random.Random, case: Path) -> tuple[dict[str, str], list[str], list[str]]:
+    """Returns the environment, argv and live profiles."""
+    root, bin_dir = case / "h", case / "u" / ".local" / "bin"
+    write(root / "config.yaml", config(rng)) if rng.random() < 0.8 else root.mkdir(parents=True)
+    named = sorted(rng.sample(NAMES, rng.randint(0, 4)))
+    for name in named:
+        home = root / "profiles" / name
+        home.mkdir(parents=True)
+        marker = rng.choice([*MARKERS, "none"])
+        if marker != "none":
+            write(home / marker, config(rng) if marker == "config.yaml" else "")
+        if rng.random() < 0.4:
+            shown = rng.choice(["Wörk Bot", name, "7"])
+            write(home / "profile.yaml", f"display_name: {shown}\n")
+        if rng.random() < 0.3:
+            kit = rng.choice(["name: kit\nversion: 1.10\n", "name: kit\n", "name: ''\n", "- x\n"])
+            write(home / "distribution.yaml", kit)
+        if (tomb := rng.choice([None, None, b"incomplete\n", b"deleted\n"])) is not None:
+            write(root / "profiles" / ".deleted" / name, tomb)
+        pick = rng.choice(["none", "own", "custom", "both"])
+        if pick in ("own", "both"):
+            write(bin_dir / name, f"#!/bin/sh\nexec hermes -p {name} \"$@\"\n")
+        if pick in ("custom", "both"):
+            write(bin_dir / f"x{name[:3]}", f"#!/bin/sh\nexec hermes -p {name.upper()} \"$@\"\n")
+    write(root / "profiles" / ".deleted" / "gone", b"deleted\n") if rng.random() < 0.3 else None
+    write(bin_dir / "tool", b"\x7fELF\x02\x01\x01\x00\xff\xfe hermes -p work")
+    write(bin_dir / "w.sh", "hermes -p work\n")
+    if rng.random() < 0.3:
+        host_record(rng, case / "u" / ".local" / "state" / "hermes" / "gateway-locks")
+    if named and rng.random() < 0.5:
+        token = rng.choice(["TELEGRAM_BOT_TOKEN=123:abc\n", "export SLACK_BOT_TOKEN='xoxb 1'\nDISCORD_BOT_TOKEN=d\n"])
+        write(root / ".env", token)
+        write(root / "profiles" / named[0] / ".env", token)
+        write(root / "profiles_run_elsewhere" / f"{named[0]}.json", "{}") if rng.random() < 0.3 else None
+    live = [n for n in named if not (root / "profiles" / ".deleted" / n).exists()
+            and any((root / "profiles" / n / m).exists() for m in MARKERS)]
+    env, argv = dict(CAPTURE, HOME=str(case / "u"), HERMES_HOME=str(root)), ["profile", "list"]
+    mode = rng.choice(["plain", "plain", "sticky", "flag", "env-profile", "sticky-missing"]) if live else "plain"
+    if mode in ("sticky", "sticky-missing"):
+        name = live[0] if mode == "sticky" else "nobody"
+        write(root / "active_profile", rng.choice(["", "﻿"]) + name + rng.choice(["\n", "\r\n"]))
+    if mode == "flag":
+        argv = ["-p", live[-1], *argv]
+    if mode == "env-profile":
+        env["HERMES_HOME"] = str(root / "profiles" / live[0])
+    return env, argv, ["default", *live]
+
+
+HOST_RECORDS = ["dead-pid", "lock-free", "no-lock-file", "old-protocol", "unstamped", "garbage", "role-unknown"]
+
+
+def host_record(rng: random.Random, locks: Path) -> None:
+    """A machine-wide host-gateway record that names no live owner, in one of the shapes a crashed,
+    old or broken writer leaves (both trees must then ignore it)."""
+    shape = rng.choice(HOST_RECORDS)
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    record = {"role": "gateway", "home": str(locks), "pid": dead.pid, "createTime": 1.5, "startTime": 7,
+              "bootEpoch": "", "protocolVersion": 1, "profiles": ["default"]}
+    if shape in ("lock-free", "no-lock-file", "old-protocol", "unstamped", "role-unknown"):
+        record["pid"] = os.getpid()  # alive, yet still no owner for another reason
+    record.update({"old-protocol": {"protocolVersion": 0}, "unstamped": {"createTime": None, "startTime": None},
+                   "role-unknown": {"role": "web"}}.get(shape, {}))
+    write(locks / "host-gateway.json", "{not json" if shape == "garbage" else json.dumps(record))
+    if shape != "no-lock-file":
+        write(locks / "host-gateway.lock", "")
+
+
+def spawn(case: Path, profile: str | None, lock: Path | None, launcher: bool) -> subprocess.Popen:
+    write(case / "bin" / "hermes", HELPER)
+    program = ["-c", LAUNCHER] if launcher else [str(case / "bin" / "hermes")]
+    argv = [sys.executable, *program, *(["-p", profile] if profile else []), "gateway", "run"]
+    proc = subprocess.Popen(argv, env={"LOCK": str(lock or "")}, stdout=subprocess.PIPE, text=True)
+    assert proc.stdout.readline() == "ready\n"
+    return proc
+
+
+def gateway(rng: random.Random, case: Path, live: list[str], procs: list[subprocess.Popen]) -> None:
+    """One gateway scenario: records in the target's home naming a real process."""
+    scenario, target, root = rng.choice(GATEWAYS), rng.choice(live), case / "h"
+    if scenario == "none":
+        return
+    owner = "default" if scenario in ("served", "served-blank", "multiplex-flag") else target
+    home = root if owner == "default" else root / "profiles" / owner
+    held = scenario not in ("pid-no-lock", "state", "state-stopped", "dead", "not-gateway")
+    flag = "other" if scenario == "other-profile" else None if owner == "default" else owner
+    if scenario == "not-gateway":
+        proc = subprocess.Popen(["sleep", "600"])
+    else:
+        proc = spawn(case, flag, home / "gateway.lock" if held else None, scenario == "launcher")
+    procs.append(proc)
+    started = int(Path(f"/proc/{proc.pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[19])
+    if scenario == "dead":
+        proc.kill(), proc.wait()
+    record = {"pid": proc.pid, "kind": "hermes-gateway", "argv": ["hermes", "gateway", "run"], "hermes_home": str(home),
+              "start_time": started + (5000 if scenario == "start-mismatch" else 0)}
+    tweaks = {"home-mismatch": {"hermes_home": str(case / "elsewhere")}, "foreign-pidns": {"pidns": "1"}}
+    record.update(tweaks.get(scenario, {}))
+    if scenario.startswith("state") or scenario in ("dead", "not-gateway"):
+        phase = "stopped" if scenario == "state-stopped" else "running"
+        write(home / "gateway_state.json", json.dumps(dict(record, gateway_state=phase)))
+    else:
+        write(home / "gateway.pid", str(proc.pid) if scenario == "bare-pid" else json.dumps(record))
+    if scenario in ("served", "served-blank"):
+        roster = [n.upper() for n in live if n != "default"] + (["  "] if scenario == "served-blank" else [])
+        write(root / "gateway_state.json", json.dumps(dict(record, gateway_state="running", served_profiles=roster)))
+    if scenario == "multiplex-flag":
+        write(root / "config.yaml", "gateway:\n  multiplex_profiles: true\n")
+
+
+def snapshot(case: Path) -> dict[str, bytes]:
+    return {str(p): (p.read_bytes() if p.is_file() else b"") for p in sorted(case.rglob("*"))}
+
+
+def restore(case: Path, before: dict[str, bytes]) -> None:
+    """Undo what a handed-over run wrote (the old code writes skeleton dirs and config backups)."""
+    for path in sorted(case.rglob("*"), reverse=True):
+        if str(path) not in before:
+            path.unlink() if path.is_file() or path.is_symlink() else path.rmdir()
+        elif path.is_file() and path.read_bytes() != before[str(path)]:
+            path.write_bytes(before[str(path)])
+
+
+def run(argv: list[str], env: dict[str, str], new: bool) -> tuple[str, str, int]:
+    if new:
+        command, cwd, env = [str(NEW), *argv], Path(__file__).resolve().parents[2], dict(env)
+    else:
+        base = environment()
+        command, cwd = [str(hermes()), *argv], CHECKOUT
+        env = dict(env, **{k: base[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
+    done = subprocess.run(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=120, check=False)
+    return re.sub(STAMP, "<stamp>", done.stdout), re.sub(STAMP, "<stamp>", done.stderr), done.returncode
+
+
+@pytest.mark.parametrize("seed", range(int(os.environ.get("PROFILE_DIFF_CASES", "40"))))
+def test_profile_list_matches_original(seed: int, tmp_path: Path) -> None:
+    rng = random.Random(seed)
+    env, argv, live = build(rng, tmp_path)
+    procs: list[subprocess.Popen] = []
+    try:
+        gateway(rng, tmp_path, live, procs)
+        before = snapshot(tmp_path)
+        new = run(argv, env, new=True)
+        handed_over = snapshot(tmp_path) != before  # only the old code writes
+        restore(tmp_path, before)
+        old = run(argv, env, new=False)
+        assert new == old
+        causes = ("has a formatting error", "no longer exists")  # a broken config.yaml, a missing sticky profile
+        assert not handed_over or any(c in old[1] for c in causes), "new code wrote, or handed over without cause"
+    finally:
+        for proc in procs:
+            proc.kill()
+            proc.wait()
+
+
+NOT_BUILT = {  # forms of `profile list` this build does not have yet, and the file that brings each about
+    "duplicate key in the own config.yaml": ("h/config.yaml", "a: 1\na: 2\n"),
+    "live host-gateway record": ("u/.local/state/hermes/gateway-locks/host-gateway.json", None),
+    "${VAR} in a bot token": ("h/profiles/work/.env", "TELEGRAM_BOT_TOKEN=${T}\n"),
+    "profile plugins and a shared token": ("h/profiles/work/plugins/p/plugin.yaml", "name: p\n"),
+    "inline-source gateway": ("h/gateway.pid", None),
+}
+
+
+@pytest.mark.parametrize("name", NOT_BUILT)
+def test_forms_not_built_say_so_and_write_nothing(name: str, tmp_path: Path) -> None:
+    for home in ("h", "h/profiles/work"):
+        write(tmp_path / home / ".env", "TELEGRAM_BOT_TOKEN=1:a\n")
+    relative, text = NOT_BUILT[name]
+    procs = []
+    if text is None:  # a live process holding the lock: `python -c SRC gateway run` is not a launcher this port knows
+        host = relative.endswith(".json")
+        lock = tmp_path / (relative.replace(".json", ".lock") if host else "h/gateway.lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        procs.append(subprocess.Popen([sys.executable, "-c", HELPER, "gateway", "run"], stdout=subprocess.PIPE,
+                                      text=True, env={"LOCK": str(lock)}))
+        assert procs[0].stdout.readline() == "ready\n"
+        text = str(procs[0].pid) if relative.endswith(".pid") else json.dumps(
+            {"role": "gateway", "pid": procs[0].pid, "startTime": 1, "protocolVersion": 1})
+    write(tmp_path / relative, text)
+    env = dict(CAPTURE, HOME=str(tmp_path / "u"), HERMES_HOME=str(tmp_path / "h"))
+    try:
+        before = snapshot(tmp_path)
+        _, err, code = run(["profile", "list"], env, new=True)
+        assert (code, "not in this build" in err) == (69, True)
+        assert snapshot(tmp_path) == before
+    finally:
+        for proc in procs:
+            proc.kill()
+            proc.wait()
+
+
+# --- the other `hermes profile` commands: one prepared home, both trees, stdout/stderr/exit and files ---------
+#
+# The case is built once and copied aside; each run starts from an identical copy at the same path, so paths in
+# output agree. Files main's startup writes on any command (the home skeleton, logs, install records, launcher
+# shims, the `good` config backup, the home's mode) are learned by running main's read-only `profile list` on the
+# same copy and left out of the comparison: they are not what the command under test does.
+
+Tree = dict[str, tuple]
+
+
+def tree(case: Path) -> Tree:
+    """Every entry under *case*: kind, mode and content (a link's target; an archive's members)."""
+    found: Tree = {}
+    for path in sorted(case.rglob("*")):
+        key = re.sub(STAMP, "<stamp>", str(path.relative_to(case)))
+        if path.is_symlink():
+            found[key] = ("link", os.readlink(path))
+        elif path.is_dir():
+            found[key] = ("dir", path.stat().st_mode & 0o777)
+        else:
+            data = path.read_bytes()
+            found[key] = ("file", path.stat().st_mode & 0o777, members(data) if path.name.endswith(".tar.gz") else data)
+    return found
+
+
+def members(data: bytes) -> tuple:
+    """A tar.gz as its members (name, kind, mode, content), not its bytes: gzip and tar stamp the time."""
+    import io
+    import tarfile
+
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        return tuple(sorted((m.name, m.type, m.mode, archive.extractfile(m).read() if m.isfile() else m.linkname)
+                            for m in archive.getmembers()))
+
+
+def run_in(case: Path, argv: list[str], new: bool, *, env: dict[str, str] | None = None,
+           stdin: str = "") -> tuple[str, str, int]:
+    """One `hermes` run in *case* (`h` is HERMES_HOME, `u` the account home, `w` the working directory)."""
+    base = dict(CAPTURE, HOME=str(case / "u"), HERMES_HOME=str(case / "h"), **(env or {}))
+    if new:
+        command, cwd = [str(NEW), *argv], case / "w"
+    else:
+        extra = environment()
+        command, cwd = [str(hermes()), *argv], case / "w"
+        base.update({k: extra[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
+    cwd.mkdir(parents=True, exist_ok=True)
+    done = subprocess.run(command, env=base, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=120,
+                          check=False)
+    return re.sub(STAMP, "<stamp>", done.stdout), re.sub(STAMP, "<stamp>", done.stderr), done.returncode
+
+
+def reset(case: Path, pristine: Path) -> None:
+    import shutil
+
+    for path in (case,):
+        if path.exists():
+            subprocess.run(["chmod", "-R", "u+rwX", str(path)], check=False)
+            shutil.rmtree(path)
+    shutil.copytree(pristine, case, symlinks=True)
+
+
+def both(tmp_path: Path, prepare, argv: list[str], *, env: dict[str, str] | None = None, stdin: str = "",
+         normalize=None) -> tuple[tuple, Tree]:
+    """Run *argv* through new code and main from the same prepared home; assert they agree. Returns new code's
+    output and the entries it changed. *normalize* maps (output, tree) before comparing (for values that
+    differ by nature: random ids, times)."""
+    import shutil
+
+    case, pristine = tmp_path / "case", tmp_path / "pristine"
+    case.mkdir()
+    for part in ("h", "u", "w"):
+        (case / part).mkdir()
+    prepare(case)
+    shutil.copytree(case, pristine, symlinks=True)
+    start = tree(case)
+    new_out = run_in(case, argv, True, env=env, stdin=stdin)
+    new_tree = tree(case)
+    reset(case, pristine)
+    run_in(case, [*argv[:argv.index("profile")], "profile", "list"], False, env=env)  # with the same -p
+    noise = {k for k, v in tree(case).items() if start.get(k) != v}  # added or changed (the home's mode)
+    reset(case, pristine)
+    old_out = run_in(case, argv, False, env=env, stdin=stdin)
+    old_tree = {k: v for k, v in tree(case).items() if k not in noise}
+    new_tree = {k: v for k, v in new_tree.items() if k not in noise}
+    if normalize is not None:
+        new_out, new_tree = normalize(new_out, new_tree)
+        old_out, old_tree = normalize(old_out, old_tree)
+    assert new_out == old_out
+    changed = {k: v for k, v in new_tree.items() if start.get(k) != v}
+    assert changed == {k: v for k, v in old_tree.items() if start.get(k) != v}
+    assert set(new_tree) == set(old_tree), "entries added or removed differ"
+    return new_out, changed
+
+
+def home_with(*named: str, sticky: str | None = None, root_config: str = "model: gpt-4o\n"):
+    """A prepare function: a root with config and SOUL.md, and each named profile with its own."""
+
+    def prepare(case: Path) -> None:
+        write(case / "h" / "config.yaml", root_config)
+        write(case / "h" / "SOUL.md", "root soul\n")
+        for name in named:
+            write(case / "h" / "profiles" / name / "config.yaml", f"model: m-{name}\n")
+            write(case / "h" / "profiles" / name / "SOUL.md", f"{name} soul\n")
+        if sticky:
+            write(case / "h" / "active_profile", sticky + "\n")
+
+    return prepare
+
+
+def tomb(case: Path, name: str, record: bytes) -> None:
+    write(case / "h" / "profiles" / ".deleted" / name, record)
+
+
+def home_where(*steps):
+    """A prepare function that runs `home_with` then each step on the case."""
+    base, rest = steps[0], steps[1:]
+
+    def prepare(case: Path) -> None:
+        base(case)
+        for step in rest:
+            step(case)
+
+    return prepare
+
+
+USE = {
+    "a profile": (home_with("work"), ["profile", "use", "work"]),
+    "typed in capitals": (home_with("work"), ["profile", "use", "  Work "]),
+    "default by name": (home_with("work", sticky="work"), ["profile", "use", "default"]),
+    "Default in capitals": (home_with("work", sticky="work"), ["profile", "use", "DEFAULT"]),
+    "missing": (home_with("work"), ["profile", "use", "nope"]),
+    "invalid": (home_with(), ["profile", "use", "Bad Name!"]),
+    "blank": (home_with(), ["profile", "use", "  "]),
+    "reserved": (home_with(), ["profile", "use", "hermes"]),
+    "half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                     ["profile", "use", "work"]),
+    "a shell with no identity": (home_where(home_with(), lambda c: (c / "h/profiles/ghost").mkdir(parents=True)),
+                                 ["profile", "use", "ghost"]),
+    "from inside a profile": (home_with("work", "coder"), ["-p", "coder", "profile", "use", "work"]),
+}
+
+
+@pytest.mark.parametrize("case", USE)
+def test_profile_use_matches_original(case: str, tmp_path: Path) -> None:
+    prepare, argv = USE[case]
+    both(tmp_path, prepare, argv)
+
+
+# Main's create also prints the outcome of installing the catalog's default plugins (here it fails: no network)
+# and crashes on a `model:` written as a string; create and rename leave its .env lock, a `good` config backup and
+# the Bot Desktop's start lock inside the profile. None of that is the verb itself (see the intended differences).
+MAIN_ONLY_LINES = ("⚠ default plugins:", "⚠ model inherit: 'str' object has no attribute 'get'")
+
+
+def without_main_internals(out: tuple, entries: Tree) -> tuple[tuple, Tree]:
+    stdout = "".join(line for line in out[0].splitlines(keepends=True) if not line.startswith(MAIN_ONLY_LINES))
+    kept = {k: v for k, v in entries.items()
+            if not re.fullmatch(r"h/profiles/[^/]+/(\.env\.lock|backups(/.*)?|bot-desktop(/start\.lock)?)", k)}
+    return (stdout, *out[1:]), kept
+
+
+def env_file(text: str, where: str = "h"):
+    return lambda case: write(case / where / ".env", text)
+
+
+KEYS = ("OPENAI_API_KEY=sk-1\nexport TELEGRAM_BOT_TOKEN=1:a\r\nSLACK_ALLOWED_USERS=u1\n"
+        "GATEWAY_ALLOW_ALL_USERS=true\n# note\n")
+CREATE = {
+    "plain, string model, keys and bots": (home_where(home_with(root_config="model: gpt-4o\n"), env_file(KEYS)),
+                                           ["profile", "create", "work"]),
+    "mapping model, no .env": (home_with(root_config="model:\n  default: x\n  provider: openai\n"),
+                               ["profile", "create", "Work", "--no-alias"]),
+    "no skills, a description": (home_where(home_with(), env_file("A=1\n")),
+                                 ["profile", "create", "work", "--no-alias", "--no-skills", "--description",
+                                  "  Does: things, well. "]),
+    "no credentials": (home_where(home_with(), env_file(KEYS)), ["profile", "create", "work", "--no-credentials"]),
+    "isolated auth with no logins anywhere": (home_with(), ["profile", "create", "work", "--isolated-auth"]),
+    "only bot lines in .env": (home_where(home_with(), env_file("DISCORD_BOT_TOKEN=x\n")),
+                               ["profile", "create", "work", "--no-alias"]),
+    "alias shadows a subcommand": (home_with(), ["profile", "create", "chat"]),
+    "alias shadows a system command": (home_with(), ["profile", "create", "ls"]),
+    "from inside a profile": (home_where(home_with("coder"), env_file("CODER_KEY=1\n", "h/profiles/coder")),
+                              ["-p", "coder", "profile", "create", "work", "--no-alias"]),
+    "no root config at all": (lambda case: None, ["profile", "create", "work", "--no-alias"]),
+    "taken": (home_with("work"), ["profile", "create", "work"]),
+    "half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                     ["profile", "create", "work"]),
+    "a shell with no identity": (home_where(home_with(), lambda c: (c / "h/profiles/work/skills").mkdir(parents=True)),
+                                 ["profile", "create", "work"]),
+    "a deleted name's empty shell": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n"),
+                                                lambda c: (c / "h/profiles/work").mkdir(parents=True)),
+                                     ["profile", "create", "work", "--no-alias"]),
+    "a deleted name": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n")),
+                       ["profile", "create", "work", "--no-alias"]),
+    "default": (home_with(), ["profile", "create", "Default"]),
+    "reserved": (home_with(), ["profile", "create", "sudo"]),
+    "invalid": (home_with(), ["profile", "create", "my work"]),
+    "blank": (home_with(), ["profile", "create", " "]),
+    "--no-skills with a clone": (home_with(), ["profile", "create", "work", "--clone", "--no-skills"]),
+    "--sync-imports alone": (home_with(), ["profile", "create", "work", "--sync-imports"]),
+    "--clone-channels alone": (home_with(), ["profile", "create", "work", "--clone-channels"]),
+    "blank --clone-from": (home_with(), ["profile", "create", "work", "--clone-from", " "]),
+    "--no-credentials with a clone": (home_with(), ["profile", "create", "work", "--clone", "--no-credentials"]),
+}
+
+
+@pytest.mark.parametrize("case", CREATE)
+def test_profile_create_matches_original(case: str, tmp_path: Path) -> None:
+    prepare, argv = CREATE[case]
+    both(tmp_path, prepare, argv, normalize=without_main_internals)
+
+
+def test_profile_create_wrapper_names_the_hermes_on_path(tmp_path: Path) -> None:
+    """The wrapper runs the `hermes` PATH finds, and with ~/.local/bin on PATH there is no PATH hint."""
+    case = tmp_path / "case"
+    path = f"{case / 'w' / 'bin'}:{case / 'u' / '.local' / 'bin'}:/usr/bin:/bin"
+
+    def prepare(case: Path) -> None:
+        home_with()(case)
+        write(case / "w" / "bin" / "hermes", "#!/bin/sh\n")
+        (case / "w" / "bin" / "hermes").chmod(0o755)
+
+    both(tmp_path, prepare, ["profile", "create", "work"], env={"PATH": path}, normalize=without_main_internals)
+
+
+def wrapper(alias: str, profile: str):
+    def make(case: Path) -> None:
+        write(case / "u" / ".local" / "bin" / alias, f'#!/bin/sh\nexec hermes -p {profile} "$@"\n')
+        (case / "u" / ".local" / "bin" / alias).chmod(0o755)
+
+    return make
+
+
+def skills(name: str, *paths: str):
+    """Skill files under a profile's skills/ (`h` alone for the root)."""
+    def make(case: Path) -> None:
+        for path in paths:
+            write(case / "h" / ("" if name == "default" else f"profiles/{name}") / "skills" / path, "x\n")
+
+    return make
+
+
+def meta(name: str, text: str):
+    return lambda case: write(case / "h" / ("" if name == "default" else f"profiles/{name}") / "profile.yaml", text)
+
+
+SKILLS = ("a/one/SKILL.md", "a/one/references/SKILL.md", "b/two/SKILL.md", ".git/x/SKILL.md", "node_modules/y/SKILL.md")
+DIST = "name: kit\nversion: 2\nsource: https://example.com/kit.git\n"
+MANAGE = {
+    "delete, confirmed by flag": (home_where(home_with("work", "coder", sticky="work"), wrapper("work", "work"),
+                                            skills("work", *SKILLS)), ["profile", "delete", "work", "-y"]),
+    "delete, typed confirmation": (home_with("work"), ["profile", "delete", "work"], "work\n"),
+    "delete, wrong confirmation": (home_with("work"), ["profile", "delete", "work"], "nope\n"),
+    "delete, no answer": (home_with("work"), ["profile", "delete", "work"]),
+    "delete a distribution": (home_where(home_with("work"), lambda c: write(c / "h/profiles/work/distribution.yaml",
+                                                                            DIST)),
+                              ["profile", "delete", "Work", "--yes"]),
+    "delete half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                            ["profile", "delete", "work", "-y"]),
+    "delete a shell": (home_where(home_with(), lambda c: (c / "h/profiles/ghost/x").mkdir(parents=True)),
+                       ["profile", "delete", "ghost", "-y"]),
+    "delete missing": (home_with(), ["profile", "delete", "nope", "-y"]),
+    "delete default": (home_with(), ["profile", "delete", "DEFAULT", "-y"]),
+    "delete reserved": (home_with(), ["profile", "delete", "root", "-y"]),
+    "delete the profile it runs in": (home_with("work"), ["-p", "work", "profile", "delete", "work", "-y"]),
+    "show": (home_where(home_with("work"), wrapper("w2", "work"), skills("work", *SKILLS),
+                        meta("work", "display_name: Wörk\n")), ["profile", "show", "work"]),
+    "show typed in capitals": (home_where(home_with("work"), meta("work", "display_name: work\n")),
+                               ["profile", "show", "WORK"]),
+    "show default": (home_where(home_with(root_config="model: {model: m, provider: p}\n"), skills("default", *SKILLS)),
+                     ["profile", "show", "default"]),
+    "show a distribution, no .env": (home_where(home_with("work"),
+                                                lambda c: write(c / "h/profiles/work/distribution.yaml", DIST),
+                                                lambda c: (c / "h/profiles/work/SOUL.md").unlink()),
+                                     ["profile", "show", "work"]),
+    "show missing": (home_with(), ["profile", "show", "nope"]),
+    "show invalid": (home_with(), ["profile", "show", "No Way"]),
+    "show half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                          ["profile", "show", "work"]),
+    "alias": (home_with("work"), ["profile", "alias", "work"]),
+    "alias, custom name": (home_with("work"), ["profile", "alias", "work", "--name", "wk"]),
+    "alias, invalid name": (home_with("work"), ["profile", "alias", "Work"]),
+    "alias, collides": (home_with("work"), ["profile", "alias", "work", "--name", "config"]),
+    "alias, missing profile": (home_with(), ["profile", "alias", "nope"]),
+    "alias remove": (home_where(home_with("work"), wrapper("work", "work")), ["profile", "alias", "work", "--remove"]),
+    "alias remove, none": (home_with("work"), ["profile", "alias", "work", "--remove"]),
+    "alias remove, orphan": (home_where(home_with(), wrapper("gone", "gone")),
+                             ["profile", "alias", "gone", "--remove"]),
+    "alias remove, nothing at all": (home_with(), ["profile", "alias", "gone", "--remove"]),
+    "alias remove custom, no profile": (home_with(), ["profile", "alias", "gone", "--remove", "--name", "g"]),
+    "describe, none set": (home_with("work"), ["profile", "describe", "work"]),
+    "describe, auto tag": (home_where(home_with("work"), meta("work", "description: W.\ndescription_auto: true\n")),
+                           ["profile", "describe", "work"]),
+    "describe --text": (home_where(home_with("work"), meta("work", "display_name: W\ndescription: old\n")),
+                        ["profile", "describe", "work", "--text", "  " + "Long words here " * 8]),
+    "describe default --text": (home_with(), ["profile", "describe", "default", "--text", "Root: yes"]),
+    "describe missing": (home_with(), ["profile", "describe", "nope"]),
+    "describe missing --text": (home_with(), ["profile", "describe", "nope", "--text", "x"]),
+    "describe invalid": (home_with(), ["profile", "describe", "a b"]),
+    "describe, no name": (home_with(), ["profile", "describe"]),
+    "describe --all alone": (home_with(), ["profile", "describe", "--all"]),
+    "describe --text and --auto": (home_with("work"), ["profile", "describe", "work", "--text", "x", "--auto"]),
+    "rename": (home_where(home_with("work", sticky="work"), wrapper("work", "work"),
+                          meta("work", "previous_names:\n  - old\n  - ''\n")),
+               ["-p", "default", "profile", "rename", "work", "Job"]),  # -p: main's startup writes the sticky home
+    "rename, alias collides": (home_with("work"), ["profile", "rename", "work", "cron"]),
+    "rename onto a taken name": (home_with("work", "job"), ["profile", "rename", "work", "job"]),
+    "rename onto a half-deleted name": (home_where(home_with("work", "job"), lambda c: tomb(c, "job", b"incomplete\n")),
+                                        ["profile", "rename", "work", "job"]),
+    "rename missing": (home_with(), ["profile", "rename", "nope", "job"]),
+    "rename to default": (home_with("work"), ["profile", "rename", "work", "default"]),
+    "rename to invalid": (home_with("work"), ["profile", "rename", "work", "a/b"]),
+    "rename default": (home_where(home_with(), meta("default", "description: d\n")),
+                       ["profile", "rename", "default", "  My Hermes "]),
+    "rename default, blank": (home_with(), ["profile", "rename", "Default", " "]),
+    "rename default, too long": (home_with(), ["profile", "rename", "default", "x" * 65]),
+    "rename a half-deleted profile": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                                      ["profile", "rename", "work", "job"]),
+}
+
+
+@pytest.mark.parametrize("case", MANAGE)
+def test_profile_manage_verbs_match_original(case: str, tmp_path: Path) -> None:
+    prepare, argv, *stdin = MANAGE[case]
+    both(tmp_path, prepare, argv, stdin=stdin[0] if stdin else "", normalize=without_main_internals)
+
+
+# --- export and import: their cases go below this line -------------------------------------------------
+
+
+def archive_of(path: Path, entries: list[tuple]) -> None:
+    """A .tar.gz with *entries*: (name, kind, payload, mode); kind is file, dir, sym, hard or fifo."""
+    import io
+    import tarfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    kinds = {"file": tarfile.REGTYPE, "dir": tarfile.DIRTYPE, "sym": tarfile.SYMTYPE, "hard": tarfile.LNKTYPE,
+             "fifo": tarfile.FIFOTYPE}
+    with tarfile.open(path, "w:gz") as archive:
+        for name, kind, payload, mode in entries:
+            info = tarfile.TarInfo(name)
+            info.type, info.mode = kinds[kind], mode
+            if kind == "file":
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            else:
+                info.linkname = payload
+                archive.addfile(info)
+
+
+def archive_in_w(name: str, entries: list[tuple]):
+    return lambda case: archive_of(case / "w" / name, entries)
+
+
+def files(base: str, spec: dict[str, str | bytes]):
+    """A prepare step writing *spec* (relative path -> content; content `->x` makes a link to x)."""
+
+    def step(case: Path) -> None:
+        for relative, content in spec.items():
+            path = case / base / relative
+            if isinstance(content, str) and content.startswith("->"):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.symlink_to(content[2:].replace("<case>", str(case)))
+            else:
+                write(path, content)
+
+    return step
+
+
+def fifo(relative: str):
+    return lambda case: os.mkfifo(case / relative)
+
+
+def skeleton(case: Path) -> None:
+    """The dirs main's startup makes in the root, already there (so the archive of the root agrees)."""
+    for name in ("cron", "memories", "sessions", "skills"):
+        (case / "h" / name).mkdir(exist_ok=True)
+        (case / "h" / name).chmod(0o700)
+    (case / "h").chmod(0o700)
+
+
+# A named profile holding every kind of entry an export leaves out, and the ones it keeps.
+EXCLUDED = {
+    ".env": "OPENAI_API_KEY=sk-x\n", "auth.json": "{}", "auth.json.bak": "{}", ".env.bak2": "A=1\n",
+    "config.yaml.bak.1": "model: old\n", "config.yaml.note": "password: hunter2hunter2\n",
+    "mcp-tokens/t.json": "{}", "Platforms/Pairing/p.json": "{}", "platforms/other.json": "{}",
+    "home/.gitconfig": "[user]\n", "cache/x": "c", "installs/x": "i", "tools/x": "t",
+    "skills/s/SKILL.md": "s\n", "skills/s/.ssh/id": "k", "skills/s/.config/gh/hosts.yml": "g\n",
+    "skills/s/.config/other.yml": "o\n", "skills/s/auth.json": "{}", "skills/s/.env": "B=2\n",
+    "skills/s/__pycache__/m.pyc": b"\0", "skills/s/m.pyc": b"\0", "skills/s/run.sock": "", "skills/s/w.tmp": "",
+    "logs/agent.log": "line\n", "state.db": b"SQLite", "sessions/s.json": "{}", "memories/MEMORY.md": "m\n",
+    "bws_cache.json": "{}", "gateway-connections.json.1": "{}", "webapp/x": "w", "package.json": "{}",
+    "link-in": "->SOUL.md", "link-abs-in": "-><case>/h/profiles/work/memories/MEMORY.md",
+    "link-out": "->/etc/hostname", "link-dangling": "->nowhere",
+}
+DEFAULT_EXCLUDED = {
+    ".env": "A=1\n", "auth.json": "{}", "state.db": b"SQLite", "logs/a.log": "l\n", "random-dir/f": "f\n",
+    "notes.txt": "n\n", "package.json": "{}", "todo.json": "[]", "cache/x": "c", "skills/s/SKILL.md": "s\n",
+    "skills/s/package.json": "{}", "skills/s/package-lock.json": "{}", "skills/s/.env": "B=1\n",
+    "skills/s/.ssh/id": "k", "memories/USER.md": "u\n", "plugins/p/plugin.yaml": "name: p\n",
+    "mcp-tokens/t.json": "{}", "scripts/run.sh": "echo\n", "profiles/coder/config.yaml": "model: c\n",
+}
+# Secrets every scrub masks the same way in both trees.
+SECRETS = {
+    "config.yaml": "model: m\npassword: hunter2hunter2\nkeys:\n  OPENAI_API_KEY: plain-value-123456\n",
+    "skills/s/notes.md": "export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz123456\ncall +14155552671\n",
+    "skills/s/vault.json": '{"a": {"encoding": "plain", "value": "s3cret"}, "b": [{"encoding": "x", "value": ""}]}',
+    "skills/s/plain.json": '{"a": 1}', "skills/s/.env.example": "TOKEN=abcdefghijklmnop\n",
+    ".cursorrules": "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n",
+    "skills/s/crlf.txt": "password: hunter2hunter2\r\nok\r\n", "skills/s/clean.txt": "nothing\r\n",
+    "skills/s/bin.dat": "password: hunter2hunter2\n", "skills/s/latin.txt": b"password: \xff\xfe\n",
+    "skills/s/linked.md": "->../../SOUL.md", "SOUL.md": "my token is sk-abcdefghijklmnopqrstuvwxyz123456\n",
+}
+
+
+def unstamped_temp(out: tuple, entries: Tree) -> tuple[tuple, Tree]:
+    """The random name of the temp file an export writes before renaming it into place."""
+    return tuple(re.sub(r"\.archive_\w{8}\.", ".archive_<rand>.", s) if isinstance(s, str) else s
+                 for s in out), entries
+
+
+EXPORT = {
+    "a named profile to the managed folder": (home_with("work"), ["profile", "export", "work"]),
+    "a named profile with -o": (home_with("work"), ["profile", "export", "work", "-o", "out.tgz"]),
+    "-o naming .tar.gz in a subfolder": (home_where(home_with("work"), lambda c: (c / "w/sub").mkdir()),
+                                         ["profile", "export", "work", "-o", "./sub/x.tar.gz"]),
+    "-o into a missing folder": (home_with("work"), ["profile", "export", "work", "-o", "nope/x.tgz"]),
+    "-o over an existing file": (home_where(home_with("work"),
+                                            archive_in_w("out.tar.gz", [("x/a", "file", b"a", 0o644)])),
+                                 ["profile", "export", "work", "-o", "out.tar.gz"]),
+    "typed in capitals": (home_with("work"), ["profile", "export", " Work "]),
+    "default to the managed folder": (home_where(home_with(), skeleton), ["profile", "export", "default"]),
+    "DEFAULT with -o": (home_where(home_with(), skeleton), ["profile", "export", "DEFAULT", "-o", "d.tgz"]),
+    "from inside a profile": (home_with("work", "coder"), ["-p", "coder", "profile", "export", "work"]),
+    "missing": (home_with("work"), ["profile", "export", "nope"]),
+    "missing, with -o": (home_with("work"), ["profile", "export", "nope", "-o", "x.tgz"]),
+    "invalid": (home_with(), ["profile", "export", "Bad Name!"]),
+    "blank": (home_with(), ["profile", "export", "  "]),
+    "reserved": (home_with(), ["profile", "export", "hermes"]),
+    "half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                     ["profile", "export", "work"]),
+    "deleted": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n")), ["profile", "export", "work"]),
+    "a shell with no identity": (home_where(home_with(), files("h/profiles/ghost", {"notes.txt": "n\n"})),
+                                 ["profile", "export", "ghost", "-o", "g.tgz"]),
+    "what a named export leaves out": (home_where(home_with("work"), files("h/profiles/work", EXCLUDED)),
+                                       ["profile", "export", "work", "-o", "out.tgz"]),
+    "what a default export leaves out": (home_where(home_with("work"), skeleton, files("h", DEFAULT_EXCLUDED)),
+                                         ["profile", "export", "default", "-o", "out.tgz"]),
+    "secrets masked in a named export": (home_where(home_with("work"), files("h/profiles/work", SECRETS)),
+                                         ["profile", "export", "work", "-o", "out.tgz"]),
+    "secrets masked in a default export": (home_where(home_with(), skeleton, files("h", SECRETS)),
+                                           ["profile", "export", "default", "-o", "out.tgz"]),
+    "the root inside a Git checkout": (home_where(home_with("work"), lambda c: (c / "h" / ".git").mkdir()),
+                                       ["profile", "export", "work"]),
+    "the managed folder is a link": (home_where(home_with("work"), lambda c: (c / "w" / "elsewhere").mkdir(),
+                                                files("h", {"profile-exports": "-><case>/w/elsewhere"})),
+                                     ["profile", "export", "work"]),
+}
+
+
+@pytest.mark.parametrize("case", EXPORT)
+def test_profile_export_matches_original(case: str, tmp_path: Path) -> None:
+    prepare, argv = EXPORT[case]
+    both(tmp_path, prepare, argv, normalize=unstamped_temp)
+
+
+def test_profile_export_skips_a_fifo(tmp_path: Path) -> None:
+    """A FIFO (which no copy can take, so `both` cannot snapshot it) is left out of the archive, and the export
+    goes on. Each tree runs on its own freshly built case at the same path."""
+    import shutil
+
+    prepare = home_where(home_with("work"), files("h/profiles/work", {"skills/s/SKILL.md": "s\n"}),
+                         fifo("h/profiles/work/skills/s/pipe"), fifo("h/profiles/work/pipe"))
+    seen = []
+    for new in (True, False):
+        case = tmp_path / "case"
+        shutil.rmtree(case, ignore_errors=True)
+        for part in ("h", "u", "w"):
+            (case / part).mkdir(parents=True)
+        prepare(case)
+        out = run_in(case, ["profile", "export", "work", "-o", "out.tgz"], new)
+        seen.append((out, members((case / "w" / "out.tar.gz").read_bytes())))
+    assert seen[0] == seen[1]
+    assert seen[0][0][2] == 0
+
+
+@pytest.mark.xfail(strict=True, reason="hermes.core.redact masks a vendor token under a secret-named YAML key by "
+                   "its head and tail (`sk-pro...1234`); main masks the whole value (`***`)")
+def test_profile_export_masks_a_vendor_key_under_a_secret_field(tmp_path: Path) -> None:
+    prepare = home_where(home_with("work"), files("h/profiles/work", {
+        "config.yaml": "model: m\napi_key: sk-proj-abcdefghijklmnopqrstuvwx1234\n"}))
+    both(tmp_path, prepare, ["profile", "export", "work", "-o", "out.tgz"])
+
+
+def exported(name: str = "work", extra: list[tuple] | None = None) -> list[tuple]:
+    """Members shaped like an export of *name*: modes to settle, a managed runtime, links inside."""
+    return [(f"{name}/", "dir", "", 0o755), (f"{name}/config.yaml", "file", b"model: m\n", 0o666),
+            (f"{name}/.env", "file", b"A=1\n", 0o644), (f"{name}/SOUL.md", "file", b"soul\n", 0o640),
+            (f"{name}/skills/s/SKILL.md", "file", b"s\n", 0o600), (f"{name}/installs/x", "file", b"i", 0o644),
+            (f"{name}/cache", "file", b"c", 0o644), (f"{name}/tools/", "dir", "", 0o755),
+            (f"{name}/soul-link", "sym", "SOUL.md", 0o777), (f"{name}/skills/up", "sym", "../SOUL.md", 0o777),
+            *(extra or [])]
+
+
+IMPORT = {
+    "an export": (home_where(home_with(), archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "with --name": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                    ["profile", "import", "w.tgz", "--name", "Mine"]),
+    "a root in capitals": (home_where(home_with(), archive_in_w("w.tgz", exported("Work"))),
+                           ["profile", "import", "w.tgz"]),
+    "members with no directory entries": (home_where(home_with(), archive_in_w("w.tgz", [
+        ("./p/a", "file", b"a", 0o777), ("p/d/b", "file", b"b", 0o600)])), ["profile", "import", "w.tgz"]),
+    "a .env that is a link": (home_where(home_with(), archive_in_w("w.tgz", [
+        ("p/real", "file", b"A=1\n", 0o644), ("p/.env", "sym", "real", 0o777)])), ["profile", "import", "w.tgz"]),
+    "name taken": (home_where(home_with("work"), archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "name half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n"),
+                                     archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "a deleted name": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n"),
+                                  archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "a deleted name's empty shell": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n"),
+                                                lambda c: (c / "h/profiles/work").mkdir(parents=True),
+                                                archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "a shell with no identity": (home_where(home_with(), files("h/profiles/work", {"notes.txt": "n"}),
+                                            archive_in_w("w.tgz", exported())), ["profile", "import", "w.tgz"]),
+    "a default archive": (home_where(home_with(), archive_in_w("d.tgz", exported("default"))),
+                          ["profile", "import", "d.tgz"]),
+    "--name default": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                       ["profile", "import", "w.tgz", "--name", "Default"]),
+    "--name reserved": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                        ["profile", "import", "w.tgz", "--name", "sudo"]),
+    "--name invalid": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                       ["profile", "import", "w.tgz", "--name", "my work"]),
+    "--name blank": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                     ["profile", "import", "w.tgz", "--name", " "]),
+    "an invalid root": (home_where(home_with(), archive_in_w("w.tgz", [("bad name/a", "file", b"a", 0o644)])),
+                        ["profile", "import", "w.tgz"]),
+    "missing archive": (home_with(), ["profile", "import", "./nope.tar.gz"]),
+    "a path that escapes": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/../../evil", "file", b"x", 0o644)]))), ["profile", "import", "w.tgz"]),
+    "an absolute path": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("/tmp/evil", "file", b"x", 0o644)]))), ["profile", "import", "w.tgz", "--name", "x"]),
+    "a Windows drive path": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("C:\\evil", "file", b"x", 0o644)]))), ["profile", "import", "w.tgz"]),
+    "a hard link": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/h", "hard", "work/SOUL.md", 0o644)]))), ["profile", "import", "w.tgz"]),
+    "a FIFO": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[("work/f", "fifo", "", 0o644)]))),
+               ["profile", "import", "w.tgz"]),
+    "a symlink out of the tree": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/s", "sym", "../../config.yaml", 0o777)]))), ["profile", "import", "w.tgz"]),
+    "an absolute symlink": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/s", "sym", "/etc/hostname", 0o777)]))), ["profile", "import", "w.tgz"]),
+    "a symlink back in by the root's name": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/s", "sym", "../work/SOUL.md", 0o777)]))), ["profile", "import", "w.tgz", "--name", "other"]),
+    "a symlink through a symlink": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/d", "sym", "skills", 0o777), ("work/d/x", "sym", "s", 0o777)]))), ["profile", "import", "w.tgz"]),
+    "two symlinks at one name": (home_where(home_with(), archive_in_w("w.tgz", exported(extra=[
+        ("work/s", "sym", "SOUL.md", 0o777), ("work/s", "sym", "config.yaml", 0o777)]))),
+        ["profile", "import", "w.tgz"]),
+    "two top folders": (home_where(home_with(), archive_in_w("w.tgz", [("a/x", "file", b"", 0o644),
+                                                                       ("b/y", "file", b"", 0o644)])),
+                        ["profile", "import", "w.tgz"]),
+    "two top folders with --name": (home_where(home_with(), archive_in_w("w.tgz", [("a/x", "file", b"", 0o644),
+                                                                                   ("b/y", "file", b"", 0o644)])),
+                                    ["profile", "import", "w.tgz", "--name", "work"]),
+    "only loose files, with --name": (home_where(home_with(), archive_in_w("w.tgz", [("x", "file", b"", 0o644)])),
+                                      ["profile", "import", "w.tgz", "--name", "work"]),
+    "an empty archive": (home_where(home_with(), archive_in_w("w.tgz", [])), ["profile", "import", "w.tgz"]),
+    "alias shadows a subcommand": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                                   ["profile", "import", "w.tgz", "--name", "chat"]),
+    "alias shadows a system command": (home_where(home_with(), archive_in_w("w.tgz", exported())),
+                                       ["profile", "import", "w.tgz", "--name", "ls"]),
+    "from inside a profile": (home_where(home_with("coder"), archive_in_w("w.tgz", exported())),
+                              ["-p", "coder", "profile", "import", "w.tgz"]),
+}
+
+
+@pytest.mark.parametrize("case", IMPORT)
+def test_profile_import_matches_original(case: str, tmp_path: Path) -> None:
+    prepare, argv = IMPORT[case]
+    both(tmp_path, prepare, argv)
+
+
+def test_profile_import_wrapper_names_the_hermes_on_path(tmp_path: Path) -> None:
+    """The wrapper an import writes runs the `hermes` PATH finds."""
+    case = tmp_path / "case"
+    path = f"{case / 'w' / 'bin'}:/usr/bin:/bin"
+
+    def prepare(case: Path) -> None:
+        home_with()(case)
+        archive_of(case / "w" / "w.tgz", exported())
+        write(case / "w" / "bin" / "hermes", "#!/bin/sh\n")
+        (case / "w" / "bin" / "hermes").chmod(0o755)
+
+    both(tmp_path, prepare, ["profile", "import", "w.tgz"], env={"PATH": path})
+
+
+def test_profile_round_trip_matches_original(tmp_path: Path) -> None:
+    """What one tree exports, the other imports to the same files."""
+    kept = {k: v for k, v in {**EXCLUDED, **SECRETS}.items() if k != "link-out"}  # import refuses absolute links
+    prepare = home_where(home_with("work"), files("h/profiles/work", kept))
+    case = tmp_path / "case"
+    for part in ("h", "u", "w"):
+        (case / part).mkdir(parents=True)
+    prepare(case)
+    assert run_in(case, ["profile", "export", "work", "-o", "a.tgz"], True)[2] == 0
+    archive = (case / "w" / "a.tar.gz").read_bytes()
+
+    def again(case: Path) -> None:
+        home_with()(case)
+        write(case / "w" / "a.tar.gz", archive)
+
+    (tmp_path / "again").mkdir()
+    both(tmp_path / "again", again, ["profile", "import", "a.tar.gz", "--name", "copy"])
+
+
+def test_profile_import_of_a_file_that_is_not_an_archive(tmp_path: Path) -> None:
+    """Deliberate difference: main dies with a `tarfile.ReadError` traceback on stderr; new code says why in
+    one line, as for every other refusal. Both exit 1 and write nothing."""
+    case = tmp_path / "case"
+    for part in ("h", "u", "w"):
+        (case / part).mkdir(parents=True)
+    home_with()(case)
+    write(case / "w" / "junk.tgz", "not an archive\n")
+    before = tree(case)
+    assert run_in(case, ["profile", "import", "junk.tgz"], True) == ("Error: not a gzip file\n", "", 1)
+    assert tree(case) == before
+    _, err, code = run_in(case, ["profile", "import", "junk.tgz"], False)
+    assert (code, "tarfile.ReadError: not a gzip file" in err) == (1, True)
+    assert not (case / "h" / "profiles").exists()

@@ -1,22 +1,22 @@
 """The one scan of `hermes` argv: which profile, which top-level command, whether help was asked.
 
 `scan()` is total: it never raises and never prints. It reads only the root's options and the
-top-level command names from the table root, so it costs nothing a legacy command would notice.
+top-level command names from the table root, so it imports no command's rows.
 
-The `-p`/`--profile` rules are the old entry's, kept exactly because users' scripts depend on
-them: the flag counts anywhere before `--` and before `mcp add ... --args` (whose argv belongs to
-the MCP server), `-p NAME` and `--profile NAME` take the value strip+casefold-ed when it matches
-the profile grammar, `--profile=NAME` takes it unchecked, and a `-p` value that cannot be a name
-is refused (exit 2) only when it comes before the command word and does not look like another
-tool's option (`no:xdist`, `--flag`). The command word is found with argparse's own rules for
-root options: exact flags, `--flag=value`, unique `--prefix` abbreviations, `-xVALUE` and short
-clusters, negative numbers and words with spaces as positionals.
+The `-p`/`--profile` rules are kept exactly because users' scripts depend on them: the flag
+counts anywhere before `--` and before `mcp add ... --args` (whose argv belongs to the MCP
+server). Every spelling goes through the kernel's one name parser (`ProfileId.parse`):
+`--profile=NAME` that is not a name is refused (exit 2); a `-p` value that is not one is refused
+only when it comes before the command word and does not look like another tool's option
+(`no:xdist`, `--flag`), else it stays in argv for argparse to report. The command word is found
+with argparse's own rules for root options: exact flags, `--flag=value`, unique `--prefix`
+abbreviations, `-xVALUE` and short clusters, negative numbers and words with spaces as positionals.
 """
 
 from __future__ import annotations
 
 import re
-from collections import namedtuple
+from typing import NamedTuple
 
 from hermes.cli import table
 from hermes.cli.spec import Arg
@@ -27,16 +27,14 @@ if TYPE_CHECKING:
 
 PROFILE_FLAGS: Final = ("--profile", "-p")
 SESSION_FLAGS: Final = frozenset({"-c", "--continue", "-r", "--resume"})
-_PROFILE_GRAMMAR: Final = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _NEGATIVE_NUMBER: Final = re.compile(r"^-\d+$|^-\d*\.\d+$")
 
 
-class Invocation(namedtuple("Invocation", "argv profile profile_refused command_path command_word rest "
-                                          "root_options help")):
+class Invocation(NamedTuple):
     """argv as the entry routes it.
 
-    `profile`: the `-p` value, canonical as the old entry made it, or None. `profile_refused`:
-    the old entry rejects this `-p` value with exit 2. `command_path`: the top-level command
+    `profile`: the `-p` value, canonical (stripped, lowercased), or None. `profile_refused`: a
+    `-p` value that cannot be a profile name, rejected with exit 2. `command_path`: the top-level command
     argparse will route to (an alias resolved to its name), or () when there is none or the word
     is not a built-in command (`command_word` keeps it). `rest`: argv without the `-p` flag,
     which is what argparse parses. `root_options`: root flags given before the command (they
@@ -44,10 +42,9 @@ class Invocation(namedtuple("Invocation", "argv profile profile_refused command_
     string it resolves to (`--mod` is `--model`, `-wz` is `-w`, `-z`). `help`: a token before `--`
     that argparse may read as help."""
 
-    __slots__ = ()
     argv: tuple[str, ...]
     profile: str | None
-    profile_refused: bool
+    profile_refused: str | None
     command_path: tuple[str, ...]
     command_word: str | None
     rest: tuple[str, ...]
@@ -56,7 +53,7 @@ class Invocation(namedtuple("Invocation", "argv profile profile_refused command_
 
     @property
     def session_flags(self) -> bool:
-        """-c/-r name a session; the old entry joins the words after them using plugin data."""
+        """-c/-r name a session to resume in the chat REPL."""
         return any(token in SESSION_FLAGS for token in self.argv)
 
 
@@ -84,8 +81,18 @@ def _inside_mcp_add_args(argv: list[str], index: int) -> bool:
     return True
 
 
-def scan_profile(argv: list[str], arity: dict[str, str]) -> tuple[str | None, int, int | None, bool]:
-    """(profile, tokens consumed, index, refused), exactly as the old entry's pre-scan chose."""
+def _profile_name(raw: str) -> str | None:
+    """The canonical profile name *raw* spells, by the kernel's one name parser, or None."""
+    from hermes.core.home import InvalidProfileName, ProfileId
+
+    try:
+        return ProfileId.parse(raw).name
+    except InvalidProfileName:
+        return None
+
+
+def scan_profile(argv: list[str], arity: dict[str, str]) -> tuple[str | None, int, int | None, str | None]:
+    """(profile, tokens consumed, index, refused) for the `-p`/`--profile` flag in *argv*."""
     i, saw_command = 0, False
     while i < len(argv):
         arg = argv[i]
@@ -93,20 +100,22 @@ def scan_profile(argv: list[str], arity: dict[str, str]) -> tuple[str | None, in
             break
         if arg in PROFILE_FLAGS and i + 1 < len(argv):
             raw = argv[i + 1]
-            value = raw.strip().casefold()
-            if _PROFILE_GRAMMAR.match(value):
-                return value, 2, i, False
+            name = _profile_name(raw)
+            if name is not None:
+                return name, 2, i, None
             refused = not saw_command and not (raw.startswith("-") or ":" in raw)
-            return None, 0, None, refused
+            return None, 0, None, raw if refused else None
         if arg.startswith("--profile="):
-            return arg.split("=", 1)[1].strip().casefold(), 1, i, False
+            raw = arg.split("=", 1)[1]
+            name = _profile_name(raw)
+            return (name, 1, i, None) if name is not None else (None, 0, None, raw)
         kind = arity.get(arg)
         takes_value = "=" not in arg and i + 1 < len(argv) and (
             kind == "1" or (kind == "?" and not argv[i + 1].startswith("-")))
         if not takes_value and not arg.startswith("-"):
             saw_command = True
         i += 2 if takes_value else 1
-    return None, 0, None, False
+    return None, 0, None, None
 
 
 def _is_positional(token: str, arity: dict[str, str]) -> bool:

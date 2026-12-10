@@ -1,10 +1,4 @@
-"""`hermes update` and its subcommands.
-
-Written once from the original argparse tree by scripts/cli/extract_command_table.py; edited by
-hand since. One C(...) per command path: its row in the parent's list, the parser's keywords, the
-add_argument calls in order (A), the subparsers action at its position (S), set_defaults data and
-the handler (LEGACY unless named).
-"""
+"""`hermes update`: its command paths, in the order its help lists them."""
 
 from hermes.cli.spec import A, C, T
 
@@ -25,9 +19,9 @@ NODES = (
         A('--switch-branch', action='store_true', help='With updates.parked_branch_strategy: update_in_place configured, override it for this run: switch to the update target and update THERE instead of merging the target into the checked-out branch. The branch is left exactly as it was — no merge commit is written into its history. Use on long-lived feature branches where an update-driven merge commit would pollute the branch. No effect under the default strategy (switch), which already switches. Still refuses to touch a dirty tree.'),
         A('--force', action='store_true', help='Linux/macOS: stop every gateway this update owns NOW instead of waiting for in-flight work to finish: running turns are interrupted, background subagents and tool/background processes are stopped (anything still alive after ~12s is killed), then the update runs and the gateways restart on the new code. Choose it when starting the update; it cannot interrupt another update that is already waiting. Windows: proceed when another hermes.exe is detected (the Windows pause keeps its drain). Does NOT bypass the Windows venv-process guard (see --force-venv).'),
         A('--force-venv', action='store_true', help='Windows: mutate the venv even while other processes are running from its interpreter (desktop backend, gateway, terminals). Those processes keep native .pyd files locked, so the dependency sync will likely fail partway and strand the install half-updated. Use only if you know the detected holders are false positives.'),
-        A('--set-channel', type=T('hermes_cli.release_channels:validate_name'), help="Persist the update channel for THIS install (recorded per install in config.yaml under update.installs). Names are resolved from the release archive, not a built-in list. Official source checkouts default to 'stable' (the latest published vX.Y.Z release, exact commit); 'main' follows the source branch. Package channels are baked into their identities.", metavar='CHANNEL'),
+        A('--set-channel', type=T('hermes.cli.types:validate_name'), help="Persist the update channel for THIS install (recorded per install in config.yaml under update.installs). Names are resolved from the release archive, not a built-in list. Official source checkouts default to 'stable' (the latest published vX.Y.Z release, exact commit); 'main' follows the source branch. Package channels are baked into their identities.", metavar='CHANNEL'),
         A('--install-id', action='store_true', help="Print this install's id and path (the id keys its per-install channel record in config.yaml) and exit."),
-        A('--channel', type=T('hermes_cli.release_channels:validate_name'), help="Track CHANNEL for this run only (transient override; --set-channel persists). 'stable' and 'canary' select published releases, 'main' the branch tip. Source installs only.", metavar='CHANNEL'),
+        A('--channel', type=T('hermes.cli.types:validate_name'), help="Track CHANNEL for this run only (transient override; --set-channel persists). 'stable' and 'canary' select published releases, 'main' the branch tip. Source installs only.", metavar='CHANNEL'),
         A('--no-gateway-restart', action='store_true', help='Update code and dependencies but defer the fleet restart. Use for updates running inside a gateway cgroup, then restart gateways separately.'),
     )),
 )
