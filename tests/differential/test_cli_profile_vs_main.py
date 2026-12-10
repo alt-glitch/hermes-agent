@@ -257,18 +257,43 @@ Tree = dict[str, tuple]
 
 
 def tree(case: Path) -> Tree:
-    """Every entry under *case*: kind, mode and content (a link's target; an archive's members)."""
+    """Every entry under *case*: kind, mode and content (a link's target; an archive's members; a
+    `state.db`'s identity rows, its sidecars left out)."""
     found: Tree = {}
     for path in sorted(case.rglob("*")):
         key = re.sub(STAMP, "<stamp>", str(path.relative_to(case)))
+        if path.name in ("state.db-wal", "state.db-shm"):
+            continue
         if path.is_symlink():
             found[key] = ("link", os.readlink(path))
         elif path.is_dir():
             found[key] = ("dir", path.stat().st_mode & 0o777)
+        elif path.name == "state.db" and path.read_bytes().startswith(b"SQLite format 3\0"):
+            found[key] = ("file", path.stat().st_mode & 0o777, identity_rows(path))
         else:
             data = path.read_bytes()
             found[key] = ("file", path.stat().st_mode & 0o777, members(data) if path.name.endswith(".tar.gz") else data)
     return found
+
+
+# What a profile's identity is in a state.db. A table main creates on open and leaves empty is not a row.
+IDENTITY_ROWS = {"sessions": "id, session_key, profile_name, origin_json", "gateway_routing": "*",
+                 "gateway_heartbeats": "*", "state_meta": "*",
+                 "delivery_obligations": "obligation_id, session_key, state, adapter_profile",
+                 "telegram_dm_topic_mode": "profile_name, chat_id", "telegram_dm_topic_bindings": "*"}
+
+
+def identity_rows(path: Path) -> tuple:
+    import sqlite3
+
+    conn = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)
+    try:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        dumped = ((t, tuple(sorted(map(repr, conn.execute(f"SELECT {c} FROM {t}"))))) for t, c in IDENTITY_ROWS.items()
+                  if t in tables)
+        return tuple((t, rows) for t, rows in dumped if rows)
+    finally:
+        conn.close()
 
 
 def members(data: bytes) -> tuple:
@@ -571,6 +596,195 @@ MANAGE = {
 def test_profile_manage_verbs_match_original(case: str, tmp_path: Path) -> None:
     prepare, argv, *stdin = MANAGE[case]
     both(tmp_path, prepare, argv, stdin=stdin[0] if stdin else "", normalize=without_main_internals)
+
+
+# --- delete and rename of homes with session state ---------------------------------------------------------
+#
+# Each state.db is a real v36 file (new code's schema) holding the profile's identity in every shape: owner tags,
+# the `agent:<name>:` namespace, origins, routing entries, receipts in state_meta (one with a credential reference
+# its old path stamped), delivery obligations, and the topic tables the gateway creates lazily. Checkpoint stores
+# are made by main's own checkpoint code, so their layout is the one users have.
+
+TOPIC_DDL = (
+    "CREATE TABLE telegram_dm_topic_mode (profile_name TEXT NOT NULL DEFAULT 'default', chat_id TEXT NOT NULL, "
+    "user_id TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, activated_at REAL NOT NULL, updated_at REAL NOT NULL, "
+    "has_topics_enabled INTEGER, allows_users_to_create_topics INTEGER, capability_checked_at REAL, "
+    "intro_message_id TEXT, pinned_message_id TEXT, PRIMARY KEY (profile_name, chat_id))",
+    "CREATE TABLE telegram_dm_topic_bindings (profile_name TEXT NOT NULL DEFAULT 'default', chat_id TEXT NOT NULL, "
+    "thread_id TEXT NOT NULL, user_id TEXT NOT NULL, session_key TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES "
+    "sessions(id) ON DELETE CASCADE, managed_mode TEXT NOT NULL DEFAULT 'auto', linked_at REAL NOT NULL, "
+    "updated_at REAL NOT NULL, PRIMARY KEY (profile_name, chat_id, thread_id))",
+)
+
+
+def state_db(home: str, name: str = "work", *, lazy: bool = False, collide: str | None = None):
+    """A prepare step: `h/<home>/state.db` holding profile *name*'s identity (and another profile's rows);
+    *lazy* adds the telegram topic tables (made on a /topic opt-in) and delivery obligations."""
+
+    def step(case: Path) -> None:
+        import sqlite3
+
+        from hermes.store.sessions import open_state
+
+        where = case / "h" / home
+        where.mkdir(parents=True, exist_ok=True)
+        open_state(where).close()
+        own = str(case / "h" / "profiles" / name)
+        conn = sqlite3.connect(where / "state.db", isolation_level=None)
+        ns, other = f"agent:{name}:", "agent:coder:"
+        for sid, key, owner, origin in (("s1", ns + "telegram:dm:1", name, {"profile": name, "chat": 1}),
+                                        ("s2", other + "cli:x", "coder", {"profile": "coder"}),
+                                        ("s3", None, name, None), ("s4", "agent:workshop:x", "workshop", None)):
+            conn.execute("INSERT INTO sessions (id, source, session_key, profile_name, origin_json, started_at) "
+                         "VALUES (?, 'telegram', ?, ?, ?, 1.0)", (sid, key, owner, origin and json.dumps(origin)))
+        for key in (ns + "telegram:dm:1", ns + "slack:c:2", other + "x"):
+            entry = {"session_key": key, "origin": {"profile": key.split(":")[1]}, "n": 1}
+            conn.execute("INSERT INTO gateway_routing VALUES ('', ?, ?, 1.0)", (key, json.dumps(entry)))
+        if collide:
+            conn.execute("INSERT INTO gateway_routing VALUES ('', ?, '{}', 1.0)", (f"agent:{collide}:telegram:dm:1",))
+        conn.execute("INSERT INTO gateway_routing VALUES ('s', ?, 'not json', 1.0)", (ns + "raw",))
+        conn.executemany("INSERT INTO gateway_heartbeats VALUES (?, 1, 1.0, 1.0, ?, 'h')", [("b1", name), ("b2", "x")])
+        reference = "profile-config-v1:" + json.dumps({"home": own, "profile": own, "fp": "f"}, sort_keys=True)
+        meta = {"gateway.api.binding.v1.a": {"route": ns + "api:1", "entry": {"session_key": ns + "api:1"},
+                                              "profile_id": own},
+                "gateway.api.binding.v1.b": "[1]",
+                "gateway.local_policy.v1:p": {"route": ns + "p", "policy": {"config_secret_ref": reference},
+                                              "entry": {"origin": {"profile": name}}, "lineage": []}}
+        for key, value in meta.items():
+            conn.execute("INSERT INTO state_meta VALUES (?, ?)", (key, value if isinstance(value, str) else
+                                                                  json.dumps(value)))
+        if lazy:
+            for ddl in TOPIC_DDL:
+                conn.execute(ddl)
+            conn.execute("INSERT INTO telegram_dm_topic_mode VALUES (?, '1', 'u', 1, 1.0, 1.0, 1, 1, 1.0, '', '')",
+                         (name,))
+            conn.execute("INSERT INTO telegram_dm_topic_bindings VALUES (?, '1', 't', 'u', ?, 's1', 'auto', 1.0, 1.0)",
+                         (name, ns + "telegram:dm:1"))
+            for oid, key, state, adapter in (("o1", ns + "telegram:dm:1", "pending", None),
+                                             ("o2", other + "x", "pending", name),
+                                             ("o3", ns + "y", "delivered", None), ("o4", other + "z", "pending", "c")):
+                conn.execute("INSERT INTO delivery_obligations VALUES (?, ?, 'telegram', '1', NULL, 'hi', ?, 0, 1.0, "
+                             "1.0, NULL, NULL, NULL, ?)", (oid, key, state, adapter))
+        conn.close()
+
+    return step
+
+
+def checkpoints(profile: str, *workdirs: str):
+    """A prepare step: main's checkpoint code takes one snapshot of each working directory (relative to the
+    case) in *profile*'s store and records one write in it."""
+    script = ("import sys\nfrom agent.checkpoints.manager import CheckpointManager\n"
+              "m = CheckpointManager(enabled=True)\nfor wd in sys.argv[1:]:\n    m.new_turn()\n"
+              "    assert m.ensure_checkpoint(wd, 'test')\n"
+              "    m.record_agent_write(wd + '/a.txt')\n")
+
+    def step(case: Path) -> None:
+        from main_tree import venv
+
+        dirs = [case / d for d in workdirs]
+        for d in dirs:
+            write(d / "a.txt", "a\n")
+        extra = environment()
+        env = dict(CAPTURE, HOME=str(case / "u"), HERMES_HOME=str(case / "h" / "profiles" / profile),
+                   **{k: extra[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
+        subprocess.run([str(venv() / "bin" / "python"), "-c", script, *map(str, dirs)], env=env, cwd=CHECKOUT,
+                       check=True, capture_output=True, timeout=120)
+
+    return step
+
+
+def without_store_internals(out: tuple, entries: Tree) -> tuple[tuple, Tree]:
+    """Main's store caches its column lists and makes a state.db owner-only whenever it opens one (the store's
+    concern, not the verb's); a checkpoint project records the inode of its working directory's parent, which
+    differs between the two copies of the case."""
+    out, entries = without_main_internals(out, entries)
+    kept = {}
+    for key, value in entries.items():
+        if re.fullmatch(r"h(/profiles/[^/]+)?/cache(/schema_columns\.json)?", key):
+            continue
+        if key.endswith("state.db"):
+            value = (value[0], 0, value[2])
+        if "/checkpoints/store/projects/" in key and value[0] == "file":
+            value = (*value[:2], re.sub(rb'"workdir_parent_ino": \d+', b'"workdir_parent_ino": 0', value[2]))
+        kept[key] = value
+    return out, kept
+
+
+IDENTITY = {
+    "delete, the root's state.db": (home_where(home_with("work"), state_db(".", lazy=True)),
+                                    ["profile", "delete", "work", "-y"]),
+    "delete, the root's state.db without lazy tables": (home_where(home_with("work"), state_db(".")),
+                                                        ["profile", "delete", "work", "-y"]),
+    "delete, only checkpoints": (home_where(home_with("work"), checkpoints("work", "h/profiles/work/workspace/p")),
+                                 ["profile", "delete", "work", "-y"]),
+    "rename, both state.db files": (home_where(home_with("work"), state_db(".", lazy=True),
+                                               state_db("profiles/work", lazy=True)),
+                                    ["profile", "rename", "work", "job"]),
+    "rename, only its own state.db": (home_where(home_with("work"), state_db("profiles/work")),
+                                      ["profile", "rename", "work", "job"]),
+    "rename onto routed identity": (home_where(home_with("work"), state_db(".", collide="job"),
+                                               state_db("profiles/work", lazy=True)),
+                                    ["profile", "rename", "work", "job"]),
+    "rename, checkpoints inside and outside": (
+        home_where(home_with("work"),
+                   checkpoints("work", "h/profiles/work/workspace/p", "h/profiles/work/x/y", "w/ext")),
+        ["profile", "rename", "work", "job"]),
+    "rename, checkpoints of a folder that is gone": (
+        home_where(home_with("work"), checkpoints("work", "h/profiles/work/workspace/p", "h/profiles/work/tmp"),
+                   lambda c: (c / "h/profiles/work/tmp/a.txt").unlink(), lambda c: (c / "h/profiles/work/tmp").rmdir()),
+        ["profile", "rename", "work", "job"]),
+    "rename, checkpoints and state": (home_where(home_with("work"), state_db("profiles/work"),
+                                                 checkpoints("work", "h/profiles/work/workspace/p")),
+                                      ["profile", "rename", "work", "job"]),
+}
+
+
+@pytest.mark.parametrize("case", IDENTITY)
+def test_profile_identity_settles_like_original(case: str, tmp_path: Path) -> None:
+    prepare, argv = IDENTITY[case]
+    both(tmp_path, prepare, argv, normalize=without_store_internals)
+
+
+def test_profile_delete_leaves_its_own_state_db_alone(tmp_path: Path) -> None:
+    """Deliberate difference: main also opens the deleted profile's own state.db to purge it, after it has
+    tombstoned the directory, so the open always fails (`Named profile home does not exist`) and the delete
+    ends with exit 1 and a `purge-identity` retry, though the file goes with the directory a moment later.
+    New code settles the root's file only and exits 0. Everything else (stdout up to main's error, the root's
+    rows, the files) is the same."""
+    prepare = home_where(home_with("work"), state_db(".", lazy=True), state_db("profiles/work"))
+    case = tmp_path / "case"
+    for part in ("h", "u", "w"):
+        (case / part).mkdir(parents=True)
+    prepare(case)
+    import shutil
+
+    shutil.copytree(case, tmp_path / "pristine", symlinks=True)
+    new = run_in(case, ["profile", "delete", "work", "-y"], True)
+    new_tree = tree(case)
+    reset(case, tmp_path / "pristine")
+    old = run_in(case, ["profile", "delete", "work", "-y"], False)
+    pending = ("Error: Profile 'work' was deleted, but its session/routing identity settlement is still pending — "
+               "run: hermes profile purge-identity work\n")
+    assert (new[0] + pending, new[1], new[2], old[2]) == (old[0], "", 0, 1)
+    assert old[1].startswith("⚠ Profile was deleted, but identity purge failed for ") and "does not exist" in old[1]
+    assert new_tree["h/state.db"][2] == tree(case)["h/state.db"][2]  # the rows (main also makes it owner-only)
+    assert not (case / "h/profiles/work").exists() and "h/profiles/work" not in new_tree
+
+
+def test_profile_rename_with_a_state_db_of_another_version_is_not_built(tmp_path: Path) -> None:
+    import sqlite3
+
+    case = tmp_path / "case"
+    for part in ("h", "u", "w"):
+        (case / part).mkdir(parents=True)
+    home_with("work")(case)
+    conn = sqlite3.connect(case / "h/profiles/work/state.db")
+    conn.executescript("CREATE TABLE schema_version (version INTEGER); INSERT INTO schema_version VALUES (30);")
+    conn.close()
+    before = tree(case)
+    _, err, code = run_in(case, ["profile", "rename", "work", "job"], True)
+    assert (code, "not in this build" in err) == (69, True)
+    assert tree(case) == before
 
 
 # --- export and import: their cases go below this line -------------------------------------------------

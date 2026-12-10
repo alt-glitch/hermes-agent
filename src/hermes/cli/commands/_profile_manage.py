@@ -114,9 +114,11 @@ def _stop_needed(ctx: Context, profile: homes.ProfileId, home: Path) -> None:
         raise NotBuilt(f"hermes profile {ctx.args.profile_action} (a profile with a gateway service)")
     if _backends(profile, home):
         raise NotBuilt(f"hermes profile {ctx.args.profile_action} (a profile with running backends)")
-    for where in (ctx.home.root, home):
-        if (where / "state.db").exists() or (where / "checkpoints").exists():
-            raise NotBuilt(f"hermes profile {ctx.args.profile_action} (session identity in state.db)")
+    from hermes.cli.commands import _profile_identity as identity
+
+    # A delete settles the root's file only: the profile's own goes with its directory.
+    identity.check_stores(ctx.args.profile_action, ctx.home.root,
+                          *((home,) if ctx.args.profile_action == "rename" else ()))
     memory = _config_of(home).get("memory")
     if ctx.args.profile_action == "rename" and isinstance(memory, dict) and memory.get("provider"):
         raise NotBuilt("hermes profile rename (a profile with a memory provider)")
@@ -233,11 +235,14 @@ def delete_profile(ctx: Context) -> int:
         if answer != profile.name:
             sys.stdout.write("Cancelled.\n")
             return 0
-    sticky = store.read_sticky()
+    sticky, settled = store.read_sticky(), [True]
 
     def prepare(_home: homes.Home) -> None:
+        from hermes.cli.commands import _profile_identity as identity
+
         if sticky is not None and names.canonical(sticky) == profile.name:
             print("✓ Active profile reset to default")
+        settled[0] = identity.purge_deleted(ctx.home.root, profile.name)
         if wrapper is not None:
             with contextlib.suppress(OSError):
                 wrapper.unlink()
@@ -252,6 +257,9 @@ def delete_profile(ctx: Context) -> int:
                              + (f". {left}" if left else "")).report()
     print(f"✓ Removed {home}")
     print(f"\nProfile '{profile}' deleted.")
+    if not settled[0]:
+        return names.Refused(f"Error: Profile '{profile}' was deleted, but its session/routing identity settlement "
+                             f"is still pending — run: hermes profile purge-identity {profile}").report()
     return 0
 
 
@@ -450,6 +458,9 @@ def rename_profile(ctx: Context) -> int:
     _move_wrapper(ctx, old, new)
     if sticky is not None and names.canonical(sticky) == old.name:
         print(f"✓ Active profile updated: {new}")
+    from hermes.cli.commands import _profile_identity as identity
+
+    identity.migrate_renamed(ctx.home.root, old.name, new.name, source, target)
     print(f"\nProfile renamed: {args.old_name} → {args.new_name}\nPath: {target}\n")
     return 0
 
