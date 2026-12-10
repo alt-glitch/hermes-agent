@@ -293,3 +293,67 @@ def test_an_interrupt_withdraws_the_open_question_and_the_tool_hears_it_was_canc
     rows = peer.call("sessions.messages", {"session": "chat-w"})["messages"]
     tool = next(m for m in rows if m["role"] == "tool")
     assert json.loads(tool["parts"][0]["content"])["outcome"] == "cancelled"
+
+
+def test_two_servers_on_one_profile_never_run_two_turns_in_one_session(world: Any) -> None:
+    """`formal/gateway_session` OneBusyOwner across processes: while one server runs a turn in a
+    session, the other refuses a send to it as `busy` and admits nothing; once the turn ends (or its
+    server dies) the other runs it, and the first server's next turn sees the rows the second wrote."""
+    home, log = world([{"delay": 2.0, "text": "First, slowly."}, {"text": "Second, from B."},
+                       {"text": "Third, back in A."}, {"delay": 30.0, "text": "Never finished."}, {"text": "Rescued."}])
+    procs: list[subprocess.Popen[bytes]] = []
+
+    def server() -> Peer:
+        proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environ(home), cwd=home)
+        procs.append(proc)
+        assert proc.stdin is not None and proc.stdout is not None
+        stdin, stdout = proc.stdin, proc.stdout
+
+        def send(text: str) -> None:
+            stdin.write(text.encode() + b"\n")
+            stdin.flush()
+
+        peer = Peer(send, lambda timeout: stdout.readline().decode())
+        peer.call("hello", {"protocol": 1, "client": "e2e"})
+        return peer
+
+    def refused(peer: Peer, params: dict[str, Any]) -> dict[str, Any]:
+        ident = peer.request("turn.send", params)
+        peer.pump(lambda: ident in peer.replies)
+        return peer.replies.pop(ident)["error"]
+
+    try:
+        a, b = server(), server()
+        a.call("session.follow", {"session": "shared"})
+        b.call("session.follow", {"session": "shared"})
+        a.call("turn.send", {"session": "shared", "request": "a1", "text": "one", "create": {}})
+        a.until("turn.started")
+        error = refused(b, {"session": "shared", "request": "b1", "text": "two"})
+        assert error["data"]["kind"] == "busy" and f"pid {procs[0].pid}" in error["message"]
+        assert refused(b, {"session": "shared", "request": "b1", "text": "two", "create": {}})["data"]["kind"] == "busy"
+        assert a.until("turn.finished")["event"]["outcome"] == "answered"
+
+        assert b.call("turn.send", {"session": "shared", "request": "b1", "text": "two"})["status"] == "started"
+        assert b.until("turn.finished")["event"]["outcome"] == "answered"
+        a.call("turn.send", {"session": "shared", "request": "a2", "text": "three"})
+        assert a.until("turn.finished", since=len(a.events))["event"]["outcome"] == "answered"
+        sent = [m.get("content") for m in _requests(log)[2]["messages"]]
+        assert sent[-3:] == ["two", "Second, from B.", "three"]  # A resumed what B wrote
+
+        a.call("turn.send", {"session": "shared", "request": "a3", "text": "four"})
+        a.until("turn.started", since=len(a.events))
+        assert refused(b, {"session": "shared", "request": "b2", "text": "five"})["data"]["kind"] == "busy"
+        procs[0].kill()  # the holder dies mid-turn: the kernel frees its lease at once
+        procs[0].wait(timeout=10)
+        mark = len(b.events)
+        assert b.call("turn.send", {"session": "shared", "request": "b2", "text": "five"})["status"] == "started"
+        finished = b.until("turn.finished", since=mark)["event"]
+        assert finished["outcome"] == "answered", (finished, [e["event"] for e in b.events[mark:]])
+        users = [m["id"] for m in b.call("sessions.messages", {"session": "shared"})["messages"] if m["role"] == "user"]
+        assert users == ["a1", "b1", "a2", "a3", "b2"]
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=10)

@@ -56,6 +56,7 @@ class App:
 
 def start(home: Home) -> App:
     from hermes.rpc._agent import AgentEngine
+    from hermes.rpc._busy import SessionLeases
     from hermes.rpc._live import Live
     from hermes.rpc.handlers import table
     from hermes.rpc.handlers._attachments import Attachments
@@ -68,7 +69,8 @@ def start(home: Home) -> App:
     streams, catalog = Streams(epoch), Catalog(state)
     engine = AgentEngine(home=home, catalog=catalog)
     attachments = Attachments(home)
-    live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16), attachments=attachments.resolve)
+    live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
+                leases=SessionLeases(home.path))
     services = Services(home=home, epoch=epoch, streams=streams, state=state, catalog=catalog, live=live,
                         attachments=attachments, version=_version())
     live.recover()

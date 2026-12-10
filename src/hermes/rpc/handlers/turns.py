@@ -26,6 +26,7 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def send(call: Call[Services], params: m.Send) -> m.Receipt:
+    from hermes.rpc._live import BusyElsewhere
     from hermes.store.admissions import Reused
 
     services = call.services
@@ -37,6 +38,8 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
         return services.live.send(params, lambda session: services.catalog.get(session) is not None)
     except KeyError:
         raise Fail("not_found", f"no session {params.session}; pass `create` to start one") from None
+    except BusyElsewhere as busy:
+        raise Fail("busy", f"{busy}; send again when it finishes") from None
     except Reused:
         raise Fail("conflict", "this request id was already used for different content", path="$.request") from None
 

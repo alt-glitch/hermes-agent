@@ -13,6 +13,12 @@ one lock:
   and stored under that id as its message's uid, so a resend at any delay returns the first receipt
   and never runs a second turn.
 
+Across processes (two servers on one profile: a stdio child and the desktop's daemon), the claim
+is backed by a kernel lease per session (`Leases`, `hermes.core.proc.acquire`), taken when the
+session leaves idle and released when it returns to idle: at most one process has turns running or
+queued in a session at a time, and a send to a session another process is busy in is refused
+(`BusyElsewhere`) before anything is admitted.
+
 Events are emitted while the session lock is held (session lock, then stream lock; never the
 reverse), so the live state a client sees moves in the same order as this registry.
 """
@@ -102,6 +108,26 @@ class Engine(Protocol):
     def run(self, job: Job, host: Host) -> Ended: ...
 
 
+class Held(Protocol):
+    def release(self) -> None: ...
+
+
+class Leases(Protocol):
+    """The cross-process half of the busy claim: `take` holds the session's lease or answers None
+    when another process holds it (its pid, when known, in `holder`)."""
+
+    def take(self, session: SessionId) -> Held | None: ...
+    def holder(self, session: SessionId) -> int | None: ...
+
+
+class BusyElsewhere(Exception):
+    """Another process is running a turn in this session."""
+
+    def __init__(self, session: SessionId, pid: int | None) -> None:
+        super().__init__(f"session {session} is busy in another process" + (f" (pid {pid})" if pid else ""))
+        self.pid = pid
+
+
 class Ledger(Protocol):
     """The request ledger (`hermes.store.admissions.Admissions`), narrowed to what this uses."""
 
@@ -153,6 +179,7 @@ class SessionLive:
     inbox: deque[Entry] = field(default_factory=deque)
     prompts: dict[PromptId, Pending] = field(default_factory=dict)
     generation: int = 0
+    lease: Held | None = None
 
 
 def payload_of(text: str, attachments: tuple[str, ...]) -> dict[str, Any]:
@@ -172,8 +199,10 @@ _MODES: dict[str, BusyMode] = {"queue": "queue", "steer": "steer", "redirect": "
 
 class Live:
     def __init__(self, streams: Streams, ledger: Ledger, engine: Engine, epoch: int,
-                 attachments: Callable[[tuple[str, ...]], tuple[Attachment, ...]] = lambda ids: ()) -> None:
+                 attachments: Callable[[tuple[str, ...]], tuple[Attachment, ...]] = lambda ids: (),
+                 leases: Leases | None = None) -> None:
         self.streams = streams
+        self.leases = leases
         self.ledger = ledger
         self.engine = engine
         self.epoch = epoch
@@ -297,7 +326,10 @@ class Live:
                 entry = Entry(request=RequestId(admission.request), text=payload.get("text", ""),
                               mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments)
                 if live.claim is None and not live.inbox:
-                    self._start_locked(key, live, entry)
+                    try:
+                        self._start_locked(key, live, entry)
+                    except BusyElsewhere:  # the process busy in it runs on; this input waits for our next start
+                        log.info("queued input %s of %s waits: the session is busy elsewhere", admission.request, key)
                 else:
                     live.inbox.append(entry)
                     self._queue_changed_locked(key, live)
@@ -330,6 +362,10 @@ class Live:
     def _start_locked(self, key: SessionId, live: SessionLive, entry: Entry) -> TurnId:
         if self.closed:
             raise RuntimeError("the server is shutting down")
+        if live.lease is None and self.leases is not None:
+            live.lease = self.leases.take(key)
+            if live.lease is None:
+                raise BusyElsewhere(key, self.leases.holder(key))
         turn = TurnId(uuid.uuid4().hex)
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create)
@@ -368,6 +404,9 @@ class Live:
             if live.claim is None and live.inbox and not self.closed:
                 self._start_locked(key, live, live.inbox.popleft())
                 self._queue_changed_locked(key, live)
+            if live.claim is None and live.lease is not None:
+                live.lease.release()
+                live.lease = None
 
     def _withdraw_locked(self, key: SessionId, live: SessionLive, claim: Claim) -> None:
         for prompt_id, pending in list(live.prompts.items()):
