@@ -746,6 +746,8 @@ include = [
   "plugins.*",
   "providers",
   "providers.*",
+  "hermes_core",
+  "hermes_core.*",
   "hermes_platform",
   "hermes_platform.*",
   "hermes_agent",
@@ -770,8 +772,6 @@ include = [
   "bots.*",
   "terminal_backends",
   "terminal_backends.*",
-  "hermes_core",
-  "hermes_core.*",
 ]
 
 [tool.setuptools.package-data]
