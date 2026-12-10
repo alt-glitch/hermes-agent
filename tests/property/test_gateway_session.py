@@ -1,17 +1,19 @@
 """GD-04/GD-11 (a platform message id acts once, across redeliveries, adapter replacement and
-restarts), GD-08 (follow-ups processed once, in order), GD-09 (no output of a stopped turn after
-"Stopped"), GD-06 at the chat (each answer shown once), GD-16 (nothing crosses profiles), over the
-real gateway runtime (`hermes.gateway._assemble`): the durable ledger, the router, `hermes.rpc`'s live
-registry on a real `state.db`, the feeds, and the loopback adapter. Only the agent is scripted: each
-turn stores its user row, then parks at a gate the test opens; an opened turn answers
-`echo:<text>`. Two profiles run side by side in one loop, each with its own home.
+restarts), GD-10 (a redelivered control command acts once), GD-08 (follow-ups processed once, in
+order), GD-09 (no output of a stopped turn after "Stopped"), GD-06 at the chat (each answer shown
+once), GD-16 (nothing crosses profiles), over the real gateway runtime (`hermes.gateway._assemble`):
+the durable ledger, the router, `hermes.rpc`'s live registry on a real `state.db`, the feeds, and
+the loopback adapter. Only the agent is scripted: each turn stores its user row, then parks at a
+gate the test opens; an opened turn answers `echo:<text>`. Two profiles run side by side in one
+loop, each with its own home.
 
 Rules: a chat sends a new message; the platform redelivers one it sent before; a chat sends /stop;
 a parked turn finishes; a profile's process restarts (a new runtime and a new adapter over the same
 home), after which the platform replays every message it ever sent (Telegram keeps undelivered
 updates; a webhook retries). The busy mode is drawn per run (queue, steer, interrupt).
 
-Invariants: no message id starts a second turn; within a chat turns start in arrival order; a
+Invariants: no message id starts a second turn; a `/stop` answers at most once, also when the
+platform replays it after a restart; within a chat turns start in arrival order; a
 session only ever sees one chat's messages and a profile only its own chats; nothing a stopped turn
 stores after its stop (the scripted agent stores `partial:<text>`, as the real one stores what it
 had streamed) reaches the chat; an answer is shown at most once and only for a turn that answered;
@@ -187,6 +189,7 @@ class GatewaySessions(RuleBasedStateMachine):
         self.ids = itertools.count(1)
         self.profiles = {name: Profile(name, Path(self.dir.name), mode) for name in PROFILES}
         self.sent: dict[str, list[tuple[str, str, str]]] = defaultdict(list)   # profile -> (chat, id, text)
+        self.stops: dict[str, list[tuple[str, str]]] = defaultdict(list)       # profile -> (chat, id)
         for profile in self.profiles.values():
             self.loop.run_until_complete(profile.boot())
 
@@ -210,7 +213,9 @@ class GatewaySessions(RuleBasedStateMachine):
 
     @rule(profile=st.sampled_from(PROFILES), chat=st.sampled_from(CHATS))
     def stop_chat(self, profile: str, chat: str) -> None:
-        self._deliver(self.profiles[profile], _inbound(profile, chat, str(next(self.ids)), "/stop"))
+        message = str(next(self.ids))
+        self.stops[profile].append((chat, message))
+        self._deliver(self.profiles[profile], _inbound(profile, chat, message, "/stop"))
 
     @rule(profile=st.sampled_from(PROFILES))
     def release(self, profile: str) -> None:
@@ -231,6 +236,8 @@ class GatewaySessions(RuleBasedStateMachine):
         self.loop.run_until_complete(target.quiet())
         for chat, message, text in self.sent[profile]:  # the platform replays what it ever sent
             self._deliver(target, _inbound(profile, chat, message, text))
+        for chat, message in self.stops[profile]:  # control commands too (GD-10)
+            self._deliver(target, _inbound(profile, chat, message, "/stop"))
 
     def _settle_answers(self, profile: Profile) -> None:
         with profile.world.lock:
@@ -260,6 +267,12 @@ class GatewaySessions(RuleBasedStateMachine):
                 assert owner == name
                 chats_of[session].add(chat)
             assert all(len(chats) == 1 for chats in chats_of.values()), chats_of
+
+    @invariant()
+    def a_command_acts_once(self) -> None:
+        for name, profile in self.profiles.items():
+            answers = [t for t in profile.shown() if t.startswith(("⚡ Stopped", "No active task to stop"))]
+            assert len(answers) <= len(self.stops[name]), answers
 
     @invariant()
     def nothing_of_a_stopped_turn_reaches_the_chat(self) -> None:
