@@ -31,6 +31,8 @@ export class Pty {
   readonly started = performance.now()
   firstOutputAt: number | null = null
   exitCode: number | null = null
+  /** OSC strings the program wrote that are not drawn (title, program status, resume), in order. */
+  readonly oscs: { readonly code: number; readonly data: string }[] = []
 
   constructor(launch: Launch) {
     this.term = new Terminal({
@@ -39,6 +41,11 @@ export class Pty {
       allowProposedApi: true,
       scrollback: 5000,
     })
+    for (const code of [0, 1, 2, 7501, 7577])
+      this.term.parser.registerOscHandler(code, data => {
+        this.oscs.push({ code, data })
+        return false // the emulator still handles the ones it knows (the title)
+      })
     this.term.loadAddon(new Unicode11Addon())
     this.term.unicode.activeVersion = '11'
     this.proc = Bun.spawn([...launch.argv], {

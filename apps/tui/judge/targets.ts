@@ -34,6 +34,7 @@ export function launchFor(
   world: World,
   args: readonly string[],
   size: readonly [number, number],
+  extraEnv: Readonly<Record<string, string>> = {},
 ): Launch {
   const [cols, rows] = size
   if (target === 'main') {
@@ -60,6 +61,7 @@ export function launchFor(
       ...(process.env['HERMES_TUI_BACKEND'] === undefined
         ? {}
         : { HERMES_TUI_BACKEND: process.env['HERMES_TUI_BACKEND'] }),
+      ...extraEnv,
     },
     cwd: world.work,
     cols,

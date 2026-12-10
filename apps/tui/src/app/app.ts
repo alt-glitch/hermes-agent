@@ -37,6 +37,7 @@ import { DARK, LIGHT, type Theme } from '../view/theme'
 import { lookup, type Action, type Context } from './bindings'
 import { runSlash } from './commands'
 import { offered, paletteItems, type Item } from './palette'
+import { Reports, type Outcome, type ReportState } from './reports'
 import { draw } from './layout'
 import { PLACEHOLDERS } from '../view/chrome'
 
@@ -111,6 +112,12 @@ export class App {
   provisionalTitle: string | null = null
   readonly placeholder = PLACEHOLDERS[Math.floor(Math.random() * PLACEHOLDERS.length)] ?? ''
   busyTick = Math.floor(Math.random() * 15)
+  /** Title, program status and resume records, bells. */
+  readonly reports: Reports
+  /** How the last turn ended (program status), until the next one starts. */
+  private outcome: Outcome = null
+  /** Sessions the backend has stored (a resume record names only those). */
+  private readonly stored = new Set<string>()
   private previous: Frame | null = null
   private scheduled = false
   private ticker: ReturnType<typeof setInterval> | null = null
@@ -124,6 +131,7 @@ export class App {
     private readonly exit: (code: number) => void,
   ) {
     this.history = new History(join(launch.home, '.hermes_history'))
+    this.reports = new Reports(launch, bytes => this.term.write(bytes))
     this.theme = launch.theme === 'light' ? LIGHT : DARK
   }
 
@@ -153,7 +161,22 @@ export class App {
       draw(this, frame)
       this.term.write(paint(this.previous, frame))
       this.previous = frame
+      this.reports.update(this.reportState())
     })
+  }
+
+  private reportState(): ReportState {
+    const prompt = this.prompts.current()
+    return {
+      model: this.session === null ? null : this.facts.model,
+      title: this.facts.title,
+      cwd: this.launch.cwd,
+      prompt,
+      answered: new Set(prompt?.kind === 'clarify' ? (this.promptUi?.answers.keys() ?? []) : []),
+      busy: busy(this.turn),
+      outcome: this.outcome,
+      stored: this.session !== null && this.stored.has(this.session) ? this.session : null,
+    }
   }
 
   // ---- backend -----------------------------------------------------------------------------------
@@ -219,6 +242,7 @@ export class App {
         client.call('sessions.messages', { session: id as SessionId }),
       ])
       this.useSession(info.id)
+      this.stored.add(info.id)
       this.facts.title = info.title
       this.facts.usage = info.usage
       this.facts.systemPromptChars = info.system_prompt_chars ?? 0
@@ -243,7 +267,16 @@ export class App {
         : client.call('session.info', { session, create: this.create() }),
       client.call('skills.list'),
       client.call('models.list'),
-      client.call('config.get', { keys: ['display.show_reasoning', 'display.tui_theme'] }),
+      client.call('config.get', {
+        keys: [
+          'display.show_reasoning',
+          'display.tui_theme',
+          'display.program_status',
+          'display.program_resume',
+          'display.bell_on_complete',
+          'display.bell_on_prompt',
+        ],
+      }),
     ])
     if (tools.status === 'fulfilled') {
       this.facts.toolsets = tools.value.tools
@@ -273,6 +306,13 @@ export class App {
     }
     if (config.status === 'fulfilled') {
       this.facts.showReasoning = config.value.values['display.show_reasoning'] === true
+      const values = config.value.values
+      this.reports.config = {
+        programStatus: values['display.program_status'] !== false,
+        programResume: values['display.program_resume'] !== false,
+        bellOnComplete: values['display.bell_on_complete'] === true,
+        bellOnPrompt: values['display.bell_on_prompt'] === true,
+      }
       const theme = config.value.values['display.tui_theme']
       if (this.launch.theme === null && theme === 'light') this.theme = LIGHT
     }
@@ -298,6 +338,8 @@ export class App {
     switch (event.kind) {
       case 'turn.started':
         this.move({ m: 'started', turn: event.turn, at: now })
+        this.outcome = null
+        if (this.session !== null) this.stored.add(this.session)
         break
       case 'turn.stopping':
         this.move({ m: 'stopping', turn: event.turn })
@@ -307,6 +349,16 @@ export class App {
         this.lastTurnEnded = now
         this.facts.usage = event.usage
         this.speed.add(event.usage)
+        // A cancelled turn reports idle (the program status rule for user interrupts).
+        this.outcome =
+          event.outcome === 'interrupted'
+            ? { state: 'idle' }
+            : event.outcome === 'failed'
+              ? event.error === null || event.error.trim() === ''
+                ? { state: 'error' }
+                : { state: 'error', msg: event.error }
+              : { state: 'done' }
+        this.reports.turnEnded(event.outcome !== 'interrupted' && event.outcome !== 'failed')
         if (event.outcome === 'answered') {
           this.liveSessions = 0
           this.provisionalTitle = null
@@ -776,13 +828,19 @@ export class App {
   // ---- exit --------------------------------------------------------------------------------------
 
   quit(): void {
+    this.stop(0, true)
+  }
+
+  /** Leave with `code`; `userQuit` (quit, Ctrl+C/D, SIGINT) also removes the resume record. */
+  stop(code: number, userQuit: boolean): void {
     if (this.exiting) return
     this.exiting = true
     if (this.ticker !== null) clearInterval(this.ticker)
     this.unfollow?.()
+    this.reports.close(userQuit)
     this.term.leave()
     this.backend.stop()
-    this.exit(0)
+    this.exit(code)
   }
 
   newConversation(): void {

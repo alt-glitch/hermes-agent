@@ -17,7 +17,47 @@ export interface Launch {
   readonly theme: 'light' | 'dark' | null
   readonly userHome: string
   readonly version: string
+  /** OSC strings end in ST on kitty, BEL elsewhere (main's `osc()`). */
+  readonly kitty: boolean
+  /** Embedded in the web dashboard (`HERMES_TUI_DASHBOARD`): no resume record for the pane. */
+  readonly dashboard: boolean
+  /** What the launcher handed over for OSC 7577 (program resume), or null when it reports nothing. */
+  readonly resumeReport: ResumeReport | null
 }
+
+/** The launcher's OSC 7577 facts: the pane's token, its own pid, and the argv that brings this home back. */
+export interface ResumeReport {
+  readonly token: string
+  readonly ownerPid: number
+  readonly prefix: readonly string[]
+  /** A launch with bypass flags has no bare form: report only with a session to resume. */
+  readonly sessionOnly: boolean
+}
+
+/** Variables meant for the UI alone; the backend child never sees them. */
+const UI_ONLY = [
+  'OSC7577_TOKEN',
+  'HERMES_TUI_OWNER_PID',
+  'HERMES_TUI_RESUME_ARGV',
+  'HERMES_TUI_RESUME_SESSION_ONLY',
+]
+
+function parseResumeReport(env: NodeJS.ProcessEnv): ResumeReport | null {
+  const token = env['OSC7577_TOKEN'] ?? ''
+  const pid = (env['HERMES_TUI_OWNER_PID'] ?? '').trim()
+  if (!/^[A-Za-z0-9_-]{22,64}$/.test(token) || !/^[1-9][0-9]*$/.test(pid)) return null
+  let prefix: unknown
+  try {
+    prefix = JSON.parse(env['HERMES_TUI_RESUME_ARGV'] ?? '')
+  } catch {
+    return null
+  }
+  if (!Array.isArray(prefix) || prefix.length === 0 || !prefix.every(p => typeof p === 'string' && p !== ''))
+    return null
+  return { token, ownerPid: Number(pid), prefix, sessionOnly: env['HERMES_TUI_RESUME_SESSION_ONLY'] === '1' }
+}
+
+const truthy = (value: string | undefined): boolean => /^(?:1|true|yes|on)$/i.test((value ?? '').trim())
 
 export class LaunchError extends Error {}
 
@@ -64,10 +104,15 @@ export function parseLaunch(
     theme: theme === 'light' || theme === 'dark' ? theme : null,
     userHome,
     version,
+    kitty: env['TERM'] === 'xterm-kitty' || (env['KITTY_WINDOW_ID'] ?? '') !== '',
+    dashboard: truthy(env['HERMES_TUI_DASHBOARD']),
+    resumeReport: parseResumeReport(env),
   })
 }
 
 /** The environment the backend child gets: ours, with the home pinned. */
 export function backendEnv(env: NodeJS.ProcessEnv, launch: Launch): NodeJS.ProcessEnv {
-  return { ...env, HERMES_HOME: launch.home }
+  const out: NodeJS.ProcessEnv = { ...env, HERMES_HOME: launch.home }
+  for (const name of UI_ONLY) delete out[name]
+  return out
 }
