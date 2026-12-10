@@ -57,6 +57,7 @@ class RowMeta:
     finish: str | None = None
     usage: Usage | None = None
     uid: str | None = None             # `messages.message_uid`; the sink mints one when None
+    reasoning: str | None = None       # the reply's reasoning text, stored for display (never resent)
 
 
 # Called with each appended row before the next request can see it: a row is stored before
@@ -159,7 +160,8 @@ class Transcript:
         # The round opens before the row is stored: if storing fails, the turn's exit still
         # finds the calls open and answers each one.
         self._round = _Round(turn.tool_calls) if turn.tool_calls else None
-        self._append(message, RowMeta(finish=turn.finish.value, usage=turn.usage, uid=uid))
+        self._append(message, RowMeta(finish=turn.finish.value, usage=turn.usage, uid=uid,
+                                      reasoning=turn.reasoning or None))
         return turn.tool_calls
 
     def start(self, call_id: str) -> None:

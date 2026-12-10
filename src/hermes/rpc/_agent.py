@@ -17,6 +17,7 @@ no-op, because the event carries everything and an answer comes later from anoth
 """
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from collections import OrderedDict, deque
@@ -51,9 +52,12 @@ from hermes.agent import (
     ToolProgress,
     ToolStarted,
     UsageReported,
+    titles,
 )
+from hermes.model import context_window
 from hermes.rpc._live import Ended, Host, Job
 from hermes.rpc.events import TurnOutcome
+from hermes.rpc.handlers import _config
 from hermes.rpc.handlers._rows import message_of
 from hermes.rpc.types import (
     Answer,
@@ -70,7 +74,9 @@ from hermes.rpc.types import (
     SecretAnswer,
     SecretPrompt,
     SessionId,
+    SessionInfo,
     ToolCallId,
+    ToolGroup,
     TurnId,
     Usage,
 )
@@ -78,8 +84,10 @@ from hermes.tools import Status
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
 
+log = logging.getLogger("hermes.rpc.agent")
 KEEP_OPEN = 8
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
                                      "truncated": "truncated", "interrupted": "interrupted"}
@@ -90,6 +98,7 @@ class _Open:
     session: Session
     choice: tuple[str | None, str | None]      # the (model, provider) it was opened with
     last: int                                  # the newest messages.id when it last ran
+    create: NewSession | None = None           # opened ahead of its first send (`session.info`) with this
 
 
 @dataclass
@@ -100,13 +109,14 @@ class AgentEngine:
     platform: str = "cli"
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
+    _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def run(self, job: Job, host: Host) -> Ended:
         with self._lock:
             self._running.add(job.session)
         try:
-            opened, created = self._session(job)
+            opened, created = self._session(job.session, job.create)
             relay = _Relay(self.catalog, job, host, opened.session, created)
 
             def stop() -> None:
@@ -115,12 +125,49 @@ class AgentEngine:
             with job.cancel.on_cancel(stop):
                 result = opened.session.run_turn(job.text, relay, uid=job.request)
             host.steers_returned(relay.pushed)
-            opened.last = self.catalog.last_message(opened.session.id)
+            opened.last, opened.create = self.catalog.last_message(opened.session.id), None
         finally:
             with self._lock:
                 self._running.discard(job.session)
             self._evict()
-        return Ended(_OUTCOMES.get(result.reason.value, "failed"), result.error or None)
+        outcome = _OUTCOMES.get(result.reason.value, "failed")
+        if outcome == "answered" and relay.opening is not None:
+            self._title_later(job.session, relay.opening, host)
+        return Ended(outcome, result.notice or result.error or None)
+
+    def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
+        """What the conversation runs with; one not stored yet is opened now, kept for its first send."""
+        opened, _created = self._session(key, create)
+        session = opened.session
+        groups: dict[str, list[str]] = {}
+        for definition in session.surface.tools:
+            name = str((definition.get("function") or {}).get("name", ""))
+            groups.setdefault(session.surface.toolset_of(name) or "other", []).append(name)
+        route = session.route
+        configured = _config.read(self.home).merged.get("model")
+        length = configured.get("context_length") if isinstance(configured, dict) else None
+        return SessionInfo(session=key, model=route.model, provider=route.provider,
+                           tools=tuple(ToolGroup(toolset=name, tools=tuple(tools)) for name, tools in groups.items()),
+                           context_window=context_window(route.model, route.provider,
+                                                         length if isinstance(length, int) else None),
+                           cwd=str(session.cwd))
+
+    def _title_later(self, key: SessionId, text: str, host: Host) -> None:
+        """After an answered turn: the model's title replaces the derived one, off the turn's thread."""
+        with self._lock:
+            opened = self._open.get(key)
+        if opened is None or not titles.titleable(text):
+            return
+
+        def name() -> None:
+            try:
+                titled = opened.session.title(text)
+                if titled is not None and self.catalog.auto_title(key, *titled) is not None:
+                    host.session_changed()
+            except Exception:  # a title is a nicety: the derived one stays
+                log.warning("titling %s failed", key, exc_info=True)
+
+        threading.Thread(target=name, name=f"title-{key}", daemon=True).start()
 
     def close(self) -> None:
         with self._lock:
@@ -128,35 +175,42 @@ class AgentEngine:
         for entry in opened:
             entry.session.close()
 
-    def _session(self, job: Job) -> tuple[_Open, bool]:
+    def _session(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
         """The conversation's open `Session`, reused while nobody else wrote to it; (it, whether it is
-        new). The registry runs one turn per conversation, so no two threads ask for the same one."""
-        row = self.catalog.get(job.session)
+        new). One opening per conversation at a time: `session.info` and the first send may race."""
         with self._lock:
-            cached = self._open.get(job.session)
+            opening = self._opening.setdefault(key, threading.Lock())
+        with opening:
+            return self._session_locked(key, create)
+
+    def _session_locked(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
+        row = self.catalog.get(key)
+        with self._lock:
+            cached = self._open.get(key)
         if row is None:
-            if cached is not None:  # deleted since: forget it
-                self._forget(job.session)
-            return self._remember(job.session, self._new(job)), True
+            if cached is not None and cached.last == 0 and cached.create == create:
+                return self._remember(key, cached), True  # opened ahead by `session.info`
+            if cached is not None:  # deleted since, or asked for with other settings: forget it
+                self._forget(key)
+            return self._remember(key, self._new(key, create)), True
         choice = (row.model, row.provider)
         if cached is not None and cached.choice == choice and cached.last == self.catalog.last_message(row.tip):
-            return self._remember(job.session, cached), False
+            return self._remember(key, cached), False
         if cached is not None:
-            self._forget(job.session)
+            self._forget(key)
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
                                  options=SessionOptions(source=row.source, platform=self.platform, model=row.model,
                                                         provider=row.provider))
-        return self._remember(job.session, _Open(session, choice, self.catalog.last_message(row.tip))), False
+        return self._remember(key, _Open(session, choice, self.catalog.last_message(row.tip))), False
 
-    def _new(self, job: Job) -> _Open:
-        create = job.create
+    def _new(self, key: SessionId, create: NewSession | None) -> _Open:
         choice = create.model if create else None
         options = SessionOptions(source=create.source if create else "desktop", platform=self.platform,
                                  model=choice.model if choice else None, provider=choice.provider if choice else None)
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
-        session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=job.session,
+        session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
                                ask=_ask)
-        return _Open(session, (session.route.model, session.route.provider), 0)
+        return _Open(session, (session.route.model, session.route.provider), 0, create)
 
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         with self._lock:
@@ -195,6 +249,7 @@ class _Relay:
         self.results: dict[str, MessageId] = {}       # tool call id -> its stored result row
         self.prompts: dict[str, PromptId] = {}        # the agent's question id -> the wire's prompt id
         self.pushed: deque[tuple[RequestId, str]] = deque()
+        self.opening: str | None = None               # the user's text, when this turn may name the session
 
     def __call__(self, event: Event) -> None:
         match event:
@@ -227,7 +282,8 @@ class _Relay:
             case UsageReported(usage):
                 self.host.usage(Usage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
                                       cache_read_tokens=usage.cache_read_tokens,
-                                      reasoning_tokens=usage.reasoning_tokens, api_calls=1))
+                                      reasoning_tokens=usage.reasoning_tokens, api_calls=1,
+                                      context_tokens=usage.prompt_tokens))
             case Retrying(reason, delay, attempt):
                 self.host.notice("warning", f"The model call failed ({reason}); retry {attempt} in {delay:.0f} s.")
             case Compacted(before, after, rows):
@@ -239,6 +295,7 @@ class _Relay:
         role = row.get("role")
         if role == "user" and not self.began:
             self.began = True
+            self._name()
             self.host.begin(self._message(rowid), self.created)
         elif role == "user" and self.pushed:
             request, _text = self.pushed.popleft()
@@ -258,6 +315,17 @@ class _Relay:
             if role == "tool":
                 self.results[str(row.get("tool_call_id"))] = message.id
             self.host.committed(message)
+
+    def _name(self) -> None:
+        """`main` titles a conversation from each of its first three user turns until a model title
+        (or the user's) holds: the derived title now, the model's after the answer."""
+        row = self.catalog.get(self.job.session)
+        if row is None or row.title_source in ("llm", "user") or (row.title and self.catalog.user_turns(row.id) > 3):
+            return
+        self.opening = self.job.text
+        derived = titles.derive(self.job.text)
+        if row.title is None and derived is not None:
+            self.catalog.auto_title(row.id, derived, "derived")
 
     def _push_steer(self) -> None:
         taken = self.host.take_steer()

@@ -47,6 +47,7 @@ from hermes.rpc.types import (
     PromptId,
     QueuedInput,
     RequestId,
+    Session,
     SessionId,
     ToolCallId,
     TurnId,
@@ -100,6 +101,7 @@ class Host(Protocol):
     def take_steer(self) -> tuple[RequestId, str] | None: ...
     def steer_landed(self, request: RequestId) -> None: ...
     def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None: ...
+    def session_changed(self) -> None: ...
 
 
 class Engine(Protocol):
@@ -202,8 +204,10 @@ _MODES: dict[str, BusyMode] = {"queue": "queue", "steer": "steer", "redirect": "
 class Live:
     def __init__(self, streams: Streams, ledger: Ledger, engine: Engine, epoch: int,
                  attachments: Callable[[tuple[str, ...]], tuple[Attachment, ...]] = lambda ids: (),
-                 leases: Leases | None = None) -> None:
+                 leases: Leases | None = None, describe: Callable[[SessionId], Session | None] = lambda key: None
+                 ) -> None:
         self.streams = streams
+        self.describe = describe
         self.leases = leases
         self.ledger = ledger
         self.engine = engine
@@ -401,16 +405,34 @@ class Live:
                 admission = queued.id if queued is not None and queued.status.value == "queued" else None
             if admission is not None:
                 self.ledger.finish(admission, ended.outcome)
-            self.streams.emit(key, ev.TurnFinished(turn=claim.turn, outcome=ended.outcome, error=ended.error,
-                                                   usage=host.total))
             if live.claim is claim:
                 live.claim = None
-            if live.claim is None and live.inbox and not self.closed:
-                self._start_locked(key, live, live.inbox.popleft())
-                self._queue_changed_locked(key, live)
-            if live.claim is None and live.lease is not None:
+            following = live.inbox.popleft() if live.claim is None and live.inbox and not self.closed else None
+            if following is None and live.claim is None and live.lease is not None:
+                # Released before `turn.finished` goes out: a client told the turn ended may send
+                # through another process at once.
                 live.lease.release()
                 live.lease = None
+            self.streams.emit(key, ev.TurnFinished(turn=claim.turn, outcome=ended.outcome, error=ended.error,
+                                                   usage=host.total))
+            self._updated_locked(key)
+            if following is not None:
+                self._start_locked(key, live, following)
+                self._queue_changed_locked(key, live)
+
+    def updated(self, key: SessionId) -> None:
+        """The session's header changed outside a turn's lifecycle (a title arrived): tell its
+        followers, and the session list."""
+        live = self.session(key)
+        with live.lock:
+            if self._updated_locked(key):
+                self.streams.emit(None, ev.SessionsChanged(session=key, change="updated"))
+
+    def _updated_locked(self, key: SessionId) -> bool:
+        session = self.describe(key)
+        if session is not None:
+            self.streams.emit(key, ev.SessionUpdated(session=session))
+        return session is not None
 
     def _withdraw_locked(self, key: SessionId, live: SessionLive, claim: Claim) -> None:
         for prompt_id, pending in list(live.prompts.items()):
@@ -458,6 +480,7 @@ class TurnHost:
         self.claim.admission = admission.id
         with self.session.lock:
             self.live.streams.emit(self.key, ev.TurnStarted(turn=job.turn, request=job.request, message=user))
+            self.live._updated_locked(self.key)
             if created:
                 self.live.streams.emit(None, ev.SessionsChanged(session=job.session, change="created"))
 
@@ -501,7 +524,8 @@ class TurnHost:
                            output_tokens=total.output_tokens + usage.output_tokens,
                            cache_read_tokens=total.cache_read_tokens + usage.cache_read_tokens,
                            reasoning_tokens=total.reasoning_tokens + usage.reasoning_tokens,
-                           api_calls=total.api_calls + usage.api_calls)
+                           api_calls=total.api_calls + usage.api_calls,
+                           context_tokens=usage.context_tokens or total.context_tokens)
 
     def notice(self, level: Literal["info", "warning", "error"], text: str) -> None:
         self._emit(ev.Notice(level=level, text=text))
@@ -543,6 +567,9 @@ class TurnHost:
         admission = self.live.ledger.find(self.key, request)
         if admission is not None:
             self.live.ledger.finish(admission.id, "steered")
+
+    def session_changed(self) -> None:
+        self.live.updated(self.key)
 
     def steers_returned(self, steers: Iterable[tuple[RequestId, str]]) -> None:
         """Steers the turn ended before delivering go back to the head of the inbox, in order: the

@@ -27,6 +27,7 @@ from hermes.agent._turn import Turn, run_turn
 from hermes.agent.compaction import Anchor, CompactionPolicy, compacted, plan, rough_tokens, summary_request
 from hermes.agent.events import Compacted, Event, EventSink, RowStored, TurnEnded, TurnResult
 from hermes.agent.questions import Ask, Asking
+from hermes.agent.titles import Source
 from hermes.agent.transcript import Transcript
 from hermes.core.home import Home
 from hermes.model import Cancel, ChatRequest, Finish, ModelError, complete
@@ -173,6 +174,19 @@ class Session:
         exactly once, or comes back in `TurnResult.unsent_steers`. False when no turn is running
         (send it as a turn of its own)."""
         return self._inbox.put(text)
+
+    @property
+    def cwd(self) -> Path:
+        """The directory the conversation works in."""
+        return self._cwd
+
+    def title(self, text: str) -> tuple[str, Source] | None:
+        """`main`'s title for a conversation whose user wrote *text*: one side call to the
+        `title_generation` model (`auxiliary.title_generation`), with its authority (`llm`, or
+        `derived` for the greeting placeholder). None when titling is off or the reply is no title.
+        Raises `ModelError`/`RouteError`. Safe from any thread; `titles.derive` is the instant
+        title, without a model."""
+        return _open.title(self._setup, text)
 
     def interrupt(self, reason: str = "interrupted") -> bool:
         """Stop the running turn; False when no turn is running."""

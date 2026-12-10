@@ -33,6 +33,7 @@ class TurnResult:
     reason: EndReason
     text: str = ""                     # the final reply (ANSWER only)
     error: str = ""                    # why it ended otherwise, one line
+    notice: str = ""                   # what the user is told when it failed, in `main`'s words
     api_calls: int = 0
     unsent_steers: tuple[str, ...] = ()   # steers the turn ended before delivering, oldest first
 

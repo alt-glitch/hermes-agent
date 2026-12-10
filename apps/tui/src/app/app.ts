@@ -14,6 +14,7 @@ import {
   type ApprovalDecision,
   type Command,
   type Event,
+  type NewSession,
   type Prompt,
   type SessionId,
   type Usage,
@@ -45,6 +46,7 @@ export interface Facts {
   showReasoning: boolean
   title: string | null
   usage: Usage | null
+  systemPromptChars: number
 }
 
 export interface PromptUi {
@@ -82,6 +84,7 @@ export class App {
     showReasoning: false,
     title: null,
     usage: null,
+    systemPromptChars: 0,
   }
   theme: Theme
   turn: Turn = { p: 'idle' }
@@ -210,6 +213,7 @@ export class App {
       this.useSession(info.id)
       this.facts.title = info.title
       this.facts.usage = info.usage
+      this.facts.systemPromptChars = info.system_prompt_chars ?? 0
       this.transcript.history(page.messages)
     } catch (error) {
       this.transcript.note('error', `error: ${(error as Error).message}`)
@@ -217,24 +221,32 @@ export class App {
     }
   }
 
+  /** How a send creates this session when it is not stored yet (`session.info` takes the same). */
+  private create(): NewSession {
+    return { source: 'tui', cwd: this.launch.cwd }
+  }
+
   private async loadFacts(): Promise<void> {
     const client = this.backend.client
+    const session = this.session
     const [tools, skills, models, config] = await Promise.allSettled([
-      client.call('tools.list'),
+      session === null
+        ? Promise.reject(new Error('no session'))
+        : client.call('session.info', { session, create: this.create() }),
       client.call('skills.list'),
       client.call('models.list'),
       client.call('config.get', { keys: ['display.show_reasoning', 'display.tui_theme'] }),
     ])
     if (tools.status === 'fulfilled') {
-      this.facts.toolsets = tools.value.toolsets
-        .filter(set => set.enabled)
-        .map(set => ({ name: set.name, tools: [...set.tools] }))
+      this.facts.toolsets = tools.value.tools
+        .map(group => ({ name: group.toolset, tools: [...group.tools] }))
         .toSorted((a, b) => a.name.localeCompare(b.name))
+      this.facts.contextMax = tools.value.context_window
     }
     if (skills.status === 'fulfilled') {
       const byCategory = new Map<string, string[]>()
       for (const skill of skills.value.skills) {
-        if (!skill.enabled) continue
+        if (!skill.enabled || !skill.available) continue
         byCategory.set(skill.category, [...(byCategory.get(skill.category) ?? []), skill.name])
       }
       this.facts.skills = [...byCategory].map(([name, names]) => ({ name, tools: names }))
@@ -244,7 +256,7 @@ export class App {
       this.facts.model = current?.model ?? null
       for (const provider of models.value.providers) {
         for (const model of provider.models) {
-          if (model.id === current?.model && model.context_length !== null)
+          if (model.id === current?.model && model.context_length !== null && tools.status !== 'fulfilled')
             this.facts.contextMax = model.context_length
         }
       }
@@ -295,6 +307,7 @@ export class App {
         break
       case 'session.updated':
         this.facts.title = event.session.title
+        this.facts.systemPromptChars = event.session.system_prompt_chars ?? 0
         if (event.session.model !== null) this.facts.model = event.session.model
         break
       case 'notice':
@@ -651,7 +664,7 @@ export class App {
         request,
         text,
         mode: 'queue',
-        create: { source: 'tui', cwd: this.launch.cwd },
+        create: this.create(),
       })
     } catch (error) {
       this.transcript.retract(request)
@@ -787,6 +800,7 @@ export class App {
     this.turn = { p: 'idle' }
     this.facts.title = null
     this.facts.usage = null
+    this.facts.systemPromptChars = 0
     this.lastTurnEnded = null
     this.useSession(newSessionId())
     void this.boot()

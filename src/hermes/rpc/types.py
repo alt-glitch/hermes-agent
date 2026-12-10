@@ -50,6 +50,9 @@ class Usage:
     reasoning_tokens: int = 0
     api_calls: int = 0
     cost_usd: float | None = None
+    context_tokens: int = 0
+    """Tokens the newest model request carried (prompt and cache): how full the context window is
+    now. Not a sum: the latest request's, 0 before the first."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -80,6 +83,30 @@ class Session:
     cwd: str | None = None
     usage: Usage = field(default_factory=Usage)
     ended: bool = False
+    system_prompt_chars: int | None = None
+    """Length of the system prompt the conversation is sent; null until its first message stores it."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolGroup:
+    toolset: str
+    """The toolset a tool comes from ("file", "web", "browser-use"); "other" for the tool-search bridge
+    (`tool_search`, `tool_describe`, `tool_call`) and tools outside every toolset."""
+    tools: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SessionInfo:
+    """What a conversation runs with besides its messages: the model and the tools it is sent."""
+
+    session: SessionId
+    model: str
+    provider: str
+    tools: tuple[ToolGroup, ...]
+    """The tools[] the model is sent, grouped by toolset, groups in the order their first tool is sent."""
+    context_window: int
+    """Tokens the model reads at most (configured `model.context_length`, else what is known of it)."""
+    cwd: str
 
 
 # Message parts. A stored row maps to one message; its parts keep the order the model gave them.
@@ -349,6 +376,9 @@ class Skill:
     description: str
     enabled: bool
     source: Literal["bundled", "user", "hub", "plugin"] = "user"
+    available: bool = True
+    """Offered on this machine: its platforms, environment and required apps allow it (the agent is
+    never offered one that is not, enabled or not)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
