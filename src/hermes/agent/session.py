@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from hermes.agent import _open
-from hermes.agent._turn import Turn, run_turn
+from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
 from hermes.agent.compaction import Anchor, CompactionPolicy, compacted, plan, rough_tokens, summary_request
 from hermes.agent.events import Compacted, Event, EventSink, RowStored, TurnEnded, TurnResult
 from hermes.agent.prompt import personality
@@ -191,6 +191,24 @@ class Session:
         cancel = self._cancel
         return cancel.set(reason) if cancel is not None else False
 
+    def undo(self, turns: int = 1) -> tuple[str, int] | None:
+        """Take back the newest *turns* user turns (`/undo`): they leave the transcript and become
+        inactive rows in the store. Returns the oldest removed user message (for the composer) and
+        how many rows went, or None when there are not that many user turns. Refused while a turn runs."""
+        if turns < 1 or not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id) if turns >= 1 else ValueError(f"cannot undo {turns} turns")
+        try:
+            rows = self.transcript.messages
+            users = [i for i, row in enumerate(rows) if _typed_by_user(row)]
+            if len(users) < turns:
+                return None
+            cut = users[-turns]
+            self._setup.store.rewind(self.id, len(rows) - cut)
+            self.transcript.replace(self.transcript.system, rows[:cut])
+            return str(rows[cut].get("content") or ""), len(rows) - cut
+        finally:
+            self._lock.release()
+
     def end(self, reason: str) -> bool:
         """Record why the conversation ended (`sessions.end_reason`: cli_close, user_exit, ...);
         the first reason wins, and resuming clears it. False when it had ended already or was never
@@ -292,6 +310,14 @@ class _Compactor:
 
     def run(self) -> ToolSurface | None:
         return self.session._compact(self.emit, self.cancel)
+
+
+def _typed_by_user(row: Mapping[str, object]) -> bool:
+    """A user row the user typed, not one the agent wrote in their role (a steer frame, the wrap-up
+    request at the iteration cap, a compaction summary)."""
+    content = str(row.get("content") or "")
+    return row.get("role") == "user" and content != BUDGET_SUMMARY_REQUEST and not content.startswith(
+        (STEER_OPEN, "[CONTEXT COMPACTION", "[PRIOR CONTEXT"))
 
 
 def _today() -> str:

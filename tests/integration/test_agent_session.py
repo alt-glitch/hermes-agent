@@ -261,3 +261,23 @@ def test_an_ended_session_is_live_again_once_resumed(tmp_path: Path) -> None:
             row = db.execute("SELECT end_reason, ended_at FROM sessions WHERE id = 'ends-1'").fetchone()
             assert row == (None, None)
             session.run_turn("again")
+
+
+def test_undo_takes_back_whole_user_turns_and_the_next_request_forgets_them(tmp_path: Path) -> None:
+    """`/undo N`: the newest N user turns leave the conversation (inactive in the store, gone from the
+    next request, also after a resume); the oldest removed message comes back for the composer."""
+    steps = [{"text": "A."}, {"tool_calls": [{"name": "terminal", "arguments": {"command": "printf b"}}]},
+             {"text": "B."}, {"text": "C."}, {"text": "D."}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="undo-1") as session:
+            for text in ("first", "second", "third"):
+                session.run_turn(text)
+            assert session.undo(2) == ("second", 6)
+            assert session.undo(5) is None
+        with Session.resume(home, "undo-1", environ=environ) as session:
+            session.run_turn("fourth")
+        db = sqlite3.connect(home.path / "state.db")
+        counts = db.execute("SELECT message_count, rewind_count FROM sessions WHERE id = 'undo-1'").fetchone()
+        last = bodies(log)[-1]["messages"]
+    assert [(m["role"], m["content"]) for m in last[1:]] == [("user", "first"), ("assistant", "A."), ("user", "fourth")]
+    assert counts == (4, 1)
