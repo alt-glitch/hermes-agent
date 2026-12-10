@@ -18,8 +18,8 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import type { Doc, LockTiming } from './files.ts'
-import { isObject, LOCK_TIMING, readDoc, replaceDoc, revisionOf, withLock } from './files.ts'
+import type { Doc, LockTiming } from '../shared-file.ts'
+import { isObject, LOCK_TIMING, readDoc, replaceDoc, revisionOf, withLock } from '../shared-file.ts'
 import type { LegacyTokens, TokenSet } from './legacy.ts'
 import { parseTokenSet } from './legacy.ts'
 import type { ConnectionId, Registry } from './registry.ts'

@@ -78,7 +78,7 @@ ${SCRIPT_LOOP}`
 
 /** Read-modify-writes through the lock that hold it for \`hold\` ms, with a 2 ms stale limit. */
 const SLOW_WRITER = `
-import { readDoc, replaceDoc, withLock } from ${module('files.ts')}
+import { readDoc, replaceDoc, withLock } from ${JSON.stringify(join(ROOT, 'main', 'shared-file.ts'))}
 const [file, , name, script] = process.argv.slice(1)
 const timing = { waitMs: 5000, staleMs: 2, pollMs: 1 }
 const change = (apply, hold) => withLock(file, async stillOurs => {

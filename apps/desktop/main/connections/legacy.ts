@@ -14,8 +14,8 @@
  */
 
 import { join } from 'node:path'
-import type { Doc } from './files.ts'
-import { isObject, readLoose } from './files.ts'
+import type { Doc } from '../shared-file.ts'
+import { isObject, readLoose } from '../shared-file.ts'
 import type { ConnectionId, Entry, Registry } from './registry.ts'
 import {
   dialIdentity,

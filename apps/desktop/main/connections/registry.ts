@@ -9,8 +9,8 @@
  * kept verbatim in `quarantined`, never dropped.
  */
 
-import type { Doc } from './files.ts'
-import { isObject } from './files.ts'
+import type { Doc } from '../shared-file.ts'
+import { isObject } from '../shared-file.ts'
 
 export type ConnectionId = string & { readonly __brand: 'ConnectionId' }
 export const LOCAL_ID = 'local' as ConnectionId

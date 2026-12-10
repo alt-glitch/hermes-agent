@@ -12,8 +12,8 @@ import { realpathSync, unwatchFile, watchFile } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { HandlersOf, PreferencesSnapshot, PreferencesWritten } from '@hermes/desktop-ipc'
 import type { preferencesChannels } from '../ipc/features/preferences.ts'
-import { changeShared, readShared } from './shared-file.ts'
-import type { Read } from './shared-file.ts'
+import { readDoc, replaceDoc, withLock } from './shared-file.ts'
+import type { DocRead } from './shared-file.ts'
 
 export const PREFERENCES_FILE = 'ui-preferences.json'
 const MAX_KEYS = 512
@@ -39,9 +39,9 @@ export function preferencesPath(rootHome: string): string {
   return join(root, PREFERENCES_FILE)
 }
 
-function snapshotOf(read: Read): PreferencesSnapshot {
-  if (read.kind !== 'document') return EMPTY
-  const { generation, revision, values } = read.document
+function snapshotOf(read: DocRead): PreferencesSnapshot {
+  if (read.doc === null) return EMPTY
+  const { generation, revision, values } = read.doc
   const strings =
     typeof values === 'object' && values !== null && !Array.isArray(values)
       ? Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v === 'string'))
@@ -89,35 +89,33 @@ export class Preferences {
     this.path = preferencesPath(rootHome)
   }
 
-  async read(): Promise<PreferencesSnapshot> {
-    this.#last = snapshotOf(await readShared(this.path))
-    return this.#last
+  read(): Promise<PreferencesSnapshot> {
+    try {
+      this.#last = snapshotOf(readDoc(this.path))
+      return Promise.resolve(this.#last)
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+    }
   }
 
-  write(changes: readonly Change[], seed = false): Promise<PreferencesWritten> {
-    return changeShared(
-      this.path,
-      current => {
-        const before = snapshotOf(current)
-        const { values, conflicts } = applyChanges(before.values, changes, seed)
-        if (tooBig(values)) throw new RangeError('The preferences would exceed their size limit.')
-        const unchanged =
-          current.kind === 'document' && JSON.stringify(values) === JSON.stringify(before.values)
-        if (unchanged) return { write: null, result: { snapshot: before, conflicts, changed: false } }
-        // A store that was missing or unreadable starts a new generation every window rejoins.
-        const generation =
-          current.kind === 'document' && before.generation !== ''
-            ? before.generation
-            : randomBytes(8).toString('hex')
-        const snapshot = { generation, revision: before.revision + 1, values }
-        const raw = current.kind === 'document' ? current.document : {}
-        return { write: { ...raw, version: 1, ...snapshot }, result: { snapshot, conflicts, changed: true } }
-      },
-      { mode: 0o600 },
-    ).then(written => {
-      this.#last = written.snapshot
-      return written
+  async write(changes: readonly Change[], seed = false): Promise<PreferencesWritten> {
+    const written = await withLock(this.path, stillOurs => {
+      const current = readDoc(this.path)
+      const before = snapshotOf(current)
+      const { values, conflicts } = applyChanges(before.values, changes, seed)
+      if (tooBig(values)) throw new RangeError('The preferences would exceed their size limit.')
+      if (current.doc !== null && JSON.stringify(values) === JSON.stringify(before.values)) {
+        return { snapshot: before, conflicts, changed: false }
+      }
+      // A store that was missing or unreadable starts a new generation every window rejoins.
+      const generation =
+        current.doc !== null && before.generation !== '' ? before.generation : randomBytes(8).toString('hex')
+      const snapshot = { generation, revision: before.revision + 1, values }
+      replaceDoc(this.path, { ...current.doc, version: 1, ...snapshot }, current.corrupt, stillOurs)
+      return { snapshot, conflicts, changed: true }
     })
+    this.#last = written.snapshot
+    return written
   }
 
   /** Calls `listener` when the file's revision or generation changes behind our back. */

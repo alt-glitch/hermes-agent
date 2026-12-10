@@ -2,8 +2,8 @@
  * T18 (concurrent read-modify-write drops another writer's change), on `ui-preferences.json`.
  *
  * Several writers, each with its own `Preferences` over one real file and its own possibly stale
- * view, run generated edits concurrently. Every step of a write awaits the filesystem, so writers
- * interleave the way processes do and only the lock keeps them apart. Afterwards:
+ * view, run generated edits concurrently. (The lock itself, between processes, is the subject of
+ * `connections-store.test.ts`, which shares `main/shared-file.ts`.) Afterwards:
  * - nothing acknowledged is lost: each key holds the value of the last write (by revision) that
  *   applied to it;
  * - no edit made on a stale view lands: a write that names a `base` applies only when the stored

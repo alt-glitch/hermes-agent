@@ -13,8 +13,8 @@
 
 import { realpathSync, unwatchFile, watchFile } from 'node:fs'
 import { join, resolve } from 'node:path'
-import type { Doc, LockTiming } from './files.ts'
-import { isObject, LOCK_TIMING, readDoc, replaceDoc, revisionOf, stampOf, withLock } from './files.ts'
+import type { Doc, LockTiming } from '../shared-file.ts'
+import { isObject, LOCK_TIMING, readDoc, replaceDoc, revisionOf, stampOf, withLock } from '../shared-file.ts'
 import type { Decrypt, Notice } from './legacy.ts'
 import { mergeRegistries, openSecrets, readLegacyRegistry, readLegacyTokens } from './legacy.ts'
 import type { Registry } from './registry.ts'
