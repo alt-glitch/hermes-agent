@@ -1,0 +1,10 @@
+GatewaySessionOld.tla GatewaySessionOld.cfg fail:FollowUpsDeliveredOnceInOrder
+GatewaySessionOld.tla GatewaySessionOld_Stop.cfg fail:NoStaleOutput
+GatewaySessionNew.tla GatewaySessionNew.cfg pass
+GatewaySessionNew.tla GatewaySessionNewChart.cfg pass
+TuiClaimOld.tla TuiClaimOld.cfg fail:OneBusyOwner
+TuiClaimOld.tla TuiClaimOld_Window.cfg fail:OneBusyOwner
+TuiClaimNew.tla TuiClaimNew.cfg pass
+EventSeqOld.tla EventSeqOld.cfg fail:ReplayCoversEverySeq
+EventSeqOld.tla EventSeqOld_Order.cfg fail:WireInSeqOrder
+EventSeqNew.tla EventSeqNew.cfg pass

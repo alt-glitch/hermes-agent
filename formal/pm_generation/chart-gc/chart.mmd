@@ -1,0 +1,32 @@
+---
+title: "pm: update lock, code tree switch, generation gc"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: busy
+  }
+  class lg0 tan
+  class lg1 blue
+  s0: Old generation selected
+  s1: Building a new generation
+  s2: Build killed, partial generation left
+  s3: New generation selected, old one kept
+  s4: New generation selected, old one kept#59; a process runs from the old one
+  s5: New generation selected, old one gone
+  s6: Build killed, partial generation removed
+  [*] --> s0
+  s0 --> s1: an install starts a new generation
+  s1 --> s2: the install is killed
+  s1 --> s3: the install selects it
+  s1 --> s4: the install selects it
+  s4 --> s3: the process exits
+  s2 --> s6: #96;hermes pm gc#96; runs
+  s3 --> s5: #96;hermes pm gc#96; runs
+  class s0 tan
+  class s1 blue
+  class s2 tan
+  class s3 tan
+  class s4 tan
+  class s5 tan
+  class s6 tan

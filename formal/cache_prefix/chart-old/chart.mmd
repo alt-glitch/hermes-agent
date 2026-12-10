@@ -1,0 +1,43 @@
+---
+title: "Prompt-cache prefix (tools[] + system prompt) over one conversation"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: pinned
+    lg1: broken
+    lg2: Breaks PrefixStable
+    lg3: Path to the PrefixStable bug
+  }
+  class lg0 teal
+  class lg1 orange
+  class lg2 breaks
+  class lg3 bugPath
+  state "At the same time" as all {
+    state "Prefix" as r0 {
+      s0: no message sent yet
+      s1: pinned by the first message
+      s2: last two requests differ: cache broken
+      [*] --> s0
+      s0 --> s1: you send the first message [pins tools[] and the prompt]
+      s1 --> s2: you send a message [tools[] or the prompt changed]
+    }
+    --
+    state "MCP server" as r1 {
+      s3: not connected
+      s4: its tool is registered
+      [*] --> s3
+      s3 --> s4: a slow MCP server connects [when pinned by the first message]
+    }
+  }
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 teal
+  class s0 bugPath
+  class s1 teal
+  class s1 bugPath
+  class s2 orange
+  class s2 breaks
+  class s2 bugPath
+  class s3 teal
+  class s3 bugPath
+  class s4 bugPath

@@ -1,0 +1,66 @@
+---
+title: "Rotating OAuth grant and pool status across processes"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks AtMostOnePost
+    lg1: Path to the AtMostOnePost bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: store holds the live pair
+  s1: B: re-read under the flock
+  s2: A: re-read under the flock
+  s3: B: POST answered, nothing committed
+  s4: A: POST answered, nothing committed
+  s5: store holds a spent pair
+  s6: B: row saved, singleton not yet
+  s7: A: row saved, singleton not yet
+  s8: pool row live, singleton spent
+  s9: B: POST answered, nothing committed#59; a spent token was POSTed again
+  s10: A: POST answered, nothing committed#59; a spent token was POSTed again
+  s11: store holds a spent pair#59; a spent token was POSTed again
+  s12: store says sign in again#59; a spent token was POSTed again
+  s13: pool row live, singleton spent#59; a spent token was POSTed again
+  [*] --> s0
+  s0 --> s1: B's chat path takes the flock and re-reads the singleton or B's pool takes the flock and re-reads the row
+  s0 --> s2: A's chat path takes the flock and re-reads the singleton or A's pool takes the flock and re-reads the row
+  s1 --> s0: B dies holding the lock
+  s1 --> s3: B POSTs the live token#59; the server rotates
+  s2 --> s0: A dies holding the lock
+  s2 --> s4: A POSTs the live token#59; the server rotates
+  s3 --> s5: B dies holding the lock
+  s3 --> s0: B saves singleton and row in one write
+  s3 --> s6: B saves the pool row
+  s4 --> s5: A dies holding the lock
+  s4 --> s0: A saves singleton and row in one write
+  s4 --> s7: A saves the pool row
+  s5 --> s1: B's chat path takes the flock and re-reads the singleton or B's pool takes the flock and re-reads the row
+  s5 --> s2: A's chat path takes the flock and re-reads the singleton or A's pool takes the flock and re-reads the row
+  s6 --> s8: B dies holding the lock
+  s6 --> s0: B syncs the singleton and releases
+  s7 --> s8: A dies holding the lock
+  s7 --> s0: A syncs the singleton and releases
+  s8 --> s5: a fresh load_pool copies the singleton over the row
+  s8 --> s1: B's chat path takes the flock and re-reads the singleton or B's pool takes the flock and re-reads the row
+  s1 --> s9: B POSTs a spent token#59; the server refuses
+  s8 --> s2: A's chat path takes the flock and re-reads the singleton or A's pool takes the flock and re-reads the row
+  s2 --> s10: A POSTs a spent token#59; the server refuses
+  s9 --> s11: the endpoint refuses B's token
+  s9 --> s12: the endpoint refuses B's token
+  s10 --> s11: the endpoint refuses A's token
+  s10 --> s12: the endpoint refuses A's token
+  s9 --> s13: the endpoint refuses B's token
+  s10 --> s13: the endpoint refuses A's token
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s9 breaks
+  class s9 bugPath
+  class s10 breaks
+  class s11 breaks
+  class s12 breaks
+  class s13 breaks

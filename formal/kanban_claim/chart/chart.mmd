@@ -1,0 +1,23 @@
+---
+title: "One kanban card, its parent, and the failure breaker"
+---
+stateDiagram-v2
+  s0: Ready
+  s1: Running
+  s2: Done
+  s3: Running, waiting on a parent it linked
+  s4: Blocked by the breaker
+  s5: To do
+  [*] --> s0
+  s0 --> s1: the dispatcher claims it
+  s1 --> s0: a reclaim ends the run
+  s1 --> s2: the worker completes
+  s1 --> s3: the worker links an open parent
+  s1 --> s4: the run crashes or times out
+  s3 --> s2: the worker completes
+  s3 --> s5: a reclaim ends the run
+  s3 --> s1: the parent completes
+  s3 --> s4: the run crashes or times out
+  s4 --> s0: the operator unblocks
+  s5 --> s0: the parent completes
+  s4 --> s5: the operator unblocks

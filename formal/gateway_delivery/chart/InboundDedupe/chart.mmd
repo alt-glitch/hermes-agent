@@ -1,0 +1,26 @@
+---
+title: "Gateway delivery at the platform boundary"
+---
+stateDiagram-v2
+  direction LR
+  state "At the same time" as all {
+    state "Message X" as r0 {
+      s0: not received
+      s1: queued
+      s2: turn running
+      s3: answered once
+      s4: lost mid-turn, paused
+      [*] --> s0
+      s0 --> s1: X arrives and is admitted
+      s1 --> s2: the turn starts
+      s2 --> s3: the turn ends and its reply is sent
+      s2 --> s4: the gateway restarts [when first adapter]
+    }
+    --
+    state "Receiving adapter" as r1 {
+      s5: first adapter
+      s6: replacement adapter
+      [*] --> s5
+      s5 --> s6: the gateway restarts or the reconnect watcher installs a new adapter
+    }
+  }

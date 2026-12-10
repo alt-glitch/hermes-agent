@@ -1,0 +1,17 @@
+---
+title: "state.db persistence authority"
+---
+stateDiagram-v2
+  s0: Session out of search scope, no messages
+  s1: Session out of search scope, index in step
+  s2: Session in search scope, no messages
+  s3: Session in search scope, index in step
+  [*] --> s0
+  s0 --> s1: a message is appended
+  s0 --> s2: the session's source or delegate marker changes
+  s1 --> s3: the session's source or delegate marker changes
+  s1 --> s0: a message is deleted
+  s2 --> s0: the session's source or delegate marker changes
+  s2 --> s3: a message is appended
+  s3 --> s1: the session's source or delegate marker changes
+  s3 --> s2: a message is deleted

@@ -1,0 +1,28 @@
+---
+title: "Rotating OAuth grant and pool status across processes"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks LastActionWins
+    lg1: Path to the LastActionWins bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: auth.json: e1 ok
+  s1: auth.json: e1 removed
+  s2: auth.json: e1 exhausted
+  s3: auth.json: e1 exhausted, though the last action was a reset
+  [*] --> s0
+  s0 --> s1: A removes e1 or B removes e1
+  s0 --> s2: A marks e1 exhausted (402) or B marks e1 exhausted (402)
+  s2 --> s1: A removes e1 or B removes e1
+  s2 --> s3: B resets e1 or A resets e1
+  s2 --> s0: A resets e1 or B resets e1
+  s3 --> s1: A removes e1 or B removes e1
+  s3 --> s2: B marks e1 exhausted (402) or A marks e1 exhausted (402)
+  s3 --> s0: B resets e1 or A resets e1
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s2 bugPath
+  class s3 breaks
+  class s3 bugPath

@@ -1,0 +1,58 @@
+---
+title: "pm: update lock, code tree switch, generation gc"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: busy
+    lg2: broken
+    lg3: Breaks NeverMixed
+    lg4: Path to the NeverMixed bug
+  }
+  class lg0 tan
+  class lg1 blue
+  class lg2 pink
+  class lg3 breaks
+  class lg4 bugPath
+  s0: Checkout at the old version
+  s1: Update armed, nothing moved yet
+  s2: Updater killed, tree whole (old)
+  s3: git moving files in place: tree half old, half new
+  s4: Updater killed, tree half moved
+  s5: Every file moved, HEAD not yet
+  s6: Updater killed, tree whole (new)
+  s7: Files and HEAD at the new version, marker not yet removed
+  s8: A launch imported a half-moved tree
+  s9: Checkout at the new version
+  [*] --> s0
+  s0 --> s1: #96;hermes update#96; arms the move
+  s1 --> s2: the updater is killed
+  s1 --> s3: git writes a file in place
+  s3 --> s4: the updater is killed
+  s3 --> s5: git writes a file in place
+  s4 --> s2: Hermes is launched
+  s4 --> s4: its pid number goes to another process
+  s5 --> s6: the updater is killed
+  s5 --> s7: git moves HEAD
+  s6 --> s2: Hermes is launched
+  s4 --> s8: Hermes is launched
+  s7 --> s6: the updater is killed
+  s7 --> s9: the updater removes its marker
+  s8 --> s2: Hermes is launched
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 tan
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 tan
+  class s3 blue
+  class s3 bugPath
+  class s4 tan
+  class s4 bugPath
+  class s5 blue
+  class s6 tan
+  class s7 blue
+  class s8 pink
+  class s8 breaks
+  class s8 bugPath
+  class s9 tan

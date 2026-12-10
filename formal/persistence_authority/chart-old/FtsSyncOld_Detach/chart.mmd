@@ -1,0 +1,46 @@
+---
+title: "state.db persistence authority"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks WritesKeepIndexAttached
+    lg1: Path to the WritesKeepIndexAttached bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Session out of search scope, no messages
+  s1: Session out of search scope, index in step
+  s2: Session in search scope, no messages
+  s3: Session in search scope, index in step
+  s4: Session in search scope, index misses its rows
+  s5: Session out of search scope, index still serves its rows
+  s6: FTS detached, search scans canonical rows
+  s7: Session out of search scope, index holds a deleted row
+  s8: Session in search scope, index holds a deleted row
+  [*] --> s0
+  s0 --> s1: a message is appended
+  s0 --> s2: the session's source or delegate marker changes
+  s1 --> s4: the session's source or delegate marker changes
+  s1 --> s0: a message is deleted
+  s2 --> s0: the session's source or delegate marker changes
+  s2 --> s3: a message is appended
+  s3 --> s5: the session's source or delegate marker changes
+  s3 --> s2: a message is deleted
+  s4 --> s1: the session's source or delegate marker changes
+  s4 --> s6: a delete trips index corruption, FTS detached
+  s4 --> s5: the session's source or delegate marker changes
+  s5 --> s3: the session's source or delegate marker changes
+  s5 --> s7: a message is deleted
+  s5 --> s4: the session's source or delegate marker changes
+  s7 --> s8: the session's source or delegate marker changes
+  s5 --> s8: the session's source or delegate marker changes
+  s7 --> s4: the session's source or delegate marker changes
+  s8 --> s7: the session's source or delegate marker changes
+  s8 --> s5: the session's source or delegate marker changes
+  s4 --> s7: the session's source or delegate marker changes
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s4 bugPath
+  class s6 breaks
+  class s6 bugPath

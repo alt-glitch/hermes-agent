@@ -1,0 +1,52 @@
+---
+title: "One agent turn: tool calls and their results"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: model
+    lg2: tools
+    lg3: closing
+    lg4: done
+  }
+  class lg0 tan
+  class lg1 blue
+  class lg2 teal
+  class lg3 orange
+  class lg4 purple
+  s0: Waiting for your message
+  s1: Asking the model
+  s2: Turn ending, no call open
+  s3: Tool calls open
+  s4: Turn over, every call answered
+  s5: Turn ending, calls still open
+  s6: Turn over, a tool still running
+  s7: Tool calls open (older rounds summarised)
+  s8: Asking the model (older rounds summarised)
+  [*] --> s0
+  s0 --> s1: you send a message
+  s1 --> s2: the turn ends: an answer, an API failure, a cut stream or stop
+  s1 --> s3: the model asks for two tools
+  s2 --> s4: the turn's one exit
+  s3 --> s5: you press stop, or saving the tool-call row fails
+  s5 --> s4: the turn's one exit closes each open call once
+  s5 --> s6: the turn's one exit closes each open call once
+  s6 --> s4: a late tool result is refused
+  s3 --> s1: every call answered, next request
+  s3 --> s2: you press stop, or saving the tool-call row fails
+  s5 --> s2: a running tool's result is appended
+  s3 --> s7: the compressor runs mid-round, the open round stays
+  s7 --> s5: you press stop, or saving the tool-call row fails
+  s1 --> s8: the compressor folds closed rounds
+  s7 --> s8: every call answered, next request
+  s7 --> s2: you press stop, or saving the tool-call row fails
+  s8 --> s2: the turn ends: an answer, an API failure, a cut stream or stop
+  class s0 tan
+  class s1 blue
+  class s2 orange
+  class s3 teal
+  class s4 purple
+  class s5 orange
+  class s6 purple
+  class s7 teal
+  class s8 blue

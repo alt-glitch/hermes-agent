@@ -1,0 +1,131 @@
+---
+title: "state.db persistence authority"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks RepairAttemptsBounded
+    lg1: Path to the RepairAttemptsBounded bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: No process, ledger empty, 0 surgeries run
+  s1: Process found the store damaged, ledger empty, 0 surgeries run
+  s2: Repair surgery running, ledger empty, 1 surgeries run
+  s3: Recording the failure, ledger empty, 1 surgeries run
+  s4: No process, ledger 1 failure, 1 surgeries run
+  s5: No process, ledger torn, 1 surgeries run
+  s6: Process found the store damaged, ledger 1 failure, 1 surgeries run
+  s7: Process found the store damaged, ledger torn, 1 surgeries run
+  s8: Repair surgery running, ledger 1 failure, 2 surgeries run
+  s9: Repair surgery running, ledger torn, 2 surgeries run
+  s10: Recording the failure, ledger 1 failure, 2 surgeries run
+  s11: Recording the failure, ledger torn, 2 surgeries run
+  s12: No process, ledger 2 failures, 2 surgeries run
+  s13: No process, ledger torn, 2 surgeries run
+  s14: No process, ledger 1 failure, 2 surgeries run
+  s15: Process found the store damaged, ledger 2 failures, 2 surgeries run
+  s16: Process found the store damaged, ledger torn, 2 surgeries run
+  s17: Process found the store damaged, ledger 1 failure, 2 surgeries run
+  s18: Repair surgery running, ledger 2 failures, 3 surgeries run
+  s19: Repair surgery running, ledger torn, 3 surgeries run
+  s20: Repair surgery running, ledger 1 failure, 3 surgeries run
+  s21: Recording the failure, ledger 2 failures, 3 surgeries run
+  s22: Recording the failure, ledger torn, 3 surgeries run
+  s23: Recording the failure, ledger 1 failure, 3 surgeries run
+  s24: No process, ledger 3 failures, 3 surgeries run
+  s25: No process, ledger torn, 3 surgeries run
+  s26: No process, ledger 1 failure, 3 surgeries run
+  s27: No process, ledger 2 failures, 3 surgeries run
+  s28: Process found the store damaged, ledger 3 failures, 3 surgeries run
+  s29: Process found the store damaged, ledger torn, 3 surgeries run
+  s30: Process found the store damaged, ledger 1 failure, 3 surgeries run
+  s31: Process found the store damaged, ledger 2 failures, 3 surgeries run
+  s32: Repair refused, budget spent, ledger 3 failures, 3 surgeries run
+  s33: Repair surgery running, ledger torn, 4 surgeries run
+  s34: Repair surgery running, ledger 1 failure, 4 surgeries run
+  s35: Repair surgery running, ledger 2 failures, 4 surgeries run
+  s36: Recording the failure, ledger torn, 4 surgeries run
+  s37: Recording the failure, ledger 1 failure, 4 surgeries run
+  s38: Recording the failure, ledger 2 failures, 4 surgeries run
+  s39: No process, ledger 1 failure, 4 surgeries run
+  s40: No process, ledger 2 failures, 4 surgeries run
+  s41: No process, ledger 3 failures, 4 surgeries run
+  s42: Process found the store damaged, ledger 1 failure, 4 surgeries run
+  s43: Process found the store damaged, ledger 2 failures, 4 surgeries run
+  s44: Process found the store damaged, ledger 3 failures, 4 surgeries run
+  s45: Repair refused, budget spent, ledger 3 failures, 4 surgeries run
+  [*] --> s0
+  s0 --> s1: a process starts and finds state.db damaged
+  s1 --> s2: backup, scratch copy, strategies start
+  s2 --> s3: every strategy fails
+  s3 --> s4: write_text records the failure
+  s3 --> s5: the process dies mid write_text, ledger torn
+  s4 --> s6: a process starts and finds state.db damaged
+  s5 --> s7: a process starts and finds state.db damaged
+  s6 --> s8: backup, scratch copy, strategies start
+  s7 --> s9: backup, scratch copy, strategies start
+  s8 --> s10: every strategy fails
+  s9 --> s11: every strategy fails
+  s10 --> s12: write_text records the failure
+  s10 --> s13: the process dies mid write_text, ledger torn
+  s11 --> s14: write_text records the failure
+  s12 --> s15: a process starts and finds state.db damaged
+  s13 --> s16: a process starts and finds state.db damaged
+  s14 --> s17: a process starts and finds state.db damaged
+  s15 --> s18: backup, scratch copy, strategies start
+  s16 --> s19: backup, scratch copy, strategies start
+  s17 --> s20: backup, scratch copy, strategies start
+  s18 --> s21: every strategy fails
+  s19 --> s22: every strategy fails
+  s20 --> s23: every strategy fails
+  s21 --> s24: write_text records the failure
+  s21 --> s25: the process dies mid write_text, ledger torn
+  s22 --> s26: write_text records the failure
+  s23 --> s27: write_text records the failure
+  s24 --> s28: a process starts and finds state.db damaged
+  s25 --> s29: a process starts and finds state.db damaged
+  s26 --> s30: a process starts and finds state.db damaged
+  s27 --> s31: a process starts and finds state.db damaged
+  s28 --> s32: the ledger says the budget is spent
+  s29 --> s33: backup, scratch copy, strategies start
+  s30 --> s34: backup, scratch copy, strategies start
+  s31 --> s35: backup, scratch copy, strategies start
+  s33 --> s36: every strategy fails
+  s34 --> s37: every strategy fails
+  s35 --> s38: every strategy fails
+  s36 --> s39: write_text records the failure
+  s37 --> s40: write_text records the failure
+  s38 --> s41: write_text records the failure
+  s39 --> s42: a process starts and finds state.db damaged
+  s40 --> s43: a process starts and finds state.db damaged
+  s41 --> s44: a process starts and finds state.db damaged
+  s44 --> s45: the ledger says the budget is spent
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s8 bugPath
+  class s10 bugPath
+  class s12 bugPath
+  class s15 bugPath
+  class s18 bugPath
+  class s21 bugPath
+  class s25 bugPath
+  class s29 bugPath
+  class s33 breaks
+  class s33 bugPath
+  class s34 breaks
+  class s35 breaks
+  class s36 breaks
+  class s37 breaks
+  class s38 breaks
+  class s39 breaks
+  class s40 breaks
+  class s41 breaks
+  class s42 breaks
+  class s43 breaks
+  class s44 breaks
+  class s45 breaks

@@ -1,0 +1,36 @@
+---
+title: "One agent turn: tool calls and their results"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: model
+    lg2: tools
+    lg3: Breaks EveryCallAnsweredOnce
+    lg4: Path to the EveryCallAnsweredOnce bug
+  }
+  class lg0 tan
+  class lg1 blue
+  class lg2 teal
+  class lg3 breaks
+  class lg4 bugPath
+  s0: Waiting for your message
+  s1: Asking the model
+  s2: Sequential tool round
+  s3: A result sits after the task replay (the sender drops it, stubs its call)
+  [*] --> s0
+  s0 --> s1: you send a message
+  s1 --> s2: the model asks for two tools, one unknown (answered with an error row) or the model asks for two tools
+  s2 --> s2: a tool starts or a tool returns or the compressor runs mid-round and appends the task replay after the open call
+  s2 --> s1: every call answered, next request
+  s2 --> s3: a tool returns
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 tan
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 teal
+  class s2 bugPath
+  class s3 teal
+  class s3 breaks
+  class s3 bugPath

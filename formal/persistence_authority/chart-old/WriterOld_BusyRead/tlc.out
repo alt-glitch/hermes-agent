@@ -1,0 +1,53 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -4391571122704899545 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 1429645] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/tmp/formal/persistence_authority/chartwork/WriterOld.tla
+Parsing file /tmp/statechart-rkRKAk/statechart-qEggSW/tmp-verdict-1/tlc-5035610856353712105/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module WriterOld
+Linting of module WriterOld
+Starting... (2026-12-10 12:19:36)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 12:19:36.
+Error: Invariant BusyNeverReadsAsEmpty is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ usage = "none"
+/\ rTries = 0
+/\ sibling = "idle"
+/\ wTries = 0
+/\ search = "none"
+
+State 2: <SiblingTakesExclusiveLock line 52, col 5 to line 54, col 50 of module WriterOld>
+/\ usage = "none"
+/\ rTries = 0
+/\ sibling = "exclusive"
+/\ wTries = 0
+/\ search = "none"
+
+State 3: <CallerSearches line 89, col 5 to line 91, col 51 of module WriterOld>
+/\ usage = "none"
+/\ rTries = 0
+/\ sibling = "exclusive"
+/\ wTries = 0
+/\ search = "asked"
+
+State 4: <SearchHitsBusy line 99, col 5 to line 102, col 51 of module WriterOld>
+/\ usage = "none"
+/\ rTries = 1
+/\ sibling = "exclusive"
+/\ wTries = 0
+/\ search = "asked"
+
+State 5: <SearchGivesUp line 107, col 5 to line 110, col 51 of module WriterOld>
+/\ usage = "none"
+/\ rTries = 1
+/\ sibling = "exclusive"
+/\ wTries = 0
+/\ search = "empty"
+
+64 states generated, 32 distinct states found, 13 states left on queue.
+The depth of the complete state graph search is 5.
+Finished in 01s at (2026-12-10 12:19:37)
+

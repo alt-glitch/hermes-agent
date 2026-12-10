@@ -1,0 +1,4 @@
+KanbanOld.tla KanbanOld.cfg fail:BreakerHoldsUntilOperator
+KanbanOld.tla KanbanOld_Gate.cfg fail:ReadyOnlyWhenParentsDone
+KanbanOld.tla KanbanOld_Runs.cfg pass
+KanbanNew.tla KanbanNew.cfg pass

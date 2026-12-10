@@ -1,0 +1,64 @@
+---
+title: "One session: gateway inbox and generation, TUI busy claim, event seq"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: up
+    lg1: down
+    lg2: Breaks ReplayCoversEverySeq
+    lg3: Path to the ReplayCoversEverySeq bug
+  }
+  class lg0 yellow
+  class lg1 orange
+  class lg2 breaks
+  class lg3 bugPath
+  s0: Connected, nothing sent yet
+  s1: Socket dropped
+  s2: Connected, a numbered frame not yet written
+  s3: Connected, the client has every frame
+  s4: Reconnected, nothing sent yet
+  s5: Socket dropped, a numbered frame not yet written
+  s6: Reconnected, a numbered frame not yet written
+  s7: Reconnected, the client has every frame
+  s8: Connected, frames arrived out of order
+  s9: Reconnected, frames arrived out of order
+  s10: Reconnected, the client is missing a frame
+  [*] --> s0
+  s0 --> s1: the socket drops
+  s0 --> s2: a tool's progress frame gets its seq or the turn's message.complete gets its seq
+  s1 --> s4: the client reconnects and replays from its last seq
+  s1 --> s5: a tool's progress frame gets its seq or the turn's message.complete gets its seq
+  s2 --> s3: a tool's progress frame is written or the turn's message.complete is written
+  s2 --> s5: the socket drops
+  s2 --> s2: a tool's progress frame gets its seq or a tool's progress frame is written
+  s3 --> s1: the socket drops
+  s3 --> s2: a tool's progress frame gets its seq or the turn's message.complete gets its seq
+  s4 --> s6: a tool's progress frame gets its seq or the turn's message.complete gets its seq
+  s5 --> s1: a tool's progress frame is written to the dead socket or the turn's message.complete is written to the dead socket
+  s5 --> s6: the client reconnects and replays from its last seq
+  s1 --> s7: the client reconnects and replays from its last seq
+  s2 --> s8: a tool's progress frame is written or the turn's message.complete is written
+  s6 --> s7: a tool's progress frame is written or the turn's message.complete is written
+  s7 --> s6: a tool's progress frame gets its seq or the turn's message.complete gets its seq
+  s8 --> s1: the socket drops
+  s1 --> s9: the client reconnects and replays from its last seq
+  s1 --> s10: the client reconnects and replays from its last seq
+  s6 --> s9: a tool's progress frame is written or the turn's message.complete is written
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 yellow
+  class s0 bugPath
+  class s1 orange
+  class s1 bugPath
+  class s2 yellow
+  class s2 bugPath
+  class s3 yellow
+  class s4 yellow
+  class s5 orange
+  class s5 bugPath
+  class s6 yellow
+  class s7 yellow
+  class s8 yellow
+  class s9 yellow
+  class s10 yellow
+  class s10 breaks
+  class s10 bugPath

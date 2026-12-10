@@ -1,0 +1,14 @@
+# PM-01: update lock / marker liveness
+UpdateLockOld.tla	UpdateLockOld.cfg	fail:NoWedge
+UpdateLockOld.tla	UpdateLockOld_Legacy.cfg	fail:NoWedge
+UpdateLockOld.tla	UpdateLockOld_Takeover.cfg	pass
+UpdateLockNew.tla	UpdateLockNew.cfg	pass
+# PM-02 (x PM-01): in-place tree move
+TreeSwitchOld.tla	TreeSwitchOld.cfg	fail:NeverMixed
+TreeSwitchOld.tla	TreeSwitchOld_Reused.cfg	fail:NeverMixed
+TreeSwitchNew.tla	TreeSwitchNew.cfg	pass
+# PM-03: generation collection
+GenerationGcOld.tla	GenerationGcOld.cfg	fail:GcReclaimsUnused
+GenerationGcOld.tla	GenerationGcOld_Venv.cfg	pass
+GenerationGcNew.tla	GenerationGcNew.cfg	pass
+GenerationGcNew.tla	GenerationGcNew_Venv.cfg	pass

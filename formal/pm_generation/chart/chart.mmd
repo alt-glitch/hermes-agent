@@ -1,0 +1,34 @@
+---
+title: "pm: update lock, code tree switch, generation gc"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: busy
+  }
+  class lg0 tan
+  class lg1 blue
+  s0: No update yet
+  s1: Update running
+  s2: Second update running
+  s3: Update finished
+  s4: Second update finished
+  s5: Updater killed, its marker left
+  s6: Update running, a second one refused
+  [*] --> s0
+  s0 --> s1: you run #96;hermes update#96;
+  s0 --> s2: a second #96;hermes update#96; takes the lock
+  s1 --> s3: the update finishes
+  s1 --> s5: the updater is killed
+  s1 --> s6: a second #96;hermes update#96; is refused
+  s2 --> s4: the second update finishes
+  s3 --> s2: a second #96;hermes update#96; takes the lock
+  s5 --> s2: a second #96;hermes update#96; takes the lock
+  s6 --> s1: you try again
+  s6 --> s3: you try again
+  s6 --> s5: you try again
+  class s0 tan
+  class s1 blue
+  class s2 blue
+  class s3 tan
+  class s5 tan

@@ -1,0 +1,118 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -7536346923258857445 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 981821] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/wt/formal/formal/profile_lifecycle/ProfileLifecycleOld.tla
+Parsing file /tmp/statechart-uQC6xn/statechart-5YoQAI/tmp-verdict-1/tlc-2637790810549659716/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module ProfileLifecycleOld
+Linting of module ProfileLifecycleOld
+Starting... (2026-12-10 12:00:46)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 12:00:46.
+Error: Invariant NoStaleWrite is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wgen = 0
+/\ gen = 0
+/\ tomb = "none"
+/\ erased = FALSE
+/\ cpc = "idle"
+/\ dpc = "idle"
+/\ files = {}
+/\ home = "absent"
+
+State 2: <CreateClearsTombstone line 53, col 5 to line 59, col 43 of module ProfileLifecycleOld>
+/\ wgen = 0
+/\ gen = 0
+/\ tomb = "none"
+/\ erased = FALSE
+/\ cpc = "cleared"
+/\ dpc = "idle"
+/\ files = {}
+/\ home = "absent"
+
+State 3: <CreatePublishes line 65, col 5 to line 71, col 36 of module ProfileLifecycleOld>
+/\ wgen = 0
+/\ gen = 1
+/\ tomb = "none"
+/\ erased = FALSE
+/\ cpc = "idle"
+/\ dpc = "idle"
+/\ files = {1}
+/\ home = "present"
+
+State 4: <WriterBindsHome line 76, col 5 to line 78, col 61 of module ProfileLifecycleOld>
+/\ wgen = 1
+/\ gen = 1
+/\ tomb = "none"
+/\ erased = FALSE
+/\ cpc = "idle"
+/\ dpc = "idle"
+/\ files = {1}
+/\ home = "present"
+
+State 5: <DeleteTombstones line 82, col 5 to line 84, col 56 of module ProfileLifecycleOld>
+/\ wgen = 1
+/\ gen = 1
+/\ tomb = "incomplete"
+/\ erased = FALSE
+/\ cpc = "idle"
+/\ dpc = "tombed"
+/\ files = {1}
+/\ home = "present"
+
+State 6: <DeleteRemovesTree line 88, col 5 to line 90, col 41 of module ProfileLifecycleOld>
+/\ wgen = 1
+/\ gen = 1
+/\ tomb = "incomplete"
+/\ erased = TRUE
+/\ cpc = "idle"
+/\ dpc = "removed"
+/\ files = {}
+/\ home = "absent"
+
+State 7: <DeleteRecordsFinished line 94, col 5 to line 97, col 56 of module ProfileLifecycleOld>
+/\ wgen = 1
+/\ gen = 1
+/\ tomb = "deleted"
+/\ erased = TRUE
+/\ cpc = "idle"
+/\ dpc = "idle"
+/\ files = {}
+/\ home = "absent"
+
+State 8: <CreateClearsTombstone line 53, col 5 to line 59, col 43 of module ProfileLifecycleOld>
+/\ wgen = 1
+/\ gen = 1
+/\ tomb = "none"
+/\ erased = TRUE
+/\ cpc = "cleared"
+/\ dpc = "idle"
+/\ files = {}
+/\ home = "absent"
+
+State 9: <CreatePublishes line 65, col 5 to line 71, col 36 of module ProfileLifecycleOld>
+/\ wgen = 1
+/\ gen = 2
+/\ tomb = "none"
+/\ erased = FALSE
+/\ cpc = "idle"
+/\ dpc = "idle"
+/\ files = {2}
+/\ home = "present"
+
+State 10: <RawWriterMkdirs line 105, col 5 to line 109, col 54 of module ProfileLifecycleOld>
+/\ wgen = 1
+/\ gen = 2
+/\ tomb = "none"
+/\ erased = FALSE
+/\ cpc = "idle"
+/\ dpc = "idle"
+/\ files = {1, 2}
+/\ home = "present"
+
+23 states generated, 19 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 10.
+Finished in 00s at (2026-12-10 12:00:46)
+

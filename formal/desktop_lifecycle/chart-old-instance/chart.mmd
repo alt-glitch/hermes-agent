@@ -1,0 +1,90 @@
+---
+title: "Desktop app lifecycle: quit and its children, one instance per user data dir"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: no owner
+    lg1: Breaks OneAppInstance in some cases
+    lg2: Path to the OneAppInstance bug
+  }
+  class lg0 yellow
+  class lg1 mayBreak
+  class lg2 bugPath
+  state "At the same time" as all {
+    state "Launch A" as r0 {
+      s0: launching
+      s1: refused: owner answers kill(pid, 0)
+      s2: judged the owner a zombie
+      s3: removed SingletonLock
+      s4: primary: owns the user data dir
+      s5: crashed into a zombie
+      s6: exited as a second launch
+      [*] --> s0
+      s0 --> s1: A is refused the lock [when Launch B is not removed SingletonLock and Lock is not no SingletonLock]
+      s1 --> s2: A sees state Z: stale
+      s2 --> s3: A unlinks SingletonLock
+      s3 --> s4: A retries and creates SingletonLock [when Lock is no SingletonLock]
+      s0 --> s4: A creates SingletonLock [when Launch B is removed SingletonLock and Lock is no SingletonLock]
+      s4 --> s5: A crashes, unreaped
+      s3 --> s6: A retries, refused [when Launch B is one of crashed into a zombie, primary: owns the user data dir and Lock is SingletonLock names B]
+      s1 --> s6: A finds no lock, exits [when Launch B is removed SingletonLock and Lock is no SingletonLock]
+      s1 --> s6: A sees a live owner, exits [when Launch B is primary: owns the user data dir and Lock is SingletonLock names B]
+    }
+    --
+    state "Launch B" as r1 {
+      s7: launching
+      s8: refused: owner answers kill(pid, 0)
+      s9: judged the owner a zombie
+      s10: removed SingletonLock
+      s11: primary: owns the user data dir
+      s12: crashed into a zombie
+      s13: exited as a second launch
+      [*] --> s7
+      s7 --> s8: B is refused the lock [when Launch A is not removed SingletonLock and Lock is not no SingletonLock]
+      s8 --> s9: B sees state Z: stale
+      s9 --> s10: B unlinks SingletonLock
+      s7 --> s11: B creates SingletonLock [when Launch A is removed SingletonLock and Lock is no SingletonLock]
+      s10 --> s11: B retries and creates SingletonLock [when Lock is no SingletonLock]
+      s8 --> s13: B finds no lock, exits [when Launch A is removed SingletonLock and Lock is no SingletonLock]
+      s11 --> s12: B crashes, unreaped
+      s10 --> s13: B retries, refused [when Launch A is one of crashed into a zombie, primary: owns the user data dir and Lock is SingletonLock names A]
+      s8 --> s13: B sees a live owner, exits [when Launch A is primary: owns the user data dir and Lock is SingletonLock names A]
+    }
+    --
+    state "Lock" as r2 {
+      s14: SingletonLock names a zombie
+      s15: no SingletonLock
+      s16: SingletonLock names A
+      s17: SingletonLock names B
+      [*] --> s14
+      s14 --> s15: A unlinks SingletonLock [when Launch A is judged the owner a zombie]
+      s14 --> s15: B unlinks SingletonLock [when Launch B is judged the owner a zombie]
+      s15 --> s16: A retries and creates SingletonLock [when Launch A is removed SingletonLock]
+      s15 --> s17: B creates SingletonLock [when Launch A is removed SingletonLock and Launch B is launching]
+      s15 --> s16: A creates SingletonLock [when Launch A is launching and Launch B is removed SingletonLock]
+      s15 --> s17: B retries and creates SingletonLock [when Launch B is removed SingletonLock]
+      s16 --> s15: B unlinks SingletonLock [when Launch B is judged the owner a zombie]
+      s17 --> s15: A unlinks SingletonLock [when Launch A is judged the owner a zombie]
+    }
+  }
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 mayBreak
+  class s4 bugPath
+  class s7 bugPath
+  class s8 bugPath
+  class s9 bugPath
+  class s10 bugPath
+  class s11 mayBreak
+  class s11 bugPath
+  class s14 yellow
+  class s14 bugPath
+  class s15 bugPath
+  class s16 mayBreak
+  class s16 bugPath
+  class s17 mayBreak
+  class s17 bugPath

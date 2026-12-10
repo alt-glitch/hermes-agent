@@ -1,0 +1,91 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed 7581234884937493155 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 1288790] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/tmp/formal/turn_tool_pairing/chartrun/TurnPairingOld.tla
+Parsing file /tmp/statechart-bMocuC/statechart-nYoxuq/tmp-verdict-1/tlc-1763200518930867012/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /home/dev/workspaces/_refs/tmp/formal/turn_tool_pairing/chartrun/Sequences.tla
+Parsing file /home/dev/workspaces/_refs/tmp/formal/turn_tool_pairing/chartrun/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TurnPairingOld
+Linting of module TurnPairingOld
+Starting... (2026-12-10 12:15:03)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 12:15:03.
+Error: Invariant EveryCallAnsweredOnce is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = "Ready"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = <<>>
+/\ ex = <<"idle", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {}
+/\ round = 0
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 2: <UserSends line 93, col 3 to line 96, col 70 of module TurnPairingOld>
+/\ phase = "Request"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = <<[k |-> "U", c |-> 0, v |-> "none"]>>
+/\ ex = <<"idle", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {}
+/\ round = 0
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 3: <ProviderReturnsToolCalls(TRUE,FALSE) line 108, col 3 to line 117, col 42 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = TRUE
+/\ interrupted = FALSE
+/\ t = <<[k |-> "U", c |-> 0, v |-> "none"], [k |-> "C", c |-> 1, v |-> "none"]>>
+/\ ex = <<"idle", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {}
+/\ round = 1
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 4: <ToolStarts(1) line 154, col 3 to line 158, col 76 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = TRUE
+/\ interrupted = FALSE
+/\ t = <<[k |-> "U", c |-> 0, v |-> "none"], [k |-> "C", c |-> 1, v |-> "none"]>>
+/\ ex = <<"running", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {}
+/\ round = 1
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 5: <UserInterrupts line 137, col 3 to line 140, col 61 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = TRUE
+/\ interrupted = TRUE
+/\ t = <<[k |-> "U", c |-> 0, v |-> "none"], [k |-> "C", c |-> 1, v |-> "none"]>>
+/\ ex = <<"running", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {"interrupt"}
+/\ round = 1
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 6: <ConcurrentBatchSettles line 179, col 3 to line 184, col 68 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = TRUE
+/\ interrupted = TRUE
+/\ t = << [k |-> "U", c |-> 0, v |-> "none"],
+   [k |-> "C", c |-> 1, v |-> "none"],
+   [k |-> "R", c |-> 1, v |-> "notRun"],
+   [k |-> "R", c |-> 2, v |-> "notRun"] >>
+/\ ex = <<"running", "idle", "idle", "idle">>
+/\ settled = TRUE
+/\ used = {"interrupt"}
+/\ round = 1
+/\ inHand = <<"none", "none", "none", "none">>
+
+99 states generated, 73 distinct states found, 35 states left on queue.
+The depth of the complete state graph search is 6.
+Finished in 03s at (2026-12-10 12:15:04)
+

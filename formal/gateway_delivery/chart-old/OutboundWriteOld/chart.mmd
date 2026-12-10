@@ -1,0 +1,36 @@
+---
+title: "Gateway delivery at the platform boundary"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks FinalShownExactlyOnce
+    lg1: Path to the FinalShownExactlyOnce bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Streaming: preview shows nothing
+  s1: Preview sent: preview shows part 1
+  s2: Answer delivered: preview shows the whole answer
+  s3: Final edit failed: preview shows part 1
+  s4: Final edit failed: preview shows the whole answer, believed part 1
+  s5: Edits over, tail pending: preview shows part 1
+  s6: Edits over, tail pending: preview shows the whole answer, believed part 1
+  s7: Answer delivered: preview shows part 1, a second message shows part 2
+  s8: Answer delivered: preview shows the whole answer, a second message shows part 2 again
+  [*] --> s0
+  s0 --> s1: the preview send is acked
+  s1 --> s2: the final edit is acked
+  s1 --> s3: the final edit is refused or lost
+  s1 --> s4: the final edit times out but landed
+  s3 --> s5: the cursor-strip edit lands or the cursor-strip edit fails
+  s4 --> s5: the cursor-strip edit lands
+  s4 --> s6: the cursor-strip edit fails
+  s5 --> s7: the tail is sent as a new message
+  s6 --> s8: the tail is sent as a new message
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s8 breaks
+  class s8 bugPath

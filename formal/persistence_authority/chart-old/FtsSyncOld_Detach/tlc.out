@@ -1,0 +1,46 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -8666351190226065444 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 1408053] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/tmp/formal/persistence_authority/chartwork/FtsSyncOld.tla
+Parsing file /tmp/statechart-DsfPpE/statechart-RbwKAI/tmp-verdict-1/tlc-2702529223335121981/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module FtsSyncOld
+Linting of module FtsSyncOld
+Starting... (2026-12-10 12:18:46)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 12:18:46.
+Error: Invariant WritesKeepIndexAttached is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ born = {}
+/\ live = {}
+/\ idx = {}
+/\ attached = TRUE
+/\ inScope = FALSE
+
+State 2: <MessageAppended(1) line 56, col 5 to line 60, col 38 of module FtsSyncOld>
+/\ born = {1}
+/\ live = {1}
+/\ idx = {}
+/\ attached = TRUE
+/\ inScope = FALSE
+
+State 3: <SessionScopeChanged line 80, col 5 to line 81, col 46 of module FtsSyncOld>
+/\ born = {1}
+/\ live = {1}
+/\ idx = {}
+/\ attached = TRUE
+/\ inScope = TRUE
+
+State 4: <MessageDeleted(1) line 68, col 5 to line 75, col 34 of module FtsSyncOld>
+/\ born = {1}
+/\ live = {}
+/\ idx = {}
+/\ attached = FALSE
+/\ inScope = TRUE
+
+20 states generated, 17 distinct states found, 9 states left on queue.
+The depth of the complete state graph search is 4.
+Finished in 01s at (2026-12-10 12:18:46)
+

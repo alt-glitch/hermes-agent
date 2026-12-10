@@ -1,0 +1,56 @@
+---
+title: "pm: update lock, code tree switch, generation gc"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: busy
+    lg2: broken
+    lg3: Breaks NoWedge
+    lg4: Path to the NoWedge bug
+  }
+  class lg0 tan
+  class lg1 blue
+  class lg2 pink
+  class lg3 breaks
+  class lg4 bugPath
+  s0: No update yet
+  s1: Update running
+  s2: Second update running
+  s3: Updater killed, its marker left
+  s4: Update finished
+  s5: Update running, a second one refused
+  s6: Second update finished
+  s7: Updater dead, a second update refused
+  s8: Updater dead over 20 min, a second update still refused
+  [*] --> s0
+  s0 --> s1: you run #96;hermes update#96;
+  s0 --> s2: a second #96;hermes update#96; takes the lock
+  s1 --> s3: the updater is killed
+  s1 --> s4: the update finishes
+  s1 --> s5: a second #96;hermes update#96; is refused
+  s2 --> s6: the second update finishes
+  s1 --> s1: 20 minutes pass
+  s3 --> s2: a second #96;hermes update#96; takes the lock
+  s4 --> s2: a second #96;hermes update#96; takes the lock
+  s5 --> s1: you try again
+  s3 --> s7: a second #96;hermes update#96; is refused
+  s5 --> s3: you try again
+  s5 --> s4: you try again
+  s3 --> s3: its pid number goes to another process
+  s7 --> s3: you try again
+  s3 --> s8: a second #96;hermes update#96; is refused
+  s8 --> s3: you try again
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 tan
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 blue
+  class s3 tan
+  class s3 bugPath
+  class s4 tan
+  class s7 tan
+  class s8 pink
+  class s8 breaks
+  class s8 bugPath

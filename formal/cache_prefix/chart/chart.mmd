@@ -1,0 +1,33 @@
+---
+title: "Prompt-cache prefix (tools[] + system prompt) over one conversation"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: pinned
+    lg1: rebuilt
+  }
+  class lg0 teal
+  class lg1 blue
+  state "At the same time" as all {
+    state "Prefix" as r0 {
+      s0: no message sent yet
+      s1: pinned by the first message
+      s2: rebuilt at compression or a documented reset
+      [*] --> s0
+      s0 --> s1: you send the first message [pins tools[] and the prompt]
+      s1 --> s2: context is compressed
+    }
+    --
+    state "MCP server" as r1 {
+      s3: not connected
+      s4: its tool is registered
+      [*] --> s3
+      s3 --> s4: a slow MCP server connects
+      s3 --> s4: Hermes restarts and resumes the session [unless no message sent yet]
+      s4 --> s3: Hermes restarts and resumes the session [when pinned by the first message]
+    }
+  }
+  class s0 teal
+  class s1 teal
+  class s2 blue

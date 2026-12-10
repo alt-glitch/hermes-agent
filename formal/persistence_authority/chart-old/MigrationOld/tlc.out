@@ -1,0 +1,58 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -1741269841930589595 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 1418946] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/tmp/formal/persistence_authority/chartwork/MigrationOld.tla
+Parsing file /tmp/statechart-NoU4Ke/statechart-OCXYSO/tmp-verdict-1/tlc-7886827579067632114/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module MigrationOld
+Linting of module MigrationOld
+Starting... (2026-12-10 12:19:14)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 12:19:15.
+Error: Invariant StampImpliesBackfilled is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ faults = 0
+/\ done = <<FALSE, FALSE>>
+/\ stamped = FALSE
+/\ next = 1
+/\ crashes = 0
+/\ pc = "closed"
+
+State 2: <StoreOpens line 55, col 5 to line 58, col 51 of module MigrationOld>
+/\ faults = 0
+/\ done = <<FALSE, FALSE>>
+/\ stamped = FALSE
+/\ next = 1
+/\ crashes = 0
+/\ pc = "migrating"
+
+State 3: <BackfillFaultSwallowed line 70, col 5 to line 75, col 43 of module MigrationOld>
+/\ faults = 1
+/\ done = <<FALSE, FALSE>>
+/\ stamped = FALSE
+/\ next = 2
+/\ crashes = 0
+/\ pc = "migrating"
+
+State 4: <BackfillCommits line 61, col 5 to line 65, col 45 of module MigrationOld>
+/\ faults = 1
+/\ done = <<FALSE, TRUE>>
+/\ stamped = FALSE
+/\ next = 3
+/\ crashes = 0
+/\ pc = "stamping"
+
+State 5: <VersionStamped line 94, col 5 to line 97, col 48 of module MigrationOld>
+/\ faults = 1
+/\ done = <<FALSE, TRUE>>
+/\ stamped = TRUE
+/\ next = 3
+/\ crashes = 0
+/\ pc = "closed"
+
+16 states generated, 16 distinct states found, 8 states left on queue.
+The depth of the complete state graph search is 5.
+Finished in 01s at (2026-12-10 12:19:15)
+

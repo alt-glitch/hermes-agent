@@ -1,0 +1,53 @@
+---
+title: "One kanban card, its parent, and the failure breaker"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks ReadyOnlyWhenParentsDone
+    lg1: Breaks ReadyOnlyWhenParentsDone in some cases
+    lg2: Path to the ReadyOnlyWhenParentsDone bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: Ready
+  s1: Running
+  s2: Done
+  s3: Blocked by the breaker
+  s4: Running, waiting on a parent it linked
+  s5: Ready while its parent is open
+  s6: Ready though the breaker tripped
+  s7: To do
+  s8: Running though the breaker tripped
+  s9: Done though the breaker tripped
+  s10: To do though the breaker tripped
+  [*] --> s0
+  s0 --> s1: the dispatcher claims it
+  s1 --> s0: a reclaim ends the run
+  s1 --> s2: the worker completes
+  s1 --> s3: the run crashes or times out
+  s1 --> s4: the worker links an open parent
+  s3 --> s0: the operator unblocks
+  s3 --> s6: another card completes (recompute, default limit) or the parent completes
+  s4 --> s2: the worker completes
+  s4 --> s5: a reclaim ends the run
+  s4 --> s3: the run crashes or times out
+  s4 --> s1: the parent completes
+  s5 --> s7: the claim finds an open parent and demotes it
+  s5 --> s0: the parent completes
+  s6 --> s8: the dispatcher claims it
+  s3 --> s7: the operator unblocks
+  s7 --> s0: the parent completes
+  s8 --> s6: a reclaim ends the run
+  s8 --> s9: the worker completes
+  s8 --> s3: the run crashes or times out
+  s6 --> s10: the claim finds an open parent and demotes it
+  s10 --> s6: the parent completes
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s4 bugPath
+  class s5 breaks
+  class s5 bugPath
+  class s6 mayBreak

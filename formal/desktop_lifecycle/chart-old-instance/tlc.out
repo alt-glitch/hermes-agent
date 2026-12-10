@@ -1,0 +1,73 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed 5852928581910037615 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 2082731] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/tmp/formal/desktop_lifecycle/sc/AppInstanceOld.tla
+Parsing file /tmp/statechart-W4w9CH/statechart-GH9zuS/tmp-verdict-1/tlc-15702592179322019995/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Semantic processing of module Naturals
+Semantic processing of module AppInstanceOld
+Linting of module AppInstanceOld
+Starting... (2026-12-10 18:09:01)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 18:09:01.
+Error: Invariant OneAppInstance is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seen = [A |-> "none", B |-> "none"]
+/\ pc = [A |-> "start", B |-> "start"]
+/\ link = "Z"
+
+State 2: <ChromiumRequest("A") line 50, col 5 to line 53, col 21 of module AppInstanceOld>
+/\ seen = [A |-> "none", B |-> "none"]
+/\ pc = [A |-> "lost", B |-> "start"]
+/\ link = "Z"
+
+State 3: <ReadLock("A") line 58, col 5 to line 61, col 21 of module AppInstanceOld>
+/\ seen = [A |-> "Z", B |-> "none"]
+/\ pc = [A |-> "read", B |-> "start"]
+/\ link = "Z"
+
+State 4: <CheckOwner("A") line 66, col 5 to line 68, col 31 of module AppInstanceOld>
+/\ seen = [A |-> "Z", B |-> "none"]
+/\ pc = [A |-> "stale", B |-> "start"]
+/\ link = "Z"
+
+State 5: <ChromiumRequest("B") line 50, col 5 to line 53, col 21 of module AppInstanceOld>
+/\ seen = [A |-> "Z", B |-> "none"]
+/\ pc = [A |-> "stale", B |-> "lost"]
+/\ link = "Z"
+
+State 6: <ReadLock("B") line 58, col 5 to line 61, col 21 of module AppInstanceOld>
+/\ seen = [A |-> "Z", B |-> "Z"]
+/\ pc = [A |-> "stale", B |-> "read"]
+/\ link = "Z"
+
+State 7: <UnlinkLock("A") line 73, col 5 to line 75, col 21 of module AppInstanceOld>
+/\ seen = [A |-> "Z", B |-> "Z"]
+/\ pc = [A |-> "unlinked", B |-> "read"]
+/\ link = "none"
+
+State 8: <ChromiumRetry("A") line 79, col 5 to line 82, col 21 of module AppInstanceOld>
+/\ seen = [A |-> "Z", B |-> "Z"]
+/\ pc = [A |-> "primary", B |-> "read"]
+/\ link = "A"
+
+State 9: <CheckOwner("B") line 66, col 5 to line 68, col 31 of module AppInstanceOld>
+/\ seen = [A |-> "Z", B |-> "Z"]
+/\ pc = [A |-> "primary", B |-> "stale"]
+/\ link = "A"
+
+State 10: <UnlinkLock("B") line 73, col 5 to line 75, col 21 of module AppInstanceOld>
+/\ seen = [A |-> "Z", B |-> "Z"]
+/\ pc = [A |-> "primary", B |-> "unlinked"]
+/\ link = "none"
+
+State 11: <ChromiumRetry("B") line 79, col 5 to line 82, col 21 of module AppInstanceOld>
+/\ seen = [A |-> "Z", B |-> "Z"]
+/\ pc = [A |-> "primary", B |-> "primary"]
+/\ link = "B"
+
+108 states generated, 72 distinct states found, 8 states left on queue.
+The depth of the complete state graph search is 11.
+Finished in 00s at (2026-12-10 18:09:01)
+

@@ -1,0 +1,92 @@
+---
+title: "state.db persistence authority"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks RepairAttemptsBounded
+    lg1: Path to the RepairAttemptsBounded bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: No process, ledger empty, 0 surgeries run
+  s1: Process found the store damaged, ledger empty, 0 surgeries run
+  s2: Repair surgery running, ledger empty, 1 surgeries run
+  s3: Recording the failure, ledger empty, 1 surgeries run
+  s4: No process, ledger empty, 1 surgeries run
+  s5: No process, ledger 1 failure, 1 surgeries run
+  s6: Process found the store damaged, ledger empty, 1 surgeries run
+  s7: Process found the store damaged, ledger 1 failure, 1 surgeries run
+  s8: Repair surgery running, ledger empty, 2 surgeries run
+  s9: Repair surgery running, ledger 1 failure, 2 surgeries run
+  s10: Recording the failure, ledger empty, 2 surgeries run
+  s11: Recording the failure, ledger 1 failure, 2 surgeries run
+  s12: No process, ledger 1 failure, 2 surgeries run
+  s13: No process, ledger 2 failures, 2 surgeries run
+  s14: Process found the store damaged, ledger 1 failure, 2 surgeries run
+  s15: Process found the store damaged, ledger 2 failures, 2 surgeries run
+  s16: Repair surgery running, ledger 1 failure, 3 surgeries run
+  s17: Repair surgery running, ledger 2 failures, 3 surgeries run
+  s18: Recording the failure, ledger 1 failure, 3 surgeries run
+  s19: Recording the failure, ledger 2 failures, 3 surgeries run
+  s20: No process, ledger 2 failures, 3 surgeries run
+  s21: No process, ledger 3 failures, 3 surgeries run
+  s22: Process found the store damaged, ledger 2 failures, 3 surgeries run
+  s23: Process found the store damaged, ledger 3 failures, 3 surgeries run
+  s24: Repair surgery running, ledger 2 failures, 4 surgeries run
+  s25: Repair refused, budget spent, ledger 3 failures, 3 surgeries run
+  s26: Recording the failure, ledger 2 failures, 4 surgeries run
+  s27: No process, ledger 3 failures, 4 surgeries run
+  s28: Process found the store damaged, ledger 3 failures, 4 surgeries run
+  s29: Repair refused, budget spent, ledger 3 failures, 4 surgeries run
+  [*] --> s0
+  s0 --> s1: a process starts and finds state.db damaged
+  s1 --> s2: backup, scratch copy, strategies start
+  s2 --> s3: every strategy fails
+  s2 --> s4: the process dies mid-surgery
+  s3 --> s5: write_text records the failure
+  s4 --> s6: a process starts and finds state.db damaged
+  s5 --> s7: a process starts and finds state.db damaged
+  s6 --> s8: backup, scratch copy, strategies start
+  s7 --> s9: backup, scratch copy, strategies start
+  s8 --> s10: every strategy fails
+  s9 --> s11: every strategy fails
+  s9 --> s12: the process dies mid-surgery
+  s10 --> s12: write_text records the failure
+  s11 --> s13: write_text records the failure
+  s12 --> s14: a process starts and finds state.db damaged
+  s13 --> s15: a process starts and finds state.db damaged
+  s14 --> s16: backup, scratch copy, strategies start
+  s15 --> s17: backup, scratch copy, strategies start
+  s16 --> s18: every strategy fails
+  s17 --> s19: every strategy fails
+  s17 --> s20: the process dies mid-surgery
+  s18 --> s20: write_text records the failure
+  s19 --> s21: write_text records the failure
+  s20 --> s22: a process starts and finds state.db damaged
+  s21 --> s23: a process starts and finds state.db damaged
+  s22 --> s24: backup, scratch copy, strategies start
+  s23 --> s25: the ledger says the budget is spent
+  s24 --> s26: every strategy fails
+  s26 --> s27: write_text records the failure
+  s27 --> s28: a process starts and finds state.db damaged
+  s28 --> s29: the ledger says the budget is spent
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s8 bugPath
+  class s10 bugPath
+  class s12 bugPath
+  class s14 bugPath
+  class s16 bugPath
+  class s18 bugPath
+  class s20 bugPath
+  class s22 bugPath
+  class s24 breaks
+  class s24 bugPath
+  class s26 breaks
+  class s27 breaks
+  class s28 breaks
+  class s29 breaks

@@ -1,0 +1,61 @@
+---
+title: "state.db persistence authority"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: Breaks AckedWriteNeverLost
+    lg1: Path to the AckedWriteNeverLost bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  state "At the same time" as all {
+    state "Other process" as r0 {
+      s0: idle
+      s1: holding an exclusive lock
+      s2: holding the write lock
+      [*] --> s0
+      s0 --> s1: it takes an exclusive lock
+      s0 --> s2: it takes the write lock
+      s1 --> s0: it releases
+      s2 --> s0: it releases
+      s2 --> s1: it takes an exclusive lock
+    }
+    --
+    state "Usage delta" as r1 {
+      s3: not sent
+      s4: queued (accepted)
+      s5: committed
+      s6: queued, writer retrying
+      s7: dropped
+      [*] --> s3
+      s3 --> s4: an API call's usage is queued
+      s4 --> s5: the writer commits [when Other process is idle]
+      s4 --> s6: BEGIN IMMEDIATE is busy, retry [when Other process is not idle]
+      s6 --> s7: patience spent, delta dropped [when Other process is not idle]
+      s6 --> s5: the writer commits [when Other process is idle]
+    }
+    --
+    state "Search" as r2 {
+      s8: not asked
+      s9: asked
+      s10: returned the rows
+      s11: waiting on the lock
+      s12: returned nothing
+      [*] --> s8
+      s8 --> s9: the user searches
+      s9 --> s10: the read runs [when Other process is not holding an exclusive lock]
+      s9 --> s11: the read waits on the lock [when Other process is holding an exclusive lock]
+      s11 --> s12: lock timeout read as no matches [when Other process is holding an exclusive lock]
+      s11 --> s10: the read runs [when Other process is not holding an exclusive lock]
+    }
+  }
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s7 breaks
+  class s7 bugPath
+  class s8 bugPath

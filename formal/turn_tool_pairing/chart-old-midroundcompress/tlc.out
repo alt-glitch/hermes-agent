@@ -1,0 +1,155 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -8867323721593440146 with 1 worker on 24 cores with 24144MB heap and 64MB offheap memory [pid: 1298049] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/dev/workspaces/_refs/tmp/formal/turn_tool_pairing/chartrun/TurnPairingOld.tla
+Parsing file /tmp/statechart-8t3sNC/statechart-Q1y0XX/tmp-verdict-1/tlc-7022455441924495630/Naturals.tla (jar:file:/home/dev/workspaces/_refs/_tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /home/dev/workspaces/_refs/tmp/formal/turn_tool_pairing/chartrun/Sequences.tla
+Parsing file /home/dev/workspaces/_refs/tmp/formal/turn_tool_pairing/chartrun/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TurnPairingOld
+Linting of module TurnPairingOld
+Starting... (2026-12-10 12:15:25)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-10 12:15:26.
+Error: Invariant EveryCallAnsweredOnce is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = "Ready"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = <<>>
+/\ ex = <<"idle", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {}
+/\ round = 0
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 2: <UserSends line 93, col 3 to line 96, col 70 of module TurnPairingOld>
+/\ phase = "Request"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = <<[k |-> "U", c |-> 0, v |-> "none"]>>
+/\ ex = <<"idle", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {}
+/\ round = 0
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 3: <ProviderReturnsToolCalls(FALSE,TRUE) line 108, col 3 to line 117, col 42 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = << [k |-> "U", c |-> 0, v |-> "none"],
+   [k |-> "C", c |-> 1, v |-> "none"],
+   [k |-> "R", c |-> 2, v |-> "error"] >>
+/\ ex = <<"idle", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {"invalidName"}
+/\ round = 1
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 4: <ToolStarts(1) line 154, col 3 to line 158, col 76 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = << [k |-> "U", c |-> 0, v |-> "none"],
+   [k |-> "C", c |-> 1, v |-> "none"],
+   [k |-> "R", c |-> 2, v |-> "error"] >>
+/\ ex = <<"running", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {"invalidName"}
+/\ round = 1
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 5: <ToolReturns(1,"real") line 163, col 3 to line 174, col 59 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = << [k |-> "U", c |-> 0, v |-> "none"],
+   [k |-> "C", c |-> 1, v |-> "none"],
+   [k |-> "R", c |-> 2, v |-> "error"],
+   [k |-> "R", c |-> 1, v |-> "real"] >>
+/\ ex = <<"done", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {"invalidName"}
+/\ round = 1
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 6: <RoundCompletes line 195, col 3 to line 197, col 73 of module TurnPairingOld>
+/\ phase = "Request"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = << [k |-> "U", c |-> 0, v |-> "none"],
+   [k |-> "C", c |-> 1, v |-> "none"],
+   [k |-> "R", c |-> 2, v |-> "error"],
+   [k |-> "R", c |-> 1, v |-> "real"] >>
+/\ ex = <<"done", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {"invalidName"}
+/\ round = 1
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 7: <ProviderReturnsToolCalls(FALSE,FALSE) line 108, col 3 to line 117, col 42 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = << [k |-> "U", c |-> 0, v |-> "none"],
+   [k |-> "C", c |-> 1, v |-> "none"],
+   [k |-> "R", c |-> 2, v |-> "error"],
+   [k |-> "R", c |-> 1, v |-> "real"],
+   [k |-> "C", c |-> 2, v |-> "none"] >>
+/\ ex = <<"done", "idle", "idle", "idle">>
+/\ settled = FALSE
+/\ used = {"invalidName"}
+/\ round = 2
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 8: <ToolStarts(3) line 154, col 3 to line 158, col 76 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = << [k |-> "U", c |-> 0, v |-> "none"],
+   [k |-> "C", c |-> 1, v |-> "none"],
+   [k |-> "R", c |-> 2, v |-> "error"],
+   [k |-> "R", c |-> 1, v |-> "real"],
+   [k |-> "C", c |-> 2, v |-> "none"] >>
+/\ ex = <<"done", "idle", "running", "idle">>
+/\ settled = FALSE
+/\ used = {"invalidName"}
+/\ round = 2
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 9: <CompressorRuns line 212, col 3 to line 217, col 71 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = << [k |-> "S", c |-> 0, v |-> "none"],
+   [k |-> "C", c |-> 2, v |-> "none"],
+   [k |-> "Q", c |-> 0, v |-> "none"] >>
+/\ ex = <<"done", "idle", "running", "idle">>
+/\ settled = FALSE
+/\ used = {"invalidName", "compress"}
+/\ round = 2
+/\ inHand = <<"none", "none", "none", "none">>
+
+State 10: <ToolReturns(3,"real") line 163, col 3 to line 174, col 59 of module TurnPairingOld>
+/\ phase = "Tools"
+/\ conc = FALSE
+/\ interrupted = FALSE
+/\ t = << [k |-> "S", c |-> 0, v |-> "none"],
+   [k |-> "C", c |-> 2, v |-> "none"],
+   [k |-> "Q", c |-> 0, v |-> "none"],
+   [k |-> "R", c |-> 3, v |-> "real"] >>
+/\ ex = <<"done", "idle", "done", "idle">>
+/\ settled = FALSE
+/\ used = {"invalidName", "compress"}
+/\ round = 2
+/\ inHand = <<"none", "none", "none", "none">>
+
+332 states generated, 223 distinct states found, 63 states left on queue.
+The depth of the complete state graph search is 10.
+Finished in 03s at (2026-12-10 12:15:27)
+

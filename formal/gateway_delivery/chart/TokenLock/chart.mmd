@@ -1,0 +1,33 @@
+---
+title: "Gateway delivery at the platform boundary"
+---
+stateDiagram-v2
+  s0: Lease free, both gateways starting
+  s1: Lease free, one gateway dead, the other starting
+  s2: One gateway holds the lease, writing its record, the other starting
+  s3: One gateway holds the lease, serving the token, the other starting
+  s4: One gateway holds the lease, writing its record, the other dead
+  s5: One gateway holds the lease, serving the token, the other dead
+  s6: One gateway holds the lease, writing its record, the other refused
+  s7: One gateway holds the lease, serving the token, the other refused
+  s8: Lease free, one gateway dead, the other refused earlier
+  [*] --> s0
+  s0 --> s1: the gateway without the lease dies
+  s0 --> s2: a gateway takes the flock
+  s2 --> s3: the holder writes its record
+  s2 --> s1: the holder dies, the kernel frees the lease
+  s2 --> s4: the gateway without the lease dies
+  s1 --> s4: a gateway takes the flock
+  s3 --> s1: the holder dies, the kernel frees the lease
+  s3 --> s5: the gateway without the lease dies
+  s2 --> s6: a gateway finds the flock taken
+  s4 --> s5: the holder writes its record
+  s3 --> s7: a gateway finds the flock taken
+  s6 --> s2: the refused gateway retries
+  s6 --> s7: the holder writes its record
+  s6 --> s8: the holder dies, the kernel frees the lease
+  s6 --> s4: the gateway without the lease dies
+  s7 --> s3: the refused gateway retries
+  s7 --> s8: the holder dies, the kernel frees the lease
+  s7 --> s5: the gateway without the lease dies
+  s8 --> s1: the refused gateway retries

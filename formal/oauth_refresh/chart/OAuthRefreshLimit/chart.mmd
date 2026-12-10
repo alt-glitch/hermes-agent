@@ -1,0 +1,34 @@
+---
+title: "Rotating OAuth grant and pool status across processes"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoLoginLostToRefresh
+    lg1: Breaks NoLoginLostToRefresh in some cases
+    lg2: Path to the NoLoginLostToRefresh bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: store holds the live pair
+  s1: lock held, intent on file, POST next
+  s2: holder died: intent left on file
+  s3: lock held, POST answered, commit next
+  s4: lock held, an intent left by a dead holder found
+  s5: store says sign in again
+  [*] --> s0
+  s0 --> s1: a process takes the lock and writes the intent
+  s1 --> s2: a process dies holding the lock
+  s1 --> s3: a process POSTs the live token#59; the server rotates
+  s2 --> s4: a process takes the lock and finds an intent
+  s3 --> s2: a process dies holding the lock
+  s3 --> s0: a process writes the new pair, clears the intent
+  s4 --> s5: a process records "sign in again", no POST
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s2 mayBreak
+  class s2 bugPath
+  class s3 bugPath
+  class s5 breaks

@@ -1,0 +1,12 @@
+---
+title: "Rotating OAuth grant and pool status across processes"
+---
+stateDiagram-v2
+  s0: auth.json: e1 ok
+  s1: auth.json: e1 removed
+  s2: auth.json: e1 exhausted
+  [*] --> s0
+  s0 --> s1: a process removes e1
+  s0 --> s2: a process marks e1 exhausted (402)
+  s2 --> s1: a process removes e1
+  s2 --> s0: a process resets e1

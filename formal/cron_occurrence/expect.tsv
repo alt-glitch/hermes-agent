@@ -1,0 +1,6 @@
+CronOccurrenceOld.tla CronOccurrenceOld.cfg fail:OneRunPerOccurrence
+CronOccurrenceOld.tla CronOccurrenceOld_Reclaim.cfg fail:ReclaimedOwnerNeverRuns
+CronOccurrenceOld.tla CronOccurrenceOld_ReclaimDouble.cfg fail:OneRunPerOccurrence
+CronOccurrenceOld.tla CronOccurrenceOld_TwinTick.cfg pass
+CronOccurrenceNew.tla CronOccurrenceNew.cfg pass
+CronOccurrenceNew.tla CronOccurrenceNewChart.cfg pass

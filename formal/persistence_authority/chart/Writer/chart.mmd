@@ -1,0 +1,45 @@
+---
+title: "state.db persistence authority"
+---
+stateDiagram-v2
+  direction LR
+  state "At the same time" as all {
+    state "Other process" as r0 {
+      s0: idle
+      s1: holding an exclusive lock
+      s2: holding the write lock
+      [*] --> s0
+      s0 --> s1: it takes an exclusive lock
+      s0 --> s2: it takes the write lock
+      s1 --> s0: it releases
+      s2 --> s0: it releases
+      s2 --> s1: it takes an exclusive lock
+    }
+    --
+    state "Usage delta" as r1 {
+      s3: not sent
+      s4: queued (accepted)
+      s5: committed
+      s6: queued, writer retrying
+      [*] --> s3
+      s3 --> s4: an API call's usage is queued
+      s4 --> s5: the writer commits [when Other process is idle]
+      s4 --> s6: BEGIN IMMEDIATE is busy, retry [when Other process is not idle]
+      s6 --> s4: patience spent, backs off, stays queued [when Other process is not idle]
+      s6 --> s5: the writer commits [when Other process is idle]
+    }
+    --
+    state "Search" as r2 {
+      s7: not asked
+      s8: asked
+      s9: returned the rows
+      s10: waiting on the lock
+      s11: raised StoreBusy
+      [*] --> s7
+      s7 --> s8: the user searches
+      s8 --> s9: the read runs [when Other process is not holding an exclusive lock]
+      s8 --> s10: the read waits on the lock [when Other process is holding an exclusive lock]
+      s10 --> s11: lock timeout raises StoreBusy [when Other process is holding an exclusive lock]
+      s10 --> s9: the read runs [when Other process is not holding an exclusive lock]
+    }
+  }

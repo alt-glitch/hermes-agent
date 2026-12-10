@@ -1,0 +1,11 @@
+FtsSyncOld.tla FtsSyncOld.cfg fail:SearchMatchesProjection
+FtsSyncOld.tla FtsSyncOld_Detach.cfg fail:WritesKeepIndexAttached
+FtsSyncNew.tla FtsSyncNew.cfg pass
+RepairOld.tla RepairOld.cfg fail:RepairAttemptsBounded
+RepairOld.tla RepairOld_SurgeryCrash.cfg fail:RepairAttemptsBounded
+RepairNew.tla RepairNew.cfg pass
+MigrationOld.tla MigrationOld.cfg fail:StampImpliesBackfilled
+MigrationNew.tla MigrationNew.cfg pass
+WriterOld.tla WriterOld.cfg fail:AckedWriteNeverLost
+WriterOld.tla WriterOld_BusyRead.cfg fail:BusyNeverReadsAsEmpty
+WriterNew.tla WriterNew.cfg pass

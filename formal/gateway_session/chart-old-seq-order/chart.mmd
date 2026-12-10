@@ -1,0 +1,31 @@
+---
+title: "One session: gateway inbox and generation, TUI busy claim, event seq"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: up
+    lg1: Breaks WireInSeqOrder
+    lg2: Path to the WireInSeqOrder bug
+  }
+  class lg0 yellow
+  class lg1 breaks
+  class lg2 bugPath
+  s0: Connected, nothing sent yet
+  s1: Connected, a numbered frame not yet written
+  s2: Connected, the client has every frame
+  s3: Connected, frames arrived out of order
+  [*] --> s0
+  s0 --> s1: a tool's progress frame gets its seq or the turn's message.complete gets its seq
+  s1 --> s2: a tool's progress frame is written or the turn's message.complete is written
+  s1 --> s1: a tool's progress frame gets its seq or a tool's progress frame is written
+  s2 --> s1: a tool's progress frame gets its seq or the turn's message.complete gets its seq
+  s1 --> s3: a tool's progress frame is written or the turn's message.complete is written
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 yellow
+  class s0 bugPath
+  class s1 yellow
+  class s1 bugPath
+  class s2 yellow
+  class s3 yellow
+  class s3 breaks
+  class s3 bugPath
