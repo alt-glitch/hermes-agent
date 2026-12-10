@@ -23,6 +23,7 @@ from hermes.gateway._egress import Lane
 from hermes.gateway._feed import Feed, Say
 from hermes.gateway._ledger import Ledger
 from hermes.gateway._routing import Route, Router
+from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
 from hermes.gateway.types import ChatRef, Identity, Inbound, ReplyTarget, Sender
 from hermes.rpc import events as ev
@@ -46,6 +47,15 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.gateway")
 
 ACK_EVERY = 30.0
+# The command menu platforms show (`setMyCommands`): the commands answered here, in `main`'s words.
+COMMANDS = (
+    Command("new", "Start a new session (fresh session ID + history)"),
+    Command("stop", "Interrupt the running turn and stop this session's background subagents and processes"),
+    Command("approve", "Approve a pending dangerous command"),
+    Command("deny", "Deny a pending dangerous command (optionally with a reason)"),
+    Command("queue", "Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts"),
+    Command("steer", "Inject a message after the next tool call without interrupting"),
+)
 
 
 @dataclass(slots=True)

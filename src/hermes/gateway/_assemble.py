@@ -144,6 +144,7 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None) -> P
 
 async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapping[str, str],
                     report: Callable[[str, str], None]) -> None:
+    from hermes.gateway._runtime import COMMANDS
     from hermes.gateway._supervise import lock_dir, supervise
 
     def connected(identity: Any) -> None:
@@ -154,7 +155,7 @@ async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapp
         await runtime.receive(name, inbound)
 
     failure = await supervise(name, served.adapter, sink, token=served.settings.token, locks=lock_dir(environ),
-                              commands=(), connected=connected)
+                              commands=COMMANDS, connected=connected)
     if failure is not None:
         log.error("%s is not connected: %s", name, failure)
         report(name, "fatal")
