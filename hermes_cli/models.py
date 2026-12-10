@@ -2416,8 +2416,8 @@ def _deepinfra_catalog_url() -> tuple[str, str]:
     api-key fingerprint: the catalog is user-scoped (private fine-tunes), so two profiles with
     different keys must not share an entry."""
     base = (_provider_env("DEEPINFRA_BASE_URL") or _DEEPINFRA_DEFAULT_BASE_URL).rstrip("/")
-    from agent.credential_persistence import fingerprint_secret_value
-    fp = fingerprint_secret_value(_provider_env("DEEPINFRA_API_KEY")) or "anon"
+    from providers.creds.store import fingerprint
+    fp = fingerprint(_provider_env("DEEPINFRA_API_KEY")) or "anon"
     return f"{base}#{fp}", f"{base}/models?{_DEEPINFRA_MODELS_QUERY}"
 
 
