@@ -3,7 +3,7 @@
 import type { Scenario } from './scenario'
 
 /** The intro panel's last line: the backend answered and the tool and skill counts are in. */
-const READY = '/help for commands'
+const READY = '· /help for commands'
 const IDLE = /─ ready │/
 
 const TOOL_TURN = [
@@ -218,7 +218,12 @@ export const SCENARIOS: readonly Scenario[] = [
       { keys: 'write a lot<enter>' },
       { wait: 'The first' },
       { resize: [72, 24] },
-      { snap: 'narrow', until: 'the end' },
+      {
+        snap: 'narrow',
+        until: 'the end',
+        settle: 2500,
+        note: 'the auto title lands a moment after the reply',
+      },
       { resize: [120, 36] },
       { snap: 'wide' },
     ],

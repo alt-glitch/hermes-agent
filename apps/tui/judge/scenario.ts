@@ -50,7 +50,8 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   // The composer's empty-state example is picked at random.
   [/Try "[^"]*"( for commands)?/g, 'Try <placeholder>'],
   [/(Session:? +)[0-9a-f]{6,12}\b/g, '$1<id>'],
-  [/v\d[\w.+-]* \(\d{4}\.\d+\.\d+\)|vunknown \(\d{4}\.\d+\.\d+\)/g, '<version>'],
+  // The version and its release date; the header is centred, so its padding moves with them.
+  [/ +Hermes Agent (v\S+( \(\d{4}\.\d+\.\d+\))?|<version>) +/g, ' Hermes Agent <version> '],
   // The busy indicator is a random face and a random verb.
   [/─ \S.*? [a-z]+…(?= +·)/g, '─ <busy>…'],
   [/\b\d{1,2}:\d{2}(:\d{2})?( ?[AP]M)?\b/g, '<time>'],

@@ -1,0 +1,183 @@
+/**
+ * Transcript rows as lines (`INVENTORY.md` §3): `❯ prompt` with a `───` separator before every
+ * prompt but the first, `┊  reply` in markdown, the tool-call panel, the thinking row, notes.
+ * Everything is derived from the transcript store's rows; a row's lines are cached by its content
+ * and the width, so a stream re-lays out only the reply that grows.
+ */
+
+import type { Row, ToolCall } from '../model/transcript'
+import type { Line, Span, Style } from '../text/styled'
+import { textWidth } from '../text/width'
+import { wrap } from '../text/wrap'
+import { panel } from './help'
+import { renderMarkdown } from './markdown'
+import type { Theme } from './theme'
+import { argumentTokens, duration, toolLabel } from './tools'
+
+export interface RowContext {
+  readonly theme: Theme
+  /** Content width: the transcript area minus its padding. */
+  readonly width: number
+  readonly now: number
+  readonly showReasoning: boolean
+  /** Braille frame for running tools. */
+  readonly spinner: string
+}
+
+const SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+
+export function spinnerFrame(now: number): string {
+  return SPINNER[Math.floor(now / 80) % SPINNER.length] ?? '⠋'
+}
+
+const s = (text: string, style: Style = {}): Span => ({ text, style })
+
+function gutter(first: Span[], width: number, body: Line[]): Line[] {
+  const pad = s(' '.repeat(textWidth(first.map(x => x.text).join(''))))
+  void width
+  return body.map((line, i) => [...(i === 0 ? first : [pad]), ...line])
+}
+
+function userLines(row: Extract<Row, { kind: 'user' }>, ctx: RowContext, first: boolean): Line[] {
+  const t = ctx.theme
+  const body = wrap([s(row.text, { fg: t.label })], Math.max(20, ctx.width - 2)).map(w => w.spans.slice())
+  const lines = gutter([s(`${t.promptGlyph} `, { fg: t.label, bold: true })], ctx.width, body)
+  const separator: Line[] = first ? [] : [[], [s('───', { fg: t.border })]]
+  return [...separator, [], ...lines, []]
+}
+
+function toolPanel(tools: readonly ToolCall[], ctx: RowContext): Line[] {
+  const t = ctx.theme
+  const rail: Style = { fg: t.muted, dim: true }
+  const done = tools.every(tool => tool.status !== 'running')
+  const tokens = tools.reduce((n, tool) => n + argumentTokens(tool.args), 0)
+  const header: Line = [
+    s('└─ ', rail),
+    s('▾ ', { fg: t.accent, dim: true }),
+    s(`Tool calls (${tools.length})`, rail),
+    ...(done ? [s('  '), s(`~${tokens} tokens`, { fg: t.toolSummary, dim: true })] : []),
+  ]
+  const rows: Line[] = tools.map((tool, i) => {
+    const elapsed = (tool.finishedAt ?? ctx.now) - tool.startedAt
+    const label = toolLabel(tool.name, tool.args)
+    const running = tool.status === 'running'
+    const last = i === tools.length - 1
+    return [
+      s(last ? '  └─ ' : '  ├─ ', rail),
+      s('● ', { fg: t.accent }),
+      ...(running ? [s(`${ctx.spinner} `, { fg: t.accent })] : []),
+      s(label, { fg: tool.status === 'error' ? t.error : t.text }),
+      s(` (${duration(elapsed)})`, { fg: t.toolSummary, dim: true }),
+    ]
+  })
+  return [header, ...rows]
+}
+
+function thinkingLines(row: Extract<Row, { kind: 'assistant' }>, ctx: RowContext): Line[] {
+  const t = ctx.theme
+  const tokens = Math.floor(([...row.reasoning].length + 3) / 4)
+  const live = !row.stored
+  return [
+    [
+      s('└─ ', { fg: t.muted, dim: true }),
+      s(live ? '▾ ' : '▸ ', { fg: t.accent }),
+      s('Thinking', live ? { fg: t.text, bold: true } : { fg: t.muted, dim: true }),
+      s('  '),
+      s(`~${tokens} tokens`, { fg: t.muted, dim: true }),
+    ],
+  ]
+}
+
+function assistantLines(row: Extract<Row, { kind: 'assistant' }>, ctx: RowContext, gap: boolean): Line[] {
+  const t = ctx.theme
+  const out: Line[] = []
+  const text = row.text.replace(/^\n+/, '')
+  if (ctx.showReasoning && row.reasoning.trim() !== '') out.push(...thinkingLines(row, ctx))
+  if (row.tools.length > 0) out.push(...toolPanel(row.tools, ctx))
+  if (text.trim() !== '' || row.interrupted) {
+    if (out.length > 0) out.push([])
+    const body = text.trim() === '' ? [] : renderMarkdown(text.trimEnd(), t, Math.max(20, ctx.width - 3))
+    if (row.interrupted)
+      body.push(...(body.length > 0 ? [[]] : []), [s('[interrupted]', { fg: t.text, italic: true })])
+    out.push(...gutter([s(t.toolGlyph, { fg: t.border }), s('  ')], ctx.width, body))
+    if (body.length > 0 && text.trim() === '')
+      out[out.length - 1] = [s('   '), ...(out[out.length - 1] ?? []).slice(1)]
+  }
+  if (out.length > 0 && gap) out.unshift([])
+  return out
+}
+
+function noteLines(row: Extract<Row, { kind: 'note' }>, ctx: RowContext, gap: boolean): Line[] {
+  const t = ctx.theme
+  if (row.tone === 'panel')
+    return [...(gap ? [[]] : []), ...panel(t, row.text, row.sections ?? [], ctx.width)]
+  if (row.tone === 'failure') {
+    const body = renderMarkdown(row.text, t, Math.max(20, ctx.width - 3))
+    return [...(gap ? [[]] : []), ...gutter([s(t.toolGlyph, { fg: t.border }), s('  ')], ctx.width, body)]
+  }
+  const color =
+    row.tone === 'error' ? t.error : row.tone === 'warn' ? t.warn : row.tone === 'slash' ? t.muted : null
+  const body = row.text
+    .split('\n')
+    .flatMap(line =>
+      wrap([s(line, color === null ? {} : { fg: color })], Math.max(20, ctx.width - 3)).map(w =>
+        w.spans.slice(),
+      ),
+    )
+  return [...(gap ? [[]] : []), ...gutter([s('·', { fg: t.muted }), s('  ')], ctx.width, body)]
+}
+
+/**
+ * The kind of block a row starts or ends with: a tool or thinking trail, reply text, a prompt, a
+ * note. A blank line separates two rows when the block kind changes between them.
+ */
+function groupAt(row: Row, ctx: RowContext, side: 'start' | 'end'): string {
+  if (row.kind !== 'assistant') return row.kind
+  const trail = row.tools.length > 0 || (ctx.showReasoning && row.reasoning.trim() !== '')
+  const text = row.text.trim() !== '' || row.interrupted
+  if (side === 'start') return trail ? 'trail' : 'text'
+  return text ? 'text' : 'trail'
+}
+
+/** Lines of all rows, top to bottom, cached per row. */
+export class RowsView {
+  private cache = new Map<string, { key: string; lines: Line[] }>()
+
+  lines(rows: readonly Row[], ctx: RowContext): Line[] {
+    const out: Line[] = []
+    const next = new Map<string, { key: string; lines: Line[] }>()
+    let seenUser = false
+    let previous: Row | undefined
+    for (const row of rows) {
+      // Notes always stand apart; other rows when the kind of block changes (a prompt has its own).
+      const gap =
+        row.kind === 'note' ||
+        (previous !== undefined &&
+          previous.kind !== 'user' &&
+          groupAt(previous, ctx, 'end') !== groupAt(row, ctx, 'start'))
+      const key = this.keyOf(row, ctx, !seenUser, gap)
+      const hit = this.cache.get(row.id)
+      let lines: Line[]
+      if (hit !== undefined && hit.key === key) lines = hit.lines
+      else if (row.kind === 'user') lines = userLines(row, ctx, !seenUser)
+      else if (row.kind === 'assistant') lines = assistantLines(row, ctx, gap)
+      else lines = noteLines(row, ctx, gap)
+      next.set(row.id, { key, lines })
+      if (row.kind === 'user') seenUser = true
+      out.push(...lines)
+      if (lines.length > 0) previous = row // a row that draws nothing does not separate its neighbours
+    }
+    this.cache = next
+    return out
+  }
+
+  private keyOf(row: Row, ctx: RowContext, first: boolean, gap: boolean): string {
+    const base = `${ctx.theme.name}|${ctx.width}|${first}|${gap}|${ctx.showReasoning}`
+    if (row.kind !== 'assistant') return `${base}|${row.kind}|${row.text}`
+    const running = row.tools.some(tool => tool.status === 'running')
+    // Running tools show a clock and a spinner: their rows change with time.
+    const clock = running ? `${ctx.spinner}|${Math.floor(ctx.now / 500)}` : ''
+    const tools = row.tools.map(tool => `${tool.status}:${tool.finishedAt ?? ''}`).join(',')
+    return `${base}|${row.text.length}|${row.text.slice(-32)}|${row.reasoning.length}|${row.stored}|${row.interrupted}|${tools}|${clock}`
+  }
+}

@@ -155,6 +155,31 @@ function render(screen: Screen, styled: boolean): string {
   return `${rows.join('\n')}\n`
 }
 
+/**
+ * A golden file under today's normalization rules (rules only ever grow, and each is idempotent on
+ * text it already rewrote), so adding a rule does not need a new capture.
+ */
+function renormalize(golden: string, styled = false): string {
+  return golden
+    .split('\n')
+    .map(row => {
+      if (!styled) return normalize(row).trimEnd()
+      return row.startsWith('{~}') ? `{~}${normalize(row.slice(3)).trimEnd()}` : row
+    })
+    .join('\n')
+}
+
+/**
+ * The rows under the session panel's bottom border (the conversation, the status rule, the
+ * composer): what the terminal UI draws itself, as opposed to the panel's backend facts (tool
+ * list, skill count, system prompt size). The whole screen when no border is on it.
+ */
+function below(text: string): string {
+  const rows = text.split('\n')
+  const border = rows.findLastIndex(row => row.trimStart().startsWith('╰'))
+  return rows.slice(border + 1).join('\n')
+}
+
 function selected(only: string | undefined): Scenario[] {
   if (only === undefined) return [...SCENARIOS]
   const names = new Set(only.split(','))
@@ -241,6 +266,7 @@ async function check(target: TargetName, only: string | undefined, out: string |
   let counted = 0
   let matched = 0
   let styled = 0
+  let tails = 0
   for (const scenario of selected(only)) {
     const kept = await drive(target, scenario)
     for (const k of kept) {
@@ -257,12 +283,22 @@ async function check(target: TargetName, only: string | undefined, out: string |
       }
       const text = render(k.screen, false)
       const style = render(k.screen, true)
-      const textOk = text === readFileSync(goldenText, 'utf8')
-      const styleOk = style === readFileSync(join(GOLDEN, scenario.name, `${k.file}.styled.txt`), 'utf8')
+      const textOk = text === renormalize(readFileSync(goldenText, 'utf8'))
+      const styleOk =
+        style === renormalize(readFileSync(join(GOLDEN, scenario.name, `${k.file}.styled.txt`), 'utf8'), true)
+      const tailOk = textOk || below(text) === below(renormalize(readFileSync(goldenText, 'utf8')))
       if (!k.step.racy && textOk) matched += 1
       if (!k.step.racy && textOk && styleOk) styled += 1
+      if (!k.step.racy && tailOk) tails += 1
       const verdict = k.step.racy ? 'RACY   ' : textOk ? 'MATCH  ' : 'DIFF   '
-      process.stdout.write(`${verdict} ${name}${textOk ? (styleOk ? '' : ' (colors differ)') : ''}\n`)
+      const note = textOk
+        ? styleOk
+          ? ''
+          : ' (colors differ)'
+        : tailOk
+          ? ' (same below the session panel)'
+          : ''
+      process.stdout.write(`${verdict} ${name}${note}\n`)
       if (out !== undefined) {
         const dir = join(out, scenario.name)
         mkdirSync(dir, { recursive: true })
@@ -271,7 +307,9 @@ async function check(target: TargetName, only: string | undefined, out: string |
       }
     }
   }
-  process.stdout.write(`MATCH: ${matched} of ${counted} (with colors: ${styled})\n`)
+  process.stdout.write(
+    `MATCH: ${matched} of ${counted} (with colors: ${styled}; same below the session panel: ${tails})\n`,
+  )
   return matched === counted ? 0 : 1
 }
 

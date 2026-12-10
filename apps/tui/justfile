@@ -1,0 +1,21 @@
+# The terminal UI: `just tui <recipe>` from the repository root.
+
+# Bundle the UI into dist/hermes-tui.js (one file, Node 22+).
+build:
+    bun --no-install scripts/build.ts
+
+# Property and integration tests (integration drives the built UI in a pty against the real backend).
+test: build
+    bun --no-install test tests/property tests/integration
+
+# Capture main's screens into contracts/tui/ (needs main's TUI built from a copy; see the plan).
+capture *args:
+    bun --no-install judge/run.ts capture {{ args }}
+
+# Replay the judge's scenarios against a target (default: this tree) and compare with the goldens.
+judge *args: build
+    bun --no-install judge/run.ts check {{ args }}
+
+# Start-up time, main against this UI, alternating runs.
+bench runs='5': build
+    bun --no-install scripts/bench.ts {{ runs }}
