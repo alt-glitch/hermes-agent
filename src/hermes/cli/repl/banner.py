@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from hermes.cli.repl.skins import Skin
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.tools import ToolSurface
 
 Group = tuple[str, tuple[str, ...]]
 
@@ -52,13 +53,15 @@ class Facts:
     tagline: str = TAGLINE
 
 
-def gather(home: Home, config: Mapping[str, Any], *, model: str, cwd: Path, session_id: str) -> Facts:
+def gather(home: Home, config: Mapping[str, Any], *, model: str, cwd: Path, session_id: str,
+           surface: ToolSurface | None = None) -> Facts:
+    """*surface* is a resumed conversation's pinned tools[] (else the CLI's tools are built)."""
     environ = os.environ
     section = config.get("model")
     provider = str(section.get("provider") or "") if isinstance(section, Mapping) else ""
     display = config.get("display")
     title, url = _quiet(lambda: _version(home, environ), ("Hermes Agent", ""))
-    toolsets, waiting, count, skills_on = _quiet(lambda: _tools(config, environ, model, provider),
+    toolsets, waiting, count, skills_on = _quiet(lambda: _tools(config, environ, model, provider, surface),
                                                  ((), frozenset(), 0, True))
     skills = _quiet(lambda: _skills(home, config, environ), ()) if skills_on else None
     return Facts(model=model, cwd=cwd, session_id=session_id, title=title, release_url=url, toolsets=toolsets,
@@ -117,14 +120,14 @@ def _config(config: Mapping[str, Any]) -> Config:
 
 
 def _tools(config: Mapping[str, Any], environ: Mapping[str, str], model: str,
-           provider: str) -> tuple[tuple[Group, ...], frozenset[str], int, bool]:
+           provider: str, pinned: ToolSurface | None = None) -> tuple[tuple[Group, ...], frozenset[str], int, bool]:
     """The CLI's tools[] grouped by toolset, plus every enabled toolset none of whose tools is
     available yet (main shows those in yellow); and whether the skills toolset is on."""
     from hermes.tools import SurfaceContext, build_surface, registry
 
     ctx = SurfaceContext(platform="cli", model=model, provider=provider, oneshot=False, config=_config(config),
                          environ=environ)
-    surface = build_surface(ctx)
+    surface = pinned or build_surface(ctx)
     groups: dict[str, set[str]] = {}
     for name in surface.names:
         spec = surface.lookup(name)

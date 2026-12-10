@@ -3,6 +3,7 @@ session, and the choices a command persists written back to config.yaml."""
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,7 +42,8 @@ class Settings:
                    timestamps=bool(display.get("timestamps", False)),
                    layout=str(display.get("cli_layout") or "modern"), skin=str(display.get("skin") or "default"),
                    paste_lines=number("paste_collapse_threshold", 5),
-                   paste_chars=number("paste_collapse_char_threshold", 2000))
+                   paste_chars=number("paste_collapse_char_threshold", 2000),
+                   busy_tip_shown=_seen(config, "busy_input_prompt"))
 
     def get(self, name: str) -> Any:
         return getattr(self, name) if hasattr(self, name) and name != "extra" else self.extra.get(name)
@@ -57,6 +59,19 @@ class Settings:
             ConfigStore(self.home).set(tuple(_PERSISTED[name].split(".")), value)
 
     def take_busy_tip(self) -> bool:
-        """True once per process: the first time text is typed while a turn runs."""
-        first, self.busy_tip_shown = not self.busy_tip_shown, True
-        return first
+        """True the first time text is typed while a turn runs, once per profile: the answer is kept
+        as `onboarding.seen.busy_input_prompt` in config.yaml."""
+        if self.busy_tip_shown:
+            return False
+        self.busy_tip_shown = True
+        from hermes.core.config.store import ConfigStore
+
+        with contextlib.suppress(OSError, ValueError):
+            ConfigStore(self.home).set(("onboarding", "seen", "busy_input_prompt"), True)
+        return True
+
+
+def _seen(config: Mapping[str, Any], flag: str) -> bool:
+    onboarding = config.get("onboarding")
+    seen = onboarding.get("seen") if isinstance(onboarding, Mapping) else None
+    return isinstance(seen, Mapping) and seen.get(flag) is True

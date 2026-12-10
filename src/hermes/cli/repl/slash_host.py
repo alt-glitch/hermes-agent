@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, MutableSequence, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,12 +19,18 @@ class SlashHost:
         self._repl = repl
         self.home = repl.conversation.home
         self.config = repl.conversation.config
+        self.environ = repl.conversation.environ
         self.strings = repl.strings
         self.cwd = Path.cwd()
 
     @property
     def busy(self) -> bool:
         return bool(self._repl.host and self._repl.host.busy)
+
+    @property
+    def queued(self) -> MutableSequence[str]:
+        """Prompts waiting for the next turn (`/queue list`, `edit`, `rm`, `move` change them)."""
+        return self._repl.host.pending if self._repl.host else []
 
     @property
     def session_id(self) -> str | None:

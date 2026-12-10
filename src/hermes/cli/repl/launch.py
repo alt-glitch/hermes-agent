@@ -93,8 +93,9 @@ def _query(args: Any) -> str | None:
 
 
 def _isatty(stream: object) -> bool:
+    isatty = getattr(stream, "isatty", None)
     try:
-        return bool(stream.isatty())  # type: ignore[attr-defined]
+        return bool(isatty()) if callable(isatty) else False
     except (AttributeError, ValueError, OSError):
         return False
 
