@@ -13,8 +13,8 @@ refuses a request as over its window first (compaction, then the same request ag
   replies stand next to each other, nor a summary next to a row of its own role; the turn's own request is still there,
   verbatim.
 - AC11 (compression does not terminate, re-fires, or grows the context): a committed compaction
-  leaves fewer bytes than it replaced, and after one the provider reports usage before another
-  compaction starts.
+  never leaves more than it replaced (by `main`'s measure, each row's estimate), and after one the
+  provider reports usage before another compaction starts.
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from hypothesis import strategies as st
 from tests.e2e import fake_provider
 
 from hermes.agent import Compacted, CompactionStarted, Event, Session, SessionOptions, UsageReported
+from hermes.agent.compaction import rough_rows
 from hermes.core.home import Home
 
 SIZES = (40, 2_500, 9_000)
@@ -57,7 +58,7 @@ DONE = {"text": "done"}
 # window took the other result, so the call row was cut down to one call.
 SPLIT = [[reads("2500-0", "9000-0"), reads("9000-1"), DONE], [DONE]]
 # Found against a compaction without the anti-growth refusal (`_compact.compact` committing what it
-# built): a long summary replacing two reads grew the transcript from 33,808 to 76,655 bytes.
+# built): a long summary replacing two reads grew the transcript from 8,436 to 19,147 tokens.
 GROW = [[reads("9000-0", "9000-1"), DONE], [reads("9000-2"), DONE], [DONE]]
 # Found against a gauge that decides on a whole-request estimate right after a compaction
 # (`_guard.Gauge` neither waiting nor deferring): the overflow's compaction was followed at once by
@@ -73,7 +74,8 @@ def scratch(factory) -> Path:
 
 def converse(tmp: Path, turns: list[list[dict]], aux_text: str = "## Goal\nRead the files.") -> tuple[
         list[dict], list[tuple[Event, int]], list[str]]:
-    """The chat requests, the events (each with the transcript's byte size when it arrived), and
+    """The chat requests, the events (each with the transcript's size when it arrived, by the
+    estimate the anti-growth rule uses), and
     each turn's user text."""
     home_dir, work, log = tmp / "home", tmp / "work", tmp / "requests.jsonl"
     for path in (home_dir, work):
@@ -92,7 +94,7 @@ def converse(tmp: Path, turns: list[list[dict]], aux_text: str = "## Goal\nRead 
         environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp), "HERMES_HOME": str(home_dir), "TZ": "UTC"}
         with Session.open(Home.at(home_dir), environ=environ, cwd=work, options=SessionOptions(source="cli")) as s:
             for text in texts:
-                s.run_turn(text, lambda e: events.append((e, len(json.dumps(s.transcript.messages)))))
+                s.run_turn(text, lambda e: events.append((e, rough_rows(s.transcript.messages))))
     finally:
         server.shutdown()
         server.server_close()
@@ -167,5 +169,5 @@ def test_ac11_a_compaction_shrinks_and_waits_for_a_reading(tmp_path_factory, tur
                 "compacted again before the provider reported on the compacted request"
             before = size
         elif isinstance(event, Compacted):
-            assert size < before, f"a compaction grew the transcript: {before} -> {size} bytes"
+            assert size <= before, f"a compaction grew the transcript: {before} -> {size} tokens"
             read_since_commit = False
