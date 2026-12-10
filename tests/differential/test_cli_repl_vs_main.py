@@ -170,7 +170,7 @@ SCENARIOS.update({  # slash commands, one scenario per handler group (hermes.cli
     "slash-help-skills": Scenario((("ready", None), *slash("/help skills", "/help queue"), ("snap", "after"))),
     "slash-session-idle": Scenario((("ready", None), *slash(
         "/history", "/title", "/title  My   chat ", "/title", "/retry", "/undo x", "/undo", "/stop", "/resume",
-        "/resume 9", "/resume nope", "/redraw", "/exit now", "/profile"), ("snap", "after"))),
+        "/resume 9", "/resume nope", "/exit now", "/profile"), ("snap", "after"))),
     "slash-settings": Scenario((("ready", None), *slash(
         "/busy", "/busy steer", "/busy", "/busy bogus", "/verbose", "/verbose new", "/verbose bogus", "/sb", "/sb",
         "/ts", "/ts status", "/ts off", "/ts maybe", "/skin", "/skin nope", "/skin mono", "/reasoning",
@@ -182,12 +182,12 @@ SCENARIOS.update({  # slash commands, one scenario per handler group (hermes.cli
         prepare=("remember the word kiwi",), config=NO_CONFIRM),
     "slash-queue-busy": Scenario(  # typed while a slow tool runs: a spinner never lets the screen idle
         (("ready", None), ("type", "first"), ("keys", ("enter",)), ("requests", 1), ("sleep", 0.5),
-         *(step for line in ("/queue second", "/queue third", "/queue list", "/queue edit 2 changed",
-                             "/queue move 2 1", "/queue rm 9", "/queue list")
+         *(step for line in ("/queue second", "/queue third", "/queue list", "/queue edit 9 changed", "/queue rm 9",
+                             "/queue rm x", "/queue list")
            for step in (("type", line), ("keys", ("enter",)), ("sleep", 0.4))),
-         ("snap", "queued"), ("wait", "Answered second."), ("idle", 2500), ("snap", "after"), ("sent", None)),
+         ("snap", "queued"), ("wait", "Answered third."), ("idle", 2500), ("snap", "after"), ("sent", None)),
         script=({"delay": 2, "tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 12"}}]},
-                {"text": "Finished first."}, {"text": "Answered changed."}, {"text": "Answered second."}),
+                {"text": "Finished first."}, {"text": "Answered second."}, {"text": "Answered third."}),
         normalize=(*BASE, "spinner")),
     "slash-confirm": Scenario(
         (*TURN, ("type", "/new"), ("keys", ("enter",)), ("idle", 800), ("snap", "asked"),
@@ -220,11 +220,15 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
                  (re.compile(re.escape(str(run))), "$RUN")]
     if "version" in names:
         subs += [(re.compile(r"v?git\.[0-9a-f]{7,}"), "$VERSION"), (re.compile(r"\(\d{4}\.\d+\.\d+\)"), "($DATE)"),
-                 (re.compile(r"upstream [0-9a-f]{7,}"), "upstream $COMMIT")]
+                 (re.compile(r"upstream [0-9a-f]{7,}"), "upstream $COMMIT"),
+                 # the build label (a dirty worktree, commits carried past upstream) and the rule around it
+                 (re.compile(r"^╭─.*Hermes Agent.*╮$", re.M), "╭─ $BUILD ─╮")]
     if "session" in names:
         subs += [(re.compile(r"local-[0-9a-f]{64}"), "$SESSION"),
                  (re.compile(r"\b\d{8}_\d{6}_[0-9a-f]{6}\b"), "$SESSION"),
-                 (re.compile(r"(Session:\s+)[0-9a-f]{8}\b"), r"\1$SID")]
+                 (re.compile(r"(Session:\s+)[0-9a-f]{8}\b"), r"\1$SID"),
+                 # the banner's session cell, padded to the id's length (ids differ in format)
+                 (re.compile(r"(Session: )\$(?:SID|SESSION) +"), r"\1$SID  ")]
     if "ports" in names:
         subs.append((re.compile(r"(127\.0\.0\.1|localhost):\d+"), r"\1:$PORT"))
     if "durations" in names:

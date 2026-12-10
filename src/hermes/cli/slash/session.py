@@ -68,6 +68,7 @@ def new(call: Call) -> Reply:
             lines.append(indent(problem))
         title = stored or ""
     lines += [(Span(t("cli.session.new_session_titled", title=title) if title else t("cli.session.new_session")),)]
+    call.host.set_setting("pending_title", title or None)  # the new conversation's, stored with its first message
     return Reply(tuple(lines), Effect.NEW_SESSION, title)
 
 
@@ -95,7 +96,10 @@ def clear(call: Call) -> Reply:
     (`cli.session.fresh_start`) and a tip after clearing: nothing printed before survives."""
     asked = _gate(call, "clear", "This clears the screen and starts a new session.\n"
                   "The current conversation history will be discarded.", "/clear now")
-    return asked or Reply(effect=Effect.CLEAR)
+    if asked is not None:
+        return asked
+    call.host.set_setting("pending_title", None)
+    return Reply(effect=Effect.CLEAR)
 
 
 def redraw(call: Call) -> Reply:
@@ -336,6 +340,7 @@ def resume(call: Call) -> Reply:
                               t("cli.commands.resume.not_found_hint"))
     if found == host.session_id:
         return Reply.indented(t("cli.commands.resume.already_on"))
+    host.set_setting("pending_title", None)
     return Reply((indent(_resumed_line(host, found)),), Effect.RESUME, found)
 
 
