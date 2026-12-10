@@ -35,8 +35,12 @@ class Peer:
 
 
 class Routes:
-    def __init__(self, db: Database) -> None:
+    """The route table in *db*; the `sessions` rows it points at in *sessions* (the same file
+    unless one gateway serves several profiles, whose routes live in the launch profile's)."""
+
+    def __init__(self, db: Database, *, sessions: Database | None = None) -> None:
         self.db = db
+        self.sessions = sessions or db
 
     def get(self, scope: str, key: str) -> dict[str, Any] | None:
         def query(conn: sqlite3.Connection) -> Any:
@@ -52,6 +56,20 @@ class Routes:
             return None
         return entry if isinstance(entry, dict) and isinstance(entry.get("session_id"), str) else None
 
+    def scope(self, scope: str) -> dict[str, dict[str, Any]]:
+        """Every route of *scope*, by session key (the legacy `sessions.json` mirror is this map)."""
+        rows = self.db.read(lambda conn: conn.execute(
+            "SELECT session_key, entry_json FROM gateway_routing WHERE scope = ? ORDER BY rowid", (scope,)).fetchall())
+        found: dict[str, dict[str, Any]] = {}
+        for key, text in rows:
+            try:
+                entry = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(entry, dict):
+                found[key] = entry
+        return found
+
     def put(self, scope: str, key: str, entry: Mapping[str, Any], at: float) -> None:
         text = json.dumps(dict(entry))
         self.db.write(lambda conn: conn.execute(
@@ -61,7 +79,7 @@ class Routes:
 
     def is_open(self, session_id: str) -> bool | None:
         """Whether the session exists and has not ended (None: it does not exist)."""
-        row = self.db.read(lambda conn: conn.execute("SELECT ended_at FROM sessions WHERE id = ?",
+        row = self.sessions.read(lambda conn: conn.execute("SELECT ended_at FROM sessions WHERE id = ?",
                                                      (session_id,)).fetchone())
         return None if row is None else row[0] is None
 
@@ -74,9 +92,9 @@ class Routes:
                  peer.origin_json, peer.source, session_id))
             return cursor.rowcount == 1
 
-        return self.db.write(change)
+        return self.sessions.write(change)
 
     def end(self, session_id: str, reason: str, at: float) -> None:
-        self.db.write(lambda conn: conn.execute(
+        self.sessions.write(lambda conn: conn.execute(
             "UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL",
             (at, reason, session_id)))

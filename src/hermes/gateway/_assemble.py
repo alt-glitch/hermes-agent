@@ -1,6 +1,10 @@
 """Putting one profile's gateway together, and taking it apart: the runtime, the rpc server it
-hosts, and a supervised task per configured platform. `_serve` runs this inside the process;
-tests run it in theirs with a scripted engine and their own adapters.
+hosts, and a supervised task per configured platform. `_host` runs one of these per served
+profile inside the process; tests run it in theirs with a scripted engine and their own adapters.
+
+The route table is the launch profile's (`Routing`): under one gateway for every profile, `main`
+kept every profile's routes in the launch home's `state.db`, scoped by the launch home's
+`sessions` path, so an upgraded install keeps every chat in its conversation.
 """
 from __future__ import annotations
 
@@ -11,13 +15,16 @@ import logging
 import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.gateway._api import Api
     from hermes.gateway._runtime import Platform, Runtime
     from hermes.gateway.adapter import Adapter
     from hermes.rpc.host import Engine
+    from hermes.store.db import Database
 
 log = logging.getLogger("hermes.gateway.run")
 
@@ -25,55 +32,53 @@ log = logging.getLogger("hermes.gateway.run")
 @dataclass(slots=True)
 class Running:
     runtime: Runtime
+    api: Api | None = None
     tasks: list[asyncio.Task[Any]] = field(default_factory=list)
-    servers: list[asyncio.Server] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class Routing:
+    """Where routes live: the launch profile's `state.db` (None: this profile's own) and scope."""
+
+    db: Database | None = None
+    scope: str | None = None
+
+
+type Skip = Callable[[str, Any], str | None]
+"""(platform, settings) -> why this profile must not start that adapter, or None."""
 
 
 async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any], *,
                 port: int | None = None, engine: Engine | None = None, adapters: Mapping[str, Adapter] | None = None,
-                report: Callable[[str, str], None] = lambda _name, _state: None) -> Running:
+                report: Callable[[str, str], None] = lambda _name, _state: None, routing: Routing | None = None,
+                skip: Skip = lambda _name, _settings: None) -> Running:
     """Build and start. *port*: serve the rpc WebSocket there (None: not at all). *adapters*: use
     these instead of building the configured platforms' (a test's in-process adapters)."""
-    runtime = await _build(home, environ, tree, user, engine, adapters)
-    running = Running(runtime)
-    if port is not None:
-        running.tasks.append(asyncio.create_task(_rpc(runtime, home, port), name="rpc"))
-    for name, served in runtime.platforms.items():
-        report(name, "connecting")
-        running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
-    await _api(running, tree, environ, report)
-    return running
-
-
-async def _api(running: Running, tree: Mapping[str, Any], environ: Mapping[str, str],
-               report: Callable[[str, str], None]) -> None:
-    """The OpenAI-compatible API, when the profile has a usable `API_SERVER_KEY`."""
     from hermes.gateway._api import Api, ApiSettings
 
-    settings = ApiSettings.parse(tree, environ)
-    if settings is None:
-        return
-    from hermes.gateway import _http
-
-    try:
-        server = await _http.serve(Api(running.runtime, settings).handle, settings.host, settings.port)
-    except OSError as error:
-        log.error("[Api_Server] Port %s already in use (%s). Set platforms.api_server.port in config.yaml to a "
-                  "different value.", settings.port, error)
-        report("api_server", "fatal")
-        return
-    running.servers.append(server)
-    port = server.sockets[0].getsockname()[1]
-    log.info("[Api_Server] API server listening on http://%s:%s (model: %s)", settings.host, port, settings.model)
-    report("api_server", "connected")
+    runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing())
+    settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
+    running = Running(runtime, Api(runtime, settings) if settings is not None else None)
+    if port is not None:
+        running.tasks.append(asyncio.create_task(_rpc(runtime, home, port), name="rpc"))
+    for name, served in list(runtime.platforms.items()):
+        why = skip(name, served.settings)
+        if why is not None:
+            del runtime.platforms[name]
+            report(name, "fatal")
+            log.error("%s", why)
+            continue
+        report(name, "connecting")
+        running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
+    running.tasks.append(asyncio.create_task(runtime.replay(), name="replay"))
+    return running
 
 
 async def stop(running: Running) -> None:
     """Close the adapters, stop running turns (queued ones stay in the ledger for the next
     process), close the stores."""
     runtime = running.runtime
-    for server in running.servers:
-        server.close()
+    await runtime.bursts.close()   # what they held stays in the ledger for the next process
     for served in runtime.platforms.values():
         with contextlib.suppress(Exception):
             await asyncio.wait_for(served.adapter.close(), 5)
@@ -89,7 +94,7 @@ async def stop(running: Running) -> None:
 
 
 async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any],
-                 engine: Engine | None, adapters: Mapping[str, Adapter] | None) -> Runtime:
+                 engine: Engine | None, adapters: Mapping[str, Adapter] | None, routing: Routing) -> Runtime:
     from hermes.gateway import platforms
     from hermes.gateway._ledger import Ledger
     from hermes.gateway._routing import Router
@@ -102,15 +107,19 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     settings = GatewaySettings.parse(tree, environ)
     forward = Forward(asyncio.get_running_loop())
     app = await asyncio.to_thread(start, home, engine=engine, observer=forward, platform_of=_platform_of)
-    router = Router(Routes(app.services.state), str((home.path / "sessions").resolve()), home.profile.name,
-                    KeyPolicy(settings.group_sessions_per_user, settings.thread_sessions_per_user))
-    runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app)
+    sessions = (home.path / "sessions").resolve()
+    scope = routing.scope or str(sessions)
+    router = Router(Routes(routing.db or app.services.state, sessions=app.services.state), scope, home.profile.name,
+                    KeyPolicy(settings.group_sessions_per_user, settings.thread_sessions_per_user),
+                    mirror=Path(scope) / "sessions.json" if settings.write_sessions_json else None)
+    runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
+                      tree=tree)
     forward.bind(runtime)
     for spec in platforms.SPECS:
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix)
         if configured is None:
             continue
-        served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree)
+        served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree, user)
         if served is not None:
             runtime.platforms[spec.name] = served
     return runtime
@@ -124,8 +133,9 @@ def _platform_of(source: str) -> str | None:
     return source if source in PLATFORM_TOOLSETS else None
 
 
-def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree: Mapping[str, Any]
-             ) -> Platform | None:
+def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree: Mapping[str, Any],
+             user: Mapping[str, Any]) -> Platform | None:
+    from hermes.gateway import _display
     from hermes.gateway._access import Access
     from hermes.gateway._egress import Lane
     from hermes.gateway._runtime import Platform
@@ -143,7 +153,9 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree
     store = PairingStore(home.path)
     access = Access.build(configured, spec.env_prefix, approved=lambda user: store.is_approved(spec.name, user))
     return Platform(settings=configured, adapter=adapter, lane=Lane(adapter), access=access,
-                    stranger=_stranger_policy(tree, configured, spec, access))
+                    stranger=_stranger_policy(tree, configured, spec, access), home_env=spec.home_env,
+                    label=spec.label,
+                    display=_display.resolve(user, spec.name, spec.tier, spec.display))
 
 
 def _stranger_policy(tree: Mapping[str, Any], configured: Any, spec: Any, access: Any) -> str:

@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import zlib
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
@@ -33,8 +35,11 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    OutFile,
+    ReplyTarget,
     Sender,
     SendResult,
+    Settle,
     Wait,
 )
 
@@ -48,9 +53,12 @@ POLL_SECONDS = 25
 GENERAL_TOPIC = "1"
 _CHAT_TYPES = {"private": ChatType.DM, "group": ChatType.GROUP, "supergroup": ChatType.GROUP,
                "channel": ChatType.CHANNEL}
+_FILE_METHODS = {MediaKind.IMAGE: ("sendPhoto", "photo"), MediaKind.VOICE: ("sendVoice", "voice"),
+                 MediaKind.AUDIO: ("sendAudio", "audio"), MediaKind.VIDEO: ("sendVideo", "video")}
 _GONE = ("bot was blocked", "chat not found", "bot was kicked", "user is deactivated", "have no rights to send")
 CAPS = AdapterCaps(max_len=4096, length=Length.UTF16, edit=True, delete=True, typing=True, typing_every=4.0,
-                   reactions=True, threads=True, buttons=True, max_parts=8,
+                   reactions=True, threads=True, buttons=True, max_parts=8, settle=Settle(), drafts=True,
+                   inline_text_files=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.DOCUMENT, MediaKind.VOICE, MediaKind.AUDIO,
                                     MediaKind.VIDEO}))
 
@@ -132,7 +140,8 @@ class TelegramAdapter:
                           is_bot=bool(sender.get("is_bot"))),
             message_id=ident, text=text, at=float(message.get("edit_date") or message.get("date") or 0), edit=edit,
             media=_media(message), reply_to=str(reply["message_id"]) if reply.get("message_id") else None,
-            reply_text=quote or reply.get("text") or reply.get("caption"), addressed=addressed)
+            reply_text=quote or reply.get("text") or reply.get("caption"),
+            reply_own=bool(reply) and (reply.get("from") or {}).get("id") == self.me.get("id"), addressed=addressed)
 
     def _addressed(self, message: dict[str, Any], text: str) -> bool:
         if (message.get("chat") or {}).get("type") == "private" or not self.require_mention:
@@ -147,14 +156,56 @@ class TelegramAdapter:
         return to_html(text)
 
     async def send(self, out: Outbound) -> SendResult:
+        if out.file is not None:
+            return await self._send_file(out)
         params = self._target(out) | {"text": to_html(out.text), "parse_mode": "HTML",
                                       "disable_notification": out.silent}
         if out.target.reply_to and out.target.reply_to.isdigit():
             params["reply_parameters"] = {"message_id": int(out.target.reply_to), "allow_sending_without_reply": True}
         if out.buttons:
-            params["reply_markup"] = {"inline_keyboard": [[{"text": b.label, "callback_data": b.data[:64]}]
-                                                          for b in out.buttons]}
+            params["reply_markup"] = {"inline_keyboard": [[{"text": b.label, "callback_data": b.data[:64]}
+                                                           for b in row] for row in out.buttons]}
         return await self._write("sendMessage", params, out.text)
+
+    async def _send_file(self, out: Outbound) -> SendResult:
+        """One file: `sendPhoto`, `sendVoice`, `sendAudio`, `sendVideo` or `sendDocument`; a caption
+        is plain text cut to Telegram's 1024 characters, as `main` sends it."""
+        assert out.file is not None
+        method, field = _FILE_METHODS.get(out.file.kind, ("sendDocument", "document"))
+        try:
+            data = await asyncio.to_thread(Path(out.file.path).read_bytes)
+        except OSError as error:
+            return SendResult.refused(f"cannot read {out.file.path}: {error}")
+        params: dict[str, Any] = self._target(out) | {"disable_notification": out.silent}
+        if out.file.caption:
+            params["caption"] = out.file.caption[:1024]
+        if out.target.reply_to and out.target.reply_to.isdigit():
+            params["reply_parameters"] = {"message_id": int(out.target.reply_to), "allow_sending_without_reply": True}
+        try:
+            result = await self.bot.call(method, params, timeout=60.0, files={field: (Path(out.file.path).name, data)})
+        except NotSent as error:
+            return SendResult.refused(str(error))
+        except Lost as error:
+            return SendResult.unknown(str(error))
+        except Refused as refused:
+            if refused.code == 429:
+                return SendResult.refused(str(refused), retry_after=Wait.parse(refused.retry_after))
+            if method == "sendPhoto":   # too large or not an image Telegram takes: as a document
+                return await self._send_file(Outbound(out.target, out.text, out.key, out.buttons,
+                                                      OutFile(out.file.path, MediaKind.DOCUMENT, out.file.caption),
+                                                      out.silent))
+            return SendResult.refused(str(refused), gone=refused.code == 403)
+        message_id = result.get("message_id") if isinstance(result, dict) else None
+        return SendResult.ok(str(message_id) if message_id is not None else None)
+
+    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
+        """`sendMessageDraft` (Bot API 9.5): private chats only, as `main` streams DMs."""
+        if not target.chat.is_dm:
+            return SendResult.refused("drafts are shown in private chats only")
+        number = int(draft) if draft.isdigit() else zlib.crc32(draft.encode()) or 1   # a non-zero int
+        params = self._target(Outbound(target)) | {"draft_id": number, "text": to_html(text), "parse_mode": "HTML"}
+        result = await self._write("sendMessageDraft", params, text)
+        return SendResult.ok(None) if result.outcome.value == "ok" else result
 
     async def edit(self, message_id: str, out: Outbound) -> SendResult:
         params = {"chat_id": out.target.chat.chat_id, "message_id": int(message_id), "text": to_html(out.text),
@@ -242,7 +293,7 @@ def _media(message: dict[str, Any]) -> tuple[MediaRef, ...]:
                       ("document", MediaKind.DOCUMENT), ("sticker", MediaKind.STICKER)):
         if item := message.get(key):
             found.append(MediaRef(kind, item["file_id"], item.get("mime_type"), item.get("file_name"),
-                                  item.get("file_size")))
+                                  item.get("file_size"), item.get("duration")))
     return tuple(found)
 
 
