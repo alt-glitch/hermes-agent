@@ -3,7 +3,17 @@
  * to the lifecycle, and opens the first window. Runs only in the primary instance.
  */
 
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeTheme, session } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  powerMonitor,
+  session,
+} from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -27,6 +37,7 @@ import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
 import { Editing } from './edit.ts'
 import { menuTemplate } from './menu.ts'
+import { Power, powerHandlers } from './power.ts'
 import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
 import { Preferences, preferencesHandlers } from './preferences.ts'
 import { quitPrompt } from './quit-prompt.ts'
@@ -142,6 +153,7 @@ export async function start(
   })
 
   const preferences = new Preferences(startup.hermesHome)
+  let power: Power | null = null
   // One environment for every Hermes child; its PATH gains the login shell's once that answers.
   const childEnv: NodeJS.ProcessEnv = { ...process.env, HERMES_HOME: startup.hermesHome }
   const widenPath = async (): Promise<void> => {
@@ -294,6 +306,7 @@ export async function start(
           ...runtimeHandlers(installer, () => void backends.get(backends.primary).retry()),
           ...preferencesHandlers(preferences, snapshot => windows.broadcast('prefs.changed', snapshot)),
           ...editing.handlers(),
+          ...powerHandlers(() => power),
           ...features.handlers,
         },
       ),
@@ -361,6 +374,14 @@ export async function start(
 
   await app.whenReady()
   editing.seedLanguages()
+  // powerMonitor exists only once the app is ready; handlers registered earlier read it lazily.
+  power = new Power(
+    powerMonitor,
+    platform,
+    state => windows.broadcast('power.changed', state),
+    () => windows.broadcast('power.resumed', { at: Date.now() }),
+  )
+  lifecycle.onTeardown('power', () => power?.stop())
   installDownloads(session.defaultSession, app.getPath('downloads'))
   if ((startup.rendererAccessibility ?? config.rendererAccessibility) === true) {
     app.setAccessibilitySupportEnabled(true)

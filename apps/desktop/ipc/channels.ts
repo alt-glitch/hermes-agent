@@ -26,6 +26,7 @@ import type {
 } from './types.ts'
 import { invoke, out, path, profileId, push, send } from './define.ts'
 import { editChannels } from './features/edit.ts'
+import { powerChannels } from './features/power.ts'
 import { preferencesChannels } from './features/preferences.ts'
 import { runtimeChannels } from './features/runtime.ts'
 import { windowChannels } from './features/windows.ts'
@@ -154,6 +155,7 @@ export const channels = {
   ...runtimeChannels,
   ...preferencesChannels,
   ...editChannels,
+  ...powerChannels,
   ...windowChannels,
 } as const
 
