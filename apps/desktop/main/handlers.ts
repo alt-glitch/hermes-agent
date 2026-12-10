@@ -84,7 +84,8 @@ export function buildHandlers(ctx: HandlerContext): Handlers {
       if (titleBarColor !== undefined) windowOf(caller).setBackgroundColor(titleBarColor)
     },
     'window.find': ({ text, forward, next }, caller) => {
-      windowOf(caller).webContents.findInPage(text, { forward, findNext: next })
+      // Electron's `findNext` means "start a new search", the opposite of our `next`.
+      windowOf(caller).webContents.findInPage(text, { forward, findNext: !next })
     },
     'window.stopFind': (_params, caller) => windowOf(caller).webContents.stopFindInPage('clearSelection'),
 

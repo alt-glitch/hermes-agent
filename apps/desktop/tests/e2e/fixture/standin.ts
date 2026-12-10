@@ -1,0 +1,85 @@
+/**
+ * The stand-in backend for end-to-end tests, playing `hermes [--profile P] gateway ensure --json`.
+ *
+ * It starts (once per profile, detached, like the real gateway) a tiny server that accepts a
+ * WebSocket at /api/ws when the token matches and answers `ping` with `pong`, then prints the
+ * ready verdict. Knobs, from the environment:
+ * - STANDIN_DIR: where it records its state and the pid of every ensure run (default HERMES_HOME).
+ * - STANDIN_ENSURE_DELAY_MS: the ensure client waits this long first (a slow start).
+ * - STANDIN_FAIL: print a failed verdict instead.
+ */
+
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const args = process.argv.slice(2)
+const dir = process.env['STANDIN_DIR'] ?? process.env['HERMES_HOME'] ?? '/tmp'
+mkdirSync(dir, { recursive: true })
+
+if (args[0] === 'serve') {
+  const [, stateFile = '', token = ''] = args
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(request, srv) {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/ws' && url.searchParams.get('token') === token && srv.upgrade(request))
+        return undefined
+      return new Response(url.pathname === '/health' ? 'ok' : 'no', {
+        status: url.pathname === '/health' ? 200 : 403,
+      })
+    },
+    websocket: {
+      message(ws, message) {
+        ws.send(message === 'ping' ? 'pong' : `echo:${String(message)}`)
+      },
+    },
+  })
+  writeFileSync(stateFile, JSON.stringify({ port: server.port, token, pid: process.pid }))
+} else {
+  const profile = args[args.indexOf('--profile') + 1] ?? 'default'
+  if (!(args.includes('gateway') && args.includes('ensure'))) {
+    process.stderr.write(`stand-in hermes: unsupported ${args.join(' ')}\n`)
+    process.exit(2)
+  }
+  writeFileSync(join(dir, `ensure-${process.pid}.pid`), String(process.pid))
+  const delay = Number(process.env['STANDIN_ENSURE_DELAY_MS'] ?? 0)
+  if (delay > 0) await Bun.sleep(delay)
+  if (process.env['STANDIN_FAIL'] === '1') {
+    process.stdout.write(
+      `${JSON.stringify({ state: 'failed', reason_code: 'standin', detail: 'The stand-in backend refused to start.' })}\n`,
+    )
+    process.exit(0)
+  }
+  const stateFile = join(dir, `backend-${profile}.json`)
+  const alive = (): { port: number; token: string } | null => {
+    if (!existsSync(stateFile)) return null
+    const state = JSON.parse(readFileSync(stateFile, 'utf8')) as { port: number; token: string; pid: number }
+    try {
+      process.kill(state.pid, 0)
+      return state
+    } catch {
+      return null
+    }
+  }
+  let state = alive()
+  if (state === null) {
+    const token = crypto.randomUUID()
+    const child = spawn(process.execPath, ['--no-install', import.meta.path, 'serve', stateFile, token], {
+      detached: true,
+      stdio: 'ignore',
+      env: process.env,
+    })
+    child.unref()
+    for (let i = 0; i < 200 && state === null; i += 1) {
+      await Bun.sleep(25)
+      state = alive()
+    }
+  }
+  if (state === null) process.exit(1)
+  const origin = `http://127.0.0.1:${state.port}`
+  process.stdout.write(
+    `${JSON.stringify({ state: 'ready', endpoint: { ws_url: `ws://127.0.0.1:${state.port}/api/ws`, http_origin: origin }, token: state.token })}\n`,
+  )
+}

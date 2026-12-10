@@ -237,6 +237,13 @@ export class Windows {
       window.on(event as 'focus', state)
     }
     contents.on('did-finish-load', () => contents.setZoomLevel(settings.get().zoomLevel))
+    contents.on('found-in-page', (_event, result) =>
+      push(contents, 'window.found', {
+        matches: result.matches,
+        active: result.activeMatchOrdinal,
+        final: result.finalUpdate,
+      }),
+    )
     contents.on('before-input-event', (event, input) => {
       const action = shortcutFor(
         input,
