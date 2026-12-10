@@ -90,7 +90,7 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
 
 
 def _catalog(merged: Mapping[str, Any]) -> m.ModelCatalog:
-    from hermes.model.resolve import PROVIDERS
+    from hermes.model import providers
 
     raw = merged.get("model")
     section: Mapping[str, Any] = raw if isinstance(raw, dict) else {"default": raw} if isinstance(raw, str) else {}
@@ -98,10 +98,11 @@ def _catalog(merged: Mapping[str, Any]) -> m.ModelCatalog:
     current_provider = str(section.get("provider") or "").strip() or "auto"
     context = section.get("context_length") if isinstance(section.get("context_length"), int) else None
     entries: dict[str, ProviderEntry] = {}
-    for row in PROVIDERS.values():
+    # Only the endpoint row until the picker can say which providers have credentials (model lead).
+    for row in (row for row in providers() if row.id == "custom"):
         models = (ModelEntry(id=current_model, name=current_model, context_length=context),) \
             if current_model and current_provider == row.id else ()
-        entries[row.id] = ProviderEntry(id=row.id, name="Custom endpoint", models=models,
+        entries[row.id] = ProviderEntry(id=row.id, name=row.display or row.id, models=models,
                                         configured=bool(row.base_url or section.get("base_url")))
     for slug, entry in _named_providers(merged):
         entries.setdefault(slug, ProviderEntry(

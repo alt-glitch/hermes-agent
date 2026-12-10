@@ -1,0 +1,117 @@
+"""Fallback chains and side-task routes, read from config into `RouteRequest`s.
+
+`fallback_chain(config)` is the ordered list of routes to try after the main one fails with a
+reason whose ladder says FALLBACK: `fallback_providers` first, then the legacy `fallback_model`,
+the same route never twice. `scoped_chain` is the chain of a route owner that may pin its own
+primary (a subagent, a cron job). `auxiliary_request` is the route of a side task (`auxiliary.<task>`).
+"""
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping
+from typing import Any
+
+from hermes.core.endpoint import ProviderId
+from hermes.model._catalog import catalog
+from hermes.model._reasoning import parse_reasoning
+from hermes.model.resolve import RouteRequest
+from hermes.model.types import Purpose
+
+KEYS = ("fallback_providers", "fallback_model")
+
+
+def _mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _blank(entry: Any) -> bool:
+    return entry is None or entry == {} or (isinstance(entry, str) and not entry.strip())
+
+
+def _declared(key: str, raw: Any) -> list[tuple[str, Any]]:
+    """Entries with their config location: a lone mapping is one entry, a list many."""
+    if not isinstance(raw, list):
+        return [] if _blank(raw) else [(key, raw)]
+    return [(f"{key}[{index}]", entry) for index, entry in enumerate(raw) if not _blank(entry)]
+
+
+def _problem(where: str, entry: Any) -> str | None:
+    """Why an entry is unusable, naming its place and field, never its values (it may hold a key)."""
+    if not isinstance(entry, Mapping):
+        kind = "a string" if isinstance(entry, str) else f"a {type(entry).__name__}"
+        return f"{where}: {kind}, not a {{provider, model}} mapping"
+    missing = [key for key in ("provider", "model") if not str(entry.get(key) or "").strip()]
+    return f"{where}: missing {' and '.join(repr(k) for k in missing)}" if missing else None
+
+
+def dropped_entries(config: Mapping[str, Any]) -> list[str]:
+    """Declared entries the chain leaves out, and why (for `hermes fallback` and warnings)."""
+    return [problem for key in KEYS for where, entry in _declared(key, config.get(key))
+            if (problem := _problem(where, entry)) is not None]
+
+
+def _identity(entry: Mapping[str, Any]) -> tuple[str, str, str]:
+    try:
+        provider = str(ProviderId.parse(str(entry.get("provider") or "").strip()))
+    except ValueError:
+        provider = ""
+    base_url = str(entry.get("base_url") or "").strip().rstrip("/").lower()
+    return provider, str(entry.get("model") or "").strip().lower(), base_url
+
+
+def _entry_key(entry: Mapping[str, Any], environ: Mapping[str, str]) -> str:
+    """An inline key, else the variable `key_env` (or `api_key_env`) names."""
+    if inline := str(entry.get("api_key") or "").strip():
+        return inline
+    variable = str(entry.get("key_env") or entry.get("api_key_env") or "").strip()
+    return environ.get(variable, "").strip() if variable else ""
+
+
+def _request(entry: Mapping[str, Any], agent: Mapping[str, Any], environ: Mapping[str, str]) -> RouteRequest:
+    section = {**entry, "model": str(entry.get("model") or "").strip(),
+               "base_url": str(entry.get("base_url") or "").strip().rstrip("/")}
+    return RouteRequest.from_section(section, agent, api_key=_entry_key(entry, environ))
+
+
+def fallback_chain(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[RouteRequest, ...]:
+    agent = _mapping(config.get("agent"))
+    seen: set[tuple[str, str, str]] = set()
+    chain: list[RouteRequest] = []
+    for key in KEYS:
+        for where, entry in _declared(key, config.get(key)):
+            if not isinstance(entry, Mapping) or _problem(where, entry) is not None:
+                continue
+            if (identity := _identity(entry)) in seen:
+                continue
+            seen.add(identity)
+            chain.append(_request(entry, agent, environ))
+    return tuple(chain)
+
+
+def scoped_chain(inherited: tuple[RouteRequest, ...], declared: Any, *, pinned: bool,
+                 environ: Mapping[str, str]) -> tuple[RouteRequest, ...]:
+    """A pinned owner never borrows the inherited chain (its operator chose that route); an unpinned one
+    inherits it when it declares none. An explicit empty list turns fallback off either way."""
+    default = () if pinned else inherited
+    if declared is None:
+        return default
+    if declared == []:
+        return ()
+    own = fallback_chain({"fallback_providers": declared}, environ)
+    return own or default
+
+
+def auxiliary_request(config: Mapping[str, Any], task: str, main: RouteRequest) -> RouteRequest:
+    """The route of side task *task*: `auxiliary.<task>` names a provider and model, or follows the
+    conversation's provider ("auto", "main" or nothing) with that provider's side-task model."""
+    section = _mapping(_mapping(config.get("auxiliary")).get(task))
+    provider = str(section.get("provider") or "").strip().lower()
+    reasoning = parse_reasoning(section.get("reasoning_effort"))
+    if provider and provider not in ("auto", "main"):
+        return dataclasses.replace(
+            RouteRequest.from_section(section, None, purpose=Purpose.AUXILIARY, task=task, config=config),
+            reasoning=reasoning)
+    row = catalog().providers.get(str(ProviderId.parse(main.provider))) if main.provider.strip() else None
+    model = str(section.get("model") or "").strip() or (row.aux_model if row else "") or main.model
+    return dataclasses.replace(main, model=model, reasoning=reasoning, purpose=Purpose.AUXILIARY, task=task,
+                               config=config, base_url=str(section.get("base_url") or main.base_url).strip())

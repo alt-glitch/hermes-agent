@@ -1,0 +1,313 @@
+"""Each wire against a local stand-in server that speaks it: `complete` sends the request `build_request`
+describes (path, headers, body) and folds the server's stream into the turn."""
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+import pytest
+
+from hermes.model import ChatRequest, Finish, Reasoning, RouteRequest, complete, resolve
+
+TOOLS = ({"type": "function", "function": {"name": "terminal", "description": "Run.", "parameters": {
+    "type": "object", "properties": {"command": {"type": "string"}}}}},)
+MESSAGES = ({"role": "system", "content": "You are a test agent."}, {"role": "user", "content": "list files"})
+
+
+class StandIn:
+    """Answers every POST with the configured SSE events, in small chunks, and records the request."""
+
+    def __init__(self, events: list[dict[str, Any]], done: bool) -> None:
+        self.events, self.done = events, done
+        self.requests: list[dict[str, Any]] = []
+        stand_in = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                stand_in.requests.append({"path": self.path, "headers": dict(self.headers), "body": body})
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                payload = "".join(f"event: {e.get('type', 'message')}\ndata: {json.dumps(e)}\n\n"
+                                  for e in stand_in.events)
+                payload += "data: [DONE]\n\n" if stand_in.done else ""
+                raw = payload.encode()
+                for start in range(0, len(raw), 7):  # cut lines, JSON and UTF-8 anywhere
+                    self.wfile.write(raw[start:start + 7])
+                    self.wfile.flush()
+
+            def log_message(self, *args: Any) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __enter__(self) -> StandIn:
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def chat_server() -> Iterator[StandIn]:
+    events = [
+        {"choices": [{"index": 0, "delta": {"reasoning_content": "think é"}}]},
+        {"choices": [{"index": 0, "delta": {"content": "Looking"}}]},
+        {"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "call_1", "type": "function",
+             "function": {"name": "terminal", "arguments": "{\"comm"}}]}}]},
+        {"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "function": {"arguments": "and\": \"ls\"}"}}]}}]},
+        {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+        {"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}},
+    ]
+    with StandIn(events, done=True) as server:
+        yield server
+
+
+@pytest.fixture
+def anthropic_server() -> Iterator[StandIn]:
+    events = [
+        {"type": "message_start", "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": 4}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "plan é"}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "sig=="}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu_1",
+                                                                      "name": "terminal", "input": {}}},
+        {"type": "content_block_delta", "index": 1,
+         "delta": {"type": "input_json_delta", "partial_json": "{\"command\""}},
+        {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": ": \"ls\"}"}},
+        {"type": "content_block_stop", "index": 1},
+        {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 9}},
+        {"type": "message_stop"},
+    ]
+    with StandIn(events, done=False) as server:
+        yield server
+
+
+def test_chat_completions_round_trip(chat_server: StandIn) -> None:
+    route = resolve(RouteRequest(provider="custom", model="m", base_url=f"{chat_server.url}/v1", api_key="sk-1"), {})
+    turn = complete(route, ChatRequest(MESSAGES, TOOLS, session_id="s1"), {})
+    sent = chat_server.requests[0]
+    assert sent["path"] == "/v1/chat/completions"
+    assert sent["headers"]["Authorization"] == "Bearer sk-1"
+    assert sent["body"]["stream"] is True and sent["body"]["reasoning_effort"] == "medium"
+    assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "think é"
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("call_1", "terminal", '{"command":"ls"}')]
+    assert turn.usage is not None and turn.usage.total_tokens == 17
+
+
+def test_anthropic_messages_round_trip(anthropic_server: StandIn) -> None:
+    route = resolve(RouteRequest(provider="anthropic", model="claude-opus-5.5", base_url=anthropic_server.url,
+                                 api_key="sk-ant-api03-x", reasoning=Reasoning(True, "high")), {})
+    turn = complete(route, ChatRequest(MESSAGES, TOOLS, session_id="s1"), {})
+    sent = anthropic_server.requests[0]
+    assert sent["path"] == "/v1/messages"
+    assert sent["headers"]["x-api-key"] == "sk-ant-api03-x" and sent["headers"]["anthropic-version"] == "2023-06-01"
+    assert sent["body"]["system"] == [{"type": "text", "text": "You are a test agent.",
+                                       "cache_control": {"type": "ephemeral"}}]  # Claude through a gateway
+    assert sent["body"]["stream"] is True
+    assert sent["body"]["thinking"] == {"type": "adaptive", "display": "summarized"}
+    assert turn.finish is Finish.TOOL_CALLS and turn.reasoning == "plan é"
+    assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig=="},)
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("toolu_1", "terminal", '{"command":"ls"}')]
+    assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
+
+
+def test_a_subscription_token_speaks_as_claude_code(anthropic_server: StandIn) -> None:
+    """A Claude Pro/Max login rides Anthropic's subscription lane: Bearer, Claude Code's identity and
+    `mcp__` tool names, read back to the offered names."""
+    anthropic_server.events = [
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "toolu_2",
+                                                                      "name": "mcp__terminal", "input": {}}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{}"}},
+        {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 1}},
+    ]
+    route = resolve(RouteRequest(provider="anthropic", model="claude-opus-5.5", base_url=anthropic_server.url,
+                                 api_key="sk-ant-oat01-abc"), {})
+    turn = complete(route, ChatRequest(MESSAGES, TOOLS), {})
+    sent = anthropic_server.requests[0]
+    assert sent["headers"]["Authorization"] == "Bearer sk-ant-oat01-abc" and "x-api-key" not in sent["headers"]
+    assert sent["body"]["system"][0]["text"].startswith("You are Claude Code")
+    assert [t["name"] for t in sent["body"]["tools"]] == ["mcp__terminal"]
+    assert [c.name for c in turn.tool_calls] == ["terminal"]
+
+
+# Bedrock and Gemini ------------------------------------------------------------------------------
+#
+# Both wires only speak to their vendors' hosts, so the stand-in is reached as a plain-HTTP proxy: the
+# client sends the request it would send to AWS or Google (absolute URL, the vendor's Host header) to
+# the loopback server, which answers in the vendor's framing.
+
+AWS_KEYS = {"AWS_ACCESS_KEY_ID": "AKIDEXAMPLE", "AWS_SECRET_ACCESS_KEY": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+            "AWS_SESSION_TOKEN": "session-token", "AWS_CONFIG_FILE": "/nonexistent", "HOME": "/nonexistent"}
+BEDROCK = "http://bedrock-runtime.us-east-1.amazonaws.com"
+
+
+class RawStandIn(StandIn):
+    """Answers every POST with fixed bytes of the given content type, 7 bytes at a time."""
+
+    def __init__(self, payload: bytes, content_type: str) -> None:
+        super().__init__([], done=False)
+        stand_in = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                stand_in.requests.append({"path": self.path, "headers": dict(self.headers), "raw": raw,
+                                          "body": json.loads(raw)})
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.end_headers()
+                for start in range(0, len(payload), 7):
+                    self.wfile.write(payload[start:start + 7])
+                    self.wfile.flush()
+
+            def log_message(self, *args: Any) -> None:
+                pass
+
+        self.server.RequestHandlerClass = Handler
+
+
+def frames(*events: tuple[str, dict[str, Any]], kind: str = "event") -> bytes:
+    from hermes.model.wire._eventstream import encode
+
+    header = ":event-type" if kind == "event" else ":exception-type"
+    return b"".join(encode({header: name, ":content-type": "application/json", ":message-type": kind},
+                           json.dumps(payload).encode()) for name, payload in events)
+
+
+def assert_signed_as_sent(sent: dict[str, Any]) -> None:
+    """The signature covers the bytes and Host this request carried (recomputed at its own X-Amz-Date)."""
+    import datetime
+
+    from hermes.model._aws import Credentials, sign
+
+    headers = {k: v for k, v in sent["headers"].items() if k.lower() not in ("authorization", "content-length",
+                                                                           "accept-encoding")}
+    when = datetime.datetime.strptime(sent["headers"]["X-Amz-Date"], "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.UTC)
+    key = Credentials(AWS_KEYS["AWS_ACCESS_KEY_ID"], AWS_KEYS["AWS_SECRET_ACCESS_KEY"], "session-token")
+    again = sign("POST", sent["path"], headers, sent["raw"], key, "us-east-1", "bedrock", when)
+    assert sent["headers"]["Authorization"] == again["Authorization"]
+    assert "x-amz-security-token" in sent["headers"]["Authorization"]
+
+
+def test_bedrock_converse_round_trip() -> None:
+    """ConverseStream: signed request to `/model/{id}/converse-stream`, framed events folded into a turn."""
+    payload = frames(
+        ("messageStart", {"role": "assistant"}),
+        ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"reasoningContent": {"text": "plan é"}}}),
+        ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"reasoningContent": {"signature": "sig"}}}),
+        ("contentBlockStop", {"contentBlockIndex": 0}),
+        ("contentBlockDelta", {"contentBlockIndex": 1, "delta": {"text": "Looking"}}),
+        ("contentBlockStop", {"contentBlockIndex": 1}),
+        ("contentBlockStart", {"contentBlockIndex": 2, "start": {"toolUse": {"toolUseId": "t1", "name": "terminal"}}}),
+        ("contentBlockDelta", {"contentBlockIndex": 2, "delta": {"toolUse": {"input": "{\"comm"}}}),
+        ("contentBlockDelta", {"contentBlockIndex": 2, "delta": {"toolUse": {"input": "and\": \"ls\"}"}}}),
+        ("contentBlockStop", {"contentBlockIndex": 2}),
+        ("messageStop", {"stopReason": "tool_use"}),
+        ("metadata", {"usage": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 4}}))
+    with RawStandIn(payload, "application/vnd.amazon.eventstream") as server:
+        route = resolve(RouteRequest(provider="bedrock", model="us.amazon.nova-2-lite-v1:0", base_url=BEDROCK,
+                                     reasoning=Reasoning(True, "low")), {})
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS), {**AWS_KEYS, "http_proxy": server.url})
+    sent = server.requests[0]
+    assert sent["path"] == f"{BEDROCK}/model/us.amazon.nova-2-lite-v1%3A0/converse-stream"
+    assert_signed_as_sent(sent)
+    body = sent["body"]
+    assert body["system"] == [{"text": "You are a test agent."}, {"cachePoint": {"type": "default"}}]
+    assert body["messages"] == [{"role": "user", "content": [{"text": "list files"}]}]
+    assert body["toolConfig"]["tools"][0]["toolSpec"]["name"] == "terminal"  # Nova: no cachePoint on tools
+    assert body["additionalModelRequestFields"] == {"reasoningConfig": {"type": "enabled", "maxReasoningEffort": "low"}}
+    assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "plan é"
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("t1", "terminal", '{"command":"ls"}')]
+    assert turn.usage is not None and turn.usage.prompt_tokens == 14 and turn.usage.cache_read_tokens == 4
+    assert turn.reasoning_details == ({"type": "thinking", "thinking": "plan é", "signature": "sig"},
+                                      {"type": "bedrock.native_assistant", "model": "us.amazon.nova-2-lite-v1:0"})
+
+
+def test_bedrock_claude_streams_messages_events_inside_aws_frames() -> None:
+    """InvokeModelWithResponseStream: each `chunk` carries one Anthropic event, base64; a Bedrock API
+    key goes as a Bearer token instead of a signature."""
+    import base64
+
+    anthropic_events = [
+        {"type": "message_start", "message": {"usage": {"input_tokens": 3}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hi é"}},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}},
+    ]
+    payload = frames(*(("chunk", {"bytes": base64.b64encode(json.dumps(e).encode()).decode()})
+                       for e in anthropic_events))
+    with RawStandIn(payload, "application/vnd.amazon.eventstream") as server:
+        route = resolve(RouteRequest(provider="bedrock", model="us.anthropic.claude-opus-5-5-v1:0",
+                                     base_url=BEDROCK), {})
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS), {"AWS_BEARER_TOKEN_BEDROCK": "abk-1",
+                                                               "http_proxy": server.url})
+    sent = server.requests[0]
+    assert sent["path"].startswith(f"{BEDROCK}/model/us.anthropic.claude-opus-5-5-v1")
+    assert sent["path"].endswith("/invoke-with-response-stream")
+    assert sent["headers"]["Authorization"] == "Bearer abk-1" and "X-Amz-Date" not in sent["headers"]
+    assert turn.text == "hi é" and turn.finish is Finish.STOP
+
+
+def test_a_bedrock_exception_frame_is_a_classified_error() -> None:
+    from hermes.model import ModelError
+
+    payload = frames(("messageStart", {"role": "assistant"})) + frames(
+        ("throttlingException", {"message": "Too many requests, please wait before trying again."}), kind="exception")
+    with RawStandIn(payload, "application/vnd.amazon.eventstream") as server:
+        route = resolve(RouteRequest(provider="bedrock", model="amazon.nova-pro-v1:0", base_url=BEDROCK), {})
+        with pytest.raises(ModelError) as raised:
+            complete(route, ChatRequest(MESSAGES, TOOLS), {**AWS_KEYS, "http_proxy": server.url})
+    assert raised.value.classified.reason.value == "rate_limit"
+
+
+def test_gemini_native_round_trip_and_signature_replay() -> None:
+    """streamGenerateContent over SSE; the call's thought signature comes back on the next request."""
+    from hermes.model import build_request
+
+    events = [
+        {"candidates": [{"content": {"role": "model", "parts": [{"text": "weigh é", "thought": True}]}}]},
+        {"candidates": [{"content": {"role": "model", "parts": [{"text": "Looking"}]}}]},
+        {"candidates": [{"content": {"role": "model", "parts": [
+            {"functionCall": {"id": "fc1", "name": "terminal", "args": {"command": "ls"}},
+             "thoughtSignature": "c2ln"}]},
+            "finishReason": "STOP"}],
+         "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 4, "thoughtsTokenCount": 3,
+                           "totalTokenCount": 16, "cachedContentTokenCount": 2}},
+    ]
+    payload = "".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events).encode()
+    with RawStandIn(payload, "text/event-stream") as server:
+        route = resolve(RouteRequest(provider="gemini", model="gemini-3-pro", api_key="AIza-test",
+                                     base_url="http://generativelanguage.googleapis.com/v1beta",
+                                     reasoning=Reasoning(True, "high")), {})
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS), {"http_proxy": server.url})
+    sent = server.requests[0]
+    assert sent["path"] == "http://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:streamGenerateContent?alt=sse"
+    assert sent["headers"]["x-goog-api-key"] == "AIza-test" and sent["headers"]["Accept"] == "text/event-stream"
+    assert sent["body"]["systemInstruction"] == {"role": "system", "parts": [{"text": "You are a test agent."}]}
+    assert sent["body"]["generationConfig"] == {"maxOutputTokens": 65535, "thinkingConfig": {
+        "includeThoughts": True, "thinkingLevel": "high"}}
+    assert "parametersJsonSchema" in sent["body"]["tools"][0]["functionDeclarations"][0]
+    assert turn.finish is Finish.TOOL_CALLS and turn.text == "Looking" and turn.reasoning == "weigh é"
+    assert [(c.id, c.name, c.arguments) for c in turn.tool_calls] == [("fc1", "terminal", '{"command":"ls"}')]
+    assert turn.usage is not None and turn.usage.completion_tokens == 7 and turn.usage.cache_read_tokens == 2
+    call = turn.tool_calls[0]
+    history = (*MESSAGES, {"role": "assistant", "content": turn.text, "reasoning_details": list(turn.reasoning_details),
+                           "tool_calls": [{"id": call.id, "type": "function",
+                                           "function": {"name": call.name, "arguments": call.arguments}}]},
+               {"role": "tool", "tool_call_id": call.id, "content": "a.txt"})
+    replay = build_request(route, ChatRequest(history, TOOLS)).body["contents"]
+    assert replay[1] == {"role": "model", "parts": [{"text": "Looking"}, {
+        "functionCall": {"name": "terminal", "args": {"command": "ls"}, "id": "fc1"}, "thoughtSignature": "c2ln"}]}
+    assert replay[2]["parts"][0]["functionResponse"] == {"name": "terminal", "response": {"output": "a.txt"},
+                                                         "id": "fc1"}
