@@ -138,8 +138,8 @@ class Hub:
         return conn.state is State.PARKED and conn.life.park is Park.AUTH and conn.config.oauth
 
     def _connection(self, cfg: ServerConfig) -> Connection:
-        hooks = Hooks(server_request=self._server_request, changed=self._changed, bearer=self._bearer,
-                      refresh=self._refresh_token)
+        hooks = Hooks(server_request=self._server_request, changed=self._changed, connected=self._connected,
+                      bearer=self._bearer, refresh=self._refresh_token)
         return Connection(cfg, environ=self.environ, cwd=self.cwd, stderr_log=self.home.path / "logs" /
                           "mcp-stderr.log", hooks=hooks, sampling=True)
 
@@ -178,6 +178,13 @@ class Hub:
                 sampler = self._samplers.setdefault(conn.name, Sampler(conn.name, conn.config.sampling))
             return sampler.create(params, caller)
         raise RpcError(METHOD_NOT_FOUND, f"Method not found: {method}")
+
+    def _connected(self, conn: Connection) -> None:
+        """A (re)connected server starts with a closed breaker."""
+        with self._lock:
+            breaker = self._breakers.get(conn.name)
+        if breaker is not None:
+            breaker.reset()
 
     def _changed(self, conn: Connection) -> None:
         with self._lock:

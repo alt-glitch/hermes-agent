@@ -53,7 +53,8 @@ class Hooks:
     """What a connection asks of its owner."""
 
     server_request: Callable[[Connection, str, Mapping[str, Any]], Any]
-    changed: Callable[[Connection], None] = lambda _c: None
+    changed: Callable[[Connection], None] = lambda _c: None          # the tool list changed
+    connected: Callable[[Connection], None] = lambda _c: None        # a session went live
     bearer: Callable[[ServerConfig], str | None] = lambda _s: None
     refresh: Callable[[ServerConfig], bool] = lambda _s: False      # a 401: try fresh credentials once
 
@@ -289,6 +290,7 @@ class Connection:
             self.error, self.generation = "", self.generation + 1
             self._live_since = self._last_used = time.monotonic()
             self._cond.notify_all()
+        self.hooks.connected(self)
         self.hooks.changed(self)
         if session.closed is not None:                   # died between the handshake and now
             self._on_closed(session, session.closed)

@@ -310,8 +310,8 @@ def _auth(exc: HttpRefused, target: Target, route: Route, args: Mapping[str, Any
 def _stdio_died(exc: Closed, target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext,
                 conn: Connection) -> str:
     server = target.server
-    if exc.in_flight:
-        conn.wake()
+    if exc.in_flight:                       # it may have run: respawn for the next call, never replay this one
+        conn.ensure(RESPAWN_WAIT, ctx.cancel)
         route.breaker.strike()
         return error(STDIO_UNCERTAIN.format(s=server), outcome_uncertain=True)
     again = _retry(target, route, args, ctx, conn, RESPAWN_WAIT)
