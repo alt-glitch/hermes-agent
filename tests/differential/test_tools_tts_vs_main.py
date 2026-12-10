@@ -89,6 +89,7 @@ def _cases(url: str) -> list[tuple[str, str, dict[str, str], dict[str, Any]]]:
             "text": "One sentence is here. Another sentence follows it. A third one closes the paragraph."}),
         ("openai-401", openai.replace("/v1\n", "/denied\n"), {}, {"text": "x."}),
         ("openai-no-key", "tts:\n  provider: openai\n", {"OPENAI_API_KEY": ""}, {"text": "x."}),
+        ("openai-keyless-local", openai, {"OPENAI_API_KEY": ""}, {"text": "x."}),
         ("xai", f"tts:\n  provider: xai\n  xai:\n    base_url: {url}/xai\n    speed: 3\n    sample_rate: 44100\n",
          {}, {"text": "Hi there.\n\nSecond paragraph."}),
         ("minimax", f"tts:\n  provider: minimax\n  minimax:\n    base_url: {url}/v1/t2a_v2\n", {}, {"text": "Hi."}),
@@ -112,7 +113,10 @@ def _cases(url: str) -> list[tuple[str, str, dict[str, str], dict[str, Any]]]:
 
 
 # label -> why the rewrite differs on purpose.
-INTENDED: dict[str, str] = {}
+INTENDED: dict[str, str] = {
+    "openai-keyless-local": "SPK-1: main's STT accepts a keyless private base_url (a local OpenAI-compatible "
+                            "server) and its TTS refuses the same block; the one shared resolver accepts it on both.",
+}
 
 
 def _routes(vendor: StandIn) -> None:
@@ -151,7 +155,10 @@ def test_text_to_speech_as_main(tmp_path: Path) -> None:
                 call = {**args, "output_path": args.get("output_path", str(out / "speech.mp3"))}
                 result = _normal(runner(home, config, env, call), out, home)
                 sides[side] = (result, _requests(vendor))
-            if label not in INTENDED and sides["main"] != sides["ours"]:
+            if label in INTENDED:
+                assert not sides["main"][0]["success"] and sides["ours"][0]["success"], label
+                assert sides["ours"][1][0]["headers"]["authorization"] == "Bearer not-needed"
+            elif sides["main"] != sides["ours"]:
                 differences.append(f"{label}:\n  main: {json.dumps(sides['main'])[:2500]}\n"
                                    f"  ours: {json.dumps(sides['ours'])[:2500]}")
     assert not differences, "\n".join(differences)
