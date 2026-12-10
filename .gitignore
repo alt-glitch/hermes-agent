@@ -13,3 +13,4 @@ node_modules/
 /apps/desktop/release/
 /apps/desktop/build/
 .hermes-bootstrap-complete
+apps/desktop/tests/e2e/fixture/pushes.js

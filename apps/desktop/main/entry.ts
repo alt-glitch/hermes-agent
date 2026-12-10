@@ -4,16 +4,26 @@
  * the primary goes on to load the app. A second launch hands its argv to the primary and exits.
  */
 
-import { app, Menu } from 'electron'
+import { app, Menu, protocol } from 'electron'
+import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Launches } from './app.ts'
 import { identity } from './identity.ts'
 import { claimInstance, lockAddress } from './instance.ts'
 import type { Launch } from './instance.ts'
+import { launchSwitches, readDesktopConfig } from './desktop-config.ts'
+import { MEDIA_SCHEME } from './media.ts'
+import type { Switch } from './desktop-config.ts'
+import { isRemoteDisplay, LaunchRemedy, plan, readRecord, REMEDY_FILE, writeRecord } from './launch-remedy.ts'
+import type { LaunchFacts } from './launch-remedy.ts'
 import { readStartup } from './startup.ts'
 
-const startup = readStartup(process.argv, process.env, process.platform)
+// `hermes desktop` checks that Electron can start here at all (an AppArmor or sandbox refusal
+// kills it before this line): reaching this line is the answer.
+if (process.argv.includes('--hermes-sandbox-probe')) app.exit(0)
+
+const startup = readStartup(process.argv, process.env, process.platform, app.isPackaged)
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 app.setName(identity.displayName)
@@ -72,14 +82,51 @@ if (startup.platform === 'darwin') {
   }
 }
 
+const appendSwitch = ({ name, value }: Switch): void =>
+  value === undefined ? app.commandLine.appendSwitch(name) : app.commandLine.appendSwitch(name, value)
+
 if (launches === null) {
   app.exit(0)
 } else {
-  const { start } = await import('./app.ts')
-  // Not awaited: Electron holds `ready` until this module's top-level awaits settle, and
-  // `start` itself waits for `ready`.
-  start(startup, identity, launches, appRoot).catch((error: unknown) => {
-    process.stderr.write(`Hermes failed to start: ${String(error)}\n`)
-    app.exit(1)
-  })
+  // Only the primary gets here: it alone reads the launch config and keeps the remedy record.
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: MEDIA_SCHEME,
+      privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true },
+    },
+  ])
+  const config = await readDesktopConfig(startup.hermesHome)
+  for (const flag of launchSwitches(config, process.argv)) appendSwitch(flag)
+  const remedyPath = join(userData, REMEDY_FILE)
+  const facts: LaunchFacts = {
+    platform: process.platform,
+    version: app.getVersion(),
+    nvidia: process.platform === 'linux' && existsSync('/proc/driver/nvidia/version'),
+    gpu: startup.gpu,
+    remoteDisplay: isRemoteDisplay(process.platform, process.env),
+    argv: process.argv,
+  }
+  const launchPlan = plan(readRecord(remedyPath), facts)
+  mkdirSync(userData, { recursive: true })
+  writeRecord(remedyPath, launchPlan.record)
+  for (const flag of launchPlan.switches) appendSwitch(flag)
+  if (launchPlan.relaunchWith !== null) {
+    // The zygote is already sandboxed by now: only a fresh process can start without it.
+    app.relaunch({ args: [...process.argv.slice(1), ...launchPlan.relaunchWith] })
+    app.exit(0)
+  } else {
+    const { start } = await import('./app.ts')
+    const context = {
+      config,
+      plan: launchPlan,
+      remedy: new LaunchRemedy(launchPlan.record, facts),
+      remedyPath,
+    }
+    // Not awaited: Electron holds `ready` until this module's top-level awaits settle, and
+    // `start` itself waits for `ready`.
+    start(startup, identity, launches, appRoot, context).catch((error: unknown) => {
+      process.stderr.write(`Hermes failed to start: ${String(error)}\n`)
+      app.exit(1)
+    })
+  }
 }

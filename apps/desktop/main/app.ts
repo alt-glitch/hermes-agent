@@ -3,35 +3,61 @@
  * to the lifecycle, and opens the first window. Runs only in the primary instance.
  */
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme } from 'electron'
-import { readFileSync } from 'node:fs'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  powerMonitor,
+  protocol,
+  session,
+} from 'electron'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
-import { DEFAULT_PROFILE, locateHermes } from './backend.ts'
-import { Backends } from './backends.ts'
+import { DEFAULT_PROFILE } from './backend.ts'
 import { ChildRegistry, nodeSpawner } from './children.ts'
+import { SSH_DEFAULTS } from './connections/ssh.ts'
+import { wireConnections } from './connections/wire.ts'
 import { DeepLinks } from './deep-links.ts'
 import { FileGrants } from './files.ts'
 import { installGuard } from './guard.ts'
 import { buildHandlers } from './handlers.ts'
+import type { DesktopConfig } from './desktop-config.ts'
 import type { Identity } from './identity.ts'
+import type { LaunchRemedy, Outcome, Plan } from './launch-remedy.ts'
+import { SWITCH, writeRecord } from './launch-remedy.ts'
+import { findInstaller, pinOf, RuntimeInstaller, runtimeHandlers } from './install.ts'
 import type { Launch } from './instance.ts'
+import { installDirOf, locateHermes } from './locate.ts'
 import { registerHandlers } from './ipc.ts'
 import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
+import { Editing } from './edit.ts'
+import { MEDIA_SCHEME, mediaResponse } from './media.ts'
+import { linkCli } from './cli-link.ts'
+import { offerApplicationsFolder } from './mac-install.ts'
 import { menuTemplate } from './menu.ts'
+import { Power, powerHandlers } from './power.ts'
+import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
+import { Preferences, preferencesHandlers } from './preferences.ts'
 import { quitPrompt } from './quit-prompt.ts'
 import { Settings } from './settings.ts'
 import { parseArgs } from './startup.ts'
 import type { Startup } from './startup.ts'
-import { FeedMechanism } from './update-feed.ts'
+import { mechanismFor } from './update-mechanism.ts'
 import { updatePlan } from './update-plan.ts'
 import { Updater } from './updater.ts'
 import { KeepAwakeBlocker } from './keep-awake.ts'
 import { TrayMode } from './tray.ts'
 import { toggleDevTools, Windows } from './windows.ts'
 import type { RendererSource } from './windows.ts'
+import { windowFeatures } from './windows/features.ts'
+import { workspaceFeatures } from './workspace/index.ts'
 
 export interface Launches {
   /** Registers the handler for launches handed over by later starts (and macOS `open-url`). */
@@ -39,16 +65,34 @@ export interface Launches {
   onOpenUrl(listener: (url: string) => void): void
 }
 
+/** What entry decided before `ready`: the config.yaml keys and the launch remedies. */
+export interface LaunchContext {
+  readonly config: DesktopConfig
+  readonly plan: Plan
+  readonly remedy: LaunchRemedy
+  readonly remedyPath: string
+}
+
 export async function start(
   startup: Startup,
-  identity: Identity,
+  shipped: Identity,
   launches: Launches,
   appRoot: string,
+  context: LaunchContext,
 ): Promise<void> {
   const platform: Platform = startup.platform
   const logPath = join(startup.hermesHome, 'logs', 'desktop.log')
   const log = new FileLogger(logPath, { echo: !app.isPackaged })
+  const { config } = context
+  const identity = { ...shipped, feedBase: config.updateFeedBase ?? shipped.feedBase }
   log.info('app', `starting ${identity.displayName} ${app.getVersion()}`, { pid: process.pid, platform })
+  if (config.ignored.length > 0) log.warn('config', 'config.yaml keys ignored', { keys: config.ignored })
+  if (context.plan.switches.length > 0) {
+    log.warn('launch', 'starting with remedies', {
+      switches: context.plan.switches.map(s => s.name),
+      reason: context.plan.reason,
+    })
+  }
 
   let exitAction = exitNow
   const children = new ChildRegistry(nodeSpawner)
@@ -95,10 +139,12 @@ export async function start(
     requestQuit: () => lifecycle.requestQuit(),
     onWindowClosed: windowId => {
       lifecycle.forgetWindow(windowId)
+      workspace.forgetWindow(windowId)
       if (windows.main === null) deepLinks.reset()
     },
     onZoom: level => void settings.set({ zoomLevel: level }).then(applySettings),
   })
+  const features = windowFeatures({ windows, settings, log, platform, globalShortcut })
   const tray = new TrayMode({
     platform,
     iconPath: join(appRoot, 'assets', platform === 'darwin' ? 'icon-mac.png' : 'icon.png'),
@@ -113,39 +159,87 @@ export async function start(
     windows.pushTo(main.id, 'app.deepLink', link)
   })
 
+  const preferences = new Preferences(startup.hermesHome)
+  let power: Power | null = null
+  // One environment for every Hermes child; its PATH gains the login shell's once that answers.
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, HERMES_HOME: startup.hermesHome }
+  const widenPath = async (): Promise<void> => {
+    const path = await loginShellPath(children, process.env['SHELL'])
+    if (path !== null) childEnv['PATH'] = mergePath(path, childEnv['PATH'] ?? '', ':')
+  }
+  const shellPath = app.isPackaged && platform !== 'win32' ? widenPath() : Promise.resolve()
+  const editing = new Editing({
+    contentsOf: caller => windows.window(caller.windowId)?.webContents ?? null,
+    isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
+  })
+  const workspace = workspaceFeatures({
+    children,
+    log,
+    env: childEnv,
+    userData: app.getPath('userData'),
+    home: homedir(),
+    platform,
+    appRoot,
+    version: app.getVersion(),
+    window: windowId => windows.window(windowId),
+    pushTo: (windowId, channel, payload) => windows.pushTo(windowId, channel, payload),
+  })
+  const resourcesPath = app.isPackaged ? process.resourcesPath : null
+  // A tree run (not packaged) runs the tree's own Hermes when it has one: apps/desktop -> repository.
+  const sourceRoot = app.isPackaged ? null : join(appRoot, '..', '..')
+  const stamp = resourcesPath === null ? null : readStamp(join(resourcesPath, 'install-stamp.json'))
   const primary: ProfileId = startup.args.profile ?? settings.activeProfile.get() ?? DEFAULT_PROFILE
   if (startup.args.profile !== null) void settings.activeProfile.update(() => startup.args.profile)
-  const backends = new Backends(
+  const locate = (): ReturnType<typeof locateHermes> =>
+    locateHermes({
+      platform,
+      resourcesPath,
+      override: startup.hermesCommand,
+      overrideRoot: startup.hermesRoot,
+      sourceRoot,
+      hermesHome: startup.hermesHome,
+      home: homedir(),
+      ignoreExisting: startup.ignoreExisting,
+    })
+  const { backends, connections, oauthWindows } = wireConnections({
+    startup,
+    userData: app.getPath('userData'),
+    children,
+    log,
+    env: childEnv,
     primary,
-    {
-      children,
-      log,
-      env: { ...process.env, HERMES_HOME: startup.hermesHome },
-      remote:
-        startup.remote === null
-          ? null
-          : {
-              wsUrl: wsUrlOf(startup.remote.url),
-              httpOrigin: new URL(startup.remote.url).origin,
-              token: startup.remote.token ?? '',
-            },
-      locate: () =>
-        locateHermes({
-          override: startup.hermesCommand,
-          hermesHome: startup.hermesHome,
-          resourcesPath: app.isPackaged ? process.resourcesPath : null,
-          home: homedir(),
-          path: process.env['PATH'] ?? '',
-          platform,
-        }),
+    locate,
+    ssh: {
+      command: config.sshPath ?? SSH_DEFAULTS.command,
+      connectTimeoutS: config.sshConnectTimeoutS ?? SSH_DEFAULTS.connectTimeoutS,
+      forwardTimeoutS: config.sshForwardTimeoutS ?? SSH_DEFAULTS.forwardTimeoutS,
     },
-    status => windows.broadcast('backend.changed', status),
-  )
+    onStatus: status => windows.broadcast('backend.changed', status),
+    onConnections: view => windows.broadcast('connections.changed', view),
+  })
+  const installer = new RuntimeInstaller({
+    children,
+    log,
+    installer: () =>
+      findInstaller({
+        platform,
+        override: startup.installer,
+        resourcesPath,
+        sourceRoot,
+        exists: existsSync,
+      }),
+    installDir: installDirOf(startup.hermesHome, platform),
+    hermesHome: startup.hermesHome,
+    pin: pinOf(stamp),
+    env: childEnv,
+    onStatus: status => windows.broadcast('runtime.changed', status),
+    onLine: line => windows.broadcast('runtime.line', line),
+  })
   const plan = updatePlan({
     packaged: app.isPackaged,
     platform,
     identity,
-    stamp: app.isPackaged ? readStamp(join(process.resourcesPath, 'install-stamp.json')) : null,
+    stamp,
     appImage: process.env['APPIMAGE'] ?? null,
     feedOverride: startup.updateFeed,
   })
@@ -155,25 +249,19 @@ export async function start(
     status => windows.broadcast('updates.changed', status),
   )
   async function attachUpdates(): Promise<void> {
-    if (plan.kind !== 'feed') return
-    const { autoUpdater } = await import('electron-updater')
-    autoUpdater.forceDevUpdateConfig = !app.isPackaged
-    const current = app.getVersion()
-    updater.attach(
-      new FeedMechanism({
-        client: autoUpdater,
-        url: plan.url,
-        channel: plan.channel,
-        current,
-        log,
-        emit: status => updater.report(status),
-        installOnQuit: install => {
-          exitAction = install
-          lifecycle.requestQuit(true)
-        },
-      }),
-      current,
-    )
+    const mechanism = await mechanismFor(plan, {
+      identity,
+      children,
+      log,
+      hermes: () => locate()?.command ?? null,
+      emit: status => updater.report(status),
+      quit: exit => {
+        if (exit !== undefined) exitAction = exit
+        lifecycle.requestQuit(true)
+      },
+    })
+    if (mechanism === null) return
+    updater.attach(mechanism, app.getVersion())
     setTimeout(() => void updater.check(false), 10_000).unref()
   }
 
@@ -212,28 +300,75 @@ export async function start(
     'ipc',
     registerHandlers(
       ipcMain,
-      buildHandlers({
-        platform,
-        logPath,
-        log,
-        lifecycle,
-        windows,
-        backends,
-        deepLinks,
-        files: new FileGrants(),
-        settings,
-        updater,
-        relaunch: () => {
-          app.relaunch()
-          lifecycle.requestQuit(true)
+      buildHandlers(
+        {
+          platform,
+          logPath,
+          log,
+          lifecycle,
+          windows,
+          backends,
+          deepLinks,
+          files: new FileGrants(),
+          settings,
+          updater,
+          relaunch: () => {
+            app.relaunch()
+            lifecycle.requestQuit(true)
+          },
+          settingsChanged: applySettings,
+          workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
         },
-        settingsChanged: applySettings,
-        workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
-      }),
+        {
+          ...runtimeHandlers(installer, () => void backends.get(backends.primary).retry()),
+          ...preferencesHandlers(preferences, snapshot => windows.broadcast('prefs.changed', snapshot)),
+          ...editing.handlers(),
+          ...powerHandlers(() => power),
+          ...features.handlers,
+          ...connections.handlers(),
+          ...workspace.handlers,
+        },
+      ),
       event => windows.trust(event),
       log,
     ),
   )
+  lifecycle.onTeardown(
+    'preferences',
+    preferences.watch(snapshot => windows.broadcast('prefs.changed', snapshot)),
+  )
+  const remedied = (outcome: Outcome): void => {
+    writeRecord(context.remedyPath, outcome.record)
+    if (outcome.relaunch === null || lifecycle.phase !== 'running') return
+    log.warn('launch', `relaunching with --${SWITCH[outcome.relaunch.remedy].name}`, {
+      reason: outcome.relaunch.reason,
+    })
+    const sandbox = outcome.relaunch.remedy === 'no-sandbox' && platform === 'linux' ? ['--no-sandbox'] : []
+    const appImage = process.env['APPIMAGE']
+    app.relaunch({
+      args: [...process.argv.slice(1), ...sandbox],
+      ...(appImage === undefined ? {} : { execPath: appImage }),
+    })
+    lifecycle.requestQuit(true)
+  }
+  const startedAt = performance.now()
+  app.on('child-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return
+    log.warn('launch', `${details.type} process gone`, { reason: details.reason, exitCode: details.exitCode })
+    if (details.type === 'GPU')
+      remedied(context.remedy.on({ kind: 'gpu-gone', atMs: performance.now() - startedAt }))
+    else if (details.reason === 'launch-failed') remedied(context.remedy.on({ kind: 'launch-failed' }))
+  })
+  app.on('browser-window-created', (_event, window) =>
+    window.once('show', () =>
+      remedied(context.remedy.on({ kind: 'revealed', atMs: performance.now() - startedAt })),
+    ),
+  )
+  lifecycle.onTeardown('launch', () =>
+    writeRecord(context.remedyPath, context.remedy.on({ kind: 'quit' }).record),
+  )
+  lifecycle.onTeardown('workspace', () => workspace.close())
+  lifecycle.onTeardown('shortcuts', () => features.chords.releaseAll())
   lifecycle.onTeardown('tray', () => tray.destroy())
   lifecycle.onTeardown('updates', () => updater.stop())
   lifecycle.onTeardown('log', () => log.flush())
@@ -258,12 +393,54 @@ export async function start(
   })
 
   await app.whenReady()
+  editing.seedLanguages()
+  // powerMonitor exists only once the app is ready; handlers registered earlier read it lazily.
+  power = new Power(
+    powerMonitor,
+    platform,
+    state => windows.broadcast('power.changed', state),
+    () => {
+      windows.broadcast('power.resumed', { at: Date.now() })
+      // A wake can leave the backend gone (a laptop's gateway killed, a tunnel dropped): check now.
+      void backends.get(backends.primary).connect()
+    },
+  )
+  lifecycle.onTeardown('power', () => power?.stop())
+  installDownloads(session.defaultSession, app.getPath('downloads'))
+  protocol.handle(MEDIA_SCHEME, mediaResponse)
+  void offerApplicationsFolder({
+    app,
+    dialog,
+    userData: app.getPath('userData'),
+    home: homedir(),
+    name: identity.displayName,
+    log,
+  })
+  // A bundled build makes `hermes` work in a terminal too (not from an AppImage: its mount goes away).
+  const bundled = resourcesPath === null ? null : join(resourcesPath, 'agent-payload', 'bin', 'hermes')
+  if (
+    bundled !== null &&
+    platform !== 'win32' &&
+    process.env['APPIMAGE'] === undefined &&
+    existsSync(bundled)
+  ) {
+    void linkCli(join(homedir(), '.local', 'bin'), bundled, target => target.includes('/agent-payload/bin/'))
+      .then(outcome => log.info('app', `hermes command link: ${outcome}`))
+      .catch((error: unknown) => log.warn('app', 'hermes command not linked', { error: String(error) }))
+  }
+  if ((startup.rendererAccessibility ?? config.rendererAccessibility) === true) {
+    app.setAccessibilitySupportEnabled(true)
+  }
+  await connections.load()
+  lifecycle.onTeardown('connections', connections.watch())
   installGuard({
     isAppUrl: url => windows.isAppUrl(url),
+    mayBrowse: contents => oauthWindows.owns(contents),
     isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
   })
   if (app.isPackaged && !startup.skipProtocolRegistration) app.setAsDefaultProtocolClient('hermes')
   windows.showMain()
+  features.quickEntry.start()
   applySettings()
   // The menu goes in after the first window: AppKit can crash on a key equivalent with no window.
   if (platform === 'darwin') {
@@ -272,7 +449,7 @@ export async function start(
         menuTemplate({
           appName: identity.displayName,
           about: () => app.showAboutPanel(),
-          newWindow: () => windows.showMain(),
+          newWindow: () => void windows.openInstance(null, BrowserWindow.getFocusedWindow()),
           command: command => {
             const target = BrowserWindow.getFocusedWindow() ?? windows.main
             if (target !== null) windows.pushTo(target.id, 'app.command', command)
@@ -293,24 +470,19 @@ export async function start(
   void attachUpdates().catch((error: unknown) =>
     log.warn('updates', 'updater unavailable', { error: String(error) }),
   )
-  void backends.get(primary).connect()
-}
-
-function wsUrlOf(httpUrl: string): string {
-  const url = new URL('/api/ws', httpUrl)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  return url.href
+  // The backend's start needs the user's PATH (the launcher finds its tools there); the window does not.
+  void shellPath.then(() => backends.get(primary).connect())
 }
 
 function exitNow(): void {
   app.exit(0)
 }
 
-function readStamp(path: string): { updateMechanism?: unknown; source?: unknown } | null {
+function readStamp(path: string): { updateMechanism?: unknown; source?: unknown; commit?: unknown } | null {
   try {
     const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
     return typeof value === 'object' && value !== null
-      ? (value as { updateMechanism?: unknown; source?: unknown })
+      ? (value as { updateMechanism?: unknown; source?: unknown; commit?: unknown })
       : null
   } catch {
     return null

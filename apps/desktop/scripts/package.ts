@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { builderConfig, updateMechanism } from '../packaging/config.ts'
+import { channels } from '@hermes/desktop-ipc'
 import { feedBaseUrl } from '../packaging/feed.ts'
 import { buildIdentity } from '../packaging/identity.ts'
 
@@ -42,6 +43,7 @@ const runtimeIdentity = {
   channel: identity.channel,
   feedBase,
   light: identity.variant === 'light',
+  msix: { identityName: identity.msixIdentityName, applicationId: identity.appNamePascal },
 }
 run(process.execPath, [
   '--no-install',
@@ -53,6 +55,11 @@ run(process.execPath, [
 if (standIn) {
   mkdirSync(join(root, 'dist', 'renderer'), { recursive: true })
   cpSync(join(root, 'tests', 'e2e', 'fixture', 'index.html'), join(root, 'dist', 'renderer', 'index.html'))
+  const pushes = Object.entries(channels).flatMap(([name, row]) => (row.kind === 'push' ? [name] : []))
+  writeFileSync(
+    join(root, 'dist', 'renderer', 'pushes.js'),
+    `window.PUSH_CHANNELS = ${JSON.stringify(pushes)}\n`,
+  )
 }
 if (!existsSync(join(root, 'dist', 'renderer', 'index.html'))) {
   process.stderr.write(

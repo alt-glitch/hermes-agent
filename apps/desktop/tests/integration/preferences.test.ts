@@ -1,0 +1,94 @@
+/**
+ * `ui-preferences.json` on real files: a file `main` or its Python twin wrote loads, keeps the
+ * keys this build does not know, and keeps its generation; an unreadable file is kept aside and
+ * the next write starts a new generation; a seed write only fills what is missing; a held lock
+ * makes a writer wait, and a stale one (older than 10 s) is broken.
+ */
+
+import { afterAll, expect, test } from 'bun:test'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import { Preferences } from '../../main/preferences.ts'
+
+const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
+mkdirSync(TMP, { recursive: true })
+const root = mkdtempSync(join(TMP, 'prefs-int-'))
+afterAll(() => rmSync(root, { recursive: true, force: true }))
+let n = 0
+const home = (): string => {
+  const dir = join(root, String((n += 1)))
+  mkdirSync(dir)
+  return dir
+}
+
+test('a file main wrote loads and keeps what this build does not know', async () => {
+  const dir = home()
+  const written = {
+    version: 1,
+    generation: 'g1',
+    revision: 7,
+    values: { 'hermes.desktop.theme': 'dark', 'hermes-desktop-n': 3 },
+    extra: true,
+  }
+  writeFileSync(join(dir, 'ui-preferences.json'), `﻿${JSON.stringify(written)}`)
+  const prefs = new Preferences(dir)
+  expect(await prefs.read()).toEqual({
+    generation: 'g1',
+    revision: 7,
+    values: { 'hermes.desktop.theme': 'dark' },
+  })
+  await prefs.write([{ key: 'hermes-desktop-a', value: 'x' }])
+  const after = JSON.parse(readFileSync(join(dir, 'ui-preferences.json'), 'utf8')) as Record<string, unknown>
+  expect(after).toMatchObject({ version: 1, generation: 'g1', revision: 8, extra: true })
+})
+
+test('an unreadable file is kept aside and the write starts a new generation', async () => {
+  const dir = home()
+  writeFileSync(join(dir, 'ui-preferences.json'), '{not json')
+  const prefs = new Preferences(dir)
+  expect((await prefs.read()).revision).toBe(0)
+  const { snapshot } = await prefs.write([{ key: 'hermes-desktop-a', value: 'x' }])
+  expect(snapshot.revision).toBe(1)
+  expect(snapshot.generation).toMatch(/^[0-9a-f]{16}$/)
+  expect(readdirSync(dir).some(name => name.startsWith('ui-preferences.json.corrupt-'))).toBe(true)
+})
+
+test('a seed write only adds what the store lacks', async () => {
+  const prefs = new Preferences(home())
+  await prefs.write([{ key: 'hermes-desktop-a', value: 'mine' }])
+  const { snapshot } = await prefs.write(
+    [
+      { key: 'hermes-desktop-a', value: 'seed' },
+      { key: 'hermes-desktop-b', value: 'seed' },
+    ],
+    true,
+  )
+  expect(snapshot.values).toEqual({ 'hermes-desktop-a': 'mine', 'hermes-desktop-b': 'seed' })
+})
+
+test('a held lock makes the writer wait; a stale one is broken', async () => {
+  const dir = home()
+  const lock = join(dir, 'ui-preferences.json.lock')
+  mkdirSync(lock)
+  writeFileSync(join(lock, 'owner'), 'someone-else')
+  const prefs = new Preferences(dir)
+  const started = Date.now()
+  setTimeout(() => rmSync(lock, { recursive: true, force: true }), 300)
+  await prefs.write([{ key: 'hermes-desktop-a', value: '1' }])
+  expect(Date.now() - started).toBeGreaterThanOrEqual(250)
+  mkdirSync(lock)
+  const old = (Date.now() - 60_000) / 1000
+  utimesSync(lock, old, old)
+  await prefs.write([{ key: 'hermes-desktop-a', value: '2' }])
+  expect(existsSync(lock)).toBe(false)
+  expect((await prefs.read()).values['hermes-desktop-a']).toBe('2')
+})

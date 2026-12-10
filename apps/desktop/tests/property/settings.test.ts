@@ -62,6 +62,7 @@ describe('settings store', () => {
         keepAwake: fc.constantFrom('off' as const, 'while-working' as const, 'always' as const),
         zoomLevel: fc.integer({ min: -90, max: 90 }).map(n => n / 10),
         backgroundPrestage: fc.boolean(),
+        disableF12: fc.boolean(),
       },
       { requiredKeys: [] },
     )
@@ -76,6 +77,7 @@ describe('settings store', () => {
           keepAwake: 'off',
           zoomLevel: 0,
           backgroundPrestage: true,
+          disableF12: false,
           ...Object.assign({}, ...changes),
         }
         expect(settings.get()).toEqual(expected)
@@ -107,12 +109,14 @@ describe('settings store', () => {
       join(dir, 'active-profile.json'),
       JSON.stringify({ profile: 'work', defaultRoute: { connectionId: null, profile: 'work' } }),
     )
+    writeFileSync(join(dir, 'disable-f12.json'), JSON.stringify({ on: true }, null, 2))
     const settings = new Settings(dir)
     expect(settings.get()).toEqual({
       minimizeToTray: true,
       keepAwake: 'while-working',
       zoomLevel: 0.5,
       backgroundPrestage: false,
+      disableF12: true,
     })
     expect(settings.window.get()).toEqual({
       x: 10,
@@ -134,6 +138,7 @@ describe('settings store', () => {
       'updates',
       'window-state',
       'active-profile',
+      'disable-f12',
     ]) {
       writeFileSync(join(dir, `${name}.json`), '{not json')
     }
@@ -143,6 +148,7 @@ describe('settings store', () => {
       keepAwake: 'off',
       zoomLevel: 0,
       backgroundPrestage: true,
+      disableF12: false,
     })
     expect(settings.window.get()).toBeNull()
     expect(settings.activeProfile.get()).toBeNull()

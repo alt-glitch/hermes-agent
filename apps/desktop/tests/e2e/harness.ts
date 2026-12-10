@@ -6,15 +6,26 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
+import { channels } from '@hermes/desktop-ipc'
 
 export const ROOT = join(import.meta.dir, '..', '..')
 export const ELECTRON = join(ROOT, 'node_modules', 'electron', 'dist', 'electron')
 export const FIXTURE = join(import.meta.dir, 'fixture')
 export const RENDERER_URL = `file://${join(FIXTURE, 'index.html')}`
 export const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
+
+// The stand-in renderer records every push channel of the table (fixture/index.html).
+writeFileSync(
+  join(FIXTURE, 'pushes.js'),
+  `window.PUSH_CHANNELS = ${JSON.stringify(
+    Object.entries(channels)
+      .filter(([, row]) => row.kind === 'push')
+      .map(([name]) => name),
+  )}\n`,
+)
 
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -71,7 +82,7 @@ export class Page {
 
   /** Evaluates `expression` in the page (awaiting a promise) and returns its JSON value. */
   async eval<T = unknown>(expression: string): Promise<T> {
-    const message = await this.#call('Runtime.evaluate', {
+    const message = await this.call('Runtime.evaluate', {
       expression,
       awaitPromise: true,
       returnByValue: true,
@@ -86,7 +97,8 @@ export class Page {
     return result.result?.value as T
   }
 
-  async #call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  /** One DevTools protocol call on this target. */
+  async call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     const id = this.#next++
     const reply = new Promise<Record<string, unknown>>((resolve, reject) => {
       this.#pending.set(id, resolve)
@@ -110,6 +122,8 @@ export interface AppOptions {
   readonly args?: readonly string[]
   /** Reuse another launch's user-data dir and home (a second launch). */
   readonly dir?: string
+  /** Runs before the app starts, with its Hermes home (to write a config.yaml). */
+  readonly prepare?: (home: string) => void
 }
 
 export class App {
@@ -144,6 +158,7 @@ export class App {
   static async launch(options: AppOptions = {}): Promise<App> {
     const dir = options.dir ?? mkdtempSync(join(TMP, 'e2e-'))
     mkdirSync(join(dir, 'home'), { recursive: true })
+    options.prepare?.(join(dir, 'home'))
     const cdpPort = await freePort()
     const child = spawn(ELECTRON, [ROOT, ...(options.args ?? [])], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -263,5 +278,55 @@ export function describeProcess(pid: number): string {
     return `${pid} ${readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').slice(0, 120)}`
   } catch {
     return `${pid} (gone)`
+  }
+}
+
+/**
+ * Calls into one page's bridge the way the renderer would, and reads what main pushed to it
+ * (the stand-in page records every push in `window.received`).
+ */
+export class Driver {
+  readonly app: App
+  readonly page: Page
+
+  constructor(app: App, page: Page) {
+    this.app = app
+    this.page = page
+  }
+
+  invoke<T>(channel: string, params?: unknown): Promise<T> {
+    return this.page.eval<T>(
+      `window.hermes.invoke(${JSON.stringify(channel)}${params === undefined ? '' : `, ${JSON.stringify(params)}`})`,
+    )
+  }
+
+  async send(channel: string, params?: unknown): Promise<void> {
+    await this.page.eval(
+      `window.hermes.send(${JSON.stringify(channel)}${params === undefined ? '' : `, ${JSON.stringify(params)}`})`,
+    )
+  }
+
+  /** An invoke the main process must refuse; resolves with its error message. */
+  refused(channel: string, params: unknown): Promise<string> {
+    return this.page.eval<string>(
+      `(async () => window.hermes.invoke(${JSON.stringify(channel)}, ${JSON.stringify(params)}))().then(() => 'accepted', e => String(e.message))`,
+    )
+  }
+
+  /** A send main must refuse: the refusal lands in desktop.log. */
+  async refusedSend(channel: string, params: unknown): Promise<void> {
+    await this.send(channel, params)
+    const log = join(this.app.home, 'logs', 'desktop.log')
+    await until(
+      () => (readFileSync(log, 'utf8').includes(`refused ${channel}`) ? true : null),
+      5000,
+      `refused ${channel}`,
+    )
+  }
+
+  pushes(channel: string): Promise<unknown[]> {
+    return this.page.eval<unknown[]>(
+      `window.received.filter(r => r.channel === ${JSON.stringify(channel)}).map(r => r.payload)`,
+    )
   }
 }

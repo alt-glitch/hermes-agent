@@ -24,7 +24,13 @@ export interface Process {
   readonly stderr?: Readable | null
 }
 
-export type Spawner = (command: string, args: readonly string[], options: SpawnOptions) => Process
+/**
+ * `group: true` starts the child as the leader of its own process group (POSIX) and every signal
+ * goes to the whole group, so a script's own children (an installer's git and uv) stop with it.
+ */
+export type ChildOptions = Omit<SpawnOptions, 'detached'> & { readonly group?: boolean }
+
+export type Spawner = (command: string, args: readonly string[], options: ChildOptions) => Process
 
 export interface Child {
   readonly id: number
@@ -73,10 +79,19 @@ export class ChildRegistry {
     return [...this.#children.values()]
   }
 
-  /** Starts and records a child, or throws `SpawnRefused` once the registry is closed. */
-  spawn(label: string, command: string, args: readonly string[], options: SpawnOptions = {}): Child {
+  /**
+   * Starts and records a child, or throws `SpawnRefused` once the registry is closed. `spawner`
+   * starts a different kind of process (an Electron utility process) under the same rules.
+   */
+  spawn(
+    label: string,
+    command: string,
+    args: readonly string[],
+    options: ChildOptions = {},
+    spawner: Spawner = this.#spawner,
+  ): Child {
     if (!this.#open) throw new SpawnRefused(label)
-    const child: Child = { id: this.#nextId++, label, process: this.#spawner(command, args, options) }
+    const child: Child = { id: this.#nextId++, label, process: spawner(command, args, options) }
     this.#children.set(child.id, child)
     void child.process.exited.then(() => this.#children.delete(child.id))
     return child
@@ -110,9 +125,13 @@ export class ChildRegistry {
   }
 }
 
-/** The real spawner: Node's `child_process.spawn`, never detached, so the child is ours to stop. */
-export const nodeSpawner: Spawner = (command, args, options) => {
-  const child: ChildProcess = nodeSpawn(command, args, { ...options, detached: false })
+/**
+ * The real spawner: Node's `child_process.spawn`. A child is never detached from the app: a group
+ * leader (POSIX only) is still ours, and the registry stops its whole group.
+ */
+export const nodeSpawner: Spawner = (command, args, { group = false, ...options }) => {
+  const asGroup = group && process.platform !== 'win32'
+  const child: ChildProcess = nodeSpawn(command, args, { ...options, detached: asGroup })
   const exited = new Promise<number | null>(resolve => {
     child.once('exit', code => resolve(code))
     child.once('error', () => resolve(null))
@@ -120,7 +139,16 @@ export const nodeSpawner: Spawner = (command, args, options) => {
   return {
     pid: child.pid,
     kill: signal => {
-      if (child.exitCode === null && child.signalCode === null) child.kill(signal)
+      if (child.exitCode !== null || child.signalCode !== null) return
+      if (asGroup && child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, signal)
+          return
+        } catch {
+          // The group is gone already; fall through to the leader.
+        }
+      }
+      child.kill(signal)
     },
     exited,
     stdout: child.stdout,

@@ -17,6 +17,8 @@ export interface Identity {
   readonly feedBase: string | null
   /** Hermes Light, the remote-only client, has its own macOS feed. */
   readonly light: boolean
+  /** The MSIX package name and application id (Windows builds), to relaunch it after an update. */
+  readonly msix: { readonly identityName: string; readonly applicationId: string } | null
 }
 
 // oxlint-disable-next-line no-underscore-dangle -- the bundler's define names it
@@ -29,6 +31,7 @@ export const STABLE: Identity = Object.freeze({
   channel: 'latest',
   feedBase: null,
   light: false,
+  msix: null,
 })
 
 // oxlint-disable-next-line no-underscore-dangle

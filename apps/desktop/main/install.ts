@@ -1,0 +1,283 @@
+/**
+ * The first-run install of the Hermes runtime, run with the installer `pm` ships
+ * (`packaging/install.sh`; `install.ps1` on Windows) through its stage protocol:
+ *
+ *   install.sh --manifest                      -> {"protocol_version":1,"stages":[{name,title,category,needs_user_input}]}
+ *   install.sh --stage NAME --json --non-interactive ...
+ *                                              -> its output, then one line {"ok","stage","skipped","reason"?}
+ *
+ * Stages that need the user (API keys, the gateway service) are skipped by the installer itself
+ * under `--non-interactive`; the onboarding screens take those over. One install runs at a time;
+ * each stage is a child in the registry (its own process group), so a quit or a cancel stops it
+ * and everything it started.
+ *
+ *   idle -> running -> done | failed | cancelled, and from failed or cancelled back to running.
+ */
+
+import { join } from 'node:path'
+import type { HandlersOf, InstallLine, InstallStage, InstallStatus } from '@hermes/desktop-ipc'
+import type { runtimeChannels } from '../ipc/features/runtime.ts'
+import type { ChildRegistry } from './children.ts'
+import { SpawnRefused } from './children.ts'
+import type { Logger } from './log.ts'
+
+/** How to run the installer: the program and the arguments before the installer's own. */
+export interface Installer {
+  readonly command: string
+  readonly prefix: readonly string[]
+}
+
+export interface InstallDeps {
+  readonly children: ChildRegistry
+  readonly log: Logger
+  readonly installer: () => Installer | null
+  readonly installDir: string
+  readonly hermesHome: string
+  /** The commit and branch this build pins the install to (the install stamp), when it does. */
+  readonly pin: { readonly commit: string | null; readonly branch: string | null }
+  readonly env: NodeJS.ProcessEnv
+  readonly onStatus: (status: InstallStatus) => void
+  readonly onLine: (line: InstallLine) => void
+}
+
+const STAGE_TIMEOUT_MS = 30 * 60_000
+const MAX_CAPTURE = 1 << 20
+// SGR and other CSI escapes, and OSC titles: a terminal's business, not the boot screen's.
+// oxlint-disable-next-line no-control-regex -- matching the escape character is the point
+const ESCAPES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g
+
+interface Frame {
+  readonly ok: boolean
+  readonly skipped: boolean
+  readonly reason: string | null
+}
+
+/** The installer's stage list from `--manifest` output, or null when it is not one. */
+export function parseManifest(stdout: string): readonly InstallStage[] | null {
+  const value = lastJson(stdout)
+  const stages = value?.['stages']
+  if (value?.['protocol_version'] !== 1 || !Array.isArray(stages) || stages.length === 0) return null
+  const out: InstallStage[] = []
+  for (const raw of stages as unknown[]) {
+    if (typeof raw !== 'object' || raw === null) return null
+    const r = raw as Record<string, unknown>
+    if (typeof r['name'] !== 'string' || !/^[a-z0-9-]{1,64}$/.test(r['name'])) return null
+    out.push({
+      name: r['name'],
+      title: typeof r['title'] === 'string' ? r['title'] : r['name'],
+      category: typeof r['category'] === 'string' ? r['category'] : 'runtime',
+      needsUserInput: r['needs_user_input'] === true,
+      state: 'pending',
+      reason: null,
+    })
+  }
+  return out
+}
+
+/** The result line a `--stage NAME --json` run ends with, or null when it printed none. */
+export function parseFrame(stdout: string, stage: string): Frame | null {
+  const value = lastJson(stdout)
+  if (value === null || value['stage'] !== stage || typeof value['ok'] !== 'boolean') return null
+  return {
+    ok: value['ok'],
+    skipped: value['skipped'] === true,
+    reason: typeof value['reason'] === 'string' ? value['reason'] : null,
+  }
+}
+
+function lastJson(stdout: string): Record<string, unknown> | null {
+  for (const line of stdout.trim().split('\n').toReversed()) {
+    const text = line.trim()
+    if (!text.startsWith('{')) continue
+    try {
+      const value: unknown = JSON.parse(text)
+      return typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : null
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+export class RuntimeInstaller {
+  readonly #deps: InstallDeps
+  #status: InstallStatus = { state: 'idle' }
+  #run: Promise<InstallStatus> | null = null
+  #cancelled = false
+  #current: { kill(signal: 'SIGTERM' | 'SIGKILL'): void } | null = null
+
+  constructor(deps: InstallDeps) {
+    this.#deps = deps
+  }
+
+  get status(): InstallStatus {
+    return this.#status
+  }
+
+  /** Starts an install, or joins the one running. Resolves with how it ended. */
+  install(): Promise<InstallStatus> {
+    this.#run ??= this.#install().finally(() => {
+      this.#run = null
+    })
+    return this.#run
+  }
+
+  cancel(): void {
+    if (this.#run === null) return
+    this.#cancelled = true
+    this.#current?.kill('SIGTERM')
+  }
+
+  async #install(): Promise<InstallStatus> {
+    this.#cancelled = false
+    const installer = this.#deps.installer()
+    if (installer === null) return this.#fail([], null, 'This build has no installer for Hermes Agent.')
+    this.#set({ state: 'running', stages: [], current: null })
+    const manifest = await this.#exec(installer, ['--manifest'], null)
+    if (this.#cancelled) return this.#set({ state: 'cancelled', stages: [] })
+    const listed = manifest.ok ? parseManifest(manifest.stdout) : null
+    if (listed === null) {
+      return this.#fail([], null, manifest.ok ? 'The installer did not list its stages.' : manifest.error)
+    }
+    let stages = listed
+    const mark = (name: string, state: InstallStage['state'], reason: string | null = null): void => {
+      stages = stages.map(stage => (stage.name === name ? { ...stage, state, reason } : stage))
+    }
+    for (const { name } of listed) {
+      mark(name, 'running')
+      this.#set({ state: 'running', stages, current: name })
+      // oxlint-disable-next-line no-await-in-loop -- stages run in order, each after the last
+      const result = await this.#exec(installer, this.#stageArgs(name), name)
+      if (this.#cancelled) {
+        mark(name, 'failed', 'cancelled')
+        return this.#set({ state: 'cancelled', stages })
+      }
+      const frame = result.ok ? parseFrame(result.stdout, name) : null
+      if (frame === null || !frame.ok) {
+        const reason = frame?.reason ?? (result.ok ? `the ${name} stage reported no result` : result.error)
+        mark(name, 'failed', reason)
+        return this.#fail(stages, name, reason)
+      }
+      mark(name, frame.skipped ? 'skipped' : 'succeeded', frame.reason)
+    }
+    this.#deps.log.info('install', 'Hermes Agent installed', { dir: this.#deps.installDir })
+    return this.#set({ state: 'done', stages })
+  }
+
+  #stageArgs(name: string): string[] {
+    const { installDir, hermesHome, pin } = this.#deps
+    const args = ['--stage', name, '--json', '--non-interactive', '--dir', installDir]
+    args.push('--hermes-home', hermesHome)
+    if (pin.branch !== null) args.push('--branch', pin.branch)
+    if (pin.commit !== null) args.push('--commit', pin.commit)
+    return args
+  }
+
+  async #exec(
+    installer: Installer,
+    args: readonly string[],
+    stage: string | null,
+  ): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
+    let child
+    try {
+      child = this.#deps.children.spawn(
+        `installer ${stage ?? 'manifest'}`,
+        installer.command,
+        [...installer.prefix, ...args],
+        { env: this.#deps.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, group: true },
+      )
+    } catch (error) {
+      if (error instanceof SpawnRefused) return { ok: false, error: error.message }
+      return { ok: false, error: `The installer could not start: ${String(error)}` }
+    }
+    this.#current = child.process
+    let stdout = ''
+    let lastErr = ''
+    const forward = (stream: 'stdout' | 'stderr') => (chunk: Buffer) => {
+      const text = chunk.toString('utf8')
+      if (stream === 'stdout' && stdout.length < MAX_CAPTURE) stdout += text
+      for (const raw of text.split(/\r?\n|\r/)) {
+        const line = raw.replace(ESCAPES, '').trimEnd()
+        if (line === '' || (stage !== null && stream === 'stdout' && line.startsWith('{"ok":'))) continue
+        if (stream === 'stderr') lastErr = line
+        if (stage !== null) this.#deps.onLine({ stage, stream, line })
+      }
+    }
+    child.process.stdout?.on('data', forward('stdout'))
+    child.process.stderr?.on('data', forward('stderr'))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<'timeout'>(resolve => {
+      timer = setTimeout(() => resolve('timeout'), STAGE_TIMEOUT_MS)
+    })
+    const code = await Promise.race([child.process.exited, timedOut])
+    clearTimeout(timer)
+    this.#current = null
+    if (code === 'timeout') {
+      child.process.kill('SIGKILL')
+      return { ok: false, error: `The ${stage ?? 'installer'} stage took longer than 30 minutes.` }
+    }
+    // A stage that fails still prints its result line; only a run with neither is an error here.
+    if (code !== 0 && lastJson(stdout) === null) {
+      return { ok: false, error: lastErr || `The installer exited with ${String(code)}.` }
+    }
+    return { ok: true, stdout }
+  }
+
+  #fail(stages: readonly InstallStage[], stage: string | null, reason: string): InstallStatus {
+    this.#deps.log.warn('install', 'install failed', { stage, reason })
+    return this.#set({ state: 'failed', stages, stage, reason })
+  }
+
+  #set(status: InstallStatus): InstallStatus {
+    this.#status = status
+    this.#deps.onStatus(status)
+    return status
+  }
+}
+
+/** The installer this build runs: an override, the one shipped in resources, or the tree's own. */
+export function findInstaller(input: {
+  readonly platform: NodeJS.Platform
+  readonly override: string | null
+  readonly resourcesPath: string | null
+  readonly sourceRoot: string | null
+  readonly exists: (path: string) => boolean
+}): Installer | null {
+  const name = input.platform === 'win32' ? 'install.ps1' : 'install.sh'
+  const script =
+    input.override ??
+    [
+      input.resourcesPath === null ? null : join(input.resourcesPath, name),
+      input.sourceRoot === null ? null : join(input.sourceRoot, 'packaging', name),
+    ].find((path): path is string => path !== null && input.exists(path)) ??
+    null
+  if (script === null) return null
+  return input.platform === 'win32'
+    ? { command: 'powershell.exe', prefix: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script] }
+    : { command: '/bin/sh', prefix: [script] }
+}
+
+/** The commit a release build pins its first install to: the install stamp's, when it is real. */
+export function pinOf(stamp: { readonly commit?: unknown } | null): InstallDeps['pin'] {
+  const commit = stamp?.commit
+  return typeof commit === 'string' && /^[0-9a-f]{40}$/.test(commit) && !/^0+$/.test(commit)
+    ? { commit, branch: 'main' }
+    : { commit: null, branch: null }
+}
+
+export function runtimeHandlers(
+  installer: RuntimeInstaller,
+  installed: () => void,
+): HandlersOf<typeof runtimeChannels> {
+  return {
+    'runtime.status': () => installer.status,
+    'runtime.install': async () => {
+      const status = await installer.install()
+      if (status.state === 'done') installed()
+      return status
+    },
+    'runtime.cancel': () => installer.cancel(),
+  }
+}
