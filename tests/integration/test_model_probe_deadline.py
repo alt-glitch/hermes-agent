@@ -1,16 +1,17 @@
-"""Model-metadata probes have a total wall-clock bound, not just per-op httpx timeouts.
+"""A metadata probe has a wall-clock bound, not just per-operation socket timeouts.
 
-Probes run inside requests (a new session resolves its context window through them), so a
-``/models`` body that trickles in under the read timeout must not hold the caller.
+A new session resolves its context window through these probes, so a ``/models`` body that trickles
+in one byte at a time, each well inside the read timeout, must not hold the caller. A real local server
+trickles; the deadline is shortened so the test is quick.
 """
+
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-import agent.model_metadata as mm
-import agent.model_metadata_http as http
+from providers.metadata import fetch_endpoint_model_metadata, transport
 
 
 class _Trickle(BaseHTTPRequestHandler):
@@ -23,7 +24,7 @@ class _Trickle(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", "1000000")
             self.end_headers()
-            for _ in range(80):  # ~8 s of one byte per 0.1 s: far under any per-read timeout
+            for _ in range(80):  # about 8 s at one byte per 0.1 s
                 self.wfile.write(b" ")
                 self.wfile.flush()
                 if self.server.stop.wait(0.1):
@@ -37,16 +38,15 @@ def trickling_endpoint(monkeypatch):
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Trickle)
     server.stop = threading.Event()
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    monkeypatch.setattr(http, "TOTAL_DEADLINE_S", 0.5, raising=False)
+    monkeypatch.setattr(transport, "TOTAL_DEADLINE_S", 0.5)
     yield f"http://127.0.0.1:{server.server_port}"
     server.stop.set()
     server.shutdown()
     server.server_close()
 
 
-def test_endpoint_models_probe_on_a_trickling_server_returns_within_the_deadline(trickling_endpoint, monkeypatch):
-    monkeypatch.setattr(mm, "is_local_endpoint", lambda _url: False)  # remote shape: /models probes only
+def test_a_trickling_models_body_returns_within_the_deadline(trickling_endpoint):
     started = time.monotonic()
-    assert mm.fetch_endpoint_model_metadata(trickling_endpoint + "/v1", force_refresh=True) == {}
-    # Two candidates (/v1 and bare), each capped: well under the ~8 s the body takes to arrive.
+    assert fetch_endpoint_model_metadata(trickling_endpoint + "/v1", force_refresh=True) == {}
+    # Two candidates (/v1 and the bare root), each capped: far under the ~8 s the body takes.
     assert time.monotonic() - started < 3.0

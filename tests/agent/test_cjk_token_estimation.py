@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 from agent.context_compressor import ContextCompressor, _estimate_msg_budget_tokens
-from agent.model_metadata import (
+from providers.metadata.tokens import (
     _is_cjk_token_dense_char,
     estimate_messages_tokens_rough,
     estimate_tokens_rough,

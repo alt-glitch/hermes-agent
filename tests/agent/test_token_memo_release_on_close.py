@@ -7,7 +7,7 @@ them (~50 MB after 20 sessions x 10 turns of 256 KB replies on macOS).
 
 import threading
 
-from agent.model_metadata import _MSG_TOKENS_CACHE, estimate_messages_tokens_rough
+from providers.metadata.tokens import _MSG_TOKENS_CACHE, estimate_messages_tokens_rough
 from run_agent import AIAgent
 from tests.gateway.fixtures.storage_handles import close_storage_handles, storage_handle
 
