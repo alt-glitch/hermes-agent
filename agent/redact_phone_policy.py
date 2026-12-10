@@ -4,7 +4,8 @@ Phone numbers stay masked in the agent's replies and in text the gateway sends t
 unless the profile's config.yaml sets ``security.redact_phone_numbers: false``. That opt-in only
 skips the E.164 pass of those two scrubs (the stored assistant reply and the forced chat-egress
 scrub): API keys, bearer tokens and every other secret pattern stay masked, and logs and tool output
-keep masking phone numbers.
+keep masking phone numbers. Read once per profile, on its first chat reply, like every other
+redaction setting: a config edit mid-session does not change it.
 """
 
 from __future__ import annotations
@@ -14,12 +15,20 @@ import logging
 from agent.redact import redact_for_egress, redact_sensitive_text
 
 logger = logging.getLogger(__name__)
-_WARNED: set[str] = set()
+_KEEPS_BY_HOME: dict[str, bool] = {}
 
 
 def chat_keeps_phone_numbers() -> bool:
     """True only when the active profile's config.yaml sets ``security.redact_phone_numbers: false``.
     Any other value, or a config that cannot be read, keeps phone numbers masked (fails closed)."""
+    from hermes_constants import hermes_home_key
+    key = hermes_home_key()
+    if key not in _KEEPS_BY_HOME:
+        _KEEPS_BY_HOME[key] = _read_keeps_phone_numbers()
+    return _KEEPS_BY_HOME[key]
+
+
+def _read_keeps_phone_numbers() -> bool:
     from hermes_cli.config_backend import ConfigBackendUnavailable
     try:
         from hermes_cli.config import load_config_readonly
@@ -29,9 +38,7 @@ def chat_keeps_phone_numbers() -> bool:
         return False
     if isinstance(raw, bool):
         return not raw
-    if repr(raw) not in _WARNED:
-        _WARNED.add(repr(raw))
-        logger.warning("security.redact_phone_numbers must be true or false, got %r; phone numbers stay masked", raw)
+    logger.warning("security.redact_phone_numbers must be true or false, got %r; phone numbers stay masked", raw)
     return False
 
 

@@ -201,7 +201,7 @@ def _check_and_apply_config_migration(
     owed_cause: Exception | None = None
     sibling_stopped: dict[str, int] = {}
     has_new_options = bool(missing_env or missing_config)
-    # A current stamp can still owe a STAMP_INDEPENDENT_STEPS step (#150362): applied like a bump.
+    # A current stamp can still owe a step that ignores the stamp (#150362): applied like a bump.
     due = migration_due(current_ver, latest_ver)
     version_bump_only = not has_new_options and due
     needs_migration = has_new_options or due

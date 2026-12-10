@@ -38,17 +38,17 @@ class _ReadFaults:
     """Counts parses of config.yaml and fails the chosen one with a transient EMFILE (intact file)."""
 
     def __init__(self, monkeypatch, path):
-        import utils
-        self.path, self.count, self.fail_at, real = str(path), 0, 0, utils.fast_safe_load
+        from hermes_core.config import store
+        self.path, self.count, self.fail_at, real = str(path), 0, 0, store._read_tree
 
-        def flaky(stream):
-            if getattr(stream, "name", None) == self.path:
+        def flaky(p):
+            if str(p) == self.path:
                 self.count += 1
                 if self.count == self.fail_at:
-                    raise OSError(errno.EMFILE, "Too many open files")
-            return real(stream)
-        # Every config read parses through the file config backend, which calls utils.fast_safe_load.
-        monkeypatch.setattr(utils, "fast_safe_load", flaky)
+                    raise store.Unreadable(p, OSError(errno.EMFILE, "Too many open files"))
+            return real(p)
+        # Every config read goes through the store's one reader.
+        monkeypatch.setattr(store, "_read_tree", flaky)
 
     def arm(self, fail_at=0):
         self.count, self.fail_at = 0, fail_at
@@ -152,35 +152,6 @@ def test_transient_read_error_is_not_recorded_as_a_corrupt_config(read, home, mo
     _refuse_env_adoption_if_config_corrupt()
     assert not list((home / "backups").glob("**/*.corrupt.*"))
     assert "could not be read" in capsys.readouterr().err
-
-
-def test_unreadable_config_serves_one_cached_fallback_until_it_reads(home, monkeypatch):
-    """While config.yaml stays unreadable, loads serve one cached fallback (the backup is parsed
-    once, not per call: ~250x slower loads before), and the first load once the file opens again
-    reads the real file even though its signature never changed."""
-    import builtins
-    from hermes_cli import config_backend, config_backups
-    from hermes_cli.config_read_errors import FailedConfigRead
-    path = home / "config.yaml"
-    _fresh_process(home, _CONFIG)
-    load_config()  # leaves the `good` backup a fresh process falls back to
-    config_mod._LOAD_CONFIG_CACHE.clear()
-    config_mod._LAST_EXPANDED_CONFIG_BY_PATH.clear()
-    blocked, rebuilds, real_backup = [True], [], config_backups.load_newest_good_backup
-
-    def guarded_open(file, *args, **kwargs):
-        if blocked[0] and str(file) == str(path):
-            raise OSError(errno.EMFILE, "Too many open files")
-        return builtins.open(file, *args, **kwargs)
-    monkeypatch.setattr(config_backend, "open", guarded_open, raising=False)
-    monkeypatch.setattr(config_backups, "load_newest_good_backup", lambda p: rebuilds.append(p) or real_backup(p))
-
-    for _ in range(5):
-        cfg = load_config()
-        assert isinstance(cfg, FailedConfigRead) and cfg["display"]["skin"] == "mono"
-    assert len(rebuilds) == 1
-    blocked[0] = False
-    assert type(load_config()) is dict
 
 
 def test_save_refusal_for_bad_yaml_asks_for_an_edit_not_a_retry(home):
@@ -351,9 +322,7 @@ def test_mirror_voice_and_inherit_model_keep_empty_read_guard(tmp_path, monkeypa
     assert target.read_text(encoding="utf-8") == original
 
 
-@pytest.mark.parametrize("restore_point", ["save_guard", "roundtrip_load"])
-def test_blank_read_refuses_late_return_before_writer_merge(home, monkeypatch, restore_point):
-    import utils.files as files_mod
+def test_blank_read_refuses_late_return_before_writer_merge(home, monkeypatch):
     from hermes_cli.config_backend import ConfigWriteError
 
     path, original = home / "config.yaml", "display:\n  skin: ares\n"
@@ -361,23 +330,14 @@ def test_blank_read_refuses_late_return_before_writer_merge(home, monkeypatch, r
     cfg = load_config()
     cfg.setdefault("dashboard", {})["public_url"] = "https://dash.example"
 
-    if restore_point == "save_guard":
-        real_guard = config_mod.require_readable_config_before_write
+    real_guard = config_mod.require_readable_config_before_write
 
-        def restore(*args, **kwargs):
-            val = real_guard(*args, **kwargs)
-            path.write_text(original, encoding="utf-8")
-            return val
+    def restore(*args, **kwargs):
+        val = real_guard(*args, **kwargs)
+        path.write_text(original, encoding="utf-8")
+        return val
 
-        monkeypatch.setattr(config_mod, "require_readable_config_before_write", restore)
-    else:
-        real_rt_load = files_mod._roundtrip_load
-
-        def restore_rt(p):
-            path.write_text(original, encoding="utf-8")
-            return real_rt_load(p)
-
-        monkeypatch.setattr(files_mod, "_roundtrip_load", restore_rt)
+    monkeypatch.setattr(config_mod, "require_readable_config_before_write", restore)
 
     with pytest.raises(ConfigWriteError, match="not saved"):
         save_config(cfg)

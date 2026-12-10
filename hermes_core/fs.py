@@ -209,13 +209,13 @@ def atomic_write(path: str | os.PathLike[str], data: bytes | str, *, mode: int |
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | _O_BINARY, 0o600)
     try:
         try:
-            if not _NT:
-                os.fchmod(fd, final_mode)
-                if old is not None and os.geteuid() == 0:
-                    os.fchown(fd, old.st_uid, old.st_gid)
             view = memoryview(payload)
             while view:
                 view = view[os.write(fd, view):]
+            if not _NT:  # after the writes and the chown: each clears a setgid bit
+                if old is not None and os.geteuid() == 0:
+                    os.fchown(fd, old.st_uid, old.st_gid)
+                os.fchmod(fd, final_mode)
             os.fsync(fd)
         finally:
             os.close(fd)

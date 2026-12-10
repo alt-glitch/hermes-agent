@@ -569,317 +569,91 @@ def atomic_yaml_write(path: str | Path, data: Any, *, default_flow_style: bool =
     _atomic_write(path, _write, prefix=f".{path.stem}_", mode=_mode_for_write(path, create_mode))
 
 
-def _roundtrip_load(path: Path):
-    """``(yaml_rt, CommentedMap)``: a ruamel round-trip loader keeping quotes/Unicode with 2-space
-    indents, plus *path* loaded through it (empty map when missing/blank)."""
-    from ruamel.yaml.comments import CommentedMap
+def _config_key_path(data: Any, key_path: str) -> tuple[str, ...]:
+    """A dotted key as the path it names in *data*: escaped dots stay in a key, and an existing
+    literal dotted key (model ids like ``glm-5.3``) wins over splitting."""
+    # health: allow HX018 -- the config writer's key grammar; it moves with hermes config set
+    from hermes_cli.config import _greedy_literal_match, _split_key_path
 
-    yaml_rt = yaml.roundtrip_yaml()
-    data = yaml_rt.load(path.read_text(encoding="utf-8")) if path.exists() else None
-    return yaml_rt, data if isinstance(data, CommentedMap) else CommentedMap(data or {})
-
-
-def _entry_tail(container, key):
-    """``(node, key, slot)`` of the comment that ends *container[key]*: its deepest last entry.
-    ruamel stores the lines that follow an entry (blank lines, the next section's banner, the
-    next key's description) in that same token, after the entry's own end-of-line comment."""
-    value = container[key]
-    while isinstance(value, (dict, list)) and value and hasattr(value, "ca"):
-        container, key = value, (next(reversed(value)) if isinstance(value, dict) else len(value) - 1)
-        value = container[key]
-    return container, key, 2 if isinstance(container, dict) else 0
+    keys, out, current = _split_key_path(key_path), [], data
+    i = 0
+    while i < len(keys):
+        match = _greedy_literal_match(current, keys[i:]) if isinstance(current, dict) else None
+        seg, consumed = match or (keys[i], 1)
+        out.append(seg)
+        current = current.get(seg) if isinstance(current, dict) else None
+        i += consumed
+    return tuple(out)
 
 
-def _take_following(container, key) -> str:
-    """Detach and return the lines after *container[key]*; its own end-of-line comment stays."""
-    node, k, slot = _entry_tail(container, key)
-    slots = node.ca.items.get(k)
-    token = slots[slot] if slots else None
-    if token is None:
-        return ""
-    own, _, rest = token.value.partition("\n")
-    if rest:
-        if own.strip():
-            token.value = own + "\n"
-        else:
-            slots[slot] = None
-            leaf = node[k]
-            if hasattr(leaf, "ca") and leaf.ca.comment and leaf.ca.comment[0] is token:
-                leaf.ca.comment[0] = None
-    return rest
+def _config_store(path: Path):
+    """The store for *path*. A secret a write moves to the active profile's ``.env`` reaches this
+    process at once, as ``save_env_value`` does; another profile's never does."""
+    # health: allow HX018 -- the config writer's env publication; it moves with save_config
+    from hermes_cli.config import _publish_env_value, get_config_path, invalidate_env_cache
+    from hermes_core.config.store import ConfigStore
 
+    def publish(name: str, value: str) -> None:
+        _publish_env_value(name, value)
+        invalidate_env_cache()
 
-def _give_following(container, key, rest: str) -> None:
-    """Re-attach lines taken by :func:`_take_following` after *container[key]*."""
-    if not rest:
-        return
-    from ruamel.yaml.error import CommentMark
-    from ruamel.yaml.tokens import CommentToken
-
-    node, k, slot = _entry_tail(container, key)
-    slots = node.ca.items.setdefault(k, [None, None, None, None])
-    token = slots[slot]
-    if token is None:
-        slots[slot] = CommentToken("\n" + rest, CommentMark(0), None)
-    else:
-        token.value = token.value + ("" if token.value.endswith("\n") else "\n") + rest
-
-
-def _rt_remove(container, key) -> str:
-    """Remove ``container[key]``; the lines that followed it move to the previous sibling,
-    or to the next sibling's pre-key comment slot when removing the first key."""
-    rest = _take_following(container, key)
-    keys = list(container) if isinstance(container, dict) else list(range(len(container)))
-    idx = keys.index(key)
-    del container[key]
-    if isinstance(container, dict):
-        container.ca.items.pop(key, None)
-    if not rest:
-        return ""
-    if idx > 0:
-        _give_following(container, keys[idx - 1], rest)
-        return ""
-    if container and isinstance(container, dict):
-        from ruamel.yaml.error import CommentMark
-        from ruamel.yaml.tokens import CommentToken
-
-        nxt = next(iter(container))
-        slots = container.ca.items.setdefault(nxt, [None, None, None, None])
-        slots[1] = [CommentToken(rest, CommentMark(0), None)] + (slots[1] or [])
-        return ""
-    return rest
-
-
-def _rt_assign(container, key, value) -> None:
-    """``container[key] = value`` in a round-trip tree. The lines that *followed* the old value
-    (or the old last key when appending a new key) are the next section's banner/description, so
-    they move onto the new tail instead of being dropped or stranded inside an expanded
-    collection. (Lines above an emptied value's entries are placed by the dump itself:
-    ``hermes_yaml._move_comments_above_empty_values``.)"""
-    if key in container or isinstance(container, list):
-        rest = _take_following(container, key)
-    elif container:
-        rest = _take_following(container, next(reversed(container)))
-    else:
-        rest = ""
-    if isinstance(value, (dict, list)) and not hasattr(value, "ca"):
-        value = _rt_value(value)
-    container[key] = value
-    _give_following(container, key, rest)
-
-
-def _same_yaml_data(a: Any, b: Any) -> bool:
-    """Deep data equality: strict about ``True`` vs ``1``, ``.nan`` equal to itself, ``!!pairs``
-    tuples equal to the lists they reload as, and tagged scalars (``!!str 123``, ``!custom x``)
-    compared by tag and value, since ruamel's ``TaggedScalar`` has no ``==`` of its own."""
-    from ruamel.yaml.comments import TaggedScalar
-
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(_same_yaml_data(a[k], b[k]) for k in a)
-    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
-        return len(a) == len(b) and all(map(_same_yaml_data, a, b))
-    if isinstance(a, TaggedScalar) and isinstance(b, TaggedScalar):
-        return str(a.tag) == str(b.tag) and a.value == b.value
-    if isinstance(a, float) and isinstance(b, float) and a != a and b != b:
-        return True
-    return a == b and isinstance(a, bool) is isinstance(b, bool)
-
-
-def _reads_back_as(text: str, config: Any) -> bool:
-    """Whether *text* loads as *config*. Hermes' own reader (C parser, ~3 ms on the 2.4k-line
-    example config) settles nearly every write; only a disagreement pays for the exact oracle,
-    the round-trip loader that produced *config* (~80 ms), which alone keeps tags like ``!!str``."""
-    with suppress(yaml.YAMLError):  # e.g. an application tag only the round-trip loader knows
-        if _same_yaml_data(yaml.safe_load(text) or {}, config):
-            return True
-    return _same_yaml_data(yaml.roundtrip_yaml().load(text) or {}, config)
-
-
-def _serialize_roundtrip_yaml(path: Path, yaml_rt, config, *, extra_content: str | None = None) -> str:
-    """Serialize *config* via *yaml_rt* and verify it reloads with identical values."""
-    out = StringIO()
-    yaml_rt.dump(config, out)
-    text = out.getvalue() + (extra_content or "")
-    try:
-        faithful = _reads_back_as(text, config)
-        problem = "the rewritten YAML reads back as different values"
-    except yaml.YAMLError as exc:  # its mark would point into the rewritten text, not the user's file
-        faithful, problem = False, f"the rewritten YAML does not parse ({type(exc).__name__})"
-    if not faithful:
-        # health: allow HX018 -- the config writer's round-trip YAML path; it leaves utils when the YAML helpers get an owner
-        from hermes_cli.config_read_errors import _refuse_overwrite
-        raise _refuse_overwrite(path, "would have been rewritten incorrectly", ValueError(problem),
-                                "Make this change by editing the file directly.")
-    return text
-
-
-def _roundtrip_dump(path: Path, yaml_rt, config, *, extra_content: str | None = None) -> None:
-    """Dump *config* to *path*, but only once the text is proven to read back as *config*.
-
-    The round-trip emitter's comment handling has written files that no longer parse
-    and files that parse as different values (two list items fused into one string). Either way
-    the file is the user's only copy of their settings, so it is never replaced by text that does
-    not reload as exactly the data being saved."""
-    text = _serialize_roundtrip_yaml(path, yaml_rt, config, extra_content=extra_content)
-    _atomic_write(path, lambda f: f.write(text), prefix=f".{path.stem}_", mode=preserve_file_mode(path))
+    active = os.path.realpath(path) == os.path.realpath(get_config_path())
+    return ConfigStore.file(path, on_secret=publish if active else None)
 
 
 def atomic_roundtrip_yaml_update(path: str | Path, key_path: str, value: Any) -> None:
-    """Update one dotted YAML key while preserving comments, ordering, quoting and Unicode.
-
-    Narrower than :func:`atomic_yaml_write` on purpose: for user-edited config files where a
-    single setting mutation must not disturb the rest. Still writes via temp file + atomic replace.
-    ``value=None`` removes the key (a ``key: null`` leftover reads as absent everywhere but
-    litters the file and diverges from whole-document writers that drop the key).
-    """
-    from ruamel.yaml.comments import CommentedMap
-    # Honor escaped dots and prefer existing literal dotted keys (model IDs like ``glm-5.3``) over
-    # blind splitting — same navigation as ``hermes config set``'s ``_set_nested``; otherwise
-    # /model + TUI persistence wrote ``glm-5: {'3': ...}`` phantom siblings.
-    # See #91607.
-    # health: allow HX018 -- the config writer's round-trip YAML path; it leaves utils when the YAML helpers get an owner
-    from hermes_cli.config import _greedy_literal_match, _split_key_path
-
-    path = Path(path)
+    """Update one dotted key of a config file in place: only that key's text changes, comments,
+    order and quoting elsewhere keep their bytes (``hermes_core.config.yaml.Document``), under the
+    file's lock. ``value=None`` removes the key (an emptied section stays as ``{}``)."""
     from hermes_constants import mkdir_under_hermes_home
 
+    path = Path(path)
     mkdir_under_hermes_home(path.parent)
-    yaml_rt, config = _roundtrip_load(path)
-    current = config
-    parent = parent_key = None
-    moved = ""
-    keys = _split_key_path(key_path)
-    i = 0
-    while True:
-        remaining = keys[i:]
-        seg, consumed = _greedy_literal_match(dict(current), remaining) or (remaining[0], 1)
-        if i + consumed == len(keys):
-            if value is None:
-                rest = _rt_remove(current, seg) if seg in current else ""
-                if not current and parent is not None:
-                    # Removing the last child empties the parent in place, which dumps as
-                    # ``key:  # note`` / ``{}`` at column 0; a fresh node keeps it valid.
-                    _rt_assign(parent, parent_key, CommentedMap())
-                    _give_following(parent, parent_key, rest)
-            else:
-                _rt_assign(current, seg, value)
-                _give_following(current, seg, moved)
-            break
-        next_value = current.get(seg)
-        if not isinstance(next_value, CommentedMap) or not next_value:
-            if value is None:
-                return  # nothing to remove under a missing/scalar/empty parent
-            if seg in current:
-                moved += _take_following(current, seg)
-            elif current:
-                moved += _take_following(current, next(reversed(current)))
-            next_value = CommentedMap()
-            current[seg] = next_value
-        parent, parent_key = current, seg
-        current = next_value
-        i += consumed
-    _roundtrip_dump(path, yaml_rt, config)
 
+    def change(doc) -> None:
+        keys = _config_key_path(doc.data, key_path)
+        if value is None:
+            doc.delete(keys)
+        else:
+            doc.set(keys, value)
 
-# ruamel's round-trip dumper resolves plain scalars under YAML 1.2, where only true/false/null are
-# reserved — so a str like "off" or "yes" is emitted unquoted. Every other config reader here
-# (PyYAML, yaml.safe_load sites) parses under YAML 1.1, where on/off/yes/no are booleans: an
-# unquoted ``approvals.mode: off`` would silently round-trip back as ``False``.
-_YAML11_AMBIGUOUS_WORDS = frozenset({"y", "n", "yes", "no", "true", "false", "on", "off", "null", "~"})
-
-
-def _rt_value(value: Any) -> Any:
-    """Plain Python value → ruamel node: YAML 1.1-ambiguous strings force-quoted at every depth
-    (a bare ``off`` inside a list reads back as ``False`` just like one at the top level)."""
-    from ruamel.yaml.comments import CommentedMap, CommentedSeq
-    from ruamel.yaml.scalarstring import DoubleQuotedScalarString
-
-    if isinstance(value, dict):
-        node = CommentedMap()
-        for k, v in value.items():
-            node[k] = _rt_value(v)
-        return node
-    if isinstance(value, (list, tuple)):
-        return CommentedSeq(_rt_value(v) for v in value)
-    if isinstance(value, str) and value.lower() in _YAML11_AMBIGUOUS_WORDS:
-        return DoubleQuotedScalarString(value)
-    return value
+    _config_store(path).update(change)
 
 
 def atomic_roundtrip_yaml_save(path: str | Path, new_state: dict, *,
                                extra_content_on_create: str | None = None) -> None:
-    """Persist a full config-state dict while preserving comments and ordering.
+    """Persist a full config-state dict, editing only what differs, under the file's lock.
 
     THE on-disk primitive for ``config.yaml`` (production callers reach it through
-    ``hermes_cli.config.atomic_config_write`` or ``atomic_config_replace``): the document is
-    loaded through ruamel round-trip mode and *new_state* is merged onto it, so comments, key order, quotes, blank
-    lines and readable Unicode survive. Only nodes whose value actually changed are reassigned;
-    an untouched scalar or list keeps its inline comments and formatting. Keys absent from
-    *new_state* are deleted ("explicit absence": ``cfg.pop(k)`` + save removes ``k`` from disk).
+    ``hermes_cli.config.atomic_config_write`` or ``atomic_config_replace``). Keys absent from
+    *new_state* are deleted ("explicit absence"); a caller that read the file first rebases its
+    edits onto the current file under the same lock (``hermes_cli.config_backend.ReadTree``).
     ``extra_content_on_create`` (commented example blocks) is appended only when the file is
-    being created — re-appending it on every rewrite is how the stock boilerplate replaced
-    users' own comments.
-    """
-    from ruamel.yaml.comments import CommentedMap, CommentedSeq
-    # health: allow HX018 -- the config writer's round-trip YAML path; it leaves utils when the YAML helpers get an owner
+    being created."""
+    # health: allow HX018 -- the config writer's guards; they move with save_config
     from hermes_cli.config import require_readable_config_before_write
-    # health: allow HX018 -- the config writer's round-trip YAML path; it leaves utils when the YAML helpers get an owner
+    # health: allow HX018 -- the config writer's guards; they move with save_config
     from hermes_cli.config_read_errors import _refuse_empty_read_overwrite
-
-    path = Path(path)
     from hermes_constants import mkdir_under_hermes_home
 
+    path = Path(path)
     mkdir_under_hermes_home(path.parent)
     require_readable_config_before_write(path)
-    creating = not path.exists() or not path.read_text(encoding="utf-8").strip()
-    yaml_rt, existing = _roundtrip_load(path)
-    _refuse_empty_read_overwrite(path, new_state, existing, new_state)
 
-    def _unchanged(current: Any, value: Any) -> bool:
-        # ``True == 1`` in Python; a bool↔int flip is a real change for YAML readers.
-        return current == value and isinstance(current, bool) is isinstance(value, bool)
+    def change(doc) -> None:
+        creating = not doc.text.strip()
+        _refuse_empty_read_overwrite(path, new_state, doc.data, new_state)
+        doc.replace(new_state)
+        if creating and extra_content_on_create:
+            doc.append_comments(extra_content_on_create)
 
-    def _merge_seq(dst: CommentedSeq, src: list) -> None:
-        # Element-wise so appending/editing one entry keeps the comments on its siblings.
-        rest = _take_following(dst, len(dst) - 1) if len(src) != len(dst) else ""
-        for i, value in enumerate(src):
-            if i < len(dst):
-                _merge_item(dst, i, value)
-            else:
-                dst.append(_rt_value(value))
-        del dst[len(src):]
-        _give_following(dst, len(src) - 1, rest)
-
-    def _merge_item(dst, key, value) -> None:
-        current = dst[key]
-        # Merge in place only while the collection stays non-empty. ruamel keeps the comment ahead
-        # of the first entry (``key:  # note``) on the node itself and dumps an emptied node as that
-        # comment, a line break, then ``[]``/``{}`` at column 0; an empty ``{}`` filled
-        # in place stays flow-style around block entries. A fresh node dumps cleanly either way.
-        if value and current and isinstance(value, dict) and isinstance(current, CommentedMap):
-            _merge(current, value)
-        elif value and current and isinstance(value, list) and isinstance(current, CommentedSeq):
-            _merge_seq(current, value)
-        elif not _unchanged(current, value):
-            _rt_assign(dst, key, _rt_value(value))
-        # else: unchanged — keep the existing node and the comments/quoting attached to it
-
-    def _merge(dst: CommentedMap, src: dict) -> None:
-        for key, value in src.items():
-            if key in dst:
-                _merge_item(dst, key, value)
-            else:
-                _rt_assign(dst, key, _rt_value(value))
-        for key in [k for k in dst if k not in src]:
-            _rt_remove(dst, key)
-
-    _merge(existing, new_state)
-    _roundtrip_dump(path, yaml_rt, existing, extra_content=extra_content_on_create if creating else None)
+    _config_store(path).update(change)
 
 
 def atomic_roundtrip_yaml_create_exclusive(path: str | Path, new_state: dict) -> bool:
     """Create *path* (following a symlink to its target) with *new_state* only if absent; return whether created."""
     from hermes_constants import mkdir_under_hermes_home
+    from hermes_core.config.yaml import render
     from utils.atomic_rename import publish_file_exclusive
 
     path = Path(path)
@@ -887,9 +661,7 @@ def atomic_roundtrip_yaml_create_exclusive(path: str | Path, new_state: dict) ->
     dest = Path(_publish_path(str(path)))
     if not is_link:
         mkdir_under_hermes_home(dest.parent)
-    yaml_rt = yaml.roundtrip_yaml()
-    doc = _rt_value(new_state)
-    text = _serialize_roundtrip_yaml(dest, yaml_rt, doc)
+    text = render(new_state)
     fd, tmp_path = tempfile.mkstemp(dir=str(dest.parent), prefix=f".{dest.stem}_", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:

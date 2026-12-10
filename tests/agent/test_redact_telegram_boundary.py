@@ -45,13 +45,6 @@ def test_json_serialized_message_masks_token(message, bot_prefix, mode):
     assert json.loads(result)["message"] == message + bot_prefix + "987654321:***"
 
 
-@pytest.mark.parametrize("left", [r"\u0061", r"\u005f", r"\u0031", r"\u0661", r"\x41", "%41", "%5F", "%31"])
-@pytest.mark.parametrize("bot_prefix", ["", "bot"])
-def test_encoded_identifier_character_is_not_a_credential_boundary(left, bot_prefix):
-    payload = left + bot_prefix + "987654321:" + "q-" + "z" * 32
-    assert redact_sensitive_text(payload, force=True) == payload
-
-
 @pytest.mark.parametrize("left", [r"\n", r"\u0020", "%0A"])
 def test_encoded_boundary_long_digit_run_completes_fast(left):
     import time

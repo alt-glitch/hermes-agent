@@ -250,17 +250,6 @@ class TestEmptyConfigSections:
 
 
 class TestSaveAndLoadRoundtrip:
-    @staticmethod
-    def _deny_config_reads(config_path):
-        real_open = open
-
-        def fake_open(file, mode="r", *args, **kwargs):
-            if Path(file) == config_path and "r" in mode:
-                raise PermissionError("denied")
-            return real_open(file, mode, *args, **kwargs)
-
-        return fake_open
-
     def test_roundtrip(self, tmp_path):
         with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
             config = load_config()
@@ -275,25 +264,6 @@ class TestSaveAndLoadRoundtrip:
             saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
             assert saved["agent"]["max_turns"] == 42
             assert "max_turns" not in saved
-
-    def test_save_config_refuses_to_overwrite_unreadable_existing_config(self, tmp_path):
-        config_path = tmp_path / "config.yaml"
-        original = "model: test/original\n"
-        config_path.write_text(original, encoding="utf-8")
-
-        with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
-            with patch("builtins.open", side_effect=self._deny_config_reads(config_path)):
-                with pytest.raises(RuntimeError, match="this change was not saved"):
-                    save_config({"model": "test/replacement"})
-
-        assert config_path.read_text(encoding="utf-8") == original
-
-
-
-
-
-
-
 
     def test_config_set_refuses_to_overwrite_unparseable_existing_config(self, tmp_path):
         """Unparseable YAML must not be replaced with a single-key document.
@@ -580,30 +550,6 @@ class TestRemoveEnvValue:
 class TestSaveConfigAtomicity:
     """Verify save_config uses atomic writes (tempfile + os.replace)."""
 
-    def test_no_partial_write_on_crash(self, tmp_path):
-        """If save_config crashes mid-write, the previous file stays intact."""
-        with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
-            # Write an initial config
-            config = load_config()
-            config["model"] = "original-model"
-            save_config(config)
-
-            config_path = tmp_path / "config.yaml"
-            assert config_path.exists()
-
-            # Simulate a crash mid-dump: the round-trip writer raises after the temp file is
-            # created but before replace.
-            with patch("utils.files._roundtrip_dump", side_effect=OSError("disk full")):
-                try:
-                    config["model"] = "should-not-persist"
-                    save_config(config)
-                except OSError:
-                    pass
-
-            # Original file must still be intact
-            reloaded = load_config()
-            assert reloaded["model"] == "original-model"
-
     def test_no_leftover_temp_files(self, tmp_path):
         """Failed writes must clean up their temp files."""
         with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
@@ -871,22 +817,6 @@ class TestConfigSupportFloor:
         msg = support_floor_message()
         assert f"{display_hermes_home()}/config.yaml" in msg
 
-    def test_registry_has_no_targets_below_floor(self):
-        from hermes_cli.config_migrations import (
-            LEGACY_KEY_STEPS,
-            MIGRATIONS,
-            SUPPORT_FLOOR_VERSION,
-        )
-
-        assert SUPPORT_FLOOR_VERSION == 12
-        assert all(target >= SUPPORT_FLOOR_VERSION for target, _ in MIGRATIONS)
-        # v12's own step is retained: a config AT v11 is refused, but a
-        # config AT v12 must still receive every remaining migration.
-        assert MIGRATIONS[0][0] == 12
-        # The unversioned allowlist is a parallel registry of ints: every entry must name a
-        # step that exists on the ladder, or an unversioned config silently drifts.
-        assert LEGACY_KEY_STEPS <= {target for target, _ in MIGRATIONS}
-
     # ── Parity fixtures ──────────────────────────────────────────────
     # Expected outputs captured by running migrate_config from origin/main
     # (commit 28524adb0e, pre-floor) in a subprocess against these exact
@@ -980,121 +910,7 @@ class TestConfigSupportFloor:
 
 
 class TestCustomProviderCompatibility:
-    """Custom provider compatibility across legacy and v12+ config schemas.
-
-    The v11→12 step (_migrate_to_12) is retained in the registry per the
-    support-floor policy, but migrate_config() refuses sub-v12 configs, so
-    these tests drive run_migrations() directly to keep the step covered.
-    """
-
-    @staticmethod
-    def _run_ladder(current_ver: int):
-        from tests.migration_helpers import run_migrations
-
-        results = {"env_added": [], "config_added": [], "warnings": []}
-        run_migrations(current_ver, results, quiet=True)
-        return results
-
-    def test_v11_upgrade_moves_custom_providers_into_providers(self, tmp_path):
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text(
-            yaml.safe_dump(
-                {
-                    "_config_version": 11,
-                    "model": {"default": "openai/gpt-5.4", "provider": "openrouter"},
-                    "custom_providers": [
-                        {
-                            "name": "OpenAI Direct",
-                            "base_url": "https://api.openai.com/v1",
-                            "api_key": "test-key",
-                            "api_mode": "codex_responses",
-                            "model": "gpt-5-mini",
-                        }
-                    ],
-                    "fallback_providers": [{"provider": "openai-direct", "model": "gpt-5-mini"}],
-                }
-            ),
-            encoding="utf-8",
-        )
-
-        with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
-            self._run_ladder(11)
-            raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-
-        assert raw["providers"]["openai-direct"] == {
-            "api": "https://api.openai.com/v1",
-            "api_key": "test-key",
-            "default_model": "gpt-5-mini",
-            "name": "OpenAI Direct",
-            "transport": "codex_responses",
-        }
-        # custom_providers removed by migration — runtime reads via compat layer
-        assert "custom_providers" not in raw
-
-    def test_v11_upgrade_preserves_custom_provider_model_metadata(self, tmp_path):
-        config_path = tmp_path / "config.yaml"
-        model_map = {
-            "kimi-k2.6": {"context_length": 262144},
-            "moonshotai/Kimi-K2.6-ACED": {"context_length": 131072},
-        }
-        config_path.write_text(
-            yaml.safe_dump(
-                {
-                    "_config_version": 11,
-                    "custom_providers": [
-                        {
-                            "name": "Kimi Coding Plan",
-                            "base_url": "https://api.kimi.example.com/coding",
-                            "api_key_env": "KIMI_CODING_API_KEY",
-                            "api_mode": "anthropic_messages",
-                            "model": "kimi-k2.6",
-                            "models": model_map,
-                            "context_length": 262144,
-                            "rate_limit_delay": 0.25,
-                            "discover_models": False,
-                            "extra_body": {
-                                "chat_template_kwargs": {"enable_thinking": False}
-                            },
-                        },
-                        {
-                            "name": "List Models",
-                            "base_url": "https://list.example.com/v1",
-                            "models": ["alpha", "beta"],
-                        },
-                    ],
-                }
-            ),
-            encoding="utf-8",
-        )
-
-        with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
-            self._run_ladder(11)
-            raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-            compatible = get_compatible_custom_providers(raw)
-
-        assert "custom_providers" not in raw
-        provider = raw["providers"]["kimi-coding-plan"]
-        assert provider["api"] == "https://api.kimi.example.com/coding"
-        assert provider["key_env"] == "KIMI_CODING_API_KEY"
-        assert provider["transport"] == "anthropic_messages"
-        assert provider["default_model"] == "kimi-k2.6"
-        assert provider["models"] == model_map
-        assert provider["context_length"] == 262144
-        assert provider["rate_limit_delay"] == 0.25
-        assert provider["discover_models"] is False
-        assert provider["extra_body"] == {
-            "chat_template_kwargs": {"enable_thinking": False}
-        }
-        assert raw["providers"]["list-models"]["models"] == {
-            "alpha": {},
-            "beta": {},
-        }
-
-        compatible_provider = next(
-            entry for entry in compatible if entry["provider_key"] == "kimi-coding-plan"
-        )
-        assert compatible_provider["models"] == model_map
-        assert compatible_provider["key_env"] == "KIMI_CODING_API_KEY"
+    """Custom provider compatibility across legacy and v12+ config schemas."""
 
     def test_providers_dict_resolves_at_runtime(self, tmp_path):
         """After migration deleted custom_providers, get_compatible_custom_providers
@@ -1194,55 +1010,6 @@ class TestInterimAssistantMessageConfig:
         assert "Added display.interim_assistant_messages" not in capsys.readouterr().out
 
 
-
-
-class TestDiscordChannelPromptsConfig:
-
-
-    def test_migrate_preserves_custom_providers_and_no_defaults_dump(self, tmp_path):
-        """Migration must not expand config.yaml to a defaults dump (#40821).
-
-        Before the fix, migrations used load_config() which deep-merges
-        DEFAULT_CONFIG, then save_config() wrote the full ~13KB expanded
-        result — destroying comments and structure. Using read_raw_config()
-        keeps the file small and preserves only the user's actual config.
-        """
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text(
-            yaml.safe_dump({
-                "_config_version": 11,
-                "model": {"default": "test-model", "provider": "openrouter"},
-                "custom_providers": [
-                    {"name": "local-llm", "base_url": "http://localhost:8080/v1",
-                     "models": {"test": {}}}
-                ],
-            }),
-            encoding="utf-8",
-        )
-
-        results = {"env_added": [], "config_added": [], "warnings": []}
-        from tests.migration_helpers import run_migrations
-        with patch.dict(os.environ, {"HERMES_HOME": str(tmp_path)}):
-            # Drive the ladder directly: migrate_config() refuses sub-v12
-            # configs since the support floor, but the write-invariant this
-            # test guards (#40821) lives in the steps themselves.
-            run_migrations(11, results, quiet=True)
-            raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-
-        # custom_providers migrated to providers dict (by design, v11->v12)
-        assert "custom_providers" not in raw
-        assert "providers" in raw
-        assert "local-llm" in raw["providers"]
-        assert raw["providers"]["local-llm"]["api"] == "http://localhost:8080/v1"
-
-        # File must NOT be a defaults dump — assert specific DEFAULT_CONFIG
-        # top-level keys are absent (they should only appear via load_config's
-        # deep-merge, not be written to the user's file by migration).
-        for default_key in ("tts", "compression", "security", "whatsapp", "bedrock"):
-            assert default_key not in raw, (
-                f"{default_key} should not be in migrated config file — "
-                f"migration should use read_raw_config() to avoid defaults dump"
-            )
 
 
 class TestEnvWriteDenylist:

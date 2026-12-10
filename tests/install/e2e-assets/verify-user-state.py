@@ -100,7 +100,7 @@ ADVISORY_ROOTS = (SKILLS_ROOT,)
 # is reported, not failed. Derived from the migration source so a newly retired
 # var cannot drift out of this set; unreadable source retires nothing, which
 # keeps every .env change fatal.
-MIGRATION_SOURCE = Path(__file__).resolve().parents[3] / "hermes_cli" / "config_migrations.py"
+MIGRATION_SOURCE = Path(__file__).resolve().parents[3] / "hermes_core" / "config" / "migration_table.py"
 CONFIG_BACKUPS_SOURCE = Path(__file__).resolve().parents[3] / "hermes_cli" / "config_backups.py"
 EMPTY_VALUE_DIGEST = hashlib.sha256(b"").hexdigest()[:12]
 # state.db tables whose row counts stand in for "the user's data is still here".
@@ -246,28 +246,11 @@ def _env_key_diff(before: dict, after: dict) -> dict:
     }
 
 
-def _clears_loop_var(node: ast.AST, loop_var: str) -> bool:
-    """``save_env_value(loop_var, "")`` -- the migration's retire-this-key write."""
-    return (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "save_env_value"
-        and len(node.args) == 2
-        and isinstance(node.args[0], ast.Name)
-        and node.args[0].id == loop_var
-        and isinstance(node.args[1], ast.Constant)
-        and node.args[1].value == ""
-    )
-
-
 def retired_env_vars(source: Path | None = None) -> frozenset[str]:
-    """Provider vars the tree's own migrations clear to empty.
-
-    Matches the loop form the 12 -> 13 migration uses
-    (``for dead in ("X", "Y"): save_env_value(dead, "")``) -- the only shape
-    that both names the keys and acts on them. A migration written another way
-    is simply not derived, which fails a leg loudly instead of silently
-    tolerating a real loss.
+    """Provider vars the tree's own migrations clear to empty: the names in each
+    ``ClearEnv((...), ...)`` row of the migration table. A migration written
+    another way is simply not derived, which fails a leg loudly instead of
+    silently tolerating a real loss.
     """
     path = MIGRATION_SOURCE if source is None else source
     try:
@@ -276,13 +259,10 @@ def retired_env_vars(source: Path | None = None) -> frozenset[str]:
         return frozenset()
     retired: set[str] = set()
     for node in ast.walk(tree):
-        if not isinstance(node, ast.For) or not isinstance(node.target, ast.Name):
-            continue
-        if not any(_clears_loop_var(call, node.target.id) for call in ast.walk(node)):
-            continue
-        retired.update(
-            element.value for element in ast.walk(node.iter)
-            if isinstance(element, ast.Constant) and isinstance(element.value, str))
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "ClearEnv" and node.args:
+            retired.update(
+                element.value for element in ast.walk(node.args[0])
+                if isinstance(element, ast.Constant) and isinstance(element.value, str))
     return frozenset(retired)
 
 

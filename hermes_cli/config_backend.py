@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import copy
 import importlib
 import os
 import re
@@ -42,6 +43,36 @@ class UserLayer:
     version: tuple[Any, ...]    # the cache signature this doc was read at (etag for a remote backend)
     locks: Mapping[str, str] = field(default_factory=dict)   # dotted prefix -> level that locks it
     provenance: str = ""        # where the doc came from, for diagnostics
+
+
+class ReadTree(dict):
+    """A config tree as a caller read it, carrying that read (``base``, shared: never mutated).
+    A write of an edited copy applies only the caller's edits to the file as it is at write time,
+    under the file's lock, so another process's write in between survives (CFG-LOST-UPDATE). Any
+    other dict is written as the whole desired document."""
+
+    def __init__(self, data: Mapping[str, Any], base: Mapping[str, Any]) -> None:
+        super().__init__(data)
+        self.base = base
+
+    def __deepcopy__(self, memo: dict) -> ReadTree:
+        return ReadTree(copy.deepcopy(dict(self), memo), self.base)
+
+    def __reduce__(self):  # pickles (worker hand-off) as the plain tree
+        return dict, (dict(self),)
+
+
+@contextlib.contextmanager
+def holding_config(config_path: PathLike):
+    """Hold a local config file's write lock across a read-modify-write (reentrant per thread);
+    a backend without a local file serializes its own writes."""
+    backend, _home = _route(config_path)
+    if not backend.supports_file_tooling():
+        yield
+        return
+    from hermes_core.fs import FileLock
+    with FileLock.beside(Path(config_path)):
+        yield
 
 
 @dataclass(frozen=True)
@@ -225,14 +256,26 @@ class FileBackend:
 
     @staticmethod
     def read_path(path: Path) -> Any:
-        from utils import fast_safe_load
-        with open(path, encoding="utf-8-sig") as f:
-            return fast_safe_load(f)
+        from hermes_core.config.store import copy_tree
+        return copy_tree(FileBackend.read_path_readonly(path))
 
     @staticmethod
     def read_path_readonly(path: Path) -> Any:
-        from utils import load_yaml_file_readonly
-        return load_yaml_file_readonly(path)
+        """The file's tree (shared, never mutate it; None when it holds nothing, the bare value
+        when its top level is not a mapping); an unreadable file raises its ``OSError``, a
+        malformed one a ``hermes_yaml.YAMLError``."""
+        from hermes_core.config.store import Unreadable, read_tree
+        from hermes_core.config.yaml import NotAMapping
+        try:
+            return read_tree(path) or None
+        except Unreadable as exc:
+            error = exc.error
+            if isinstance(error, OSError):
+                raise error from None
+            if isinstance(error, NotAMapping):
+                return error.value
+            from hermes_yaml import YAMLError
+            raise (error.__cause__ if isinstance(error.__cause__, YAMLError) else YAMLError(str(error))) from None
 
     @staticmethod
     def write_path(path: Path, changes: Changes) -> None:

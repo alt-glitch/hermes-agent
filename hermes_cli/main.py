@@ -550,8 +550,8 @@ from hermes_cli.env_loader import load_hermes_dotenv
 # owns that argv check for every dotenv load in the process. See #73381.
 load_hermes_dotenv(project_env=PROJECT_ROOT / ".env")
 
-# Bridge security.redact_secrets → HERMES_REDACT_SECRETS BEFORE hermes_logging
-# imports agent.redact, which snapshots the flag exactly once at import. A
+# Bridge security.redact_secrets → HERMES_REDACT_SECRETS, then fix the redaction switch for
+# the session (agent.redact reads it exactly once). A
 # .env value still wins — this is config.yaml fallback only. network.force_ipv4
 # is read from the same parse to avoid a second full load_config() (~17ms).
 _FORCE_IPV4_EARLY = False
@@ -578,6 +578,9 @@ try:
     del _cfg_path
 except Exception:
     pass  # best-effort — redaction stays at default (enabled) on config errors
+from agent.redact import fix_launch_policy
+
+fix_launch_policy()  # the session's redaction switch, fixed here and never re-read
 
 # Servers cap glibc malloc arenas HERE, before any thread exists: glibc latches its limit later.
 from hermes_cli.resource_limits import apply_malloc_arena_max, server_process_argv

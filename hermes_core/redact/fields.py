@@ -23,10 +23,13 @@ _I, _M = re.IGNORECASE, re.MULTILINE
 
 # --- KEY=value -----------------------------------------------------------------------------------
 
-_ASSIGN = r"(?<![A-Za-z0-9_.\-$])(?P<key>[A-Za-z0-9_.\-]{1,128}+)(?P<sep>[ \t]*+=(?![=~>])[ \t]*+)"
+# ``==``, ``=>`` and the ``=~ /re/`` match operator are not assignments; ``KEY=~/path`` is.
+_ASSIGN = (r"(?<![A-Za-z0-9_.\-$])(?P<key>[A-Za-z0-9_.\-]++(?:(?<=(?i:api)) (?=(?i:key))[A-Za-z0-9_.\-]++)?+)"
+           r"(?P<sep>[ \t]*+=(?![=>]|~[ \t])[ \t]*+)")  # ``API Key = …`` as INI files spell it
 _ANCHOR = rf"[ \t]*{LINE_GUTTER}(?:export[ \t]+)?"
 _LOWER_SUFFIX = r".*_(?:key|pass|pw|token|secret|password|passwd|credential|auth)"
 _CODE_KEYWORDS = frozenset({"none", "null", "true", "false", "nil", "undefined"})
+_COMMAND_KEYS = frozenset({"credential_process"})  # AWS: names a helper command, not a credential
 
 
 def _value_at(text: str, pos: int, stop: str) -> tuple[int, int, int, int]:
@@ -73,7 +76,7 @@ def _spaced_ok(key: str, value: str, quoted: bool) -> bool:
 
 def assignments(text: str) -> Iterator[Hit]:
     """Environment, dotted-config and line-anchored ``key=value`` pairs, adjacent or spaced; the
-    value is masked whole."""
+    value is masked whole (the non-reusable sentinel in file content)."""
     if "=" not in text:
         return
     ls = le = anchor_end = -1
@@ -99,23 +102,30 @@ def assignments(text: str) -> Iterator[Hit]:
         value = text[istart:iend]
         if not value or value == key or not should_redact_assignment(key, value, check_keyword=True):
             continue
+        if key.lower() in _COMMAND_KEYS and rx(_INI_SECTION, _M).search(text, 0, m.start()):
+            continue  # under an INI section (an AWS profile) it names a helper command
         if not (env or cfg):  # spaced config: the value must end its line and read as config
             quoted = istart != start
             tail = text[end:le]
             if not (_key_names_secret_spaced(key, dotted) and _spaced_ok(key, value, quoted)
                     and rx(r"[ \t]*+(?:(?:[;,#]|//).*)?\r?" if quoted else r"(?:[ \t]++[#;].*)?[ \t]*+\r?").fullmatch(tail)):
                 continue
-        yield Hit(istart, iend, FULL, "***")
+        yield Hit(istart, iend, FULL)
 
 
 def env_dump_lines(text: str) -> Iterator[Hit]:
-    """Script output lines that are whole ``NAME=value`` dumps: the value is the rest of the line."""
+    """Script output lines that are whole ``NAME=value`` dumps: the value is the rest of the line.
+    A line whose first name holds no secret is read as inline assignments (``FOO=bar TOKEN=…``)."""
     for m in rx(r"^(?:export[ \t]+)?([A-Z][A-Z0-9_]*)=(\S.*)$", _M).finditer(text):
         value, start = m.group(2).rstrip("\r"), m.start(2)
         if len(value) > 1 and value[0] in "'\"" and value[-1] == value[0]:
             value, start = value[1:-1], start + 1
-        if should_redact_assignment(m.group(1), value, check_keyword=True):
+        if should_redact_assignment(m.group(1), value, check_keyword=True) and not is_reference_value(value):
             yield Hit(start, start + len(value), PARTIAL)
+            continue
+        for inline in rx(r"(?<=[ \t])([A-Z][A-Z0-9_]*)=([^\s'\"]++)").finditer(text, m.start(2), m.end(2)):
+            if should_redact_assignment(inline.group(1), inline.group(2), check_keyword=True):
+                yield Hit.at(inline.span(2), PARTIAL)
 
 
 # --- JSON, YAML, repr ----------------------------------------------------------------------------
@@ -275,7 +285,8 @@ def labelled_fields(text: str) -> Iterator[Hit]:
             yield Hit(s, s + len(inner), PARTIAL)
 
 
-_INI_SECTION = rf"^[ \t]*{LINE_GUTTER}\[[^\[\]\s][^\[\]\r\n]*\][ \t]*+$"
+# A mask (``[REDACTED PRIVATE KEY]``) is not a section: a second pass must read what the first did.
+_INI_SECTION = rf"^[ \t]*{LINE_GUTTER}\[(?!(?i:redacted)\b)[^\[\]\s][^\[\]\r\n]*\][ \t]*+$"
 _INI_ASSIGN = (rf"^[ \t]*{LINE_GUTTER}(?P<key>[A-Za-z0-9_.\-]*+(?:(?<=api) (?=key)[A-Za-z0-9_.\-]*+)?+)"
                r"(?:[ \t]++D[ \t]*+|D[ \t]++|D(?=\S+[ \t]+[^\s#]))(?P<val>\S(?:[^\r\n]*\S)?)")
 _NETRC_LINE = rf"^[ \t]*{LINE_GUTTER}((?:machine|default|login|account|port|password)\b[^\r\n]*)"
@@ -292,7 +303,7 @@ def credential_stores(text: str) -> Iterator[Hit]:
     for delim, lo, hi in (("=", 0, split), ("[=:]", split, len(text))):
         for m in rx(_INI_ASSIGN.replace("D", delim), _I | _M).finditer(text, lo, hi):
             key, value = m.group("key"), m.group("val")
-            if key != "credential_process" and rx(SECRET_CFG_NAMES, _I).search(key) \
+            if key.lower() not in _COMMAND_KEYS and rx(SECRET_CFG_NAMES, _I).search(key) \
                     and should_redact_assignment(key, value, check_keyword=True):
                 yield Hit.at(m.span("val"), PARTIAL)
     for m in rx(_NETRC_LINE, _M).finditer(text):
@@ -336,7 +347,7 @@ _FLAG_PLACEHOLDER = (r"(?:[A-Z][A-Z_]*|[a-z]{1,8}|[a-z]{1,8}_[a-z]{1,8}|[a-z]{1,
 def _flag_hit(m: re.Match[str], kind: str) -> Hit | None:
     value = m.group("value")
     stripped = value.strip("'\"")
-    if not stripped or is_mask(stripped.strip()) or stripped.startswith("«redacted") or stripped.strip() == "[REDACTED":
+    if not stripped or is_mask(stripped.strip()):
         return None
     if stripped[0] in "$<{%" or stripped.isdigit():
         return None  # a variable reference or a timeout, not the credential
@@ -349,7 +360,8 @@ def _flag_hit(m: re.Match[str], kind: str) -> Hit | None:
                 and not any(rx(r"(?=[^.]*[a-z])(?=[^.]*[A-Z])(?=[^.]*[0-9])[^.]{16,}").fullmatch(s)
                             for s in stripped.split("/"))):
             return None  # ``--credentials ~/.config/creds.json`` names a file
-    return Hit.at(m.span("value"), PARTIAL, None, stripped)
+    start = m.start("value") + len(value) - len(value.lstrip("'\""))
+    return Hit(start, start + len(stripped), PARTIAL)  # the quotes stay
 
 
 def cli_flags(text: str) -> Iterator[Hit]:

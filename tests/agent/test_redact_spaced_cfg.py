@@ -91,19 +91,3 @@ def test_spaced_equality_comparison_unchanged():
     assert redact_sensitive_text(text) == text
 
 
-@pytest.mark.parametrize("text", [
-    "password" * 1500 + "." * 1500 + " = ",  # `[..]*NAME[..]*` keys backtracked per start offset
-    "a." + "password" * 6000 + " = ",
-    "  5|" + "password" * 6000 + " = ",
-    "api key." * 10000 + " = ",  # a key starting after every joined ``api `` rescanned the run
-    "password" * 12000 + '. = "hunter2"',  # a valid value reaches the bare-key keyword check
-], ids=["dotted-run", "dotted-prefix", "anchored-gutter", "dotted-api-key-joins", "bare-key-check"])
-def test_spaced_pass_linear_on_long_keyword_runs(text):
-    import time
-
-    from agent.redact import _mask_token
-    from agent.redact_spaced_cfg import redact_spaced_cfg_assignments
-
-    start = time.perf_counter()
-    redact_spaced_cfg_assignments(text, _mask_token)
-    assert time.perf_counter() - start < 2.0

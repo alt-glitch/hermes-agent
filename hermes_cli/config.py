@@ -45,7 +45,7 @@ from hermes_constants import (
 from hermes_constants import LAUNCH_ONLY_ENV_KEYS, get_hermes_home, is_launch_only_env_key, get_process_hermes_home
 from hermes_platform.host.runtime import is_container_in
 from utils import atomic_replace, fast_safe_load, file_cache_version, file_signature, mkstemp_beside
-from hermes_cli.config_set_scalars import _SCALAR_WORDS, _coerce_float, _coerce_int, _legacy_boolean_word, _quoted_bool
+from hermes_cli.config_set_scalars import _legacy_boolean_word
 from hermes_cli.config_issues import ConfigIssue, _issue
 from hermes_cli.config_env_refs import _env_ref_lookup, one_override_scope_per_read
 from hermes_cli.config_credential_values import (
@@ -1137,8 +1137,8 @@ def warn_deprecated_cwd_env_vars() -> None:
 def _persist_migration(config: dict[str, Any]) -> None:
     """Persist a migrated config under THE migration write invariant: a migration may only
     persist values that DIFFER from the schema default, plus explicit removals/renames of user
-    data. A migration pass's write, when its document changed (``commit_migration``), goes through here
-    (``save_config`` with default-stripping ON, no ``merge_existing``). A migration
+    data. A migration pass's one write, when its document changed, goes through here
+    (``save_config``: its canonicalize and default-strip are the save normalization). A migration
     is Hermes' own write, never a user turning a feature off. A backend without file tooling
     migrates in memory on read and never writes back (D12)."""
     from hermes_cli.observability.shared_metrics_disabled import hermes_applied_write
@@ -1188,45 +1188,33 @@ def migrate_config(interactive: bool = True, quiet: bool = False) -> dict[str, A
     except Exception:
         pass  # best-effort; never block migration on sanitize failure
 
-    # Auto-migration support floor (v12): an EXPLICIT on-disk ``_config_version`` below the floor is
-    # left untouched (deep-merge supplies defaults). Unversioned configs get legacy-key steps + stamp.
-    from hermes_cli.config_migrations import (
-        MIGRATIONS, SUPPORT_FLOOR_VERSION, commit_migration, disable_suspicious_mcp_servers,
-        finish_migration_effects, run_migrations, support_floor_message)
+    from hermes_cli.config_migrations import run_pass
+    from hermes_core.config.migrations import LADDER
 
-    has_explicit_version = stamp is not None
-    floor_refused = has_explicit_version and current_ver < SUPPORT_FLOOR_VERSION and current_ver < latest_ver
-    newer = has_explicit_version and current_ver > latest_ver  # newer build's stamp: leave untouched
-    effects = []
-    # Serialize the non-interactive read -> ladder -> effects -> write pass under _CONFIG_LOCK so
-    # in-process saves cannot land in the gap (_CONFIG_LOCK -> _env_write_lock is one-directional).
+    # Serialize the read -> ladder -> effects -> write pass under _CONFIG_LOCK so in-process saves
+    # cannot land in the gap (_CONFIG_LOCK -> _env_write_lock is one-directional).
     with _CONFIG_LOCK:
         original = read_raw_config()
-        unreadable = isinstance(original, FailedConfigRead)  # fallback doc: migrating it would wipe the file
-        config = copy.deepcopy(original)
-        if floor_refused or newer or unreadable:
-            msg = (f"config.yaml could not be read, so it was not migrated: {original.read_error}" if unreadable
-                   else newer_stamp_message(current_ver) if newer else support_floor_message())
+        if isinstance(original, FailedConfigRead):  # a fallback document: migrating it would replace the file
+            msg = f"config.yaml could not be read, so it was not migrated: {original.read_error}"
             results["warnings"].append(msg)
-            if unreadable:
-                results["failed_step"] = next((ver for ver, _ in MIGRATIONS if ver > current_ver), latest_ver)
-                results["failed_warning"] = msg
+            results["failed_step"] = next((step.version for step in LADDER if step.version > current_ver), latest_ver)
+            results["failed_warning"] = msg
             sys.stderr.write(f"⚠ hermes config: {msg}\n")
             if not quiet:
                 print(f"  ⚠ {msg}")
+            config, stamped_to = original, None
         else:
-            config = run_migrations(current_ver, results, quiet, config=config, effects=effects,
-                                    unversioned=not has_explicit_version)
-        failed = results.get("failed_step")
-        stamp_to = latest_ver if failed is None else (max(current_ver, failed - 1) if has_explicit_version else None)
-        if not (newer or unreadable):
-            disable_suspicious_mcp_servers(config, results, quiet, effects=effects)
-        finish_migration_effects(effects, results)
-        refused = floor_refused or unreadable  # below the floor: no stamp, but the MCP check's disables land
-        written = commit_migration(config, original, None if floor_refused else stamp_to, current_ver, unreadable)
+            # A missing config.yaml reads as current (read_config_version_stamp): its empty document
+            # takes that stamp, so the pass leaves the file missing.
+            migrated = run_pass(original if stamp is None or "_config_version" in original
+                                else {**original, "_config_version": stamp}, results, quiet=quiet)
+            config, stamped_to = migrated.doc, migrated.to_version if migrated.changed else None
+            if migrated.changed:
+                _persist_migration(EmptyConfigRead.carry(original, config))
     _warn_invalid_platform_toolsets(config, results, quiet)
-    if written and stamp_to is not None and current_ver < stamp_to and not quiet and not refused:
-        print(f"Config version: {current_ver} → {stamp_to}")
+    if stamped_to is not None and current_ver < stamped_to and not quiet:
+        print(f"Config version: {current_ver} → {stamped_to}")
 
     missing_env = get_missing_env_vars(required_only=True)
     if missing_env and not quiet:
@@ -1250,7 +1238,7 @@ def migrate_config(interactive: bool = True, quiet: bool = False) -> dict[str, A
     results["config_added"].extend(field["key"] for field in get_missing_config_fields())
 
     missing_skill_config = get_missing_skill_config_vars()
-    if missing_skill_config and interactive and not quiet and not newer:
+    if missing_skill_config and interactive and not quiet and current_ver <= latest_ver:
         _offer_skill_config_vars(missing_skill_config, results)
 
     return results
@@ -1770,6 +1758,20 @@ def _write_config_state(
 ) -> None:
     """Shared comment-preserving config writer; omission policy is selected by the public wrapper."""
     _refuse_failed_read(config_path, data)
+    from hermes_cli.config_backend import ReadTree, holding_config, keeping_read_base
+    with holding_config(config_path):
+        if isinstance(data, ReadTree):  # the caller's edits, onto the file as it is now
+            from hermes_core.config.layers import rebase
+            current = keeping_read_base(lambda: require_readable_config_before_write(config_path))
+            data = rebase(data.base, data, current)
+        _write_config_state_locked(config_path, data, allow_omissions=allow_omissions,
+                                   extra_content_on_create=extra_content_on_create, create_only=create_only)
+
+
+def _write_config_state_locked(
+    config_path: Path, data: dict[str, Any], *, allow_omissions: bool,
+    extra_content_on_create: Optional[str], create_only: bool,
+) -> None:
     from hermes_cli.config_backend import create_config_if_absent, keeping_read_base
     refuse_redacted_config_credentials(data, lambda: keeping_read_base(lambda: read_user_config_raw(config_path)))
     if create_only:
@@ -2047,6 +2049,15 @@ def _load_config_cache_hit(path_key: str, cache_sig: Any) -> Optional[dict[str, 
     return None
 
 
+def _caller_copy(cached: dict[str, Any]) -> dict[str, Any]:
+    """A mutable copy of a cached load; a plain tree carries the load so ``save_config`` applies
+    only the caller's edits (markers keep their own type and refusals)."""
+    if type(cached) is dict:
+        from hermes_cli.config_backend import ReadTree
+        return ReadTree(copy.deepcopy(cached), cached)
+    return copy.deepcopy(cached)
+
+
 @one_override_scope_per_read
 def _load_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
     snapshot = _worker_config_snapshot()
@@ -2065,7 +2076,7 @@ def _load_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
             _, fast_sig = _load_config_cache_sig(config_path, ignore_user=ignored)
             hit = _load_config_cache_hit(path_key, fast_sig)
             if hit is not None:
-                return copy.deepcopy(hit) if want_deepcopy else hit
+                return _caller_copy(hit) if want_deepcopy else hit
     except Exception:
         # Any surprise here falls through to the locked path, which is the
         # original fully-defensive implementation.
@@ -2080,7 +2091,7 @@ def _load_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
 
         hit = _load_config_cache_hit(path_key, cache_sig)
         if hit is not None:
-            return copy.deepcopy(hit) if want_deepcopy else hit
+            return _caller_copy(hit) if want_deepcopy else hit
 
         config = copy.deepcopy(DEFAULT_CONFIG)
 
@@ -2130,8 +2141,7 @@ def _load_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
                 _env_ref_snapshot(managed_config, env_snapshot)
             _LOAD_CONFIG_CACHE[path_key] = (*cache_sig, cached_copy, env_snapshot)
             # Readonly path returns the same object later calls will see (identity invariant).
-            if not want_deepcopy:
-                return cached_copy
+            return _caller_copy(cached_copy) if want_deepcopy else cached_copy
         else:
             _LOAD_CONFIG_CACHE.pop(path_key, None)
         # First-load result is a fresh dict (not aliased to the cache); safe to return directly.
@@ -2208,13 +2218,19 @@ def save_config(
     raw config before normalisation), so config.yaml is never contaminated with defaults that
     would hide future default changes. ``merge_existing`` deep-merges the on-disk raw config
     under *config* so partial callers cannot drop sections they omitted."""
-    with _CONFIG_LOCK:
+    from hermes_cli.config_backend import ReadTree, holding_config
+    with _CONFIG_LOCK, holding_config(get_config_path()):
         if is_managed():
             managed_error("save configuration")
             return
 
         config_path, source_config = get_config_path(), config
         _refuse_failed_read(config_path, config)
+        if isinstance(config, ReadTree):  # the caller's edits, onto the config as it is now
+            from hermes_core.config.layers import rebase
+            current = load_config_readonly()
+            _refuse_failed_read(config_path, current)
+            config = rebase(config.base, config, current)
         config = _strip_managed_keys_for_save(config)
 
         ensure_hermes_home()
@@ -2885,19 +2901,12 @@ def _coerce_config_set_value(key: str, value: str) -> Any:
     if isinstance(_default_value_for_key(key), str) and _legacy_boolean_word(key, value) is None and not (
             key == "model" and _looks_structured_value(value)):
         return value
-    stripped = value.strip()
-    lower = stripped.lower()
-    if lower in _SCALAR_WORDS:
-        return _SCALAR_WORDS[lower]
-    quoted = _quoted_bool(stripped) if isinstance(_default_value_for_key(key), bool) else None
-    if quoted is not None:
-        return quoted
-    for coerce in (_coerce_int, _coerce_float):
-        coerced = coerce(stripped)
-        if coerced is not None:
-            return coerced
     if not _looks_structured_value(value):
-        return value
+        # The schema types the text: a number only where the field is numeric or the text is a
+        # number's canonical spelling, so ``0012345`` and ``1e3`` keep what was typed.
+        from hermes_core.config.schema import parse_value
+
+        return parse_value(tuple(_split_key_path(key)), value)
     try:
         parsed = yaml.safe_load(value)
     except yaml.YAMLError as exc:

@@ -10,6 +10,11 @@ reads no environment and starts no thread.
 - `scalars`: the one truth table for booleans, integers and durations from config and env.
 - `log`: logging setup with per-home handlers.
 - `platform`: host facts and executable lookup.
+- `config`: the config schema as data, `config.yaml` edits by node span, `EnvFile`, the effective
+  layers, `ConfigStore` (locked read-modify-write, secret routing) and the migration ladder.
+- `endpoint`: `Endpoint` (one URL identity) and `ProviderId` (one provider alias table).
+- `text`: `strip_ansi` and the display sanitizers, `split_message` (fence-aware, never over limit).
+- `redact`: `Redactor`, `Redacted` and `cap` (truncation takes only redacted text).
 
 Import the module you need (`from hermes_core import home`); this package imports nothing.
 """

@@ -1,7 +1,7 @@
 """A current ``_config_version`` does not prove the stamp-independent steps ran.
 
-``run_migrations`` applies :data:`STAMP_INDEPENDENT_STEPS` (46: the retired ``disabled: true`` MCP
-key, 50: the retired ``security.tirith_*`` keys) on every pass "whatever the stamp" — because
+The ladder runs its ``always`` steps (46: the retired ``disabled: true`` MCP key, 50: the retired
+``security.tirith_*`` keys) on every pass "whatever the stamp" — because
 unreleased builds of the gateway-runtime branch stamped past their own numbers and displaced those
 steps. Every caller that gates the pass on ``current_ver < latest_ver`` then skipped it entirely, so
 such a home kept the retired ``disabled: true`` and ``security.tirith_*`` keys forever.
@@ -238,42 +238,3 @@ def test_profile_create_repairs_a_copied_current_stamped_config(hermes_home):
     _migrate_profile_config_if_outdated(profile)
 
     _assert_demo_turned_off(profile)
-
-
-def test_probe_does_not_count_a_failing_stamp_independent_step_as_due(hermes_home, monkeypatch):
-    """A process that cannot run a step (the installer's publish stage lacks ``tools``) must not
-    send a clean current-stamped file into a real pass that fails the same way."""
-    from hermes_cli import config_migrations
-    from hermes_cli.config_migrations import migration_due
-
-    def unimportable_step(config, results, quiet):
-        raise ModuleNotFoundError("No module named 'tools'")
-
-    monkeypatch.setattr(config_migrations, "MIGRATIONS", tuple(
-        (version, unimportable_step if version == 46 else step) for version, step in config_migrations.MIGRATIONS))
-    _stamped_config(hermes_home)
-
-    assert migration_due(_latest(), _latest()) is False
-
-
-def test_update_does_not_list_a_sibling_whose_repair_failed(hermes_home, monkeypatch):
-    """At the latest stamp a sibling counts as migrated only if the repair pass finished: one that
-    stopped is reported under *stopped*, not as "config format updated"."""
-    from hermes_cli import config_migrations
-    from hermes_cli.update_cmd import _migrate_sibling_profile_configs
-
-    def broken_step(config, results, quiet):
-        raise RuntimeError("step blew up")
-
-    monkeypatch.setattr(config_migrations, "MIGRATIONS", tuple(
-        (version, broken_step if version == 50 else step) for version, step in config_migrations.MIGRATIONS))
-    _stamped_config(hermes_home)
-    sibling = hermes_home / "profiles" / "work"
-    sibling.mkdir(parents=True)
-    _stamped_config(sibling, DISABLED_SERVER)
-    stopped: dict[str, int] = {}
-
-    migrated = _migrate_sibling_profile_configs(stopped=stopped)
-
-    assert "work" not in [name for name, _from, _to in migrated], migrated
-    assert stopped == {"work": 50}

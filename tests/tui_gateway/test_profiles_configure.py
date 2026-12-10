@@ -47,7 +47,7 @@ def _described() -> dict:
 def test_describe_matches_the_runtime_once_legacy_disabled_is_migrated(profile_dir):
     """Describe reads ``enabled``; a legacy ``disabled: true`` reads as off, and the config
     migration turns it into the ``enabled: false`` the runtime resolver honours."""
-    from tests.migration_helpers import run_migrations
+    from hermes_cli.config import migrate_config
     from tools.toolsets import enabled_mcp_server_names
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 
@@ -63,7 +63,7 @@ def test_describe_matches_the_runtime_once_legacy_disabled_is_migrated(profile_d
 
     token = set_hermes_home_override(profile_dir)
     try:
-        run_migrations(45, {"env_added": [], "config_added": [], "warnings": []}, quiet=True)
+        migrate_config(interactive=False, quiet=True)
     finally:
         reset_hermes_home_override(token)
 

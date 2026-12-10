@@ -7,6 +7,7 @@ Every rule yields ``Hit`` spans over the raw text; the engine merges and masks t
 from __future__ import annotations
 
 import base64
+import json
 import bisect
 import re
 from collections.abc import Iterable, Iterator
@@ -14,12 +15,11 @@ from typing import NamedTuple
 
 from hermes_core.redact import views
 from hermes_core.redact.vocab import (
-    DSN_PW_PLACEHOLDER, is_sensitive_url_param, is_userinfo_placeholder, label_of, literal_gate, rx,
+    BLOCK_TEXT, DSN_PW_PLACEHOLDER, is_mask, is_sensitive_url_param, is_userinfo_placeholder, label_of, literal_gate, rx,
     token_is_benign, vendor_matcher,
 )
 
 PHONE, PARTIAL, FULL, EXACT, BLOCK = 1, 2, 3, 4, 5
-BLOCK_TEXT = "[REDACTED PRIVATE KEY]"
 
 
 class Hit(NamedTuple):
@@ -56,36 +56,55 @@ def _iter_with_swallowed(pattern: re.Pattern[str], text: str) -> Iterator[re.Mat
             pos = inner.end(1)
 
 
+def _benign(token: str, view_text: str, start: int, literals: tuple[str, ...]) -> bool:
+    return token_is_benign(token, label_of(token, literals), start > 0 and view_text[start - 1] in "-_")
+
+
 def _tokens(view_text: str, patterns: tuple[str, ...], literals: tuple[str, ...]) -> Iterator[tuple[int, int, str]]:
     for m in _iter_with_swallowed(vendor_matcher(patterns), view_text):
-        token, start = m.group(1), m.start(1)
-        glued = start > 0 and view_text[start - 1] in "-_"
-        if not token_is_benign(token, label_of(token, literals), glued):
-            yield start, m.end(1), token
+        if not _benign(m.group(1), view_text, m.start(1), literals):
+            yield m.start(1), m.end(1), m.group(1)
+
+
+_WRAP_WINDOW = 512  # a hard-wrapped token's head, and the next line's start, are read this far
+
+
+def _wrapped_tokens(text: str, joined: views.View, patterns: tuple[str, ...],
+                    literals: tuple[str, ...]) -> Iterator[Hit]:
+    """A token hard-wrapped across one line break (terminal width, ``fold``). Judged by the part
+    before the break: a complete token ends there, and so does a word slug (``backup-sk-learn``);
+    only an incomplete opaque head is joined to the next line's leading run."""
+    matcher, jt, line_start = vendor_matcher(patterns), joined.text, 0
+    for brk in rx(r"[\r\n\t]++").finditer(jt):
+        lo, line_start = max(line_start, brk.start() - _WRAP_WINDOW), brk.end()
+        nxt = rx(rf"[A-Za-z0-9_\-./+=]{{1,{_WRAP_WINDOW}}}").match(jt, brk.end())
+        if nxt is None or not literal_gate(literals).search(jt, lo, brk.start()):
+            continue
+        cut = brk.start() - lo
+        candidate = jt[lo:brk.start()] + nxt.group(0)
+        for m in _iter_with_swallowed(matcher, candidate):
+            s, e = m.span(1)
+            head = candidate[s:cut]
+            # A head complete but for a final dot ended its sentence: ``key is sk-….`` then a line.
+            if not (s < cut < e) or matcher.fullmatch(head.rstrip(".")) or _benign(head, candidate, s, literals):
+                continue
+            if not _benign(m.group(1), candidate, s, literals):
+                yield Hit(joined.raw_start(lo + s), joined.raw_end(brk.end() + e - cut), PARTIAL, None, m.group(1))
 
 
 def vendor_tokens(text: str, decoded: views.View, joined: views.View | None,
                   patterns: tuple[str, ...], literals: tuple[str, ...]) -> Iterator[Hit]:
-    if not literal_gate(literals).search(decoded.text):
+    gate = literal_gate(literals)
+    if gate.search(decoded.text):
+        for start, end, token in _tokens(decoded.text, patterns, literals):
+            yield Hit.at(decoded.span(start, end), PARTIAL, None, token)
+    if joined is None or not gate.search(joined.text):  # noise can split the prefix itself
         return
-    for start, end, token in _tokens(decoded.text, patterns, literals):
-        yield Hit.at(decoded.span(start, end), PARTIAL, None, token)
-    if joined is None:
-        return
-    matcher = vendor_matcher(patterns)
     for start, end, token in _tokens(joined.text, patterns, literals):
         rs, re_ = joined.span(start, end)
-        if text[rs:re_] == token or (re_ < len(text) and text[re_] == "="):
-            continue  # unsplit (the decoded pass has it) or a ``KEY=`` name
-        if views.has_break(text, rs, re_):
-            # A complete token ending its line is not joined to the next line's first word.
-            brk = rx(r"[\n\r\t]|\\++[nrt]|%0[9AaDd]").search(text, rs, re_).start()
-            head = views.build(text[rs:brk], joined=True).text
-            if matcher.fullmatch(head):
-                if text[rs:brk] == head:
-                    continue
-                re_, token = brk, head
-        yield Hit(rs, re_, PARTIAL, None, token)
+        if text[rs:re_] != token and not (re_ < len(text) and text[re_] == "="):  # else unsplit, or ``KEY=``
+            yield Hit(rs, re_, PARTIAL, None, token)
+    yield from _wrapped_tokens(text, joined, patterns, literals)
 
 
 def joined_view_needed(text: str, literals: tuple[str, ...]) -> bool:
@@ -122,11 +141,16 @@ def _is_snowflake(candidate: str) -> bool:
     return decoded.isdigit() and 17 <= len(decoded) <= 20
 
 
-def provider_tokens(text: str, decoded: views.View) -> Iterator[Hit]:
+def provider_tokens(text: str, decoded: views.View, joined: views.View | None) -> Iterator[Hit]:
     v = decoded.text
     if ":" in v:
         for m in rx(_TELEGRAM).finditer(v):
             yield Hit.at(decoded.span(*m.span(1)), FULL, "***")
+        if joined is not None:
+            for m in rx(_TELEGRAM).finditer(joined.text):
+                rs, re_ = joined.span(*m.span())
+                if text[rs:re_] != m.group(0) and not views.has_break(text, rs, re_):  # split by noise only
+                    yield Hit.at(joined.span(*m.span(1)), FULL, "***")
     if "." in v:
         pos = 0
         for m in rx(_DISCORD).finditer(v):
@@ -300,7 +324,7 @@ def strict_url_credentials(text: str) -> Iterator[Hit]:
 # --- phone numbers, bearer residue, exact values -----------------------------------------------
 
 _PHONE = r"(?<![0-9A-Za-z_.])\+[1-9]\d{6,14}(?![A-Za-z0-9])"
-_BEARER_RESIDUE = r"(?<![A-Za-z0-9_])Bearer\s+(?:\[[^\]\n]+\]|[A-Za-z0-9._~+/-]{20,}=*)"
+_BEARER_RESIDUE = r"(?<![A-Za-z0-9_])Bearer\s+(?P<value>\[[^\]\n]+\]|[A-Za-z0-9._~+/-]{20,}=*)"
 
 
 def phones(text: str) -> Iterator[Hit]:
@@ -315,7 +339,8 @@ def bearer_residue(text: str) -> Iterator[Hit]:
     """``Bearer <opaque>`` with no vendor shape, for text leaving the process."""
     if "earer" in text.lower():
         for m in rx(_BEARER_RESIDUE, re.IGNORECASE).finditer(text):
-            yield Hit.at(m.span(), FULL, "Bearer [redacted]")
+            if not is_mask(m.group("value")):  # an earlier pass's mask stays as it was
+                yield Hit.at(m.span(), FULL, "Bearer [redacted]")
 
 
 class ExactSecrets:
@@ -327,8 +352,10 @@ class ExactSecrets:
         seen: dict[str, str] = {}
         for item in items:
             value, placeholder = (item, "«redacted-secret»") if isinstance(item, str) else item
-            if value and value not in seen:
-                seen[value] = placeholder
+            # The value as a JSON string spells it (a tool result carrying it serialized).
+            for spelling in (value, json.dumps(value)[1:-1] if value else ""):
+                if spelling and spelling not in seen:
+                    seen[spelling] = placeholder
         self.pairs = tuple(sorted(seen.items(), key=lambda p: len(p[0]), reverse=True))
         self.longest = max((len(v) for v in seen), default=0)
 

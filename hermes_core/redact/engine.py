@@ -12,9 +12,9 @@ from enum import Enum
 from typing import Any
 
 from hermes_core.redact import fields, shapes, views
-from hermes_core.redact.shapes import BLOCK, BLOCK_TEXT, EXACT, FULL, PARTIAL, ExactSecrets, Hit
+from hermes_core.redact.shapes import BLOCK, EXACT, FULL, PARTIAL, ExactSecrets, Hit
 from hermes_core.redact.vocab import (
-    VENDOR_LITERALS, VENDOR_PATTERNS, is_mask, is_numeric_secret_key, label_of, literal_gate, literal_prefix,
+    BLOCK_TEXT, VENDOR_LITERALS, VENDOR_PATTERNS, is_mask, is_numeric_secret_key, label_of, literal_gate, literal_prefix,
     mask_secret, rx, vendor_matcher,
 )
 
@@ -121,7 +121,7 @@ class Redactor:
         joined = views.build(text, joined=True) if shapes.joined_view_needed(text, self.literals) else None
         found += shapes.private_keys(text)
         found += shapes.vendor_tokens(text, decoded, joined, self.patterns, self.literals)
-        found += shapes.provider_tokens(text, decoded)
+        found += shapes.provider_tokens(text, decoded, joined)
         found += self._field_hits(text, mode, whole)
         if mode.phones and (self.policy.phone_numbers or not mode.chat):
             found += shapes.phones(text)
@@ -179,7 +179,9 @@ class Redactor:
             h = min(cover, key=lambda c: (c.repl is None, c.secret is None))
             if h.repl is not None:
                 return h.repl
-            return self._partial(h.secret or text[start:end], mode) if top == PARTIAL else _FIXED[top]
+            if top == PARTIAL or (top == FULL and mode.sentinel):  # file content gets the sentinel
+                return self._partial(h.secret or text[start:end], mode)
+            return _FIXED[top]
         if top == EXACT:
             return next(h.repl for h in group if h.rank == EXACT and h.repl)
         return self._partial(text[start:end], mode) if top == PARTIAL else _FIXED.get(top, "***")

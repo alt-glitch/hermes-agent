@@ -218,3 +218,33 @@ def get(tree: Mapping[str, Any], *keys: str, default: Any = None) -> Any:
             return default
         node = node[key]
     return node
+
+
+def rebase(base: Mapping[str, Any], new: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+    """``current`` with the edits that turned ``base`` into ``new`` (a writer's edit of what it
+    read) applied, so whatever another writer changed since ``base`` survives; where both changed
+    a leaf, ``new`` wins. Mappings merge key by key (a section both writers created holds both
+    writers' keys); where the other writer replaced or removed a section, only the leaves this
+    writer changed inside it come back."""
+    out = {key: value for key, value in current.items() if not (key in base and key not in new)}
+    for key, value in new.items():
+        old = base.get(key, _ABSENT)
+        if isinstance(value, Mapping) and (old is _ABSENT or isinstance(old, Mapping)):
+            here, prior = out.get(key, _ABSENT), ({} if old is _ABSENT else old)
+            if isinstance(here, Mapping):
+                out[key] = rebase(prior, value, here)
+            elif old is _ABSENT:
+                out[key] = value
+            elif edits := rebase(prior, value, {}):
+                out[key] = edits
+        elif old is _ABSENT or not _same(old, value):
+            out[key] = value
+    return out
+
+
+_ABSENT = object()
+
+
+def _same(a: Any, b: Any) -> bool:
+    return type(a) is type(b) and a == b
+

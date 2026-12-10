@@ -1,18 +1,11 @@
-"""Exact-value redaction of values applied from external secret sources (Bitwarden, 1Password,
-command sources, ...).
+"""Exact values applied from external secret sources (Bitwarden, 1Password, command sources, ...)
+and the sudo password, registered per profile so every redaction masks them by value.
 
-The shape-based passes in ``agent.redact`` cannot recognise an arbitrary vault value (a
-``DATABASE_URL``, an opaque field with no vendor prefix), so ``hermes_cli.env_loader`` publishes
-each home's applied values here whenever it publishes that home's snapshot, and every
-``redact_sensitive_text`` caller plus the tool-result builder scrub them by exact substring.
-
-Keyed by ``hermes_home_key`` so a multiplex gateway never scrubs profile B's output with profile
-A's values (which would also confirm to B that the bytes exist), and by publisher ``origin`` so
-each publisher owns its own set: the terminal tool publishes the sudo password it pipes to
-``sudo -S`` (a line sudo leaves unread is printed by whatever reads stdin next), and a secret-source
-re-pull never unregisters it. A publish REPLACES that origin's set: the size tracks what is applied
-instead of growing with every re-pull, and nothing is evicted while it is still applied. Memory
-only: never persisted or logged.
+The shape rules cannot recognise an arbitrary vault value (a ``DATABASE_URL``, an opaque field), so
+``hermes_cli.env_loader`` publishes each home's applied values here. Keyed by ``hermes_home_key``
+so a multiplex gateway never masks profile B's output with profile A's values, and by publisher
+``origin`` so the terminal tool's sudo password survives a secret-source re-pull. A publish
+replaces that origin's set. Memory only: never persisted or logged.
 """
 
 from __future__ import annotations
@@ -20,74 +13,46 @@ from __future__ import annotations
 import json
 import re
 import threading
-from dataclasses import dataclass
 from pathlib import Path
 
+from hermes_core.redact import Mode, RedactPolicy, Redactor, key_has_secret_keyword
+from hermes_core.redact.vocab import has_password_keyword, is_glued_credential_env
+
 REDACTED_SECRET_SOURCE_VALUE = "«redacted:secret-source»"
-
-# A bulk source also supplies ordinary config (``AWS_REGION=eu-central-1``, ``PROJECT_DIR=/srv/app``),
-# and a registered value becomes an unanchored substring scrub over every later tool result and file
-# read of the profile — a masked path breaks navigation. So a value registers only when its variable
-# is secret-named (the redactor's own key predicate), it has a credential shape the redactor already
-# masks, or it is multi-line (keys, certificates, service-account JSON). Values under 8 characters
-# never register: a short secret-named value echoed bare is left to the ``KEY=VALUE`` pattern pass.
-_MIN_VALUE_CHARS = 8
-# A publisher that hands over a value it KNOWS is a credential (the password the user typed for sudo)
-# passes a lower floor: such passwords are often 5-7 characters, and there is no ``KEY=`` context to
-# fall back on when the leftover stdin line is printed bare. Below 4 characters a value is a common
-# substring (a digit run, a two-letter word) whose every occurrence in later output would be masked,
-# and a 1-3 character password protects nothing once printed anyway.
-MIN_KNOWN_SECRET_CHARS = 4
-# The name test matches settings ABOUT credentials too (``AUTH_MODE=password``, ``AUTH_PROVIDER=localhost``,
-# ``SECRET_BACKEND=bitwarden``, ``API_KEY_HEADER=Authorization``); registering those would scrub the
-# word or host from every later result. Under a secret name, a single dictionary-style word or a
-# lowercase hostname is configuration, not the credential (a value with a credential shape still
-# registers through the shape arm). ``*PASSWORD``/``*PASSWD`` names keep any value: a passphrase is
-# often exactly a lowercase word.
-_PLAIN_WORD_OR_HOST_RE = re.compile(r"[A-Za-z][a-z]*|[a-z0-9-]+(?:\.[a-z0-9-]+)+")
-
-# Line-oriented output (``env | sort``, ``grep -v key``, ``sed -n 2,4p`` of a key file) splits a PEM
-# body from its armor and from the rest of the value, so only the exact line is left to recognise.
-# Only a PEM-armored value contributes lines, and only lines of bare base64 material: a line of a
-# service-account JSON (``"type": "service_account",``) or a short trailer would become an unanchored
-# scrub of ordinary text. Body lines are 64 (PEM) or 70 (OpenSSH) chars; the last one can be ~20.
-_PEM_ARMOR = "-----BEGIN "
-_SECRET_LINE_RE = re.compile(r"[A-Za-z0-9+/=]{16,}")
-
 SECRET_SOURCES_ORIGIN = "secret-sources"
+# A registered value becomes an unanchored substring scrub of every later result, so ordinary
+# config a bulk source also supplies (``AWS_REGION=eu-central-1``) must not register: a value
+# registers when its name is secret-named, it has a credential shape, or it is multi-line.
+_MIN_VALUE_CHARS = 8
+# A publisher that knows its value is a credential (the sudo password) may go this low.
+MIN_KNOWN_SECRET_CHARS = 4
+# Under a secret name, a single dictionary word or a lowercase hostname is a setting about the
+# credential (``AUTH_MODE=password``), not the credential; ``*PASSWORD`` names keep any value.
+_PLAIN_WORD_OR_HOST = re.compile(r"[A-Za-z][a-z]*|[a-z0-9-]+(?:\.[a-z0-9-]+)+")
+_PEM_ARMOR = "-----BEGIN "
+_SECRET_LINE = re.compile(r"[A-Za-z0-9+/=]{16,}")
+_SHAPES = Redactor()
+_FORCE = Mode(force=True)
+_EXACT_ONLY = RedactPolicy(enabled=False)
 
-
-@dataclass(frozen=True)
-class _Applied:
-    """A publish not yet classified: the applied ``{name: value}`` map and its length floor."""
-    values: dict[str, str]
-    min_chars: int
-
-
-# (home key, origin) -> its registered exact values, longest first; or, until a scrub first reads it,
-# the applied map. Classifying imports agent.redact, which latches security.redact_secrets at import,
-# and startup publishes from load_hermes_dotenv BEFORE hermes_cli/main.py bridges that setting.
-_VALUES_BY_HOME: dict[tuple[str, str], tuple[str, ...] | _Applied] = {}
+# (home key, origin) -> registered exact forms, longest first.
+_VALUES_BY_HOME: dict[tuple[str, str], tuple[str, ...]] = {}
 _LOCK = threading.Lock()
 
 
 def _worth_registering(name: str, value: str, min_chars: int = _MIN_VALUE_CHARS) -> bool:
-    from agent.redact import (_has_password_keyword, _is_glued_credential_env, _key_has_secret_keyword,
-                              redact_credential_shapes)
-
     stripped = value.strip()
     if len(stripped) < min_chars:
         return False
-    if "\n" in stripped or redact_credential_shapes(stripped, force=True) != stripped:
+    if "\n" in stripped or _SHAPES.redact(stripped, _FORCE) != stripped:
         return True
-    if _has_password_keyword(name) or _is_glued_credential_env(name):  # PGPASSWORD, MYSQL_PWD, SSHPASS
+    if has_password_keyword(name) or is_glued_credential_env(name):
         return True
-    return _key_has_secret_keyword(name) and not _PLAIN_WORD_OR_HOST_RE.fullmatch(stripped)
+    return key_has_secret_keyword(name) and not _PLAIN_WORD_OR_HOST.fullmatch(stripped)
 
 
 def _pem_texts(value: str) -> list[str]:
-    """Every PEM-bearing text in *value*: itself, and each string inside it when it is JSON (a
-    service-account ``private_key`` carries its key as ``\\n``-escaped text, compact or pretty)."""
+    """``value`` and each PEM-bearing string inside it when it is JSON (a service-account key)."""
     texts = [value] if _PEM_ARMOR in value else []
     if _PEM_ARMOR in value and "\\n" in value:
         try:
@@ -102,81 +67,52 @@ def _pem_texts(value: str) -> list[str]:
                 stack.extend(item)
             elif isinstance(item, str) and _PEM_ARMOR in item:
                 texts.append(item)
-                # Some secret stores preserve literal \n inside the decoded JSON string.
-                # A consumer replacing those escapes before printing must not expose key lines.
                 if "\\n" in item:
                     texts.append(item.replace("\\r\\n", "\n").replace("\\n", "\n"))
     return texts
 
 
-def _multiline_fragments(value: str) -> list[str]:
-    """The joined form (what a text input or ``tr -d '\\n'`` leaves) and, for a PEM value (or a JSON
-    value holding one), each body line."""
-    out: list[str] = []
-    if "\n" in value or "\r" in value:
-        joined = value.replace("\r", "").replace("\n", "")
-        if len(joined) >= _MIN_VALUE_CHARS * 2:  # ``us\neu`` -> ``useu`` would scrub ordinary words
-            out.append(joined)
-    for text in _pem_texts(value):
-        out.extend(ln for ln in (raw.strip() for raw in text.splitlines()) if _SECRET_LINE_RE.fullmatch(ln))
-    return out
-
-
-def _exact_forms(applied: _Applied) -> tuple[str, ...]:
+def _exact_forms(values: dict[str, str], min_chars: int) -> tuple[str, ...]:
+    """Each value as printed (stripped, joined lines) and, for a PEM key, each body line, which
+    line-oriented output (``sed -n 2,4p``) leaves on its own. JSON-escaped spellings are matched by
+    the redactor's decoded view."""
     exact: dict[str, None] = {}
-    for name, value in applied.values.items():
-        if _worth_registering(name, value, applied.min_chars):
-            exact[value] = None
-            exact[value.strip()] = None  # what a shell prints after word splitting / echo
-            # How a tool that serialises its result as JSON (MCP, read_file of a .json) carries it.
-            exact[json.dumps(value)[1:-1]] = None
-            exact[json.dumps(value, ensure_ascii=False)[1:-1]] = None
-            exact.update(dict.fromkeys(_multiline_fragments(value)))
-    # Longest first, so a value that is a substring of another never shadows its superstring.
+    for name, value in values.items():
+        if not _worth_registering(name, value, min_chars):
+            continue
+        exact[value] = exact[value.strip()] = None
+        if "\n" in value or "\r" in value:
+            joined = value.replace("\r", "").replace("\n", "")
+            if len(joined) >= _MIN_VALUE_CHARS * 2:  # ``us\neu`` -> ``useu`` would mask ordinary words
+                exact[joined] = None
+        for text in _pem_texts(value):
+            exact.update(dict.fromkeys(ln for ln in (raw.strip() for raw in text.splitlines())
+                                       if _SECRET_LINE.fullmatch(ln)))
     return tuple(sorted(exact, key=len, reverse=True))
 
 
 def publish_secret_source_values(hermes_home: str | Path, values: dict[str, str], *,
                                  origin: str = SECRET_SOURCES_ORIGIN, min_chars: int = _MIN_VALUE_CHARS) -> None:
-    """Replace ``hermes_home``'s values from *origin* with the ones it just applied (classified by the
-    first scrub that reads them, see ``_VALUES_BY_HOME``). Only a publisher whose values are known
-    credentials lowers *min_chars*, to ``MIN_KNOWN_SECRET_CHARS`` at most (see there)."""
+    """Replace ``hermes_home``'s values from ``origin`` with the ones it just applied."""
     from hermes_constants import hermes_home_key
 
     applied = {name: value for name, value in values.items() if isinstance(value, str)}
+    exact = _exact_forms(applied, max(MIN_KNOWN_SECRET_CHARS, min_chars)) if applied else ()
     key = (hermes_home_key(hermes_home), origin)
     with _LOCK:
-        if applied:
-            _VALUES_BY_HOME[key] = _Applied(applied, max(MIN_KNOWN_SECRET_CHARS, min_chars))
-        else:  # revoked or never supplied: unregister, and keep the empty-registry fast path
+        if exact:
+            _VALUES_BY_HOME[key] = exact
+        else:
             _VALUES_BY_HOME.pop(key, None)
 
 
-def _registered(key: tuple[str, str]) -> tuple[str, ...]:
-    entry = _VALUES_BY_HOME.get(key, ())
-    while isinstance(entry, _Applied):
-        exact = _exact_forms(entry)  # outside the lock: the first call imports agent.redact
-        with _LOCK:
-            if _VALUES_BY_HOME.get(key) is entry:  # else a newer publish landed meanwhile: classify that one
-                if exact:
-                    _VALUES_BY_HOME[key] = exact
-                else:
-                    _VALUES_BY_HOME.pop(key, None)
-                return exact
-            entry = _VALUES_BY_HOME.get(key, ())
-    return entry
-
-
 def secret_source_values(home: str) -> list[str]:
-    """Every exact value registered for the home key *home*, from every origin, longest first."""
+    """Every exact value registered for the home key ``home``, from every origin, longest first."""
     if not _VALUES_BY_HOME:
         return []
     with _LOCK:
-        keys = [key for key in _VALUES_BY_HOME if key[0] == home]
-    values = [value for key in keys for value in _registered(key)]
-    if len(keys) > 1:  # longest first across origins too
-        values.sort(key=len, reverse=True)
-    return values
+        values = [v for key, forms in _VALUES_BY_HOME.items() if key[0] == home for v in forms]
+    return sorted(values, key=len, reverse=True)
 
 
 def redact_secret_source_values(text: str) -> str:
@@ -185,7 +121,7 @@ def redact_secret_source_values(text: str) -> str:
         return text
     from hermes_constants import hermes_home_key
 
-    for value in secret_source_values(hermes_home_key()):
-        if value in text:
-            text = text.replace(value, REDACTED_SECRET_SOURCE_VALUE)
-    return text
+    values = secret_source_values(hermes_home_key())
+    if not values:
+        return text
+    return str(Redactor(_EXACT_ONLY, ((v, REDACTED_SECRET_SOURCE_VALUE) for v in values)).redact(text))

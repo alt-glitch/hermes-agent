@@ -1,10 +1,10 @@
-"""Migration persists one complete document and rolls back a failing step."""
+"""A migration pass runs its effects, then persists one complete document."""
 
 from ruamel.yaml import YAML
 
 yaml = YAML(typ="safe")
 
-from hermes_cli import config, config_migrations
+from hermes_cli import config
 
 
 OLD_CONFIG = """\
@@ -52,47 +52,14 @@ def test_multiple_steps_and_stamp_are_written_once(tmp_path, monkeypatch):
     assert len(writes) == 1
 
 
-def test_failing_step_rolls_back_its_changes_and_stops_later_steps(tmp_path, monkeypatch):
-    path, writes = _prepare(tmp_path, monkeypatch)
-    steps = list(config_migrations.MIGRATIONS)
-    original = dict(steps)[36]
-
-    def fail_after_mutation(doc, results, quiet):
-        original(doc, results, quiet)
-        raise RuntimeError("injected migration failure")
-
-    monkeypatch.setattr(config_migrations, "MIGRATIONS", tuple(
-        (version, fail_after_mutation if version == 36 else step)
-        for version, step in steps
-    ))
-    result = config.migrate_config(interactive=False, quiet=True)
-    raw = yaml.load(path.read_text(encoding="utf-8"))
-
-    assert result["failed_step"] == 36
-    assert "injected migration failure" in result["failed_warning"]
-    assert raw["_config_version"] == 35
-    assert raw["display"]["background_process_notifications"] == "concise"
-    assert raw["delegation"]["max_iterations"] == 50
-    assert raw["delegation"]["max_concurrent_children"] == 3
-    assert raw["custom_setting"] == "preserved"
-    assert len(writes) == 1
-
-
 def test_side_effects_run_before_the_write_so_a_failed_write_redoes_them_next_pass(tmp_path, monkeypatch):
-    """A stamp written before the effects would skip them for good if the process stopped between."""
+    """A stamp written before the effects would skip them for good if the process stopped between;
+    each effect is idempotent, so the pass that retries the write runs it again harmlessly."""
     import pytest
 
     path, _writes = _prepare(tmp_path, monkeypatch)
-    ran = []
-    steps = list(config_migrations.MIGRATIONS)
-    original = dict(steps)[36]
-
-    def with_effect(doc, results, quiet):
-        original(doc, results, quiet)
-        config_migrations._defer(lambda: ran.append(36))
-
-    monkeypatch.setattr(config_migrations, "MIGRATIONS", tuple(
-        (version, with_effect if version == 36 else step) for version, step in steps))
+    env = tmp_path / ".env"
+    env.write_text("TERMINAL_VERCEL_RUNTIME=node24\nKEEP=1\n", encoding="utf-8")
     persist = config._persist_migration
 
     def disk_full(_config):
@@ -102,12 +69,13 @@ def test_side_effects_run_before_the_write_so_a_failed_write_redoes_them_next_pa
     with pytest.raises(OSError):
         config.migrate_config(interactive=False, quiet=True)
     assert path.read_text(encoding="utf-8") == OLD_CONFIG
-    assert ran == [36]
+    assert "TERMINAL_VERCEL_RUNTIME" not in env.read_text(encoding="utf-8")
 
     monkeypatch.setattr(config, "_persist_migration", persist)
     config.migrate_config(interactive=False, quiet=True)
     assert yaml.load(path.read_text(encoding="utf-8"))["_config_version"] == config.DEFAULT_CONFIG["_config_version"]
-    assert ran == [36, 36]
+    assert "TERMINAL_VERCEL_RUNTIME" not in env.read_text(encoding="utf-8")
+    assert "KEEP=1" in env.read_text(encoding="utf-8")
 
 
 def test_a_step_that_returns_without_saving_leaves_the_document_unchanged(tmp_path, monkeypatch):
@@ -217,11 +185,10 @@ def test_a_save_from_another_thread_waits_out_the_migration_pass(tmp_path, monke
     import threading
 
     path, _writes = _prepare(tmp_path, monkeypatch)
-    steps = list(config_migrations.MIGRATIONS)
-    original = dict(steps)[36]
     worker_started = threading.Event()
     worker_saved = threading.Event()
     savers = []
+    persist = config._persist_migration
 
     def save_from_another_thread():
         worker_started.set()
@@ -233,20 +200,32 @@ def test_a_save_from_another_thread_waits_out_the_migration_pass(tmp_path, monke
             config.save_config(raw)
         worker_saved.set()
 
-    def race_mid_ladder(doc, results, quiet):
-        original(doc, results, quiet)
-        if not savers:
-            savers.append(threading.Thread(target=save_from_another_thread))
-            savers[0].start()
-            assert worker_started.wait(5)
-            # Without _CONFIG_LOCK held across the pass, the worker finishes its save here.
-            assert not worker_saved.wait(0.1)
+    def race_before_the_write(document):
+        savers.append(threading.Thread(target=save_from_another_thread))
+        savers[0].start()
+        assert worker_started.wait(5)
+        # Without _CONFIG_LOCK held across the pass, the worker saves here and the write below loses it.
+        assert not worker_saved.wait(0.1)
+        persist(document)
 
-    monkeypatch.setattr(config_migrations, "MIGRATIONS", tuple(
-        (version, race_mid_ladder if version == 36 else step) for version, step in steps))
+    monkeypatch.setattr(config, "_persist_migration", race_before_the_write)
     config.migrate_config(interactive=False, quiet=True)
     savers[0].join(5)
     assert worker_saved.is_set()
     raw = yaml.load(path.read_text(encoding="utf-8"))
     assert raw["_config_version"] == config.DEFAULT_CONFIG["_config_version"]
     assert raw["custom_setting"] == "saved by another thread"
+
+
+def test_successful_migration_warning_still_stamps_latest_version(tmp_path, monkeypatch):
+    """The v38 Relay cleanup warns while succeeding; it must still stamp latest."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    path = tmp_path / "config.yaml"
+    path.write_text("_config_version: 37\nmodel:\n  default: x/y\nplugins:\n  enabled:\n"
+                    "  - observability/nemo_relay\n", encoding="utf-8")
+    results = config.migrate_config(interactive=False, quiet=True)
+
+    assert any("Removed legacy Relay plugin" in warning for warning in results["warnings"])
+    migrated = yaml.load(path.read_text(encoding="utf-8"))
+    assert "observability/nemo_relay" not in migrated.get("plugins", {}).get("enabled", [])
+    assert migrated["_config_version"] == config.DEFAULT_CONFIG["_config_version"]

@@ -1,6 +1,6 @@
 """Secret detection for URLs a tool is about to open (browser_navigate, web_extract).
 
-``agent.redact._PREFIX_RE`` was built to mask key-shaped text, where an over-match costs a masked
+The vendor token grammars were built to mask key-shaped text, where an over-match costs a masked
 word. As a URL blocklist an over-match refuses a public page: a news slug such as
 ``/sk-hynix-to-build-new-fab`` reads as an ``sk-`` key (#164266). The guard runs main's check on
 the whole URL string (scheme, userinfo, host, port, query and fragment included) and excuses
@@ -23,6 +23,7 @@ from agent import redact_secret_sources as _sources
 from agent import redact_vault_values as _vault
 from agent import secret_scope
 from hermes_cli.profile_env import load_env_file
+from hermes_core.redact.vocab import GENERIC_SK, trailing_guard, vendor_matcher
 
 # ``scheme://authority`` (group 1) then the path: the authority ends at ``/``, ``?`` or
 # ``#`` (urlsplit's split, which reads a ``\`` as authority so ``…\@host`` counts as userinfo) and
@@ -113,6 +114,12 @@ class _HeldSecrets:
 
 
 @functools.lru_cache(maxsize=4)
+def _prefix_re(patterns: tuple[str, ...]) -> re.Pattern[str]:
+    """Every grammar, refusing a token glued to an identifier by ``-``/``_`` (``scikit-learn``)."""
+    return re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(f"(?:{p}){trailing_guard(p)}" for p in patterns) + r")")
+
+
+@functools.lru_cache(maxsize=4)
 def _strict_matchers(patterns: tuple) -> tuple[re.Pattern[str], dict[str, tuple[re.Pattern[str], ...]]]:
     """A zero-width matcher at every position a strict pattern match begins (group 1 = that
     match), so one scan finds matches nested inside or overlapping one another, plus each pattern
@@ -121,20 +128,20 @@ def _strict_matchers(patterns: tuple) -> tuple[re.Pattern[str], dict[str, tuple[
     start's group alone yields the furthest end."""
     alone: dict[str, list[re.Pattern[str]]] = {}
     for pattern in patterns:
-        alone.setdefault(pattern[0], []).append(redact._compile_prefix_sub_matcher([pattern]))
-    starts = re.compile(f"(?=({redact._compile_prefix_sub_matcher(list(patterns)).pattern}))")
+        alone.setdefault(pattern[0], []).append(vendor_matcher((pattern,)))
+    starts = re.compile(f"(?=({vendor_matcher(patterns).pattern}))")
     return starts, {c: tuple(group) for c, group in alone.items()}
 
 
 def _strict_patterns() -> tuple:
     """Every pattern but the built-in generic ``sk-`` one (by identity, so a new ``sk-…`` family
     pattern stays strict); plugin patterns always stay strict."""
-    builtin = [p for p in redact._PREFIX_PATTERNS if p != redact._GENERIC_SK_PATTERN]
+    builtin = [p for p in redact._PREFIX_PATTERNS if p != GENERIC_SK]
     return tuple(builtin + redact._plugin_patterns())  # read at call time: plugins extend the set
 
 
 def _form_carries_secret(url: str, held: _HeldSecrets) -> bool:
-    matches = list(redact._PREFIX_RE.finditer(url))  # read at call time: plugins extend the set
+    matches = list(_prefix_re((*redact._PREFIX_PATTERNS, *redact._plugin_patterns())).finditer(url))
     if not matches:
         return False
     head = _URL_HEAD_RE.match(url)
@@ -155,7 +162,7 @@ def _form_carries_secret(url: str, held: _HeldSecrets) -> bool:
     def excused(m: re.Match) -> bool:
         token = m.group(1)
         if not (lo <= m.start(1) and m.end(1) <= hi and _slug_body(token, url[m.end(1):m.end(1) + 1])
-                and re.fullmatch(redact._GENERIC_SK_PATTERN, token)):
+                and re.fullmatch(GENERIC_SK, token)):
             return False
         before_end = bisect.bisect_left(starts, m.end(1))
         return (before_end == 0 or reach[before_end - 1] <= m.start(1)) and not held.found_in(token)
