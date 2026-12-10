@@ -3,6 +3,8 @@
 - `db`: `Database`, one file: its writer connection, its schema, the typed busy outcome.
 - `records`: typed rows (`SessionRecord`, `MessageRecord`, `UsageDelta`, `StoredSession`).
 - `sessions`: `SessionStore` over `state.db` (`open_state(home_path)`): create, append, load.
+- `catalog`: conversations as clients list, read, search, rename, delete and branch them.
+- `admissions`: the request ledger: each user input is admitted once by its request id.
 - `schema/`: the DDL of each file, as data.
 """
 

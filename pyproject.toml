@@ -21,6 +21,7 @@ dependencies = [
   # The C parser where a wheel exists (config.yaml loads ~10x faster); elsewhere the pure one.
   "ruamel.yaml.clib==0.2.15; platform_python_implementation == 'CPython' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine in 'x86_64 aarch64 i686') or (sys_platform == 'win32' and platform_machine in 'AMD64 x86'))",
   "snowballstemmer==3.1.1",
+  "websockets==15.0.1",  # the WebSocket transport of hermes.rpc (desktop, dashboard); stdlib has none
 ]
 
 [project.scripts]

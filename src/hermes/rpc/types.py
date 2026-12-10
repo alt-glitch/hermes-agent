@@ -1,0 +1,405 @@
+"""The values that cross the wire: ids, sessions, messages, prompts, settings records.
+
+Every type is a frozen dataclass, a `Literal`, or a `NewType` over `str`; the method table
+(`methods`) and the event union (`events`) are built from them, and the TypeScript package
+`packages/wire` is generated from the same definitions. Field names are the JSON keys.
+
+Identity is carried, never rebuilt from content: a message has one `MessageId` from the moment it
+starts streaming to its stored row; a user message's id is the `RequestId` the client minted when
+the user pressed Enter; a tool call has one `ToolCallId` from the model's request to its result.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal, NewType
+
+from hermes.rpc._codec import Json
+
+SessionId = NewType("SessionId", str)
+"""A conversation. Stable for its life: the server resolves it to the stored row that holds the
+conversation's current tip, so a compression that continues it in a new row keeps this id."""
+MessageId = NewType("MessageId", str)
+"""One transcript row, from its first streamed delta to its stored row."""
+RequestId = NewType("RequestId", str)
+"""Minted by the client for each user action that changes state (Enter, branch, run command).
+The server stores it with the session; sending the same id again, at any delay, returns the first
+answer and never runs the action twice."""
+TurnId = NewType("TurnId", str)
+ToolCallId = NewType("ToolCallId", str)
+PromptId = NewType("PromptId", str)
+"""A question the agent asked the user (approval, clarify, secret) and is waiting on."""
+AttachmentId = NewType("AttachmentId", str)
+Cursor = NewType("Cursor", str)
+"""An opaque page position returned by a list method; pass it back to get the next page."""
+Epoch = NewType("Epoch", str)
+"""The identity of one server process. Event sequence numbers count within an epoch."""
+CronJobId = NewType("CronJobId", str)
+
+type Role = Literal["user", "assistant", "tool", "system"]
+type BusyMode = Literal["queue", "steer", "interrupt"]
+"""What a send does while a turn runs: wait for it, join it at its next tool boundary, or stop it
+and run next."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    reasoning_tokens: int = 0
+    api_calls: int = 0
+    cost_usd: float | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelChoice:
+    provider: str
+    model: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Session:
+    """A conversation as the session list and its header show it."""
+
+    id: SessionId
+    title: str | None
+    source: str
+    """Where it started: "cli", "tui", "desktop", "telegram", "cron", ..."""
+    model: str | None
+    provider: str | None
+    started_at: float
+    last_active_at: float
+    message_count: int
+    preview: str
+    """The start of the first user message, for a list row without a title."""
+    pinned: bool = False
+    archived: bool = False
+    parent: SessionId | None = None
+    """The session this one was branched from."""
+    cwd: str | None = None
+    usage: Usage = field(default_factory=Usage)
+    ended: bool = False
+
+
+# Message parts. A stored row maps to one message; its parts keep the order the model gave them.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TextPart:
+    kind: Literal["text"] = "text"
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReasoningPart:
+    kind: Literal["reasoning"] = "reasoning"
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolCallPart:
+    kind: Literal["tool_call"] = "tool_call"
+    call: ToolCallId
+    name: str
+    arguments: str
+    """The arguments as the model sent them (a JSON object in text)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolResultPart:
+    kind: Literal["tool_result"] = "tool_result"
+    call: ToolCallId
+    name: str
+    content: str
+    is_error: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AttachmentPart:
+    kind: Literal["attachment"] = "attachment"
+    attachment: AttachmentId
+    name: str
+    mime: str
+
+
+type Part = TextPart | ReasoningPart | ToolCallPart | ToolResultPart | AttachmentPart
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Message:
+    """One stored transcript row. Assistant rows hold reasoning, text and tool calls; each tool
+    result is its own `tool` row whose `ToolResultPart.call` names the call it answers."""
+
+    id: MessageId
+    role: Role
+    parts: tuple[Part, ...]
+    created_at: float
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Attachment:
+    id: AttachmentId
+    name: str
+    mime: str
+    size: int
+
+
+# Questions the agent asks the user mid-turn. They arrive as `prompt.opened` events and are
+# answered with `turn.respond`; `prompt.closed` retires them, whoever answered.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ApprovalPrompt:
+    """A tool call that needs the user's permission (a dangerous command, a write outside the
+    workspace)."""
+
+    kind: Literal["approval"] = "approval"
+    id: PromptId
+    turn: TurnId
+    call: ToolCallId | None
+    title: str
+    detail: str
+    """What will run, e.g. the command line."""
+    choices: tuple[ApprovalDecision, ...] = ("once", "session", "always", "deny")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClarifyPrompt:
+    kind: Literal["clarify"] = "clarify"
+    id: PromptId
+    turn: TurnId
+    question: str
+    choices: tuple[str, ...] = ()
+    """Suggested answers; the user may also type a free answer."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SecretPrompt:
+    """The agent needs a credential (an API key, a sudo password) that is never written to the
+    transcript."""
+
+    kind: Literal["secret"] = "secret"
+    id: PromptId
+    turn: TurnId
+    name: str
+    description: str
+
+
+type Prompt = ApprovalPrompt | ClarifyPrompt | SecretPrompt
+
+type ApprovalDecision = Literal["once", "session", "always", "deny"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ApprovalAnswer:
+    kind: Literal["approval"] = "approval"
+    decision: ApprovalDecision
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClarifyAnswer:
+    kind: Literal["clarify"] = "clarify"
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SecretAnswer:
+    kind: Literal["secret"] = "secret"
+    value: str | None
+    """None declines."""
+
+
+type Answer = ApprovalAnswer | ClarifyAnswer | SecretAnswer
+
+
+# Live state of a session: what a client that just followed it needs to draw the turn in flight.
+
+
+type ToolStatus = Literal["running", "done", "error"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LiveTool:
+    call: ToolCallId
+    message: MessageId
+    """The assistant message that made the call."""
+    name: str
+    arguments: str
+    status: ToolStatus
+    progress: str = ""
+    """The latest progress line the tool reported."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LiveMessage:
+    """An assistant message still streaming: its text and reasoning so far."""
+
+    id: MessageId
+    text: str = ""
+    reasoning: str = ""
+
+
+type TurnPhase = Literal["requesting", "tools", "compressing"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LiveTurn:
+    id: TurnId
+    request: RequestId
+    started_at: float
+    phase: TurnPhase
+    messages: tuple[LiveMessage, ...] = ()
+    """The turn's assistant messages not yet stored, in order."""
+    tools: tuple[LiveTool, ...] = ()
+    """The turn's tool calls so far, finished ones included."""
+    stopping: bool = False
+    """An interrupt was accepted and the turn is winding down."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class QueuedInput:
+    request: RequestId
+    text: str
+    mode: BusyMode
+    attachments: tuple[Attachment, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LiveState:
+    """Everything about a session that is not in its stored transcript."""
+
+    session: SessionId
+    turn: LiveTurn | None
+    """The running turn, or None when the session is idle."""
+    queue: tuple[QueuedInput, ...] = ()
+    """Inputs waiting for the next turn, in the order they will run."""
+    prompts: tuple[Prompt, ...] = ()
+    """Questions waiting for an answer."""
+    last_message: MessageId | None = None
+    """The newest stored message; transcript pages up to it are complete."""
+
+
+# Settings records.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelEntry:
+    id: str
+    name: str
+    context_length: int | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderEntry:
+    id: str
+    name: str
+    configured: bool
+    """Credentials for it are present."""
+    models: tuple[ModelEntry, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConfigField:
+    key: str
+    """Dotted path, e.g. "display.streaming"."""
+    type: Literal["string", "integer", "number", "boolean", "list", "mapping", "any"]
+    default: Json
+    secret: bool = False
+    """Stored in `.env`, never in config.yaml; its value is never sent to a client."""
+    description: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SecretEntry:
+    name: str
+    present: bool
+    hint: str = ""
+    """The last four characters, when present."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Profile:
+    name: str
+    path: str
+    active: bool
+    """The profile new commands use (the sticky default)."""
+    model: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Skill:
+    name: str
+    category: str
+    description: str
+    enabled: bool
+    source: Literal["bundled", "user", "hub", "plugin"] = "user"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Toolset:
+    name: str
+    description: str
+    enabled: bool
+    tools: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CronJob:
+    id: CronJobId
+    name: str
+    schedule: str
+    """A cron expression or an interval such as "every 30m"."""
+    prompt: str
+    enabled: bool
+    next_run_at: float | None = None
+    last_run_at: float | None = None
+    last_status: Literal["ok", "error", "running"] | None = None
+    deliver: str = "local"
+    """Where results go: "local", "origin", or a platform name."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class KanbanTask:
+    id: str
+    title: str
+    status: str
+    body: str = ""
+    assignee: str | None = None
+    updated_at: float | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlatformStatus:
+    name: str
+    """"telegram", "discord", "slack", ..."""
+    state: Literal["connected", "connecting", "disconnected", "error", "disabled"]
+    detail: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Command:
+    """A slash command as the composer completes it."""
+
+    name: str
+    description: str
+    aliases: tuple[str, ...] = ()
+    args: str = ""
+    """Argument hint, e.g. "[name]"."""
+    category: str = ""
+    runs: Literal["server", "client"] = "server"
+    """"client" commands are drawn by the client itself (e.g. /clear-screen); the rest go to
+    `commands.run`."""
+
+
+type SearchRole = Literal["user", "assistant", "tool"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SearchHit:
+    session: Session
+    message: MessageId
+    role: SearchRole
+    snippet: str
+    """Matched text with the hit wrapped in `>>>` and `<<<`."""
+    at: float
+
