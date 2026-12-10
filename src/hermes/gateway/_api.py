@@ -54,7 +54,10 @@ class ApiSettings:
     max_runs: int = 10
 
     @classmethod
-    def parse(cls, tree: Mapping[str, Any], environ: Mapping[str, str]) -> ApiSettings | None:
+    def parse(cls, tree: Mapping[str, Any], environ: Mapping[str, str], *, profile: str = "default"
+              ) -> ApiSettings | None:
+        """None without a usable key. The advertised model is `model_name`, else the profile's
+        name (a named profile), else `hermes-agent`, as `main` names it."""
         from hermes.gateway.config import _block, _mapping
 
         block = _block(tree, "api_server") or {}
@@ -73,7 +76,8 @@ class ApiSettings:
             port, runs = 8642, 10
         return cls(key=key, host=str(extra.get("host") or environ.get("API_SERVER_HOST") or "127.0.0.1"),
                    port=port, model=str(extra.get("model_name") or environ.get("API_SERVER_MODEL_NAME")
-                                        or "hermes-agent"), max_runs=runs)
+                                        or (profile if profile not in ("default", "custom", "") else "hermes-agent")),
+                   max_runs=runs)
 
 
 def usable(key: str) -> bool:

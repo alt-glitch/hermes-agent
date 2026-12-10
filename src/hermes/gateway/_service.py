@@ -122,8 +122,10 @@ def install(home: Home, environ: Mapping[str, str], *, force: bool, start_now: b
 
 def uninstall(home: Home, environ: Mapping[str, str], *, keep_running: bool) -> int:
     path, name = unit_path(home, environ), unit_name(home, environ)
-    if not path.exists():
-        print("✗ Gateway service is not installed")
+    if not path.exists():   # `main` says so too, after asking systemd to forget it
+        systemctl(environ, "disable", name)
+        systemctl(environ, "daemon-reload")
+        print("✓ User service uninstalled")
         return 0
     systemctl(environ, "disable", name)
     if keep_running:
@@ -132,6 +134,7 @@ def uninstall(home: Home, environ: Mapping[str, str], *, keep_running: bool) -> 
     systemctl(environ, "stop", name)
     path.unlink()
     systemctl(environ, "daemon-reload")
-    print("✓ Service uninstalled")
+    print(f"✓ Removed {path}")
+    print("✓ User service uninstalled")
     return 0
 
