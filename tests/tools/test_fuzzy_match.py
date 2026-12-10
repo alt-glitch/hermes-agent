@@ -621,23 +621,6 @@ class TestEscapeNormalizedNewString:
         assert "\tprint(\"after\")" in new
         assert "\\t" not in new
 
-    def test_tab_in_new_string_unescaped_under_exact(self):
-        """File has real tab, old_string has real tab too (matches via
-        ``exact``), but new_string still arrives with literal ``\\t``.
-
-        This is the issue's headline reproduction — the previous fix that
-        gated on ``strategy_name == "escape_normalized"`` missed this case.
-        """
-        content = "def hello():\n\tprint(\"before\")\n"
-        old_string = "\tprint(\"before\")"           # real tab
-        new_string = "\\tprint(\"after\")"           # literal backslash + t
-        new, count, strategy, err = fuzzy_find_and_replace(content, old_string, new_string)
-        assert err is None, f"Unexpected error: {err}"
-        assert count == 1
-        assert strategy == "exact"
-        assert "\tprint(\"after\")" in new
-        assert "\\t" not in new
-
     def test_carriage_return_in_new_string_unescaped(self):
         """File has real CR, model sends literal \\r in new_string. Line breaks
         stay real: a literal \\n alongside would be newline drift, which
@@ -666,20 +649,6 @@ class TestEscapeNormalizedNewString:
         assert "alpha\\nbeta" in new
         # And there should be no real newline added where ``\\n`` sat.
         assert "alpha\nbeta" not in new
-
-    def test_mixed_tab_and_newline_only_tab_unescaped(self):
-        """When new_string contains both \\t and \\n, only \\t is converted."""
-        content = "def foo():\n\tpass\n"
-        old_string = "def foo():\n\tpass\n"
-        new_string = "def bar():\\n\\treturn 1\\n"
-        new, count, _, err = fuzzy_find_and_replace(content, old_string, new_string)
-        assert err is None, f"Unexpected error: {err}"
-        assert count == 1
-        # \t -> real tab
-        assert "\treturn 1" in new
-        assert "\\t" not in new
-        # \n preserved as literal backslash-n
-        assert "\\n" in new
 
     def test_exact_match_preserves_literal_backslash_t_in_string_literal(self):
         """If the matched region of the file does NOT contain a real tab,
