@@ -109,11 +109,43 @@ def _home(invocation: Invocation, environ: Mapping[str, str]) -> Home:
     sticky = not (_gateway_supervised(invocation.argv, environ) or "--ssh-session-token-file" in invocation.argv)
     try:
         home = homes.resolve(environ, invocation.profile, sticky=sticky)
-    except (homes.InvalidProfileName, homes.ProfileMissing) as refused:
+    except homes.ProfileMissing as missing:
+        if not (missing.from_sticky and _recovers_from_stale_sticky(invocation)):
+            sys.stderr.write(f"Error: {missing}\n")
+            raise _Exit(1) from None
+        sys.stderr.write(f"Warning: saved profile '{missing.profile}' no longer exists; "
+                         "running this recovery command in the default profile.\n")
+        home = homes.resolve(environ, "default", sticky=False)
+    except homes.InvalidProfileName as refused:
         sys.stderr.write(f"Error: {refused}\n")
         raise _Exit(1) from None
     homes.set_process_home(home)
     return home
+
+
+def _recovers_from_stale_sticky(invocation: Invocation) -> bool:
+    """The ways out of a sticky profile that was deleted, which must still run (in the default
+    profile): `profile list`, `profile use default`, and an `uninstall` that keeps user data."""
+    if invocation.command_word is None:
+        return False
+    words = list(invocation.rest[invocation.rest.index(invocation.command_word):])
+    if words[:2] == ["profile", "list"]:
+        return True
+    if words[:2] == ["profile", "use"]:
+        return len(words) > 2 and words[2].casefold() == "default"
+    if words[:1] != ["uninstall"]:
+        return False
+    from hermes.cli.parser import node
+    from hermes.cli.spec import Arg
+
+    options = [f for a in node(("uninstall",)).arguments if isinstance(a, Arg) for f in a.flags if f.startswith("--")]
+    for word in words[1:]:
+        flag = word.partition("=")[0]
+        if word.startswith("--") and len(flag) > 2:
+            named = [o for o in options if o == flag] or [o for o in options if o.startswith(flag)]
+            if len(named) != 1 or named[0] in ("--data", "--full"):
+                return False  # wipes user data, or argparse would refuse the abbreviation
+    return True
 
 
 def _gateway_supervised(argv: tuple[str, ...], environ: Mapping[str, str]) -> bool:
