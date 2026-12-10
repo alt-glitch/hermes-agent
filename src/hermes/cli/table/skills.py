@@ -50,6 +50,7 @@ NODES = (
     )),
     C(('skills', 'list'),
       help='List installed skills',
+      handler='hermes.cli.commands.skills:list_skills',
       arguments=(
         A('--source', default='all', choices=['all', 'hub', 'builtin', 'local']),
         A('--enabled-only', action='store_true', help='Hide disabled skills. Use with -p <profile> to see exactly which skills will load for that profile.'),
