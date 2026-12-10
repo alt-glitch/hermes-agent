@@ -610,6 +610,9 @@ export class App {
     }
     const text = this.draft.text()
     if (text.trim() === '') return
+    const shown = [...this.draft.view()]
+    const display = shown.map(u => (typeof u === 'string' ? u : u.label)).join('')
+    const pastes = shown.flatMap(u => (typeof u === 'string' ? [] : [u.text]))
     this.draft.clear()
     this.history.add(text)
     this.scroll = 0
@@ -617,10 +620,14 @@ export class App {
       void runSlash(this, text)
       return
     }
-    void this.send(text)
+    void this.send(text, shown.some(u => typeof u !== 'string') ? display : null, pastes)
   }
 
-  private async send(text: string): Promise<void> {
+  private async send(
+    text: string,
+    display: string | null = null,
+    pastes: readonly string[] = [],
+  ): Promise<void> {
     const session = this.session
     if (session === null) {
       this.transcript.note(
@@ -632,7 +639,7 @@ export class App {
     }
     const request = newRequestId()
     const running = busy(this.turn)
-    this.transcript.submit(request, text)
+    this.transcript.submit(request, text, display, pastes)
     if (!running) {
       this.move({ m: 'send', request, at: Date.now() })
       this.provisionalTitle = text.split('\n')[0] ?? text
@@ -735,7 +742,8 @@ export class App {
     this.prompts.answered(prompt.id)
     if (!cancelled) {
       const lines = prompt.questions.map(q => `${q.question} → ${ui.answers.get(q.id) ?? '(skipped)'}`)
-      this.transcript.note('system', lines.join('\n'))
+      const owner = prompt.call === null ? null : this.transcript.rowOfCall(prompt.call)
+      this.transcript.note('clarify', lines.join('\n'), undefined, owner ?? undefined)
     }
     this.syncPromptUi()
     await this.backend.client

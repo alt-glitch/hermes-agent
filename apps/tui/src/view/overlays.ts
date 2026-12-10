@@ -116,7 +116,10 @@ export function clarifyPanel(theme: Theme, state: ClarifyState, width: number): 
     })
   })
   const last = state.question === count - 1
-  const hint = `${state.answers.size}/${count} answered · ↑/↓ select · Enter ${last ? 'confirm and continue' : 'lock answer'} · Tab/Shift+Tab switch question · Esc/Ctrl+C cancel`
+  const hint =
+    state.typing !== null
+      ? `${state.answers.size}/${count} answered · Enter ${last ? 'confirm and continue' : 'lock answer'} · Esc back`
+      : `${state.answers.size}/${count} answered · ↑/↓ select · Enter ${last ? 'confirm and continue' : 'lock answer'} · Tab/Shift+Tab switch question · Esc/Ctrl+C cancel`
   out.push(...wrap([s(hint, { fg: theme.muted })], width).map(w => w.spans.slice()))
   return out
 }

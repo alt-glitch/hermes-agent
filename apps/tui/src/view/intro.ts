@@ -207,4 +207,3 @@ export function sessionPanel(theme: Theme, facts: IntroFacts, width: number): Li
     [],
   ]
 }
-

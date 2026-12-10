@@ -60,6 +60,7 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   // A running tool's spinner: one braille frame between the bullet and the label.
   [/● [\u2800-\u28ff] (?=\S)/g, '● <spin> '],
   // Main counts reasoning tokens from what had arrived when it drew the row.
+  [/~(\d+|<n>) tokens {2,}/g, '~<n> tokens  '],
   [/~\d+ tokens/g, '~<n> tokens'],
 ]
 

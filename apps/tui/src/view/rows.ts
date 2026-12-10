@@ -38,12 +38,42 @@ function gutter(first: Span[], width: number, body: Line[]): Line[] {
   return body.map((line, i) => [...(i === 0 ? first : [pad]), ...line])
 }
 
-function userLines(row: Extract<Row, { kind: 'user' }>, ctx: RowContext, first: boolean): Line[] {
+/** A prompt: `───` before it unless it is the first, `❯ text`, and a fold line per paste it carried. */
+function promptLines(text: string, pastes: readonly string[], ctx: RowContext, first: boolean): Line[] {
   const t = ctx.theme
-  const body = wrap([s(row.text, { fg: t.label })], Math.max(20, ctx.width - 2)).map(w => w.spans.slice())
+  const body = text
+    .split('\n')
+    .flatMap(line => wrap([s(line, { fg: t.label })], Math.max(20, ctx.width - 2)).map(w => w.spans.slice()))
+  pastes.forEach((paste, i) => {
+    const lines = paste.split('\n').length
+    body.push([
+      s(`▸ Pasted text #${i + 1}`, { fg: t.accent, bold: true }),
+      s(` ${lines} lines · click or Ctrl+P to show`, { fg: t.muted }),
+    ])
+  })
   const lines = gutter([s(`${t.promptGlyph} `, { fg: t.label, bold: true })], ctx.width, body)
   const separator: Line[] = first ? [] : [[], [s('───', { fg: t.border })]]
   return [...separator, [], ...lines, []]
+}
+
+function userLines(row: Extract<Row, { kind: 'user' }>, ctx: RowContext, first: boolean): Line[] {
+  return promptLines(row.display ?? row.text, row.pastes, ctx, first)
+}
+
+/** A clarify answered here, as main records it: a folded `Clarify("N questions")` call, then the answers as a prompt. */
+function clarifyLines(row: Extract<Row, { kind: 'note' }>, ctx: RowContext, first: boolean): Line[] {
+  const t = ctx.theme
+  const rail: Style = { fg: t.muted, dim: true }
+  const count = row.text.split('\n').length
+  return [
+    [s('└─ ', rail), s('▾ ', { fg: t.accent, dim: true }), s('Tool calls (1)', rail)],
+    [
+      s('  └─ ', rail),
+      s('● ', { fg: t.accent }),
+      s(`Clarify("${count} question${count === 1 ? '' : 's'}")`, { fg: t.text }),
+    ],
+    ...promptLines(row.text, [], ctx, first),
+  ]
 }
 
 function toolPanel(tools: readonly ToolCall[], ctx: RowContext): Line[] {
@@ -139,6 +169,11 @@ function groupAt(row: Row, ctx: RowContext, side: 'start' | 'end'): string {
   return text ? 'text' : 'trail'
 }
 
+/** A user prompt, or the answers to a clarify recorded as one. */
+function promptLike(r: Row | undefined): boolean {
+  return r?.kind === 'user' || (r?.kind === 'note' && r.tone === 'clarify')
+}
+
 /** Lines of all rows, top to bottom, cached per row. */
 export class RowsView {
   private cache = new Map<string, { key: string; lines: Line[] }>()
@@ -151,9 +186,9 @@ export class RowsView {
     for (const row of rows) {
       // Notes always stand apart; other rows when the kind of block changes (a prompt has its own).
       const gap =
-        row.kind === 'note' ||
+        (row.kind === 'note' && row.tone !== 'clarify') ||
         (previous !== undefined &&
-          previous.kind !== 'user' &&
+          !promptLike(previous) &&
           groupAt(previous, ctx, 'end') !== groupAt(row, ctx, 'start'))
       const key = this.keyOf(row, ctx, !seenUser, gap)
       const hit = this.cache.get(row.id)
@@ -161,9 +196,10 @@ export class RowsView {
       if (hit !== undefined && hit.key === key) lines = hit.lines
       else if (row.kind === 'user') lines = userLines(row, ctx, !seenUser)
       else if (row.kind === 'assistant') lines = assistantLines(row, ctx, gap)
+      else if (row.tone === 'clarify') lines = clarifyLines(row, ctx, !seenUser)
       else lines = noteLines(row, ctx, gap)
       next.set(row.id, { key, lines })
-      if (row.kind === 'user') seenUser = true
+      if (promptLike(row)) seenUser = true
       out.push(...lines)
       if (lines.length > 0) previous = row // a row that draws nothing does not separate its neighbours
     }

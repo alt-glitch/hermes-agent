@@ -31,6 +31,10 @@ export interface UserRow {
   readonly text: string
   /** Drawn at Enter; the backend has not admitted it yet. */
   readonly pending: boolean
+  /** How the composer showed it (paste chips as labels), when this process sent it. */
+  readonly display: string | null
+  /** The texts of the pastes it carried, in order (each gets a foldable section). */
+  readonly pastes: readonly string[]
 }
 
 export interface AssistantRow {
@@ -49,7 +53,7 @@ export interface AssistantRow {
 export interface NoteRow {
   readonly kind: 'note'
   readonly id: string
-  readonly tone: 'slash' | 'system' | 'error' | 'warn' | 'failure' | 'panel'
+  readonly tone: 'slash' | 'system' | 'error' | 'warn' | 'failure' | 'panel' | 'clarify'
   readonly text: string
   /** A boxed panel (`/help`): sections of `[key, value]` rows under a title (`text`). */
   readonly sections?: readonly {
@@ -108,7 +112,10 @@ function write(chars: string[], held: Map<number, string>, offset: number, text:
 
 export class Transcript {
   private readonly order: string[] = []
-  private readonly users = new Map<string, { text: string; pending: boolean }>()
+  private readonly users = new Map<
+    string,
+    { text: string; pending: boolean; display: string | null; pastes: readonly string[] }
+  >()
   private readonly assistants = new Map<string, Assistant>()
   private readonly notes = new Map<string, NoteRow>()
   private readonly calls = new Map<string, ToolCall>()
@@ -127,10 +134,10 @@ export class Transcript {
   }
 
   /** The row drawn when the user presses Enter, under the request id the send will carry. */
-  submit(request: string, text: string): void {
+  submit(request: string, text: string, display: string | null = null, pastes: readonly string[] = []): void {
     if (this.users.has(request)) return
     this.place(request)
-    this.users.set(request, { text, pending: true })
+    this.users.set(request, { text, pending: true, display, pastes })
     this.version += 1
   }
 
@@ -143,10 +150,13 @@ export class Transcript {
     this.version += 1
   }
 
-  note(tone: NoteRow['tone'], text: string, sections?: NoteRow['sections']): string {
+  /** A client line; `before` puts it ahead of that row (else at the end). */
+  note(tone: NoteRow['tone'], text: string, sections?: NoteRow['sections'], before?: string): string {
     this.noteSeq += 1
     const id = `note:${this.noteSeq}`
-    this.order.push(id)
+    const at = before === undefined ? -1 : this.order.indexOf(before)
+    if (at >= 0) this.order.splice(at, 0, id)
+    else this.order.push(id)
     this.notes.set(
       id,
       sections === undefined ? { kind: 'note', id, tone, text } : { kind: 'note', id, tone, text, sections },
@@ -305,7 +315,15 @@ export class Transcript {
     if (message.role === 'user') {
       const text = message.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')
       this.place(message.id)
-      this.users.set(message.id, { text, pending: false })
+      const local = this.users.get(message.id)
+      // The way this process drew it stays while it is the same text.
+      const keep = local !== undefined && local.text === text
+      this.users.set(message.id, {
+        text,
+        pending: false,
+        display: keep ? local.display : null,
+        pastes: keep ? local.pastes : [],
+      })
       return
     }
     if (message.role === 'tool') {
@@ -420,6 +438,14 @@ export class Transcript {
     this.version += 1
   }
 
+  /** The row that made tool call `call` (the newest call with that id). */
+  rowOfCall(call: ToolCallId): string | null {
+    const key = this.latest.get(call)
+    if (key === undefined) return null
+    for (const [id, row] of this.assistants) if (row.tools.includes(key)) return id
+    return null
+  }
+
   turn(id: TurnId): TurnInfo | undefined {
     return this.turnInfo.get(id)
   }
@@ -438,7 +464,14 @@ export class Transcript {
     for (const id of this.order) {
       const user = this.users.get(id)
       if (user !== undefined) {
-        out.push({ kind: 'user', id, text: user.text, pending: user.pending })
+        out.push({
+          kind: 'user',
+          id,
+          text: user.text,
+          pending: user.pending,
+          display: user.display,
+          pastes: user.pastes,
+        })
         continue
       }
       const note = this.notes.get(id)

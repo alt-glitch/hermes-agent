@@ -54,13 +54,11 @@ function asText(value: unknown): string | null {
 
 function preview(name: string, args: Record<string, unknown>): string {
   if (name === 'clarify') {
+    // The first question labels the call, however many were asked.
     const questions = Array.isArray(args['questions']) ? args['questions'] : []
-    if (questions.length === 1) {
-      const first: unknown = questions[0]
-      if (typeof first === 'object' && first !== null)
-        return asText((first as Record<string, unknown>)['question']) ?? ''
-    }
-    if (questions.length > 1) return `${questions.length} questions`
+    const first: unknown = questions[0]
+    if (typeof first === 'object' && first !== null)
+      return asText((first as Record<string, unknown>)['question']) ?? ''
     return asText(args['question']) ?? ''
   }
   for (const key of MAIN_ARGUMENT[name] ?? []) {

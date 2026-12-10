@@ -170,7 +170,9 @@ export function statusRule(theme: Theme, facts: StatusFacts, cols: number, home:
   if (rightWidth === 0) return left
   const used = textWidth(left.map(x => x.text).join(''))
   const right = truncate(rightLabel, rightWidth)
-  const fill = Math.max(1, width - used - 3 - textWidth(right))
+  // A title's trailing pad cell falls past the edge, as in main: the fill keeps that cell.
+  const titled = facts.title !== null && facts.title !== ''
+  const fill = Math.max(1, width - used - 2 - textWidth(right) + (titled ? 1 : 0))
   const rightStyle: Style =
     facts.title !== null && facts.title !== '' ? { fg: theme.accent, bold: true } : { fg: theme.label }
   return [...left, s(' '.repeat(fill)), s('─ ', { fg: theme.border }), s(right, rightStyle)]
@@ -247,4 +249,3 @@ export function scrollbar(theme: Theme, viewport: number, total: number, offsetF
     y >= start && y < start + thumb ? s('┃', { fg: theme.scrollThumb }) : s('│', { fg: theme.scrollTrack }),
   )
 }
-

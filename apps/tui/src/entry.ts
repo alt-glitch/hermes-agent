@@ -53,8 +53,9 @@ function main(): void {
       exit(code)
     })
   }
-  app.start()
+  // The backend's start (~150 ms of Python) overlaps the first paint.
   backend.start()
+  app.start()
 }
 
 main()
