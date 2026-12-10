@@ -27,9 +27,12 @@ import type {
 import { invoke, out, path, profileId, push, send } from './define.ts'
 import { editChannels } from './features/edit.ts'
 import { powerChannels } from './features/power.ts'
+import { fsChannels } from './features/fs.ts'
+import { gitChannels } from './features/git.ts'
 import { preferencesChannels } from './features/preferences.ts'
 import { connectionsChannels } from './features/connections.ts'
 import { runtimeChannels } from './features/runtime.ts'
+import { terminalChannels } from './features/terminal.ts'
 import { windowChannels } from './features/windows.ts'
 
 const fileFilters = s.optional(
@@ -160,6 +163,9 @@ export const channels = {
   ...powerChannels,
   ...windowChannels,
   ...connectionsChannels,
+  ...terminalChannels,
+  ...gitChannels,
+  ...fsChannels,
 } as const
 
 export type Channels = typeof channels

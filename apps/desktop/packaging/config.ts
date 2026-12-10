@@ -4,7 +4,8 @@
  * rpm on request). Names and ids come from the build identity; update feeds from `feed.ts`.
  *
  * The main process and preload are already bundled into `dist/`, so the package carries no
- * node_modules, and `dist/**` stays unpacked because the `hermes` CLI reads the renderer there.
+ * node_modules, and `dist/**` stays unpacked because the `hermes` CLI reads the renderer there
+ * and the terminal's native binding (`dist/native/node-pty`) cannot load from the archive.
  */
 
 import type { Configuration } from 'electron-builder'
@@ -64,7 +65,17 @@ export function builderConfig(input: ConfigInput): Configuration {
     artifactName: `${store ? 'Store-' : ''}${identity.artifactNamePascal}-${versionPattern}-\${os}-\${arch}.\${ext}`,
     protocols: [{ name: `${identity.displayName} Protocol`, schemes: ['hermes'] }],
     directories: { output: 'release', buildResources: 'packaging' },
-    files: ['dist/**', 'package.json', 'assets/icon.png', 'assets/icon-mac.png'],
+    files: [
+      'dist/**',
+      // node-pty's binding for this target only (scripts/build.ts stages one folder per target).
+      '!dist/native/node-pty/prebuilds/**',
+      'dist/native/node-pty/prebuilds/${platform}-${arch}/**',
+      'package.json',
+      'assets/icon.png',
+      'assets/icon-mac.png',
+    ],
+    // Unpacked: the `hermes` CLI reads the renderer there, and node-pty's binding and helpers
+    // (dist/native) cannot load or execute from inside the archive.
     asar: { unpack: ['dist/**'] },
     extraResources: [
       { from: 'build/install-stamp.json', to: 'install-stamp.json' },
@@ -76,7 +87,8 @@ export function builderConfig(input: ConfigInput): Configuration {
         ? [{ from: 'build/agent-payload', to: 'agent-payload' }]
         : []),
     ],
-    // Everything is bundled into dist/: there are no native modules to install or rebuild.
+    // Everything is bundled into dist/; the one native module (node-pty, N-API, so one binary
+    // serves every Electron) is staged there per target by scripts/build.ts, not rebuilt here.
     nativeModules: { npmRebuild: false, nodeGypRebuild: false },
     extraMetadata: {
       name: identity.appNamePascal,

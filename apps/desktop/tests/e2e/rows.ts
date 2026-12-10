@@ -11,6 +11,7 @@ import { preferencesRows } from './rows/preferences.ts'
 import { connectionsRows } from './rows/connections.ts'
 import { runtimeRows } from './rows/runtime.ts'
 import { windowRows } from './rows/windows.ts'
+import { workspaceRows } from './rows/workspace.ts'
 
 export type Rows = Partial<Record<ChannelName, () => Promise<void>>>
 
@@ -23,5 +24,6 @@ export function featureRows(driver: () => Driver): Rows {
     ...windowRows(driver),
     ...powerRows(driver),
     ...connectionsRows(driver),
+    ...workspaceRows(driver),
   }
 }
