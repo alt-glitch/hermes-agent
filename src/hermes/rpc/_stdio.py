@@ -10,9 +10,10 @@ import os
 import queue
 import sys
 import threading
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
-from hermes.rpc.server import Connection, Dispatcher
+if TYPE_CHECKING:
+    from hermes.rpc.server import Dispatcher
 
 
 def claim_stdout() -> BinaryIO:
@@ -24,6 +25,8 @@ def claim_stdout() -> BinaryIO:
 
 
 def serve(dispatcher: Dispatcher, reader: BinaryIO, writer: BinaryIO) -> int:
+    from hermes.rpc.server import Connection
+
     outbound: queue.SimpleQueue[str | None] = queue.SimpleQueue()
 
     def write() -> None:

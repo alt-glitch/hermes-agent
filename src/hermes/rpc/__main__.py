@@ -9,7 +9,6 @@ Client Protocol to an editor on stdio.
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import logging
 import os
@@ -46,10 +45,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.stdio or args.acp:
         from hermes.rpc import _stdio
 
-        if args.acp:
-            sys.stderr.write("hermes: ACP is not served by this build yet\n")
-            return 2
         protocol = _stdio.claim_stdout()
+        if args.acp:
+            from hermes.rpc.acp import serve
+
+            return serve(home, sys.stdin.buffer, protocol)
         from hermes.rpc._app import start
 
         app = start(home)
@@ -61,6 +61,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _serve_ws(home: Home, address: str, record: bool) -> int:
+    import asyncio
+
     from hermes.rpc import _daemon, _ws
     from hermes.rpc._app import start
 
