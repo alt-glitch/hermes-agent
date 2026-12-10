@@ -3,12 +3,14 @@
 ``build()`` runs the pipeline: select the tools the toolsets name, keep the available ones,
 render each schema for this session (descriptions that name sibling tools, config-driven
 limits), clean the schemas for strict backends, then hide the deferrable tools behind the
-``tool_search``/``tool_describe``/``tool_call`` bridge when Tool Search is on.
+``tool_search``/``tool_describe``/``tool_call`` bridge. While Tool Search is on the bridge is on
+every surface, even one with nothing to defer yet.
 
 A ``ToolSurface`` never changes after it is built: the bytes it sends are the cached prompt
 prefix. A tool that appears later in the conversation (an MCP server connecting late, a
-``list_changed``) is reachable through ``tool_search`` and ``tool_call`` and joins ``tools[]``
-in the next session. Only a new session or a context compression builds a new surface.
+``list_changed``, a check turning true, core tools included) is reachable through ``tool_search``
+and ``tool_call`` and joins ``tools[]`` in the next session. Only a new session, ``/reload mcp``
+or a context compression builds a new surface.
 """
 
 from __future__ import annotations
@@ -96,7 +98,8 @@ def build(enabled_toolsets: list[str] | None = None, disabled_toolsets: list[str
     defs = sanitize_tool_schemas(defs)
     reachable = tuple(defs)
     assembly = None
-    if defer:
+    # An empty selection can never reach a tool, so it gets no bridge either.
+    if defer and names:
         from tools.deferral import (
             _TOOL_SEARCH_LISTING_FORMS, _resolve_active_context_length, assemble_tool_defs, load_config)
         config = load_config()

@@ -114,8 +114,8 @@ class TestClassification:
 
 
     def test_defer_override_restores_legacy_direct_gui(self):
-        """tools.tool_search.defer: [] restores the everything-eager legacy:
-        GUI tools alone no longer activate the bridge."""
+        """tools.tool_search.defer: [] keeps GUI tools direct; the bridge stays on (it carries
+        tools that become available later in the session)."""
         from tools.registry import discover_builtin_tools
         from tools.deferral import ToolSearchConfig, assemble_tool_defs
 
@@ -126,8 +126,8 @@ class TestClassification:
             context_length=200_000,
             config=ToolSearchConfig.from_raw({"enabled": "on", "defer": []}),
         )
-        assert not assembled.activated
-        assert {td["function"]["name"] for td in assembled.tool_defs} == names
+        assert assembled.deferred_count == 0
+        assert {td["function"]["name"] for td in assembled.tool_defs} == names | {"tool_search", "tool_describe", "tool_call"}
 
     def test_core_working_set_never_defers_even_with_mcp_active(self):
         """The bridge activates for MCP, but working-set core tools (terminal,
@@ -194,7 +194,8 @@ class TestThresholdGate:
     def test_off_never_activates(self):
         from tools.deferral import ToolSearchConfig, should_activate
         cfg = ToolSearchConfig.from_raw({"enabled": "off"})
-        assert not should_activate(cfg, deferrable_tokens=1_000_000, context_length=200_000)
+        assert not should_activate(cfg)
+        assert should_activate(ToolSearchConfig.from_raw({"enabled": "auto"}))
 
 
     def test_token_estimate_proportional_to_schema_size(self):
@@ -316,8 +317,9 @@ class TestRelevanceFloor:
 
 
 class TestAssembly:
-    def test_no_deferrable_returns_unchanged(self):
-        """Pure-core toolset: pass-through, no bridge tools added."""
+    def test_no_deferrable_keeps_tools_and_adds_the_bridge(self):
+        """Pure-core toolset: every tool stays direct and the bridge is added, so a tool that
+        becomes available after the surface is pinned is still reachable this session."""
         from tools.deferral import assemble_tool_defs, ToolSearchConfig
         defs = [_td("terminal", "Run shell"), _td("read_file", "Read a file")]
         result = assemble_tool_defs(
@@ -325,8 +327,13 @@ class TestAssembly:
             context_length=200_000,
             config=ToolSearchConfig.from_raw({"enabled": "on"}),
         )
-        assert not result.activated
-        assert {t["function"]["name"] for t in result.tool_defs} == {"terminal", "read_file"}
+        assert result.activated and result.deferred_count == 0
+        assert [t["function"]["name"] for t in result.tool_defs] == [
+            "terminal", "read_file", "tool_search", "tool_describe", "tool_call"]
+        assert result.tool_defs[2]["function"]["description"].startswith(
+            "Search tools that are not in your tool list")
+        off = assemble_tool_defs(defs, config=ToolSearchConfig.from_raw({"enabled": "off"}))
+        assert not off.activated and off.tool_defs == defs
 
     def test_idempotent_when_bridge_already_present(self):
         from tools.deferral import assemble_tool_defs, ToolSearchConfig

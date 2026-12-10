@@ -10,21 +10,30 @@ registers into a toolset appears only when that toolset is selected.
 TS16: a plugin tool's callbacks are isolated. A check, render or handler that raises (SystemExit
 included), hangs or returns garbage affects only its own tool: the surface still builds within a
 bound, every other tool is unaffected, a call answers with an error result, and each failing
-check is reported once."""
+check is reported once.
+
+Formal model ``formal/cache_prefix`` (new design), at the tool layer: a session pinned with
+nothing to defer still carries the Tool Search bridge, and every tool the session may use right
+now (a core tool whose check turned true, a plugin tool registered late) is either in the pinned
+tools[] or dispatched by ``tool_call`` (LateToolReachable), while the pinned bytes never move
+(PrefixStable)."""
 
 import json
 import logging
+import os
 import time
+from pathlib import Path
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
+from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
 import tools.registry as registry_module
 from tools import surface
+from tools.calls import handle_function_call
 from tools.registry import registry
-from tools.schemas import get_tool_definitions
+from tools.schemas import _clear_tool_defs_cache, get_tool_definitions
 from tools.toolsets import TOOLSET_SESSION_PLATFORMS, TOOLSETS, _select_tool_names, bundle_non_core_tools
 
 _PLUGIN_TOOLSET = "ts-prop-plugin"
@@ -259,3 +268,102 @@ def test_ts16_plugin_callbacks_are_isolated(monkeypatch, caplog, plugins):
         for name in names:
             if registry.get_entry(name) is not None:
                 registry.deregister(name)
+
+
+# --- formal/cache_prefix: PrefixStable and LateToolReachable ----------------------------------
+
+# cronjob_manage is a core tool whose check reads these at every build; with all unset it is off.
+# Deferred by default; ``tools.tool_search.defer: []`` makes it a direct (never deferred) core tool.
+_PRESENCE = ("HERMES_INTERACTIVE", "HERMES_GATEWAY_SESSION", "HERMES_EXEC_ASK", "HERMES_CRON_SESSION")
+_LATE_SESSION = ["todo", "cronjob", _PLUGIN_TOOLSET]
+_LATE_ARGS = {"cronjob_manage": {"action": "list"}}
+_AGENT_LOOP = {"todo_list", "memory", "session_search", "delegate_task"}  # the loop runs these, not the registry
+
+
+def _bridge(name: str, args: dict, pinned) -> dict:
+    return json.loads(handle_function_call(name, args, enabled_tools=sorted(pinned.names), enabled_toolsets=_LATE_SESSION))
+
+
+class LateTools(RuleBasedStateMachine):
+    """Pinned with nothing to defer; then a core tool's check turns true and plugin tools come
+    and go. The pinned bytes hold and every live tool is pinned or reachable through the bridge."""
+
+    def __init__(self):
+        super().__init__()
+        self.saved_env = {k: os.environ.pop(k) for k in _PRESENCE if k in os.environ}
+        self.config = Path(os.environ["HERMES_HOME"]) / "config.yaml"
+        self.saved_config = self.config.read_text() if self.config.exists() else None
+        self.flags: dict[str, bool] = {}
+
+    @initialize(direct_core=st.booleans())
+    def pin(self, direct_core):
+        self.config.write_text(json.dumps({"tools": {"tool_search": {"defer": []}}}) if direct_core else "{}")
+        _clear_tool_defs_cache()
+        self.pinned = surface.build(_LATE_SESSION)
+        self.wire = bytes(self.pinned.wire)
+
+    def _register(self, name: str) -> None:
+        self.flags[name] = True
+        registry.register(name=name, toolset=_PLUGIN_TOOLSET, schema=_schema(name),
+                          handler=lambda args, **kw: json.dumps({"ok": True}),
+                          check_fn=lambda n=name: self.flags.get(n, False))
+
+    @rule(on=st.booleans())
+    def core_check_flips(self, on):
+        if on:
+            os.environ["HERMES_INTERACTIVE"] = "1"
+        else:
+            os.environ.pop("HERMES_INTERACTIVE", None)
+        _clear_tool_defs_cache()  # the clock passes the definitions memo
+
+    @rule(n=st.integers(0, 2))
+    def plugin_tool_registers(self, n):
+        self._register(f"ts_prop_late_tool_{n}")
+
+    @rule(n=st.integers(0, 2))
+    def plugin_check_flips(self, n):
+        name = f"ts_prop_late_tool_{n}"
+        if name in self.flags:
+            self.flags[name] = not self.flags[name]
+            _clear_tool_defs_cache()
+
+    @rule(n=st.integers(0, 2))
+    def plugin_tool_leaves(self, n):
+        name = f"ts_prop_late_tool_{n}"
+        if registry.get_entry(name) is not None:
+            registry.deregister(name)
+            self.flags.pop(name, None)
+
+    @invariant()
+    def prefix_stable(self):
+        assert self.pinned.wire == self.wire
+
+    @invariant()
+    def late_tool_reachable(self):
+        live = surface.build(_LATE_SESSION, defer=False).names
+        for name in sorted(live - self.pinned.names):
+            assert "tool_call" in self.pinned.names, f"{name} is available but this session has no tool_call"
+            described = _bridge("tool_describe", {"names": [name]}, self.pinned)
+            assert name in described.get("tools", {}), f"tool_describe({name}) -> {described}"
+            if name in _AGENT_LOOP:
+                continue
+            called = _bridge("tool_call", {"calls": [{"name": name, "arguments": _LATE_ARGS.get(name, {})}]}, self.pinned)
+            assert not (isinstance(called, dict) and called.get("error")), f"tool_call({name}) -> {called}"
+
+    def teardown(self):
+        for name in list(self.flags):
+            if registry.get_entry(name) is not None:
+                registry.deregister(name)
+        for key in _PRESENCE:
+            os.environ.pop(key, None)
+        os.environ.update(self.saved_env)
+        if self.saved_config is None:
+            self.config.unlink(missing_ok=True)
+        else:
+            self.config.write_text(self.saved_config)
+        _clear_tool_defs_cache()
+
+
+LateTools.TestCase.settings = settings(max_examples=30, stateful_step_count=10, deadline=None,
+                                       suppress_health_check=[HealthCheck.too_slow])
+test_cache_prefix_late_tools = LateTools.TestCase
