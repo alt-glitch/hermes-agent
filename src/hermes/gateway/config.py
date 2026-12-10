@@ -141,6 +141,7 @@ class GatewaySettings:
     busy_ack: bool = True
     streaming: Streaming = field(default_factory=Streaming)
     interim_messages: bool = True
+    write_sessions_json: bool = True
 
     @classmethod
     def parse(cls, tree: Mapping[str, Any], secrets: Mapping[str, str]) -> GatewaySettings:
@@ -166,6 +167,7 @@ class GatewaySettings:
                 cursor=str(streaming.get("cursor", " ▉")),
             ),
             interim_messages=parse_bool(display.get("interim_assistant_messages"), default=True),
+            write_sessions_json=top("write_sessions_json", True),
         )
 
 

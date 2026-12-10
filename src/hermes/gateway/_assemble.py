@@ -102,8 +102,10 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     settings = GatewaySettings.parse(tree, environ)
     forward = Forward(asyncio.get_running_loop())
     app = await asyncio.to_thread(start, home, engine=engine, observer=forward, platform_of=_platform_of)
-    router = Router(Routes(app.services.state), str((home.path / "sessions").resolve()), home.profile.name,
-                    KeyPolicy(settings.group_sessions_per_user, settings.thread_sessions_per_user))
+    sessions = (home.path / "sessions").resolve()
+    router = Router(Routes(app.services.state), str(sessions), home.profile.name,
+                    KeyPolicy(settings.group_sessions_per_user, settings.thread_sessions_per_user),
+                    mirror=sessions / "sessions.json" if settings.write_sessions_json else None)
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app)
     forward.bind(runtime)
     for spec in platforms.SPECS:

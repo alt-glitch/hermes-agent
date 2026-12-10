@@ -5,7 +5,8 @@ What a chat user observes: the model's answer comes back as a reply to their mes
 platform delivers twice is answered once (and the model asked once); while a turn runs, the busy
 mode decides (interrupt: the running turn stops and the new message is answered; queue: both are
 answered in order; steer: the new message reaches the running turn after its tool call); `/stop`
-answers "Stopped" and the stopped turn says nothing after it; `/new` starts a new conversation.
+answers "Stopped" and the stopped turn says nothing after it; `/new` starts a new conversation (and the
+legacy `sessions/sessions.json` mirror names it).
 """
 from __future__ import annotations
 
@@ -195,3 +196,10 @@ def test_stop_then_new(gateway, tmp_path: Path) -> None:
     with sqlite3.connect(tmp_path / "home" / "state.db") as db:
         rows = db.execute("SELECT session_key, end_reason FROM sessions ORDER BY started_at").fetchall()
     assert rows == [("agent:main:loopback:dm:c1", "session_reset"), ("agent:main:loopback:dm:c1", None)]
+    with sqlite3.connect(tmp_path / "home" / "state.db") as db:
+        current = db.execute("SELECT id FROM sessions WHERE ended_at IS NULL").fetchone()[0]
+    mirror_file = tmp_path / "home" / "sessions" / "sessions.json"
+    mirror = json.loads(mirror_file.read_text())   # main's legacy mirror, still written by default
+    assert list(mirror) == ["_README", "agent:main:loopback:dm:c1"]
+    assert mirror["agent:main:loopback:dm:c1"]["session_id"] == current
+    assert mirror_file.stat().st_mode & 0o777 == 0o600

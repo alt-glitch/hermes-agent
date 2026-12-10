@@ -52,6 +52,20 @@ class Routes:
             return None
         return entry if isinstance(entry, dict) and isinstance(entry.get("session_id"), str) else None
 
+    def scope(self, scope: str) -> dict[str, dict[str, Any]]:
+        """Every route of *scope*, by session key (the legacy `sessions.json` mirror is this map)."""
+        rows = self.db.read(lambda conn: conn.execute(
+            "SELECT session_key, entry_json FROM gateway_routing WHERE scope = ? ORDER BY rowid", (scope,)).fetchall())
+        found: dict[str, dict[str, Any]] = {}
+        for key, text in rows:
+            try:
+                entry = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(entry, dict):
+                found[key] = entry
+        return found
+
     def put(self, scope: str, key: str, entry: Mapping[str, Any], at: float) -> None:
         text = json.dumps(dict(entry))
         self.db.write(lambda conn: conn.execute(
