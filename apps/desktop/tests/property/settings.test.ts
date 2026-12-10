@@ -62,6 +62,7 @@ describe('settings store', () => {
         keepAwake: fc.constantFrom('off' as const, 'while-working' as const, 'always' as const),
         zoomLevel: fc.integer({ min: -90, max: 90 }).map(n => n / 10),
         backgroundPrestage: fc.boolean(),
+        disableF12: fc.boolean(),
       },
       { requiredKeys: [] },
     )
@@ -76,6 +77,7 @@ describe('settings store', () => {
           keepAwake: 'off',
           zoomLevel: 0,
           backgroundPrestage: true,
+          disableF12: false,
           ...Object.assign({}, ...changes),
         }
         expect(settings.get()).toEqual(expected)
