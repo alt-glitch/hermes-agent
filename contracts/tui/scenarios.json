@@ -724,5 +724,419 @@
         "until": "The word was"
       }
     ]
+  },
+  {
+    "name": "queue",
+    "about": "two messages typed while a held reply runs fill the queued strip; Up edits, Esc cancels; the queue drains",
+    "size": [
+      100,
+      30
+    ],
+    "config": "display:\n  busy_input_mode: queue\n",
+    "model": [
+      {
+        "text": "First answer.",
+        "delay": 9
+      },
+      {
+        "text": "Second answer."
+      },
+      {
+        "text": "Third answer."
+      }
+    ],
+    "steps": [
+      {
+        "wait": "· /help for commands"
+      },
+      {
+        "keys": "first<enter>"
+      },
+      {
+        "wait": "Ctrl+C to interrupt"
+      },
+      {
+        "keys": "second<enter>"
+      },
+      {
+        "keys": "third<enter>"
+      },
+      {
+        "snap": "queued",
+        "until": "queued (2)"
+      },
+      {
+        "keys": "<up>"
+      },
+      {
+        "snap": "editing",
+        "until": "editing 1"
+      },
+      {
+        "keys": "<esc>"
+      },
+      {
+        "snap": "edit-cancelled"
+      },
+      {
+        "snap": "drained",
+        "until": "Third answer.",
+        "settle": 2500
+      }
+    ]
+  },
+  {
+    "name": "queue-delete",
+    "about": "three queued messages; the second is selected (Up, Up) and Ctrl+X deletes it",
+    "size": [
+      100,
+      30
+    ],
+    "config": "display:\n  busy_input_mode: queue\n",
+    "model": [
+      {
+        "text": "First answer.",
+        "delay": 9
+      },
+      {
+        "text": "Next answer."
+      },
+      {
+        "text": "Last answer."
+      }
+    ],
+    "steps": [
+      {
+        "wait": "· /help for commands"
+      },
+      {
+        "keys": "first<enter>"
+      },
+      {
+        "wait": "Ctrl+C to interrupt"
+      },
+      {
+        "keys": "one<enter>two<enter>three<enter>"
+      },
+      {
+        "wait": "queued (3)"
+      },
+      {
+        "keys": "<up><up>"
+      },
+      {
+        "snap": "selected",
+        "until": "editing 2"
+      },
+      {
+        "keys": "<c-x>"
+      },
+      {
+        "snap": "deleted",
+        "until": "queued (2)"
+      },
+      {
+        "snap": "drained",
+        "until": "Last answer.",
+        "settle": 2500
+      }
+    ]
+  },
+  {
+    "name": "queue-edit",
+    "about": "two queued messages; the first is selected, changed and sent back with Enter",
+    "size": [
+      100,
+      30
+    ],
+    "config": "display:\n  busy_input_mode: queue\n",
+    "model": [
+      {
+        "text": "First answer.",
+        "delay": 9
+      },
+      {
+        "text": "Next answer."
+      },
+      {
+        "text": "Last answer."
+      }
+    ],
+    "steps": [
+      {
+        "wait": "· /help for commands"
+      },
+      {
+        "keys": "first<enter>"
+      },
+      {
+        "wait": "Ctrl+C to interrupt"
+      },
+      {
+        "keys": "one<enter>two<enter>"
+      },
+      {
+        "wait": "queued (2)"
+      },
+      {
+        "keys": "<up>"
+      },
+      {
+        "wait": "editing 1"
+      },
+      {
+        "keys": " edited"
+      },
+      {
+        "snap": "changed",
+        "until": "edited"
+      },
+      {
+        "keys": "<enter>"
+      },
+      {
+        "snap": "resent",
+        "settle": 1200
+      },
+      {
+        "snap": "drained",
+        "until": "Last answer.",
+        "settle": 2500
+      }
+    ]
+  },
+  {
+    "name": "busy-interrupt",
+    "about": "busy_input_mode interrupt: a message typed while a reply streams stops it and runs next",
+    "size": [
+      100,
+      30
+    ],
+    "config": "display:\n  busy_input_mode: interrupt\n",
+    "model": [
+      {
+        "text": "A slow answer that streams one word at a time for a while.",
+        "chunk_delay": 0.6
+      },
+      {
+        "text": "Answer to the second."
+      }
+    ],
+    "steps": [
+      {
+        "wait": "· /help for commands"
+      },
+      {
+        "keys": "first<enter>"
+      },
+      {
+        "wait": "A slow"
+      },
+      {
+        "keys": "second<enter>"
+      },
+      {
+        "snap": "after",
+        "until": "Answer to the second.",
+        "settle": 2500
+      }
+    ]
+  },
+  {
+    "name": "busy-default",
+    "about": "no busy_input_mode in config: a message typed while a reply streams",
+    "size": [
+      100,
+      30
+    ],
+    "model": [
+      {
+        "text": "A slow answer that streams one word at a time for a while.",
+        "chunk_delay": 0.6
+      },
+      {
+        "text": "Answer to the second."
+      }
+    ],
+    "steps": [
+      {
+        "wait": "· /help for commands"
+      },
+      {
+        "keys": "first<enter>"
+      },
+      {
+        "wait": "A slow"
+      },
+      {
+        "keys": "second<enter>"
+      },
+      {
+        "snap": "after",
+        "until": "Answer to the second.",
+        "settle": 2500
+      }
+    ]
+  },
+  {
+    "name": "busy-command",
+    "about": "/busy shows the mode; /busy steer sets it",
+    "size": [
+      100,
+      30
+    ],
+    "model": [],
+    "steps": [
+      {
+        "wait": "· /help for commands"
+      },
+      {
+        "keys": "/busy<enter>"
+      },
+      {
+        "snap": "status",
+        "until": "busy input mode"
+      },
+      {
+        "keys": "/busy steer<enter>"
+      },
+      {
+        "snap": "set",
+        "until": "busy input mode: steer"
+      }
+    ]
+  },
+  {
+    "name": "shell",
+    "about": "`!cmd` runs a shell command; `{!cmd}` splices its output into the message sent",
+    "size": [
+      100,
+      30
+    ],
+    "model": [
+      {
+        "text": "You said six."
+      }
+    ],
+    "steps": [
+      {
+        "wait": "· /help for commands"
+      },
+      {
+        "keys": "!echo $((6*7))"
+      },
+      {
+        "snap": "typed"
+      },
+      {
+        "keys": "<enter>"
+      },
+      {
+        "snap": "ran",
+        "until": "/\\b42\\b/"
+      },
+      {
+        "keys": "the number is {!echo six}<enter>"
+      },
+      {
+        "snap": "spliced",
+        "until": "You said six.",
+        "settle": 2500
+      }
+    ]
+  },
+  {
+    "name": "esc-esc",
+    "about": "Esc Esc discards a draft into history, Up recalls it; on an idle empty composer one Esc primes",
+    "size": [
+      100,
+      30
+    ],
+    "model": [
+      {
+        "text": "First answer."
+      }
+    ],
+    "steps": [
+      {
+        "wait": "· /help for commands"
+      },
+      {
+        "keys": "hello<enter>"
+      },
+      {
+        "wait": "First answer."
+      },
+      {
+        "wait": "/\\u2500 ready \\u2502/"
+      },
+      {
+        "keys": "a draft to throw away"
+      },
+      {
+        "keys": "<esc><esc>"
+      },
+      {
+        "snap": "discarded",
+        "settle": 1200
+      },
+      {
+        "keys": "<up>"
+      },
+      {
+        "snap": "recalled"
+      },
+      {
+        "keys": "<c-c>"
+      },
+      {
+        "keys": "<esc>"
+      },
+      {
+        "snap": "primed",
+        "until": "esc again"
+      }
+    ]
+  },
+  {
+    "name": "undo",
+    "about": "Ctrl+W deletes a word, Ctrl+Z puts it back, Ctrl+Y takes it out again, two more Ctrl+Z",
+    "size": [
+      100,
+      30
+    ],
+    "model": [],
+    "steps": [
+      {
+        "wait": "· /help for commands"
+      },
+      {
+        "keys": "hello brave new world"
+      },
+      {
+        "keys": "<c-w>"
+      },
+      {
+        "snap": "cut"
+      },
+      {
+        "keys": "\u001a"
+      },
+      {
+        "snap": "undone"
+      },
+      {
+        "keys": "\u0019"
+      },
+      {
+        "snap": "redone"
+      },
+      {
+        "keys": "\u001a\u001a\u001a"
+      },
+      {
+        "snap": "undone-three"
+      }
+    ]
   }
 ]
