@@ -87,6 +87,7 @@ class Session:
         self._cancel: Cancel | None = None
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
+        self._turns = 0
 
     @classmethod
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = SessionOptions(),
@@ -139,8 +140,9 @@ class Session:
         emit = self._emit = on_event or _ignore
         try:
             cancel = self._cancel = Cancel()
+            self._turns += 1
             turn = Turn(route=self.route, surface=self.surface, transcript=self.transcript,
-                        tools=replace(self._tools, cancel=cancel), environ=self._setup.environ,
+                        tools=replace(self._tools, cancel=cancel, turn=self._turns), environ=self._setup.environ,
                         limits=self._limits, emit=emit, cancel=cancel, anchor=self._anchor,
                         compactor=_Compactor(self, emit, cancel) if self._policy.enabled else None,
                         inbox=self._inbox.open())

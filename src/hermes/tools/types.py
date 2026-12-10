@@ -145,6 +145,7 @@ class ToolContext:
     state: ConversationState
     packages: Provisioner = NoProvisioner()
     cancel: Cancel = field(default_factory=Cancel)   # set when the turn is interrupted
+    turn: int = 0                      # which user turn of the conversation the call belongs to
 
 
 class Handler(Protocol):
