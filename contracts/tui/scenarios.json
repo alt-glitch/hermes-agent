@@ -756,6 +756,9 @@
         "wait": "Ctrl+C to interrupt"
       },
       {
+        "pause": 2000
+      },
+      {
         "keys": "second<enter>"
       },
       {
@@ -816,6 +819,9 @@
         "wait": "Ctrl+C to interrupt"
       },
       {
+        "pause": 2000
+      },
+      {
         "keys": "one<enter>two<enter>three<enter>"
       },
       {
@@ -871,6 +877,9 @@
       },
       {
         "wait": "Ctrl+C to interrupt"
+      },
+      {
+        "pause": 2000
       },
       {
         "keys": "one<enter>two<enter>"

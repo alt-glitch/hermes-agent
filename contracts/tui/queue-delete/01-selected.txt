@@ -26,5 +26,5 @@
    3. three
 
 
- ─ <busy>… · <dur> │ fake model │ <dur> ─ …fs/tmp/tj/queue-delete/work
+ ─ <busy>… · <dur> │ fake model │ <dur> │ voice off │ 1 session ─ first
  ❯ two

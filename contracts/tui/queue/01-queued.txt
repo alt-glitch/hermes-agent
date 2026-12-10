@@ -26,5 +26,5 @@
    2. third
 
 
- ─ <busy>… · <dur> │ fake model │ <dur> ─ …ces/_refs/tmp/tj/queue/work
+ ─ <busy>… · <dur> │ fake model │ <dur> │ voice off │ 1 session ─ first
  ❯ Ctrl+C to interrupt…

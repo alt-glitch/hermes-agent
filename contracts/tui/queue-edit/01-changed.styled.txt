@@ -26,5 +26,5 @@
    {fg=#b8860b}2. two{/}
 
 
-{~} ─ <busy>… · <dur> │ fake model │ <dur> ─ …refs/tmp/tj/queue-edit/work
+{~} ─ <busy>… · <dur> │ fake model │ <dur> │ voice off │ 1 session ─ first
  {fg=#fff8dc,b}❯ {/}{fg=#fff8dc}one edited{/}

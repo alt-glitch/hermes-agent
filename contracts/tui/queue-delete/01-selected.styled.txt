@@ -26,5 +26,5 @@
    {fg=#b8860b}3. three{/}
 
 
-{~} ─ <busy>… · <dur> │ fake model │ <dur> ─ …fs/tmp/tj/queue-delete/work
+{~} ─ <busy>… · <dur> │ fake model │ <dur> │ voice off │ 1 session ─ first
  {fg=#fff8dc,b}❯ {/}{fg=#fff8dc}two{/}

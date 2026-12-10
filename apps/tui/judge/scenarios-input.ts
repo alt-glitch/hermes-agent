@@ -27,6 +27,8 @@ export const INPUT_SCENARIOS: readonly Scenario[] = [
       { wait: READY },
       { keys: 'first<enter>' },
       { wait: BUSY },
+      // main fills the status rule in (voice, session count, the prompt as title) a moment later
+      { pause: 2000 },
       { keys: 'second<enter>' },
       { keys: 'third<enter>' },
       { snap: 'queued', until: 'queued (2)' },
@@ -47,6 +49,8 @@ export const INPUT_SCENARIOS: readonly Scenario[] = [
       { wait: READY },
       { keys: 'first<enter>' },
       { wait: BUSY },
+      // main fills the status rule in (voice, session count, the prompt as title) a moment later
+      { pause: 2000 },
       { keys: 'one<enter>two<enter>three<enter>' },
       { wait: 'queued (3)' },
       { keys: '<up><up>' },
@@ -66,6 +70,8 @@ export const INPUT_SCENARIOS: readonly Scenario[] = [
       { wait: READY },
       { keys: 'first<enter>' },
       { wait: BUSY },
+      // main fills the status rule in (voice, session count, the prompt as title) a moment later
+      { pause: 2000 },
       { keys: 'one<enter>two<enter>' },
       { wait: 'queued (2)' },
       { keys: '<up>' },

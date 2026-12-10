@@ -26,5 +26,5 @@
    {fg=#b8860b}2. third{/}
 
 
-{~} ─ <busy>… · <dur> │ fake model │ <dur> ─ …ces/_refs/tmp/tj/queue/work
+{~} ─ <busy>… · <dur> │ fake model │ <dur> │ voice off │ 1 session ─ first
  {fg=#fff8dc,b}❯ {/}{fg=#ffffff,bg=#b8860b}C{/}{fg=#b8860b}trl+C to interrupt…{/}
