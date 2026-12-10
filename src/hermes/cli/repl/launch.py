@@ -1,0 +1,175 @@
+"""`hermes`, `hermes chat`: the flags parsed once into a `Launch`, and the session it names.
+
+A launch either answers one query and exits (`-q` with `-Q`, `--oneshot`, or no terminal), or
+runs the REPL (seeded with the `-q` text on a terminal). `--resume ID` and `--continue [NAME]`
+name a stored session; resolving them reads `state.db` and never creates it.
+"""
+
+from __future__ import annotations
+
+import enum
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from hermes.agent import SessionOptions
+from hermes.cli.context import Context, NotBuilt
+
+# Flags that select another program around the chat (the terminal UI, a worktree, a profiler).
+_OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev", "worktree": "--worktree",
+                 "in_dir": "--in", "cpu_profile": "--cpu-profile", "image": "--image",
+                 "base_url": "--base-url", "api_key": "--api-key", "max_turns": "--max-turns",
+                 "run_budget": "--run-budget"}
+
+
+class Mode(enum.Enum):
+    REPL = "repl"
+    SINGLE = "single"        # `-q` answered on stdout, with the query line, tool lines and summary
+    QUIET = "quiet"          # `-Q`: only the reply on stdout, the session id on stderr
+
+
+@dataclass(frozen=True, slots=True)
+class Launch:
+    mode: Mode
+    query: str | None
+    resume: str | None              # `--resume ID` (or `latest`)
+    continue_name: str | bool       # `--continue [NAME]`: False when absent, True for the most recent
+    create_if_missing: bool
+    options: SessionOptions
+    stream_json: bool = False
+
+
+def parse(ctx: Context) -> Launch:
+    args = ctx.args
+    other = next((flag for dest, flag in _OTHER_LAUNCH.items() if getattr(args, dest, None)), None)
+    command = "hermes chat" if ctx.invocation.command_word == "chat" else "hermes"
+    if other:
+        raise NotBuilt(f"{command} {other}")
+    if getattr(args, "format", "text") == "stream-json":
+        raise NotBuilt(f"{command} --format stream-json")
+    query = _query(args)
+    quiet = bool(getattr(args, "quiet", False))
+    oneshot = getattr(args, "oneshot", False) is True
+    terminal = _isatty(sys.stdin) and _isatty(sys.stdout)
+    if query is None:
+        mode = Mode.REPL
+    elif quiet:
+        mode = Mode.QUIET
+    elif oneshot or not terminal:
+        mode = Mode.SINGLE
+    else:
+        mode = Mode.REPL
+    # One query answered with nobody to ask: no clarify tool, no steering, stored as a one-shot run.
+    single = mode is not Mode.REPL
+    chosen = options(args, ctx.environ, source=getattr(args, "source", None) or ("oneshot" if single else "cli"))
+    return Launch(mode=mode, query=query, resume=getattr(args, "resume", None),
+                  continue_name=getattr(args, "continue_last", False) or False,
+                  create_if_missing=bool(getattr(args, "create_if_missing", False)),
+                  options=replace(chosen, oneshot=True) if single else chosen)
+
+
+def options(args: Any, environ: Mapping[str, str], *, source: str) -> SessionOptions:
+    safe = bool(getattr(args, "safe_mode", False))
+    return SessionOptions(
+        source=source, model=getattr(args, "model", None), provider=getattr(args, "provider", None),
+        reasoning=getattr(args, "reasoning", None), toolsets=_split(getattr(args, "toolsets", None)),
+        skills=tuple(name for value in getattr(args, "skills", None) or () for name in _split(value) or ()),
+        usage_file=getattr(args, "usage_file", None), yolo=bool(getattr(args, "yolo", False)),
+        accept_hooks=bool(getattr(args, "accept_hooks", False)),
+        pass_session_id=bool(getattr(args, "pass_session_id", False)),
+        checkpoints=bool(getattr(args, "checkpoints", False)),
+        ignore_user_config=safe or bool(getattr(args, "ignore_user_config", False))
+        or environ.get("HERMES_IGNORE_USER_CONFIG") == "1",
+        ignore_rules=safe or bool(getattr(args, "ignore_rules", False)))
+
+
+def _query(args: Any) -> str | None:
+    path = getattr(args, "query_file", None)
+    if path:
+        return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+    return getattr(args, "query", None)
+
+
+def _isatty(stream: object) -> bool:
+    try:
+        return bool(stream.isatty())  # type: ignore[attr-defined]
+    except (AttributeError, ValueError, OSError):
+        return False
+
+
+def _split(value: str | None) -> tuple[str, ...] | None:
+    return None if value is None else tuple(part.strip() for part in value.split(",") if part.strip())
+
+
+class Target(enum.Enum):
+    NEW = "new"
+    FOUND = "found"
+    MISSING = "missing"          # `--resume ID`: the conversation says so and exits 1
+    NO_MATCH = "no_match"        # `--continue NAME`: refused on stderr before anything starts
+    NO_PREVIOUS = "no_previous"  # bare `--continue` with no earlier conversation
+
+
+@dataclass(frozen=True, slots=True)
+class Resolved:
+    target: Target
+    session_id: str | None = None
+    asked: str = ""                 # what the user named, for the not-found message
+
+
+# A finite `hermes -z` / `chat -q` run is chat history too: `--continue` chains on it.
+_CHAT_SOURCES = ("cli", "oneshot")
+
+
+def resolve(home: Path, launch: Launch, cwd: Path) -> Resolved:
+    """The stored session `--resume` / `--continue` name, read-only. `--resume latest` and a bare
+    `--continue` take the most recent chat started in this workspace, else anywhere."""
+    named = launch.resume if launch.resume not in (None, "latest") else (
+        launch.continue_name if isinstance(launch.continue_name, str) and launch.resume is None else None)
+    if launch.resume is None and launch.continue_name is False:
+        return Resolved(Target.NEW)
+    from hermes.store.sessions import SessionReader, open_state_reader
+
+    db = open_state_reader(home)
+    found = None
+    if db is not None:
+        try:
+            reader = SessionReader(db)
+            found = _by_name(reader, named) if named is not None else _latest(reader, cwd)
+        finally:
+            db.close()
+    if found:
+        return Resolved(Target.FOUND, found, named or "")
+    if named is None:
+        return Resolved(Target.NO_PREVIOUS)
+    return Resolved(Target.MISSING if launch.resume is not None else Target.NO_MATCH, asked=named)
+
+
+def _by_name(reader: Any, name: str) -> str | None:
+    from hermes.store.sessions import SessionFilter
+
+    found = reader.resolve_id(name)
+    if found:
+        return found
+    for item in reader.list_conversations(SessionFilter(listable_only=False), -1):
+        if item.title == name:
+            return item.id
+    return None
+
+
+def _latest(reader: Any, cwd: Path) -> str | None:
+    from hermes.store.sessions import SessionFilter
+
+    listed = reader.list_conversations(SessionFilter(sources=_CHAT_SOURCES), -1)
+    workspace = _workspace(cwd)
+    here = next((item.id for item in listed if item.workspace == workspace), None)
+    return here or (listed[0].id if listed else None)
+
+
+def _workspace(cwd: Path) -> str:
+    """The git repo root holding *cwd*, else *cwd* itself."""
+    for folder in (cwd, *cwd.parents):
+        if (folder / ".git").exists():
+            return str(folder)
+    return str(cwd)

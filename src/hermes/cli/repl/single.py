@@ -1,0 +1,81 @@
+"""`hermes chat -q TEXT` without a terminal (or with `--oneshot`), and `-Q`: one turn, then exit.
+
+`-q` prints the query line, a line per tool call, the answer in its box and the exit summary;
+`-Q` prints only the answer on stdout and `session_id: ID` on stderr. Exit 0 when the model
+answered, 130 when interrupted, 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import sys
+from typing import TYPE_CHECKING
+
+from hermes.agent import EndReason, ToolStarted, TurnEnded
+from hermes.cli.repl.host import Host
+from hermes.cli.repl.launch import Launch, Mode
+
+if TYPE_CHECKING:
+    from hermes.cli.repl.conversation import Conversation
+
+
+def run(conversation: Conversation, launch: Launch) -> int:
+    quiet = launch.mode is Mode.QUIET
+    view, strings = conversation.view, conversation.strings
+    if not quiet:
+        view.write(view.query_line(launch.query or ""))
+    if conversation.missing is not None:
+        return _missing(conversation, quiet)
+    host = Host(conversation.open())
+    if conversation.resumed and (line := conversation.resumed_line()):
+        if quiet:
+            print(line.plain, file=sys.stderr)
+        else:
+            view.write(line.styled)
+    host.submit(launch.query or "")
+    try:
+        result = _drain(host, conversation, quiet)
+    except KeyboardInterrupt:
+        host.interrupt()
+        result = _drain(host, conversation, quiet)
+    host.session.close()
+    if quiet:
+        if result.reason is EndReason.ANSWER and result.text:
+            print(result.text)
+        elif result.error:
+            print(strings("gateway.model.error_prefix", error=result.error), file=sys.stderr)
+        print(f"\nsession_id: {host.session.id}", file=sys.stderr)
+    else:
+        if result.reason is EndReason.ANSWER:
+            view.write(view.answer(result.text))
+        elif result.error:
+            view.write(view.error_line(result.error))
+        view.write(view.exit_summary(host.session.id, host.stats(), conversation.elapsed(), conversation.profile_flag))
+    if result.reason is EndReason.ANSWER:
+        return 0
+    return 130 if result.reason is EndReason.INTERRUPTED else 1
+
+
+def _drain(host: Host, conversation: Conversation, quiet: bool):
+    view = conversation.view
+    while True:
+        event = host.wait(0.1)
+        if event is None:
+            continue
+        host.settle(event)
+        if isinstance(event, ToolStarted) and not quiet and (line := view.tool_progress(event.call)):
+            view.write(line)
+        if isinstance(event, TurnEnded):
+            return event.result
+
+
+def _missing(conversation: Conversation, quiet: bool) -> int:
+    view, strings = conversation.view, conversation.strings
+    found_not = strings("cli.resume.session_not_found", session_id=conversation.missing)
+    hint = strings("cli.resume.session_id_hint")
+    if quiet:
+        print(found_not, file=sys.stderr)
+        print(hint, file=sys.stderr)
+        return 1
+    view.write(view.error_lines(found_not, hint))
+    view.write(view.goodbye())
+    return 1

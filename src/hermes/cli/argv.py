@@ -26,7 +26,6 @@ if TYPE_CHECKING:
     from typing import Final
 
 PROFILE_FLAGS: Final = ("--profile", "-p")
-SESSION_FLAGS: Final = frozenset({"-c", "--continue", "-r", "--resume"})
 _NEGATIVE_NUMBER: Final = re.compile(r"^-\d+$|^-\d*\.\d+$")
 
 
@@ -50,11 +49,6 @@ class Invocation(NamedTuple):
     rest: tuple[str, ...]
     root_options: tuple[str, ...]
     help: bool
-
-    @property
-    def session_flags(self) -> bool:
-        """-c/-r name a session to resume in the chat REPL."""
-        return any(token in SESSION_FLAGS for token in self.argv)
 
 
 def _root_arity() -> dict[str, str]:

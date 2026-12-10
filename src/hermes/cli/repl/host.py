@@ -1,0 +1,179 @@
+"""One conversation as the terminal drives it: the session, the turn running on a worker thread,
+the prompts typed while it runs, and the state that decides what a keystroke means.
+
+`TurnState` is the lifecycle of the conversation's current turn and `TRANSITIONS` the only moves
+it makes; every move goes through `Host._move`, so a state the table does not allow is a bug that
+raises instead of a screen that lies. Events from the agent arrive on the worker thread and wait
+in `inbox` until the surface drains them on its own thread, in order.
+"""
+
+from __future__ import annotations
+
+import enum
+import queue
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from hermes.agent import Event, Session, TurnEnded, TurnResult
+
+
+class TurnState(enum.Enum):
+    IDLE = "idle"          # waiting for the user
+    RUNNING = "running"    # a turn streams, calls tools, or waits on the model
+    ASKING = "asking"      # a tool waits for the user's answer to a question
+    STOPPING = "stopping"  # interrupted; the turn is winding down to its TurnEnded
+
+
+class Move(enum.Enum):
+    SUBMIT = "submit"
+    ASK = "ask"
+    ANSWER = "answer"
+    INTERRUPT = "interrupt"
+    END = "end"
+
+
+TRANSITIONS: dict[tuple[TurnState, Move], TurnState] = {
+    (TurnState.IDLE, Move.SUBMIT): TurnState.RUNNING,
+    (TurnState.RUNNING, Move.ASK): TurnState.ASKING,
+    (TurnState.ASKING, Move.ANSWER): TurnState.RUNNING,
+    (TurnState.RUNNING, Move.INTERRUPT): TurnState.STOPPING,
+    (TurnState.ASKING, Move.INTERRUPT): TurnState.STOPPING,
+    (TurnState.STOPPING, Move.INTERRUPT): TurnState.STOPPING,
+    (TurnState.RUNNING, Move.END): TurnState.IDLE,
+    (TurnState.ASKING, Move.END): TurnState.IDLE,
+    (TurnState.STOPPING, Move.END): TurnState.IDLE,
+}
+
+
+class IllegalMove(RuntimeError):
+    """A move the turn-state table does not allow from the current state."""
+
+
+class BusyInput(enum.StrEnum):
+    """`display.busy_input_mode`: what text typed while a turn runs does."""
+
+    INTERRUPT = "interrupt"   # stop the turn; the text is the next turn
+    QUEUE = "queue"           # the text waits for the turn to end
+    STEER = "steer"           # the text reaches the model after the next tool results
+
+    @classmethod
+    def parse(cls, value: object) -> BusyInput:
+        try:
+            return cls(str(value).strip().lower())
+        except ValueError:
+            return cls.INTERRUPT
+
+
+class Disposition(enum.Enum):
+    """What became of text typed while a turn runs."""
+
+    STEERED = "steered"
+    QUEUED = "queued"
+    INTERRUPTED = "interrupted"   # the turn was stopped; the text is queued first
+
+
+@dataclass(frozen=True, slots=True)
+class Stats:
+    """The counts the exit summary reports, from the transcript."""
+
+    messages: int
+    user: int
+    tool_calls: int
+
+
+class Host:
+    """Drive *session* one turn at a time. Calls from the surface's thread; `inbox` fills from the
+    worker's."""
+
+    def __init__(self, session: Session, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self.session = session
+        self.state = TurnState.IDLE
+        self.inbox: queue.SimpleQueue[Event] = queue.SimpleQueue()
+        self.pending: deque[str] = deque()
+        self.started = clock()
+        self.last_result: TurnResult | None = None
+        self._lock = threading.Lock()
+        self._worker: threading.Thread | None = None
+        self._turn_started = 0.0
+        self._clock = clock
+
+    def _move(self, move: Move) -> TurnState:
+        with self._lock:
+            target = TRANSITIONS.get((self.state, move))
+            if target is None:
+                raise IllegalMove(f"{move.value} while {self.state.value}")
+            self.state = target
+            return target
+
+    @property
+    def busy(self) -> bool:
+        return self.state is not TurnState.IDLE
+
+    def submit(self, text: str) -> None:
+        """Start a turn with *text* on the worker thread."""
+        self._move(Move.SUBMIT)
+        self._turn_started = self._clock()
+        self._worker = threading.Thread(target=self._run, args=(text,), name="hermes-turn", daemon=True)
+        self._worker.start()
+
+    def _run(self, text: str) -> None:
+        try:
+            self.session.run_turn(text, self.inbox.put)
+        except BaseException as error:  # the surface must still hear the turn end
+            from hermes.agent import EndReason
+
+            self.inbox.put(TurnEnded(TurnResult(EndReason.MODEL_ERROR, error=f"{type(error).__name__}: {error}")))
+            raise
+
+    def settle(self, event: Event) -> None:
+        """Account for *event* as the surface drains it: `TurnEnded` returns the state to IDLE."""
+        if isinstance(event, TurnEnded):
+            self._move(Move.END)
+            self.last_result = event.result
+            self.pending.extendleft(reversed(event.result.unsent_steers))
+            if self._worker is not None:
+                self._worker.join()
+                self._worker = None
+
+    def interrupt(self) -> bool:
+        """Stop the running turn; False when none runs."""
+        if self.state is TurnState.IDLE:
+            return False
+        self._move(Move.INTERRUPT)
+        self.session.interrupt()
+        return True
+
+    def asked(self) -> None:
+        self._move(Move.ASK)
+
+    def answered(self) -> None:
+        self._move(Move.ANSWER)
+
+    def busy_input(self, text: str, mode: BusyInput) -> Disposition:
+        """Text typed while a turn runs, as *mode* says."""
+        if mode is BusyInput.STEER and self.session.steer(text):
+            return Disposition.STEERED
+        if mode is BusyInput.INTERRUPT and self.state in (TurnState.RUNNING, TurnState.ASKING):
+            self.pending.appendleft(text)
+            self.interrupt()
+            return Disposition.INTERRUPTED
+        self.pending.append(text)
+        return Disposition.QUEUED
+
+    def wait(self, timeout: float | None = None) -> Event | None:
+        try:
+            return self.inbox.get(timeout=timeout)
+        except queue.Empty:
+            return None
+
+    def turn_elapsed(self) -> float:
+        return self._clock() - self._turn_started if self.busy else 0.0
+
+    def stats(self) -> Stats:
+        rows = self.session.transcript.messages
+        user = sum(1 for row in rows if row.get("role") == "user")
+        tools = sum(1 for row in rows if row.get("role") == "tool" or row.get("tool_calls"))
+        return Stats(len(rows), user, tools)
