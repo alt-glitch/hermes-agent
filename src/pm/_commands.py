@@ -26,6 +26,7 @@ from pm._venv import build as build_venv
 from pm._venv import child_env, inputs_digest
 
 _TEST_GROUPS = ("dev", "test")
+_DEVELOPER_TOOLS = ("just",)
 
 
 # --- progress ------------------------------------------------------------------------------
@@ -154,7 +155,7 @@ def _bare_is_current(session: Session, args: argparse.Namespace) -> bool:
     if (session.layout.store / "facts.json").exists() or (session.layout.state / "facts.json").exists():
         return False  # main's records are still to be taken over
     state, records = session.state_dir.read(), session.store.read()
-    roots = session.required()
+    roots = session.required() + _developer_tools(session, args)
     defaults = [] if args.tools_only else session.defaults(state)
     if any(session.current_entry(n, state, records) is None for n in closure(roots + defaults)):
         return False
@@ -171,6 +172,11 @@ def _bare_is_current(session: Session, args: argparse.Namespace) -> bool:
     for name in defaults:
         print(f"✓ {name}")
     return True
+
+
+def _developer_tools(session: Session, args: argparse.Namespace) -> list[str]:
+    """The tools a test environment's developer also gets (`just` runs the repo's recipes)."""
+    return [n for n in _DEVELOPER_TOOLS if session.supported(n)] if args.test_environment is not None else []
 
 
 def _install_tools(session: Session, lease: Lease, names: list[str], receipt: Receipt) -> int:
@@ -211,7 +217,7 @@ def _install_locked(session: Session, lease: Lease, args: argparse.Namespace, re
         if unknown:
             return 1
         return 1 if _install_tools(session, lease, closure(args.names), receipt) else 0
-    roots = session.required()
+    roots = session.required() + _developer_tools(session, args)
     shown = [n for n in closure(roots) if n in roots or get(n).role is not Role.INTERNAL]
     hidden = [n for n in closure(roots) if n not in shown]
     if _install_tools(session, lease, shown, receipt) or _quiet_tools(session, lease, hidden, receipt):

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import os
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -121,6 +122,10 @@ def main(argv: list[str] | None = None) -> int:
         return COMMANDS[args.cmd](args)
     except InstallError as error:
         print(f"✗ {error}", file=sys.stderr)
+        return 1
+    except BrokenPipeError:
+        # the reader went away (`| head`); every step so far is whole, the next run continues
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 1
     except PermissionError as error:
         print(f"✗ install state is not writable by this user ({error.filename}); "
