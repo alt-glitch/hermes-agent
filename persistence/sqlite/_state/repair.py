@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from hermes_constants import get_hermes_home
-from hermes_core.fs import MISSING, Corrupt, atomic_write, read_state
+from hermes_core.fs import MISSING, atomic_write, read_state
 from hermes_startup_watchdog import report_startup_progress
 from persistence.core.admin import HealthCheckUnavailable
 from persistence.sqlite._state.holders import read_only_db_uri
@@ -396,9 +396,9 @@ def _read_repair_ledger(db_path: Path) -> Optional[dict[str, Any]]:
         ledger = read_state(_repair_ledger_path(db_path), _parse_repair_ledger)
     except OSError:
         return None
-    if ledger is MISSING:
-        return {}
-    return None if isinstance(ledger, Corrupt) else ledger
+    if isinstance(ledger, dict):
+        return ledger
+    return {} if ledger is MISSING else None
 
 
 def _persistent_repair_attempts_exhausted(db_path: Path) -> bool:
