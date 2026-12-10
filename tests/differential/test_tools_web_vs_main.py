@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from main_tree import launcher, requires_main
+from main_tree import launcher, requires_main, venv
 from tests.integration.standin_http import Recorded, Reply, StandIn
 
 from hermes.core.config.store import ConfigStore
@@ -403,7 +403,7 @@ def _main(case: dict[str, Any], stand: StandIn, root: Path) -> str:
         **{k: _fill(v, stand) for k, v in case["env"].items()},
     }
     proc = subprocess.run(
-        [str(launcher()), "python", "-c", DRIVER],
+        [str(launcher()), str(venv() / "bin" / "python"), "-c", DRIVER],
         input=json.dumps(case),
         capture_output=True,
         text=True,

@@ -48,6 +48,12 @@ class HttpError(Exception):
         except ValueError:
             return None
 
+    def described(self) -> str:
+        """The status line as the tools have always reported a failed download to the model."""
+        kind = {3: "Redirect response", 4: "Client error", 5: "Server error"}.get(self.status // 100, "Error")
+        return (f"{kind} '{self.status} {self.reason}' for url '{self.url}'\n"
+                f"For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{self.status}")
+
 
 class TooLarge(Exception):
     def __init__(self, limit: int) -> None:
