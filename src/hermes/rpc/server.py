@@ -96,8 +96,10 @@ class Handlers[S]:
 
 class Dispatcher[S]:
     def __init__(self, handlers: Handlers[S], services: S, hello: Callable[[Connection, methods.HelloParams],
-                 methods.Hello], streams: Streams) -> None:
+                 methods.Hello], streams: Streams,
+                 before: Callable[[Method[Any, Any]], None] = lambda method: None) -> None:
         self.handlers = handlers
+        self.before = before
         self.services = services
         self.hello = hello
         self.streams = streams
@@ -137,6 +139,7 @@ class Dispatcher[S]:
             connection.send(_error(request_id, "invalid_params", str(error), path=error.path))
             return
         try:
+            self.before(method)
             result = handler(Call(connection, self.services), params)
             if not isinstance(result, method.result):
                 raise TypeError(f"{method.name} returned {type(result).__name__}, not {method.result.__name__}")

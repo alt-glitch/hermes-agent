@@ -151,6 +151,45 @@ def test_websocket_refuses_a_wrong_token_and_serves_the_right_one(home: Path, ws
         assert [s["id"] for s in replies[2]["result"]["sessions"]] == ["s001", "s000"]
 
 
+def test_a_remote_backend_is_dialed_at_api_ws_and_streams_media_by_range(home: Path, ws_server: tuple[str, str],
+                                                                          tmp_path: Path) -> None:
+    """What desktop-main's remote connection uses: the wire at `<base>/api/ws`, and
+    `GET /api/files/stream?path=` (bearer token, media types only, byte ranges) for `hermes-media://remote`."""
+    import urllib.error
+    import urllib.request
+
+    url, token = ws_server
+    protocols: Any = [SUBPROTOCOL, f"hermes.token.{token}"]
+    with connect(url + "api/ws", subprotocols=protocols, open_timeout=5) as socket:
+        socket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
+                                "params": {"protocol": 1, "client": "t"}}))
+        assert json.loads(socket.recv(timeout=5))["result"]["profile"] == "default"
+    clip, notes = tmp_path / "clip.mp4", tmp_path / "notes.txt"
+    clip.write_bytes(bytes(range(256)) * 40)
+    notes.write_text("secret")
+    origin = url.replace("ws://", "http://").rstrip("/")
+
+    def get(path: Path, bearer: str = token, byte_range: str | None = None) -> tuple[int, dict[str, str], bytes]:
+        from urllib.parse import quote
+
+        request = urllib.request.Request(f"{origin}/api/files/stream?path={quote(str(path))}",
+                                         headers={"Authorization": f"Bearer {bearer}",
+                                                  **({"Range": byte_range} if byte_range else {})})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, dict(response.headers), response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, dict(error.headers), error.read()
+
+    status, headers, body = get(clip)
+    assert (status, headers["Content-Type"], body) == (200, "video/mp4", clip.read_bytes())
+    status, headers, body = get(clip, byte_range="bytes=100-199")
+    assert (status, headers["Content-Range"], body) == (206, "bytes 100-199/10240", clip.read_bytes()[100:200])
+    assert get(clip, byte_range="bytes=-16")[2] == clip.read_bytes()[-16:]
+    assert get(clip, byte_range="bytes=99999-")[0] == 416
+    assert get(notes)[0] == 403 and get(clip, bearer="wrong")[0] == 401 and get(tmp_path / "gone.mp4")[0] == 404
+
+
 def test_ensure_starts_one_server_and_attach_hands_out_single_use_tickets(home: Path) -> None:
     """The desktop's start contract through the real `hermes` command: `gateway ensure --json`
     prints a credential-free verdict and reuses one detached server; `gateway attach --start --json`

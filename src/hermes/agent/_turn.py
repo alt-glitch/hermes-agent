@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
+from hermes.agent import failures
 from hermes.agent.events import (
     EndReason,
     EventSink,
@@ -129,6 +130,7 @@ class Turn:
 
 @dataclass(slots=True)
 class _State:
+    start: int = 0                     # the turn's user row in the transcript
     api_calls: int = 0
     retries: int = 0
     truncation_retried: bool = False
@@ -137,8 +139,8 @@ class _State:
 
 
 def run_turn(turn: Turn, text: str, uid: str | None = None) -> TurnResult:
+    state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
     turn.transcript.append_user(text, uid=uid)
-    state, phase = _State(), Phase.REQUEST
     result: TurnResult | None = None
     try:
         while result is None:
@@ -192,7 +194,9 @@ def _request(turn: Turn, state: _State) -> Outcome:
             turn.emit(Retrying(classified.reason.value, delay, state.retries))
             return Restart(classified.reason.value, delay)
         return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}",
-                          failure=classified)
+                          failure=classified,
+                          notice=failures.model_error(classified, turn.route, attempts=state.retries + 1,
+                                                      partial=_acted(turn, state), home=_shown_home(turn)))
     state.api_calls += 1
     state.retries = 0
     outcome = _intake(turn, state, reply, uid)
@@ -201,6 +205,16 @@ def _request(turn: Turn, state: _State) -> Outcome:
             turn.compactor.observe(reply.usage, len(turn.transcript.messages))
         turn.emit(UsageReported(reply.usage))
     return outcome
+
+
+def _acted(turn: Turn, state: _State) -> bool:
+    """A tool call of this turn may have had effects (the partial notice, not "not processed")."""
+    return any(row.get("role") == "tool" or row.get("tool_calls") for row in turn.transcript.messages[state.start:])
+
+
+def _shown_home(turn: Turn) -> str:
+    home, user = str(turn.tools.home.path), turn.environ.get("HOME", "")
+    return "~" + home[len(user):] if user and home.startswith(user.rstrip("/") + "/") else home
 
 
 def _request_for(turn: Turn, state: _State) -> ChatRequest:
@@ -247,7 +261,8 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcom
         if not state.truncation_retried:
             state.truncation_retried = True
             return Restart("truncated tool call", 0.0)
-        return TurnResult(EndReason.TRUNCATED, error="the model's tool call was cut off twice")
+        return TurnResult(EndReason.TRUNCATED, error="the model's tool call was cut off twice",
+                          notice=failures.truncated(turn.route, partial=_acted(turn, state)))
     # Name repair and the deferred-tool rewrite change what is stored and resent, so they run
     # before the reply enters the transcript, never after.
     calls = tuple(normalize(call, turn.surface) for call in reply.tool_calls)

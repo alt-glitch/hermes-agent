@@ -6,7 +6,9 @@ ticket: `GET /api/ticket` with `Authorization: Bearer <token>` mints one, good f
 within 30 s (what `hermes gateway attach` hands a client, so the long-lived token never leaves the
 profile's owner-only `endpoint.json`). The token travels as a subprotocol, never in the URL, so it is
 not written to access logs or browser history. `GET /health` answers 200 without a credential so a
-supervisor can probe readiness. Binds to loopback unless told otherwise.
+supervisor can probe readiness. The WebSocket is accepted on any other path (a remote backend is
+dialed at `<base>/api/ws`); `GET /api/files/stream` serves media files (`_media`). Binds to loopback
+unless told otherwise.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 from websockets.typing import Subprotocol
 
+from hermes.rpc import _media
 from hermes.rpc.server import Connection, Dispatcher
 
 SUBPROTOCOL = "hermes.wire.v1"
@@ -66,10 +69,12 @@ def _authorize(token: str, tickets: Tickets) -> Callable[[ServerConnection, Requ
         path = request.path.split("?")[0]
         if path == "/health":
             return connection.respond(HTTPStatus.OK, "ok\n")
-        if path == "/api/ticket":
+        if path in ("/api/ticket", _media.ROUTE):
             bearer = request.headers.get("Authorization", "").removeprefix("Bearer ")
             if not hmac.compare_digest(bearer.encode(), token.encode()):
                 return refused
+            if path == _media.ROUTE:
+                return _media.respond(request.path, request.headers.get("Range"))
             body = json.dumps({"ticket": tickets.mint(), "expires_in": TICKET_TTL}).encode()
             return Response(HTTPStatus.OK.value, "OK", Headers({"Content-Type": "application/json"}), body)
         offered = _offered(request)
