@@ -1,0 +1,44 @@
+---
+title: "pm: update lock, code tree switch, generation gc"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: busy
+  }
+  class lg0 tan
+  class lg1 blue
+  s0: Old tree selected
+  s1: Old tree selected, new tree being built beside it
+  s2: Old tree selected#59; a launch imports from the old tree
+  s3: Updater killed, old tree still selected
+  s4: Old tree selected, new tree being built beside it#59; a launch imports from the old tree
+  s5: Updater killed, old tree still selected#59; a launch imports from the old tree
+  s6: New tree selected
+  s7: New tree selected#59; a launch imports from the new tree
+  s8: New tree selected#59; a launch imports from the old tree
+  [*] --> s0
+  s0 --> s1: #96;hermes update#96; starts building the new tree
+  s0 --> s2: Hermes is launched
+  s1 --> s3: the updater is killed
+  s1 --> s4: Hermes is launched
+  s2 --> s4: #96;hermes update#96; starts building the new tree
+  s3 --> s5: Hermes is launched
+  s4 --> s5: the updater is killed
+  s2 --> s0: the launch imports a module
+  s1 --> s6: the selection switches to the new tree
+  s4 --> s1: the launch imports a module
+  s6 --> s7: Hermes is launched
+  s4 --> s8: the selection switches to the new tree
+  s5 --> s3: the launch imports a module
+  s7 --> s6: the launch imports a module
+  s8 --> s6: the launch imports a module
+  class s0 tan
+  class s1 blue
+  class s2 tan
+  class s3 tan
+  class s4 blue
+  class s5 tan
+  class s6 tan
+  class s7 tan
+  class s8 tan

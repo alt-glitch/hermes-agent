@@ -59,15 +59,23 @@ Init ==
 
 Running(p) == pc[p] \in {"idle", "holding", "refused"}
 
-(* The old judge of a marker's owner o, as P2 sees it.                     *)
-PidAlive(o) == Running(o) \/ (o = "p1" /\ reused)               \* _pid_is_running: os.kill(pid, 0)
-CtReadable(o) == Running(o) \/ reusedCt                         \* process_create_time(pid) is not None
+(* The old judge of a marker's owner o, as P2 sees it. PidAlive is        *)
+(* _pid_is_running / _pid_alive (os.kill(pid, 0)); CtReadable is          *)
+(* process_create_time(pid) returning a value. A legacy breadcrumb is     *)
+(* judged by the pid alone (_marker_owner_is_live). A v2 marker with a    *)
+(* readable creation time compares it with the recorded one within 2 s    *)
+(* (_incarnation), which a reused pid fails; with an unreadable one the   *)
+(* verdict is None and _identity_live falls back to                       *)
+(* age = now - started_at at most UPDATE_MARKER_MAX_AGE_SECONDS, which a  *)
+(* started_at ahead of the reader's clock (negative age) always passes.   *)
+PidAlive(o) == Running(o) \/ (o = "p1" /\ reused)
+CtReadable(o) == Running(o) \/ reusedCt
 JudgedLive(o) ==
     /\ o # "none"
     /\ PidAlive(o)
-    /\ IF mKind = "legacy" THEN TRUE                            \* _marker_owner_is_live: the pid alone
-       ELSE IF CtReadable(o) THEN Running(o)                    \* _incarnation: |ct - recorded| <= 2 s
-       ELSE mAhead \/ ~late                                     \* None -> age <= UPDATE_MARKER_MAX_AGE_SECONDS
+    /\ IF mKind = "legacy" THEN TRUE
+       ELSE IF CtReadable(o) THEN Running(o)
+       ELSE mAhead \/ ~late
 
 (* UpdateLock.acquire: _acquire_checkout, then _claim_marker publishes the *)
 (* marker (_publish_exclusive). A legacy updater wrote "pid=N" into        *)

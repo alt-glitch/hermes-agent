@@ -1,0 +1,17 @@
+# UpdateLockOld
+
+TLC reached 84 states and 171 steps. The chart draws 9 states and 17 arrows.
+The chart does not draw 81 steps that stay in one chart state.
+The view hides 22 steps, so the chart does not draw them.
+
+## NoWedge breaks
+The shortest path has 5 steps:
+0. No update yet
+1. you run `hermes update`: Update running
+2. 20 minutes pass: Update running
+3. the updater is killed: Updater killed, its marker left
+4. its pid number goes to another process: Updater killed, its marker left
+5. a second `hermes update` is refused: Updater dead over 20 min, a second update still refused
+
+## Rules that hold
+TypeOK, NoDeadlock

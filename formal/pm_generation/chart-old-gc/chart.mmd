@@ -1,0 +1,44 @@
+---
+title: "pm: update lock, code tree switch, generation gc"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: busy
+    lg2: broken
+    lg3: Breaks GcReclaimsUnused
+    lg4: Path to the GcReclaimsUnused bug
+  }
+  class lg0 tan
+  class lg1 blue
+  class lg2 pink
+  class lg3 breaks
+  class lg4 bugPath
+  s0: Old generation selected
+  s1: Building a new generation
+  s2: Build killed, partial generation left
+  s3: New generation selected, old one kept
+  s4: New generation selected, old one kept#59; a process runs from the old one
+  s5: gc ran and kept an unused old generation
+  [*] --> s0
+  s0 --> s0: a day passes
+  s0 --> s1: an install starts a new generation
+  s1 --> s2: the install is killed
+  s1 --> s3: the install selects it
+  s1 --> s4: the install selects it
+  s2 --> s5: #96;hermes pm gc#96; runs
+  s3 --> s5: #96;hermes pm gc#96; runs
+  s4 --> s3: the process exits
+  s4 --> s5: #96;hermes pm gc#96; runs
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 tan
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 tan
+  class s3 tan
+  class s3 bugPath
+  class s4 tan
+  class s5 pink
+  class s5 breaks
+  class s5 bugPath
