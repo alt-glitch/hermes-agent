@@ -338,10 +338,11 @@ class SessionReader:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def list_conversations(self, admit: SessionFilter, limit: int) -> list[ListedSession]:
-        """Conversations, most recently active first (a compressed one by its newest segment).
-        A negative *limit* means no limit."""
-        return self.db.read(lambda conn: _list(conn, admit, limit))
+    def list_conversations(self, admit: SessionFilter, limit: int, *, by_start: bool = False) -> list[ListedSession]:
+        """Conversations, most recently active first (a compressed one by its newest segment), or
+        newest started first with *by_start* (the CLI's /resume numbering). A negative *limit* means
+        no limit."""
+        return self.db.read(lambda conn: _list(conn, admit, limit, by_start))
 
     def count(self, admit: SessionFilter) -> int:
         where, params = admit.where()
@@ -379,10 +380,11 @@ class SessionReader:
         return self.db.read(lambda conn: session_dump.matching(conn, match))
 
 
-def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int) -> list[ListedSession]:
+def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int, by_start: bool = False) -> list[ListedSession]:
     _refuse_local_lineages(conn)
     where, params = admit.where()
-    rank = f"COALESCE(CASE WHEN s.lineage_root_id = s.id THEN s.lineage_activity_at END, {_freshest('s')})"
+    rank = "s.started_at" if by_start else (
+        f"COALESCE(CASE WHEN s.lineage_root_id = s.id THEN s.lineage_activity_at END, {_freshest('s')})")
     rows = conn.execute(f"{_ROW}{where} ORDER BY {rank} DESC, s.started_at DESC, s.id DESC LIMIT ?",
                         [*params, limit]).fetchall()
     return [_listed(conn, row) for row in rows]

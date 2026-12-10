@@ -160,6 +160,40 @@ SCENARIOS: dict[str, Scenario] = {
 }
 
 
+def slash(*lines: str) -> tuple[Step, ...]:
+    """Type each slash line and wait for its answer to settle."""
+    return tuple(step for line in lines for step in (("type", line), ("keys", ("enter",)), ("idle", 800)))
+
+
+NO_CONFIRM = "approvals:\n  destructive_slash_confirm: false\n"
+SCENARIOS.update({  # slash commands, one scenario per handler group (hermes.cli.slash)
+    "slash-help-skills": Scenario((("ready", None), *slash("/help skills", "/help queue"), ("snap", "after"))),
+    "slash-session-idle": Scenario((("ready", None), *slash(
+        "/history", "/title", "/title  My   chat ", "/title", "/retry", "/undo x", "/undo", "/stop", "/resume",
+        "/resume 9", "/resume nope", "/redraw", "/exit now", "/profile"), ("snap", "after"))),
+    "slash-settings": Scenario((("ready", None), *slash(
+        "/busy", "/busy steer", "/busy", "/busy bogus", "/verbose", "/verbose new", "/verbose bogus", "/sb", "/sb",
+        "/ts", "/ts status", "/ts off", "/ts maybe", "/skin", "/skin nope", "/skin mono", "/reasoning",
+        "/reasoning hide", "/reasoning full", "/reasoning bogus"), ("snap", "after"))),
+    "slash-after-turn": Scenario(
+        (*TURN, *slash("/history", "/title", "/title Kiwi talk", "/title", "/resume", "/resume Kiwi talk"),
+         ("snap", "after"), *slash("/new now Fresh one", "/title"), ("snap", "new")),
+        script=({"text": "Noted: kiwi."}, {"text": "Hello there, friend."}),
+        prepare=("remember the word kiwi",), config=NO_CONFIRM),
+    "slash-queue-busy": Scenario(
+        (("ready", None), ("type", "first"), ("keys", ("enter",)), ("requests", 1), ("sleep", 0.3),
+         *slash("/queue second", "/queue third", "/queue list", "/queue edit 2 changed", "/queue move 2 1",
+                "/queue rm 9", "/queue list"), ("snap", "queued"), ("wait", "Answered second."), ("idle", 2500),
+         ("snap", "after"), ("sent", None)),
+        script=(SLOW_TOOL, {"text": "Finished first."}, {"text": "Answered changed."},
+                {"text": "Answered second."}), normalize=(*BASE, "spinner")),
+    "slash-confirm": Scenario(
+        (*TURN, ("type", "/new"), ("keys", ("enter",)), ("idle", 800), ("snap", "asked"),
+         ("keys", ("down", "down", "enter")), ("idle", 800), ("snap", "cancelled"),
+         *slash("/reset"), ("keys", ("enter",)), ("idle", 1000), ("snap", "reset"))),
+})
+
+
 # -- normalization -----------------------------------------------------------------------------------
 
 SPINNER = re.compile(r"(?:^|\s)[\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f] \S")  # a spinner frame

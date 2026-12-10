@@ -1,87 +1,381 @@
-"""`/quit`, `/new`, `/clear`, `/redraw`, `/history`, `/title`, `/retry`, `/queue`, `/steer`, `/stop`:
-the conversation itself. Each answers a `Reply`; the surface applies its effect."""
+"""`/quit`, `/new`, `/clear`, `/redraw`, `/history`, `/title`, `/retry`, `/undo`, `/resume`, `/stop`:
+the conversation itself. Each answers a `Reply`; the surface applies its effect.
+
+The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
+`approvals.destructive_slash_confirm` is false or the line holds `now`, `--yes` or `-y`."""
 
 from __future__ import annotations
 
-from hermes.cli.slash.reply import Call, Effect, Reply, Span, Tone
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
-_PREVIEW = 80
+from hermes.cli.slash.dispatch import not_built
+from hermes.cli.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Span, Tone, indent
 
+if TYPE_CHECKING:
+    from hermes.cli.slash.reply import Host
+    from hermes.store.sessions import ListedSession
 
-def _preview(text: str) -> str:
-    flat = " ".join(text.split())
-    return flat if len(flat) <= _PREVIEW else flat[:_PREVIEW - 3] + "..."
-
-
-def _indented(text: str, tone: Tone = Tone.PLAIN) -> Reply:
-    return Reply(((Span("  "), Span(text, tone)),))
+_SKIP = frozenset({"now", "--yes", "-y"})
+_HISTORY_PREVIEW = 400
+_INTERNAL_SOURCES = ("kanban", "tool", "oneshot")  # never offered for /resume
+_RECENT = 10
 
 
 def quit_(call: Call) -> Reply:
+    """`/quit`, `/exit`; `--delete` (`-d`) also deletes the conversation on the way out."""
     args = call.args.lower()
     if args in ("--delete", "-d"):
         return Reply(effect=Effect.EXIT, payload="delete")
     if args:
-        return _indented(call.host.strings("cli.exit.unknown_argument", argument=call.args), Tone.DIM)
+        return Reply.indented(call.host.strings("cli.exit.unknown_argument", argument=args), tone=Tone.DIM)
     return Reply(effect=Effect.EXIT)
 
 
+def _split_skip(args: str) -> tuple[str, bool]:
+    kept = [word for word in args.split() if word.lower() not in _SKIP]
+    return " ".join(kept), len(kept) != len(args.split())
+
+
+def _gate(call: Call, command: str, detail: str, then: str) -> Reply | None:
+    """The question to ask before *command* runs, or None when it may run now."""
+    from hermes.cli.slash._config import current
+
+    if _split_skip(call.args)[1] or current(call.host, ("approvals", "destructive_slash_confirm"), True) is False:
+        return None
+    t = call.host.strings
+    choices = (Choice("once", t("cli.modal.approve_once"), t("cli.modal.approve_once_detail")),
+               Choice("always", t("cli.modal.always_approve"), t("cli.modal.always_approve_detail")),
+               Choice("cancel", t("cli.modal.cancel"), t("cli.modal.cancel_detail")))
+    confirm = Confirm(command, t("cli.modal.destructive_title", command=command), detail, choices, then,
+                      "destructive_slash_confirm")
+    return Reply(effect=Effect.CONFIRM, confirm=confirm)
+
+
 def new(call: Call) -> Reply:
-    return Reply(effect=Effect.NEW_SESSION, payload=call.args.strip())
+    """`/new [title]`, `/reset`: a fresh conversation. The title is cleaned and checked now and stored
+    with the new conversation's first message."""
+    title, _ = _split_skip(call.args)
+    asked = _gate(call, "new", "This starts a fresh session.\nThe current conversation history will be discarded.",
+                  f"/new now {title}".rstrip())
+    if asked is not None:
+        return asked
+    t = call.host.strings
+    lines: list[Line] = []
+    if title:
+        stored, problem = _clean_title(call.host, title, own=None)
+        if problem:
+            lines.append(indent(problem))
+        title = stored or ""
+    lines += [(Span(t("cli.session.new_session_titled", title=title) if title else t("cli.session.new_session")),)]
+    return Reply(tuple(lines), Effect.NEW_SESSION, title)
+
+
+def _clean_title(host: Host, title: str, own: str | None) -> tuple[str | None, str]:
+    """(the stored form, "") or (None, what to say): too long, nothing printable, or held by another
+    conversation."""
+    from hermes.store.sessions import TitleRefused, clean_title
+
+    t = host.strings
+    try:
+        cleaned = clean_title(title)
+    except TitleRefused as refused:
+        return None, t("cli.session.title_rejected", error=refused)
+    if cleaned is None:
+        return None, t("cli.session.title_empty_untitled")
+    holder = _title_holder(host, cleaned)
+    if holder and holder != own:
+        return None, t("cli.session.title_error_untitled",
+                       error=f"Title '{cleaned}' is already in use by session {holder}")
+    return cleaned, ""
 
 
 def clear(call: Call) -> Reply:
-    return Reply(effect=Effect.CLEAR)
+    """Clear the screen and start over. The surface prints the banner and main's fresh-start line
+    (`cli.session.fresh_start`) and a tip after clearing: nothing printed before survives."""
+    asked = _gate(call, "clear", "This clears the screen and starts a new session.\n"
+                  "The current conversation history will be discarded.", "/clear now")
+    return asked or Reply(effect=Effect.CLEAR)
 
 
 def redraw(call: Call) -> Reply:
-    return Reply(((Span("  "), Span(call.host.strings("cli.display.ui_redrawn"), Tone.DIM)),), Effect.REDRAW)
+    return Reply.indented(call.host.strings("cli.display.ui_redrawn"), tone=Tone.DIM, effect=Effect.REDRAW)
+
+
+def _conversation(host: Host) -> list[Mapping[str, Any]]:
+    return [row for row in host.messages() if row.get("role") != "system"]
 
 
 def history(call: Call) -> Reply:
-    t = call.host.strings
-    rows = [row for row in call.host.messages() if row.get("role") in ("user", "assistant") and row.get("content")]
+    """The conversation so far (user and assistant rows, tool rows counted); before the first
+    message, the recent conversations `/resume` offers."""
+    t, rows = call.host.strings, _conversation(call.host)
     if not rows:
-        return _indented(t("cli.history.empty"), Tone.DIM)
-    lines = []
+        recent = _recent_lines(call.host, "history")
+        return Reply(tuple(recent)) if recent else Reply.say(t("cli.session.history_empty"))
+    rule = "+" + "-" * 50 + "+"
+    lines: list[Line] = [(), (Span(rule),), (Span("|" + t("cli.session.history_title").center(50) + "|"),),
+                         (Span(rule),)]
+    hidden, index = 0, 0
+    stamp = _stamper(call.host)
+
+    def flush() -> None:
+        nonlocal hidden
+        if hidden:
+            key = "one" if hidden == 1 else "other"
+            lines.extend([(), indent(t("cli.session.history_tools_header")),
+                          (Span(f"    {t(f'cli.session.history_tools_hidden_{key}', count=hidden)}"),)])
+            hidden = 0
+
     for row in rows:
-        who = t("cli.history.you") if row["role"] == "user" else t("cli.history.hermes")
-        lines.append((Span(f"  {who}: ", Tone.ACCENT), Span(_preview(str(row["content"])))))
-    return Reply(tuple(lines))
+        role = row.get("role")
+        if role == "tool":
+            hidden += 1
+            continue
+        if role not in ("user", "assistant"):
+            continue
+        flush()
+        index += 1
+        text = "" if row.get("content") is None else str(row.get("content"))
+        preview = text[:_HISTORY_PREVIEW] + ("..." if len(text) > _HISTORY_PREVIEW else "")
+        if role == "user":
+            head = t("cli.session.history_you_header", index=index)
+        else:
+            head = t("cli.session.history_assistant_header", agent_name="Hermes", index=index)
+            calls = len(row.get("tool_calls") or ())
+            if not text:
+                preview = t("cli.session.history_no_text") if not calls else t(
+                    f"cli.session.history_tool_calls_{'one' if calls == 1 else 'other'}", count=calls)
+        lines += [(), indent(head + stamp(row)), (Span(f"    {preview}"),)]
+    flush()
+    return Reply((*lines, ()))
+
+
+def _stamper(host: Host) -> Any:
+    """`  [HH:MM]` after a row's header when timestamps are on and the row holds its time."""
+    from datetime import datetime
+
+    on = bool(host.setting("timestamps"))
+    display = host.config.get("display")
+    fmt = display.get("timestamp_format") if isinstance(display, Mapping) else None
+    fmt = fmt if isinstance(fmt, str) and fmt else "%H:%M"
+
+    def stamp(row: Mapping[str, Any]) -> str:
+        value = row.get("timestamp") if on else None
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not value:
+            return ""
+        try:
+            return f"  [{datetime.fromtimestamp(value).strftime(fmt)}]"
+        except (ValueError, OSError, OverflowError):
+            return ""
+
+    return stamp
+
+
+# --- the stored conversations ---------------------------------------------------------------------
+
+def _reader_do(host: Host, use: Any, empty: Any) -> Any:
+    """*use*(SessionReader) over state.db opened read-only; *empty* when there is none to read."""
+    import sqlite3
+
+    from hermes.store import StoreError
+    from hermes.store.sessions import SessionReader, Unsupported, open_state_reader
+
+    try:
+        db = open_state_reader(host.home.path)
+    except (sqlite3.Error, StoreError):
+        return empty
+    if db is None:
+        return empty
+    try:
+        return use(SessionReader(db))
+    except (sqlite3.Error, StoreError, Unsupported):
+        return empty
+    finally:
+        db.close()
+
+
+def _recent(host: Host) -> list[ListedSession]:
+    """The conversations /resume offers by number: this surface's, newest started first, not this one."""
+    from hermes.store.sessions import SessionFilter
+
+    admit = SessionFilter(sources=("cli",), exclude_sources=_INTERNAL_SOURCES)
+    listed = _reader_do(host, lambda reader: reader.list_conversations(admit, _RECENT * 4, by_start=True), [])
+    return [row for row in listed if row.id != host.session_id][:_RECENT]
+
+
+def _recent_lines(host: Host, reason: str) -> list[Line]:
+    import time
+
+    from hermes.cli.commands.sessions import relative_time
+
+    rows = _recent(host)
+    if not rows:
+        return []
+    t, now = host.strings, time.time()
+    head = (Span(t("cli.session.recent_intro")),) if reason == "history" else indent(t("cli.session.recent_header"))
+    lines: list[Line] = [(), head, (),
+                         (Span(f"  {'#':<3} {t('cli.session.column_title'):<32} {t('cli.session.column_preview'):<40}"
+                               f" {t('cli.session.column_last_active'):<13} {t('cli.session.column_id')}"),),
+                         (Span(f"  {'─' * 3} {'─' * 32} {'─' * 40} {'─' * 13} {'─' * 24}"),)]
+    for number, row in enumerate(rows, start=1):
+        lines.append((Span(f"  {number:<3} {row.title or '—':<32} {(row.preview or '')[:38]:<40} "
+                           f"{relative_time(row.last_active, now):<13} {row.id}"),))
+    return [*lines, (), indent(t("cli.session.resume_usage")), indent(t("cli.session.resume_example")), ()]
+
+
+def _title_holder(host: Host, title: str) -> str | None:
+    from hermes.store.sessions import SessionFilter
+
+    def find(reader: Any) -> str | None:
+        rows = reader.list_conversations(SessionFilter(listable_only=False, include_archived=True), -1)
+        return next((row.id for row in rows if row.title == title), None)
+
+    return _reader_do(host, find, None)
+
+
+def _stored_title(host: Host, session_id: str) -> tuple[bool, str | None]:
+    """(whether the conversation is stored yet, its title)."""
+    from hermes.store.sessions import SessionStore
+
+    found = _reader_do(host, lambda reader: SessionStore(reader.db).row(session_id), None)
+    return (found is not None, found[0] if found else None)
 
 
 def title(call: Call) -> Reply:
-    t = call.host.strings
+    """`/title`: this conversation's id and title. `/title <name>`: rename it, or, before its first
+    message is stored, hold the name until then. The gateway answers in its own words."""
+    t, host = call.host.strings, call.host
+    session_id = host.session_id or ""
     if not call.args:
-        return _indented(t("cli.title.session_id", session_id=call.host.session_id or ""))
-    return Reply(effect=Effect.SETTING, payload=f"title={call.args.strip()}")
+        stored, current = _stored_title(host, session_id)
+        pending = host.setting("pending_title")
+        line = (t("cli.title.current", title=current) if current else
+                t("cli.title.pending", title=pending) if pending else t("cli.title.none_set_usage"))
+        return Reply.indented(t("cli.title.session_id", session_id=session_id), line)
+    from hermes.store.sessions import TitleRefused, clean_title
+
+    try:
+        cleaned = clean_title(call.args)
+    except TitleRefused as refused:
+        return Reply.indented(str(refused))
+    if cleaned is None:
+        return Reply.indented(t("cli.title.empty_after_cleanup"))
+    stored, _ = _stored_title(host, session_id)
+    if stored:
+        return Reply.indented(_rename(host, session_id, cleaned))
+    holder = _title_holder(host, cleaned)
+    if holder:
+        return Reply.indented(t("cli.title.already_in_use", title=cleaned, session_id=holder))
+    host.set_setting("pending_title", cleaned)
+    return Reply.indented(t("cli.title.queued", title=cleaned), effect=Effect.SETTING, payload="pending_title")
+
+
+def _rename(host: Host, session_id: str, cleaned: str) -> str:
+    from hermes.store.sessions import SessionStore, TitleRefused, open_state
+
+    db = open_state(host.home.path)
+    try:
+        renamed = SessionStore(db).rename(session_id, cleaned)
+    except TitleRefused as refused:
+        return str(refused)
+    finally:
+        db.close()
+    t = host.strings
+    return t("cli.title.set", title=cleaned) if renamed else t("gateway.shared.session_not_found")
 
 
 def retry(call: Call) -> Reply:
-    rows = call.host.messages()
-    last = next((row for row in reversed(rows) if row.get("role") == "user"), None)
-    if last is None:
-        return _indented(call.host.strings("cli.retry.nothing"), Tone.DIM)
-    return Reply(effect=Effect.SUBMIT, payload=str(last.get("content") or ""))
+    """Nothing to retry says so; taking the last exchange back needs a transcript rewind this build
+    does not have."""
+    t, rows = call.host.strings, _conversation(call.host)
+    if not rows:
+        return Reply.say(t("cli.session.retry_no_messages"))
+    if not any(row.get("role") == "user" for row in rows):
+        return Reply.say(t("cli.session.retry_no_user_message"))
+    return not_built("retry")
 
 
-def queue(call: Call) -> Reply:
-    if not call.args:
-        return _indented(call.host.strings("cli.queue.usage_add"))
-    return Reply(((Span("  "), Span(call.host.strings("cli.queue.queued", preview=_preview(call.args)))),),
-                 Effect.QUEUE, call.args)
-
-
-def steer(call: Call) -> Reply:
+def undo(call: Call) -> Reply:
+    """A count that is no number, or nothing to undo, says so; the rewind itself is not built."""
     t = call.host.strings
-    if not call.args:
-        return _indented(t("cli.steer.usage"))
-    if call.host.busy:
-        return Reply(((Span("  "), Span(t("cli.steer.queued", preview=_preview(call.args)))),),
-                     Effect.STEER, call.args)
-    return Reply(((Span("  "), Span(t("cli.steer.no_agent_queued", preview=_preview(call.args)))),),
-                 Effect.QUEUE, call.args)
+    words = call.args.split()
+    if words:
+        try:
+            int(words[0])
+        except ValueError:
+            return Reply.say(t("cli.undo.invalid_count", value=repr(words[0])))
+    rows = _conversation(call.host)
+    if not rows:
+        return Reply.say(t("cli.session.undo_no_messages"))
+    return not_built("undo")
+
+
+def resume(call: Call) -> Reply:
+    """`/resume`: the recent conversations by number. `/resume <number|id|title>`: switch to it."""
+    t, host = call.host.strings, call.host
+    if host.busy:
+        return Reply.indented(t("cli.commands.shared.agent_busy", command="/resume"))
+    target = call.args
+    if len(target) >= 2 and target[0] + target[-1] in {"<>", "[]", '""', "''"}:
+        target = target[1:-1].strip()
+    if not target:
+        recent = _recent_lines(host, "resume")
+        usage = indent(t("cli.commands.resume.usage"))
+        return Reply((usage, *recent)) if recent else Reply((usage, indent(t("cli.commands.resume.tip_find_sessions"))))
+    if target.isdigit():
+        rows = _recent(host)
+        if not 1 <= int(target) <= len(rows):
+            text = t("gateway.resume.out_of_range", index=int(target))
+            return Reply(tuple(indent(line) for line in text.splitlines()))
+        found: str | None = rows[int(target) - 1].id
+    else:
+        found = _by_name(host, target)
+    if found is None:
+        return Reply.indented(t("cli.commands.resume.not_found", target=target),
+                              t("cli.commands.resume.not_found_hint"))
+    if found == host.session_id:
+        return Reply.indented(t("cli.commands.resume.already_on"))
+    return Reply((indent(_resumed_line(host, found)),), Effect.RESUME, found)
+
+
+def _by_name(host: Host, name: str) -> str | None:
+    from hermes.store.sessions import SessionFilter
+
+    def find(reader: Any) -> str | None:
+        exact = reader.resolve_id(name)
+        if exact:
+            return exact
+        rows = reader.list_conversations(SessionFilter(listable_only=False, include_archived=True), -1)
+        return next((row.id for row in rows if row.title == name), None)
+
+    return _reader_do(host, find, None)
+
+
+def _resumed_line(host: Host, session_id: str) -> str:
+    from hermes.store.sessions import SessionStore
+
+    def facts(reader: Any) -> tuple[str | None, Sequence[Any]]:
+        store = SessionStore(reader.db)
+        row = store.row(session_id)
+        return (row[0] if row else None), store.messages(session_id)
+
+    title_text, rows = _reader_do(host, facts, (None, ()))
+    rows = [row for row in rows if row.role != "session_meta"]
+    shown = f' "{title_text}"' if title_text else ""
+    t = host.strings
+    if not rows:
+        return t("cli.commands.resume.resumed_empty", session_id=session_id, title=shown)
+    users = sum(1 for row in rows if row.role == "user")
+    key = "one" if users == 1 else "other"
+    return t(f"cli.commands.resume.resumed_{key}", session_id=session_id, title=shown, count=users, total=len(rows))
 
 
 def stop(call: Call) -> Reply:
-    return Reply(effect=Effect.INTERRUPT)
+    """Stop the running turn (as Ctrl+C does), then the background work: this build runs no
+    background processes or delegations, so there is never any to stop."""
+    t = call.host.strings
+    none = indent(t("cli.commands.stop.none_running"))
+    if call.host.busy:
+        return Reply((indent(t("cli.tui.interrupting")), none), Effect.INTERRUPT)
+    return Reply((none,))

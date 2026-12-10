@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 from hypothesis import given
 from hypothesis import strategies as st
@@ -14,16 +15,18 @@ from hypothesis import strategies as st
 from hermes.cli.i18n import Strings
 from hermes.cli.slash.dispatch import HANDLERS, dispatch
 from hermes.cli.slash.registry import Surface, normalize, registry
+from hermes.cli.slash.reply import Host
 
 TABLE = registry()
 NAMES = sorted({name for command in TABLE.commands for name in command.names})
 CLI_NAMES = sorted({f"/{n}" for c in TABLE.commands if c.runs_on(Surface.CLI) for n in c.names})
 
 
-def _host(**settings: object) -> SimpleNamespace:
-    return SimpleNamespace(surface=Surface.CLI, home=None, config={}, strings=Strings("en"), cwd=Path("."),
+def _host(**settings: object) -> Host:
+    """A host without the optional members (`environ`, `queued`): the commands that need them say so."""
+    return cast(Host, SimpleNamespace(surface=Surface.CLI, home=None, config={}, strings=Strings("en"), cwd=Path("."),
                            busy=False, session_id=None, messages=lambda: (), setting=settings.get,
-                           set_setting=lambda name, value: None)
+                           set_setting=lambda name, value: None))
 
 
 @given(st.data())
