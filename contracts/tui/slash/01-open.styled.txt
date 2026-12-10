@@ -1,0 +1,30 @@
+                         {fg=#b8860b}Nous Research · Messenger of the Digital Gods                             {/}{fg=#614b1e}│{/}
+ {fg=#ffd700}╔════════════════════════════════════════════════════════════════════════════════════════════════╗{/}{fg=#614b1e}│{/}
+ {fg=#ffd700}║ {/}{bg=#333355} {/}{fg=#daa520,bg=#333355,b}/new      {/}{fg=#fff8dc,bg=#333355}Start a new session (fresh session ID + history) (usage: /new [name]){/}               {fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/save     {/}{fg=#c0c0c0}Export the current conversation (bare /save shows usage) (usage: /save              {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║            {/}{fg=#c0c0c0}<json|md|html> [filename] [redact])                                                 {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/retry    {/}{fg=#c0c0c0}Retry the last message (resend to agent)                                            {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/undo     {/}{fg=#c0c0c0}Back up N user turns and re-prompt (default 1) (usage: /undo [N])                   {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/title    {/}{fg=#c0c0c0}Set a title for the current session (usage: /title [name])                          {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/branch   {/}{fg=#c0c0c0}Branch the current session (new thread on Discord/Telegram/Slack/Matrix; --here     {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║            {/}{fg=#c0c0c0}stays here) (usage: /branch [--here] [name])                                        {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/fork     {/}{fg=#c0c0c0}Branch the current session (new thread on Discord/Telegram/Slack/Matrix; --here     {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║            {/}{fg=#c0c0c0}stays here) (alias for /branch)                                                     {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/compress {/}{fg=#c0c0c0}Compress conversation context (add 'here [N]' to keep recent N turns; --preview     {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║            {/}{fg=#c0c0c0}shows what would happen) (usage: /compress [here [N] | focus topic |                {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║            {/}{fg=#c0c0c0}--preview|--dry-run])                                                               {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/rollback {/}{fg=#c0c0c0}List or restore filesystem checkpoints (restores keep your hand-edits; --all        {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║            {/}{fg=#c0c0c0}overrides) (usage: /rollback [number] [--all])                                      {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/stop     {/}{fg=#c0c0c0}Interrupt the running turn and stop this session's background subagents and         {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║            {/}{fg=#c0c0c0}processes                                                                           {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/pause    {/}{fg=#c0c0c0}Pause new work globally (emergency stop); '/pause off' resumes (usage: /pause       {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║            {/}{fg=#c0c0c0}[reason | off])                                                                     {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/bg       {/}{fg=#c0c0c0}Run a prompt in a separate background session (usage: /bg <prompt>)                 {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/btw      {/}{fg=#c0c0c0}Ask a side question about the current conversation without interrupting it (usage:  {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║            {/}{fg=#c0c0c0}/btw <question>)                                                                    {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/agents   {/}{fg=#c0c0c0}Show active agents and running tasks                                                {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/tasks    {/}{fg=#c0c0c0}Show active agents and running tasks (alias for /agents)                            {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/queue    {/}{fg=#c0c0c0}Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts (usage: {/}{fg=#ffd700}║{/}
+ {fg=#ffd700}║             {/}{fg=#c0c0c0}/queue [<prompt>|list|edit N <prompt>|rm N|move A B|clear])                        {/}{fg=#ffd700}║{/}
+ {fg=#ffd700}╚════════════════════════════════════════════════════════════════════════════════════════════════╝{/}
+ {fg=#fff8dc,b}❯ {/}{fg=#ffbf00}/{/}

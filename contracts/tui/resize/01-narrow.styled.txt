@@ -1,0 +1,24 @@
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}▸ {/}{fg=#ffbf00,b}Available Skills {/}{fg=#b8860b}(39) in 10 categories                        {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│                                                                  │  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}▸ {/}{fg=#ffbf00,b}System Prompt {/}{fg=#b8860b}— 10,285 chars                                  {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#fff8dc}20 tools · 39 skills · {/}{fg=#b8860b}/help for commands                       {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│                                                                  │  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}╰──────────────────────────────────────────────────────────────────╯  {/}{fg=#614b1e}│{/}
+                                                                       {fg=#614b1e}│{/}
+                                                                       {fg=#614b1e}│{/}
+ {fg=#daa520,b}❯ {/}{fg=#daa520}write a lot                                                         {/}{fg=#614b1e}│{/}
+                                                                       {fg=#614b1e}│{/}
+ {fg=#cd7f32}┊  {/}{fg=#fff8dc}The first paragraph is long enough to wrap at every width the      {/}{fg=#614b1e}│{/}
+    {fg=#fff8dc}judge uses, so that resizing the                                   {/}{fg=#ffd700}┃{/}
+    {fg=#fff8dc}terminal has to reflow it without losing or repeating a single     {/}{fg=#ffd700}┃{/}
+    {fg=#fff8dc}character of what was written.                                     {/}{fg=#ffd700}┃{/}
+                                                                       {fg=#ffd700}┃{/}
+    {fg=#fff8dc}A second paragraph follows, with a list:                           {/}{fg=#ffd700}┃{/}
+                                                                       {fg=#ffd700}┃{/}
+    {fg=#b8860b}• {/}{fg=#fff8dc}alpha beta gamma delta epsilon zeta eta theta iota kappa lambda  {/}{fg=#ffd700}┃{/}
+    {fg=#fff8dc}mu nu xi omicron pi rho sigma                                      {/}{fg=#ffd700}┃{/}
+    {fg=#b8860b}• {/}{fg=#fff8dc}the end                                                          {/}{fg=#ffd700}┃{/}
+
+
+ {fg=#cd7f32}─ {/}{fg=#4caf50}ready {/}{fg=#b8860b}│ fake model │ 10/256k │ {/}{fg=#8fbc8f}[░░░░░░░░░░] 0%       {/}{fg=#cd7f32}─  {/}{fg=#ffbf00,b}write a lot{/}
+ {fg=#fff8dc,b}❯{/}

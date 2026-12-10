@@ -1,0 +1,24 @@
+ │  /home/dev/workspaces/_refs/tmp/tj/start-small/work                      │  │
+ │  Session: <id>                                                       │  │
+ │                                                                          │  │
+ │                                                                          │  │
+ │  ▾ Available Tools                                                       │  │
+ │  browser-use: browser_exec                                               │  │
+ │  clarify: clarify                                                        │  ┃
+ │  code_execution: execute_code                                            │  ┃
+ │  connections: manage_connections                                         │  ┃
+ │  delegation: delegate_task                                               │  ┃
+ │  file: patch, read_file, search_files, write_file                        │  ┃
+ │  memory: memory                                                          │  ┃
+ │  other: tool_call, tool_describe, tool_search                            │  ┃
+ │  (and 4 more toolsets…)                                                  │  ┃
+ │                                                                          │  ┃
+ │  ▸ Available Skills (39) in 10 categories                                │  ┃
+ │  20 tools · 39 skills · /help for commands                               │  ┃
+ │                                                                          │  ┃
+ ╰──────────────────────────────────────────────────────────────────────────╯  ┃
+                                                                               ┃
+
+
+ ─ ready │ fake model │ <dur> │ 1 session           ─ …efs/tmp/tj/start-small/work
+ ❯ Try <placeholder>

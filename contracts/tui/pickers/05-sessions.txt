@@ -1,0 +1,30 @@
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⣿⡿⠛⢁⡈⠛⢿⣿⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      browser-use: browser_exec                               │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠿⣿⣦⣤⣈⠁⢠⣴⣿⠿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      clarify: clarify                                        │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠻⢿⣿⣦⡉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      code_execution: execute_code                            │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⢷⣦⣈⠛⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      connections: manage_connections                         │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      delegation: delegate_task                               │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      file: patch, read_file, search_files, write_file        │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      memory: memory                                          │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      other: tool_call, tool_describe, tool_search            │  │
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      (and 4 more toolsets…)                                  │  ┃
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                              │  ┃
+ │  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      ▸ Available Skills (39) in 10 categories                │  ┃
+ │  fake-model · Nous Research                                                                  │  ┃
+ │  /home/dev/workspaces/_refs/tmp/tj…  ▸ System Prompt — 10,289 chars                          │  ┃
+ │  Session: <id>                   20 tools · 39 skills · /help for commands               │  ┃
+ │                                                                                              │  ┃
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯  ┃
+                                                                                                   ┃
+                                                                                                   ┃
+ ❯ hello                                                                                           ┃
+                                                                                                   ┃
+ ╔════════════════════════════════════════════════════════════════════════════════════════════════╗┃
+ ║ Sessions                                                                                       ║┃
+ ║ 1 live · 0 resumable                                                                           ║┃
+ ║    +   new        ✎ draft    current/default   Start a new live session                        ║┃
+ ║ ▸  1.  current    ✓ idle     fake-model        Fake title                                      ║┃
+ ║                                                                                                ║┃
+ ║ Session row: Enter switch · Ctrl+D close                                                       ║┃
+ ║ Select +new to type a prompt                                                                   ║
+ ║ ↑↓ move · Ctrl+N new · Ctrl+R refresh · Esc close                                              ║
+ ╚════════════════════════════════════════════════════════════════════════════════════════════════╝

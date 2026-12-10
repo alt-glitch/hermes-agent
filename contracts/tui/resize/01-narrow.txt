@@ -1,0 +1,24 @@
+ │  ▸ Available Skills (39) in 10 categories                        │  │
+ │                                                                  │  │
+ │  ▸ System Prompt — 10,285 chars                                  │  │
+ │  20 tools · 39 skills · /help for commands                       │  │
+ │                                                                  │  │
+ ╰──────────────────────────────────────────────────────────────────╯  │
+                                                                       │
+                                                                       │
+ ❯ write a lot                                                         │
+                                                                       │
+ ┊  The first paragraph is long enough to wrap at every width the      │
+    judge uses, so that resizing the                                   ┃
+    terminal has to reflow it without losing or repeating a single     ┃
+    character of what was written.                                     ┃
+                                                                       ┃
+    A second paragraph follows, with a list:                           ┃
+                                                                       ┃
+    • alpha beta gamma delta epsilon zeta eta theta iota kappa lambda  ┃
+    mu nu xi omicron pi rho sigma                                      ┃
+    • the end                                                          ┃
+
+
+ ─ ready │ fake model │ 10/256k │ [░░░░░░░░░░] 0%       ─  write a lot
+ ❯

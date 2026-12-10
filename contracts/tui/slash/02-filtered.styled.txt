@@ -1,0 +1,30 @@
+                         {fg=#b8860b}Nous Research · Messenger of the Digital Gods                             {/}{fg=#614b1e}│{/}
+ {fg=#ffd700}╔════════════════════════════════════════════════════════════════════════════════════════════════╗{/}{fg=#614b1e}│{/}
+ {fg=#ffd700}║ {/}{bg=#333355} {/}{fg=#daa520,bg=#333355,b}/moa          {/}{fg=#fff8dc,bg=#333355}Run one prompt through the default Mixture of Agents preset, then restore your{/}  {fg=#ffd700}║┃{/}
+ {fg=#ffd700}║ {/}{bg=#333355}               {/}{fg=#fff8dc,bg=#333355}model (usage: /moa <prompt>){/}                                                    {fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/model        {/}{fg=#c0c0c0}Switch model (session-scoped; --global to persist) (usage: /model [model|reset] {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                 {/}{fg=#c0c0c0}[--provider name] [--reasoning level] [--global|--session] [--refresh] |       {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}--runtime [auto|codex_app_server])                                              {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/memory-graph {/}{fg=#c0c0c0}Open the learning journey timeline (alias for /journey)                         {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/memory       {/}{fg=#c0c0c0}Review pending memory writes / toggle the approval gate (usage: /memory         {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}[pending|approve|reject|approval] [id|on|off])                                  {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/queue        {/}{fg=#c0c0c0}Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts     {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}(usage: /queue [<prompt>|list|edit N <prompt>|rm N|move A B|clear])             {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/q            {/}{fg=#c0c0c0}Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts     {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}(alias for /queue)                                                              {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/status       {/}{fg=#c0c0c0}Show session, model, token, and context info                                    {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/statusbar    {/}{fg=#c0c0c0}Toggle the context/model status bar (usage: /statusbar [battery [on|off|status] {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                 {/}{fg=#c0c0c0}| indicator [ascii|emoji|kaomoji|unicode]])                                    {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/sb           {/}{fg=#c0c0c0}Toggle the context/model status bar (alias for /statusbar)                      {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/yolo         {/}{fg=#c0c0c0}Toggle YOLO mode (skip all dangerous command approvals)                         {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/approvals    {/}{fg=#c0c0c0}Show or set the persistent dangerous-command approval mode (usage: /approvals   {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}[manual|smart|off])                                                             {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/fast         {/}{fg=#c0c0c0}Fast mode — OpenAI Priority Processing / Anthropic Fast Mode                    {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}(normal/fast/auto/cold/ultrafast) (usage: /fast                                 {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}[normal|fast|auto|cold|ultrafast|status] [--global])                            {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/voice        {/}{fg=#c0c0c0}Toggle voice mode (usage: /voice [on|off|tts|status])                           {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║  {/}{fg=#daa520,b}/goal         {/}{fg=#c0c0c0}Set a standing goal Hermes works on across turns until achieved (usage: /goal   {/}{fg=#ffd700}║┃{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}[text | -- <text> | draft <text> | show | add <criterion> | remove <N|all> |    {/}{fg=#ffd700}║{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}subgoals | gate add <cmd> | pause | resume | clear | status | wait <pid> |      {/}{fg=#ffd700}║{/}
+ {fg=#ffd700}║                {/}{fg=#c0c0c0}unwait])                                                                        {/}{fg=#ffd700}║{/}
+ {fg=#fff8dc,b}❯ {/}{fg=#ffbf00}/mo{/}{fg=#daa520,b}efine       {/}{fg=#c0c0c0}Review this conversation now and save lessons to memory/skills (usage: /refine  {/}{fg=#ffd700}║{/}
