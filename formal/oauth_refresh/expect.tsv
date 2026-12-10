@@ -1,0 +1,9 @@
+OAuthRefreshOld.tla OAuthRefreshOld.cfg fail:AtMostOnePost
+OAuthRefreshOld.tla OAuthRefreshOld_Spent.cfg fail:NoSpentPairServed
+OAuthRefreshOld.tla OAuthRefreshOld_Copies.cfg fail:CommittedRotationKept
+OAuthRefreshOld.tla OAuthRefreshOld_NoCrash.cfg pass
+OAuthRefreshNew.tla OAuthRefreshNew.cfg pass
+OAuthRefreshNew.tla OAuthRefreshNew_NoCrash.cfg pass
+OAuthRefreshNew.tla OAuthRefreshNew_Limit.cfg fail:NoLoginLostToRefresh
+PoolStatusOld.tla PoolStatusOld.cfg fail:LastActionWins
+PoolStatusNew.tla PoolStatusNew.cfg pass
