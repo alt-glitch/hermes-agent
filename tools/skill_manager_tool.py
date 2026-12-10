@@ -31,8 +31,7 @@ from agent.skill_utils import (
     get_skill_desc_limit,
     is_excluded_skill_path,
     is_skill_description_truncated_for_prompt,
-    iter_skill_index_files,
-    SKILL_PROMPT_DESC_LIMIT)
+    iter_skill_index_files)
 from tools.skill_manager_guards import (
     _background_review_delete_guard, _background_review_preflight, _background_review_read_before_write_guard,
     _containing_skills_root, _curator_consolidation_delete_guard, _is_path_redirect, _pinned_guard,
@@ -45,6 +44,7 @@ from tools.skills_guard import scan_skill, should_allow_install, format_scan_rep
 from hermes_constants import get_skills_dir as _skills_dir
 from agent.skill_catalog import Ambiguous, SkillEntry, current_catalog
 from tools.skill_usage import _held_locks, skill_file_lock
+from tools.registry import tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -783,122 +783,3 @@ def skill_manage(
                 task_id=task_id, session_id=session_id, ledger_before=_ledger_before)
     return json.dumps(result, ensure_ascii=False)
 
-
-# --- OpenAI Function-Calling Schema -------------------------------------------
-
-def _skill_manage_description(desc_limit: int = SKILL_PROMPT_DESC_LIMIT) -> str:
-    return (
-        "Create, update or delete skills: your procedural memory for recurring "
-        "tasks. The operations apply atomically — any failure rolls "
-        "every touched skill back. Ops: create (lands in "
-        "the profile's skills directory or configured skills.create_dir; must precede that skill's other "
-        "ops), patch (targeted old_string/new_string fix — preferred), "
-        "write_file/remove_file (supporting files), delete (sole "
-        "op only). Existing skills are modified wherever they live. "
-        f"Description: max {desc_limit} chars, 'Use when <trigger>. <behavior>.', never "
-        "the category name (the index shows it). Write lessons, not logs: "
-        "imperative rule + why, no PR numbers/dates/incident narration, one "
-        "rule per lesson, references/ named by topic (extend before adding). "
-        "skill_view() shows format conventions."
-    )
-
-
-def _skill_manage_schema_overrides() -> dict | None:
-    """The description's char budget follows the active profile's skills.index_desc_limit. The default
-    width keeps the static schema bytes, so an unconfigured install's tools[] never changes."""
-    limit = get_skill_desc_limit()
-    return None if limit == SKILL_PROMPT_DESC_LIMIT else {"description": _skill_manage_description(limit)}
-
-
-_NAME = {"type": "string"}
-_OLD_STRING = {"type": "string",
-               "description": "Text to find (same matching semantics as the patch tool)."}
-_NEW_STRING = {"type": "string", "description": "Replacement; empty string deletes the match."}
-_FILE_PATH = {
-    "type": "string",
-    "description": (
-        "Path RELATIVE to the skill's own directory, e.g. 'references/api.md' — no leading "
-        "slash, never absolute; first segment references/, templates/, scripts/, or assets/."
-    ),
-}  # stated once (write_file); patch/remove_file point at it
-
-
-def _op_schema(action: str, props: dict, required: tuple) -> dict:
-    """One self-contained per-action op shape. ``additionalProperties: false`` is what lets a
-    grammar-constrained backend refuse another action's text slot outright."""
-    return {"type": "object", "additionalProperties": False,
-            "properties": {"name": _NAME, "action": {"type": "string", "enum": [action]}, **props},
-            "required": ["name", "action", *required]}
-
-
-SKILL_MANAGE_SCHEMA = {
-    "name": "skill_manage",
-    # ONE advertised call shape (memory-tool pattern): the call IS an operations
-    # array. The legacy flat shape (top-level action/name/content/...) is still
-    # ACCEPTED for old transcripts and staged-write replay, but not advertised.
-    "description": _skill_manage_description(),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "operations": {
-                "type": "array",
-                "description": (
-                    "Ordered ops (a single edit is a list of one); each names its target skill (lowercase, hyphens/underscores, "
-                    "max 64 chars). Each action is its own shape; another action's text slot is invalid."
-                ),
-                # Per-action branches, not one flat union: with one object holding content /
-                # new_string / file_content side by side, a 27B model that just used write_file
-                # kept emitting file_content on create and the whole batch rolled back (#112677).
-                "items": {"anyOf": [
-                    _op_schema("create", {
-                        "content": {"type": "string",
-                                    "description": "Full SKILL.md text (YAML frontmatter + markdown body)."},
-                        "category": {"type": "string",
-                                     "description": "Optional category subdir (e.g. 'devops')."},
-                    }, ("content",)),
-                    _op_schema("patch", {
-                        "old_string": _OLD_STRING, "new_string": _NEW_STRING,
-                        "replace_all": {"type": "boolean",
-                                        "description": "Replace all occurrences.", "default": False},
-                        "file_path": {"type": "string",
-                                      "description": "Optional supporting file (write_file's shape); default SKILL.md."},
-                    }, ("old_string", "new_string")),
-                    _op_schema("patch", {
-                        "content": {"type": "string",
-                                    "description": "Full SKILL.md rewrite (REPLACES the whole file; last resort — read it via skill_view() first)."},
-                    }, ("content",)),
-                    _op_schema("write_file", {
-                        "file_path": _FILE_PATH,
-                        "file_content": {"type": "string", "description": "Full text of the supporting file."},
-                    }, ("file_path", "file_content")),
-                    _op_schema("remove_file", {
-                        "file_path": {"type": "string", "description": "Supporting file (write_file's shape)."},
-                    }, ("file_path",)),
-                    # `absorbed_into` stays in the delete shape: with additionalProperties:false a
-                    # grammar-constrained backend would otherwise strip it and the curator's
-                    # consolidation delete guard would fail-close every consolidation.
-                    _op_schema("delete", {
-                        "absorbed_into": {"type": "string",
-                                          "description": "Curator consolidation only: umbrella skill "
-                                                         "that absorbed this one (must exist)."},
-                    }, ()),
-                ]},
-            },
-            # Also accepted, never advertised: the legacy flat single-op fields.
-        },
-        "required": ["operations"],
-    },
-}
-
-
-# --- Registry ---
-from tools.registry import registry, tool_error
-
-registry.register(
-    name="skill_manage", toolset="skills", schema=SKILL_MANAGE_SCHEMA, emoji="📝",
-    dynamic_schema_overrides=_skill_manage_schema_overrides,
-    handler=lambda args, **kw: _skill_manage_from(
-        args, task_id=kw.get("task_id"), session_id=kw.get("session_id")),
-    # The flat single-op shape old transcripts replay, and the batch's top-level default name.
-    compat_args=("action", "name", "content", "category", "file_path", "file_content", "old_string",
-                 "new_string", "replace_all", "absorbed_into"))
