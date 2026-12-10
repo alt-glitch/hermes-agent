@@ -5,6 +5,7 @@ from hermes.cli.spec import A, C
 NODES = (
     C(('logs',),
       config_free=True,
+      handler='hermes.cli.commands.logs:main',
       help='View and filter Hermes log files',
       formatter='raw_description',
       description='View, tail, and filter agent.log / errors.log / gateway.log / gui.log / desktop.log / update.log / desktop-update-handoff.log',
