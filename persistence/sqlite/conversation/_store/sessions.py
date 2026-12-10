@@ -1721,44 +1721,6 @@ def discard_unadmitted_session(holder: StoreHolder, session_id: str, *, media_ro
     return result
 
 
-def delete_session_if_empty(holder: StoreHolder, session_id: str, sessions_dir: Optional[Path] = None, *, media_root: str) -> tuple[str, ...]:
-    """Delete *session_id* only if it has no messages, no title and no children; check and delete
-    share one transaction so a concurrent flush can't be lost. A row under an active turn lease
-    or compression lock is never a candidate: the emptiness predicate reads committed state, so a
-    row whose first turn is already leased but not yet flushed would be deleted mid-turn
-    (#123583). A guarded row is simply not deleted (returns ``False``), like any non-empty row."""
-    def _do(conn):
-        from persistence.sqlite.conversation._store.local import owned_lineage_ids
-        if _guarded_ids(holder, conn, [session_id]) or owned_lineage_ids(conn, session_id) != [session_id]:
-            return False  # an empty reset tip is still its conversation's current target
-        eligible = conn.execute(
-            """
-                SELECT 1 FROM sessions
-                WHERE id = ?
-                  AND title IS NULL
-                  AND NOT EXISTS (
-                      SELECT 1 FROM messages WHERE messages.session_id = sessions.id
-                  )
-                  AND NOT EXISTS (
-                      SELECT 1 FROM sessions child
-                      WHERE child.parent_session_id = sessions.id
-                  )
-                """,
-            (session_id,),
-        ).fetchone()
-        if eligible is None:
-            return False
-        # Same BEGIN IMMEDIATE transaction as the check above: retire the ledger rows
-        # (ON DELETE RESTRICT) and delete without re-evaluating eligibility. Housekeeping, not
-        # a user delete: its fence ages out at the horizon (an untitled row is never a Bot Chat).
-        from persistence.sqlite.conversation._store.retirement import retire_sessions
-        retire_sessions(conn, [session_id], expiring=[session_id], media_root=media_root)
-        conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
-        _delete_unreferenced_system_prompts(conn)
-        return True
-    return (session_id,) if holder._execute_write(_do) else ()
-
-
 def delete_sessions(
     holder: StoreHolder, session_ids: list[str], sessions_dir: Optional[Path] = None,
     exclude_active_write_guards: bool = False, skipped_ids: Optional[list[str]] = None,

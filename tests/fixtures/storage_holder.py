@@ -19,6 +19,15 @@ def raw_holder(store):
     return _sqlite_store(store).holder()
 
 
+def clear_transcript(store, session_id):
+    """Delete every stored row of *session_id* and zero its message and tool-call counters, with no write guard, as a
+    delete landing beside the reader does."""
+    def clear(conn):
+        conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+        conn.execute("UPDATE sessions SET message_count = 0, tool_call_count = 0 WHERE id = ?", (session_id,))
+    raw_holder(store)._execute_write(clear)
+
+
 def while_writer_mutex_held(store, monkeypatch, read):
     """Run ``read()`` while another thread holds *store*'s writer mutex, with the holder's shared read pool
     exhausted so a read served from the store's own handle would wait on that mutex; assert it did not wait and return

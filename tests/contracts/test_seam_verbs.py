@@ -574,34 +574,6 @@ def test_g7_delete_without_artifacts_keeps_every_file(backend, scope_a, transcri
     assert len(remaining(transcript_dir)) == 4
 
 
-def test_g7_delete_if_empty_removes_files_only_when_it_deleted(backend, scope_a, transcript_dir):
-    sessions = backend.open(scope_a).sessions
-    art = SessionArtifacts(transcript_dir=transcript_dir)
-    sessions.create(NewSession(session_id=ROOT, source="cli"))
-    sessions.create(NewSession(session_id=OTHER, source="cli"))
-    assert sessions.set_title(OTHER, "kept")
-    seed_files(transcript_dir, str(ROOT), str(OTHER))
-    assert sessions.delete_if_empty(OTHER, media_root=MEDIA_ROOT) == ()
-    removed = sessions.delete_if_empty(ROOT, media_root=MEDIA_ROOT)
-    assert removed == (ROOT,)
-    art.remove_for(removed)
-    assert remaining(transcript_dir) == {f"{ROOT}-decoy.json", f"{OTHER}.json", f"{OTHER}.jsonl", f"request_dump_{OTHER}_1.json", f"{OTHER}-decoy.json"}
-
-
-def test_g7_delete_if_empty_refuses_a_transcript_bearing_session_and_keeps_its_files(backend, scope_a, transcript_dir):
-    """The legacy eligibility guard is title-less AND message-less AND childless in one transaction (hermes_state_sessions.SessionSessionsMixin.delete_session_if_empty): a stored row of any visibility keeps the session and its files."""
-    repo, sessions = backend.open(scope_a).messages, backend.open(scope_a).sessions
-    art = SessionArtifacts(transcript_dir=transcript_dir)
-    sessions.create(NewSession(session_id=ROOT, source="cli"))
-    repo.append(ROOT, msg("kept"))
-    seed_files(transcript_dir, str(ROOT))
-    removed = sessions.delete_if_empty(ROOT, media_root=MEDIA_ROOT)
-    assert removed == ()
-    art.remove_for(removed)
-    assert sessions.get(ROOT) is not None
-    assert remaining(transcript_dir) == {f"{ROOT}.json", f"{ROOT}.jsonl", f"request_dump_{ROOT}_1.json", f"{ROOT}-decoy.json"}
-
-
 def test_g7_delete_many_removes_named_and_cascaded_files(backend, scope_a, transcript_dir):
     sessions = backend.open(scope_a).sessions
     art = SessionArtifacts(transcript_dir=transcript_dir)

@@ -1289,15 +1289,12 @@ def _session_to_resume(args):
     wanted = args.resume or args.title
     if not wanted:
         return None  # a new chat: a new profile has no session store to open yet
-    from hermes_constants import get_hermes_home
-    from hermes_state import SessionDB
+    from persistence_assembly import open_persistence_reader, profile_scope
 
-    db = SessionDB(db_path=get_hermes_home() / "state.db", read_only=True)
-    try:
-        # The summary prints a short id: resolve_session_id takes a unique prefix.
-        found = db.resolve_session_id(args.resume) if args.resume else db.resolve_session_by_title(args.title)
-    finally:
-        db.close()
+    with open_persistence_reader(profile_scope().profile_dir) as store:
+        # The summary prints a short id: resolve_id takes a unique prefix.
+        found = (store.sessions.resolve_id(args.resume) if args.resume
+                 else store.sessions.resolve_by_title(args.title))
     if not found:
         raise SystemExit(f"hermes my-client: no session matches {wanted!r}")
     return found

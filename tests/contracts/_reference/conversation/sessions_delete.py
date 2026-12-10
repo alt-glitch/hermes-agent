@@ -286,19 +286,6 @@ class SessionDeleteMixin:
             and not any(other["parent_session_id"] == session_id for other in table.values())
         )
 
-    def delete_if_empty(self, session_id: SessionId, *, media_root: str) -> tuple[SessionId, ...]:
-        # A guarded row, or an empty reset tip that is still its conversation's current target, is no candidate.
-        scope = self._backend.scope
-        if self._guarded(scope, [session_id]) or self._owned_lineage_ids(scope, str(session_id)) != [session_id]:
-            return ()
-        if not self.is_empty_candidate(session_id):
-            return ()
-        state = authority_state(self._backend, scope)
-        with state.transaction() as staged:
-            self._require_ledger_idle(staged.authority, [str(session_id)])
-            self._retire_staged(staged.scope, staged.authority, [str(session_id)], media_root)
-        return (session_id,)
-
     def _is_empty_ended(self, scope: ProfileScope, row: Mapping[str, Any]) -> bool:
         """The empty predicate: ended, unarchived, no stored rows."""
         return row["ended_at"] is not None and not row["archived"] and self._message_count(scope, row) == 0

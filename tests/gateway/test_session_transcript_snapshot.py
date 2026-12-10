@@ -5,7 +5,7 @@ split across pages are each sent once.
 """
 import pytest
 
-from tests.fixtures.storage_holder import raw_holder
+from tests.fixtures.storage_holder import clear_transcript, raw_holder
 from tests.fixtures.storage_read import conversation
 from tests.fixtures.storage_seed import seed_messages
 from tests.gateway.test_session_stored_reads import _append, _call, _compact, _legacy_owner, _native
@@ -50,7 +50,7 @@ async def test_rows_appended_and_deleted_during_a_page_read_reset_the_next_poll(
             armed[0] = False
             _append(db, target, 'user', 'transient')
             result = original(*args, **kwargs)
-            db.messages.clear_transcript(target)
+            clear_transcript(db, target)
             return result
         monkeypatch.setattr(session_stored_reads, 'read_page', racing)
         await reader.poll()
@@ -78,7 +78,7 @@ async def test_a_held_row_deleted_while_its_page_is_read_is_not_kept(tmp_path, m
                 result = original(*args, **kwargs)
                 if armed[0]:
                     armed[0] = False
-                    db.messages.clear_transcript(target)
+                    clear_transcript(db, target)
                 return result
             monkeypatch.setattr(session_stored_reads, 'read_page', racing)
             reader = Reader(owner, ref.session_id)
@@ -136,7 +136,7 @@ async def test_deleting_an_earlier_segments_rows_resets_the_poller(tmp_path, mon
         reader = Reader(native, 'old-tui')
         await reader.poll()
         assert 'before compression' in [row.get('text') for row in reader.rows]
-        db.messages.clear_transcript('old-tui')
+        clear_transcript(db, 'old-tui')
         reader.resets.clear()
         await reader.poll()
         assert reader.resets[0] is True, reader.resets

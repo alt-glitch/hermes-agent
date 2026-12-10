@@ -750,29 +750,6 @@ def test_delete_many_skips_unknown_ids(backend, scope_a):
     assert store_a.sessions.delete_many([SessionId("sess-blk-missing")], media_root=MEDIA_ROOT).removed_ids == ()
 
 
-def test_delete_if_empty(backend, scope_a):
-    store_a = backend.open(scope_a)
-    store_a.sessions.create(_new("sess-emp1"))
-    # CONTRACT: an empty untitled childless session deletes.
-    assert store_a.sessions.delete_if_empty(SessionId("sess-emp1"), media_root=MEDIA_ROOT) == ("sess-emp1",)
-    assert store_a.sessions.get(SessionId("sess-emp1")) is None
-    # CONTRACT: a title blocks the empty-delete; the refused row and its title survive intact.
-    store_a.sessions.create(_new("sess-emp3"))
-    store_a.sessions.set_title(SessionId("sess-emp3"), "named")
-    assert store_a.sessions.delete_if_empty(SessionId("sess-emp3"), media_root=MEDIA_ROOT) == ()
-    assert store_a.sessions.get(SessionId("sess-emp3")) is not None
-    assert store_a.sessions.get_title(SessionId("sess-emp3")) == "named"
-    # CONTRACT: a child blocks the empty-delete; parent and child both survive.
-    store_a.sessions.create(_new("sess-emp4"))
-    store_a.sessions.create(
-        _new("sess-emp4-kid", parent_session_id=SessionId("sess-emp4"))
-    )
-    assert store_a.sessions.delete_if_empty(SessionId("sess-emp4"), media_root=MEDIA_ROOT) == ()
-    assert store_a.sessions.get(SessionId("sess-emp4")) is not None
-    assert store_a.sessions.get(SessionId("sess-emp4-kid")) is not None
-    # This test does not cover message-blocked deletion; persistence.conversation.messages.MessageRepository.append can seed that case.
-
-
 def test_count_and_delete_empty_sessions(backend, scope_a):
     store_a = backend.open(scope_a)
     store_a.sessions.create(_new("sess-swp1"))
@@ -1144,15 +1121,6 @@ def test_retirement_covers_cascaded_delegates_and_bulk_deletes(backend, scope_a)
             store_a.sessions.create(_new(sid))
 
 
-def test_delete_if_empty_retires_too(backend, scope_a):
-    store_a = backend.open(scope_a)
-    store_a.sessions.create(_new("sess-ret3"))
-    assert store_a.sessions.delete_if_empty(SessionId("sess-ret3"), media_root=MEDIA_ROOT) == ("sess-ret3",)
-    assert is_retired(backend, scope_a, SessionId("sess-ret3")) is True
-    with pytest.raises(RetiredSessionError):
-        store_a.sessions.create(_new("sess-ret3"))
-
-
 def test_retirement_visibility(backend, scope_a):
     store_a = backend.open(scope_a)
     store_a.sessions.create(_new("sess-ret4"))
@@ -1176,16 +1144,12 @@ def test_delete_refuses_busy_session_untouched(backend, scope_a):
     assert row is not None and row.model == "keep-me"
 
 
-def test_delete_refuses_started_work_and_delete_if_empty_agrees(backend, scope_a):
+def test_delete_refuses_started_work(backend, scope_a):
     store_a = backend.open(scope_a)
     store_a.sessions.create(_new("sess-busy2"))
     store_a.sessions.seed_ledger_admission(SessionId("sess-busy2"), status="started")
     with pytest.raises(AuthorityRefusal) as busy:
         store_a.sessions.delete(SessionId("sess-busy2"), media_root=MEDIA_ROOT)
-    assert _busy(busy)
-    # CONTRACT: an admitted-against session is not empty in the ledger sense either.
-    with pytest.raises(AuthorityRefusal) as busy:
-        store_a.sessions.delete_if_empty(SessionId("sess-busy2"), media_root=MEDIA_ROOT)
     assert _busy(busy)
     assert store_a.sessions.get(SessionId("sess-busy2")) is not None
 

@@ -1,4 +1,4 @@
-"""Contract cases for transcript replacement: ``MessageRepository.replace_transcript`` returns the survivor ids and provides the holder-blind ``reject_active_turn_lease`` refusal the tui edit/regenerate path needs (the ``tui_gateway/methods_prompt.py`` truncation write); ``clear_transcript`` empties a transcript with no write guard.
+"""Contract cases for transcript replacement: ``MessageRepository.replace_transcript`` returns the survivor ids and provides the holder-blind ``reject_active_turn_lease`` refusal the tui edit/regenerate path needs (the ``tui_gateway/methods_prompt.py`` truncation write).
 
 Every case runs both registered backends, seeds through public protocol operations only and observes through the verb plus re-reads; refusals are proven non-mutating against the ALL view, the counters and the session row.
 """
@@ -227,20 +227,3 @@ def test_replace_on_a_compression_closed_session_names_the_tip(backend, scope_a,
             ROOT, [_msg("late", 1)], ReplaceMode.ARCHIVE_DROPPED, reject_active_turn_lease=reject)
     assert refused.value.tip == CHILD
     assert [r.content for r in store_a.messages.read_transcript(ROOT, TranscriptRead(view=TranscriptView.ALL))] == ["before"]
-
-
-def test_clear_deletes_every_row_and_zeroes_the_counters_of_a_compression_closed_session(backend, scope_a):
-    store_a = backend.open(scope_a)
-    _seed(backend, scope_a)
-    call = {"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{}"}}
-    store_a.messages.append(SID, NewMessage(role="assistant", content="", tool_calls=(call,),
-                                            timestamp=(T0 + timedelta(seconds=8)).timestamp()))
-    store_a.sessions.end(SID, END_REASON_COMPRESSION)
-    assert totals(backend, scope_a, SID)[:2] != (0, 0)
-    assert store_a.messages.clear_transcript(SID) is None
-    assert store_a.messages.read_transcript(SID, TranscriptRead(view=TranscriptView.ALL)) == ()
-    assert totals(backend, scope_a, SID)[:2] == (0, 0)
-    assert store_a.sessions.get(SID).end_reason == END_REASON_COMPRESSION
-    absent = SessionId("t2-absent")
-    assert store_a.messages.clear_transcript(absent) is None
-    assert store_a.sessions.get(absent) is None

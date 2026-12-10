@@ -36,7 +36,7 @@ from ._store.identity import _restore_row_identity
 from ._store.messages import (
     _append_messages_in_transaction, _ensure_display_order, _execute_transcript_write,
     _row_to_message_dict, _stamp_tool_call_uids, append_message, append_messages_batch, archive_and_compact, assert_resume_safe,
-    clear_messages, conversation_revision, deactivate_message, deactivate_messages_by_display_kind, display_message_count,
+    conversation_revision, deactivate_message, deactivate_messages_by_display_kind, display_message_count,
     find_pr_url_messages, get_active_message_ids, get_active_message_watermark, get_message_role, get_messages,
     get_messages_around, get_messages_as_conversation, get_resume_conversations, gateway_input_owner_row, has_gateway_input_owner,
     has_platform_message_id, latest_conversation_boundary, latest_conversation_role, latest_message_row_id,
@@ -381,11 +381,6 @@ class SQLiteMessageRepository:
             kept = any(m.get("timestamp") is None or not m.get("message_uid") for m in dicts)
             stored = {int(r["id"]): r for r in get_messages(holder, session_id)} if kept else {}
         return ReplaceResult(rows=tuple(_stamp(m, stored) for m in dicts))
-
-    def clear_transcript(self, session_id: SessionId) -> None:
-        holder = self._store.holder()
-        with _refusals(holder, session_id):
-            clear_messages(holder, session_id)
 
     def rewind_user_turn(self, session_id: SessionId, user_ordinal: int, *,
                          warm_history: Optional[Sequence[Mapping[str, Any]]] = None, require_retryable: bool = False,

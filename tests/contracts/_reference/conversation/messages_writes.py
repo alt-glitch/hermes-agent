@@ -259,12 +259,6 @@ class MessageWritesMixin(MessageBase):
         # A kept row is stamped with only its stored id and uid: its stamp has no snapshot.
         return ReplaceResult(rows=(*(replace(row_stamp(row), db_row_snapshot=None) for row in kept), *(row_stamp(row) for row in inserted)))
 
-    def clear_transcript(self, session_id: SessionId) -> None:
-        transcript = self._transcript(self._backend.scope, session_id)
-        if transcript is not None:
-            transcript.rows = []
-            transcript.recount()
-
     def _active_row(self, scope: ProfileScope, session_id: SessionId, message_id: MessageId, role: Optional[str] = None) -> Optional[_StoredRow]:
         row = self._row_in_session(scope, session_id, message_id)
         if row is None or row.visibility is not RowVisibility.ACTIVE or (role is not None and row.message.role != role):

@@ -129,19 +129,6 @@ def test_retitle_canonical_bot_chat_moves_the_title_off_the_row(backend, scope_a
 # ── ownership and scope identity ──────────────────────────────────────────────
 
 
-def test_owns_session_reads_the_owner_stamp(backend, scope_a):
-    store_a = backend.open(scope_a)
-    store_a.sessions.create(_new("own-mine"))
-    store_a.sessions.create(_new("own-other", profile_name="someone-else"))
-    assert store_a.maintenance.import_sessions([{"id": "own-unset", "source": "cli", "started_at": T0.timestamp(), "messages": []}]).imported == 1
-    # CONTRACT: a row is owned when its owner is the scope's profile or unset; another profile's row and a missing row are not.
-    assert store_a.sessions.get(SessionId("own-mine")).profile_name == scope_a.name
-    assert store_a.sessions.owns_session(SessionId("own-mine")) is True
-    assert store_a.sessions.owns_session(SessionId("own-unset")) is True
-    assert store_a.sessions.owns_session(SessionId("own-other")) is False
-    assert store_a.sessions.owns_session(SessionId("own-missing")) is False
-
-
 def test_is_kanban_owned_reads_the_resume_lineage(backend, scope_a):
     store_a = backend.open(scope_a)
     _chain(backend, scope_a, "kb-root", "kb-tip", source="kanban")
@@ -244,12 +231,10 @@ def test_is_empty_candidate_is_untitled_messageless_and_childless(backend, scope
     assert store_a.sessions.is_empty_candidate(SessionId("ec-talked")) is False
     assert store_a.sessions.is_empty_candidate(SessionId("ec-parent")) is False
     assert store_a.sessions.is_empty_candidate(SessionId("ec-missing")) is False
-    # CONTRACT: unlike delete_if_empty, the probe does not consult the lease guard.
+    # CONTRACT: the probe does not consult the lease guard.
     require_capability(backend, "transactional_claims")
     assert store_a.coordination.try_acquire_turn_lease(session_id=SessionId("ec-leased"), holder="live", ttl_seconds=300.0)
     assert store_a.sessions.is_empty_candidate(SessionId("ec-leased")) is True
-    assert store_a.sessions.delete_if_empty(SessionId("ec-leased"), media_root=MEDIA_ROOT) == ()
-    assert store_a.sessions.get(SessionId("ec-leased")) is not None
 
 
 def test_list_row_is_the_picker_columns_of_the_row(backend, scope_a):

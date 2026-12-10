@@ -1076,10 +1076,6 @@ class SessionRepository(Protocol):
         """Delete every existing id like ``delete``, in one transaction; unknown ids are skipped. ``skip_guarded`` keeps a root whose lineage or delegate cascade holds a live lease or live (queued, started or unknown) ledger work; ``include_compression_chain`` expands each id to its compression chain; ``media_root`` as for ``delete``."""
         ...
 
-    def delete_if_empty(self, session_id: SessionId, *, media_root: str) -> tuple[SessionId, ...]:
-        """Delete an untitled row with no messages and no children, not under a live lease and alone in its local lineage; the retirement expires. Returns the removed id (empty when not deleted); ``media_root`` as for ``delete``."""
-        ...
-
     def delete_empty(self, *, media_root: str) -> tuple[SessionId, ...]:
         """Delete every ended, unarchived row with no messages whose ledger is idle, orphaning children; a pinned row and the continuations its pinned segment covers are kept (pinned is the durable keep flag every bulk sweep honours); returns the removed ids; ``media_root`` as for ``delete``."""
         ...
@@ -1119,10 +1115,6 @@ class SessionRepository(Protocol):
 
     def get(self, session_id: SessionId) -> Optional[SessionRecord]:
         """The row, after queued usage is flushed; on a thread running an asyncio event loop the read does not wait for the usage writer and sees the committed totals."""
-        ...
-
-    def owns_session(self, session_id: SessionId) -> bool:
-        """Whether the row exists and its owner is unset or the scope's profile."""
         ...
 
     def store_owner(self) -> Optional[str]:

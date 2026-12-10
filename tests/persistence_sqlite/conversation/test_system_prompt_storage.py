@@ -150,10 +150,6 @@ def test_every_session_deletion_path_reclaims_final_prompt_reference(store, db):
         )
         assert _prompt_count(db) == 1
 
-    seed("single-empty")
-    assert store.sessions.delete_if_empty("single-empty", media_root=MEDIA_ROOT) == ("single-empty",)
-    assert _prompt_count(db) == 0
-
     seed("bulk")
     assert store.sessions.delete_many(["bulk"], media_root=MEDIA_ROOT).deleted == 1
     assert _prompt_count(db) == 0

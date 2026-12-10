@@ -872,9 +872,9 @@ def test_delayed_contender_adopts_unique_rotated_child(tmp_path: Path) -> None:
     assert lifecycle_args == (child_sid,)
     assert lifecycle_kwargs["boundary_reason"] == "compression"
     assert lifecycle_kwargs["old_session_id"] == parent_sid
-    # A context engine other than the built-in compressor gets the agent's SessionDB over db's profile.
-    assert lifecycle_kwargs["session_db"] is agent._context_engine_session_db
-    assert lifecycle_kwargs["session_db"].get_session(child_sid) == db.sessions.get(child_sid).as_session_row()
+    # A context engine other than the built-in compressor gets the agent's own store handle.
+    assert lifecycle_kwargs["session_db"] is agent._session_db
+    assert lifecycle_kwargs["session_db"].sessions.get(child_sid) == db.sessions.get(child_sid)
 
 def _no_consecutive_user_roles(messages: list) -> bool:
     roles = [m.get("role") for m in messages if isinstance(m, dict)]

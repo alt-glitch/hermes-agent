@@ -108,7 +108,7 @@ def test_record_peer_self_heals_a_missing_row(backend, scope_a):
     assert (row.source, row.created_source, row.session_key, row.user_id, row.chat_id, row.chat_type, row.thread_id) == (
         SRC, SRC, "telegram:7", "u7", "7", "dm", None,
     )
-    assert row.ended_at is None and store_a.sessions.owns_session(SessionId("gr-heal"))
+    assert row.ended_at is None and row.profile_name in (None, store_a.sessions.store_owner())
     found = _latest(store_a, "telegram:7")
     assert found is not None and found.session.session_id == "gr-heal"
     assert (found.session.display_name, found.session.origin) == ("Seven", {"scope_id": "T7"})

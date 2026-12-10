@@ -649,11 +649,6 @@ class InMemorySessionRepository(SessionTitlesConfigMixin, SessionDeleteMixin, Se
         row = self._table(scope).get(session_id)
         return None if row is None else self._last_active(scope, row)
 
-    def owns_session(self, session_id: SessionId) -> bool:
-        scope = self._backend.scope
-        row = self._table(scope).get(session_id)
-        return row is not None and row.get("profile_name") in (None, self._backend.owner_profile)
-
     def store_owner(self) -> Optional[str]:
         return self._backend.owner_profile
 

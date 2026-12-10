@@ -13,6 +13,8 @@ import threading
 import pytest
 
 import hermes_state_loop_guard as guard
+from persistence_assembly import open_persistence, profile_scope
+from tests.fixtures.storage_seed import seed_session
 
 # Loop-side reads that stay on the loop on purpose (``(module, function)`` of the caller), each because
 # it is paired, in one loop step, with loop-only state:
@@ -62,14 +64,13 @@ def _site(record):
 
 
 def test_guard_is_inert_until_installed(tmp_path):
-    from hermes_state import SessionDB
     from persistence.sqlite._holder import StoreHolder
     guard.uninstall()
     assert not getattr(StoreHolder, '_loop_guard_installed', False)
-    db = SessionDB(tmp_path / 'state.db')
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
 
     async def on_loop():
-        return db.get_session('missing')
+        return db.sessions.get('missing')
     try:
         assert asyncio.run(on_loop()) is None
         assert guard.recorded() == []
@@ -78,20 +79,19 @@ def test_guard_is_inert_until_installed(tmp_path):
 
 
 def test_raise_mode_refuses_on_the_loop_thread_and_allows_workers(tmp_path):
-    from hermes_state import SessionDB
-    db = SessionDB(tmp_path / 'state.db')
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     guard.install('raise')
 
     async def probe():
         with pytest.raises(guard.LoopSessionDBCall, match='event-loop thread'):
-            db.get_session('missing')
+            db.sessions.get('missing')
         with pytest.raises(guard.LoopSessionDBCall):
-            db.create_session('s', source='cli')
-        assert await asyncio.to_thread(db.get_session, 'missing') is None  # a worker is fine
-        await asyncio.to_thread(db.create_session, 's', source='cli')
+            seed_session(db, 's', 'cli')
+        assert await asyncio.to_thread(db.sessions.get, 'missing') is None  # a worker is fine
+        await asyncio.to_thread(seed_session, db, 's', 'cli')
     try:
         asyncio.run(probe())
-        assert db.get_session('s') is not None  # no loop on this thread: allowed
+        assert db.sessions.get('s') is not None  # no loop on this thread: allowed
     finally:
         guard.uninstall()
         db.close()
@@ -169,7 +169,6 @@ async def test_cron_run_and_inbound_turn_touch_sessiondb_on_the_loop_only_where_
     monkeypatch.setenv('HERMES_HOME', str(tmp_path))
     monkeypatch.setenv('TELEGRAM_ALLOWED_USERS', '42')
     monkeypatch.setattr('gateway.run._hermes_home', tmp_path)
-    monkeypatch.setattr('hermes_state.DEFAULT_DB_PATH', tmp_path / 'state.db')
     monkeypatch.setattr(run, '_load_gateway_config', lambda *a: {'model': {}, 'platform_toolsets': {'cli': []}})
     monkeypatch.setattr(jobs, 'get_job', lambda jid: {'id': jid, 'prompt': 'p', 'model': 'm', 'name': 'job'})
     release = threading.Event()

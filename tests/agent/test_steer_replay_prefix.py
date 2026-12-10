@@ -4,7 +4,7 @@ The provider prompt cache only hits when each request starts with the bytes of t
 The live transcript is flushed append-only to state.db and the next turn is rebuilt from there, so
 a steer row placed anywhere but the live tail (before an earlier turn's final answer, or behind a
 redirect correction) makes the rebuilt request differ from the last live request. Each case runs a
-real agent against a real SessionDB, reloads the session from the store, runs the next turn, and
+real agent against a real store, reloads the session from the store, runs the next turn, and
 requires that turn's first request to start with the previous turn's last request, row for row.
 """
 
@@ -17,7 +17,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from agent.prompt_builder import STEER_MARKER_OPEN
-from hermes_state import SessionDB
+from persistence.conversation.messages import ConversationRequest
+from persistence_assembly import Persistence, open_persistence, profile_scope
 from run_agent import AIAgent
 from tests.agent.test_run_agent import _mock_response
 from tools.registry import registry
@@ -38,7 +39,7 @@ STEER = "STEER_NOTE_TEXT"
 REDIRECT = "REDIRECT_NOTE_TEXT"
 
 
-def _agent(db: SessionDB) -> AIAgent:
+def _agent(db: Persistence) -> AIAgent:
     with (
         patch("model_tools.get_tool_definitions", return_value=[{"type": "function", "function": _TOOL_SCHEMA}]),
         patch("model_tools.check_toolset_requirements", return_value={}),
@@ -47,7 +48,7 @@ def _agent(db: SessionDB) -> AIAgent:
     ):
         agent = AIAgent(
             api_key="test-key-1234567890", base_url="https://openrouter.ai/api/v1", model="test/model",
-            quiet_mode=True, skip_context_files=True, skip_memory=True, session_db=db, session_id=SESSION,
+            quiet_mode=True, skip_context_files=True, skip_memory=True, session_db=db, persistence=db, session_id=SESSION,
         )
     agent.client = MagicMock()
     agent._disable_streaming = True
@@ -117,7 +118,7 @@ CASES = {
 @pytest.mark.parametrize("case", list(CASES))
 def test_next_turn_replays_the_previous_request_as_its_prefix(tmp_path, case):
     script, steer_first, delivered = CASES[case]
-    db = SessionDB(tmp_path / "state.db")
+    db = open_persistence(profile_scope(home=tmp_path), eager=True)
     try:
         agent = _agent(db)
         # Previous turn used a tool, so its tool row is the newest tool row in the transcript.
@@ -132,7 +133,7 @@ def test_next_turn_replays_the_previous_request_as_its_prefix(tmp_path, case):
         assert second["completed"] is True
 
         # Reload from the store, as a host does for the next turn, and run it on a fresh agent.
-        reloaded = db.get_messages_as_conversation(SESSION)
+        reloaded = [m.as_openai_message() for m in db.messages.read_conversation(SESSION, ConversationRequest())]
         next_agent = _agent(db)
         next_requests = _scripted(next_agent, lambda _n, _a: _mock_response(content="answer three"))
         third = next_agent.run_conversation("third task", conversation_history=reloaded)

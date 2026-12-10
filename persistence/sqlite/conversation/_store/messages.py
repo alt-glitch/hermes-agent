@@ -682,14 +682,6 @@ def replace_messages(holder: StoreHolder, session_id: str, messages: list[dict[s
     _execute_transcript_write(holder, _do, messages)
 
 
-def clear_messages(holder: StoreHolder, session_id: str) -> None:
-    """Delete every row of a session and zero its message and tool-call counters; no write guard applies."""
-    def _do(conn):
-        conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
-        conn.execute(_RESET_COUNTERS_SQL, (session_id,))
-    holder._execute_write(_do)
-
-
 def replace_messages_in_transaction(holder: StoreHolder, conn, session_id: str, messages: list[dict[str, Any]], *,
                                     active_only: bool = False, archive_dropped: bool = False,
                                     reject_active_turn_lease: bool = False,

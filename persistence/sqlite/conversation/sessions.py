@@ -48,7 +48,7 @@ from ._store.sessions import (
     INTERNAL_LISTING_SOURCES, _own_profile_name, _parse_model_config,
     backfill_acp_session_cwd, backfill_null_session_profiles, backfill_repo_roots,
     clear_session_activity_labels, count_empty_sessions, create_session, declared_scope_identity, delete_empty_sessions,
-    delete_session, delete_session_if_empty, delete_sessions, discard_unadmitted_session, end_session, get_session,
+    delete_session, delete_sessions, discard_unadmitted_session, end_session, get_session,
     get_session_delete_targets, get_session_list_row, get_session_model_config_value, list_recent_sessions_bounded,
     list_sessions_rich, patch_session_model_config, promote_to_session_reset, publish_session_git_metadata,
     reopen_session, resolve_session_id, retire_undrained_queue_rows, search_sessions, session_count,
@@ -443,11 +443,6 @@ class SQLiteSessionRepository:
             )
         return DeleteManyOutcome(deleted=deleted, skipped_guarded=_ids(skipped), removed_ids=_removed(removed))
 
-    def delete_if_empty(self, session_id: SessionId, *, media_root: str) -> tuple[SessionId, ...]:
-        holder = self._store.holder()
-        with refusals(holder, session_id):
-            return _ids(delete_session_if_empty(holder, session_id, media_root=media_root))
-
     def delete_empty(self, *, media_root: str) -> tuple[SessionId, ...]:
         holder = self._store.holder()
         with refusals(holder):
@@ -721,13 +716,6 @@ class SQLiteSessionRepository:
         with refusals(holder, session_id):
             row = get_session(holder, session_id)
         return session_record(row) if row else None
-
-    def owns_session(self, session_id: SessionId) -> bool:
-        holder = self._store.holder()
-        owner = _own_profile_name(holder)
-        with refusals(holder, session_id):
-            row = holder._read_one("SELECT profile_name FROM sessions WHERE id = ?", (session_id,))
-        return row is not None and row["profile_name"] in (None, owner)
 
     def store_owner(self) -> Optional[str]:
         # The copy reads only the holder's db_path, so the bound path answers without opening the store.
