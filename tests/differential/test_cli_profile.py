@@ -394,4 +394,81 @@ def test_profile_use_matches_original(case: str, tmp_path: Path) -> None:
     both(tmp_path, prepare, argv)
 
 
+# Main's create also prints the outcome of installing the catalog's default plugins (here it fails: no network)
+# and crashes on a `model:` written as a string; it leaves its .env lock and a `good` config backup inside the
+# new profile. None of that is the create itself (see the report's intended differences).
+MAIN_ONLY_LINES = ("⚠ default plugins:", "⚠ model inherit: 'str' object has no attribute 'get'")
+
+
+def without_main_internals(out: tuple, entries: Tree) -> tuple[tuple, Tree]:
+    stdout = "".join(line for line in out[0].splitlines(keepends=True) if not line.startswith(MAIN_ONLY_LINES))
+    kept = {k: v for k, v in entries.items()
+            if not re.fullmatch(r"h/profiles/[^/]+/(\.env\.lock|backups(/.*)?)", k)}
+    return (stdout, *out[1:]), kept
+
+
+def env_file(text: str, where: str = "h"):
+    return lambda case: write(case / where / ".env", text)
+
+
+KEYS = ("OPENAI_API_KEY=sk-1\nexport TELEGRAM_BOT_TOKEN=1:a\r\nSLACK_ALLOWED_USERS=u1\n"
+        "GATEWAY_ALLOW_ALL_USERS=true\n# note\n")
+CREATE = {
+    "plain, string model, keys and bots": (home_where(home_with(root_config="model: gpt-4o\n"), env_file(KEYS)),
+                                           ["profile", "create", "work"]),
+    "mapping model, no .env": (home_with(root_config="model:\n  default: x\n  provider: openai\n"),
+                               ["profile", "create", "Work", "--no-alias"]),
+    "no skills, a description": (home_where(home_with(), env_file("A=1\n")),
+                                 ["profile", "create", "work", "--no-alias", "--no-skills", "--description",
+                                  "  Does: things, well. "]),
+    "no credentials": (home_where(home_with(), env_file(KEYS)), ["profile", "create", "work", "--no-credentials"]),
+    "isolated auth with no logins anywhere": (home_with(), ["profile", "create", "work", "--isolated-auth"]),
+    "only bot lines in .env": (home_where(home_with(), env_file("DISCORD_BOT_TOKEN=x\n")),
+                               ["profile", "create", "work", "--no-alias"]),
+    "alias shadows a subcommand": (home_with(), ["profile", "create", "chat"]),
+    "alias shadows a system command": (home_with(), ["profile", "create", "ls"]),
+    "from inside a profile": (home_where(home_with("coder"), env_file("CODER_KEY=1\n", "h/profiles/coder")),
+                              ["-p", "coder", "profile", "create", "work", "--no-alias"]),
+    "no root config at all": (lambda case: None, ["profile", "create", "work", "--no-alias"]),
+    "taken": (home_with("work"), ["profile", "create", "work"]),
+    "half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                     ["profile", "create", "work"]),
+    "a shell with no identity": (home_where(home_with(), lambda c: (c / "h/profiles/work/skills").mkdir(parents=True)),
+                                 ["profile", "create", "work"]),
+    "a deleted name's empty shell": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n"),
+                                                lambda c: (c / "h/profiles/work").mkdir(parents=True)),
+                                     ["profile", "create", "work", "--no-alias"]),
+    "a deleted name": (home_where(home_with(), lambda c: tomb(c, "work", b"deleted\n")),
+                       ["profile", "create", "work", "--no-alias"]),
+    "default": (home_with(), ["profile", "create", "Default"]),
+    "reserved": (home_with(), ["profile", "create", "sudo"]),
+    "invalid": (home_with(), ["profile", "create", "my work"]),
+    "blank": (home_with(), ["profile", "create", " "]),
+    "--no-skills with a clone": (home_with(), ["profile", "create", "work", "--clone", "--no-skills"]),
+    "--sync-imports alone": (home_with(), ["profile", "create", "work", "--sync-imports"]),
+    "--clone-channels alone": (home_with(), ["profile", "create", "work", "--clone-channels"]),
+    "blank --clone-from": (home_with(), ["profile", "create", "work", "--clone-from", " "]),
+    "--no-credentials with a clone": (home_with(), ["profile", "create", "work", "--clone", "--no-credentials"]),
+}
+
+
+@pytest.mark.parametrize("case", CREATE)
+def test_profile_create_matches_original(case: str, tmp_path: Path) -> None:
+    prepare, argv = CREATE[case]
+    both(tmp_path, prepare, argv, normalize=without_main_internals)
+
+
+def test_profile_create_wrapper_names_the_hermes_on_path(tmp_path: Path) -> None:
+    """The wrapper runs the `hermes` PATH finds, and with ~/.local/bin on PATH there is no PATH hint."""
+    case = tmp_path / "case"
+    path = f"{case / 'w' / 'bin'}:{case / 'u' / '.local' / 'bin'}:/usr/bin:/bin"
+
+    def prepare(case: Path) -> None:
+        home_with()(case)
+        write(case / "w" / "bin" / "hermes", "#!/bin/sh\n")
+        (case / "w" / "bin" / "hermes").chmod(0o755)
+
+    both(tmp_path, prepare, ["profile", "create", "work"], env={"PATH": path}, normalize=without_main_internals)
+
+
 # --- export and import: their cases go below this line -------------------------------------------------

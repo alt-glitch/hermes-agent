@@ -66,7 +66,7 @@ def list_profiles(ctx: Context) -> int:
         raise NotBuilt("hermes profile list (this home's case)")  # its served set comes from its control socket
     homes_by_name = {"default": home.root, **{p.name: store.profiles_dir / p.name for p in named}}
     trees = {name: _yaml(path / "config.yaml") for name, path in homes_by_name.items()}
-    active = _active(home)
+    active = active_name(home)
     _warn_if_broken(home.path / "config.yaml")
     aliases = _alias_map(Path(paths.user_home(environ) or "~") / ".local" / "bin") if named else {}
     running = _gateways(home.root, [p.name for p in named], trees["default"], environ)
@@ -115,9 +115,9 @@ def _host_owner_may_live(environ: Mapping[str, str]) -> bool:
     lock = path.parent / f"host-{record['role']}.lock"
     if not isinstance(pid, int) or pid <= 0 or not stamped or not lock.exists():
         return False
-    return _lock_held(lock) and proc.ProcessId.read(pid) is not None
+    return lock_held(lock) and proc.ProcessId.read(pid) is not None
 
-def _active(home: homes.Home) -> str:
+def active_name(home: homes.Home) -> str:
     """The row `◆` marks: the process home's profile; `custom` (no row) for any other directory."""
     here, root = os.path.realpath(home.path), os.path.realpath(home.root)
     if here == root:
@@ -277,11 +277,11 @@ def _alias_map(wrapper_dir: Path) -> dict[str, str]:
 
 def _gateways(root: Path, named: list[str], root_tree: Mapping[str, Any] | None,
               environ: Mapping[str, str]) -> dict[str, bool]:
-    default_pid = _gateway_pid(root)
+    default_pid = gateway_pid(root)
     running = {"default": default_pid is not None}
     served = _served(root, root_tree, environ) if default_pid is not None and named else None
     for name in named:
-        running[name] = _gateway_pid(root / homes.PROFILES_DIR / name) is not None or (
+        running[name] = gateway_pid(root / homes.PROFILES_DIR / name) is not None or (
             served is not None and served(name))
     return running
 
@@ -315,9 +315,9 @@ def _multiplex_flag(tree: Mapping[str, Any] | None, environ: Mapping[str, str]) 
     return bool(value)
 
 
-def _gateway_pid(home: Path) -> int | None:
+def gateway_pid(home: Path) -> int | None:
     """The pid of the gateway proven to serve *home*, or None. Never writes or unlinks anything."""
-    if _lock_held(home / "gateway.lock"):
+    if lock_held(home / "gateway.lock"):
         for name in ("gateway.pid", "gateway.lock"):
             found = _read_json(home / name, bare_pid=True)
             record = found or {}
@@ -338,7 +338,7 @@ def _gateway_pid(home: Path) -> int | None:
     return pid
 
 
-def _lock_held(lock: Path) -> bool:
+def lock_held(lock: Path) -> bool:
     from hermes.core import fs
 
     try:

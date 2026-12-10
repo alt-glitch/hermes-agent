@@ -18,6 +18,7 @@ NODES = (
         A('profile_name', help="Profile name (or 'default')"),
     )),
     C(('profile', 'create'),
+      handler='hermes.cli.commands._profile_create:create_profile',
       help='Create a new profile',
       arguments=(
         A('profile_name', help='Profile name (lowercase, alphanumeric)'),
@@ -79,12 +80,14 @@ NODES = (
         A('new_name', help='Profile name after the rename'),
     )),
     C(('profile', 'export'),
+      handler='hermes.cli.commands._profile_archive:export_profile',
       help='Export a profile to archive',
       arguments=(
         A('profile_name', help='Profile to export'),
         A('-o', '--output', help='Output file (default: a managed profile-exports/<name>-<timestamp>.tar.gz under the default Hermes home)'),
     )),
     C(('profile', 'import'),
+      handler='hermes.cli.commands._profile_archive:import_profile',
       help='Import a profile from archive',
       arguments=(
         A('archive', help='Path to .tar.gz archive'),
