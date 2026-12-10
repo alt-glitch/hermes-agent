@@ -34,6 +34,9 @@ REFINED: tuple[tuple[Reason, Callable[[str], bool]], ...] = (
         or "encrypted content could not be decrypted" in m or "conflicting authenticated continuation" in m
         or ("encrypted content for item" in m and "could not be verified" in m)),
     (Reason.image_corrupt, lambda m: "does not represent a valid image" in m or "failed to decode image" in m),
+    (Reason.thinking_signature, lambda m: ("thinking" in m and any(
+        w in m for w in ("signature", "cannot be modified", "must remain as they were")))
+        or ("redacted_thinking" in m and "invalid" in m)),
 )
 REASONING_FIELDS = re.compile(r"reasoning_effort|thinking_config|thinking_budget|enable_thinking|reasoning|thinking")
 CANNOT_DISABLE = ("cannot be disabled", "can't be disabled", "must be enabled", "is mandatory", "is required")
@@ -55,7 +58,17 @@ def repair(route: Route, request: ChatRequest, classified: Classified) -> Repair
     if reason in (Reason.format_error, Reason.unknown, Reason.payload_too_large):
         reason = next((refined for refined, matches in REFINED if matches(message)), reason)
     fix = FIXES.get(reason)
-    return fix(route, request, message) if fix is not None else None
+    repaired = fix(route, request, message) if fix is not None else None
+    if repaired is None or _same_on_the_wire((route, request), (repaired.route, repaired.request)):
+        return None  # resending what was refused cannot help
+    return repaired
+
+
+def _same_on_the_wire(sent: tuple[Route, ChatRequest], resend: tuple[Route, ChatRequest]) -> bool:
+    from hermes.model.wire import build_request
+
+    first, second = build_request(*sent), build_request(*resend)
+    return (first.url, first.headers, first.body) == (second.url, second.headers, second.body)
 
 
 # Refusals of a field -----------------------------------------------------------------------------
@@ -68,7 +81,7 @@ def _format(route: Route, request: ChatRequest, message: str) -> Repaired | None
         return Repaired(route.without_stream_usage(), request, "the endpoint refuses stream_options")
     if "cachepoint" in message and ("not permitted" in message or "extraneous" in message):
         return _cache_point(route, request, message)
-    if request.response_format is not None and _names_structured_output(message):
+    if _sends_structured_output(route, request) and _names_structured_output(message):
         return Repaired(route, dataclasses.replace(request, response_format=None), "response_format refused")
     if route.purpose is not Purpose.AUXILIARY:
         return None  # main's conversation falls back instead (agent/turn_api_error.py:344-406)
@@ -78,6 +91,19 @@ def _format(route: Route, request: ChatRequest, message: str) -> Repaired | None
     if request.max_tokens is not None and ("max_tokens" in message or "unsupported_parameter" in message):
         return Repaired(route, dataclasses.replace(request, max_tokens=None), "the output cap refused")
     return None
+
+
+def _sends_structured_output(route: Route, request: ChatRequest) -> bool:
+    """Whether this wire put the request's `response_format` on the request (Responses and Bedrock drop it)."""
+    if route.api_mode is ApiMode.CHAT:
+        from hermes.model.wire.chat import structured_output
+
+        return structured_output(route, request) is not None
+    if route.api_mode is ApiMode.ANTHROPIC:
+        from hermes.model.wire.anthropic import output_schema
+
+        return output_schema(request.response_format) is not None
+    return False
 
 
 def _names_structured_output(message: str) -> bool:
