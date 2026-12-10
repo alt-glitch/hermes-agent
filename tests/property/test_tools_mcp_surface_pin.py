@@ -23,6 +23,7 @@ from typing import Any
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
+from tests.integration.mcp_servers.inprocess import World, tool
 
 from hermes.core.config.store import Config
 from hermes.core.home import Home
@@ -32,7 +33,6 @@ from hermes.tools.mcp import Hub
 from hermes.tools.mcp._lifecycle import State
 from hermes.tools.surface import ToolSurface, build
 from hermes.tools.types import ConversationState, SurfaceContext, ToolContext
-from tests.integration.mcp_servers.inprocess import World, tool
 
 
 def _tree(names: list[str]) -> dict[str, Any]:

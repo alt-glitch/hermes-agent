@@ -28,6 +28,7 @@ from pathlib import Path
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
+from tests.integration.mcp_servers.inprocess import World
 
 from hermes.core.config.store import Config
 from hermes.core.home import Home
@@ -36,7 +37,6 @@ from hermes.tools.mcp._connection import Connection, Hooks
 from hermes.tools.mcp._lifecycle import TABLE, Park, State
 from hermes.tools.mcp.config import ServerConfig, Transport
 from hermes.tools.types import ConversationState, ToolContext
-from tests.integration.mcp_servers.inprocess import World
 
 CONFIG = ServerConfig(name="s", transport=Transport.STDIO, command="standin", timeout=0.5, connect_timeout=0.5)
 
