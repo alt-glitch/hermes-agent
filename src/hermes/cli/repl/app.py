@@ -23,7 +23,7 @@ from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
 from hermes.cli.repl.paste import Pastes, expand, normalize
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.toolrows import Tally, rows
-from hermes.cli.slash.reply import Effect, Reply
+from hermes.cli.slash.reply import Confirm, Effect, Reply
 
 if TYPE_CHECKING:
     from prompt_toolkit.application import Application
@@ -84,6 +84,7 @@ class Repl:
         self.example = random_placeholder(self.strings)
         self._turn = _Turn(started=clock())
         self._meter = _Meter()
+        self._confirm: Confirm | None = None
         self._gap = False           # a closing rule owes a blank row to whatever prints next
         self._last_ctrl_c = 0.0
         self._window: int | None = None
@@ -378,6 +379,9 @@ class Repl:
         host = self._ready(wait=True)
         if host is None:
             return
+        if self._confirm is not None:  # the answer to a destructive command's question
+            self._answer_confirm(text)
+            return
         if text.lstrip().startswith("/") and not text.lstrip().startswith("//"):
             self._slash(text.strip())
             return
@@ -429,10 +433,13 @@ class Repl:
             self.delete_on_exit = reply.payload == "delete"
             if self.app is not None:
                 self.app.exit(result=0)
-        elif effect is Effect.SUBMIT:
+        elif effect in (Effect.SUBMIT, Effect.QUEUE):  # a queued prompt goes at once when nothing runs
             self._submit(reply.payload) if not host.busy else host.pending.append(reply.payload)
-        elif effect is Effect.QUEUE:
-            host.pending.append(reply.payload)
+        elif effect is Effect.CONFIRM and reply.confirm is not None:
+            self._confirm = reply.confirm
+            self.view.write(self.view.reply(_confirm_lines(reply.confirm)))
+        elif effect is Effect.RESUME:
+            self._switch(reply.payload)
         elif effect is Effect.STEER:
             if not host.session.steer(reply.payload):
                 host.pending.append(reply.payload)
@@ -442,6 +449,33 @@ class Repl:
             self._new_session(reply.payload, clear=effect is Effect.CLEAR)
         elif effect is Effect.REDRAW and self.app is not None:
             self.app.renderer.clear()
+
+    def _answer_confirm(self, text: str) -> None:
+        from hermes.cli.repl.slash_host import SlashHost
+        from hermes.cli.slash.dispatch import answer
+
+        confirm, self._confirm = self._confirm, None
+        assert confirm is not None
+        reply = answer(confirm, text, SlashHost(self))
+        if reply.lines:
+            self.view.write(self.view.reply(reply))
+        self._apply(reply)
+
+    def _switch(self, session_id: str) -> None:
+        """`/resume`: the stored conversation *session_id* replaces this one, its recap shown."""
+        from hermes.cli.repl.launch import Resolved, Target
+
+        host = self.host
+        assert host is not None
+        if host.busy:
+            host.interrupt()
+        host.session.close()
+        self.conversation.target = Resolved(Target.FOUND, session_id)
+        self.host = Host(self.conversation.open(), clock=self._clock)
+        self.session_id = self.host.session.id
+        self._meter = _Meter()
+        if (line := self.conversation.resumed_line()) is not None:
+            self.view.write(line.styled)
 
     def _new_session(self, title: str, *, clear: bool) -> None:
         """Start over (`/new`, `/clear`); the reply already said so, and *title* waits as the pending
@@ -662,6 +696,18 @@ def recap_entries(messages: Any, config: Mapping[str, Any]) -> tuple[list[tuple[
 
 def run(conversation: Conversation, launch: Launch) -> int:
     return Repl(conversation, launch).run()
+
+
+def _confirm_lines(confirm: Confirm) -> Reply:
+    """A destructive command's question as lines; the next line typed answers it (a choice's number
+    or key; anything else cancels)."""
+    from hermes.cli.slash.reply import Span, Tone
+
+    lines: list[tuple[Span, ...]] = [(), (Span("  "), Span(confirm.title, Tone.ACCENT)),
+             *((Span("  "), Span(row)) for row in confirm.detail.split("\n")), ()]
+    lines += [(Span(f"    {n}. "), Span(choice.label, Tone.BOLD), Span(f"  {choice.detail}", Tone.DIM))
+              for n, choice in enumerate(confirm.choices, 1)]
+    return Reply(tuple(lines))
 
 
 __all__ = ["Repl", "run"]

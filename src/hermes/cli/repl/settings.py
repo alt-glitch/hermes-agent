@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-_PERSISTED = {"busy_input_mode": "display.busy_input_mode", "tool_progress": "display.tool_progress",
-              "timestamps": "display.timestamps"}
+# The slash handlers save what main keeps across chats; a setting changed here lasts for the chat.
+_PERSISTED: dict[str, str] = {}
 
 
 @dataclass
