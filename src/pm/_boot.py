@@ -34,17 +34,43 @@ def pm_arguments(argv: list[str]) -> list[str] | None:
     return argv[index + 1:] if index < len(argv) and argv[index] == "pm" else None
 
 
+def _stamp(layout: Layout, generation: str) -> list[object]:
+    """What a launch can check in a few stats: the selected generation and the size and mtime of
+    every file its inputs are read from."""
+    files = [layout.checkout / "uv.lock", layout.checkout / "pyproject.toml", layout.lock_file,
+             layout.state / "state.json"]
+    stats = []
+    for path in files:
+        try:
+            info = path.stat()
+            stats.append([str(path), info.st_size, info.st_mtime_ns])
+        except OSError:
+            stats.append([str(path), None, None])
+    return [generation, stats]
+
+
 def _ensure_current(layout: Layout) -> Generation | None:
     """The selected generation when it matches this checkout's inputs and this interpreter, else
-    None after an install attempt that did not produce one."""
+    None after an install attempt that did not produce one. The full comparison (lock, records,
+    inputs digest) runs only when the stamp of the last good comparison no longer matches."""
+    from pm._fs import read_state, write_if_changed
     from pm._generation import Family
+
+    family = Family(layout.venv_family)
+    selected = family.selected()
+    marker = layout.venv_family / "boot-stamp.json"
+    if selected is not None and read_state(marker, lambda v: v) == _stamp(layout, selected.id):
+        return selected
     from pm._install import Session
     from pm._venv import current_abi
 
     session = Session(layout, say=lambda line: print(line, file=sys.stderr))
     state, records = session.state_dir.read(), session.store.read()
-    selected = Family(layout.venv_family).selected()
     if selected is not None and selected.manifest.get("abi") == current_abi() and session.venv_current(state, records):
+        import json
+
+        with contextlib.suppress(OSError):
+            write_if_changed(marker, json.dumps(_stamp(layout, selected.id)).encode())
         return selected
     print("Hermes's dependencies changed; installing them…", file=sys.stderr)
     from pm.cli import main as pm_main

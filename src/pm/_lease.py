@@ -12,9 +12,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pm._fs import KernelLock, decode_json, open_lock
 from pm._proc import ProcessId
@@ -24,8 +23,7 @@ class Superseded(RuntimeError):
     """A commit was attempted under a lease that is no longer the current one."""
 
 
-@dataclass(frozen=True, slots=True)
-class LeaseRecord:
+class LeaseRecord(NamedTuple):
     token: int
     holder: ProcessId
 

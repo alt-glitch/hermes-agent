@@ -11,14 +11,12 @@ from __future__ import annotations
 
 import os
 import sys
-from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 _TICKS: int = 100  # start instants are kept in 1/100 s
 
 
-@dataclass(frozen=True, slots=True, order=True)
-class ProcessId:
+class ProcessId(NamedTuple):
     pid: int
     start: int | None  # 1/100 s since the epoch (Windows, macOS) or since boot (Linux, with boot)
     boot: str | None = None  # Linux boot id: ticks since boot compare only within one boot

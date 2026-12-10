@@ -23,9 +23,8 @@ import os
 import time
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 from pm._fs import (
     Corrupt,
@@ -46,11 +45,10 @@ GRACE_SECONDS: Final = 3600.0
 _RESERVED: Final = frozenset({"leases", "selected.json", ".lock", "active.json"})
 
 
-@dataclass(frozen=True, slots=True)
-class Selection:
+class Selection(NamedTuple):
     generation: str | None
     token: int = 0
-    retired: Mapping[str, float] = field(default_factory=dict)
+    retired: Mapping[str, float] = {}  # never mutated: every change builds a new Selection
 
     @classmethod
     def parse(cls, value: Any) -> Selection:
@@ -72,8 +70,7 @@ def _valid_id(name: str) -> bool:
         and not name.startswith(".") and name not in _RESERVED
 
 
-@dataclass(frozen=True, slots=True)
-class Generation:
+class Generation(NamedTuple):
     family: Path
     id: str
     manifest: Mapping[str, Any]
@@ -95,8 +92,7 @@ def venv_python(venv: Path) -> Path:
     return venv / "Scripts" / "python.exe" if os.name == "nt" else venv / "bin" / "python"
 
 
-@dataclass(frozen=True, slots=True)
-class CollectReport:
+class CollectReport(NamedTuple):
     removed: tuple[str, ...] = ()
     leased: tuple[str, ...] = ()
     busy: bool = False

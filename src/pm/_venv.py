@@ -25,20 +25,27 @@ from pm._generation import Family, Generation, venv_python
 from pm._lease import Lease
 
 LAYOUT_VERSION: Final = 2
-_ABI_PROBE: Final = ("import platform, sys, sysconfig; print('-'.join((sys.implementation.cache_tag or '', "
-                     "sysconfig.get_config_var('ABIFLAGS') or '', sysconfig.get_platform(), "
-                     "platform.libc_ver()[0] or 'none')))")
+# The same expression as current_abi(), run by the interpreter a generation is built for.
+_ABI_PROBE: Final = ("import os, sys, sysconfig\n"
+                     "try:\n    libc = (os.confstr('CS_GNU_LIBC_VERSION') or 'none').split()[0]\n"
+                     "except (AttributeError, ValueError, OSError):\n    libc = 'none'\n"
+                     "print('-'.join((sys.implementation.cache_tag or '', sysconfig.get_config_var('ABIFLAGS') or '', "
+                     "sysconfig.get_platform(), libc)))")
 _STEERING: Final = ("PYTHON", "VIRTUAL_ENV", "CONDA_PREFIX", "CONDA_DEFAULT_ENV", "__PYVENV_LAUNCHER__")
 _UV_KEPT: Final = ("UV_INDEX", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX_URL", "UV_INDEX_URL", "UV_NATIVE_TLS",
                    "UV_HTTP_TIMEOUT", "UV_CONCURRENT", "UV_INSECURE_HOST", "UV_KEYRING_PROVIDER", "UV_OFFLINE")
 
 
 def current_abi() -> str:
-    import platform
+    """Implementation and cache tag, ABI flags (`t` for free-threaded), platform, libc family."""
     import sysconfig
 
+    try:
+        libc = (os.confstr("CS_GNU_LIBC_VERSION") or "none").split()[0]
+    except (AttributeError, ValueError, OSError):
+        libc = "none"
     return "-".join((sys.implementation.cache_tag or "", sysconfig.get_config_var("ABIFLAGS") or "",
-                     sysconfig.get_platform(), platform.libc_ver()[0] or "none"))
+                     sysconfig.get_platform(), libc))
 
 
 def child_env(environ: Mapping[str, str], *, uv_cache: Path, extra: Mapping[str, str] | None = None) -> dict[str, str]:

@@ -27,7 +27,6 @@ import tempfile
 import threading
 import warnings
 from collections.abc import Callable
-from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -217,7 +216,7 @@ class Machine(RuleBasedStateMachine):
         if selection.generation is not None:
             with family.acquire() as lease:
                 write_json(family.root / "selected.json",
-                           replace(selection, token=lease.token,
+                           selection._replace(token=lease.token,
                                    retired={k: v - 7200 for k, v in selection.retired.items()}).to_json())
 
     # --- invariants ----------------------------------------------------------------------------

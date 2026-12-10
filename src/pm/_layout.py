@@ -13,9 +13,8 @@ import hashlib
 import os
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 
 from pm._target import Target, detect
 
@@ -44,8 +43,7 @@ def find_checkout(start: Path) -> Path | None:
     return candidate if (candidate / "pyproject.toml").is_file() and (candidate / "uv.lock").is_file() else None
 
 
-@dataclass(frozen=True, slots=True)
-class Layout:
+class Layout(NamedTuple):
     checkout: Path
     home: Path
     root: Path
@@ -54,7 +52,7 @@ class Layout:
     lock_file: Path
     mirror_file: Path
     target: Target
-    environ: Mapping[str, str] = field(repr=False, compare=False)
+    environ: Mapping[str, str] = {}
 
     @classmethod
     def resolve(cls, environ: Mapping[str, str] | None = None, checkout: Path | None = None,

@@ -18,16 +18,14 @@ from __future__ import annotations
 import errno
 import json
 import os
-import shutil
 import stat
 import sys
 import time
 import uuid
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 _NT: Final = os.name == "nt"
 # Windows refuses a rename or delete while a scanner or indexer holds the file open.
@@ -47,8 +45,7 @@ class Missing:
 MISSING: Final = Missing()
 
 
-@dataclass(frozen=True, slots=True)
-class Corrupt:
+class Corrupt(NamedTuple):
     """The file exists and does not parse: its bytes and why."""
 
     raw: bytes
@@ -191,6 +188,8 @@ def remove_tree(path: Path) -> bool:
             raise
         return False  # still held after retries: the name stays, the next gc tries again
     fsync_dir(path.parent)
+    import shutil
+
     shutil.rmtree(trash, onexc=_make_writable)  # a failure leaves trash, never a torn live name
     return True
 
@@ -202,6 +201,8 @@ def empty_trash(root: Path) -> int:
     count = 0
     for child in _children(root):
         if child.name.startswith((".trash-", ".staging-")) and child.is_dir() and not child.is_symlink():
+            import shutil
+
             shutil.rmtree(child, ignore_errors=True)
             count += 0 if child.exists() else 1
         elif child.name.startswith(".") and child.name.endswith(".tmp") and child.is_file():
