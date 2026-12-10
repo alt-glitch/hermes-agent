@@ -2,6 +2,7 @@
 # Caches and the pnpm store follow XDG_CACHE_HOME / PNPM_STORE_DIR when they are set.
 
 mod desktop 'apps/desktop'
+mod tui 'apps/tui'
 
 bin := justfile_directory() / 'node_modules/.bin'
 
@@ -14,9 +15,11 @@ install:
 # Type-check, lint, check formatting and run the property and integration tests.
 check: typecheck lint fmt-check
     just desktop test
+    just tui test
 
 typecheck:
     {{ bin }}/tsrs -p apps/desktop/tsconfig.json
+    {{ bin }}/tsrs -p apps/tui/tsconfig.json
 
 lint:
     {{ bin }}/oxlint -c .oxlintrc.json --deny-warnings apps

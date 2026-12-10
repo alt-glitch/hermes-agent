@@ -1,0 +1,30 @@
+ {fg=#cd7f32}│  {/}{fg=#d89b04}⠀⠀⠉⠉⠁⠶⠟⠋⠀⠉⠀⢀⣈⣁⡈⢁⣈⣁⡀⠀⠉⠀⠙⠻⠶⠈⠉⠉⠀⠀      ▾ {/}{fg=#d89b04,b}Available Tools                                       {/}{fg=#cd7f32}│  {/}{fg=#dac38c}│{/}
+ {fg=#cd7f32}│  {/}{fg=#c8961e}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⣿⡿⠛⢁⡈⠛⢿⣿⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#a97e10}browser-use: {/}{fg=#8a6712}browser_exec                               {/}{fg=#cd7f32}│  {/}{fg=#dac38c}│{/}
+ {fg=#cd7f32}│  {/}{fg=#c8961e}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠿⣿⣦⣤⣈⠁⢠⣴⣿⠿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#a97e10}clarify: {/}{fg=#8a6712}clarify                                        {/}{fg=#cd7f32}│  {/}{fg=#dac38c}│{/}
+ {fg=#cd7f32}│  {/}{fg=#d89b04}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠻⢿⣿⣦⡉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#a97e10}code_execution: {/}{fg=#8a6712}execute_code                            {/}{fg=#cd7f32}│  {/}{fg=#dac38c}│{/}
+ {fg=#cd7f32}│  {/}{fg=#d89b04}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⢷⣦⣈⠛⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#a97e10}connections: {/}{fg=#8a6712}manage_connections                         {/}{fg=#cd7f32}│  {/}{fg=#dac38c}│{/}
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#a97e10}delegation: {/}{fg=#8a6712}delegate_task                               {/}{fg=#cd7f32}│  {/}{fg=#dac38c}│{/}
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#a97e10}file: {/}{fg=#8a6712}patch, read_file, search_files, write_file        {/}{fg=#cd7f32}│  {/}{fg=#dac38c}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#a97e10}memory: {/}{fg=#8a6712}memory                                          {/}{fg=#cd7f32}│  {/}{fg=#c8961e}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#a97e10}other: {/}{fg=#8a6712}tool_call, tool_describe, tool_search            {/}{fg=#cd7f32}│  {/}{fg=#c8961e}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      (and 4 more toolsets…)                                  {/}{fg=#cd7f32}│  {/}{fg=#c8961e}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                              {/}{fg=#cd7f32}│  {/}{fg=#c8961e}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#d89b04}▸ {/}{fg=#d89b04,b}Available Skills {/}{fg=#b8860b}(39) in 10 categories                {/}{fg=#cd7f32}│  {/}{fg=#c8961e}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#d89b04}fake-model {/}{fg=#b8860b}· Nous Research          {/}{fg=#5c4718}20 tools · 39 skills · {/}{fg=#b8860b}/help for commands               {/}{fg=#cd7f32}│  {/}{fg=#c8961e}┃{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}/home/dev/workspaces/_refs/tmp/tj…                                                          {/}{fg=#cd7f32}│  {/}{fg=#c8961e}┃{/}
+{~} │  Session: <id>                                                                           │  ┃
+ {fg=#cd7f32}│                                                                                              │  {/}{fg=#c8961e}┃{/}
+ {fg=#cd7f32}╰──────────────────────────────────────────────────────────────────────────────────────────────╯  {/}{fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#b8860b}·  /theme                                                                                         {/}{fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#b8860b}·  {/}theme: auto                                                                                    {fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#b8860b}·  /theme light                                                                                   {/}{fg=#c8961e}┃{/}
+                                                                                                   {fg=#c8961e}┃{/}
+ {fg=#b8860b}·  {/}theme → light                                                                                  {fg=#c8961e}┃{/}
+
+
+{~} ─ ready │ fake model │ <dur> │ voice off │ 1 session                   ─ …ces/_refs/tmp/tj/theme/work
+ {fg=#5c4718,b}❯{/}

@@ -1,0 +1,30 @@
+
+ {fg=#ffd700}──────────────────────────────────────── Hermes Agent ────────────────────────────────────────{/}
+                         {fg=#ca9e1d}Nous Research · Messenger of the Digital Gods{/}
+ {fg=#ffd700}──────────────────────────────────────────────────────────────────────────────────────────────{/}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ {fg=#cd7f32}─ {/}{fg=#ca9e1d}summoning hermes… │  │ voice off                                  {/}{fg=#cd7f32}─ {/}{fg=#d7a81d}…ces/_refs/tmp/tj/start/work{/}
+{~} ❯ Try <placeholder>

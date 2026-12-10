@@ -1,0 +1,30 @@
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}delegation: {/}{fg=#dcbf74}delegate_task                               {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}file: {/}{fg=#dcbf74}patch, read_file, search_files, write_file        {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}memory: {/}{fg=#dcbf74}memory                                          {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#daa520}other: {/}{fg=#dcbf74}tool_call, tool_describe, tool_search            {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      (and 4 more toolsets…)                                  {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                              {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀      {/}{fg=#ffbf00}▸ {/}{fg=#ffbf00,b}Available Skills {/}{fg=#b8860b}(39) in 10 categories                {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#ffbf00}fake-model {/}{fg=#b8860b}· Nous Research          {/}{fg=#fff8dc}20 tools · 39 skills · {/}{fg=#b8860b}/help for commands               {/}{fg=#cd7f32}│  {/}{fg=#614b1e}│{/}
+ {fg=#cd7f32}│  {/}{fg=#b8860b}/home/dev/workspaces/_refs/tmp/tj…                                                          {/}{fg=#cd7f32}│  {/}{fg=#ffd700}┃{/}
+{~} │  Session: <id>                                                                           │  ┃
+ {fg=#cd7f32}│                                                                                              │  {/}{fg=#ffd700}┃{/}
+ {fg=#cd7f32}╰──────────────────────────────────────────────────────────────────────────────────────────────╯  {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#daa520,b}❯ {/}{fg=#daa520}ask me twice                                                                                    {/}{fg=#ffd700}┃{/}
+                                                                                                   {fg=#ffd700}┃{/}
+ {fg=#b8860b,dim}└─ {/}{fg=#ffbf00,dim}▾ {/}{fg=#b8860b,dim}Tool calls (1)                                                                               {/}{fg=#ffd700}┃{/}
+{~}   └─ ● <spin> Clarify("Which colour?") (<dur>)                                                          ┃
+
+ {fg=#ffbf00,b}ask {/}{fg=#fff8dc,b}2 questions{/}
+ {fg=#b8860b}✓ Which colour?{/}
+   {fg=#4caf50}red (Recommended){/}
+ {fg=#fff8dc,b}▸ Why?{/}
+   {fg=#daa520}>{/}
+ {fg=#b8860b}1/2 answered · ↑/↓ select · Enter confirm and continue · Tab/Shift+Tab switch question ·{/}
+ {fg=#b8860b}Esc/Ctrl+C cancel{/}
+
+
+
+{~} ─ <busy>… · <dur> │ fake model │ <dur> │ voice off ─ ask me twice
