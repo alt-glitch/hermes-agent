@@ -37,6 +37,18 @@ CREATE TABLE IF NOT EXISTS inbound (
     admitted_at REAL NOT NULL,
     PRIMARY KEY (platform, bot, chat, message, edit)
 );
+CREATE TABLE IF NOT EXISTS api_requests (
+    key TEXT PRIMARY KEY,
+    digest TEXT NOT NULL,
+    result TEXT,
+    admitted_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS api_responses (
+    id TEXT PRIMARY KEY,
+    session TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 """
 
 
@@ -65,6 +77,7 @@ class Ledger:
             self._conn.executescript(_SCHEMA)
             cutoff = time.time() - KEEP_DAYS * 86400
             self._conn.execute("DELETE FROM inbound WHERE admitted_at < ?", (cutoff,))
+            self._conn.execute("DELETE FROM api_requests WHERE admitted_at < ?", (time.time() - 86400,))
 
     @classmethod
     def at_home(cls, home_path: Path) -> Ledger:
@@ -89,6 +102,40 @@ class Ledger:
         with self._lock:
             row = self._conn.execute("SELECT target FROM inbound WHERE request = ?", (request,)).fetchone()
         return decode_target(row[0]) if row else None
+
+    def request(self, key: str, digest: str) -> tuple[bool, str | None] | None:
+        """Admit an API request by its idempotency key: (new, stored result). None: the key was
+        used for another body."""
+        with self._lock:
+            self._conn.execute("INSERT OR IGNORE INTO api_requests (key, digest, admitted_at) VALUES (?, ?, ?)",
+                               (key, digest, time.time()))
+            row = self._conn.execute("SELECT digest, result, admitted_at FROM api_requests WHERE key = ?",
+                                     (key,)).fetchone()
+        if row[0] != digest:
+            return None
+        return row[1] is None, row[1]
+
+    def settle_request(self, key: str, result: str) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE api_requests SET result = ? WHERE key = ?", (result, key))
+
+    def forget_request(self, key: str) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM api_requests WHERE key = ? AND result IS NULL", (key,))
+
+    def keep_response(self, response_id: str, session: str, body: str) -> None:
+        with self._lock:
+            self._conn.execute("INSERT OR REPLACE INTO api_responses (id, session, body, created_at)"
+                               " VALUES (?, ?, ?, ?)", (response_id, session, body, time.time()))
+
+    def response(self, response_id: str) -> tuple[str, str] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT session, body FROM api_responses WHERE id = ?", (response_id,)).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def drop_response(self, response_id: str) -> bool:
+        with self._lock:
+            return self._conn.execute("DELETE FROM api_responses WHERE id = ?", (response_id,)).rowcount == 1
 
     def close(self) -> None:
         with self._lock:

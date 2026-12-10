@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -114,6 +115,12 @@ class Runtime:
             feed = self.feeds[session] = Feed(self, session, self.settings.streaming)
             feed.start()
         return feed
+
+    def listen(self, session: str, listener: Callable[[ev.Event], None]) -> Callable[[], None]:
+        """Hear every event of *session*, in order, on the loop (the API server's requests)."""
+        feed = self.feed(session)
+        feed.listeners.append(listener)
+        return lambda: feed.listeners.remove(listener) if listener in feed.listeners else None
 
     # --- what feeds ask ----------------------------------------------------------------------
 

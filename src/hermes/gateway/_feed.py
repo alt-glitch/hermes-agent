@@ -20,7 +20,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -74,6 +74,7 @@ class Feed:
         self.messages: dict[str, str] = {}      # message id -> turn id
         self.fenced: set[str] = set()
         self.prompts: dict[str, tuple[Prompt, ReplyTarget]] = {}
+        self.listeners: list[Callable[[ev.Event], None]] = []
         self.task: asyncio.Task[None] | None = None
 
     def start(self) -> None:
@@ -99,6 +100,9 @@ class Feed:
                 item.done.set_result(None)
 
     async def _handle(self, item: ev.Event | Say) -> None:
+        if not isinstance(item, Say):
+            for listener in list(self.listeners):
+                listener(item)
         match item:
             case Say(target, text):
                 lane = self.runtime.lane(target.chat.platform)
@@ -220,10 +224,3 @@ class Feed:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(lane.adapter.typing(target.chat), timeout=max(0.25, min(1.5, every - 0.25)))
             await asyncio.sleep(every)
-
-
-async def settle(push: Callable[[Say], None], target: ReplyTarget, text: str) -> Awaitable[None]:
-    """Queue *text* in a session's order and return an awaitable that resolves once it was written."""
-    done: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-    push(Say(target, text, done))
-    return done

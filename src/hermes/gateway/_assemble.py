@@ -26,6 +26,7 @@ log = logging.getLogger("hermes.gateway.run")
 class Running:
     runtime: Runtime
     tasks: list[asyncio.Task[Any]] = field(default_factory=list)
+    servers: list[asyncio.Server] = field(default_factory=list)
 
 
 async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any], *,
@@ -40,13 +41,39 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     for name, served in runtime.platforms.items():
         report(name, "connecting")
         running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
+    await _api(running, tree, environ, report)
     return running
+
+
+async def _api(running: Running, tree: Mapping[str, Any], environ: Mapping[str, str],
+               report: Callable[[str, str], None]) -> None:
+    """The OpenAI-compatible API, when the profile has a usable `API_SERVER_KEY`."""
+    from hermes.gateway._api import Api, ApiSettings
+
+    settings = ApiSettings.parse(tree, environ)
+    if settings is None:
+        return
+    from hermes.gateway import _http
+
+    try:
+        server = await _http.serve(Api(running.runtime, settings).handle, settings.host, settings.port)
+    except OSError as error:
+        log.error("[Api_Server] Port %s already in use (%s). Set platforms.api_server.port in config.yaml to a "
+                  "different value.", settings.port, error)
+        report("api_server", "fatal")
+        return
+    running.servers.append(server)
+    port = server.sockets[0].getsockname()[1]
+    log.info("[Api_Server] API server listening on http://%s:%s (model: %s)", settings.host, port, settings.model)
+    report("api_server", "connected")
 
 
 async def stop(running: Running) -> None:
     """Close the adapters, stop running turns (queued ones stay in the ledger for the next
     process), close the stores."""
     runtime = running.runtime
+    for server in running.servers:
+        server.close()
     for served in runtime.platforms.values():
         with contextlib.suppress(Exception):
             await asyncio.wait_for(served.adapter.close(), 5)
