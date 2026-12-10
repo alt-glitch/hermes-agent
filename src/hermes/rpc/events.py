@@ -1,0 +1,214 @@
+"""What the server pushes: one event union, delivered in `EventFrame`s.
+
+Each frame belongs to one stream: a session (`session` set) or the server itself (`session` null,
+for list and settings changes). Within a stream and an `epoch` (one server process), `seq` counts
+1, 2, 3, ... with no gap: the server stamps it, records the event in the stream's replay log and
+hands it to every follower's socket in one locked step, so the wire order is the seq order.
+
+A client keeps `(epoch, seq)` per stream. After a reconnect it calls `session.follow` with that
+cursor and receives exactly the frames after it, in order; if the server cannot replay from there
+(another epoch, or the log was trimmed), the first frame is a `reset` carrying the whole live
+state, and the client replaces what it held. A frame with `seq <= cursor` is a duplicate and is
+dropped.
+
+Text deltas carry their character offset within the message, so a delta is applied by position:
+applying one twice, or after the stored message, changes nothing.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+from hermes.rpc.types import (
+    Epoch,
+    LiveState,
+    Message,
+    MessageId,
+    Prompt,
+    PromptId,
+    QueuedInput,
+    RequestId,
+    Session,
+    SessionId,
+    ToolCallId,
+    TurnId,
+    TurnPhase,
+    Usage,
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Reset:
+    """Replace everything held for this stream. For a session stream `state` is its live state;
+    the stored transcript is read with `sessions.messages` and merged by message id."""
+
+    kind: Literal["reset"] = "reset"
+    state: LiveState | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TurnStarted:
+    """A turn began. `message` is the user's message as stored; its id is the request id the
+    client sent, so the optimistic row the client drew is replaced, never duplicated."""
+
+    kind: Literal["turn.started"] = "turn.started"
+    turn: TurnId
+    request: RequestId
+    message: Message
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MessageStarted:
+    """The model began an assistant message; its deltas and its stored row carry this id."""
+
+    kind: Literal["message.started"] = "message.started"
+    turn: TurnId
+    message: MessageId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TextDelta:
+    kind: Literal["text.delta"] = "text.delta"
+    message: MessageId
+    offset: int
+    """Characters of this message's text before `text`."""
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReasoningDelta:
+    kind: Literal["reasoning.delta"] = "reasoning.delta"
+    message: MessageId
+    offset: int
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolStarted:
+    kind: Literal["tool.started"] = "tool.started"
+    turn: TurnId
+    message: MessageId
+    """The assistant message that made the call."""
+    call: ToolCallId
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolProgress:
+    kind: Literal["tool.progress"] = "tool.progress"
+    call: ToolCallId
+    text: str
+    """The latest progress line; it replaces the previous one."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolFinished:
+    kind: Literal["tool.finished"] = "tool.finished"
+    call: ToolCallId
+    is_error: bool
+    result: MessageId
+    """The stored `tool` row holding the result (sent in `message.committed`)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MessageCommitted:
+    """A message is stored. It supersedes whatever was drawn for its id from deltas."""
+
+    kind: Literal["message.committed"] = "message.committed"
+    message: Message
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TurnPhaseChanged:
+    kind: Literal["turn.phase"] = "turn.phase"
+    turn: TurnId
+    phase: TurnPhase
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PromptOpened:
+    kind: Literal["prompt.opened"] = "prompt.opened"
+    prompt: Prompt
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PromptClosed:
+    """The question is settled: answered (by any client) or withdrawn (the turn ended or was
+    stopped). Its card goes away and never comes back."""
+
+    kind: Literal["prompt.closed"] = "prompt.closed"
+    prompt: PromptId
+    outcome: Literal["answered", "withdrawn"]
+
+
+type TurnOutcome = Literal["answered", "interrupted", "failed", "budget", "truncated"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TurnFinished:
+    kind: Literal["turn.finished"] = "turn.finished"
+    turn: TurnId
+    outcome: TurnOutcome
+    error: str | None = None
+    usage: Usage = field(default_factory=Usage)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class QueueChanged:
+    kind: Literal["queue.changed"] = "queue.changed"
+    queue: tuple[QueuedInput, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SessionUpdated:
+    """The session's header changed: title, model, usage, pin, archive."""
+
+    kind: Literal["session.updated"] = "session.updated"
+    session: Session
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Notice:
+    kind: Literal["notice"] = "notice"
+    level: Literal["info", "warning", "error"]
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SessionsChanged:
+    """Server stream: a session was created, changed or deleted; refresh list rows for it."""
+
+    kind: Literal["sessions.changed"] = "sessions.changed"
+    session: SessionId
+    change: Literal["created", "updated", "deleted"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConfigChanged:
+    """Server stream: config keys changed (by any client or by a file edit)."""
+
+    kind: Literal["config.changed"] = "config.changed"
+    keys: tuple[str, ...]
+
+
+type Event = (
+    Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
+    | ToolFinished | MessageCommitted | TurnPhaseChanged | PromptOpened | PromptClosed | TurnFinished
+    | QueueChanged | SessionUpdated | Notice | SessionsChanged | ConfigChanged
+)
+
+TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,
+               MessageCommitted, TurnPhaseChanged, PromptOpened, PromptClosed, TurnFinished, QueueChanged,
+               SessionUpdated, Notice)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EventFrame:
+    """The params of every `event` notification."""
+
+    session: SessionId | None
+    """The stream: a session, or null for the server stream."""
+    epoch: Epoch
+    seq: int
+    event: Event

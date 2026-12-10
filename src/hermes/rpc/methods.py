@@ -1,0 +1,684 @@
+"""The method table: the one source for the wire between Hermes and its graphical clients.
+
+Each row is a `Method`: a name, a params type, a result type, the events it may cause, and a
+lane. Handlers are typed against the row (`server.Handlers.add`), the codec parses params into
+the row's frozen type before a handler runs, and `packages/wire` (TypeScript types and a typed
+client) is generated from this module, so a handler, the contract and a client cannot drift.
+
+Conventions:
+- A method that changes state takes a client-minted `request: RequestId`. The server stores it
+  with the session; the same id again returns the first answer without acting twice.
+- Lists page by cursor (`before`), never by offset.
+- Every result is an object, so a field can be added without breaking a caller.
+- Errors are JSON-RPC errors whose `data.kind` is one of `ErrorKind`.
+"""
+from __future__ import annotations
+
+import enum
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Literal
+
+from hermes.rpc import events as ev
+from hermes.rpc._codec import Json
+from hermes.rpc.types import (
+    Answer,
+    Attachment,
+    AttachmentId,
+    BusyMode,
+    Command,
+    ConfigField,
+    CronJob,
+    CronJobId,
+    Cursor,
+    Epoch,
+    KanbanTask,
+    Message,
+    MessageId,
+    ModelChoice,
+    PlatformStatus,
+    Profile,
+    PromptId,
+    ProviderEntry,
+    RequestId,
+    SearchHit,
+    SearchRole,
+    SecretEntry,
+    Session,
+    SessionId,
+    Skill,
+    Toolset,
+    TurnId,
+)
+
+PROTOCOL = 1
+"""Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
+
+type ErrorKind = Literal[
+    "parse_error",        # the frame is not JSON
+    "invalid_request",    # not a JSON-RPC 2.0 request
+    "method_not_found",
+    "invalid_params",     # params do not match the method's type; `data.path` names the field
+    "internal",
+    "not_found",          # the session, message, prompt, profile ... does not exist
+    "conflict",           # a stale revision, a request id reused with other content, a taken name
+    "busy",               # the store or session is locked by another writer; retry
+    "unsupported",        # this server cannot do it (feature absent, not configured)
+    "protocol",           # `hello` was not called first, or with another protocol number
+]
+
+ERROR_CODES: Mapping[str, int] = {
+    "parse_error": -32700, "invalid_request": -32600, "method_not_found": -32601, "invalid_params": -32602,
+    "internal": -32603, "not_found": -32004, "conflict": -32009, "busy": -32010, "unsupported": -32011,
+    "protocol": -32012,
+}
+
+
+class Lane(enum.Enum):
+    """How the server schedules a handler. Declared on the row, so no list is kept by hand."""
+
+    READ = "read"          # reads only; runs concurrently with anything
+    WRITE = "write"        # changes stored state; runs on a worker thread
+    CONTROL = "control"    # must not wait behind other work (interrupt, respond, follow)
+
+
+@dataclass(frozen=True, slots=True)
+class Method[P, R]:
+    name: str
+    params: type[P]
+    result: type[R]
+    doc: str
+    lane: Lane = Lane.READ
+    emits: tuple[type, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Empty:
+    pass
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Ok:
+    ok: bool = True
+
+
+# Connection.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class HelloParams:
+    protocol: int
+    client: str
+    """"tui", "desktop", "web", "acp", ..."""
+    version: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Hello:
+    protocol: int
+    epoch: Epoch
+    server_version: str
+    profile: str
+    home: str
+    pid: int
+
+
+HELLO = Method("hello", HelloParams, Hello, "Must be the first call on a connection.", Lane.CONTROL)
+PING = Method("ping", Empty, Ok, "Liveness check; answered without touching any state.", Lane.CONTROL)
+
+
+# Stored sessions.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ListSessions:
+    limit: int = 50
+    before: Cursor | None = None
+    archived: bool = False
+    """List archived sessions instead of live ones."""
+    sources: tuple[str, ...] = ()
+    """Only these sources; empty means all except subagent and cron children."""
+    title: str | None = None
+    """Only sessions whose title contains this text (case-insensitive)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SessionPage:
+    sessions: tuple[Session, ...]
+    """Pinned first, then most recently active first."""
+    next: Cursor | None
+    """Pass as `before` for the next page; None at the end."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SearchSessions:
+    query: str
+    limit: int = 20
+    roles: tuple[SearchRole, ...] = ("user", "assistant")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SearchResult:
+    hits: tuple[SearchHit, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SessionRef:
+    session: SessionId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadMessages:
+    session: SessionId
+    before: MessageId | None = None
+    """Messages strictly older than this one; None reads the newest page."""
+    limit: int = 200
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MessagePage:
+    messages: tuple[Message, ...]
+    """Oldest first."""
+    more: bool
+    """Older messages exist; pass `messages[0].id` as `before`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UpdateSession:
+    session: SessionId
+    title: str | None = None
+    pinned: bool | None = None
+    archived: bool | None = None
+    model: ModelChoice | None = None
+    """Switch this session's model from its next turn."""
+    reasoning: str | None = None
+    """Reasoning effort for this session: "none", "low", "medium", "high", "xhigh"."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Deleted:
+    deleted: bool
+    """False when the session did not exist (deleting twice is not an error)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BranchSession:
+    session: SessionId
+    request: RequestId
+    new_session: SessionId
+    """The id the branch gets, minted by the client (`newSessionId()`)."""
+    through: MessageId | None = None
+    """Copy messages up to and including this one; None copies them all."""
+    title: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExportSession:
+    session: SessionId
+    format: Literal["markdown", "json"] = "markdown"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Export:
+    filename: str
+    mime: str
+    content: str
+
+
+SESSIONS_LIST = Method("sessions.list", ListSessions, SessionPage, "A page of the session list.")
+SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
+SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
+SESSIONS_MESSAGES = Method("sessions.messages", ReadMessages, MessagePage, "A page of a session's stored transcript.")
+SESSIONS_UPDATE = Method("sessions.update", UpdateSession, Session,
+                         "Rename, pin, archive, or switch the model of a session. Fields left null are kept.",
+                         Lane.WRITE, (ev.SessionUpdated, ev.SessionsChanged))
+SESSIONS_DELETE = Method("sessions.delete", SessionRef, Deleted, "Delete a session and its messages.", Lane.WRITE,
+                         (ev.SessionsChanged,))
+SESSIONS_BRANCH = Method("sessions.branch", BranchSession, Session,
+                         "Copy a session's transcript into a new session, to continue it another way.",
+                         Lane.WRITE, (ev.SessionsChanged,))
+SESSIONS_EXPORT = Method("sessions.export", ExportSession, Export, "A session as a downloadable document.")
+
+
+# Live sessions: follow, send, interrupt, answer.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Follow:
+    session: SessionId | None
+    """A session, or null for the server stream (list and settings changes)."""
+    epoch: Epoch | None = None
+    after: int | None = None
+    """The last seq this client applied in `epoch`; None for a first follow."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Following:
+    epoch: Epoch
+    head: int
+    """The seq of the last frame sent before this result; frames after it are live."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Unfollow:
+    session: SessionId | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NewSession:
+    """How to start the session when `turn.send` names one that does not exist yet."""
+
+    source: str = "desktop"
+    cwd: str | None = None
+    model: ModelChoice | None = None
+    title: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Send:
+    session: SessionId
+    request: RequestId
+    """Also the id of the user message this send stores."""
+    text: str
+    attachments: tuple[AttachmentId, ...] = ()
+    mode: BusyMode = "queue"
+    create: NewSession | None = None
+    """Create the session with these settings if it does not exist."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Receipt:
+    request: RequestId
+    status: Literal["started", "queued", "steered", "done"]
+    """"done": a duplicate of a request whose turn already finished."""
+    turn: TurnId | None = None
+    duplicate: bool = False
+    """This request id was seen before; nothing new was done."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Interrupt:
+    session: SessionId
+    turn: TurnId | None = None
+    """Stop only this turn; None stops whichever is running."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Interrupted:
+    turn: TurnId | None
+    """The turn that was asked to stop, or None when the session was idle."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Unqueue:
+    session: SessionId
+    request: RequestId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Unqueued:
+    removed: bool
+    """False when the input had already started or was never queued."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Respond:
+    session: SessionId
+    prompt: PromptId
+    answer: Answer
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Responded:
+    accepted: bool
+    """False when the prompt was already answered or withdrawn."""
+
+
+SESSION_FOLLOW = Method(
+    "session.follow", Follow, Following,
+    "Receive a stream's events: those after (epoch, after) first, in order, then live ones. When the server "
+    "cannot replay from there the first frame is a `reset`.", Lane.CONTROL, (ev.Reset,))
+SESSION_UNFOLLOW = Method("session.unfollow", Unfollow, Ok, "Stop receiving a stream's events.", Lane.CONTROL)
+TURN_SEND = Method(
+    "turn.send", Send, Receipt,
+    "Send the user's message. Idle: a turn starts. Busy: `mode` decides (queue, steer into the running turn, "
+    "or interrupt it and run next).", Lane.WRITE, ev.TURN_EVENTS)
+TURN_INTERRUPT = Method("turn.interrupt", Interrupt, Interrupted, "Stop the running turn; queued inputs stay queued.",
+                        Lane.CONTROL, (ev.TurnFinished, ev.PromptClosed))
+TURN_UNQUEUE = Method("turn.unqueue", Unqueue, Unqueued, "Take a queued input back before it runs.", Lane.CONTROL,
+                      (ev.QueueChanged,))
+TURN_RESPOND = Method("turn.respond", Respond, Responded, "Answer an approval, clarify or secret prompt.",
+                      Lane.CONTROL, (ev.PromptClosed,))
+
+
+# Models.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelCatalog:
+    current: ModelChoice | None
+    """The profile's default model."""
+    providers: tuple[ProviderEntry, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SetDefaultModel:
+    choice: ModelChoice
+
+
+MODELS_LIST = Method("models.list", Empty, ModelCatalog, "Providers, their models, and the default.")
+MODELS_SET_DEFAULT = Method("models.set_default", SetDefaultModel, ModelCatalog,
+                            "Make a model the profile's default for new sessions.", Lane.WRITE, (ev.ConfigChanged,))
+
+
+# Config and secrets.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GetConfig:
+    keys: tuple[str, ...] = ()
+    """Dotted keys; empty returns the whole merged config (secrets omitted)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConfigSnapshot:
+    values: Mapping[str, Json]
+    """Key to value; a missing key falls back to its default in `config.schema`."""
+    revision: str
+    """Changes whenever config.yaml changes; pass it to `config.set` to refuse a lost update."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SetConfig:
+    changes: Mapping[str, Json]
+    """Dotted key to new value; null removes the key (it falls back to its default)."""
+    revision: str | None = None
+    """Refuse with `conflict` if config.yaml changed since this revision."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConfigSchema:
+    fields: tuple[ConfigField, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Secrets:
+    secrets: tuple[SecretEntry, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SetSecret:
+    name: str
+    value: str | None
+    """None removes it."""
+
+
+CONFIG_GET = Method("config.get", GetConfig, ConfigSnapshot, "Read config values.")
+CONFIG_SET = Method("config.set", SetConfig, ConfigSnapshot, "Change config values in one locked write.",
+                    Lane.WRITE, (ev.ConfigChanged,))
+CONFIG_SCHEMA = Method("config.schema", Empty, ConfigSchema, "Every known config key with its type and default.")
+SECRETS_LIST = Method("secrets.list", Empty, Secrets,
+                      "Known credentials and whether each is set; values are never sent.")
+SECRETS_SET = Method("secrets.set", SetSecret, SecretEntry, "Set or remove a credential in `.env`.", Lane.WRITE)
+
+
+# Profiles.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Profiles:
+    profiles: tuple[Profile, ...]
+    serving: str
+    """The profile this server serves."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CreateProfile:
+    name: str
+    clone_from: str | None = None
+    """Copy config, `.env` and skills from this profile."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProfileRef:
+    name: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RenameProfile:
+    name: str
+    to: str
+
+
+PROFILES_LIST = Method("profiles.list", Empty, Profiles, "Every profile on this machine.")
+PROFILES_CREATE = Method("profiles.create", CreateProfile, Profile, "Create a profile.", Lane.WRITE)
+PROFILES_DELETE = Method("profiles.delete", ProfileRef, Deleted, "Delete a profile and its home.", Lane.WRITE)
+PROFILES_RENAME = Method("profiles.rename", RenameProfile, Profile, "Rename a profile.", Lane.WRITE)
+PROFILES_ACTIVATE = Method("profiles.activate", ProfileRef, Profile, "Make a profile the sticky default.", Lane.WRITE)
+
+
+# Skills, tools, memory.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Skills:
+    skills: tuple[Skill, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SkillRef:
+    name: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SkillDocument:
+    name: str
+    content: str
+    """The SKILL.md text."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EnableSkill:
+    name: str
+    enabled: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Toolsets:
+    toolsets: tuple[Toolset, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EnableToolset:
+    name: str
+    enabled: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Memory:
+    memory: str
+    """The agent's notes (MEMORY.md)."""
+    user: str
+    """What the agent knows about the user (USER.md)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SetMemory:
+    target: Literal["memory", "user"]
+    content: str
+
+
+SKILLS_LIST = Method("skills.list", Empty, Skills, "Installed skills.")
+SKILLS_VIEW = Method("skills.view", SkillRef, SkillDocument, "One skill's document.")
+SKILLS_ENABLE = Method("skills.enable", EnableSkill, Skill, "Turn a skill on or off.", Lane.WRITE, (ev.ConfigChanged,))
+TOOLS_LIST = Method("tools.list", Empty, Toolsets, "Toolsets and whether each is enabled.")
+TOOLS_ENABLE = Method("tools.enable", EnableToolset, Toolset, "Turn a toolset on or off for new sessions.", Lane.WRITE,
+                      (ev.ConfigChanged,))
+MEMORY_GET = Method("memory.get", Empty, Memory, "The agent's memory files.")
+MEMORY_SET = Method("memory.set", SetMemory, Memory, "Replace one memory file.", Lane.WRITE)
+
+
+# Cron, kanban, gateway.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CronJobs:
+    jobs: tuple[CronJob, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SaveCronJob:
+    id: CronJobId | None
+    """None creates a job."""
+    name: str
+    schedule: str
+    prompt: str
+    enabled: bool = True
+    deliver: str = "local"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CronJobRef:
+    id: CronJobId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CronRun:
+    session: SessionId | None
+    """The session the run writes to, once it starts."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class KanbanBoard:
+    board: str
+    columns: tuple[str, ...]
+    tasks: tuple[KanbanTask, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GetBoard:
+    board: str | None = None
+    """None reads the default board."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MoveTask:
+    board: str | None
+    task: str
+    status: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GatewayStatus:
+    running: bool
+    pid: int | None
+    platforms: tuple[PlatformStatus, ...]
+
+
+CRON_LIST = Method("cron.list", Empty, CronJobs, "Scheduled jobs.")
+CRON_SAVE = Method("cron.save", SaveCronJob, CronJob, "Create or change a scheduled job.", Lane.WRITE)
+CRON_DELETE = Method("cron.delete", CronJobRef, Deleted, "Delete a scheduled job.", Lane.WRITE)
+CRON_RUN = Method("cron.run", CronJobRef, CronRun, "Run a job now.", Lane.WRITE, (ev.SessionsChanged,))
+KANBAN_BOARD = Method("kanban.board", GetBoard, KanbanBoard, "A kanban board and its tasks.")
+KANBAN_MOVE = Method("kanban.move", MoveTask, KanbanTask, "Move a task to another column.", Lane.WRITE)
+GATEWAY_STATUS = Method("gateway.status", Empty, GatewayStatus, "The messaging gateway and its platforms.")
+
+
+# Slash commands, files, attachments, voice.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Commands:
+    commands: tuple[Command, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RunCommand:
+    request: RequestId
+    line: str
+    """The whole line as typed, starting with "/"."""
+    session: SessionId | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandResult:
+    output: str
+    """Text to show the user (markdown)."""
+    session: SessionId | None = None
+    """A session the command created or switched to (/new, /branch, /resume); open it."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CompletePath:
+    prefix: str
+    cwd: str | None = None
+    limit: int = 50
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Completions:
+    items: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PutAttachment:
+    name: str
+    mime: str
+    data: str
+    """Base64 of the file's bytes."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AttachPath:
+    path: str
+    """A file on the server's machine (drag and drop from a local file manager)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Transcribe:
+    audio: str
+    """Base64 of the recording."""
+    mime: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Transcription:
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Speak:
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Speech:
+    audio: str
+    """Base64 of the audio."""
+    mime: str
+
+
+COMMANDS_LIST = Method("commands.list", Empty, Commands, "Slash commands for completion, including skills.")
+COMMANDS_RUN = Method("commands.run", RunCommand, CommandResult, "Run a server slash command.", Lane.WRITE,
+                      (ev.SessionUpdated, ev.SessionsChanged, ev.Notice))
+FILES_COMPLETE = Method("files.complete", CompletePath, Completions, "Complete a path for @-mentions and /commands.")
+ATTACHMENTS_PUT = Method("attachments.put", PutAttachment, Attachment, "Upload a file to attach to the next send.",
+                         Lane.WRITE)
+ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
+                              "Attach a file that is already on the server's machine.", Lane.WRITE)
+VOICE_TRANSCRIBE = Method("voice.transcribe", Transcribe, Transcription, "Speech to text.", Lane.WRITE)
+VOICE_SPEAK = Method("voice.speak", Speak, Speech, "Text to speech.", Lane.WRITE)
+
+
+METHODS: tuple[Method, ...] = (
+    HELLO, PING,
+    SESSIONS_LIST, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE, SESSIONS_BRANCH,
+    SESSIONS_EXPORT,
+    SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
+    MODELS_LIST, MODELS_SET_DEFAULT,
+    CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
+    PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
+    SKILLS_LIST, SKILLS_VIEW, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
+    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, KANBAN_BOARD, KANBAN_MOVE, GATEWAY_STATUS,
+    COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
+)
