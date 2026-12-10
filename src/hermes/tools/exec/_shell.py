@@ -69,3 +69,8 @@ def under_deadline(script: str, timeout: float) -> str:
     q = shlex.quote(script)
     return (f"if command -v timeout >/dev/null 2>&1; then exec timeout -k 2 {secs} bash -c {q}; "
             f"else exec bash -c {q}; fi")
+
+
+def merged(script: str, timeout: float) -> str:
+    """`under_deadline` with stderr folded into stdout, for clients that return the two apart."""
+    return "{ " + under_deadline(script, timeout) + "\n} 2>&1"

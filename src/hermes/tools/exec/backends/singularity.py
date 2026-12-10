@@ -1,0 +1,67 @@
+"""singularity: an Apptainer (or Singularity) instance started once (`--containall --no-home
+--writable-tmpfs`), commands through `<cli> exec instance://<name>`. The profile's skills are
+bound read-only, as `main`'s catalog plugin binds them."""
+from __future__ import annotations
+
+import contextlib
+import time
+import uuid
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING
+
+from hermes.tools.exec import _shell, _spawn
+from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob
+
+if TYPE_CHECKING:
+    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.policy import TerminalPolicy
+
+CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
+
+
+class Singularity:
+    name = "singularity"
+    caps = CAPS
+    scratch = "/tmp"
+    home = "/root"
+
+    def __init__(self, cli: str, instance: str, env: Mapping[str, str]) -> None:
+        self._cli, self.instance, self._env = cli, instance, dict(env)
+
+    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+            stdin: bytes | None = None) -> _spawn.Finished:
+        started = time.monotonic()
+        done = _spawn.run([self._cli, "exec", f"instance://{self.instance}", "bash", "-c",
+                           _shell.under_deadline(script, timeout)], cwd="/", env=self._env, timeout=timeout + 5,
+                          stop=stop, stdin=stdin)
+        if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
+            return _spawn.Finished(done.output, done.stderr, 124, timed_out=True)
+        return done
+
+    def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
+        return FileJob(self, script, cwd)
+
+    def close(self) -> None:
+        with contextlib.suppress(OSError):
+            _spawn.run([self._cli, "instance", "stop", self.instance], cwd="/", env=self._env, timeout=60)
+
+
+def create(policy: TerminalPolicy, setup: Setup) -> Singularity:
+    cli = setup.which("apptainer") or setup.which("singularity")
+    if cli is None:
+        raise BackendError("Neither 'apptainer' nor 'singularity' was found in PATH. Install Apptainer "
+                           "(https://apptainer.org/docs/admin/main/installation.html) or Singularity and ensure the "
+                           "CLI is available.")
+    name = f"hermes_{uuid.uuid4().hex[:12]}"
+    argv = [cli, "instance", "start", "--containall", "--no-home", "--writable-tmpfs"]
+    if (skills := setup.home / "skills").is_dir():
+        argv += ["--bind", f"{skills}:/root/.hermes/skills:ro"]
+    if policy.container_memory > 0:
+        argv += ["--memory", f"{policy.container_memory}M"]
+    if policy.container_cpu > 0:
+        argv += ["--cpus", str(policy.container_cpu)]
+    done = _spawn.run([*argv, policy.singularity_image, name], cwd="/", env=setup.environ, timeout=900)
+    if done.returncode != 0:
+        raise BackendError(f"{cli.rsplit('/', 1)[-1]} instance start failed: "
+                           f"{done.output.decode('utf-8', 'replace').strip()[-800:]}")
+    return Singularity(cli, name, setup.environ)

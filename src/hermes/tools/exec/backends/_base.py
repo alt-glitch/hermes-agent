@@ -5,10 +5,11 @@ status in files inside the environment, read back through `Backend.run`."""
 from __future__ import annotations
 
 import shlex
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from hermes.tools.exec._spawn import Finished
 
@@ -152,3 +153,49 @@ class FileJob:
 
     def release(self) -> None:
         pass
+
+
+def sdk(packages: object, extra: str, module: str) -> object:
+    """Import an optional SDK through the package provisioner (installing it when allowed). Raises
+    `BackendMissing` when it cannot be had."""
+    import importlib
+
+    available = getattr(packages, "available", None)
+    ensure = getattr(packages, "ensure", None)
+    if callable(available) and not available(extra) and callable(ensure):
+        try:
+            ensure(extra)
+        except Exception as exc:
+            raise BackendMissing(f"{module} is not installed and could not be installed: {exc}") from exc
+    try:
+        return importlib.import_module(module)
+    except ImportError as exc:
+        raise BackendMissing(f"No module named '{module}'") from exc
+
+
+def blocking(call: Callable[[], tuple[bytes, int]], timeout: float, stop: Callable[[], bool]) -> Finished:
+    """Run an SDK call that cannot be interrupted on a worker, answering at the deadline or *stop*
+    (the remote command ends itself at its own deadline, see `_shell.under_deadline`)."""
+    import threading
+
+    box: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            box["value"] = call()
+        except Exception as exc:
+            box["error"] = exc
+
+    worker = threading.Thread(target=work, name="hermes-sdk-exec", daemon=True)
+    worker.start()
+    until = time.monotonic() + timeout
+    while worker.is_alive():
+        if stop():
+            return Finished(b"", b"", 130, interrupted=True)
+        if time.monotonic() >= until:
+            return Finished(b"", b"", 124, timed_out=True)
+        worker.join(0.1)
+    if "error" in box:
+        raise BackendError(str(box["error"]))
+    output, code = box["value"]
+    return Finished(output, b"", code, timed_out=code == 124)
