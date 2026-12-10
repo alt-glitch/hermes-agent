@@ -27,7 +27,6 @@ import enum
 import errno
 import os
 import re
-import shutil
 import stat
 import sys
 import time
@@ -411,6 +410,8 @@ class ProfileStore:
             self.mark(profile, Tomb.NONE)
             self._publish(staging, home.path, profile)
         except BaseException:
+            import shutil  # only creating, deleting or renaming a profile needs it; every CLI run imports this module
+
             shutil.rmtree(staging, ignore_errors=True)
             raise
         return home
@@ -512,6 +513,8 @@ def remove_tree(path: Path) -> None:
             with contextlib.suppress(OSError):
                 os.chmod(entry, os.stat(entry).st_mode | stat.S_IWUSR)
         function(target)
+
+    import shutil  # off the import path of every CLI run
 
     for attempt in range(3):
         try:
