@@ -18,10 +18,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
-import json
 import logging
 import os
-import secrets
 import signal
 import socket
 import sys
@@ -36,7 +34,6 @@ from hermes.core.proc import Lease, ProcessId, acquire
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.gateway._runtime import Platform, Runtime
 
 log = logging.getLogger("hermes.gateway.run")
 
@@ -182,22 +179,21 @@ def notify(environ: Mapping[str, str], message: str) -> None:
 async def serve(process: Process, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any],
                 port: int) -> None:
     """Run until stopped; `process.code` says how it ended."""
-    runtime = await _build(process.home, environ, tree, user)
-    _signals(asyncio.get_running_loop(), process)
-    states = {name: "connecting" for name in runtime.platforms}
+    from hermes.gateway._assemble import start, stop
+
+    states: dict[str, str] = {}
 
     def report(name: str, state: str) -> None:
         states[name] = state
         write_state(process.home, "running", states)
 
-    tasks: list[asyncio.Task[Any]] = [asyncio.create_task(_rpc(runtime, process.home, port), name="rpc")]
-    tasks += [asyncio.create_task(_platform(runtime, name, served, environ, report), name=name)
-              for name, served in runtime.platforms.items()]
-    if not runtime.platforms:
+    running = await start(process.home, environ, tree, user, port=port, report=report)
+    _signals(asyncio.get_running_loop(), process)
+    if not running.runtime.platforms:
         log.warning("No messaging platforms enabled.")
         log.info("Gateway will continue running for cron job execution.")
     else:
-        log.info("Gateway running with %d platform(s)", len(runtime.platforms))
+        log.info("Gateway running with %d platform(s)", len(running.runtime.platforms))
     write_state(process.home, "running", states)
     notify(environ, "READY=1\nSTATUS=Hermes Gateway running")
     log.info("Press Ctrl+C to stop")
@@ -208,7 +204,9 @@ async def serve(process: Process, environ: Mapping[str, str], tree: Mapping[str,
         notify(environ, "STOPPING=1")
         if watchdog is not None:
             watchdog.cancel()
-        await _shutdown(runtime, tasks)
+        log.info("Stopping gateway...")
+        await stop(running)
+        log.info("Gateway stopped")
         _final_state(process)
 
 
@@ -227,108 +225,6 @@ def _final_state(process: Process) -> None:
         write_state(home, "running", {})
     else:
         write_state(home, "stopped", {})
-
-
-async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any]
-                 ) -> Runtime:
-    from hermes.gateway import platforms
-    from hermes.gateway._ledger import Ledger
-    from hermes.gateway._routing import Router
-    from hermes.gateway._runtime import Forward, Runtime
-    from hermes.gateway.config import GatewaySettings, platform_settings
-    from hermes.gateway.keys import KeyPolicy
-    from hermes.rpc.host import start
-    from hermes.store.routes import Routes
-
-    settings = GatewaySettings.parse(tree, environ)
-    forward = Forward(asyncio.get_running_loop())
-    app = await asyncio.to_thread(start, home, observer=forward, platform_of=_platform_of)
-    router = Router(Routes(app.services.state), str((home.path / "sessions").resolve()), home.profile.name,
-                    KeyPolicy(settings.group_sessions_per_user, settings.thread_sessions_per_user))
-    runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app)
-    forward.bind(runtime)
-    for spec in platforms.SPECS:
-        configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix)
-        if configured is None:
-            continue
-        served = _adapter(home, spec, configured)
-        if served is not None:
-            runtime.platforms[spec.name] = served
-    return runtime
-
-
-def _platform_of(source: str) -> str | None:
-    """The platform a session from *source* runs as: itself, once the tool layer knows its default
-    toolsets (`hermes.tools.registry.PLATFORM_TOOLSETS`); until then the server's own."""
-    from hermes.tools.registry import PLATFORM_TOOLSETS
-
-    return source if source in PLATFORM_TOOLSETS else None
-
-
-def _adapter(home: Home, spec: Any, configured: Any) -> Platform | None:
-    from hermes.gateway._access import Access
-    from hermes.gateway._egress import Lane
-    from hermes.gateway._runtime import Platform
-    from hermes.gateway.adapter import Fatal
-
-    try:
-        adapter = spec.load()(configured, home)
-    except Fatal as fatal:
-        log.error("%s stays down: %s", spec.label, fatal)
-        return None
-    except Exception:
-        log.exception("%s could not be set up", spec.label)
-        return None
-    access = Access.build(configured, spec.env_prefix, approved=lambda _user: False)
-    return Platform(settings=configured, adapter=adapter, lane=Lane(adapter), access=access)
-
-
-async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapping[str, str],
-                    report: Callable[[str, str], None]) -> None:
-    from hermes.gateway._supervise import lock_dir, supervise
-
-    def connected(identity: Any) -> None:
-        served.identity = identity
-        report(name, "connected")
-
-    async def sink(inbound: Any) -> None:
-        await runtime.receive(name, inbound)
-
-    failure = await supervise(name, served.adapter, sink, token=served.settings.token, locks=lock_dir(environ),
-                              commands=(), connected=connected)
-    if failure is not None:
-        log.error("%s is not connected: %s", name, failure)
-        report(name, "fatal")
-
-
-async def _rpc(runtime: Runtime, home: Home, port: int) -> None:
-    from hermes.rpc.host import record, serve_ws
-
-    token = secrets.token_urlsafe(24)
-
-    def ready(line: str) -> None:
-        record(home, json.loads(line)["url"], token)
-
-    try:
-        await serve_ws(runtime.app, "127.0.0.1", port, token, ready)
-    except OSError as error:
-        log.error("the local app server could not listen on port %s: %s", port, error)
-
-
-async def _shutdown(runtime: Runtime, tasks: list[asyncio.Task[Any]]) -> None:
-    log.info("Stopping gateway...")
-    for served in runtime.platforms.values():
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(served.adapter.close(), 5)
-    for task in tasks:
-        task.cancel()
-    await asyncio.gather(*tasks, return_exceptions=True)
-    for feed in runtime.feeds.values():
-        if feed.task is not None:
-            feed.task.cancel()
-    await asyncio.to_thread(runtime.app.close)
-    runtime.ledger.close()
-    log.info("Gateway stopped")
 
 
 def _signals(loop: asyncio.AbstractEventLoop, process: Process) -> None:

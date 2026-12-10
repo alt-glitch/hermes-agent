@@ -85,6 +85,7 @@ class LoopbackAdapter:
         self._clients: set[asyncio.StreamWriter] = set()
         self._server: asyncio.Server | None = None
         self._closed = False
+        self.in_flight = 0
 
     async def connect(self) -> Identity:
         self._closed = False
@@ -97,7 +98,16 @@ class LoopbackAdapter:
 
     async def listen(self, sink: Sink) -> None:
         while (inbound := await self._inbox.get()) is not None:
-            await sink(inbound)
+            self.in_flight += 1
+            try:
+                await sink(inbound)
+            finally:
+                self.in_flight -= 1
+
+    @property
+    def idle(self) -> bool:
+        """Every delivered message has been handed to the gateway and admitted (or dropped)."""
+        return self._inbox.empty() and self.in_flight == 0
 
     def deliver(self, inbound: Inbound) -> None:
         """A message arrives from the platform (thread-unsafe: call on the gateway's loop)."""
