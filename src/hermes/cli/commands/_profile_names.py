@@ -5,11 +5,13 @@ scripts that make an alias run `hermes -p <profile>`."""
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from hermes.core import home as homes
 from hermes.core import paths
@@ -196,3 +198,85 @@ def write_wrapper(alias: str, profile: str, environ: Mapping[str, str]) -> Path 
 
 def wrapper_dir_on_path(environ: Mapping[str, str]) -> bool:
     return str(wrapper_dir(environ)) in environ.get("PATH", "").split(os.pathsep)
+
+
+# --- profile.yaml -----------------------------------------------------------------------------------
+
+_WIDTH = 80  # the old writer folds a plain scalar past this column, as its YAML emitter does
+
+
+def read_meta(home: Path) -> dict[str, Any]:
+    """profile.yaml as a mapping ({} when absent, unreadable or not a mapping)."""
+    from hermes.core.config import yaml
+
+    try:
+        return yaml.parse((home / "profile.yaml").read_bytes().decode("utf-8-sig"))
+    except (OSError, UnicodeDecodeError, yaml.YamlError):
+        return {}
+
+
+def write_meta(home: Path, meta: Mapping[str, Any]) -> None:
+    """Replace profile.yaml with *meta*, keys in order, laid out as the old writer laid it out."""
+    from hermes.core import fs
+
+    fs.atomic_write(home / "profile.yaml", render_meta(meta))
+
+
+def render_meta(meta: Mapping[str, Any]) -> str:
+    from hermes.cli.context import NotBuilt
+    from hermes.core.config import yaml
+
+    out = []
+    for key, value in meta.items():
+        line = yaml.render({key: value})
+        if isinstance(value, str) and line == f"{key}: {value}\n":
+            line = _folded(key, value)
+        elif max(len(part) for part in line.splitlines()) > _WIDTH:
+            raise NotBuilt("hermes profile (a long quoted value in profile.yaml)")
+        out.append(line)
+    return "".join(out)
+
+
+def _folded(key: str, text: str, indent: int = 2) -> str:
+    """`key: text` with a line break where the old emitter put one: before a word that would end past
+    the width (unless the line holds only indentation), and at a single space once the width is reached."""
+    out, column = [f"{key}: "], len(key) + 2
+    for index, chunk in enumerate(re.split(r"( +)", text)):
+        if not chunk:
+            continue
+        if index % 2:  # a run of spaces
+            if len(chunk) == 1 and column >= _WIDTH:
+                out.append("\n" + " " * indent)
+                column = indent
+            else:
+                out.append(chunk)
+                column += len(chunk)
+            continue
+        if len(chunk) + column > _WIDTH and column > indent:
+            out.append("\n" + " " * indent)
+            column = indent
+        out.append(chunk)
+        column += len(chunk)
+    return "".join(out) + "\n"
+
+
+# --- the home skeleton ------------------------------------------------------------------------------
+
+SKELETON = ("cron", "sessions", "logs", "logs/curator", "memories", "pairing", "hooks", "image_cache", "audio_cache",
+            "skills")
+
+
+def initialize_home(home: Path) -> None:
+    """The layout every Hermes home has once something ran in it, as the old first run left it: the
+    owner-only skeleton folders, the home itself owner-only, and the default SOUL.md when there is none."""
+    for part in SKELETON:
+        (home / part).mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(home / part, 0o700)
+    os.chmod(home, 0o700)
+    soul = home / "SOUL.md"
+    if not os.path.lexists(soul):
+        from hermes.agent.prompt.texts import DEFAULT_IDENTITY
+
+        fd = os.open(soul, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(DEFAULT_IDENTITY)

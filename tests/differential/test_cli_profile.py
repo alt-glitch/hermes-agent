@@ -395,15 +395,15 @@ def test_profile_use_matches_original(case: str, tmp_path: Path) -> None:
 
 
 # Main's create also prints the outcome of installing the catalog's default plugins (here it fails: no network)
-# and crashes on a `model:` written as a string; it leaves its .env lock and a `good` config backup inside the
-# new profile. None of that is the create itself (see the report's intended differences).
+# and crashes on a `model:` written as a string; create and rename leave its .env lock, a `good` config backup and
+# the Bot Desktop's start lock inside the profile. None of that is the verb itself (see the intended differences).
 MAIN_ONLY_LINES = ("⚠ default plugins:", "⚠ model inherit: 'str' object has no attribute 'get'")
 
 
 def without_main_internals(out: tuple, entries: Tree) -> tuple[tuple, Tree]:
     stdout = "".join(line for line in out[0].splitlines(keepends=True) if not line.startswith(MAIN_ONLY_LINES))
     kept = {k: v for k, v in entries.items()
-            if not re.fullmatch(r"h/profiles/[^/]+/(\.env\.lock|backups(/.*)?)", k)}
+            if not re.fullmatch(r"h/profiles/[^/]+/(\.env\.lock|backups(/.*)?|bot-desktop(/start\.lock)?)", k)}
     return (stdout, *out[1:]), kept
 
 
@@ -469,6 +469,108 @@ def test_profile_create_wrapper_names_the_hermes_on_path(tmp_path: Path) -> None
         (case / "w" / "bin" / "hermes").chmod(0o755)
 
     both(tmp_path, prepare, ["profile", "create", "work"], env={"PATH": path}, normalize=without_main_internals)
+
+
+def wrapper(alias: str, profile: str):
+    def make(case: Path) -> None:
+        write(case / "u" / ".local" / "bin" / alias, f'#!/bin/sh\nexec hermes -p {profile} "$@"\n')
+        (case / "u" / ".local" / "bin" / alias).chmod(0o755)
+
+    return make
+
+
+def skills(name: str, *paths: str):
+    """Skill files under a profile's skills/ (`h` alone for the root)."""
+    def make(case: Path) -> None:
+        for path in paths:
+            write(case / "h" / ("" if name == "default" else f"profiles/{name}") / "skills" / path, "x\n")
+
+    return make
+
+
+def meta(name: str, text: str):
+    return lambda case: write(case / "h" / ("" if name == "default" else f"profiles/{name}") / "profile.yaml", text)
+
+
+SKILLS = ("a/one/SKILL.md", "a/one/references/SKILL.md", "b/two/SKILL.md", ".git/x/SKILL.md", "node_modules/y/SKILL.md")
+DIST = "name: kit\nversion: 2\nsource: https://example.com/kit.git\n"
+MANAGE = {
+    "delete, confirmed by flag": (home_where(home_with("work", "coder", sticky="work"), wrapper("work", "work"),
+                                            skills("work", *SKILLS)), ["profile", "delete", "work", "-y"]),
+    "delete, typed confirmation": (home_with("work"), ["profile", "delete", "work"], "work\n"),
+    "delete, wrong confirmation": (home_with("work"), ["profile", "delete", "work"], "nope\n"),
+    "delete, no answer": (home_with("work"), ["profile", "delete", "work"]),
+    "delete a distribution": (home_where(home_with("work"), lambda c: write(c / "h/profiles/work/distribution.yaml",
+                                                                            DIST)),
+                              ["profile", "delete", "Work", "--yes"]),
+    "delete half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                            ["profile", "delete", "work", "-y"]),
+    "delete a shell": (home_where(home_with(), lambda c: (c / "h/profiles/ghost/x").mkdir(parents=True)),
+                       ["profile", "delete", "ghost", "-y"]),
+    "delete missing": (home_with(), ["profile", "delete", "nope", "-y"]),
+    "delete default": (home_with(), ["profile", "delete", "DEFAULT", "-y"]),
+    "delete reserved": (home_with(), ["profile", "delete", "root", "-y"]),
+    "delete the profile it runs in": (home_with("work"), ["-p", "work", "profile", "delete", "work", "-y"]),
+    "show": (home_where(home_with("work"), wrapper("w2", "work"), skills("work", *SKILLS),
+                        meta("work", "display_name: Wörk\n")), ["profile", "show", "work"]),
+    "show typed in capitals": (home_where(home_with("work"), meta("work", "display_name: work\n")),
+                               ["profile", "show", "WORK"]),
+    "show default": (home_where(home_with(root_config="model: {model: m, provider: p}\n"), skills("default", *SKILLS)),
+                     ["profile", "show", "default"]),
+    "show a distribution, no .env": (home_where(home_with("work"),
+                                                lambda c: write(c / "h/profiles/work/distribution.yaml", DIST),
+                                                lambda c: (c / "h/profiles/work/SOUL.md").unlink()),
+                                     ["profile", "show", "work"]),
+    "show missing": (home_with(), ["profile", "show", "nope"]),
+    "show invalid": (home_with(), ["profile", "show", "No Way"]),
+    "show half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                          ["profile", "show", "work"]),
+    "alias": (home_with("work"), ["profile", "alias", "work"]),
+    "alias, custom name": (home_with("work"), ["profile", "alias", "work", "--name", "wk"]),
+    "alias, invalid name": (home_with("work"), ["profile", "alias", "Work"]),
+    "alias, collides": (home_with("work"), ["profile", "alias", "work", "--name", "config"]),
+    "alias, missing profile": (home_with(), ["profile", "alias", "nope"]),
+    "alias remove": (home_where(home_with("work"), wrapper("work", "work")), ["profile", "alias", "work", "--remove"]),
+    "alias remove, none": (home_with("work"), ["profile", "alias", "work", "--remove"]),
+    "alias remove, orphan": (home_where(home_with(), wrapper("gone", "gone")),
+                             ["profile", "alias", "gone", "--remove"]),
+    "alias remove, nothing at all": (home_with(), ["profile", "alias", "gone", "--remove"]),
+    "alias remove custom, no profile": (home_with(), ["profile", "alias", "gone", "--remove", "--name", "g"]),
+    "describe, none set": (home_with("work"), ["profile", "describe", "work"]),
+    "describe, auto tag": (home_where(home_with("work"), meta("work", "description: W.\ndescription_auto: true\n")),
+                           ["profile", "describe", "work"]),
+    "describe --text": (home_where(home_with("work"), meta("work", "display_name: W\ndescription: old\n")),
+                        ["profile", "describe", "work", "--text", "  " + "Long words here " * 8]),
+    "describe default --text": (home_with(), ["profile", "describe", "default", "--text", "Root: yes"]),
+    "describe missing": (home_with(), ["profile", "describe", "nope"]),
+    "describe missing --text": (home_with(), ["profile", "describe", "nope", "--text", "x"]),
+    "describe invalid": (home_with(), ["profile", "describe", "a b"]),
+    "describe, no name": (home_with(), ["profile", "describe"]),
+    "describe --all alone": (home_with(), ["profile", "describe", "--all"]),
+    "describe --text and --auto": (home_with("work"), ["profile", "describe", "work", "--text", "x", "--auto"]),
+    "rename": (home_where(home_with("work", sticky="work"), wrapper("work", "work"),
+                          meta("work", "previous_names:\n  - old\n  - ''\n")),
+               ["-p", "default", "profile", "rename", "work", "Job"]),  # -p: main's startup writes the sticky home
+    "rename, alias collides": (home_with("work"), ["profile", "rename", "work", "cron"]),
+    "rename onto a taken name": (home_with("work", "job"), ["profile", "rename", "work", "job"]),
+    "rename onto a half-deleted name": (home_where(home_with("work", "job"), lambda c: tomb(c, "job", b"incomplete\n")),
+                                        ["profile", "rename", "work", "job"]),
+    "rename missing": (home_with(), ["profile", "rename", "nope", "job"]),
+    "rename to default": (home_with("work"), ["profile", "rename", "work", "default"]),
+    "rename to invalid": (home_with("work"), ["profile", "rename", "work", "a/b"]),
+    "rename default": (home_where(home_with(), meta("default", "description: d\n")),
+                       ["profile", "rename", "default", "  My Hermes "]),
+    "rename default, blank": (home_with(), ["profile", "rename", "Default", " "]),
+    "rename default, too long": (home_with(), ["profile", "rename", "default", "x" * 65]),
+    "rename a half-deleted profile": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                                      ["profile", "rename", "work", "job"]),
+}
+
+
+@pytest.mark.parametrize("case", MANAGE)
+def test_profile_manage_verbs_match_original(case: str, tmp_path: Path) -> None:
+    prepare, argv, *stdin = MANAGE[case]
+    both(tmp_path, prepare, argv, stdin=stdin[0] if stdin else "", normalize=without_main_internals)
 
 
 # --- export and import: their cases go below this line -------------------------------------------------

@@ -62,7 +62,7 @@ def list_profiles(ctx: Context) -> int:
     except PermissionError:
         # A backend denied profiles/ lists only its own profile.
         raise NotBuilt("hermes profile list (this home's case)") from None
-    if named and _host_owner_may_live(environ):
+    if named and host_owner_may_live(environ):
         raise NotBuilt("hermes profile list (this home's case)")  # its served set comes from its control socket
     homes_by_name = {"default": home.root, **{p.name: store.profiles_dir / p.name for p in named}}
     trees = {name: _yaml(path / "config.yaml") for name, path in homes_by_name.items()}
@@ -96,7 +96,7 @@ def _host_record(environ: Mapping[str, str]) -> Path:
     return base / "hermes" / "gateway-locks" / "host-gateway.json"
 
 
-def _host_owner_may_live(environ: Mapping[str, str]) -> bool:
+def host_owner_may_live(environ: Mapping[str, str]) -> bool:
     """Whether the machine-wide host-gateway record may name a live owner. Only a live owner's
     served set (asked over its control socket) can mark a named profile running; a record that is
     foreign, unreadable, malformed, of another protocol, without a start stamp, whose host lock
@@ -298,6 +298,11 @@ def _served(root: Path, root_tree: Mapping[str, Any] | None, environ: Mapping[st
         return served.__contains__
     on = _multiplex_flag(root_tree, environ)
     return lambda _name: on
+
+
+def served_by_default(root: Path, environ: Mapping[str, str]):
+    """Whether the live default gateway multiplexes a named profile (see `_served`)."""
+    return _served(root, _yaml(root / "config.yaml"), environ)
 
 
 def _multiplex_flag(tree: Mapping[str, Any] | None, environ: Mapping[str, str]) -> bool:

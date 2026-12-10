@@ -31,10 +31,8 @@ if TYPE_CHECKING:
 
     from hermes.cli.context import Context
 
-# Made by create (at the umask), and the home skeleton every Hermes home has (owner-only).
+# Made by create, at the umask.
 _LAYOUT = ("memories", "sessions", "skills", "skins", "logs", "plans", "workspace", "cron", "home")
-_PRIVATE = ("cron", "sessions", "logs", "logs/curator", "memories", "pairing", "hooks", "image_cache",
-            "audio_cache", "skills")
 PLACEHOLDER_ENV = ("# Per-profile secrets for this Hermes profile.\n"
                    "# API keys and tokens set here override the shell environment.\n"
                    "# Behavioral settings belong in config.yaml, not here.\n")
@@ -165,11 +163,6 @@ def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made
     args, launch = ctx.args, ctx.home.path
     for part in _LAYOUT:
         (staging / part).mkdir(parents=True, exist_ok=True)
-    if seed is not None:  # the old create reached the home skeleton only by loading the seeded config
-        for part in _PRIVATE:
-            (staging / part).mkdir(mode=0o700, parents=True, exist_ok=True)
-            os.chmod(staging / part, 0o700)
-        os.chmod(staging, 0o700)
     if seed is not None:
         _write_config(staging / "config.yaml", seed)
     made.env_copied = not args.no_credentials and _copy_env(launch / ".env", staging / ".env")
@@ -181,11 +174,10 @@ def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made
     if args.no_skills:
         (staging / ".no-bundled-skills").write_text(_NO_SKILLS_NOTE, encoding="utf-8")
     if args.description and args.description.strip():
-        from hermes.core.config import yaml
-
-        meta = {"description": args.description.strip(), "description_auto": False}
-        (staging / "profile.yaml").write_text(yaml.render(meta), encoding="utf-8")
+        names.write_meta(staging, {"description": args.description.strip(), "description_auto": False})
     made.skills = _seed_skills(staging, ctx.environ, made)
+    if seed is not None:  # the old create reached the home skeleton only by loading the seeded config
+        names.initialize_home(staging)
 
 
 def _write_config(path: Path, seed: dict[str, Any]) -> None:
