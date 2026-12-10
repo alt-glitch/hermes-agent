@@ -79,6 +79,9 @@ def _repair(node: Any) -> Any:
         if len(branches) > 1:
             return {**out, "anyOf": branches}
         out = {**{k: v for k, v in out.items() if k != "anyOf"}, **branches[0]}
+        if "anyOf" in out:  # the surviving branch is itself a union: its parent stays untyped
+            out.pop("type", None)
+            return out
     out.pop("nullable", None)
     if "$ref" not in out:
         out = _typed(out)
