@@ -8,6 +8,8 @@ bin := justfile_directory() / 'node_modules/.bin'
 # Install every workspace package from the lockfile (pnpm keeps the release-age gate).
 install:
     pnpm install --frozen-lockfile {{ if env('PNPM_STORE_DIR', '') != '' { '--store-dir ' + env('PNPM_STORE_DIR') } else { '' } }}
+    # Electron 44 fetches its binary on first use, not at install: fetch it now (ELECTRON_CACHE).
+    cd apps/desktop/node_modules/electron && node install.js
 
 # Type-check, lint, check formatting and run the property and integration tests.
 check: typecheck lint fmt-check

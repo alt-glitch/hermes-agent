@@ -30,3 +30,8 @@ minimumReleaseAgeExclude:
   - '@tsrs/darwin-x64@7.1.0-rc.3'  # tsrs platform binary, same release
   - '@tsrs/win32-x64@7.1.0-rc.3'  # tsrs platform binary, same release
   - '@tsrs/win32-arm64@7.1.0-rc.3'  # tsrs platform binary, same release
+
+# Build scripts reviewed one by one; anything not listed fails the install (strictDepBuilds).
+allowBuilds:
+  # Copies Squirrel.Windows vendor files; we ship MSIX, never Squirrel.
+  electron-winstaller: false

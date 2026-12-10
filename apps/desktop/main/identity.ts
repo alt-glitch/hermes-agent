@@ -13,6 +13,10 @@ export interface Identity {
   readonly userDataName: string
   /** The update feed channel, or null for builds that do not update themselves. */
   readonly channel: string | null
+  /** The release bucket the feeds live under, baked in when the build is packaged. */
+  readonly feedBase: string | null
+  /** Hermes Light, the remote-only client, has its own macOS feed. */
+  readonly light: boolean
 }
 
 // oxlint-disable-next-line no-underscore-dangle -- the bundler's define names it
@@ -23,6 +27,8 @@ export const STABLE: Identity = Object.freeze({
   appId: 'com.nousresearch.hermes',
   userDataName: 'Hermes',
   channel: 'latest',
+  feedBase: null,
+  light: false,
 })
 
 // oxlint-disable-next-line no-underscore-dangle

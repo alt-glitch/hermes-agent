@@ -11,3 +11,4 @@ node_modules/
 /.bytecode-fingerprint
 /apps/desktop/dist/
 /apps/desktop/release/
+/apps/desktop/build/

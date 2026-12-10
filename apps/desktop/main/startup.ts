@@ -39,6 +39,8 @@ export interface Startup {
   readonly skipProtocolRegistration: boolean
   /** `HERMES_DESKTOP_CDP_PORT`: expose the DevTools protocol on this port (tests). */
   readonly cdpPort: number | null
+  /** `HERMES_DESKTOP_UPDATE_FEED`: an update feed directory URL that overrides the build's. */
+  readonly updateFeed: string | null
 }
 
 const flag = (value: string | undefined): boolean => value !== undefined && /^(1|true|yes|on)$/i.test(value)
@@ -115,5 +117,6 @@ export function readStartup(
     skipQuitConfirm: flag(env['HERMES_DESKTOP_SKIP_QUIT_CONFIRM']),
     skipProtocolRegistration: flag(env['HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION']),
     cdpPort: Number.isInteger(cdp) && cdp > 0 && cdp < 65536 ? cdp : null,
+    updateFeed: text(env['HERMES_DESKTOP_UPDATE_FEED']),
   })
 }

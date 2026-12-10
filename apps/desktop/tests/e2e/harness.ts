@@ -88,11 +88,16 @@ export class Page {
 
   async #call(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     const id = this.#next++
-    const reply = new Promise<Record<string, unknown>>(resolve => this.#pending.set(id, resolve))
+    const reply = new Promise<Record<string, unknown>>((resolve, reject) => {
+      this.#pending.set(id, resolve)
+      setTimeout(() => reject(new Error(`no reply to ${method}`)), 10_000).unref()
+    })
     this.#socket.send(JSON.stringify({ id, method, params }))
-    const message = await reply
-    this.#pending.delete(id)
-    return message
+    try {
+      return await reply
+    } finally {
+      this.#pending.delete(id)
+    }
   }
 
   close(): void {
@@ -126,7 +131,14 @@ export class App {
     this.startedAt = performance.now()
     child.stdout?.on('data', chunk => (this.output += String(chunk)))
     child.stderr?.on('data', chunk => (this.output += String(chunk)))
-    this.exited = new Promise(resolve => child.once('exit', code => resolve(code)))
+    this.exited = new Promise(resolve => {
+      child.once('exit', code => resolve(code))
+      // A process that never started never exits: report it as a failed run instead of hanging.
+      child.once('error', error => {
+        this.output += `spawn failed: ${String(error)}\n`
+        resolve(-1)
+      })
+    })
   }
 
   static async launch(options: AppOptions = {}): Promise<App> {
@@ -153,7 +165,9 @@ export class App {
   /** The DevTools targets of our pages (the stand-in renderer). */
   async targets(): Promise<{ id: string; url: string; webSocketDebuggerUrl: string }[]> {
     try {
-      const response = await fetch(`http://127.0.0.1:${this.cdpPort}/json/list`)
+      const response = await fetch(`http://127.0.0.1:${this.cdpPort}/json/list`, {
+        signal: AbortSignal.timeout(2000),
+      })
       const list = (await response.json()) as {
         id: string
         type: string

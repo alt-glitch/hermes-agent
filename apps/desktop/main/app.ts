@@ -4,6 +4,7 @@
  */
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme } from 'electron'
+import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
@@ -24,6 +25,8 @@ import { quitPrompt } from './quit-prompt.ts'
 import { Settings } from './settings.ts'
 import { parseArgs } from './startup.ts'
 import type { Startup } from './startup.ts'
+import { FeedMechanism } from './update-feed.ts'
+import { updatePlan } from './update-plan.ts'
 import { Updater } from './updater.ts'
 import { KeepAwakeBlocker } from './keep-awake.ts'
 import { TrayMode } from './tray.ts'
@@ -47,12 +50,14 @@ export async function start(
   const log = new FileLogger(logPath, { echo: !app.isPackaged })
   log.info('app', `starting ${identity.displayName} ${app.getVersion()}`, { pid: process.pid, platform })
 
+  let exitAction = exitNow
   const children = new ChildRegistry(nodeSpawner)
   const settings = new Settings(app.getPath('userData'))
   const lifecycle = new Lifecycle({
     children,
     log,
-    exit: () => app.exit(0),
+    // An update that installs on the way out replaces this once every child is stopped.
+    exit: () => exitAction(),
     ask: work => void askToQuit(work),
   })
 
@@ -136,12 +141,41 @@ export async function start(
     },
     status => windows.broadcast('backend.changed', status),
   )
+  const plan = updatePlan({
+    packaged: app.isPackaged,
+    platform,
+    identity,
+    stamp: app.isPackaged ? readStamp(join(process.resourcesPath, 'install-stamp.json')) : null,
+    appImage: process.env['APPIMAGE'] ?? null,
+    feedOverride: startup.updateFeed,
+  })
   const updater = new Updater(
-    null,
-    app.getVersion(),
-    app.isPackaged ? 'This build does not update itself.' : 'Development build',
+    plan.kind === 'none' ? plan.reason : 'Checking how this build updates…',
+    () => settings.get().backgroundPrestage,
     status => windows.broadcast('updates.changed', status),
   )
+  async function attachUpdates(): Promise<void> {
+    if (plan.kind !== 'feed') return
+    const { autoUpdater } = await import('electron-updater')
+    autoUpdater.forceDevUpdateConfig = !app.isPackaged
+    const current = app.getVersion()
+    updater.attach(
+      new FeedMechanism({
+        client: autoUpdater,
+        url: plan.url,
+        channel: plan.channel,
+        current,
+        log,
+        emit: status => updater.report(status),
+        installOnQuit: install => {
+          exitAction = install
+          lifecycle.requestQuit(true)
+        },
+      }),
+      current,
+    )
+    setTimeout(() => void updater.check(false), 10_000).unref()
+  }
 
   function applySettings(): void {
     const current = settings.get()
@@ -201,6 +235,7 @@ export async function start(
     ),
   )
   lifecycle.onTeardown('tray', () => tray.destroy())
+  lifecycle.onTeardown('updates', () => updater.stop())
   lifecycle.onTeardown('log', () => log.flush())
 
   app.on('before-quit', event => {
@@ -255,6 +290,9 @@ export async function start(
     )
   }
   if (startup.args.deepLink !== null) deepLinks.receive(startup.args.deepLink)
+  void attachUpdates().catch((error: unknown) =>
+    log.warn('updates', 'updater unavailable', { error: String(error) }),
+  )
   void backends.get(primary).connect()
 }
 
@@ -262,4 +300,19 @@ function wsUrlOf(httpUrl: string): string {
   const url = new URL('/api/ws', httpUrl)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   return url.href
+}
+
+function exitNow(): void {
+  app.exit(0)
+}
+
+function readStamp(path: string): { updateMechanism?: unknown; source?: unknown } | null {
+  try {
+    const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
+    return typeof value === 'object' && value !== null
+      ? (value as { updateMechanism?: unknown; source?: unknown })
+      : null
+  } catch {
+    return null
+  }
 }

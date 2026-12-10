@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { channels } from '@hermes/desktop-ipc'
 import type { ChannelName } from '@hermes/desktop-ipc'
-import { alive, App, describeProcess, pressKeys, stopStandins, until } from './harness.ts'
+import { alive, App, describeProcess, pressKeys, stopStandins, TMP, until } from './harness.ts'
 import type { Page } from './harness.ts'
 
 let app: App
@@ -294,6 +294,62 @@ describe('the app', () => {
   })
 })
 
+describe('updates', () => {
+  test('a check against the update feed reports the newer version, and applying downloads it', async () => {
+    const yml = [
+      'version: 9.9.9',
+      'files:',
+      '  - url: Hermes-9.9.9-linux-x86_64.AppImage',
+      '    sha512: AAAA',
+      '    size: 4',
+      'path: Hermes-9.9.9-linux-x86_64.AppImage',
+      'sha512: AAAA',
+      "releaseDate: '2026-12-01T00:00:00.000Z'",
+    ].join('\n')
+    const requests: string[] = []
+    const feed = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch(request) {
+        const path = new URL(request.url).pathname
+        requests.push(path)
+        return path.endsWith('stable-linux.yml') ? new Response(yml) : new Response('nope', { status: 404 })
+      },
+    })
+    const updating = await App.launch({
+      env: {
+        HERMES_DESKTOP_UPDATE_FEED: `http://127.0.0.1:${feed.port}/releases/linux/stable/`,
+        APPIMAGE: join(TMP, 'not-a-real.AppImage'),
+      },
+    })
+    try {
+      const updatePage = await updating.firstPage()
+      await until(
+        async () =>
+          (await updatePage.eval<{ state: string }>(`window.hermes.invoke('updates.status')`)).state ===
+          'idle'
+            ? true
+            : null,
+        10_000,
+        'the updater to attach',
+      )
+      const status = await updatePage.eval<{ state: string; next?: string }>(
+        `window.hermes.invoke('updates.check', { force: true })`,
+      )
+      expect(status).toMatchObject({ state: 'available', next: '9.9.9' })
+      expect(requests).toContain('/releases/linux/stable/stable-linux.yml')
+      const pushed = await updatePage.eval<{ state: string }[]>(
+        `window.received.filter(r => r.channel === 'updates.changed').map(r => r.payload)`,
+      )
+      expect(pushed.map(p => p.state)).toContain('available')
+    } finally {
+      await updating.kill()
+      stopStandins(updating.dir)
+      void feed.stop(true)
+    }
+  }, 30_000)
+})
+
 describe('quitting', () => {
   test('a quit while the backend is still starting stops the ensure client and leaves no child', async () => {
     const slow = await App.launch({ env: { STANDIN_ENSURE_DELAY_MS: '60000' } })
@@ -334,7 +390,9 @@ describe('quitting', () => {
       await trayPage.eval(`window.hermes.invoke('settings.set', { minimizeToTray: true })`)
       await trayPage.eval(`window.hermes.send('window.control', { action: 'close' })`)
       expect(await trayless.exited).toBe(0)
-      expect(JSON.parse(readFileSync(join(trayless.userData, 'minimize-to-tray.json'), 'utf8'))).toEqual({ enabled: true })
+      expect(JSON.parse(readFileSync(join(trayless.userData, 'minimize-to-tray.json'), 'utf8'))).toEqual({
+        enabled: true,
+      })
     } finally {
       await trayless.kill()
       stopStandins(trayless.dir)
