@@ -86,6 +86,7 @@ class Session:
         self._lock = threading.Lock()
         self._cancel: Cancel | None = None
         self._emit: EventSink = _ignore
+        self._inbox = _Inbox()
 
     @classmethod
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = SessionOptions(),
@@ -141,15 +142,24 @@ class Session:
             turn = Turn(route=self.route, surface=self.surface, transcript=self.transcript,
                         tools=replace(self._tools, cancel=cancel), environ=self._setup.environ,
                         limits=self._limits, emit=emit, cancel=cancel, anchor=self._anchor,
-                        compactor=_Compactor(self, emit, cancel) if self._policy.enabled else None)
+                        compactor=_Compactor(self, emit, cancel) if self._policy.enabled else None,
+                        inbox=self._inbox.open())
             result = run_turn(turn, text)
             self.surface = turn.surface
         finally:
+            result_steers = self._inbox.close()
             self._cancel = None
             self._emit = _ignore
             self._lock.release()
+        result = replace(result, unsent_steers=result_steers)
         emit(TurnEnded(result))
         return result
+
+    def steer(self, text: str) -> bool:
+        """Give the running turn *text*: it reaches the model right after the next tool results,
+        exactly once, or comes back in `TurnResult.unsent_steers`. False when no turn is running
+        (send it as a turn of its own)."""
+        return self._inbox.put(text)
 
     def interrupt(self, reason: str = "interrupted") -> bool:
         """Stop the running turn; False when no turn is running."""
@@ -199,6 +209,38 @@ class Session:
         after = self._anchor.estimate(ChatRequest(self.transcript.wire(), pinned.surface.tools))
         emit(Compacted(before, after, cut.tail - cut.head))
         return pinned.surface
+
+
+class _Inbox:
+    """Steers for the running turn. Open while a turn runs; `close` returns what was never taken,
+    so each steer is delivered once or handed back once (AC9)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pending: list[str] = []
+        self._open = False
+
+    def open(self) -> _Inbox:
+        with self._lock:
+            self._open, self._pending = True, []
+        return self
+
+    def put(self, text: str) -> bool:
+        with self._lock:
+            if self._open:
+                self._pending.append(text)
+            return self._open
+
+    def take(self) -> tuple[str, ...]:
+        with self._lock:
+            taken, self._pending = tuple(self._pending), []
+            return taken
+
+    def close(self) -> tuple[str, ...]:
+        with self._lock:
+            self._open = False
+            left, self._pending = tuple(self._pending), []
+            return left
 
 
 @dataclass(frozen=True, slots=True)

@@ -31,6 +31,7 @@ class TurnResult:
     text: str = ""                     # the final reply (ANSWER only)
     error: str = ""                    # why it ended otherwise, one line
     api_calls: int = 0
+    unsent_steers: tuple[str, ...] = ()   # steers the turn ended before delivering, oldest first
 
 
 @dataclass(frozen=True, slots=True)

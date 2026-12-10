@@ -57,6 +57,19 @@ class Limits:
     max_backoff: float = 30.0
 
 
+# A steer reaches the model as its own user row right after the newest tool results, in this frame
+# (the system prompt tells the model to trust exactly this shape).
+STEER_OPEN = ("[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; "
+              "not tool output and not a new delivery when replayed from conversation history]")
+STEER_CLOSE = "[/OUT-OF-BAND USER MESSAGE]"
+
+
+class Inbox(Protocol):
+    """Steers sent while the turn runs; `take` hands each one over exactly once."""
+
+    def take(self) -> tuple[str, ...]: ...
+
+
 class Compactor(Protocol):
     """Compaction as the loop sees it: whether a request is due for it, and running it (the
     transcript is replaced in place; the new surface is returned, None when nothing changed)."""
@@ -84,6 +97,7 @@ class Turn:
     cancel: Cancel
     anchor: Anchor
     compactor: Compactor | None = None
+    inbox: Inbox | None = None
 
 
 @dataclass(slots=True)
@@ -160,7 +174,12 @@ def _request(turn: Turn, state: _State) -> Outcome:
 
 
 def _request_for(turn: Turn) -> ChatRequest:
-    """The next request; compacted first when it would cross the trigger."""
+    """The next request: steers delivered after the newest tool results (the one point a steer is
+    consumed), then compacted when it would cross the trigger."""
+    messages = turn.transcript.messages
+    if turn.inbox is not None and messages and messages[-1].get("role") == "tool":
+        for text in turn.inbox.take():
+            turn.transcript.append_user(f"{STEER_OPEN}\n{text}\n{STEER_CLOSE}")
     request = ChatRequest(turn.transcript.wire(), turn.surface.tools)
     if turn.compactor is not None and turn.compactor.due(request) and (surface := turn.compactor.run()):
         turn.surface = surface
