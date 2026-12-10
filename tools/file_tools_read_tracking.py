@@ -6,8 +6,7 @@ stores: ``last_key``/``consecutive`` (loop detection; reset by any OTHER tool
 call), ``read_history`` (diagnostics), ``dedup`` (key -> file metadata; survives context
 compression), ``dedup_generation_reads`` (keys whose full content was served since
 the last compaction boundary; cleared on compression so one recovery read returns
-full content), ``dedup_hits`` (stub-loop breaker), ``read_timestamps``
-(staleness warnings), ``read_coverage`` (per resolved path: the line ranges the
+full content), ``dedup_hits`` (stub-loop breaker), ``read_coverage`` (per resolved path: the line ranges the
 task has paged through at one file version — contiguous pages that reach the last line
 count as a whole-file read), ``full_write_baselines`` (resolved paths whose
 whole-file content this task saw via unredacted read_file page(s) or wrote via
@@ -74,11 +73,11 @@ _patch_failure_lock = threading.Lock()
 _patch_failure_tracker: dict = _PerAgentTracker()  # {task_id: {resolved_path: count}}
 _PATCH_FAILURE_PATHS_CAP = 64
 
-# Only the most recent reads matter for dedup, loop detection and external-edit
-# warnings; caps bound accretion regardless of session length.
+# Only the most recent reads matter for dedup, loop detection and write baselines;
+# caps bound accretion regardless of session length.
 _READ_HISTORY_CAP = 500
 _DEDUP_CAP = 1000
-_READ_TIMESTAMPS_CAP = 1000
+_READ_COVERAGE_CAP = 1000
 _FULL_WRITE_BASELINES_CAP = 1000
 _NOT_FOUND_CAP = 500
 _NOT_FOUND_TTL_SECONDS = 60.0  # a path that didn't exist may be created soon
@@ -89,7 +88,7 @@ def _task_data(task_id: str) -> dict:
     (search_tool / tests create partial entries). Lock must be held."""
     task_data = _read_tracker.setdefault(task_id, {
         "last_key": None, "consecutive": 0, "read_history": set()})
-    for key in ("dedup", "dedup_hits", "read_timestamps", "read_coverage", "full_write_baselines",
+    for key in ("dedup", "dedup_hits", "read_coverage", "full_write_baselines",
                 "blind_patches"):
         task_data.setdefault(key, {})
     task_data.setdefault("dedup_generation_reads", set())
@@ -126,8 +125,7 @@ def _cap_read_tracker_data(task_data: dict) -> None:
         ("dedup", _DEDUP_CAP),
         ("dedup_hits", _DEDUP_CAP),
         ("dedup_generation_reads", _DEDUP_CAP),
-        ("read_timestamps", _READ_TIMESTAMPS_CAP),
-        ("read_coverage", _READ_TIMESTAMPS_CAP),
+        ("read_coverage", _READ_COVERAGE_CAP),
         ("full_write_baselines", _FULL_WRITE_BASELINES_CAP),
         ("blind_patches", _FULL_WRITE_BASELINES_CAP),
         ("not_found", _NOT_FOUND_CAP)):
@@ -291,21 +289,6 @@ def _invalidate_dedup_for_path(filepath: str, task_id: str) -> None:
                 del dedup[k]
         _pop_not_found("read", resolved, task_id)
         _pop_not_found("search", resolved, task_id)
-
-
-def _update_read_timestamp(filepath: str, task_id: str, disk: "Disk") -> None:
-    """After a write: drop the path's dedup entries, so the next read returns fresh content, and
-    refresh the stored mtime, so consecutive edits by the same task don't warn of staleness."""
-    _invalidate_dedup_for_path(filepath, task_id)
-    resolved = _resolved_or_none(filepath, task_id)
-    current_mtime = None if resolved is None else disk.mtime(resolved)
-    if current_mtime is None:
-        return
-    with _read_tracker_lock:
-        task_data = _read_tracker.get(task_id)
-        if task_data is not None:
-            task_data.setdefault("read_timestamps", {})[resolved] = current_mtime
-            _cap_read_tracker_data(task_data)
 
 
 def _on_host(resolved: str) -> bool:
@@ -504,29 +487,6 @@ def _note_read_coverage(task_data: dict, resolved: str, version: tuple, start: i
     complete = (isinstance(total_lines, int) and total_lines > 0
                 and merged[0][0] <= 1 and merged[0][1] >= total_lines)
     return complete, bool(entry["redacted"])
-
-
-def _read_mtime_drifted(filepath: str, task_id: str, disk: Disk) -> bool:
-    """True when the file's mtime changed since this task last read it. False when
-    never read, fresh, or unstattable (a deleted file is the write's problem)."""
-    resolved = _resolved_or_none(filepath, task_id)
-    if resolved is None:
-        return False
-    with _read_tracker_lock:
-        task_data = _read_tracker.get(task_id)
-        read_mtime = task_data.get("read_timestamps", {}).get(resolved) if task_data else None
-    current = None if read_mtime is None else disk.mtime(resolved)
-    return current is not None and current != read_mtime
-
-
-def _check_file_staleness(filepath: str, task_id: str, disk: Disk) -> str | None:
-    """Warn (don't block) when the file's mtime changed since this task last read it."""
-    if _read_mtime_drifted(filepath, task_id, disk):
-        return (
-            f"Warning: {filepath} was modified since you last read it "
-            "(external edit or concurrent agent). The content you read may be "
-            "stale. Consider re-reading the file to verify before writing.")
-    return None
 
 
 def _mark_verification_stale(task_id: str, resolved_paths: list[str],

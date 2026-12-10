@@ -1092,7 +1092,7 @@ class SearchMixin:
                 value = os.path.join(getattr(self.env, "cwd", None) or self.cwd, value)
             # Classify the linked target, not the link: ``find -H`` now follows an
             # operand symlink, so a link pointing at $HOME (or at the filesystem root)
-            # must not slip a recursive find past this guard (#116270). Local-only by
+            # must not slip a recursive find past this guard. Local-only by
             # the isinstance check above, so this resolves on the host that runs find.
             return os.path.normcase(os.path.realpath(value))
 
@@ -1120,7 +1120,7 @@ class SearchMixin:
 
         ``-c core.fsmonitor=false`` is a security override, not a preference: git runs
         the program named by the searched repo's own ``core.fsmonitor`` config, and a
-        command-line ``-c`` outranks the repo config (#137582)."""
+        command-line ``-c`` outranks the repo config."""
         if not paths:
             return paths
 
@@ -1177,7 +1177,7 @@ class SearchMixin:
         """Return matching descendant directories using find, if available.
 
         ``rg --files`` and ``find -type f`` both enumerate files only, so
-        directories — especially empty ones — are invisible (#54347). rg stays
+        directories — especially empty ones — are invisible. rg stays
         authoritative for which *files* survive ignore processing; this adds
         the matching directory entries so the tool honours its documented
         ls-replacement contract.
@@ -1286,7 +1286,7 @@ class SearchMixin:
         # it ``find <link> -type f`` tests the link itself, so ``target="files"`` listed
         # nothing at all for a symlinked root - total_count: 0, no error, no warning,
         # indistinguishable from an empty directory - while ``rg --files`` followed the
-        # same argument (#116270). Following the operand inside the command is also what
+        # same argument. Following the operand inside the command is also what
         # covers a link that only exists on the execution host (SSH/container), with no
         # probe of its own. That contract forbids ``-mindepth 1`` here: with ``-H`` the
         # followed operand IS depth 0, so it would exclude the root itself — the only
@@ -1419,7 +1419,7 @@ class SearchMixin:
             return SearchResult(error=(
                 f"File search failed while running ripgrep: {detail}"))
         # rg --files lists files only; supplement with matching directories so
-        # empty directories stay discoverable (#54347). Skip the extra traversal
+        # empty directories stay discoverable. Skip the extra traversal
         # when rg already timed out — partial file results must not be presented
         # as a coherent page. Only the single-root path supplements (a multi-root
         # walk is already the merged view across roots).
@@ -1584,7 +1584,7 @@ class SearchMixin:
         protected_paths = self._protected_prune_paths(path)
         # grep applies --exclude-dir='.*' to the command-line root too (GNU grep: to
         # every component of it), so a search rooted under a hidden dir such as
-        # ~/.hermes returns nothing (#18473); find's -prune only sees descendants.
+        # ~/.hermes returns nothing; find's -prune only sees descendants.
         if protected_paths or self._root_under_hidden_dir(path):
             return self._search_with_grep_pruned(
                 pattern, path, file_glob, limit, offset, output_mode, context, protected_paths)
@@ -1615,7 +1615,7 @@ class SearchMixin:
         q_root = self._escape_shell_arg(path or ".")
         # ``-H``: follow a symlink handed in as the OPERAND (and only the operand). Without
         # it ``find <link> -type f`` tests the link itself and hands grep nothing, so a
-        # symlinked root answered a confident ``total_count: 0`` on every platform (#116270).
+        # symlinked root answered a confident ``total_count: 0`` on every platform.
         find_parts = ["find", "-H", q_root]
         if protected_paths:
             find_parts.extend([self._prune_expr(protected_paths), "-o"])

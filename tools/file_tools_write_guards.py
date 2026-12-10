@@ -26,7 +26,7 @@ from tools.binary_extensions import (
 )
 from terminal_backends.workspace_paths import (
     _expand_tilde, _resolve_path_for_task, _ssh_path_escapes_home, _terminal_env_type_for_task)
-from tools.file_tools_read_tracking import Disk, _has_full_write_baseline, _is_own_blind_patch, _read_mtime_drifted
+from tools.file_tools_read_tracking import Disk, _has_full_write_baseline, _is_own_blind_patch
 from utils.path_safety import is_within
 import itertools
 
@@ -44,7 +44,7 @@ def _get_hermes_config_resolved() -> str | None:
 
     Resolved per call, never memoised: a multiplexed gateway serves many profiles
     in one process, and a memo would let a later profile rewrite its own
-    ``config.yaml`` (#107327). ``None`` when the home cannot be resolved: no
+    ``config.yaml``. ``None`` when the home cannot be resolved: no
     unrelated home is ever substituted."""
     try:
         return str((get_hermes_home() / "config.yaml").resolve())
@@ -55,7 +55,7 @@ def _get_hermes_config_resolved() -> str | None:
 def _get_real_hermes_home() -> str | None:
     """Realpath of the authoritative Hermes home for the ACTIVE profile.
 
-    Resolved per call so it tracks the per-turn ``HERMES_HOME`` scope (#107327).
+    Resolved per call so it tracks the per-turn ``HERMES_HOME`` scope.
     ``None`` fails closed at the consumer: the ``~/.hermes`` exemption is skipped,
     so the gate runs. Consumers exempting a whole TREE want ``_hermes_exempt_homes()``:
     under a named profile this home is ``<root>/profiles/<name>`` and the root is
@@ -71,13 +71,13 @@ def _hermes_exempt_homes() -> tuple[str, ...]:
     the ACTIVE profile's home, plus the Hermes ROOT when that home is a named profile
     (``<root>/profiles/<name>``). Exempting only the profile dir left the root's DIRECT files
     (LEDGER.md / MEMORY.md / USER.md ...) to the ``.hermes`` component rule, which
-    gated them like a project-local ``<repo>/.hermes/config.yaml`` — fail-closed headless
-    (#110630). They are the agent's own store, governed by their own guards, exactly like
+    gated them like a project-local ``<repo>/.hermes/config.yaml`` — fail-closed headless.
+    They are the agent's own store, governed by their own guards, exactly like
     ``~/.hermes`` under the default profile. The root is added only when the shape really is a
     named profile (``named_profile_home``), so a coincidental ``profiles/`` dir elsewhere never
     exempts its parent; the home comes from the ACTIVE scope, never ``HERMES_HOME`` alone.
     The exemption only skips the ``.hermes`` component rule: instruction files (SOUL.md,
-    AGENTS.md, ...) and ``extra_patterns`` are still gated inside these homes (#92146)."""
+    AGENTS.md, ...) and ``extra_patterns`` are still gated inside these homes."""
     home = _get_real_hermes_home()
     if not home:
         return ()
@@ -153,7 +153,7 @@ def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None
             "Agent cannot modify security-sensitive configuration with file tools. "
             # The CLI is the sanctioned route (a change to the approval policy through it asks
             # first), not editing this same file, and the profile's path differs per platform
-            # (%LOCALAPPDATA%\hermes on Windows), so none is named here (#150443).
+            # (%LOCALAPPDATA%\hermes on Windows), so none is named here.
             "Change a setting with 'hermes config set <key> <value>' and read it back with "
             "'hermes config get <key>'; 'hermes config path' prints where the file is.")
     # A hosted path names the tenant's sandbox, and its skills are not this host's: resolving it
@@ -173,7 +173,7 @@ def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None
 # Writes ALWAYS require human approval — even under --yolo — and fail closed
 # without a human channel. Basenames match in ANY directory, case-insensitively.
 # Ported from: RooCodeInc/Roo-Code RooProtectedController (Apache-2.0). Companion: the terminal-tool vector
-# is covered separately (#58631); this gate covers the write_file/patch vector. Symlink lesson from #41351:
+# is covered separately; this gate covers the write_file/patch vector. Symlink lesson from #41351:
 # always realpath before matching. Scope decision (documented): basenames match in ANY directory, because
 # project-context instruction files are loaded from cwd trees — an AGENTS.md anywhere the agent might later
 # run from is a live target. Basenames match case-insensitively so case-variant spellings on
@@ -214,7 +214,7 @@ def _protected_instruction_reason(filepath: str, task_id: str = "default",
     Matches BOTH the normalized input and its realpath so no symlink direction escapes.
 
     Matching runs on BOTH the normalized input path and its realpath so neither a symlink pointing AT a
-    protected file (#41351) nor a protected name that is itself a symlink escapes the gate. ``..`` traversal
+    protected file nor a protected name that is itself a symlink escapes the gate. ``..`` traversal
     is neutralized by normpath/realpath before the basename compare.
     """
     if enabled is None or extra_patterns is None:
@@ -239,7 +239,7 @@ def _protected_instruction_reason(filepath: str, task_id: str = "default",
 
     # Basenames and operator patterns gate EVERYWHERE, the Hermes home included:
     # the live SOUL.md / AGENTS.md and cron ``scripts/`` there steer the agent and
-    # no other file-tool guard covers them (#92146).
+    # no other file-tool guard covers them.
     for candidate in (normalized, resolved):
         base = os.path.basename(candidate)
         # Folded keys only ADD matches: the lowercase pair stays, since a glob's ``?`` or ``[ß]`` matches the
@@ -253,7 +253,7 @@ def _protected_instruction_reason(filepath: str, task_id: str = "default",
     # The ``.hermes`` component rule below targets PROJECT-LOCAL config, and the home
     # itself is usually named ``.hermes``; without this every state/cache/session write
     # there would prompt. ``_hermes_exempt_homes`` also covers the ROOT when the active
-    # home is a named profile (#110630).
+    # home is a named profile.
     if any(is_within(resolved, real_home, resolve=False) for real_home in _hermes_exempt_homes()):
         return None
 
@@ -302,7 +302,7 @@ def _request_protected_instruction_approval(reasons: list[str], task_id: str = "
 
     # Gateway surface: block on the button round-trip when a notify callback
     # is registered for this session, or a background child's lease carries one
-    # past its parent turn (#133514). One-operation only — no scope buttons.
+    # past its parent turn. One-operation only — no scope buttons.
     session_key = get_current_session_key()
     notify_cb = _approval._gateway_notify_cb(session_key)
 
@@ -336,7 +336,7 @@ def _request_protected_instruction_approval(reasons: list[str], task_id: str = "
         from approval.context import _no_user_can_answer
         if _no_user_can_answer():
             return blocked.format(why=_NO_HUMAN)
-        # Same observer payload as the gateway branch (#131876), fired like the
+        # Same observer payload as the gateway branch, fired like the
         # dangerous-command CLI prompt in approval/gate.py.
         hook_kwargs = dict(command=display, description=description, pattern_key="protected_instruction_file",
                            pattern_keys=["protected_instruction_file"], session_key=session_key, surface="cli")
@@ -519,7 +519,7 @@ def _check_binary_document_write(filepath: str, task_id: str = "default") -> str
     BINARY_EXTENSIONS suffix only when OVERWRITING an existing file (raw PDF syntax
     is text-authorable and text fixtures named ``*.db`` exist). "Existing" is asked
     of the filesystem the write will hit — the task's backend, via
-    ``_target_regular_file_state`` — never the controller's disk alone (#122662).
+    ``_target_regular_file_state`` — never the controller's disk alone.
 
     ``read_file`` auto-extracts .docx/.xlsx/.pptx (and PDF, via anydoc) to readable text, so the model
     plausibly believes it holds the file's contents and tries to write the edited text back with
@@ -601,10 +601,6 @@ def _stale_overwrite_blocker(filepath: str, resolved: str | None, task_id: str, 
     stale = file_state.check_stale(task_id, resolved, disk.mtime(resolved)) if resolved else None
     if stale:
         return stale
-    if _read_mtime_drifted(filepath, task_id, disk):
-        return (
-            f"{filepath} was modified since you last read it (external edit or "
-            "concurrent agent). Re-read the file before writing.")
     if not resolved or not disk.exists(resolved) or _has_full_write_baseline(resolved, task_id, disk):
         return None
     if not disk.is_host and disk.version(resolved) is None:

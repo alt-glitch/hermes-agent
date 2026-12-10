@@ -207,7 +207,7 @@ def _backend_is_windows(env: Any, cwd: str) -> bool:
 
 def _entry_refusal(op: PatchOperation, file_ops: Any) -> Optional[str]:
     """The refusal a Delete or Move entry meets when applied, checked by the same ``file_ops`` on the same paths,
-    so a refused entry fails validation before any operation of the patch runs (#156063)."""
+    so a refused entry fails validation before any operation of the patch runs."""
     if op.operation == OperationType.DELETE:
         return file_ops.entry_write_denied(op.file_path, verb="Delete")
     if op.operation == OperationType.MOVE:

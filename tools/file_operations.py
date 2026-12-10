@@ -378,7 +378,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
         callers then fall back to the text heuristic.
 
         Wrapping the sample in base64 lets the original bytes survive the transport, so binary detection can
-        happen at the byte layer where it is well-defined (#80308 and friends). Fenced like the
+        happen at the byte layer where it is well-defined. Fenced like the
         byte-exact read below: this sample is the binary-admission gate in FRONT of that read, so
         backend noise decoded into it decides whether a file is editable at all.
         """
@@ -722,7 +722,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
             # best-effort — a perms-copy failure must not abort the write (the file then lands at mktemp's
             # 0600, same as pre-fix). - brand-new targets get `chmod "=rw"` — the POSIX who-less symbolic
             # form, which sets rw minus the process umask (e.g. 0644 under umask 022) instead of mktemp's
-            # hardcoded 0600 (#70856). Deliberately NOT shell arithmetic on `$(umask)`: zsh (reachable via
+            # hardcoded 0600. Deliberately NOT shell arithmetic on `$(umask)`: zsh (reachable via
             # _find_bash's $SHELL fallback) parses leading-zero constants as decimal and silently computes a
             # garbage mode, while `chmod "=rw"` is spec-identical in bash/dash/ash/zsh and degrades to 0600
             # (pre-fix behavior) if an exotic chmod rejects it. - `trap ... EXIT` guarantees the temp is
@@ -744,7 +744,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
             '[ -n "$m" ] && chmod "$m" "$tmp" 2>/dev/null || true; '
             "fi; "
             'cat > "$tmp"; '
-            # new file: umask-default perms instead of mktemp's 0600 (#70856). Runs AFTER cat so a
+            # new file: umask-default perms instead of mktemp's 0600. Runs AFTER cat so a
             # write-masking umask can't EACCES the stream; quoted "=rw" so zsh doesn't =word-expand it.
             'if [ ! -e "$t" ]; then chmod "=rw" "$tmp" 2>/dev/null || true; fi; '
             'mv -f "$tmp" "$t"; '
@@ -1283,7 +1283,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
         the ambiguous-silence guards never drift apart. ``file_ends_with_newline`` is
         None when the caller could not tell (artifact left alone, as before)."""
         # ``wc -l`` counts newlines, not lines: a nonempty file whose last byte
-        # is not a newline holds one more line than the count (#3907). Adjust
+        # is not a newline holds one more line than the count. Adjust
         # here — the single choke point — so total_lines, truncation, and the
         # past-EOF guard agree on every read path (compound, sequential, native).
         if file_size > 0 and file_ends_with_newline is False:
@@ -1403,7 +1403,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
                               _too_large=isinstance(failed, _TooLarge))
         # V4A writes this back, so no display cleanup (nothing has emitted the __HERMES_FENCE_ wrapper it
         # targets since d684d7ee7e; it can only eat the file's own escape bytes), and surrogateescape
-        # so write_file's encode restores any byte past the sample that UTF-8 cannot decode (#79178).
+        # so write_file's encode restores any byte past the sample that UTF-8 cannot decode.
         # Strip a leading BOM (a phantom U+FEFF defeats an exact first-line match);
         # write_file re-probes disk and restores it.
         raw_content, _ = _strip_bom(data.decode("utf-8", "surrogateescape"))
@@ -1773,7 +1773,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
         if data is None:
             return PatchResult(error=(failed.cwd_error if failed is not None else None) or f"Failed to read file: {path}")
         # Every line the replacement does not touch is written back, so read the exact bytes;
-        # surrogateescape lets write_file restore any byte UTF-8 cannot decode (#79178).
+        # surrogateescape lets write_file restore any byte UTF-8 cannot decode.
         # Match and diff on BOM-stripped content (a phantom U+FEFF defeats an exact
         # first-line match); the raw read becomes write_file's pre_content.
         raw_content = data.decode("utf-8", "surrogateescape")

@@ -43,11 +43,11 @@ from tools.file_tools_write_guards import (
     _check_cross_profile_path, _check_protected_instruction_write, _check_sensitive_path,
     _is_internal_file_tool_content, _stale_overwrite_blocker, _stale_write_refusal)
 from tools.file_tools_read_tracking import (
-    _bump_consecutive, _cap_read_tracker_data, _carry_full_write_baselines, _check_file_staleness,
+    _bump_consecutive, _cap_read_tracker_data, _carry_full_write_baselines, _invalidate_dedup_for_path,
     _check_not_found_cache, _dedup_lookup, _known_full_content_sha256, HOST_DISK, BackendDisk, Disk,
     _mark_full_write_baseline, _mark_verification_stale, _note_read_coverage, _note_read_served, _patch_failure_lock,
     _patch_failure_tracker, _read_tracker, _read_tracker_lock, _record_not_found,
-    _record_patch_failure, _reset_patch_failures, _task_data, _update_read_timestamp, is_programmatic_read)
+    _record_patch_failure, _reset_patch_failures, _task_data, is_programmatic_read)
 
 logger = logging.getLogger(__name__)
 
@@ -212,7 +212,7 @@ def _rewrite_v4a_patch_paths_for_host(patch: str, path_to_resolved: dict, path_t
         else f"{m.group(1)}{_res(m.group(2), entry=True)} -> {_res(m.group(3), entry=True)}", patch)
 
 
-def _is_blocked_device(filepath: str, task_id: str, base_dir: str | PurePath | None = None) -> bool:
+def _is_blocked_device(filepath: str, base_dir: str | PurePath | None = None, task_id: str = "default") -> bool:
     """True if the path (literal, any symlink hop, or final realpath) is a blocked device.
 
     Literal first so /dev/stdin is caught before resolving to a terminal path;
@@ -319,11 +319,11 @@ def _create_terminal_env_for_file_ops(raw_task_id: str, task_id: str):
     # Re-apply the container cwd guard: a gateway/TUI/ACP override is a raw HOST
     # path and ``docker run -w <host-path>`` makes search_files & co silently
     # return nothing. Valid in-container overrides (/workspace, /root) pass.
-    # Re-apply the container cwd guard that _get_env_config() already ran on config["cwd"] (see #50636). A
+    # Re-apply the container cwd guard that _get_env_config() already ran on config["cwd"]. A
     # per-task cwd override registered by the gateway/TUI/ACP for workspace tracking is a raw host path
     # (e.g. a Desktop session's /Users/<me>/workspace or C:\\Users\\<me>). On a container backend that
     # reaches ``docker run -w <host-path>`` and the container starts in a directory that doesn't exist
-    # inside the sandbox, so search_files and friends silently return empty results (#54447). Sanitize it
+    # inside the sandbox, so search_files and friends silently return empty results. Sanitize it
     # back to the already-validated config["cwd"] so the override can't bypass the guard.
     host_cwd = _resolve_task_host_cwd(config, raw_task_id)
     if _is_container_backend(env_type) and _is_unusable_container_cwd(cwd, mounted_host=host_cwd):
@@ -564,11 +564,11 @@ def _read_extracted_document(path: str, _resolved, offset: int, limit: int, task
         # may later be overwritten by write_file; the binary-container guard
         # keeps refusing .docx/.xlsx/.pdf regardless of this baseline. A SQLite
         # database gets none: hashing it closes a descriptor, which drops this
-        # process's own locks on a database it has open (#162877).
+        # process's own locks on a database it has open.
         disk = _task_disk(task_id, file_ops)
         if not is_sqlite_database(str(_resolved)):
             _mark_full_write_baseline(str(_resolved), task_id, disk)
-        _update_read_timestamp(str(_resolved), task_id, disk)
+        _invalidate_dedup_for_path(str(_resolved), task_id)
         file_state.record_read(task_id, str(_resolved), disk.mtime(str(_resolved)))
     return json.dumps(result_dict, ensure_ascii=False)
 
@@ -635,8 +635,6 @@ def _record_successful_read(task_data: dict, task_id: str, path: str, resolved_s
     with _read_tracker_lock:
         count, dedup = _note_read_served(task_data, dedup_key, path, offset, limit)
         task_data["read_history"].add((path, offset, limit))
-        if mtime is not None:
-            task_data.setdefault("read_timestamps", {})[resolved_str] = mtime
         baselines = task_data["full_write_baselines"]
         if stable and version is not None and count < 4:
             dedup[dedup_key] = version_before
@@ -663,7 +661,7 @@ def _record_successful_read(task_data: dict, task_id: str, path: str, resolved_s
 
     if complete:
         try:
-            # Background-review read-before-write guard integration (#61521): when the self-improvement
+            # Background-review read-before-write guard integration: when the self-improvement
             # review fork reads a skill file with read_file (now whitelisted dispatch-side), register the
             # read the same way skill_view does, so a follow-up skill_manage(action='patch') on the loaded
             # file is accepted. A partial read doesn't count — the guard requires the CURRENT full content
@@ -725,7 +723,7 @@ def read_file_tool(path: str, offset: int = 1, limit: int = DEFAULT_READ_LIMIT, 
         path = _hosted_tilde(_task_path(path, task_id), task_id)
 
         device_base, unanchored = _read_device_base(path, task_id)
-        if _is_blocked_device(path, task_id, base_dir=device_base):
+        if _is_blocked_device(path, base_dir=device_base, task_id=task_id):
             return tool_error(
                 f"Cannot read '{path}': this is a device file that would "
                 "block or produce infinite output.")
@@ -777,7 +775,7 @@ def read_file_tool(path: str, offset: int = 1, limit: int = DEFAULT_READ_LIMIT, 
         dedup_key = (resolved_str, offset, limit)
         task_data, cached_version, content_served_in_generation = _dedup_lookup(task_id, dedup_key)
         # Same rule as skill_view: the review fork shares the parent's task_id and its
-        # read-before-write guard needs a real read, which the stub path never records (#95976).
+        # read-before-write guard needs a real read, which the stub path never records.
         version_before = disk.metadata(resolved_str) if disk.is_host else None
         if (cached_version is not None and not is_background_review()
                 and version_before == cached_version and content_served_in_generation):
@@ -895,13 +893,13 @@ def _write_precheck_error(paths: list[str], content_paths: list[str], task_id: s
 
 
 def _edit_warnings(paths: list[str], path_to_resolved: dict, task_id: str, disk: Disk) -> list[str]:
-    """One pre-edit warning per path, in priority order: cross-agent registry
-    (names the sibling subagent) > per-task staleness > workspace divergence
-    (relative path resolving outside the terminal's cwd — the worktree-cwd bug)."""
+    """One pre-edit warning per path, in priority order: the file-state registry (a sibling
+    subagent's write, or this task's read gone stale) > workspace divergence (relative path
+    resolving outside the terminal's cwd — the worktree-cwd bug)."""
     warnings: list[str] = []
     for p in paths:
         r = path_to_resolved.get(p)
-        w = (file_state.check_stale(task_id, r, disk.mtime(r)) if r else None) or _check_file_staleness(p, task_id, disk)
+        w = file_state.check_stale(task_id, r, disk.mtime(r)) if r else None
         if not w and r:
             w = _path_resolution_warning(p, Path(r), task_id)
         if w:
@@ -910,12 +908,13 @@ def _edit_warnings(paths: list[str], path_to_resolved: dict, task_id: str, disk:
 
 
 def _note_edited(task_id: str, paths: list[str], path_to_resolved: dict, session_id: str | None, disk: Disk) -> None:
-    """Post-success bookkeeping: verification-stale marker, then per path refresh
-    the read stamp (no false staleness on the next edit) and record the write.
-    ``disk`` must have forgotten what it knew of these paths before the edit."""
+    """Post-success bookkeeping: verification-stale marker, then per path drop the dedup
+    entries (the next read returns fresh content) and record the write, which refreshes this
+    task's read stamp so its next edit is not stale. ``disk`` must have forgotten what it knew
+    of these paths before the edit."""
     _mark_verification_stale(task_id, [path_to_resolved.get(p) or p for p in paths], session_id=session_id)
     for p in paths:
-        _update_read_timestamp(p, task_id, disk)
+        _invalidate_dedup_for_path(p, task_id)
         if path_to_resolved.get(p):
             file_state.note_write(task_id, path_to_resolved[p], disk.mtime(path_to_resolved[p]))
 
@@ -1000,7 +999,7 @@ def write_file_tool(path: str, content: str, task_id: str = "default",
                 _lock.enter_context(file_state.lock_path(_resolved))
             # A whole-file overwrite of content this task never saw, or that
             # changed since, is refused HERE — before the write — instead of
-            # warning after the clobber (#65604). Nothing below runs.
+            # warning after the clobber. Nothing below runs.
             file_ops = _get_file_ops(task_id)
             disk = _task_disk(task_id, file_ops)
             blocker = _stale_overwrite_blocker(path, _resolved, task_id, disk)
@@ -1021,7 +1020,7 @@ def write_file_tool(path: str, content: str, task_id: str = "default",
                 # is visible in the response instead of silently landing elsewhere.
                 result_dict["resolved_path"] = _resolved
             if result_dict.get("error"):
-                _update_read_timestamp(path, task_id, disk)
+                _invalidate_dedup_for_path(path, task_id)
             else:
                 if _resolved:
                     result_dict["files_modified"] = [_resolved]
@@ -1534,7 +1533,7 @@ def _handle_search_files(args, **kw):
     raw_target = args.get("target", "content")
     target = target_map.get(raw_target, raw_target)
     # The schema documents path='.'; a present-but-blank (or JSON null) value
-    # is not a missing key for dict.get, so apply the default here (#112424).
+    # is not a missing key for dict.get, so apply the default here.
     path = args.get("path", ".")
     if path is None or (isinstance(path, str) and not path.strip()):
         path = "."
@@ -1559,7 +1558,7 @@ def _patch_schema_overrides():
     OpenAI-family mains (see PATCH_SCHEMA comment). Nothing is required:
     either shape is a whole call. Config/context probe
     only — no I/O at schema-build time; compaction's tool refresh
-    (#97073) re-evaluates on model switches."""
+    re-evaluates on model switches."""
     try:
         if not _is_openai_family_main():
             return {}
