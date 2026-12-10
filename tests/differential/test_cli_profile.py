@@ -244,3 +244,151 @@ def test_forms_not_built_say_so_and_write_nothing(name: str, tmp_path: Path) -> 
         for proc in procs:
             proc.kill()
             proc.wait()
+
+
+# --- the other `hermes profile` commands: one prepared home, both trees, stdout/stderr/exit and files ---------
+#
+# The case is built once and copied aside; each run starts from an identical copy at the same path, so paths in
+# output agree. Files main's startup writes on any command (the home skeleton, logs, install records, launcher
+# shims, the `good` config backup, the home's mode) are learned by running main's read-only `profile list` on the
+# same copy and left out of the comparison: they are not what the command under test does.
+
+Tree = dict[str, tuple]
+
+
+def tree(case: Path) -> Tree:
+    """Every entry under *case*: kind, mode and content (a link's target; an archive's members)."""
+    found: Tree = {}
+    for path in sorted(case.rglob("*")):
+        key = re.sub(STAMP, "<stamp>", str(path.relative_to(case)))
+        if path.is_symlink():
+            found[key] = ("link", os.readlink(path))
+        elif path.is_dir():
+            found[key] = ("dir", path.stat().st_mode & 0o777)
+        else:
+            data = path.read_bytes()
+            found[key] = ("file", path.stat().st_mode & 0o777, members(data) if path.name.endswith(".tar.gz") else data)
+    return found
+
+
+def members(data: bytes) -> tuple:
+    """A tar.gz as its members (name, kind, mode, content), not its bytes: gzip and tar stamp the time."""
+    import io
+    import tarfile
+
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        return tuple(sorted((m.name, m.type, m.mode, archive.extractfile(m).read() if m.isfile() else m.linkname)
+                            for m in archive.getmembers()))
+
+
+def run_in(case: Path, argv: list[str], new: bool, *, env: dict[str, str] | None = None,
+           stdin: str = "") -> tuple[str, str, int]:
+    """One `hermes` run in *case* (`h` is HERMES_HOME, `u` the account home, `w` the working directory)."""
+    base = dict(CAPTURE, HOME=str(case / "u"), HERMES_HOME=str(case / "h"), **(env or {}))
+    if new:
+        command, cwd = [str(NEW), *argv], case / "w"
+    else:
+        extra = environment()
+        command, cwd = [str(hermes()), *argv], case / "w"
+        base.update({k: extra[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
+    cwd.mkdir(parents=True, exist_ok=True)
+    done = subprocess.run(command, env=base, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=120,
+                          check=False)
+    return re.sub(STAMP, "<stamp>", done.stdout), re.sub(STAMP, "<stamp>", done.stderr), done.returncode
+
+
+def reset(case: Path, pristine: Path) -> None:
+    import shutil
+
+    for path in (case,):
+        if path.exists():
+            subprocess.run(["chmod", "-R", "u+rwX", str(path)], check=False)
+            shutil.rmtree(path)
+    shutil.copytree(pristine, case, symlinks=True)
+
+
+def both(tmp_path: Path, prepare, argv: list[str], *, env: dict[str, str] | None = None, stdin: str = "",
+         normalize=None) -> tuple[tuple, Tree]:
+    """Run *argv* through new code and main from the same prepared home; assert they agree. Returns new code's
+    output and the entries it changed. *normalize* maps (output, tree) before comparing (for values that
+    differ by nature: random ids, times)."""
+    import shutil
+
+    case, pristine = tmp_path / "case", tmp_path / "pristine"
+    case.mkdir()
+    for part in ("h", "u", "w"):
+        (case / part).mkdir()
+    prepare(case)
+    shutil.copytree(case, pristine, symlinks=True)
+    start = tree(case)
+    new_out = run_in(case, argv, True, env=env, stdin=stdin)
+    new_tree = tree(case)
+    reset(case, pristine)
+    run_in(case, [*argv[:argv.index("profile")], "profile", "list"], False, env=env)  # with the same -p
+    noise = {k for k, v in tree(case).items() if start.get(k) != v}  # added or changed (the home's mode)
+    reset(case, pristine)
+    old_out = run_in(case, argv, False, env=env, stdin=stdin)
+    old_tree = {k: v for k, v in tree(case).items() if k not in noise}
+    new_tree = {k: v for k, v in new_tree.items() if k not in noise}
+    if normalize is not None:
+        new_out, new_tree = normalize(new_out, new_tree)
+        old_out, old_tree = normalize(old_out, old_tree)
+    assert new_out == old_out
+    changed = {k: v for k, v in new_tree.items() if start.get(k) != v}
+    assert changed == {k: v for k, v in old_tree.items() if start.get(k) != v}
+    assert set(new_tree) == set(old_tree), "entries added or removed differ"
+    return new_out, changed
+
+
+def home_with(*named: str, sticky: str | None = None, root_config: str = "model: gpt-4o\n"):
+    """A prepare function: a root with config and SOUL.md, and each named profile with its own."""
+
+    def prepare(case: Path) -> None:
+        write(case / "h" / "config.yaml", root_config)
+        write(case / "h" / "SOUL.md", "root soul\n")
+        for name in named:
+            write(case / "h" / "profiles" / name / "config.yaml", f"model: m-{name}\n")
+            write(case / "h" / "profiles" / name / "SOUL.md", f"{name} soul\n")
+        if sticky:
+            write(case / "h" / "active_profile", sticky + "\n")
+
+    return prepare
+
+
+def tomb(case: Path, name: str, record: bytes) -> None:
+    write(case / "h" / "profiles" / ".deleted" / name, record)
+
+
+def home_where(*steps):
+    """A prepare function that runs `home_with` then each step on the case."""
+    base, rest = steps[0], steps[1:]
+
+    def prepare(case: Path) -> None:
+        base(case)
+        for step in rest:
+            step(case)
+
+    return prepare
+
+
+USE = {
+    "a profile": (home_with("work"), ["profile", "use", "work"]),
+    "typed in capitals": (home_with("work"), ["profile", "use", "  Work "]),
+    "default by name": (home_with("work", sticky="work"), ["profile", "use", "default"]),
+    "Default in capitals": (home_with("work", sticky="work"), ["profile", "use", "DEFAULT"]),
+    "missing": (home_with("work"), ["profile", "use", "nope"]),
+    "invalid": (home_with(), ["profile", "use", "Bad Name!"]),
+    "blank": (home_with(), ["profile", "use", "  "]),
+    "reserved": (home_with(), ["profile", "use", "hermes"]),
+    "half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                     ["profile", "use", "work"]),
+    "a shell with no identity": (home_where(home_with(), lambda c: (c / "h/profiles/ghost").mkdir(parents=True)),
+                                 ["profile", "use", "ghost"]),
+    "from inside a profile": (home_with("work", "coder"), ["-p", "coder", "profile", "use", "work"]),
+}
+
+
+@pytest.mark.parametrize("case", USE)
+def test_profile_use_matches_original(case: str, tmp_path: Path) -> None:
+    prepare, argv = USE[case]
+    both(tmp_path, prepare, argv)

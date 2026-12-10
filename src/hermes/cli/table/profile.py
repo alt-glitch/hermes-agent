@@ -12,6 +12,7 @@ NODES = (
       handler='hermes.cli.commands.profile:list_profiles',
       help='List all profiles'),
     C(('profile', 'use'),
+      handler='hermes.cli.commands._profile_manage:use_profile',
       help='Set sticky default profile',
       arguments=(
         A('profile_name', help="Profile name (or 'default')"),
