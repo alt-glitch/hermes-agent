@@ -1,0 +1,171 @@
+# How a provider's error reads, per cause. `hermes.model.errors.classify` checks, in order: a
+# structured code ([codes]), then these rules top to bottom (first phrase found wins; `statuses`
+# limits a rule to those HTTP statuses, a missing status always qualifies), then the status alone.
+# Phrases are lowercase substrings of the provider's message.
+
+[codes]
+context_length_exceeded = "context_overflow"
+context_window_exceeded = "context_overflow"
+string_above_max_length = "context_overflow"
+rate_limit_exceeded = "rate_limit"
+rate_limit_error = "rate_limit"
+insufficient_quota = "billing"
+billing_not_active = "billing"
+payment_required = "billing"
+insufficient_credits = "billing"
+no_usable_credits = "billing"
+balance_depleted = "billing"
+credit_balance_exhausted = "billing"
+model_not_supported_on_free_tier = "billing"
+member_spend_cap_exceeded = "billing"
+terminal_quota_exhausted = "billing"
+organization_spend_limit_exceeded = "billing"
+organization_usage_limit_exceeded = "billing"
+project_spend_limit_exceeded = "billing"
+insufficient_credits_for_paid_model = "billing"
+"personal-team-blocked:spending-limit" = "billing"
+overloaded_error = "overloaded"
+api_error = "server_error"
+server_error = "server_error"
+authentication_error = "auth"
+invalid_api_key = "auth"
+permission_error = "auth"
+not_found_error = "model_not_found"
+model_not_found = "model_not_found"
+request_too_large = "payload_too_large"
+unsupported_country_region_territory = "region_blocked"
+invalid_encrypted_content = "invalid_encrypted_content"
+
+[[rule]]
+reason = "ssl_cert_verification"
+phrases = ["certificate verify failed", "certificate_verify_failed", "unable to get local issuer certificate",
+           "self-signed certificate", "self signed certificate", "certificate has expired",
+           "hostname mismatch, certificate is not valid", "unable to verify the first certificate"]
+
+[[rule]]
+reason = "region_blocked"
+phrases = ["unsupported_country_region_territory", "country, region, or territory not supported",
+           "not available in your country", "not available in your region", "not supported in your region",
+           "user location is not supported", "region is not supported"]
+
+[[rule]]
+reason = "upstream_blocked"
+phrases = ["your request was blocked", "sorry, you have been blocked", "enable javascript and cookies to continue",
+           "cdn-cgi/challenge-platform", "cf-browser-verification", "attention required! | cloudflare",
+           "cloudflare ray id"]
+
+[[rule]]
+reason = "thinking_signature"
+phrases = ["invalid signature in thinking block", "thinking blocks in the latest assistant message cannot be modified",
+           "must remain as they were in the original response", "invalid `data` in `redacted_thinking` block"]
+
+[[rule]]
+reason = "provider_policy_blocked"
+phrases = ["no endpoints available matching your guardrail", "no endpoints available matching your data policy",
+           "no endpoints found matching your data policy", "blocked for a previous policy violation"]
+
+[[rule]]
+reason = "content_policy_blocked"
+phrases = ["flagged for possible cybersecurity risk", "violates our usage policies", "violates openai's usage policies",
+           "your request was flagged by", "prompt was flagged by our safety", "responses cannot be generated due to safety",
+           "responsibleaipolicyviolation", "content exists risk", "data may contain inappropriate content",
+           "data_inspection_failed"]
+
+[[rule]]
+reason = "guardrail_blocked"
+phrases = ["prompt injection patterns detected"]
+
+[[rule]]
+reason = "overloaded"
+phrases = ["overloaded", "server_overload", "server overload", "at capacity", "over capacity",
+           "upstream model provider is temporarily unavailable"]
+
+[[rule]]
+reason = "billing"
+phrases = ["insufficient credits", "insufficient_quota", "insufficient balance", "credit balance", "credits exhausted",
+           "credits have been exhausted", "requires available credits", "account balance is too low",
+           "no usable credits", "top up your credits", "payment required", "billing hard limit",
+           "exceeded your current quota", "account is deactivated", "plan does not include", "out of extra usage",
+           "out of funds", "run out of funds", "balance_depleted", "insufficient funds", "can only afford",
+           "budget limit exceeded", "not available on the free tier", "isn't available on the free tier",
+           "hard billing limit", "key limit exceeded", "spending limit", "requires a subscription", "upgrade for access"]
+
+[[rule]]
+reason = "rate_limit"
+phrases = ["rate limit", "rate_limit", "too many requests", "throttled", "throttling", "requests per minute",
+           "tokens per minute", "requests per day", "tokens per day", "daily limit", "daily quota", "weekly limit",
+           "weekly usage limit", "reached your session usage limit", "quota exceeded", "quota_exceeded",
+           "upgrade for higher limits", "try again in", "please retry after", "resource exhausted", "resource has been exhausted",
+           "resource_exhausted", "rate increased too quickly", "too many concurrent requests",
+           "servicequotaexceededexception"]
+
+[[rule]]
+reason = "payload_too_large"
+phrases = ["request entity too large", "payload too large", "error code: 413", "request_too_large",
+           "request exceeds the maximum size", "request body too large", "request body is too large"]
+
+[[rule]]
+reason = "image_too_large"
+phrases = ["image exceeds", "image too large", "image_too_large", "image size exceeds", "image dimensions exceed",
+           "dimensions exceed max allowed size", "media exceeds", "media too large", "make sure your payload is below"]
+
+[[rule]]
+reason = "image_corrupt"
+phrases = ["invalid png image", "invalid jpeg image", "base64 string of provided image cannot be decoded",
+           "does not contain a valid jpg, png, webp, or ico image"]
+
+[[rule]]
+reason = "multimodal_tool_content_unsupported"
+phrases = ["text is not set", "tool message content must be a string", "tool content must be a string",
+           "tool message must be a string", "expected string, got list", "expected string, got array",
+           "tool_call.content must be string", "tool.content.str", "input should be a valid string"]
+
+[[rule]]
+reason = "context_overflow"
+statuses = [400, 413, 422, 500, 502, 503]
+phrases = ["context length", "context size", "maximum context", "token limit", "too many tokens", "reduce the length",
+           "context window", "prompt is too long", "prompt exceeds max length", "maximum number of tokens",
+           "max_model_len", "prompt length", "input is too long", "maximum model length", "slot context", "n_ctx_slot",
+           "超过最大长度", "上下文长度", "tokens in request more than max tokens allowed", "max input token",
+           "exceeds the maximum number of input tokens", "maximum allowed input length", "exceeds maximum input length",
+           "`inputs` tokens + `max_new_tokens`", "`inputs` must have less than", "range of input length should be",
+           "must be less than max_seq_len", "context_length_exceeded"]
+
+[[rule]]
+reason = "role_alternation"
+phrases = ["roles must alternate", "role must alternate", "must alternate between", "consecutive user messages",
+           "consecutive messages with the same role", "consecutive messages of the same role", "same role in a row",
+           "multiple user messages in a row", "adjacent messages with the same role"]
+
+[[rule]]
+reason = "model_not_found"
+statuses = [400, 403, 404, 422]
+phrases = ["is not a valid model", "invalid model", "model not found", "model_not_found", "does not exist",
+           "no such model", "unknown model", "unsupported model", "no endpoints found that support tool use",
+           "model is not supported", "model_not_supported", "does not support this model"]
+
+[[rule]]
+reason = "format_error"
+statuses = [400, 422]
+phrases = ["must have non-empty content", "invalid_request_body", "text content blocks must be non-empty",
+           "content field is required", "at least one message is required", "invalid tool call arguments",
+           "invalid function call arguments", "unknown parameter", "unsupported parameter",
+           "unrecognized request argument", "extra inputs are not permitted"]
+
+[[rule]]
+reason = "auth"
+statuses = [400, 401, 403]
+phrases = ["invalid api key", "invalid x-api-key", "invalid_api_key", "incorrect api key provided", "api key not valid", "api_key_invalid",
+           "authentication", "unauthorized", "invalid token", "token expired", "token revoked", "access denied",
+           "access token has been revoked", "no api key passed in"]
+
+[[rule]]
+reason = "timeout"
+phrases = ["timed out", "deadline exceeded", "connection refused", "econnrefused", "no route to host",
+           "network is unreachable", "name or service not known", "temporary failure in name resolution",
+           "getaddrinfo failed", "server disconnected", "peer closed connection", "connection reset", "unexpected eof",
+           "incomplete chunked read", "response ended prematurely", "stream interrupted"]
+
+[[rule]]
+reason = "incomplete_response"
+phrases = ["returned an empty response", "empty response stream", "provider returned an empty response"]
