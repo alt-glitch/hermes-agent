@@ -8,10 +8,6 @@ from hermes.tools.specs import RenderContext, _host
 from hermes.tools.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.media"
-# provider -> (pm extra, credential the provider needs whatever is installed)
-_SDK_ON_DEMAND = {"edge": ("edge-tts", None), "elevenlabs": ("tts-premium", "ELEVENLABS_API_KEY"),
-                  "mistral": ("mistral", "MISTRAL_API_KEY")}
-_KEYED_TTS = {"deepinfra": ("DEEPINFRA_API_KEY",), "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY")}
 
 
 def image_generation_available(ctx: SurfaceContext) -> bool:
@@ -19,43 +15,70 @@ def image_generation_available(ctx: SurfaceContext) -> bool:
     return bool(_host.env(ctx, "FAL_KEY")) and _host.extra_available(ctx, "fal")
 
 
-def _tts_provider(ctx: SurfaceContext) -> str:
-    provider = str(_host.section(ctx, "tts").get("provider") or "edge").strip().lower()
-    return "openai" if provider == "nous" else provider
-
-
-def _ready_after_install(ctx: SurfaceContext, provider: str) -> bool:
-    """The SDK is absent but synthesis may install it, the machine can get it, and the credential the
-    install cannot conjure is present."""
-    extra, key = _SDK_ON_DEMAND[provider]
-    if key and not _host.env(ctx, key):
-        return False
-    return _host.extra_supported(ctx, extra) and _host.lazy_installs_allowed(ctx)
-
-
 def tts_available(ctx: SurfaceContext) -> bool:
-    """The configured TTS provider can run now or after its first-use install. Command providers
-    (`tts.providers.<name>.command`) count; openai, minimax, xai, the local engines and plugin providers
-    need checks this build lacks and read as unavailable."""
-    provider = _tts_provider(ctx)
-    providers = _host.section(ctx, "tts").get("providers")
-    entry = providers.get(provider) if isinstance(providers, dict) else None
-    if isinstance(entry, dict) and str(entry.get("command") or "").strip():
-        return True
-    if provider in _SDK_ON_DEMAND:
-        extra, key = _SDK_ON_DEMAND[provider]
-        installed = _host.extra_available(ctx, extra) and (not key or bool(_host.env(ctx, key)))
-        return installed or _ready_after_install(ctx, provider)
-    return any(_host.env(ctx, key) for key in _KEYED_TTS.get(provider, ()))
+    """The configured TTS provider can speak now or after its first-use install; the same reading of config
+    and environment synthesis uses (SPK-1). Plugin providers are not modelled and read as unavailable."""
+    from hermes.tools.media.tts import ready
+
+    return ready(_host.section(ctx, "tts"), ctx.config.user, ctx.environ, ctx.packages,
+                 _host.lazy_installs_allowed(ctx))
+
+
+_CONFIGURED_VOICE = ("Voice and provider are user-configured (built-in providers like edge/openai or custom command "
+                     "providers under tts.providers.<name>), not model-selected.")
+_ELEVENLABS_VOICE = ("The provider is user-configured (ElevenLabs); pick a voice per call with voice_id, found with "
+                     "find_voices (one character per voice, e.g. for game NPCs).")
+
+
+def _find_voices_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "description": (
+            "Search voices instead of speaking (text is then not needed). Returns a page of voices with voice_id, "
+            "labels, description and preview_url; pass next_page back as page. source 'library' (default) = the "
+            "public Voice Library, thousands of community voices, most-used first, usable directly by voice_id; "
+            "'account' = the user's own voices. The library search matches words in names and descriptions "
+            "literally: when a role word ('dwarf', 'blacksmith') finds nothing, describe the sound instead "
+            "('gravelly old', 'deep growl') with gender/age and use_case 'characters_animation'. You can't hear "
+            "voices: choose from labels and description, and give the user preview_url links when the pick "
+            "matters."),
+        "properties": {
+            "query": {"type": "string", "description": "Free-text search, e.g. 'orc' or 'gravelly old'."},
+            "source": {"type": "string", "enum": ["library", "account"]},
+            "gender": {"type": "string", "description": "e.g. male, female, neutral."},
+            "age": {"type": "string", "description": "e.g. young, middle_aged, old."},
+            "accent": {"type": "string", "description": "e.g. british, american, scottish."},
+            "language": {"type": "string", "description": "ISO 639-1 code, e.g. en."},
+            "use_case": {"type": "string",
+                         "description": "Library only, e.g. characters_animation, narrative_story, conversational."},
+            "sort": {"type": "string",
+                     "enum": ["usage_character_count_1y", "trending", "cloned_by_count", "created_date"],
+                     "description": "Library only; default usage_character_count_1y (most used)."},
+            "page": {"type": "string", "description": "next_page from the previous result."},
+            "page_size": {"type": "integer", "description": "1-100, default 20."},
+        },
+    }
 
 
 def render_text_to_speech(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
-    """The `output_path` default names the active profile's home, never one fixed at import."""
+    """The `output_path` default names the active profile's home, never one fixed at import. With ElevenLabs
+    configured the model may pick a voice per call: `voice_id` and `find_voices` join the parameters."""
     params = copy.deepcopy(fn["parameters"])
     params["properties"]["output_path"]["description"] = (
         "Optional custom file path to save the audio. Defaults to "
         f"{_host.display_home(rctx.surface)}/audio_cache/<timestamp>.mp3")
-    return {**fn, "parameters": params}
+    from hermes.tools.media.tts import elevenlabs_voices
+
+    if not elevenlabs_voices(_host.section(rctx.surface, "tts")):
+        return {**fn, "parameters": params}
+    params["properties"]["voice_id"] = {
+        "type": "string",
+        "description": "ElevenLabs voice for this audio (a voice_id from find_voices). Omit to use the user's "
+                       "configured voice."}
+    params["properties"]["find_voices"] = _find_voices_schema()
+    params["required"] = []   # a find_voices call carries no text
+    return {**fn, "description": fn["description"].replace(_CONFIGURED_VOICE, _ELEVENLABS_VOICE),
+            "parameters": params}
 
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
