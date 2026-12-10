@@ -20,6 +20,7 @@ from agent.codex_responses_adapter import _summarize_user_message_for_log, extra
 from agent.fast_mode import begin_turn as begin_fast_mode_turn
 from agent.message_metadata import append_message, without_persistence_fields
 from agent.message_sanitization import _repair_tool_call_arguments, _sanitize_surrogates
+from providers.wire.args import canonical as canonical_args
 from agent.model_metadata import MINIMUM_CONTEXT_LENGTH, _estimate_tools_tokens_rough
 from agent.process_bootstrap import _install_safe_stdio
 from agent.prompt_builder import RUNTIME_ENVIRONMENT_END, RUNTIME_ENVIRONMENT_HEADING
@@ -1031,13 +1032,13 @@ _canon_args_cache_bytes = 0
 
 
 def _canonicalize_tool_call_arguments(arg_str: str) -> str:
-    """Canonical wire form of a tool-call arguments JSON string; raises on malformed input
-    (the caller falls back to ``_repair_tool_call_arguments``)."""
+    """Canonical wire form of a tool-call arguments JSON string (sorted, compact, number tokens as
+    written); raises on malformed input (the caller falls back to ``_repair_tool_call_arguments``)."""
     global _canon_args_cache_bytes
     cached = _CANON_ARGS_CACHE.get(arg_str)
     if cached is not None:
         return cached
-    canonical = json.dumps(json.loads(arg_str), separators=(",", ":"), sort_keys=True)
+    canonical = canonical_args(arg_str)
     _CANON_ARGS_CACHE[arg_str] = canonical
     _canon_args_cache_bytes += len(arg_str) + len(canonical)
     while len(_CANON_ARGS_CACHE) > _CANON_ARGS_CACHE_MAX or (

@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from agent.image_eviction_policy import images_all_within_many_image_limit, outbound_image_retire_count
 from agent.anthropic_thinking_policy import anthropic_thinking_route, route_replays_prior_thinking
+from providers.wire.ids import WireCallIds
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,60 @@ def normalize_model_name(model: str, preserve_dots: bool = False) -> str:
 def _sanitize_tool_id(tool_id: str) -> str:
     """Anthropic requires ids matching [a-zA-Z0-9_-]; replace the rest, never empty."""
     return (re.sub(r"[^a-zA-Z0-9_-]", "_", tool_id) if tool_id else "") or "tool_0"
+
+
+def _raw_tool_id(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _project_assistant_ids(m: dict[str, Any], ids: WireCallIds) -> dict[str, Any]:
+    """Issue wire ids for an assistant turn's calls; its stored ``tool_use`` blocks reuse the id
+    issued for the same call (k-th block with an id takes the k-th call with it)."""
+    issued: dict[str, list[str]] = {}
+
+    def issue(raw: str) -> str:
+        wire = ids.call(raw, [[raw]])
+        issued.setdefault(raw, []).append(wire)
+        return wire
+
+    changed = {}
+    calls = m.get("tool_calls")
+    if isinstance(calls, list) and calls:
+        new_calls = [tc if not isinstance(tc, dict) else {**tc, "id": issue(_raw_tool_id(tc.get("id")))} for tc in calls]
+        if any(new.get("id") != old.get("id") for new, old in zip(new_calls, calls) if isinstance(old, dict)):
+            changed["tool_calls"] = new_calls
+    blocks = m.get("anthropic_content_blocks")
+    if isinstance(blocks, list) and blocks:
+        new_blocks = []
+        for b in blocks:
+            if isinstance(b, dict) and b.get("type") == "tool_use":
+                raw = _raw_tool_id(b.get("id"))
+                wire = issued[raw].pop(0) if issued.get(raw) else ids.call(raw, [[raw]])
+                b = b if b.get("id") == wire else {**b, "id": wire}
+            new_blocks.append(b)
+        if any(new is not old for new, old in zip(new_blocks, blocks)):
+            changed["anthropic_content_blocks"] = new_blocks
+    return {**m, **changed} if changed else m
+
+
+def _project_tool_ids(messages: list[dict]) -> list[dict]:
+    """Rewrite tool ids to this request's wire ids (``providers.wire.ids``): valid for Anthropic,
+    unique across the request, each tool_result keyed on the call of the latest assistant turn it
+    names. A result that answers none gets an id of its own, so the orphan strip drops it. Copies
+    only the messages it changes."""
+    ids = WireCallIds(_sanitize_tool_id)
+    out = []
+    for m in messages:
+        role = m.get("role")
+        if role == "assistant":
+            ids.turn()
+            m = _project_assistant_ids(m, ids)
+        elif role == "tool":
+            raw = _raw_tool_id(m.get("tool_call_id"))
+            wire = ids.result([raw]) or ids.fresh(raw)
+            m = m if m.get("tool_call_id") == wire else {**m, "tool_call_id": wire}
+        out.append(m)
+    return out
 
 
 def _tool_use_block(tool_id: Any, name: Any, tool_input: Any) -> dict[str, Any]:
@@ -515,16 +570,22 @@ def _strip_orphaned_tool_blocks(result: list[dict[str, Any]]) -> None:
         if len(kept) != len(m["content"]) and _has_block_type(m["content"], _THINKING_TYPES):
             m["_thinking_signature_invalidated"] = True
         m["content"] = kept if kept else [_text_block("(tool call removed)")]
-    # Pass 2: tool_result whose tool_use no longer exists anywhere.
-    surviving_tool_use_ids: set = set()
-    for _, m in _assistant_block_lists(result):
-        surviving_tool_use_ids |= _block_ids(m["content"], "tool_use", "id")
-    for m in result:
+    # Pass 2: a tool_result stays only right after the assistant turn holding its tool_use, once.
+    for i, m in enumerate(result):
         if m.get("role") != "user" or not isinstance(m.get("content"), list):
             continue
-        new_content = [
-            b for b in m["content"] if _block_type(b) != "tool_result" or b.get("tool_use_id") in surviving_tool_use_ids
-        ]
+        prev = result[i - 1] if i else {}
+        unanswered = (
+            _block_ids(prev["content"], "tool_use", "id")
+            if prev.get("role") == "assistant" and isinstance(prev.get("content"), list) else set()
+        )
+        new_content = []
+        for b in m["content"]:
+            if _block_type(b) == "tool_result":
+                if b.get("tool_use_id") not in unanswered:
+                    continue
+                unanswered.discard(b.get("tool_use_id"))
+            new_content.append(b)
         if len(new_content) != len(m["content"]):
             m["content"] = new_content if new_content else [_text_block("(tool result removed)")]
 
@@ -561,10 +622,19 @@ def _merge_consecutive_roles(result: list[dict[str, Any]]) -> list[dict[str, Any
 def _keep_valid_thinking(content: list[Any], signature_dead: bool) -> list[Any]:
     """Keep valid signed Anthropic thinking, demoting readable unsigned/invalidated thinking.
     Preserved-thinking models apply this to historical turns too; older models apply it only
-    to the latest assistant turn."""
-    new_content = []
+    to the latest assistant turn.
+
+    Kept blocks stay in received order (interleaved thinking/tool_use included). A block demoted
+    from the leading thinking run lands right after that run: with thinking on, the API rejects a
+    final assistant message that does not start with a thinking block."""
+    new_content: list[Any] = []
+    demoted_from_prefix: list[Any] = []
+    in_prefix = True
     for b in content:
         if _block_type(b) not in _THINKING_TYPES:
+            if in_prefix:
+                new_content += demoted_from_prefix
+                in_prefix = False
             new_content.append(b)
             continue
         is_redacted = b.get("type") == "redacted_thinking"
@@ -572,8 +642,9 @@ def _keep_valid_thinking(content: list[Any], signature_dead: bool) -> list[Any]:
         if signed and not signature_dead:
             new_content.append(b)
         elif (signature_dead or not is_redacted) and b.get("thinking"):
-            new_content.append(_text_block(b["thinking"]))  # demote to plain text; dataless redacted dropped
-    return new_content
+            # Demote to plain text; dataless redacted blocks are dropped.
+            (demoted_from_prefix if in_prefix else new_content).append(_text_block(b["thinking"]))
+    return new_content + (demoted_from_prefix if in_prefix else [])
 
 
 def _current_tool_loop_start(result: list[dict[str, Any]]) -> int:
@@ -768,7 +839,7 @@ def convert_messages_to_anthropic(
     reasoning_content-derived blocks, which Kimi requires even when empty."""
     system = None
     result: list[dict[str, Any]] = []
-    for m in messages:
+    for m in _project_tool_ids(messages):
         role = m.get("role", "user")
         if role == "system":
             system = _convert_system_content(m.get("content", ""))

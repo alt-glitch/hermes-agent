@@ -43,10 +43,11 @@ from agent.request_compat import apply_stream_policy, request_compat_inputs, res
 # Never fingerprint a remote endpoint: Ollama-compat routes misidentify and 401 without a key (#89863).
 from agent.model_metadata import is_local_endpoint
 from agent.process_transport import waits_like_local
+from providers.wire.args import Complete as ArgsComplete, assemble as assemble_args
 from session_rules.turns import flatten_message_text
 from agent.message_metadata import PERSISTENCE_ONLY_MESSAGE_FIELDS, append_message, data_use_requirement, stamp_message_timestamp
 from agent.message_sanitization import (
-    _sanitize_messages_surrogates, _sanitize_surrogates, _repair_tool_call_arguments,
+    _sanitize_messages_surrogates, _sanitize_surrogates,
     normalize_finish_reason as _normalize_finish_reason, sanitize_outbound_kwargs, strip_images_for_rejecting_model,
 )
 from agent.reasoning_summaries import (append_streamed_reasoning_detail, redact_reasoning_fields,
@@ -3167,20 +3168,14 @@ class _StreamingCall(StreamingWaitMonitor):
             tc = tool_calls_acc[idx]
             arguments = tc["function"]["arguments"]
             if arguments and arguments.strip():
-                try:
-                    json.loads(arguments)
-                except json.JSONDecodeError:
-                    # A dropped stream is never repaired: closing its prefix yields valid
-                    # JSON that silently lacks every key and digit not yet streamed.
-                    if finish_reason is None:
-                        has_truncated_tool_args = True
-                    else:
-                        # Repair before flagging (GLM via Ollama); "{}" = unrepairable.
-                        repaired = _repair_tool_call_arguments(arguments, tc["function"]["name"] or "?")
-                        if repaired != "{}":
-                            arguments = repaired
-                        else:
-                            has_truncated_tool_args = True
+                # Only a call the provider finished may be repaired (some local servers drop a
+                # closing brace), and only without changing a value; a dropped stream or an
+                # output cap cut it, and closing a prefix runs it without its tail.
+                assembled = assemble_args(arguments, provider_finished=finish_reason not in (None, "length"))
+                if isinstance(assembled, ArgsComplete):
+                    arguments = assembled.text
+                else:
+                    has_truncated_tool_args = True
                 # Parseable JSON does not prove that a dropped stream completed its
                 # action. Treat degenerate argument loops as partial calls too.
                 # A provider-confirmed call may legitimately write repetitive data.

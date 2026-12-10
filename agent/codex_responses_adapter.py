@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Ty
 from agent.message_sanitization import coerce_tool_name, deterministic_call_id
 from agent.prompt_builder import DEFAULT_AGENT_IDENTITY
 from hermes_cli.route_identity import normalize_route_base_url
+from providers.wire.ids import WireCallIds
 from session_rules.turns import _SUMMARY_END_MARKER, is_compaction_summary_message
 
 logger = logging.getLogger(__name__)
@@ -597,38 +598,17 @@ def _replay_message_items(
     return replayed
 
 
-class _WireCallIds:
-    """Per-request wire ids for replayed tool pairs.
-
-    Stored call ids are minted per turn (``terminal:0``, ``terminal:1``…), so the same id recurs on
-    later turns of one session. Replayed verbatim, strict Responses validators reject the whole
-    request with 400 "Duplicate function_call_output for call_id" and every retry of the turn fails
-    identically (#102629, #111231). Every occurrence past the first gets a ``_dup<n>`` wire id; the
-    matching tool output pops the id its ``function_call`` was given, in call order, so pairs stay
-    intact and the stored history is untouched.
-    """
-
-    def __init__(self) -> None:
-        self._seen: dict[str, int] = {}
-        self._queue: dict[str, list[str]] = {}
-
-    def for_call(self, call_id: str) -> str:
-        base = _clamp_responses_call_id(call_id)
-        n = self._seen.get(base, 0)
-        self._seen[base] = n + 1
-        wire = base if n == 0 else _clamp_responses_call_id(f"{base}_dup{n}")
-        self._queue.setdefault(base, []).append(wire)
-        return wire
-
-    def for_output(self, call_id: str) -> str:
-        base = _clamp_responses_call_id(call_id)
-        queue = self._queue.get(base)
-        return queue.pop(0) if queue else base
+def _call_names(tc: dict[str, Any], call_id: str) -> tuple[set[str], set[str], set[str]]:
+    """A stored call's spellings by strength: as stored, composite parts and the resolved call id,
+    the legacy ``call_<fc suffix>`` form."""
+    stored = {v.strip() for v in (tc.get("id"), tc.get("call_id"), tc.get("response_item_id")) if _nonblank(v)}
+    embedded_call, embedded_item = _split_responses_tool_id(tc.get("id"))
+    items = {v.strip() for v in (embedded_item, tc.get("response_item_id")) if _nonblank(v)}
+    parts = {call_id} | items | ({embedded_call} if embedded_call else set())
+    return stored, parts, {c for c in map(_canonical_call_id_from_fc, items) if c}
 
 
-def _replay_tool_call_items(
-    msg: dict[str, Any], *, start_index: int, wire_ids: Optional[_WireCallIds] = None,
-) -> list[_ReplayItem]:
+def _replay_tool_call_items(msg: dict[str, Any], *, start_index: int, wire_ids: WireCallIds) -> list[_ReplayItem]:
     """Convert an assistant message's ``tool_calls`` into ``function_call`` items."""
     replayed: list[_ReplayItem] = []
     for tc in _as_list(msg.get("tool_calls")):
@@ -642,30 +622,32 @@ def _replay_tool_call_items(
         call_id = _resolve_call_id(tc.get("call_id"), tc.get("id"), fn_name, str(arguments), index, canonicalize_fc=True)
         replayed.append(_ReplayItem.from_stored(tc, {
             "type": "function_call",
-            "call_id": wire_ids.for_call(call_id) if wire_ids else _clamp_responses_call_id(call_id),
+            "call_id": wire_ids.call(call_id, _call_names(tc, call_id)),
             "name": coerce_tool_name(fn_name, fallback="fn"), "arguments": _coerce_arguments(arguments),
         }))
     return replayed
 
 
-def _tool_output_items(msg: dict[str, Any], *, wire_ids: Optional[_WireCallIds] = None) -> list[dict[str, Any]]:
-    """Convert a tool-role message to ``[function_call_output]`` (``[]`` if unpairable)."""
-    raw_tool_call_id = msg.get("tool_call_id")
-    call_id, tool_response_item_id = _split_responses_tool_id(raw_tool_call_id)
-    if not _nonblank(call_id):
-        # Legacy fc_-only ids canonicalize to the same ``call_<suffix>`` the
-        # assistant side synthesizes, so a >64-char pair clamps identically.
-        call_id = _canonical_call_id_from_fc(tool_response_item_id)
-        if call_id is None and _nonblank(raw_tool_call_id):
-            call_id = raw_tool_call_id.strip()
-    if not _nonblank(call_id):
-        return []
+def _tool_output_items(msg: dict[str, Any], *, wire_ids: WireCallIds) -> list[dict[str, Any]]:
+    """Convert a tool-role message to ``[function_call_output]`` keyed on the wire id of the call it
+    answers (``[]`` if it has no id, or names a call that already has its output)."""
+    raw = msg.get("tool_call_id")
+    raw = raw.strip() if isinstance(raw, str) else ""
+    call_id, item_id = _split_responses_tool_id(raw)
+    legacy = _canonical_call_id_from_fc(item_id)
+    wire = wire_ids.result([raw or None, call_id, item_id, legacy])
+    if wire is None:
+        # Not answering a call of the latest turn: keep the old derivation, unless that names a call
+        # whose output is already on the wire (a duplicate is a 400 on every retry).
+        derived = call_id or legacy or raw
+        if not derived or wire_ids.answered(derived):
+            return []
+        wire = _clamp_responses_call_id(derived)
     # ``output`` may be a string or an ``input_text``/``input_image`` array.
     tool_content = msg.get("content")
     is_parts = isinstance(tool_content, list)
     output_value: Any = (_chat_content_to_responses_parts(tool_content) or "") if is_parts else str(tool_content or "")
-    wire_call_id = wire_ids.for_output(call_id) if wire_ids else _clamp_responses_call_id(call_id)
-    return [{"type": "function_call_output", "call_id": wire_call_id, "output": output_value}]
+    return [{"type": "function_call_output", "call_id": wire, "output": output_value}]
 
 
 def _chat_messages_to_responses_input(
@@ -717,7 +699,7 @@ def _chat_messages_to_responses_input(
     # `function_call_output` wrapper) that no longer carries it (#90976).
     item_sources: list[Optional[dict[str, Any]]] = []
     seen_item_ids: set = set()
-    wire_ids = _WireCallIds()
+    wire_ids = WireCallIds(_clamp_responses_call_id)
     # The ChatGPT Codex backend rejects a role message whose ``content`` is a plain string with
     # ``{"detail": "Unsupported content type"}`` (400) — even a single user turn with no replay state
     # (#51512). It accepts only typed parts, so string text goes out as ``input_text``/``output_text``
@@ -747,6 +729,7 @@ def _chat_messages_to_responses_input(
         if role == "user":
             emit([_role_message_item(role, wire_content(content_parts or content_text))], msg)
             continue
+        wire_ids.turn()
         reasoning_items = [] if not replay_encrypted_reasoning else _replay_reasoning_items(
             msg, seen_item_ids=seen_item_ids, current_issuer_kind=current_issuer_kind,
             current_issuer_model=current_issuer_model, native_compaction_eligible=native_compaction_eligible,
