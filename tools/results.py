@@ -39,13 +39,11 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, NamedTuple
+from typing import Any, NamedTuple
 
 from agent.model_metadata import CHARS_PER_TOKEN
-# The one redactor every cut in this module runs first: registered exact values (vault, secret
-# sources). A surface with a wider policy (terminal output) passes its own to ``capped``.
-from agent.redaction.exact_stream import redact_exact_values as _redact_registered
 from hermes_constants import hermes_home_key
+from hermes_core.redact import Mode, RedactPolicy, Redacted, Redactor, cap
 from session_rules.media import PRUNED_SUBDIR, SPILLOVER_SUBDIR, archive_refs_in_text
 from tools.registry import _MAX_TOOL_ERROR_CHARS as _TOOL_ERROR_MAX_LEN, registry
 
@@ -231,40 +229,26 @@ def head_tail_split(budget: int) -> tuple[int, int]:
     return head, budget - head
 
 
-_CAPPED_KEY = object()
+def tool_output_redactor() -> Redactor:
+    """The redactor every cut in this module runs first: the current profile's registered values
+    (vault fills, secret sources), masked whether or not secret redaction is on. A surface with a
+    wider policy (terminal output) passes its own ``Redactor`` and ``Mode`` to ``capped``."""
+    from agent.redaction.exact_stream import _registered, _scope
+
+    return Redactor(RedactPolicy(enabled=False), _registered(*_scope()))
 
 
-@dataclass(frozen=True, slots=True)
-class Capped:
-    """Output a model or user sees: redacted whole by its surface's redactor, then cut to its limit
-    (head + notice + tail). ``capped()`` is the only constructor, so a cut never ran through an
-    unredacted secret: a fragment left by a cut matches no redaction pattern or registered value."""
-
-    text: str
-    total: int  # length of the redacted text before the cut
-    truncated: bool
-    _key: object = field(default=None, repr=False, compare=False)
-
-    def __post_init__(self) -> None:
-        if self._key is not _CAPPED_KEY:
-            raise TypeError("build a Capped with tools.results.capped()")
-
-
-def capped(text: str, limit: int, *, label: str = "OUTPUT",
-           redact: Callable[[str], str] = _redact_registered) -> Capped:
-    """*text* redacted by *redact*, then cut to *limit* characters: the kept text is exactly *limit*
-    long and the truncation notice rides on top."""
-    shown = redact(text)
-    if len(shown) <= limit:
-        return Capped(shown, len(shown), False, _CAPPED_KEY)
-    head, tail = head_tail_split(limit)
-    notice = truncation_notice(len(shown) - head - tail, len(shown), label=label)
-    return Capped(shown[:head] + notice + shown[len(shown) - tail:], len(shown), True, _CAPPED_KEY)
+def capped(text: str, limit: int, *, label: str = "OUTPUT", redactor: Redactor | None = None,
+           mode: Mode = Mode()) -> Redacted:
+    """*text* redacted whole, then cut to *limit* characters (head + notice + tail). ``cap`` takes only
+    ``Redacted`` text, so no cut can run through an unredacted secret: a fragment left by a cut
+    matches no redaction pattern or registered value."""
+    return cap((redactor or tool_output_redactor()).redact(text, mode), limit, label=label, head_ratio=HEAD_RATIO)
 
 
 def truncate_head_tail(text: str, max_chars: int, *, label: str = "OUTPUT") -> str:
-    """``capped`` under the registered-values redactor, as text."""
-    return capped(text, max_chars, label=label).text
+    """``capped`` under the registered-values redactor, as plain text."""
+    return str(capped(text, max_chars, label=label))
 
 
 # --- Storage ---
@@ -1019,8 +1003,9 @@ def maybe_persist_tool_result(content: str, tool_name: str, tool_use_id: str, en
     persisted_content = page.content
     filename = _safe_result_filename(tool_use_id)
     # The preview is a cut: it is taken from the redacted text, never from the raw one.
-    shown = page._replace(text=_redact_registered(page.text), lead=_redact_registered(page.lead),
-                          trail=_redact_registered(page.trail))
+    redactor = tool_output_redactor()
+    shown = page._replace(text=str(redactor.redact(page.text)), lead=str(redactor.redact(page.lead)),
+                          trail=str(redactor.redact(page.trail)))
     preview, has_more = _head_tail_preview(shown, config.preview_size) or generate_preview(
         shown.content, max_chars=config.preview_size)
 

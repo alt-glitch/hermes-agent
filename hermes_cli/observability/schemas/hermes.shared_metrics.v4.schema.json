@@ -3655,6 +3655,8 @@
               "enum": [
                 "bot_room",
                 "browser",
+                "browser-cdp",
+                "browser-use",
                 "catalog",
                 "clarify",
                 "code_execution",
@@ -5631,6 +5633,7 @@
                 "kanban_list",
                 "kanban_request_changes",
                 "kanban_request_review",
+                "kanban_schedule",
                 "kanban_show",
                 "kanban_unblock",
                 "manage_catalog",

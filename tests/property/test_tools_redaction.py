@@ -7,8 +7,8 @@ registered value matches any more. Every cut in ``tools.results`` takes text its
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from agent.redact import redact_terminal_output
 from agent.redact_vault_values import clear_vault_redaction_values, register_vault_redaction_value
+from hermes_core.redact import Mode, RedactPolicy, Redactor, Source
 from tools.results import (
     DEFAULT_PREVIEW_SIZE_CHARS,
     capped,
@@ -39,8 +39,12 @@ def _straddling(secret: str, side: str, cut: int, limit: int, sep: str) -> str:
     return "y " * (limit * 2) + sep + secret + " " * (tail - cut)
 
 
+_TERMINAL = Redactor(RedactPolicy())
+_TERMINAL_MODE = Mode(Source.TERMINAL, force=True)
+
+
 def _terminal_policy(text: str) -> str:
-    return redact_terminal_output(text, "cat notes.txt", force=True)
+    return _TERMINAL.redact(text, _TERMINAL_MODE)
 
 
 @settings(max_examples=400, deadline=None)
@@ -53,11 +57,13 @@ def test_capped_output_never_holds_a_fragment_of_a_masked_secret(kind, side, cut
     cut = 1 + cut % (len(secret) - 1)
     text = _straddling(secret, side, cut, limit, sep)
     assert not _leaks(_terminal_policy(text), secret)
-    out = capped(text, limit, redact=_terminal_policy)
-    assert out.truncated and not _leaks(out.text, secret)
+    out = capped(text, limit, redactor=_TERMINAL, mode=_TERMINAL_MODE)
+    assert "TRUNCATED" in out and not _leaks(out, secret)
 
 
-_registered_value = st.text(st.characters(codec="ascii", categories=("L", "N")), min_size=12, max_size=80)
+# Upper-case hex: no 8-character run of it can occur in the fixed English of the spill message, so
+# a fragment found in the output came from the value.
+_registered_value = st.text("0123456789ABCDEF", min_size=12, max_size=80)
 
 
 @settings(max_examples=300, deadline=None)
