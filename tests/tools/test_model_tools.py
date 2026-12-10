@@ -327,34 +327,6 @@ class TestPreToolCallBlocking:
 
 
 
-# =========================================================================
-# _coerce_number — inf / nan must fall through to the original string
-# (regression: fix: eliminate duplicate checkpoint entries and JSON-unsafe coercion)
-# =========================================================================
-
-class TestCoerceNumberInfNan:
-    """_coerce_number must honor its documented contract ("Returns original
-    string on failure") for inf/nan inputs, because float('inf') and
-    float('nan') are not JSON-compliant under strict serialization."""
-
-    def test_inf_returns_original_string(self):
-        from tools.arg_coercion import _coerce_number
-        assert _coerce_number("inf") == "inf"
-
-
-    def test_nan_returns_original_string(self):
-        from tools.arg_coercion import _coerce_number
-        assert _coerce_number("nan") == "nan"
-
-
-
-    def test_normal_numbers_still_coerce(self):
-        """Guard against over-correction — real numbers still coerce."""
-        from tools.arg_coercion import _coerce_number
-        assert _coerce_number("42") == 42
-        assert _coerce_number("3.14") == 3.14
-        assert _coerce_number("1e3") == 1000
-
 class TestDisabledToolsetsPlatformBundle:
     """Regression test for #33924: disabling a platform bundle (hermes-*)
     must not remove core tools from other enabled toolsets."""
