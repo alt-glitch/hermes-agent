@@ -5,6 +5,7 @@ from hermes.cli.spec import A, C, S, T
 NODES = (
     C(('sessions',),
       config_free=True,
+      handler='hermes.cli.commands.sessions:main',
       help='Manage session history (list, rename, export, prune, delete)',
       description='View and manage the SQLite session store; with no subcommand, pick a recent conversation to resume (prints the list when not on a terminal)',
       arguments=(
@@ -12,6 +13,7 @@ NODES = (
     )),
     C(('sessions', 'list'),
       config_free=True,
+      handler='hermes.cli.commands.sessions:list_sessions',
       help='List recent sessions',
       arguments=(
         A('--source', help='Filter by source (cli, telegram, discord, etc.)'),
@@ -206,6 +208,7 @@ NODES = (
     )),
     C(('sessions', 'stats'),
       config_free=True,
+      handler='hermes.cli.commands.sessions:stats',
       help='Show session store statistics'),
     C(('sessions', 'rename'),
       help="Set or change a session's title",
