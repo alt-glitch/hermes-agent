@@ -1,0 +1,154 @@
+"""`Transcript`: the only owner of the rule that every tool call gets exactly one result.
+
+Messages are append-only, in the wire (and persisted) shape, so every request repeats the one
+before it byte for byte. While a round of tool calls is open only that round's results may be
+appended, each call once. `close_open` is the turn's one exit for open calls: a call that never
+started gets a "not run" result, a call that started gets "outcome unknown", whatever the exit
+path was. A result that arrives after that is refused (formal/turn_tool_pairing, design rule).
+"""
+from __future__ import annotations
+
+import enum
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from hermes_agent.model.types import AssistantTurn
+from hermes_agent.tools.types import Status, ToolCall, ToolOutcome
+
+
+class IllegalAppend(Exception):
+    """An append that would break pairing or alternation. A bug in the caller, never repaired."""
+
+
+class CallState(enum.Enum):
+    PENDING = "pending"
+    STARTED = "started"
+    ANSWERED = "answered"
+
+
+@dataclass(slots=True)
+class _Round:
+    calls: tuple[ToolCall, ...]
+    state: dict[str, CallState] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.state = {call.id: CallState.PENDING for call in self.calls}
+
+    def open_ids(self) -> tuple[str, ...]:
+        return tuple(call.id for call in self.calls if self.state[call.id] is not CallState.ANSWERED)
+
+
+# What the model is told about a call the turn closed. Chosen by the call's state, never by
+# the exit path: "not run" is true only for a tool that never started.
+SYNTHETIC = {
+    CallState.PENDING: (Status.NOT_RUN, "[Tool not run: the turn ended before {name} started ({reason})]"),
+    CallState.STARTED: (Status.OUTCOME_UNKNOWN,
+                        "[Tool outcome unknown: {name} started but the turn ended before it returned ({reason})]"),
+}
+
+@dataclass(frozen=True, slots=True)
+class RowMeta:
+    """What a store needs beside the wire row: the call a tool row answers, how it ended, and
+    the reply's finish reason."""
+
+    call: ToolCall | None = None
+    status: Status | None = None
+    finish: str | None = None
+
+
+# Called with each appended row before the next request can see it: a row is stored before
+# anything acts on it.
+Sink = Callable[[Mapping[str, Any], RowMeta], None]
+
+
+class Transcript:
+    def __init__(self, system: str, sink: Sink | None = None) -> None:
+        self.system = system
+        self._messages: list[dict[str, Any]] = []
+        self._round: _Round | None = None
+        self._sink = sink
+
+    @property
+    def messages(self) -> tuple[Mapping[str, Any], ...]:
+        return tuple(self._messages)
+
+    def wire(self) -> tuple[Mapping[str, Any], ...]:
+        """The request messages: system first, then every row as appended."""
+        return ({"role": "system", "content": self.system}, *self._messages)
+
+    def pending(self) -> tuple[str, ...]:
+        return self._round.open_ids() if self._round else ()
+
+    def append_user(self, text: str) -> None:
+        if self.pending():
+            raise IllegalAppend("a user message cannot follow unanswered tool calls")
+        self._append({"role": "user", "content": text}, RowMeta())
+
+    def append_assistant(self, turn: AssistantTurn) -> tuple[ToolCall, ...]:
+        """Store the reply; its tool calls open a round. Returns the calls to run."""
+        if self.pending():
+            raise IllegalAppend("an assistant message cannot follow unanswered tool calls")
+        if len({call.id for call in turn.tool_calls}) != len(turn.tool_calls):
+            raise IllegalAppend("tool call ids must be unique within a reply")
+        message: dict[str, Any] = {"role": "assistant", "content": turn.text}
+        if turn.tool_calls:
+            message["tool_calls"] = [{"id": call.id, "type": "function",
+                                      "function": {"name": call.name, "arguments": call.arguments}}
+                                     for call in turn.tool_calls]
+        # The round opens before the row is stored: if storing fails, the turn's exit still
+        # finds the calls open and answers each one.
+        self._round = _Round(turn.tool_calls) if turn.tool_calls else None
+        self._append(message, RowMeta(finish=turn.finish.value))
+        return turn.tool_calls
+
+    def start(self, call_id: str) -> None:
+        self._call_state(call_id, CallState.PENDING)
+        assert self._round is not None
+        self._round.state[call_id] = CallState.STARTED
+
+    def add_result(self, call_id: str, outcome: ToolOutcome) -> bool:
+        """Answer an open call. False (and nothing appended) when the call is already answered
+        or not in the open round: a late result replaces nothing."""
+        if self._round is None or self._round.state.get(call_id) in (None, CallState.ANSWERED):
+            return False
+        call = next(c for c in self._round.calls if c.id == call_id)
+        self._round.state[call_id] = CallState.ANSWERED
+        # The old wire put tool_call_id before content on the unknown-tool row only; kept so the
+        # bytes a provider caches stay identical across the two trees.
+        if outcome.status is Status.UNKNOWN_TOOL:
+            row = {"role": "tool", "tool_call_id": call_id, "content": outcome.content}
+        else:
+            row = {"role": "tool", "content": outcome.content, "tool_call_id": call_id}
+        self._append(row, RowMeta(call=call, status=outcome.status))
+        if not self._round.open_ids():
+            self._round = None
+        return True
+
+    def close_open(self, reason: str) -> tuple[str, ...]:
+        """Answer every open call from its own state; idempotent. Returns the closed ids."""
+        if self._round is None:
+            return ()
+        closed, failure = [], None
+        for call in self._round.calls:
+            state = self._round.state[call.id]
+            if state is CallState.ANSWERED:
+                continue
+            status, template = SYNTHETIC[state]
+            try:
+                self.add_result(call.id, ToolOutcome(template.format(name=call.name, reason=reason), status))
+            except Exception as error:  # the row is in memory; storing it failed. Close the rest first.
+                failure = failure or error
+            closed.append(call.id)
+        if failure is not None:
+            raise failure
+        return tuple(closed)
+
+    def _call_state(self, call_id: str, expected: CallState) -> None:
+        if self._round is None or self._round.state.get(call_id) is not expected:
+            raise IllegalAppend(f"call {call_id} is not {expected.value} in the open round")
+
+    def _append(self, message: dict[str, Any], meta: RowMeta) -> None:
+        self._messages.append(message)
+        if self._sink is not None:
+            self._sink(message, meta)

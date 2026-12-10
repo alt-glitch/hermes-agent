@@ -1,0 +1,108 @@
+"""Sessions and their messages in `state.db`, on the schema the old store writes (v36).
+
+Both trees share the file while both exist, so a fresh file starts exactly as the old store
+starts one (schema text, version row, provenance and "already done" markers), and rows carry
+what the old readers need to list and resume them. Triggers in the schema fill the derived
+columns (message uids, display order, lineage, full-text index).
+"""
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import sqlite3
+import uuid
+from pathlib import Path
+
+from hermes_agent.store.db import SCHEMA_VERSION, Database
+from hermes_agent.store.records import MessageRecord, SessionRecord, UsageDelta
+
+FTS_STORAGE_VERSION = 3
+
+
+def open_state(home_path: Path) -> Database:
+    return Database.open(home_path / "state.db", "state.sql", _init_state)
+
+
+def _init_state(conn: sqlite3.Connection) -> None:
+    """What the old store writes into a fresh file: a fresh store has no legacy rows to
+    backfill or repair, so those markers start done."""
+    generation = uuid.uuid4().hex
+    conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
+    conn.executemany("INSERT OR IGNORE INTO state_meta (key, value) VALUES (?, ?)", [
+        ("store_instance_id", str(uuid.uuid4())),
+        ("store_created_at_utc", datetime.datetime.now(datetime.UTC).isoformat()),
+        ("message_uid_backfill", "1"),
+        ("legacy_refusal_repair", "1"),
+        ("fts_storage_version", str(FTS_STORAGE_VERSION)),
+        ("db_file_generation", generation),
+    ])
+    conn.execute(f"PRAGMA application_id={(int(generation[:8], 16) & 0x7FFFFFFF) or 1}")
+
+
+def text_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class SessionStore:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    def create(self, record: SessionRecord) -> None:
+        prompt_hash, tools_hash = text_hash(record.system_prompt), text_hash(record.tool_surface)
+
+        def insert(conn: sqlite3.Connection) -> None:
+            conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
+                             [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
+            conn.execute(
+                "INSERT INTO sessions (id, source, created_source, user_id, model, model_config, system_prompt_hash,"
+                " started_at, cwd, billing_provider, billing_base_url, profile_name, tool_names, last_activity_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (record.id, record.source, record.source, record.user_id, record.model,
+                 json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
+                 record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
+                 record.profile_name, tools_hash, record.started_at))
+
+        self.db.write(insert)
+
+    def append(self, session_id: str, message: MessageRecord) -> int:
+        calls = json.dumps([dict(call) for call in message.tool_calls]) if message.tool_calls else None
+
+        def insert(conn: sqlite3.Connection) -> int:
+            cursor = conn.execute(
+                "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
+                " finish_reason, reasoning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (session_id, message.role, message.content, message.tool_call_id, calls, message.tool_name,
+                 message.timestamp, message.finish_reason, message.reasoning))
+            conn.execute("UPDATE sessions SET message_count = message_count + 1,"
+                         " tool_call_count = tool_call_count + ?, last_activity_at = ? WHERE id = ?",
+                         (len(message.tool_calls), message.timestamp, session_id))
+            return int(cursor.lastrowid or 0)
+
+        return self.db.write(insert)
+
+    def add_usage(self, session_id: str, delta: UsageDelta) -> None:
+        self.db.write(lambda conn: conn.execute(
+            "UPDATE sessions SET api_call_count = api_call_count + ?, input_tokens = input_tokens + ?,"
+            " output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,"
+            " reasoning_tokens = reasoning_tokens + ? WHERE id = ?",
+            (delta.api_calls, delta.input_tokens, delta.output_tokens, delta.cache_read_tokens,
+             delta.reasoning_tokens, session_id)))
+
+    def stored_prefix(self, session_id: str) -> tuple[str, str] | None:
+        """The pinned (system prompt, tools[] document) of a session, byte for byte."""
+        def query(conn: sqlite3.Connection) -> tuple[str, str] | None:
+            row = conn.execute(
+                "SELECT p.prompt, t.prompt FROM sessions s JOIN system_prompts p ON p.hash = s.system_prompt_hash"
+                " JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
+            return (row[0], row[1]) if row else None
+
+        return self.db.read(query)
+
+    def messages(self, session_id: str) -> list[MessageRecord]:
+        rows = self.db.read(lambda conn: conn.execute(
+            "SELECT role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning"
+            " FROM messages WHERE session_id = ? AND active = 1 ORDER BY id", (session_id,)).fetchall())
+        return [MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name,
+                              finish, reasoning)
+                for role, content, timestamp, calls, call_id, name, finish, reasoning in rows]
