@@ -33,7 +33,7 @@ from hermes.tools.types import ConversationState, ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 SDKS = "/home/dev/workspaces/_refs/tmp/tools3/media/sdk"
-HOSTS = ("queue.fal.run", "api.x.ai")
+HOSTS = ("queue.fal.run", "api.x.ai", "openrouter.ai")
 
 RENDER = r'''
 import json, os, sys, time
@@ -181,6 +181,13 @@ CASES: list[dict[str, Any]] = [
      "config": "image_gen:\n  provider: meta-ai\n", "args": {"prompt": "a fox"}},
     {"name": "xai", "env": {"XAI_API_KEY": "xai-k"}, "config": "image_gen:\n  provider: xai\n",
      "args": {"prompt": "a fox", "aspect_ratio": "landscape"}},
+    {"name": "openrouter", "env": {"OPENROUTER_API_KEY": "or-k"}, "config": "image_gen:\n  provider: openrouter\n",
+     "args": {"prompt": "a fox", "aspect_ratio": "portrait"}},
+    {"name": "openrouter-fallback", "env": {"OPENROUTER_API_KEY": "or-k"}, "or_first_fails": True,
+     "config": "image_gen:\n  provider: openrouter\n", "args": {"prompt": "a fox"}},
+    {"name": "openrouter-model", "env": {"OPENROUTER_API_KEY": "or-k"},
+     "config": "image_gen:\n  provider: openrouter\n  model: google/gemini-3-pro-image\n",
+     "args": {"prompt": "a fox", "image_url": "{png}"}},
     {"name": "unknown-provider", "env": {}, "config": "image_gen:\n  provider: nosuch\n", "args": {"prompt": "x"}},
 ]
 
@@ -224,8 +231,16 @@ def test_generation_matches_main(case: dict[str, Any], tmp_path: Path) -> None:
         answer = _fal_routes(stand, "/queue.fal.run")["answer"]
         gateway = _fal_routes(stand, "/gw")["answer"]
         b64 = Reply({"created": 0, "data": [{"b64_json": PNG_B64}]})
+        chat = Reply({"choices": [{"message": {"role": "assistant", "content": "", "images": [
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + PNG_B64}}]}}]})
+
+        def chat_reply(r: Recorded) -> Reply:
+            if case.get("or_first_fails") and r.json().get("model") == "openai/gpt-5.4-image-2":
+                return Reply({"error": {"message": "No endpoints found for openai/gpt-5.4-image-2", "code": 404}}, 404)
+            return chat
         stand.fallback = lambda r: (answer(r) if r.host == "queue.fal.run" else gateway(r) if r.host == "gw" else
-                                    b64 if r.path.endswith(("/images/generations", "/images/edits")) else None)
+                                    b64 if r.path.endswith(("/images/generations", "/images/edits")) else
+                                    chat_reply(r) if r.path.endswith("/chat/completions") else None)
         args, env = _fill(case["args"], stand, png), _fill(case["env"], stand, png)
         theirs = _run_main(GENERATE, {"args": args}, tmp_path / "m" / "home",
                            {**env, "STANDIN": stand.url, "STANDIN_HOSTS": ",".join(HOSTS)}

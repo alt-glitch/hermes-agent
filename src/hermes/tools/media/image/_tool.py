@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-from hermes.tools.media.image import _fal
+from hermes.tools.media.image import _fal, _openrouter
 from hermes.tools.media.image._providers import PROVIDERS, Request
 from hermes.tools.net import DIRECT, Endpoints, Http
 from hermes.tools.specs import _host
@@ -34,7 +34,8 @@ NO_BACKEND = (
     "  1. Get a free API key at https://fal.ai and set FAL_KEY=<your-key> (then restart the session)\n"
     "  3. Configure a different image_gen provider via `hermes tools` → Image Generation (run `hermes plugins list` "
     "to see installed backends)")
-_NOT_BUILT = frozenset({"openrouter", "nous-portal", "krea", "openai-codex"})
+_NOT_BUILT = frozenset({"krea", "openai-codex"})
+_KREA = frozenset({"krea-3", "krea-2-medium", "krea-2-large", "krea-2-medium-turbo"})
 
 
 def _provider_error(error: str, error_type: str) -> str:
@@ -79,17 +80,21 @@ def generate_with(args: Mapping[str, Any], ctx: ToolContext, endpoints: Endpoint
     section = ctx.config.get("image_gen")
     selection = _caps.Selection.read(section if isinstance(section, Mapping) else {})
     provider = selection.provider
+    request = Request(str(prompt).strip(), _aspect(args.get("aspect_ratio")), tuple(sources), selection.model)
+    if provider == "openrouter" or (provider == "nous" and selection.model and selection.model not in _KREA
+                                    and selection.model not in _caps.catalog()["fal_models"]):
+        return json.dumps(_openrouter.generate(ctx, request, provider, endpoints))  # the Portal: its own ids
     if provider not in (None, "fal", "nous"):
         run = PROVIDERS.get(provider)
         if run is None:
             if provider in _NOT_BUILT:
                 return _provider_error(f"image_gen.provider='{provider}' is not served by this build yet. Pick FAL, "
-                                       "OpenAI, xAI, DeepInfra or Meta via `hermes tools` → Image Generation.",
+                                       "OpenAI, xAI, DeepInfra, Meta, OpenRouter or the Nous Portal via `hermes "
+                                       "tools` → Image Generation.",
                                        "provider_not_registered")
             return _provider_error(f"image_gen.provider='{provider}' is set but no plugin registered that name. Run "
                                    "`hermes plugins list` to see available image gen backends.",
                                    "provider_not_registered")
-        request = Request(str(prompt).strip(), _aspect(args.get("aspect_ratio")), tuple(sources), selection.model)
         return json.dumps(run(ctx, request, endpoints))
     upscale = args.get("upscale")
     return generate_fal(ctx, selection, str(prompt), args.get("aspect_ratio", "landscape"), sources,
