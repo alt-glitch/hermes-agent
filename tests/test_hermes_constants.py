@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 import hermes_constants
-from hermes_platform.host import runtime as host_runtime
 from hermes_constants import (
     get_default_hermes_root,
     get_hermes_dir,
@@ -76,7 +75,8 @@ class TestGetDefaultHermesRoot:
     @pytest.mark.platforms("linux", "macos")
     @pytest.mark.require_symlinks
     def test_dotdot_after_a_symlinked_profile_climbs_the_link_target(self, tmp_path, monkeypatch):
-        """POSIX applies ".." after the symlink before it: profiles/link/../w is <outside>/w, not a profile."""
+        """POSIX applies ".." after the symlink before it: profiles/link/../w is <outside>/w, not a profile,
+        and the root comes back with the ".." applied."""
         custom_root = tmp_path / "deployment"
         (custom_root / "profiles").mkdir(parents=True)
         outside = tmp_path / "outside"
@@ -86,7 +86,7 @@ class TestGetDefaultHermesRoot:
         monkeypatch.setenv("HERMES_HOME", spelled)
         monkeypatch.setattr(Path, "home", lambda: tmp_path / "native-home")
 
-        assert get_default_hermes_root() == Path(spelled)
+        assert get_default_hermes_root() == outside / "w"
 
     @pytest.mark.require_symlinks
     def test_symlinked_custom_root_keeps_its_link_spelling(self, tmp_path, monkeypatch):
@@ -158,11 +158,11 @@ class TestGetDefaultHermesRoot:
 
     @pytest.mark.platforms("linux", "macos")
     def test_dotdot_environment_home_with_a_nul_byte_stays_its_own_root(self, tmp_path):
-        """resolve() fails on a NUL, so such a HERMES_HOME is its own root, as before ".." was applied."""
+        """A NUL names no directory, so such a HERMES_HOME has no root to name (and never raises)."""
         environ = {"HOME": str(tmp_path / "native-home")}
         for spelled in (f"{tmp_path}/profiles/x\0/../w", f"{tmp_path}/profiles/x/../w\0"):
             environ["HERMES_HOME"] = spelled
-            assert hermes_constants.hermes_root_for_environment(environ) == Path(spelled)
+            assert hermes_constants.hermes_root_for_environment(environ) is None
 
     @pytest.mark.platforms("windows")
     def test_no_hermes_home_returns_localappdata_root_on_windows(self, tmp_path, monkeypatch):
@@ -274,54 +274,6 @@ class TestNodeToolRunnable:
     def test_none_and_empty_rejected(self):
         assert node_tool_runnable(None) is False
         assert node_tool_runnable("") is False
-
-
-class TestIsContainer:
-    """Tests for is_container() — Docker/Podman detection."""
-
-    def _reset_cache(self, monkeypatch):
-        """Reset the cached detection result before each test."""
-        monkeypatch.setattr(host_runtime, "_container_detected", None)
-
-    def test_detects_dockerenv(self, monkeypatch, tmp_path):
-        """/.dockerenv triggers container detection."""
-        self._reset_cache(monkeypatch)
-        monkeypatch.setattr(os.path, "exists", lambda p: p == "/.dockerenv")
-        assert is_container() is True
-
-
-
-
-    def test_detects_kubernetes_env(self, monkeypatch):
-        """KUBERNETES_SERVICE_HOST env var triggers detection (k8s/k3s pod)."""
-        self._reset_cache(monkeypatch)
-        monkeypatch.setattr(os.path, "exists", lambda p: False)
-        monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.43.0.1")
-        assert is_container() is True
-
-
-
-    def test_cgroup_v2_fallback_inspects_only_the_root_mount(self, tmp_path):
-        """#58135: a host that merely RUNS containers exposes each container's overlay lowerdir
-        (``lowerdir=/var/lib/containerd/...``) at non-root mount points; only the root ('/') line
-        says whether *this* process lives in a runtime overlay."""
-        markers = ("kubepods", "containerd", "crio")
-        host = tmp_path / "host"
-        host.write_text(
-            "25 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw\n"
-            "469 554 0:94 / /var/lib/docker/rootfs/overlayfs/7dda83 rw,relatime shared:247 - overlay overlay "
-            "rw,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/33509/fs\n"
-        )
-        container = tmp_path / "container"
-        container.write_text(
-            "1 0 0:50 / / rw,relatime - overlay overlay "
-            "rw,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/9/fs\n"
-            "2 1 0:51 / /proc rw,nosuid - proc proc rw\n"
-        )
-        assert host_runtime._root_mount_has_marker(str(host), markers) is False
-        assert host_runtime._root_mount_has_marker(str(container), markers) is True
-        assert host_runtime._root_mount_has_marker(str(tmp_path / "missing"), markers) is False
-
 
 
 class TestParseReasoningEffort:

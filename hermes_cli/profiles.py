@@ -1,6 +1,7 @@
 """Profile management for multiple isolated Hermes instances."""
 
 import contextlib
+from collections import ChainMap
 import json
 import logging
 import os
@@ -35,6 +36,7 @@ from hermes_cli.config_backend import (
     config_cache_version, config_cache_version_or_none, config_exists, require_file_tooling)
 from hermes_cli.profiles_cache import _PROFILE_FILE_CACHE, _cached_profile_read, json_safe_dumps
 from hermes_cli._startup_fast import project_root_str
+from hermes_core import home as _core_home
 
 logger = logging.getLogger(__name__)
 
@@ -278,7 +280,7 @@ _DEFAULT_EXPORT_INCLUDE_ROOT = frozenset({
 })
 
 # Names that cannot be used as profile aliases
-_RESERVED_NAMES = frozenset({"hermes", "default", "test", "tmp", "root", "sudo"})
+_RESERVED_NAMES = _core_home.RESERVED_NAMES
 
 # Hermes subcommands that cannot be used as profile names/aliases
 _HERMES_SUBCOMMANDS = frozenset({
@@ -347,54 +349,27 @@ def _profile_exists_error(canon: str, profile_dir: Path | None = None) -> FileEx
         "see all profiles with `hermes profile list`, or choose a different name."))
 
 
-_PROFILE_NAME_RULE = (
-    "Use lowercase letters, numbers, '-' or '_', starting with a letter or number, "
-    "up to 64 characters"
-)
-
-
-def _suggest_profile_name(name: str) -> str:
-    """Best-effort valid id derived from *name* (``'My Work'`` -> ``'my-work'``); ``my-work`` if nothing usable."""
-    candidate = re.sub(r"[^a-z0-9_-]+", "-", name.strip().lower()).strip("-_")[:64]
-    return candidate if _PROFILE_ID_RE.match(candidate) else "my-work"
+_PROFILE_NAME_RULE = _core_home.NAME_RULE
+_suggest_profile_name = _core_home.suggest_name
 
 
 def _invalid_profile_name_error(name: str) -> ValueError:
-    suggestion = _suggest_profile_name(name)
-    return ValueError(
-        f"{name!r} is not a valid profile name. {_PROFILE_NAME_RULE} (for example: {suggestion}). "
-        f"Then run `hermes profile create {suggestion}`."
-    )
+    return _core_home.InvalidProfileName(name)
 
 
 # Validation
 
 def normalize_profile_name(name: str) -> str:
-    """Canonical profile id used on disk and in ``-p`` argv: lowercase, ``default`` matched
-    case-insensitively. Dashboards/tools may pass title-cased labels — normalize before
-    validation, assignment, and subprocess spawn.
-
-    Named profiles are stored lowercase under ``profiles/<id>/``. The special
-    alias ``default`` is matched case-insensitively (``Default`` → ``default``).
-    Dashboards and tools may pass title-cased display labels; normalize before
-    validation, assignment, and subprocess spawn (see issue #18498).
-
-    Raises ``ValueError`` for non-string input: a numeric profile id (e.g. a
-    DB row id or a falsy sentinel) silently coerced via ``str()`` becomes a
-    real on-disk profile directory (``profiles/0/``, #88842). Callers that
-    hold a numeric id must resolve it to an actual profile name first.
-    """
-    if not isinstance(name, str):
-        raise ValueError(
-            "profile name must be a string, got "
-            f"{type(name).__name__}: {name!r}"
-        )
-    stripped = name.strip()
-    if not stripped:
-        raise ValueError("profile name cannot be empty")
-    if stripped.casefold() == "default":
-        return "default"
-    return stripped.lower()
+    """Canonical profile id (``hermes_core.home.ProfileId.parse``): stripped and lowercased, so a
+    dashboard's title-cased label names the same profile (#18498). Raises ``ValueError`` for
+    non-string or empty input (#88842); any other text that is not a valid id comes back stripped
+    and lowercased for :func:`validate_profile_name` or :func:`get_profile_dir` to refuse."""
+    try:
+        return _core_home.ProfileId.parse(name).name
+    except _core_home.InvalidProfileName:
+        if not isinstance(name, str) or not name.strip():
+            raise
+        return name.strip().lower()
 
 
 def validate_profile_name(name: str) -> None:
@@ -407,7 +382,7 @@ def validate_profile_name(name: str) -> None:
     """
     if name == "default":
         return  # special alias for ~/.hermes
-    if not _PROFILE_ID_RE.match(name):
+    if _core_home.ProfileId.entry(name) is None:
         raise _invalid_profile_name_error(name)
     if name in _RESERVED_NAMES:
         raise ValueError(
@@ -442,29 +417,19 @@ def _existing_profile_dir(name: str) -> tuple[str, Path]:
 
 def get_profile_dir(name: str) -> Path:
     """Resolve a profile name to its HERMES_HOME directory."""
-    canon = normalize_profile_name(name)
-    if canon == "default":
-        return _get_default_hermes_home()
-    # The name becomes a path component under profiles/; refuse anything that
-    # is not a valid profile id so every caller (WS params, /p/<profile>/
-    # prefixes, tool args) fails closed instead of escaping the root. The
-    # regex only, not _RESERVED_NAMES: a pre-reserved-list dir like
-    # profiles/hermes may still exist and must keep resolving.
-    if not _PROFILE_ID_RE.match(canon):
-        raise _invalid_profile_name_error(canon)
-    return _get_profiles_root() / canon
+    # Not _RESERVED_NAMES: a pre-reserved-list dir like profiles/hermes may still exist and resolve.
+    profile = _core_home.ProfileId.parse(name)
+    return _get_default_hermes_home() if profile.is_default else _get_profiles_root() / profile.name
 
 
 def profile_exists(name: str) -> bool:
     """Check whether a live (non-tombstoned) profile directory exists."""
     try:
-        canon = normalize_profile_name(name)
-        profile_dir = get_profile_dir(canon)
+        profile = _core_home.ProfileId.parse(name)
     except ValueError:
         return False
-    if canon == "default":
-        return True
-    return named_profile_is_live(profile_dir)
+    return profile.is_default or (
+        _core_home.ProfileStore(_get_profiles_root().parent).state(profile) is _core_home.ProfileState.LIVE)
 
 
 def profile_matches_home(name: str, home: Path | None = None) -> bool:
@@ -493,20 +458,15 @@ def _iter_named_profile_dirs(*, incomplete_only: bool = False) -> list[Path]:
     Incomplete deletes are shown only as recovery notices (CLI list, unfinished_deletes), never served.
     A named profile's process denied the profiles folder (a backend a plugin runs elsewhere) sees
     only its own, and none in the recovery list; any other process gets the error."""
-    eligible = named_profile_delete_incomplete if incomplete_only else named_profile_is_live
-    profiles_root = _get_profiles_root()
+    state = _core_home.ProfileState
+    store = _core_home.ProfileStore(_get_profiles_root().parent)
     try:
-        if not profiles_root.is_dir():
-            return []
-        entries = sorted(profiles_root.iterdir())
+        found = store.profiles(frozenset({state.DELETE_INCOMPLETE if incomplete_only else state.LIVE}))
     except PermissionError as denied:
         # A denied backend sees the profile it runs; the recovery list of unfinished deletes is the host's.
-        own = own_profile_dir_when_unlistable(profiles_root, denied, live_only=True)
+        own = own_profile_dir_when_unlistable(store.profiles_dir, denied, live_only=True)
         return [] if incomplete_only else own
-    return [
-        entry for entry in entries
-        if entry.name != "default" and _PROFILE_ID_RE.match(entry.name) and eligible(entry)
-    ]
+    return [store.home(profile).path for profile in found]
 
 
 def list_profile_names() -> list[str]:
@@ -1942,14 +1902,7 @@ def _stop_gateway_process(profile_dir: Path) -> None:
 
 def get_active_profile(root: Path | None = None) -> str:
     """Read the sticky active profile name (of *root*, default: this process's Hermes root)."""
-    path = root / "active_profile" if root is not None else _get_active_profile_path()
-    try:
-        name = path.read_text(encoding="utf-8-sig").strip()
-        if not name:
-            return "default"
-        return name
-    except (FileNotFoundError, UnicodeDecodeError, OSError):
-        return "default"
+    return _core_home.ProfileStore(root if root is not None else _get_default_hermes_home()).read_sticky() or "default"
 
 
 def set_active_profile(name: str) -> None:
@@ -1957,14 +1910,7 @@ def set_active_profile(name: str) -> None:
     canon = _canon_valid(name)
     if canon != "default" and not profile_exists(canon):
         raise _missing_profile_error(canon, get_profile_dir(canon))
-    path = _get_active_profile_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if canon == "default":
-        path.unlink(missing_ok=True)
-    else:
-        tmp = path.with_suffix(".tmp")  # atomic write
-        tmp.write_text(canon + "\n", encoding="utf-8")
-        tmp.replace(path)
+    _core_home.ProfileStore(_get_default_hermes_home()).write_sticky(_core_home.ProfileId.parse(canon))
 
 
 def _retarget_active_profile(old: str, new: str, message: str) -> None:
@@ -2313,9 +2259,7 @@ def profile_root_for_env_home(env_home: str, default_root: Path) -> Path:
     (``<root>/profiles/<name>``, mirrors ``get_default_hermes_root()``), the value itself otherwise,
     *default_root* when unset. Pure: callers pass any process's env, not only ``os.environ``."""
     env_home = env_home.strip()
-    if not env_home:
-        return default_root
-    return profile_layout_root(Path(env_home))
+    return _core_home.Home.at(env_home).root if env_home else default_root
 
 
 def resolve_profile_env(profile_name: str) -> str:
@@ -2328,11 +2272,6 @@ def resolve_profile_env(profile_name: str) -> str:
     entries written in the same spelling (#82581 junction follow-up). Physically the paths are identical
     (junction-transparent); only the spelling is preserved.
     """
-    canon = _canon_valid(profile_name)
-    root = profile_root_for_env_home(os.environ.get("HERMES_HOME", ""), _get_default_hermes_home())
-    if canon == "default":
-        return str(root)
-    profile_dir = root / "profiles" / canon
-    if not named_profile_is_live(profile_dir):
-        raise _missing_profile_error(canon, profile_dir)
-    return str(profile_dir)
+    environ = os.environ if os.environ.get("HERMES_HOME", "").strip() else \
+        ChainMap({"HERMES_HOME": str(_get_default_hermes_home())}, os.environ)
+    return str(_core_home.resolve(environ, profile_name, sticky=False).path)

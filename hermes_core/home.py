@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import dataclasses
 import enum
 import errno
 import os
@@ -31,12 +32,14 @@ import shutil
 import stat
 import sys
 import time
+import weakref
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar, Final, TypeVar
+from typing import ClassVar, Final, NamedTuple, TypeVar
 
 from hermes_core import fs, paths
+from hermes_core.scope import BoundSecrets, Scope, ScopeSwitchRefused
 
 T = TypeVar("T")
 
@@ -135,6 +138,11 @@ class ProfileId:
 ProfileId.DEFAULT = ProfileId("default")
 
 
+def home_key(path: str) -> str:
+    """The identity a home is keyed by: its normalized real path."""
+    return _classified(path)[2] if os.path.isabs(path) else _key(path)
+
+
 def _key(path: str) -> str:
     return os.path.normcase(os.path.realpath(path))
 
@@ -148,23 +156,52 @@ def _layout(path: str) -> tuple[str, ProfileId] | None:
     return None if profile is None or profile.is_default else (os.path.dirname(parent), profile)
 
 
-def _classify(spelled: str) -> tuple[str, ProfileId]:
-    """The root and profile of the home directory *spelled* (absolute, `..` applied).
+def _classify(spelled: str) -> tuple[str, ProfileId, str]:
+    """The root and profile of the home directory *spelled* (absolute, `..` applied), and its key
+    (the normalized real path).
 
     The spelling's own layout wins when it has one (a profile dir symlinked to another disk is
     still `<root>/profiles/<id>`), except that an alias link to another profile of the same root
     names that profile. Without a spelled layout, the real path's layout decides (a `profiles/`
     reached through a link under another name). Otherwise the home is its own root."""
+    real = os.path.realpath(spelled)
+    key = os.path.normcase(real)
     spelled_layout = _layout(spelled)
-    real_layout = _layout(os.path.realpath(spelled))
+    if real == spelled:  # no link on the way: one layout
+        return (*spelled_layout, key) if spelled_layout is not None else (spelled, ProfileId.DEFAULT, key)
+    real_layout = _layout(real)
     if spelled_layout is not None:
         root, profile = spelled_layout
-        if real_layout is not None and _key(real_layout[0]) == _key(root):
+        # real_layout's root is a prefix of a real path, so it is already real.
+        if real_layout is not None and os.path.normcase(real_layout[0]) == _key(root):
             profile = real_layout[1]
-        return root, profile
+        return root, profile, key
     if real_layout is not None:
-        return real_layout
-    return spelled, ProfileId.DEFAULT
+        return (*real_layout, key)
+    return spelled, ProfileId.DEFAULT, key
+
+
+# Classifications by absolute spelling, each with the (st_dev, st_ino) the spelling opened when it
+# was made. A hit costs one stat instead of a realpath walk (registries ask for the process home's
+# key thousands of times per command). The stat is the validation: a retargeted link or a replaced
+# directory opens another inode, so the answer is never stale the way a memo keyed only by the
+# spelling was (PP-02). A path that does not exist is never remembered.
+_CLASSIFIED: dict[str, tuple[int, int, tuple[str, ProfileId, str]]] = {}
+
+
+def _classified(spelled: str) -> tuple[str, ProfileId, str]:
+    try:
+        st = os.stat(spelled)
+    except (OSError, ValueError):
+        return _classify(spelled)
+    hit = _CLASSIFIED.get(spelled)
+    if hit is not None and hit[0] == st.st_dev and hit[1] == st.st_ino:
+        return hit[2]
+    found = _classify(spelled)
+    if len(_CLASSIFIED) >= 256:
+        _CLASSIFIED.clear()
+    _CLASSIFIED[spelled] = (st.st_dev, st.st_ino, found)
+    return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,8 +219,8 @@ class Home:
     def at(cls, path: str | os.PathLike[str], *, cwd: str | None = None) -> Home:
         """The home whose directory is *path*, taken literally (no `~` or `$VAR` expansion)."""
         spelled = paths.apply_pardir(os.fspath(path), cwd)
-        root, profile = _classify(spelled)
-        return cls(Path(root), profile, Path(spelled), _key(spelled))
+        root, profile, key = _classified(spelled)
+        return cls(Path(root), profile, Path(spelled), key)
 
     @classmethod
     def of(cls, root: str | os.PathLike[str], profile: ProfileId) -> Home:
@@ -202,39 +239,45 @@ class Home:
     def __truediv__(self, other: str | os.PathLike[str]) -> Path:
         return self.path / other
 
-    def mkdir(self, *parts: str) -> Path:
-        """Make the directory *parts* below this home, with its missing parents, and return it.
-
-        A root or custom home is created as needed. A named profile's home never is: it must exist
-        and carry no tombstone, and the walk creates the leaf first and climbs only to the home, so
-        a delete or rename that lands at any moment leaves its name gone (`ProfileRetired`)."""
-        target = os.path.normpath(os.path.join(self.path, *parts))
-        if not paths.contains(str(self.path), target):
-            raise ValueError(f"{os.path.join(*parts) if parts else ''!r} is not below {self.path}")
+    def mkdir(self, *parts: str, make: Callable[[str], object] | None = None) -> Path:
+        """Make the directory *parts* below this home, with its missing parents, and return it as
+        spelled. A root or custom home is created as needed. A named profile's home never is: it
+        must exist and carry no tombstone, and the walk creates the leaf first and climbs only to
+        the home, so a delete or rename that lands at any moment leaves its name gone
+        (`ProfileRetired`). A `..` part is walked as `mkdir` walks it (the component before it is
+        created); the result must still lie below the home. *make* creates one directory and
+        accepts an existing one (default `make_dir`; the Windows elevated-ACL grant passes its own)."""
+        make = make or make_dir
+        home = os.path.normpath(self.path)
+        target = os.path.join(home, *(p for part in parts for p in part.replace(os.sep, "/").split("/")
+                                      if p and p != "."))
+        applied = paths.apply_pardir(target)
+        if not paths.contains(home, applied):
+            raise ValueError(f"{os.path.join(*parts) if parts else ''!r} is not below {home}")
         if self.profile.is_default:
             make_dir(target, parents=True)
             return Path(target)
-        store = self.store
-        if store.tomb(self.profile) is not Tomb.NONE:
-            raise ProfileRetired(errno.ENOENT, f"Profile '{self.profile}' was deleted or renamed; create it "
-                                 f"again with `hermes profile create {self.profile}`", str(self.path))
-        if target == os.path.normpath(self.path):
-            if not os.path.isdir(target):
-                raise ProfileRetired(errno.ENOENT, f"Named profile home does not exist: {target}. Create the "
-                                     "profile explicitly before using it.", target)
-            return Path(target)
-        self._mkdir_below(os.path.normpath(self.path), target)
+        if self.store.tomb(self.profile) is not Tomb.NONE or not os.path.lexists(home):
+            raise ProfileRetired(errno.ENOENT, f"Named profile home does not exist: {home}. Create the profile "
+                                 "explicitly before using it.", home)
+        if os.path.normcase(applied) == os.path.normcase(home):
+            if not os.path.isdir(home):
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), home)
+            return Path(home)
+        self._mkdir_below(home, target, make)
         return Path(target)
 
-    def _mkdir_below(self, home: str, target: str) -> None:
+    def _mkdir_below(self, home: str, target: str, make: Callable[[str], object]) -> None:
         try:
-            make_dir(target)
+            make(target)
         except FileNotFoundError:
             parent = os.path.dirname(target)
             if parent == home:
-                raise ProfileRetired(errno.ENOENT, f"Profile '{self.profile}' home is gone: {home}", home) from None
-            self._mkdir_below(home, parent)
-            make_dir(target)
+                raise ProfileRetired(errno.ENOENT, f"Named profile home does not exist: {home}. Create the "
+                                     "profile explicitly before using it.", home) from None
+            self._mkdir_below(home, parent, make)
+            if os.path.basename(target) != os.pardir:  # `x/..` is the dir the walk just reached
+                make(target)
 
 
 def make_dir(path: str, *, parents: bool = False) -> None:
@@ -307,21 +350,18 @@ class ProfileStore:
 
     def profiles(self, include: frozenset[ProfileState] = frozenset({ProfileState.LIVE})) -> list[ProfileId]:
         """Named profiles (never `default`) whose state is in *include*, sorted. An entry is a
-        profile only under its canonical name and only if it is not an alias link to another
-        profile of this root. A missing `profiles/` is empty; other `OSError`s are raised."""
+        profile only under its canonical name. An alias link to another profile of this root is
+        listed under its own name too: the same profile served under a second name, as users made
+        it (a spelling through it still names the profile it opens, `Home.at`). A missing
+        `profiles/` is empty; other `OSError`s (a denied folder) are raised."""
         try:
-            names = sorted(os.listdir(self.profiles_dir))
+            names = sorted(entry.name for entry in self.profiles_dir.iterdir())
         except FileNotFoundError:
             return []
         found = []
         for name in names:
             profile = ProfileId.entry(name)
-            if profile is None or profile.is_default:
-                continue
-            home = Home.at(self.profiles_dir / name)
-            if home.profile != profile:
-                continue
-            if self.state(profile) in include:
+            if profile is not None and not profile.is_default and self.state(profile) in include:
                 found.append(profile)
         return found
 
@@ -530,6 +570,57 @@ def remove_tree(path: Path) -> None:
             time.sleep(0.3 * (attempt + 1))
 
 
+# Files a Hermes root carries; a `profiles/` dir under anything else (a project's own) is not ours.
+ROOT_MARKERS: Final = ("config.yaml", ".env", "state.db")
+
+
+def is_hermes_root(root: str | os.PathLike[str]) -> bool:
+    """*root* provably holds Hermes profiles: the platform default's name, a root marker, a
+    tombstone dir (only a profile delete makes one), or this process's own root."""
+    base = os.fspath(root)
+    if os.path.basename(base) == ".hermes" or os.path.isdir(os.path.join(base, PROFILES_DIR, TOMBSTONE_DIR)):
+        return True
+    if any(os.path.exists(os.path.join(base, marker)) for marker in ROOT_MARKERS):
+        return True
+    try:
+        return os.path.samefile(base, process_home().root)
+    except (OSError, ValueError):
+        return False
+
+
+def owning_profile_home(path: str | os.PathLike[str]) -> Path | None:
+    """The named profile home *path* is or lies under, spelled as *path* spells it, else None.
+    The `profiles/` it sits in must belong to a Hermes root (`is_hermes_root`); a default home
+    (`.hermes`) ends the walk, so a coincidental `profiles/` below it is not a root."""
+    candidate = paths.apply_pardir(os.fspath(path))
+    while True:
+        parent = os.path.dirname(candidate)
+        if os.path.basename(parent) == PROFILES_DIR or os.path.islink(candidate):
+            found = Home.at(candidate)
+            if (not found.profile.is_default and os.path.normcase(str(found.path)) == os.path.normcase(candidate)
+                    and is_hermes_root(found.root)):
+                return found.path
+        if parent == candidate or os.path.basename(candidate) == ".hermes":
+            return None
+        candidate = parent
+
+
+def has_servable_identity(home: str | os.PathLike[str]) -> bool:
+    """Stricter than `has_identity`: a profile a host should change its own posture for. The empty
+    `.env` a crashed create leaves is enough to list a profile, not to count it as a tenant."""
+    base = os.fspath(home)
+    for marker in IDENTITY_MARKERS:
+        path = os.path.join(base, marker)
+        if os.path.islink(path):
+            return True
+        try:
+            if os.path.isfile(path) and (marker != ".env" or os.path.getsize(path) > 0):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def has_identity(home: str | os.PathLike[str]) -> bool:
     base = os.fspath(home)
     return any(os.path.isfile(p) or os.path.islink(p) for p in (os.path.join(base, m) for m in IDENTITY_MARKERS))
@@ -556,7 +647,7 @@ def platform_default(environ: Mapping[str, str], *, windows: bool = sys.platform
     return Path(account.rstrip("/") or "/") / (".hermes" + suffix)
 
 
-def _sudo_invoker_root(environ: Mapping[str, str]) -> Path | None:
+def sudo_invoker_root(environ: Mapping[str, str]) -> Path | None:
     """The invoking user's `~/.hermes` when this process is root under sudo (sudo drops
     HERMES_HOME and sets HOME=/root, but the profile store belongs to SUDO_USER)."""
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
@@ -629,7 +720,7 @@ def resolve(environ: Mapping[str, str], argv_profile: str | None = None, *, stic
         return store.home(profile)
     if store.state(profile) is ProfileState.LIVE:
         return store.home(profile)
-    sudo_root = _sudo_invoker_root(environ)
+    sudo_root = sudo_invoker_root(environ)
     if sudo_root is not None and ProfileStore(sudo_root).state(profile) is ProfileState.LIVE:
         return Home.of(sudo_root, profile)
     raise ProfileMissing(profile, store.profiles_dir / profile.name,
@@ -637,9 +728,142 @@ def resolve(environ: Mapping[str, str], argv_profile: str | None = None, *, stic
 
 
 # --- the bound home ------------------------------------------------------------------------
+#
+# The home, the scope it serves, its secret mapping and its terminal policy are ONE immutable
+# `Binding` in one context variable, so they cannot drift apart. A push is one change to that
+# value; a pop removes its change and replays the later ones, dropping any made inside a scope
+# the result no longer has. An out-of-order, repeated or stale pop therefore lands on a state
+# whole pushes produce, never one profile's home next to another's secrets.
 
-_BOUND: contextvars.ContextVar[Home | None] = contextvars.ContextVar("hermes_core.home", default=None)
+
+@dataclass(frozen=True, slots=True)
+class Binding:
+    """Everything the current activity's profile state is read from. `home`: the bound home
+    (None: the process home). `secrets`: the secret mapping (None: `os.environ` semantics).
+    `terminal`: the terminal policy or refusal (None: process env), opaque here."""
+
+    scope: Scope | None = None
+    home: Home | None = None
+    secrets: BoundSecrets | None = None
+    terminal: object = None
+
+
+_EMPTY: Final = Binding()
+
+
+class _Change:
+    """One `push`: the fields it set, the scope it was made in (its owner), and a weak reference
+    to its token. A change whose token is gone can never be popped, so it is permanent."""
+
+    __slots__ = ("fields", "owner", "token")
+
+    def __init__(self, fields: dict[str, object], owner: Scope | None) -> None:
+        self.fields, self.owner = fields, owner
+        self.token: Callable[[], BindToken | None] = lambda: None
+
+    def resettable(self) -> bool:
+        return self.token() is not None
+
+
+class _Node(NamedTuple):
+    state: Binding
+    change: _Change
+    parent: _Node | None
+
+
+_STATE: contextvars.ContextVar[_Node | None] = contextvars.ContextVar("hermes_core.binding", default=None)
 _PROCESS: Home | None = None
+
+
+class BindToken:
+    """Undoes one `push`; usable as a context manager. Popping twice, or after the change was
+    already removed (its owning scope was popped), does nothing."""
+
+    __slots__ = ("__weakref__", "_change")
+
+    def __init__(self, change: _Change) -> None:
+        self._change = change
+        change.token = weakref.ref(self)
+
+    def reset(self) -> None:
+        pop(self)
+
+    def __enter__(self) -> BindToken:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        pop(self)
+
+
+def binding() -> Binding:
+    node = _STATE.get()
+    return node.state if node is not None else _EMPTY
+
+
+def _fold(node: _Node | None) -> _Node | None:
+    """Merge every run of adjacent changes that can no longer be popped and share an owner into
+    one: they are permanent and replay together, so a caller that discards its tokens keeps the
+    chain as long as the number of live tokens, not the number of calls."""
+    chain: list[_Node] = []
+    while node is not None:
+        chain.append(node)
+        node = node.parent
+    rebuilt: _Node | None = None
+    folded = False
+    for current_node in reversed(chain):
+        below = rebuilt
+        if (below is not None and not current_node.change.resettable() and not below.change.resettable()
+                and current_node.change.owner is below.change.owner):
+            merged = _Change({**below.change.fields, **current_node.change.fields}, current_node.change.owner)
+            rebuilt, folded = _Node(current_node.state, merged, below.parent), True
+        else:
+            rebuilt = current_node if not folded else _Node(current_node.state, current_node.change, below)
+    return rebuilt
+
+
+def push(*, scope: Scope | None | object = ..., home: Home | None | object = ...,
+         secrets: BoundSecrets | None | object = ..., terminal: object = ...) -> BindToken:
+    """Install the current binding with the given fields changed (an omitted field is kept)."""
+    fields = {name: value for name, value in
+              (("scope", scope), ("home", home), ("secrets", secrets), ("terminal", terminal)) if value is not ...}
+    node = _fold(_STATE.get())
+    state = node.state if node is not None else _EMPTY
+    change = _Change(fields, state.scope)
+    token = BindToken(change)
+    _STATE.set(_Node(dataclasses.replace(state, **fields), change, node))
+    return token
+
+
+def _agent(scope: object) -> tuple[str, str] | None:
+    return (scope.tenant, scope.agent) if isinstance(scope, Scope) else None
+
+
+def pop(token: BindToken) -> None:
+    """Remove *token*'s change from this context's binding. Later changes replay in order, except
+    those made inside a scope the replayed binding no longer has: state pushed inside a scope goes
+    with it. Leaving a hosted agent is refused (`ScopeSwitchRefused`) unless *token* is the push
+    that entered it."""
+    node, later = _STATE.get(), []
+    while node is not None and node.change is not token._change:
+        later.append(node.change)
+        node = node.parent
+    if node is None:
+        return
+    before = binding()
+    rebuilt = node.parent
+    for change in reversed(later):
+        state = rebuilt.state if rebuilt is not None else _EMPTY
+        if state.scope is change.owner:
+            rebuilt = _Node(dataclasses.replace(state, **change.fields), change, rebuilt)
+    after = rebuilt.state if rebuilt is not None else _EMPTY
+    if before.scope is not None and not before.scope.is_local and _agent(after.scope) != _agent(before.scope):
+        base = node.parent.state if node.parent is not None else _EMPTY
+        entered = _agent(token._change.fields.get("scope")) == _agent(before.scope) != _agent(base.scope)
+        if not entered:
+            raise ScopeSwitchRefused(
+                f"a reset would leave hosted agent {before.scope.agent!r} (tenant "
+                f"{before.scope.tenant!r}) from inside it; only the bind that entered it can")
+    _STATE.set(rebuilt)
 
 
 def set_process_home(home: Home | None) -> None:
@@ -655,25 +879,26 @@ def process_home() -> Home:
     return _PROCESS if _PROCESS is not None else env_home(os.environ)
 
 
+def process_home_pinned() -> bool:
+    return _PROCESS is not None
+
+
 def bound() -> Home | None:
     """The home bound in this context, or None."""
-    return _BOUND.get()
+    return binding().home
 
 
 def current() -> Home:
     """The home bound in this context, else the process home."""
-    return _BOUND.get() or process_home()
+    return binding().home or process_home()
 
 
 @contextlib.contextmanager
 def bind(home: Home) -> Generator[Home]:
     """Serve *home* for the duration of the block, in this context only (threads started inside
     the block do not inherit it; hand work to them through `carry()`)."""
-    token = _BOUND.set(home)
-    try:
+    with push(home=home):
         yield home
-    finally:
-        _BOUND.reset(token)
 
 
 def carry(fn: Callable[..., T]) -> Callable[..., T]:

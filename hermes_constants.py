@@ -11,9 +11,13 @@ import re
 import shutil
 import stat
 import sys
+from collections import ChainMap
 from collections.abc import Callable, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any
+
+from hermes_core import home as _home
+from hermes_core import paths as _paths
 
 _profile_fallback_warned: bool = False
 
@@ -29,24 +33,25 @@ DEFAULT_INDICATOR_STYLE: str = "kaomoji"
 WEBAPP_ATTACHMENT_MAX_BYTES: int = 16 * 1024 * 1024
 
 
-def set_hermes_home_override(path: str | Path | None):
-    """Set a context-local Hermes home override (``None``: the process home); returns a token for
-    :func:`reset_hermes_home_override`.
+# --- Hermes home and profiles: a facade over hermes_core.home for code not yet moved to it -------
+#
+# Every function below delegates to hermes_core; the names are the ones other subsystems import.
+# Intended differences from the earlier answers are listed in the kernel plan
+# (`..` applied in returned paths, a relative HERMES_HOME made absolute, one root rule).
 
-    Deliberately does not mutate ``os.environ`` (shared by every thread in the process). The
-    override is one field of the runtime scope state (``hermes_scope``), so with a scope bound a
-    call naming another profile moves the whole scope (local) or raises ``ScopeSwitchRefused``
-    (hosted); see ``agent.runtime_scope.legacy_switch``. New code binds a scope instead
-    (``agent.runtime_scope.bind_profile_scope``).
-    """
-    from hermes_scope import current_scope, push_state
-    path = _expand_hermes_home(str(path)) if path else path
-    if current_scope() is not None:
+
+def set_hermes_home_override(path: str | Path | None):
+    """Bind a context-local Hermes home (``None``: the process home); returns a token for
+    :func:`reset_hermes_home_override`. With a scope bound, naming another profile moves the whole
+    scope (local) or raises ``ScopeSwitchRefused`` (hosted); see ``agent.runtime_scope.legacy_switch``.
+    New code calls ``hermes_core.home.bind``."""
+    expanded = _expand_hermes_home(str(path)) if path else None
+    if _home.binding().scope is not None:
         from agent.runtime_scope import legacy_switch
-        switched = legacy_switch(path)
+        switched = legacy_switch(expanded)
         if switched is not None:
             return switched
-    return push_state(home=None if path is None else str(path))
+    return _home.push(home=None if expanded is None else _home.Home.at(expanded))
 
 
 def reset_hermes_home_override(token) -> None:
@@ -55,40 +60,39 @@ def reset_hermes_home_override(token) -> None:
 
 
 def get_hermes_home_override() -> str | None:
-    """Return the active context-local Hermes home override, if any.
-
-    Read through ``sys.modules``, not an import: this module is on the boot path (launchers,
-    ``hermes_bootstrap``, ``pm``) and must work alone, including in a checkout an update left
-    half-written. Nothing can be bound before ``hermes_scope`` has finished importing, so while
-    it is absent or still initialising (another thread's first import) there is no override."""
-    current_state = getattr(sys.modules.get("hermes_scope"), "current_state", None)
-    return (current_state().home or None) if current_state is not None else None
+    """The context-local Hermes home, if one is bound."""
+    bound = _home.bound()
+    return None if bound is None else str(bound.path)
 
 
 def _expand_hermes_home(path: str) -> Path:
-    """Expand environment and user-home syntax in a Hermes home path."""
-    return Path(os.path.expanduser(os.path.expandvars(path)))
+    """``$VAR``/``%VAR%`` and ``~`` in a Hermes home spelling, from this process's environment."""
+    return Path(_paths.expand_user(_paths.expand_vars(path, os.environ), os.environ))
 
 
 def _platform_default_hermes_home(environ: Mapping[str, str], user_home: Callable[[], Path]) -> Path:
-    """The platform default that *environ* names, with the literal data-directory suffix."""
-    suffix = environ.get("HERMES_DATA_DIR_SUFFIX", "")
-    if sys.platform == "win32":
-        local_appdata = environ.get("LOCALAPPDATA", "").strip()
-        base = Path(local_appdata) if local_appdata else user_home() / "AppData" / "Local"
-        return base / ("hermes" + suffix)
-    return user_home() / (".hermes" + suffix)
+    """The platform default for *environ*, with *user_home* as the account home."""
+    account = str(user_home())
+    names = {"HOME": account, "USERPROFILE": account,
+             "HERMES_DATA_DIR_SUFFIX": environ.get("HERMES_DATA_DIR_SUFFIX", ""),
+             "LOCALAPPDATA": environ.get("LOCALAPPDATA", "")}
+    return _home.platform_default(names)
 
 
 def _get_platform_default_hermes_home() -> Path:
-    """Return the platform default with the literal data-directory suffix."""
+    """The platform default, with the account home from ``Path.home()`` as before."""
     return _platform_default_hermes_home(os.environ, Path.home)
 
 
+def _env_home() -> Path:
+    """The home ``HERMES_HOME`` names now (``hermes_core.home.env_home_path``), else the platform default."""
+    return _home.env_home_path(os.environ) if os.environ.get("HERMES_HOME", "").strip() else \
+        _get_platform_default_hermes_home()
+
+
 def _account_home() -> Path:
-    """The OS account's home from the password database, never ``$HOME``: harnesses and profile isolation
-    repoint HOME (root under ``sudo`` has uid 0 too, which keeps the #108674 remap). Falls back to the
-    shared real-home resolver where pwd cannot answer."""
+    """The OS account's home from the password database, never ``$HOME`` (harnesses and profile
+    isolation repoint HOME); the real-home resolver where pwd cannot answer."""
     try:
         import pwd
         return Path(pwd.getpwuid(os.getuid()).pw_dir)  # windows-footgun: ok — POSIX-only module inside try/except
@@ -97,235 +101,133 @@ def _account_home() -> Path:
 
 
 def account_default_hermes_home() -> Path:
-    """The platform default of the OS ACCOUNT, never of a foreign process ``HOME``.
-
-    Host service identities (``systemctl --user`` units, LaunchAgents) belong to the account, and their
-    definitions are found under the account home. A process started with ``HOME=<scratch>`` used to call
-    ``<scratch>/.hermes`` native, name the bare ``hermes-gateway`` unit, and stop the account's real
-    gateway through it. When the process HOME is the account home the two answers are the same home.
-    """
-    account = _account_home()
-    try:
-        same = Path.home().resolve() == account.resolve()
-    except (OSError, RuntimeError):
-        same = False
-    return _get_platform_default_hermes_home() if same else _platform_default_hermes_home(os.environ, lambda: account)
+    """The platform default of the OS ACCOUNT, never of a foreign process ``HOME``: host service
+    identities (user units, LaunchAgents) belong to the account."""
+    account = str(_account_home())
+    return _home.platform_default({**os.environ, "HOME": account, "USERPROFILE": account})
 
 
-def _apply_pardir(spelled: str) -> str:
-    """*spelled* with its ``..`` applied as the OS applies them. POSIX resolves a ``..`` after the
-    symlink before it, so a ``..`` that follows a symlink climbs the link's target (that prefix comes
-    back realpath'd), and any other ``..`` drops the component before it, which keeps the spelling
-    of a symlinked root or ``profiles/`` dir. Windows collapses ``..`` lexically first, as
-    ``normpath`` does."""
-    if os.name == "nt":
-        return os.path.normpath(spelled)
-    if "\0" in spelled:
-        raise ValueError("embedded null byte")
-    path = os.sep
-    for part in (spelled if os.path.isabs(spelled) else os.path.join(os.getcwd(), spelled)).split(os.sep):
-        if part == os.pardir:
-            path = os.path.dirname(os.path.realpath(path) if os.path.islink(path) else path)
-        elif part and part != os.curdir:
-            path = os.path.join(path, part)
-    return path
-
-
-def _hermes_root_of(native_home: Path, env_path: Path | None) -> Path:
-    """The root that holds *env_path*: the native home, a custom root, or *env_path* itself."""
-    if env_path is None:
-        return native_home
-    try:
-        env_path.resolve().relative_to(native_home.resolve())  # under ~/.hermes (normal or profile mode)
-    except ValueError:  # Docker/custom root: <root>/profiles/<name> -> <root>, else HERMES_HOME itself
-        return profile_layout_root(env_path)
-    return native_home
+_apply_pardir = _paths.apply_pardir
 
 
 def profile_layout_root(env_path: Path) -> Path:
-    """Strip a named-profile suffix without rewriting an unrelated home or a plain root alias."""
-    home = env_path
-    if os.pardir in env_path.parts and "\0" not in str(env_path):
-        home = Path(_apply_pardir(str(env_path)))
-    return home.parent.parent if home.parent.name == "profiles" else env_path
+    """The root holding *env_path*: its root when it is a named profile home, else itself."""
+    return _home.Home.at(env_path).root
 
 
-_ENV_REFERENCE = re.compile(r"%([^%]+)%|\$\{([^}]+)\}|\$([A-Za-z0-9_-]+)")
+_ENV_REFERENCE = re.compile(r"%([^%]+)%|\$\{([^}]+)\}|\$(\w+)")
 
 
 def hermes_root_for_environment(environ: Mapping[str, str]) -> Path | None:
-    """The Hermes root that a process started with *environ* resolves, or None.
-
-    Applies the root rules of ``get_default_hermes_root`` to another process's
-    environment. ``%NAME%``, ``${NAME}`` and ``$NAME`` references and a leading
-    ``~`` expand from *environ* alone, never from this process. Returns None
-    when the answer depends on anything outside *environ*: a relative
-    HERMES_HOME, an undefined variable, or a missing user profile folder.
-    """
-    names = {key.upper(): value for key, value in environ.items()}
-    profile = names.get("USERPROFILE" if sys.platform == "win32" else "HOME", "").strip()
-
-    def user_home() -> Path:
-        if not profile:
-            raise LookupError("no user profile folder")
-        return Path(profile)
-
+    """The Hermes root a process started with *environ* resolves, or None when the answer
+    depends on anything outside *environ* (a relative HERMES_HOME, an undefined variable, no
+    account home) or there is none (a NUL in HERMES_HOME names no directory)."""
+    nt = sys.platform == "win32"
+    names = {key.upper(): value for key, value in environ.items()} if nt else dict(environ)
     raw = names.get("HERMES_HOME", "").strip()
+    references = (m.group(m.lastindex or 0) for m in _ENV_REFERENCE.finditer(raw) if nt or not m.group(1))
+    if any((name.upper() if nt else name) not in names for name in references):
+        return None
     try:
-        native_home = _platform_default_hermes_home(names, user_home)
-        if not raw:
-            return native_home
-        expanded = _ENV_REFERENCE.sub(lambda match: names[match.group(match.lastindex).upper()], raw)
-        if expanded == "~" or expanded.startswith(("~/", "~\\")):
-            expanded = str(user_home()) + expanded[1:]
+        if raw:
+            expanded = _paths.expand_user(_paths.expand_vars(raw, names, nt=nt), names, nt=nt)
+            if not os.path.isabs(expanded) or "\0" in expanded:
+                return None
+        path = _home.env_home_path(names, cwd=os.sep) if raw else _home.platform_default(names)
     except LookupError:
         return None
-    env_path = Path(expanded)
-    return _hermes_root_of(native_home, env_path) if env_path.is_absolute() else None
+    return _home.Home.at(path).root
 
 
 def sudo_invoker_default_home() -> Path | None:
-    """The invoking user's native ``~/.hermes`` when this process is root under ``sudo``, else None.
-
-    sudo strips HERMES_HOME and sets HOME=/root, so the process's own default is root's; the profile
-    store and the system service being operated on belong to SUDO_USER.
-    """
-    if not hasattr(os, "geteuid") or os.geteuid() != 0:
-        return None
-    sudo_user = os.environ.get("SUDO_USER", "").strip()
-    if not sudo_user or sudo_user == "root":
-        return None
-    import pwd
-
-    try:
-        return Path(pwd.getpwnam(sudo_user).pw_dir) / ".hermes"
-    except KeyError:  # SUDO_USER not in passwd (chroot/container)
-        return None
+    """The invoking user's ``~/.hermes`` when this process is root under ``sudo``, else None."""
+    return _home.sudo_invoker_root(os.environ)
 
 
 def _warn_profile_fallback_once() -> None:
-    """Warn once when HERMES_HOME is unset but a non-default profile is sticky-active (wrong fallback)."""
+    """Warn once when HERMES_HOME is unset but a non-default profile is sticky: this process
+    writes to the default profile, not the one the user switched to (#18594)."""
     global _profile_fallback_warned
     if _profile_fallback_warned:
         return
-    # Latch on the FIRST check regardless of outcome (one-shot contract). Previously the latch
-    # was only set on the warning branch, so with no active_profile (or "default") the stat +
-    # read re-ran on every get_hermes_home() call (#90065).
     _profile_fallback_warned = True
     try:
         fallback_home = _get_platform_default_hermes_home()
-        active_path = fallback_home / "active_profile"
-        active = active_path.read_text(encoding="utf-8").strip() if active_path.exists() else ""
-    except (UnicodeDecodeError, OSError):
-        active = ""
+    except (LookupError, RuntimeError):
+        return
+    active = _home.ProfileStore(fallback_home).read_sticky()
     if active and active != "default":
-        # Direct stderr, not logging: runs at import time (often before logging is
-        # configured) and root-logger propagation would double-emit.
-        msg = (
-            f"[HERMES_HOME fallback] HERMES_HOME is unset but active "
-            f"profile is {active!r}. Falling back to {fallback_home}, which "
-            f"is the DEFAULT profile — not {active!r}. Any data this "
-            f"process writes will land in the wrong profile. The "
-            f"subprocess spawner should pass HERMES_HOME explicitly "
-            f"(see issue #18594)."
-        )
+        msg = (f"[HERMES_HOME fallback] HERMES_HOME is unset but active profile is {active!r}. Falling back to "
+               f"{fallback_home}, which is the DEFAULT profile — not {active!r}. Any data this process writes "
+               "will land in the wrong profile. The subprocess spawner should pass HERMES_HOME explicitly "
+               "(see issue #18594).")
         with contextlib.suppress(Exception):
             sys.stderr.write(msg + "\n")
             sys.stderr.flush()
 
 
 def get_hermes_home() -> Path:
-    """Hermes home: context-local override → ``HERMES_HOME`` env var → platform default."""
-    override = get_hermes_home_override()
-    if override:
-        return Path(override)  # Bound profile directories are literal; expand at the input boundary.
+    """Hermes home: the context-bound home, else the one ``HERMES_HOME`` names, else the platform default."""
+    bound = _home.bound()
+    if bound is not None:
+        return bound.path
     if not os.environ.get("HERMES_HOME", "").strip():
         _warn_profile_fallback_once()
-    return get_process_hermes_home()
+    return _env_home()
 
 
-# Resolved keys, keyed by the path string that was handed in. Path.resolve()
-# is a filesystem call, and this function sits under every ToolRegistry
-# lookup through current_scope_key(), so without this the registry pays a
-# syscall per lookup. A process only ever sees a handful of home paths, so
-# the dict stays tiny. Only paths that really exist are stored, see below.
+# The key each absolute home spelling had when this process first keyed it while it existed.
+# Callers rely on both halves: a lookup costs no filesystem call (every ToolRegistry lookup and
+# gateway turn keys the home), and a link repointed since keeps the key of the directory this
+# process opened, which `hermes_cli.plugin_isolation.home_moved_refusal` compares with where the
+# name leads now. Relative and `~` spellings are made absolute first, so a cwd or HOME change
+# never makes one spelling key two directories (PP-02).
 _HOME_KEY_CACHE: dict[str, str] = {}
 
 
 def hermes_home_key(path: str | Path | None = None) -> str:
-    """Stable registry key for a Hermes home/profile dir.
-
-    ``strict=False`` so profiles whose directories don't exist yet still get a key.
-
-    The resolved value is remembered per input path. A directory that does
-    not exist yet is resolved without touching the cache, because the answer
-    can change once it is created (e.g. part of the path turns out to be a symlink).
-    """
-    candidate = Path(path) if path is not None else get_hermes_home()
-    raw = str(candidate)
-    cached = _HOME_KEY_CACHE.get(raw)
-    if cached is not None:
-        return cached
-    expanded = candidate.expanduser()
-    try:
-        resolved = expanded.resolve(strict=True)
-    except OSError:
-        # Not on disk yet: lenient resolve, not stored, so the real answer is
-        # picked up once the directory appears.
-        return os.path.normcase(str(expanded.resolve(strict=False)))
-    key = os.path.normcase(str(resolved))
-    _HOME_KEY_CACHE[raw] = key
+    """Stable registry key for a Hermes home (default: the current one): the normalized real path
+    (``hermes_core.home.home_key``) this process first opened the spelling as."""
+    if path is None:
+        bound = _home.bound()
+        path = bound.path if bound is not None else _env_home()
+    spelled = os.path.expanduser(os.fspath(path))
+    if not os.path.isabs(spelled):
+        spelled = os.path.join(os.getcwd(), spelled)
+    known = _HOME_KEY_CACHE.get(spelled)
+    if known is not None:
+        return known
+    key = _home.home_key(spelled)
+    if os.path.exists(spelled):  # a missing home may still appear through a link: not remembered yet
+        _HOME_KEY_CACHE[spelled] = key
     return key
 
 
 def reset_hermes_home_key_cache() -> None:
-    """Forget every remembered home key (for tests that move a home dir on disk)."""
+    """Forget every remembered key (a test or a host that moved a home on disk)."""
     _HOME_KEY_CACHE.clear()
 
 
 def get_process_hermes_home() -> Path:
-    """Hermes home of the running process, ignoring task overrides.
-
-    For process-level assets (theme YAML, dashboard plugin manifests) that must stay visible while a
-    request is scoped to another profile (e.g. embedded ``/chat`` under ``--open-profile``). Follows
-    ``HERMES_HOME`` live on purpose: routed-profile DECISIONS compare against
-    :func:`get_routing_process_hermes_home` instead (#119242).
-    """
-    val = os.environ.get("HERMES_HOME", "").strip()
-    return _expand_hermes_home(val) if val else _get_platform_default_hermes_home()
-
-
-# Host-pinned identity of the profile this process serves as its own (None: follow HERMES_HOME).
-_PINNED_PROCESS_HERMES_HOME: str | None = None
+    """Hermes home of the running process, ignoring the context-bound home: the one ``HERMES_HOME``
+    names now, else the platform default (routing decisions use :func:`get_routing_process_hermes_home`)."""
+    return _env_home()
 
 
 def pin_process_hermes_home(path: str | Path | None) -> None:
-    """Pin the home this process serves as its own profile, for "is this task routed?" decisions.
-
-    An embedding host that serves several profiles and mirrors the active turn's profile into
-    ``os.environ["HERMES_HOME"]`` for legacy readers (Hermes WebUI) otherwise makes every turn's own
-    profile look like the launch profile: ``agent.secret_scope.serves_routed_profile()`` turns
-    False and that turn's MCP connections fall back to bare, cross-profile names; the sibling
-    launch-home checks (``profile_env.is_process_home``, ``terminal_backends.local._is_routed_home``,
-    ``hermes_cli.env_loader._process_hermes_home``) misjudge the same way. ``None`` clears the pin.
-
-    Process-global on purpose: it names the process's own identity, not a per-task value. It is NOT
-    folded into :func:`get_process_hermes_home`: :func:`get_hermes_home` falls back to that for
-    tasks carrying no override, and the host's mirror exists precisely so those readers see the
-    served profile. Hosts that never mutate ``HERMES_HOME`` need not call this (no-op).
-    """
-    global _PINNED_PROCESS_HERMES_HOME
-    _PINNED_PROCESS_HERMES_HOME = None if path is None else str(path)
+    """Pin the home this process serves as its own profile, for "is this task routed?" decisions,
+    when an embedding host mirrors each turn's profile into ``os.environ["HERMES_HOME"]``. ``None``
+    clears the pin. Not folded into :func:`get_hermes_home`, whose unbound readers follow the mirror."""
+    _home.set_process_home(None if path is None else _home.Home.at(_expand_hermes_home(str(path))))
 
 
 def process_hermes_home_is_pinned() -> bool:
-    return _PINNED_PROCESS_HERMES_HOME is not None
+    return _home.process_home_pinned()
 
 
 def get_routing_process_hermes_home() -> Path:
     """Launch home for routed-profile decisions: the pinned home, else :func:`get_process_hermes_home`."""
-    pinned = _PINNED_PROCESS_HERMES_HOME
-    return _expand_hermes_home(pinned) if pinned else get_process_hermes_home()
+    return _home.process_home().path if _home.process_home_pinned() else get_process_hermes_home()
 
 
 # Hermes-managed runtime downloads at the root of a home (GGUF models, llama.cpp runtimes,
@@ -337,183 +239,101 @@ LOCAL_RUNTIME_ROOT_DIRS: frozenset[str] = frozenset({"models", "runtimes", "node
 # Where connector tool results save the files they return, under each profile's home.
 CONNECTOR_DOWNLOADS_SUBDIR = Path("downloads", "connectors")
 
-# get_default_hermes_root() memo keyed on (native home, expanded HERMES_HOME) so it stays
-# fresh when a test or plugin mutates either input; saves ~80us/call at 31+ sites.
-_default_hermes_root_memo: tuple[str, str, Path] | None = None
+# Nothing reads this: hermes_core keeps no root memo (a memo by spelling was PP-02). Kept while
+# hermes_cli/gateway_migrate.py and older tests still assign it.
+_default_hermes_root_memo = None
 
 
 def get_default_hermes_root(*, home: str | Path | None = None) -> Path:
-    """Root of an explicit home, or the process home when none is supplied."""
-    global _default_hermes_root_memo
-    native_home = _get_platform_default_hermes_home()
-    env_home = str(home).strip() if home is not None else os.environ.get("HERMES_HOME", "").strip()
-    env_path = _expand_hermes_home(env_home) if env_home else None
-    memo_key = (str(native_home), str(env_path) if env_path is not None else "")
-    memo = _default_hermes_root_memo
-    if memo is not None and memo[:2] == memo_key:
-        return memo[2]
-    result = _hermes_root_of(native_home, env_path)
-    _default_hermes_root_memo = (*memo_key, result)
-    return result
+    """Root of *home* (``~`` and ``$VAR`` expanded), or of the process home when none is given."""
+    raw = str(home).strip() if home is not None else ""
+    path = _home.env_home_path(ChainMap({"HERMES_HOME": raw}, os.environ)) if raw else _env_home()
+    return _home.Home.at(path).root
 
 
-# Tombstone lives beside the profile dir (not inside) so a stale mkdir or rmtree cannot erase it.
-_DELETED_PROFILES_DIR = ".deleted"
-# Files marking a real Hermes home; arbitrary dirs with a ``profiles`` segment lack them.
-_HERMES_HOME_MARKERS = ("config.yaml", ".env", "state.db")
+_DELETED_PROFILES_DIR = _home.TOMBSTONE_DIR
+_PROFILE_IDENTITY_MARKERS = _home.IDENTITY_MARKERS
+# Anchored with \Z so ``.match`` and ``.fullmatch`` agree (``$`` let a trailing newline through).
+PROFILE_ID_RE = re.compile(rf"^(?:{_home.PROFILE_ID_RE.pattern})\Z")
+TOMBSTONE_INCOMPLETE = _home.TOMBSTONE_INCOMPLETE
+TOMBSTONE_DELETED = _home.TOMBSTONE_DELETED
 
 
-def _is_hermes_profiles_root(profiles_dir: Path) -> bool:
-    """True when *profiles_dir* is provably ``<hermes-home>/profiles``.
-
-    Accepts the classic ``~/.hermes`` layout, a root carrying Hermes-home marker files, a
-    ``profiles/.deleted`` tombstone dir (only ``profile delete`` creates it), or the default root.
-    """
-    root = profiles_dir.parent
-    if root.name == ".hermes":
-        return True
+def _named(path: str | Path) -> "_home.Home | None":
+    """The named profile home *path* is, or None."""
     try:
-        if (profiles_dir / _DELETED_PROFILES_DIR).is_dir() or any(
-            (root / marker).exists() for marker in _HERMES_HOME_MARKERS
-        ):
-            return True
-    except OSError:
-        pass
-    try:
-        return root.resolve(strict=False) == get_default_hermes_root().resolve(strict=False)
-    except OSError:
-        return False
+        found = _home.Home.at(path)
+    except ValueError:
+        return None
+    return None if found.profile.is_default else found
 
 
 def named_profile_home(path: str | Path) -> Path | None:
-    """Return ``<root>/profiles/<name>`` when *path* is that home or under it.
-
-    Requires ``<name>`` not to start with ``.`` and the ``profiles`` parent to be a real Hermes home;
-    a default home whose path merely contains a ``profiles`` segment is not a named profile.
-    """
-    current = Path(path)
-    for candidate in (current, *current.parents):
-        if (candidate.parent.name == "profiles" and not candidate.name.startswith(".")
-                and _is_hermes_profiles_root(candidate.parent)):
-            return candidate
-        if candidate.name == ".hermes":  # default home: a coincidental profiles/ ancestor is not a root
-            return None
-    return None
+    """``<root>/profiles/<name>`` when *path* is that home or lies under it, else None."""
+    return _home.owning_profile_home(path)
 
 
 def profile_name_for_home(path: str | Path | None) -> str | None:
-    """Return the canonical profile id owning *path*, or ``None`` when it is not a profile home.
-
-    The default home is the Hermes root itself, so its basename is an installation detail (``.hermes``
-    on POSIX and commonly ``hermes`` on Windows), not the profile id ``default``.
-    """
+    """The canonical profile id whose home is *path*: ``default`` for the process root, a name for
+    a named profile home, else None."""
     if path is None or not str(path).strip():
         return None
-    current = Path(path).expanduser()
     try:
-        if os.pardir in current.parts:  # x/../w is w, never x: the walk below reads parents lexically
-            current = Path(_apply_pardir(str(current)))
-        default_root = get_default_hermes_root()
-        for candidate in (current, current.resolve(strict=False)):
-            if candidate == default_root or candidate == default_root.resolve(strict=False):
-                return "default"
-            named = named_profile_home(candidate)
-            if named is not None:
-                return named.name
-            # A stored profile home is authoritative: its owner already resolved it, so the
-            # <root>/profiles/<name> shape names the profile even when <root> carries no markers.
-            if candidate.parent.name == "profiles" and not candidate.name.startswith("."):
-                return candidate.name
-    except (OSError, RuntimeError, ValueError):
+        found = _home.Home.at(os.path.expanduser(os.fspath(path)))
+    except ValueError:
         return None
-    return None
+    if not found.profile.is_default:
+        return found.profile.name
+    return "default" if found.key == _home.home_key(str(get_default_hermes_root())) else None
 
 
 def profile_tombstone_path(profile_home: Path) -> Path:
-    return profile_home.parent / _DELETED_PROFILES_DIR / profile_home.name
+    named = _named(profile_home)
+    if named is not None:
+        return named.store.tombstone_path(named.profile)
+    home = Path(profile_home)
+    return home.parent / _home.TOMBSTONE_DIR / home.name
 
 
 def archived_tombstone_name(parts: tuple[str, ...]) -> str | None:
     """The profile name a backup member's normalized *parts* record as deleted or renamed, else None."""
-    return parts[2] if len(parts) == 3 and parts[:2] == ("profiles", _DELETED_PROFILES_DIR) else None
+    return parts[2] if len(parts) == 3 and parts[:2] == (_home.PROFILES_DIR, _home.TOMBSTONE_DIR) else None
 
 
 def named_profile_is_deleted(profile_home: str | Path) -> bool:
-    return profile_tombstone_path(Path(profile_home)).exists()
-
-
-# A directory under profiles/ is a profile only when something identifies it as one.
-# Runtime side-effects (cron heartbeats, log rotation, caches) create dirs that carry
-# none of these; a pre-tombstone ghost shell or a stray infrastructure dir must never be
-# listed, served, ticked, or seeded with the default install's credentials.
-_PROFILE_IDENTITY_MARKERS = ("config.yaml", ".env", "SOUL.md", "profile.yaml", "auth.json", "state.db")
-# Canonical named-profile id grammar; every profile-directory gate imports this one object.
-PROFILE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+    named = _named(profile_home)
+    return named is not None and named.store.tomb(named.profile) is not _home.Tomb.NONE
 
 
 def named_profile_has_identity(profile_home: str | Path) -> bool:
-    # A dangling symlinked marker (clone/migration leftover) is still an identity claim:
-    # ``is_file()`` follows links, so it alone would make such a profile unlistable.
-    home = Path(profile_home)
-    return any((home / marker).is_file() or (home / marker).is_symlink() for marker in _PROFILE_IDENTITY_MARKERS)
+    return _home.has_identity(profile_home)
 
 
 def named_profile_has_servable_identity(profile_home: str | Path) -> bool:
-    """Stricter than :func:`named_profile_has_identity`: is this dir a profile a host should change
-    its own posture for?
-
-    An EMPTY ``.env`` is all a crashed ``hermes profile create`` leaves behind, and it is enough for
-    ``named_profile_has_identity``. Listing such a shell is harmless; counting it as a second tenant
-    is not — it flips the whole host's credential reads fail-closed at the next boot. Every other
-    marker, and a non-empty or symlinked ``.env``, still counts.
-    """
-    home = Path(profile_home)
-    for marker in _PROFILE_IDENTITY_MARKERS:
-        path = home / marker
-        if path.is_symlink():
-            return True
-        try:
-            if path.is_file() and (marker != ".env" or path.stat().st_size > 0):
-                return True
-        except OSError:
-            continue
-    return False
+    return _home.has_servable_identity(profile_home)
 
 
 def named_profile_is_live(profile_home: str | Path) -> bool:
-    """A resolvable named profile: an existing dir with identity that has not been deleted.
-    ``-p``/``--profile`` resolution and ``profile_exists`` share this so a stale ghost shell can
-    never be started as a backend (whose ``ensure_hermes_home`` would rebuild the full tree)."""
-    home = Path(profile_home)
-    return home.is_dir() and named_profile_has_identity(home) and not named_profile_is_deleted(home)
-
-
-# A tombstone's record: a delete still under way (or interrupted), or one whose rmtree finished.
-TOMBSTONE_INCOMPLETE = b"incomplete\n"
-TOMBSTONE_DELETED = b"deleted\n"
+    named = _named(profile_home)
+    return named is not None and named.store.state(named.profile) is _home.ProfileState.LIVE
 
 
 def named_profile_delete_incomplete(profile_home: str | Path) -> bool:
-    """A tombstoned home left by a delete, even if rmtree already removed its identity files."""
-    home = Path(profile_home)
-    if not home.is_dir() or not named_profile_is_deleted(home):
-        return False
-    if named_profile_has_identity(home):  # legacy tombstones from before delete recorded its state
-        return True
-    try:  # only a record that reads as a finished delete may be replaced as a shell
-        return profile_tombstone_path(home).read_bytes().strip() != TOMBSTONE_DELETED.strip()
-    except OSError:
-        return True
+    named = _named(profile_home)
+    return named is not None and named.store.state(named.profile) is _home.ProfileState.DELETE_INCOMPLETE
 
 
 def mark_named_profile_deleted(profile_home: str | Path, *, incomplete: bool = False) -> None:
-    marker = profile_tombstone_path(Path(profile_home))
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_bytes(TOMBSTONE_INCOMPLETE if incomplete else TOMBSTONE_DELETED)
+    named = _named(profile_home)
+    if named is None:
+        raise ValueError(f"{profile_home} is not a named profile home")
+    named.store.mark(named.profile, _home.Tomb.INCOMPLETE if incomplete else _home.Tomb.DELETED)
 
 
 def clear_named_profile_deleted(profile_home: str | Path) -> None:
-    profile_tombstone_path(Path(profile_home)).unlink(missing_ok=True)
+    named = _named(profile_home)
+    if named is not None:
+        named.store.mark(named.profile, _home.Tomb.NONE)
 
 
 _RESTORING = contextvars.ContextVar("_RESTORING", default=False)
@@ -521,9 +341,8 @@ _RESTORING = contextvars.ContextVar("_RESTORING", default=False)
 
 @contextlib.contextmanager
 def restoring_profile_homes():
-    """A backup restore in this context writes into retired homes as it did before the guard below: the
-    guard does not refuse it and clears no record (which records the restore extracts is up to the
-    restore). Other threads and processes are still guarded."""
+    """A backup restore in this context writes into retired homes: the mkdir guard below does not
+    refuse it. Other threads and processes are still guarded."""
     token = _RESTORING.set(True)
     try:
         yield
@@ -532,54 +351,24 @@ def restoring_profile_homes():
 
 
 def _refuse_retired_profile_home(event: str, args: tuple) -> None:
-    """Audit hook: an ``os.mkdir`` in this process does not create a missing named profile home of this
-    process's root whose delete or rename left its record in ``profiles/.deleted/``. ``Path.mkdir``,
-    ``os.makedirs``, ``shutil.copytree`` and ``make_user_dir`` all end in ``os.mkdir``, so a writer still
-    bound to the old home gets ``FileNotFoundError`` for an absolute or cwd-relative path, within the
-    limits below. Best effort, not a security boundary: when this root cannot be read it allows the
-    mkdir. Create, import and distribution install clear the record when they bring a name back, as
-    before this guard. A backup restore runs with the guard off
-    (:func:`restoring_profile_homes`), as before it. Only this process's own root is guarded. Not
-    covered: a ``dir_fd``-relative mkdir, a path through a symlink to ``profiles/`` under another name, a
-    process that never imports this module, and a delete that lands between this check and the mkdir.
-    A home one of those makes keeps its record: list and serve skip
-    it, and create replaces it after a delete when it holds no identity files, else (and always after a
-    rename) names it as an unfinished delete.
-
-    Installed at import, the one side effect besides tool registration that AGENTS.md allows: it guards
-    every process that imports this module, where an explicit install per entry point would leave each
-    entry point that misses it unguarded."""
+    """Audit hook for code that still calls ``os.mkdir`` (``Path.mkdir``, ``os.makedirs``,
+    ``shutil.copytree``) instead of ``hermes_core.home.Home.mkdir``: a mkdir that would bring back a
+    named profile home of this process's root that a delete or rename retired raises
+    ``FileNotFoundError`` (``hermes_core.home.refuses_mkdir`` decides). Best effort, not a security
+    boundary: a ``dir_fd``-relative mkdir and a process that never imports this module are not
+    covered. Installed at import, the one side effect besides tool registration AGENTS.md allows."""
     if event != "os.mkdir" or _RESTORING.get():
         return
     try:
         path = os.fsdecode(args[0])
     except TypeError:
         return
-    if os.path.isabs(path):
-        if "profiles" not in path:  # fast path: most mkdirs are nowhere near a profiles dir
-            return
-    elif args[2] != -1:  # relative to a dir_fd; no Hermes creator uses one
+    if "profiles" not in path.lower() or (not os.path.isabs(path) and args[2] != -1):
         return
-    raw, path = path, os.path.normpath(os.path.abspath(path))
-    if os.name != "nt" and os.pardir in raw.split(os.sep):  # Windows collapses it first, as normpath did
-        path = _apply_pardir(raw)
-    parent, name = os.path.split(path)
-    if os.path.basename(parent) != "profiles" or name.startswith(".") or not name:
-        return
-    home = Path(path)  # an existing home is left to EEXIST: an unfinished delete keeps its home and record
-    if (not os.path.lexists(path) and os.path.lexists(profile_tombstone_path(home))
-            and named_profile_home(home) == home and _is_this_hermes_root(os.path.dirname(parent))):
+    if _home.refuses_mkdir(path, get_default_hermes_root()):
+        name = os.path.basename(os.path.normpath(path))
         raise FileNotFoundError(errno.ENOENT, f"Profile '{name}' was deleted or renamed; create it again with "
                                 f"`hermes profile create {name}`", path)
-
-
-def _is_this_hermes_root(root: str) -> bool:
-    """*root* is this process's Hermes root, through any symlink: a ``profiles/.deleted`` tree elsewhere
-    (a user's own project, another install) is not this guard's to refuse."""
-    try:
-        return os.path.samefile(root, get_default_hermes_root())
-    except (OSError, RuntimeError, ValueError):
-        return False
 
 
 if not getattr(sys, "_hermes_retired_profile_guard", False):  # once per process: tests reload this module
@@ -588,56 +377,40 @@ if not getattr(sys, "_hermes_retired_profile_guard", False):  # once per process
 
 
 def assert_named_profile_home_live(path: str | Path) -> Path | None:
-    """Refuse missing or tombstoned named profile homes; return the named home owning *path*
-    (``None`` for a default or custom home), so a caller acting on it never classifies twice."""
-    home = named_profile_home(path)
+    """Refuse a missing or tombstoned named profile home; return the named home owning *path*
+    (None for a default or custom home)."""
+    home = _home.owning_profile_home(path)
     if home is not None and (named_profile_is_deleted(home) or not home.exists()):
-        raise FileNotFoundError(
-            f"Named profile home does not exist: {home}. "
-            "Create the profile explicitly before using it."
-        )
+        raise FileNotFoundError(f"Named profile home does not exist: {home}. "
+                                "Create the profile explicitly before using it.")
     return home
 
 
 def mkdir_under_hermes_home(path: str | Path) -> Path:
-    """Create *path*, but never materialize a deleted/missing named profile.
-
-    A named home is never created, even when a delete or rename lands after the liveness check:
-    a descendant then raises ``FileNotFoundError``, and the home as *path* is left missing for the
-    caller's write to fail. Default and custom homes keep ``parents=True``.
-    """
-    target = Path(path)
-    home = assert_named_profile_home_live(target)
-    # Lazy so this module still imports alone; hermes_dir_acl (stdlib only) ships beside it in every
-    # closure that creates home dirs, and a missing copy fails loudly instead of silently skipping the
-    # elevated grant (tests/pm/test_bootstrap_import_closure.py).
+    """Create *path*, never bringing back a deleted or missing named profile home
+    (``hermes_core.home.Home.mkdir``); a default or custom home is created with its parents. Every
+    directory made is granted to the user when elevated on Windows (``make_user_dir``)."""
     from hermes_dir_acl import make_user_dir, repair_user_dir
-    if home is None:
+
+    target = Path(path)
+    owner = assert_named_profile_home_live(target)
+    if owner is None:
         make_user_dir(target, parents=True, exist_ok=True)
-    elif target != home:
-        _mkdir_below_home(home, target)
-    else:
+        return target
+    spelled, prefix = os.fspath(target), os.fspath(owner) + os.sep
+    below = spelled[len(prefix):] if spelled.startswith(prefix) else os.path.relpath(
+        _paths.apply_pardir(spelled), owner)
+    if below in ("", os.curdir):  # the home itself: never created; gone since the check, the write fails
         try:
-            is_dir = stat.S_ISDIR(home.stat().st_mode)
+            is_dir = stat.S_ISDIR(os.stat(owner).st_mode)
         except FileNotFoundError:
             return target
         if not is_dir:
-            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(home))
-        repair_user_dir(home)
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(owner))
+        repair_user_dir(owner)
+        return target
+    _home.Home.at(owner).mkdir(*below.split(os.sep), make=lambda directory: make_user_dir(directory, exist_ok=True))
     return target
-
-
-def _mkdir_below_home(home: Path, path: Path) -> None:
-    """Create *path* leaf first, its missing parents likewise, never *home* itself."""
-    from hermes_dir_acl import make_user_dir
-    try:
-        make_user_dir(path, exist_ok=True)
-    except FileNotFoundError:
-        if path.parent == home:
-            raise
-        _mkdir_below_home(home, path.parent)
-        if path.name != "..":  # ``missing/..`` is the dir this walk just reached, already handled
-            make_user_dir(path, exist_ok=True)
 
 
 def _packaged_dir(env_var: str, default: Path | None, subdir: str) -> Path:
@@ -834,10 +607,7 @@ def profile_cli_selector() -> str:
     name = profile_name_for_home(get_hermes_home())
     if name != "default":
         return f"-p {name} " if name else ""
-    try:  # the file the CLI's own -p pre-parse reads (hermes_cli.main._apply_profile_override)
-        sticky = (get_default_hermes_root() / "active_profile").read_text(encoding="utf-8-sig").strip()
-    except (OSError, UnicodeDecodeError):
-        sticky = ""
+    sticky = _home.ProfileStore(get_default_hermes_root()).read_sticky()
     return "-p default " if sticky and sticky != "default" else ""
 
 
@@ -1527,16 +1297,15 @@ def _detect_container() -> bool:
 
 
 def windows_path_to_wsl(path: str) -> str | None:
-    """Convert a Windows drive path (``C:\\...``) to its ``/mnt/<drive>/...`` form."""
-    match = re.match(r"^([A-Za-z]):[\\/](.*)$", str(path or "").strip())
-    return f"/mnt/{match.group(1).lower()}/{match.group(2).replace(chr(92), '/')}" if match else None
+    """A Windows drive path (``C:\\...``) in its ``/mnt/<drive>/...`` form (``hermes_core.paths.WinPath``)."""
+    parsed = _paths.WinPath.parse(str(path or "").strip())
+    return parsed.to_wsl() if parsed.kind is _paths.WinKind.DRIVE else None
 
 
 def wsl_unc_path_to_posix(path: str) -> str | None:
-    """Convert a ``\\\\wsl.localhost\\<distro>\\...`` (or legacy ``\\\\wsl$``) UNC path to POSIX."""
-    normalized = str(path or "").strip().replace("/", "\\")
-    match = re.match(r"^\\\\wsl(?:\.localhost|\$)\\[^\\]+\\(.*)$", normalized, re.IGNORECASE)
-    return "/" + match.group(1).replace("\\", "/") if match else None
+    """A ``\\\\wsl.localhost\\<distro>\\...`` (or legacy ``\\\\wsl$``) path as the distro's POSIX path."""
+    parsed = _paths.WinPath.parse(str(path or "").strip())
+    return parsed.to_wsl() if parsed.kind is _paths.WinKind.WSL else None
 
 
 def translate_cwd_for_wsl_backend(cwd: str) -> str:

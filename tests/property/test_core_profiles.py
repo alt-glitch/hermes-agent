@@ -16,12 +16,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from hypothesis import HealthCheck, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import Bundle, RuleBasedStateMachine, invariant, rule
 
 from hermes_core.home import (Home, ProfileExists, ProfileId, ProfileMissing, ProfileRetired, ProfileState,
-                              ProfileStore, refuses_mkdir)
+                              ProfileStore, make_dir, refuses_mkdir)
 
 NAMES = ["a", "b", "c"]
 names = st.sampled_from(NAMES)
@@ -208,3 +208,27 @@ class ProfileLifecycle(RuleBasedStateMachine):
 ProfileLifecycle.TestCase.settings = settings(max_examples=150, stateful_step_count=30, deadline=None,
                                               suppress_health_check=[HealthCheck.too_slow])
 test_a_retired_profile_home_stays_retired = ProfileLifecycle.TestCase
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(subdirs, st.integers(0, 3))
+def test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back(parts: tuple[str, ...], at: int) -> None:
+    """`Home.mkdir` makes the leaf first and climbs only to the home: a delete that lands before
+    any of its directory creations leaves the home gone, whatever was made before (PP-03)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        store = ProfileStore(Path(tmp))
+        home = store.create(ProfileId("a"), _build)
+        calls: list[str] = []
+
+        def make(path: str) -> None:
+            calls.append(path)
+            if len(calls) == at + 1:
+                store.delete(ProfileId("a"))
+            make_dir(path)
+
+        try:
+            home.mkdir(*parts, make=make)
+        except (ProfileRetired, FileNotFoundError):
+            pass
+        if len(calls) > at:
+            assert not home.path.exists()
