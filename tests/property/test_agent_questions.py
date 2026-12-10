@@ -115,8 +115,9 @@ def test_each_question_opens_once_and_closes_once(tmp_path_factory, plans: list[
     for question in opened:
         open_at = next(i for i, e in enumerate(events) if isinstance(e, QuestionOpened) and e.question is question)
         close_at = next(i for i, e in enumerate(events) if isinstance(e, QuestionClosed) and e.id == question.id)
-        finished_at = next(i for i, e in enumerate(events)
-                           if isinstance(e, ToolFinished) and question.call is not None and e.call.id == question.call.id)
+        assert question.call is not None
+        call_id = question.call.id
+        finished_at = next(i for i, e in enumerate(events) if isinstance(e, ToolFinished) and e.call.id == call_id)
         assert open_at < close_at < finished_at
         assert sum(host.verdicts.get(question.id, [])) <= 1, "two answers were both accepted"
         outcome = next(c.outcome for c in closed if c.id == question.id)

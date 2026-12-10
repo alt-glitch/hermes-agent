@@ -6,9 +6,7 @@ then `agent.environment_hint`) are appended.
 """
 from __future__ import annotations
 
-import platform as host
 import subprocess
-import sys
 import tempfile
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -29,27 +27,14 @@ _PEP668 = ("import os; print('yes' if os.path.exists(os.path.join("
            "os.path.dirname(os.__file__), 'EXTERNALLY-MANAGED')) else 'no')")
 
 
-def _host_name() -> str:
-    if platform.is_wsl():
-        return "WSL (Windows Subsystem for Linux)"
-    if sys.platform == "win32":
-        try:  # platform.release() says "10" on Windows 11 too; 11 is build >= 22000
-            return f"Windows ({'11' if sys.getwindowsversion().build >= 22000 else '10'})"  # type: ignore[attr-defined]
-        except (AttributeError, OSError):
-            return f"Windows ({host.release()})"
-    if sys.platform == "darwin":
-        return f"macOS ({host.mac_ver()[0] or host.release()})"
-    return f"{host.system()} ({host.release()})"
-
-
 def _local_hints(facts: Facts) -> list[str]:
     i = facts.inputs
-    lines = [f"Host: {_host_name()}", f"User home directory: {facts.user_home}",
+    lines = [f"Host: {facts.host.name}", f"User home directory: {facts.user_home}",
              f"Current working directory: {i.cwd}",
              # Naming the scratch dir is what makes the TMPDIR export a habit rather than a hidden default.
              f"Scratch directory: {i.scratch} (TMPDIR points here; write temporary files "
              "and probes there, never under the system temp dir; entries idle for 24h are pruned)"]
-    if not (sys.platform == "win32" and not facts.wsl):
+    if not facts.host.windows:
         return ["\n".join(lines)]
     return ["\n".join([*lines, texts.WINDOWS_HOSTNAME_NOTE]), texts.WINDOWS_BASH_HINT]
 
