@@ -17,7 +17,6 @@ Every state file goes through four rules:
 from __future__ import annotations
 
 import errno
-import json
 import os
 import stat
 import threading
@@ -127,6 +126,8 @@ def read_json(path: str | os.PathLike[str]) -> Any:
             raw = handle.read()
     except FileNotFoundError:
         return MISSING
+    import json  # off the import path of every CLI run, which reads no JSON
+
     try:
         return json.loads(decode_text(raw, strict=True, newlines=False))
     except (ValueError, RecursionError) as error:  # UnicodeDecodeError is a ValueError
@@ -143,6 +144,8 @@ def read_state(path: str | os.PathLike[str], parse: Callable[[Any], T]) -> T | _
     try:
         return parse(value)
     except (ValueError, TypeError, KeyError) as error:
+        import json
+
         return Corrupt(json.dumps(value).encode(), f"{type(error).__name__}: {error}")
 
 
@@ -241,6 +244,8 @@ def write_secret(path: str | os.PathLike[str], data: bytes | str, *, encoding: s
 def write_json(path: str | os.PathLike[str], value: Any, *, mode: int | None = None, indent: int | None = 2,
                sort_keys: bool = False) -> Path:
     """`atomic_write` of *value* as UTF-8 JSON with a trailing newline."""
+    import json
+
     text = json.dumps(value, indent=indent, ensure_ascii=False, sort_keys=sort_keys) + "\n"
     return atomic_write(path, text, mode=mode)
 

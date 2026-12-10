@@ -608,7 +608,7 @@ requires = ["setuptools==84.1.0", "wheel==0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project.scripts]
-hermes = "hermes_cli.main:main"
+hermes = "hermes_agent.cli.entry:main"
 hermes-agent = "agent.legacy_cli:main"
 hermes-acp = "acp_adapter.entry:main"
 
@@ -631,6 +631,9 @@ update-startup-files = [
   "hermes_cli/web_server.py", "cli.py", "run_agent.py", "model_tools.py", "toolsets.py", "tools/toolsets.py",
   "hermes_constants.py", "hermes_agent/__init__.py", "hermes_agent/compat/__init__.py",
   "hermes_agent/compat/finder.py", "hermes_agent/compat/moves.py",
+  "hermes_agent/cli/__init__.py", "hermes_agent/cli/entry.py", "hermes_agent/cli/argv.py",
+  "hermes_agent/cli/legacy.py", "hermes_agent/cli/spec.py", "hermes_agent/cli/parser.py",
+  "hermes_agent/cli/table/__init__.py",
 ]
 
 # Per-extra platform gates (settled 2026-09-02): an extra listed here is
