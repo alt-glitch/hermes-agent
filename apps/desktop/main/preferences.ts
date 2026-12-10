@@ -103,7 +103,7 @@ export class Preferences {
         if (tooBig(values)) throw new RangeError('The preferences would exceed their size limit.')
         const unchanged =
           current.kind === 'document' && JSON.stringify(values) === JSON.stringify(before.values)
-        if (unchanged) return { write: null, result: { snapshot: before, conflicts } }
+        if (unchanged) return { write: null, result: { snapshot: before, conflicts, changed: false } }
         // A store that was missing or unreadable starts a new generation every window rejoins.
         const generation =
           current.kind === 'document' && before.generation !== ''
@@ -111,7 +111,7 @@ export class Preferences {
             : randomBytes(8).toString('hex')
         const snapshot = { generation, revision: before.revision + 1, values }
         const raw = current.kind === 'document' ? current.document : {}
-        return { write: { ...raw, version: 1, ...snapshot }, result: { snapshot, conflicts } }
+        return { write: { ...raw, version: 1, ...snapshot }, result: { snapshot, conflicts, changed: true } }
       },
       { mode: 0o600 },
     ).then(written => {

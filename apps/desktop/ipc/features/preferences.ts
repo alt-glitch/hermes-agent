@@ -23,6 +23,8 @@ export interface PreferencesWritten {
   readonly snapshot: PreferencesSnapshot
   /** Keys whose `base` no longer matched; their values were left as they are. */
   readonly conflicts: readonly string[]
+  /** Whether the store changed (a new revision); false when every change was a no-op or refused. */
+  readonly changed: boolean
 }
 
 export const PREFERENCE_KEY = /^(hermes\.desktop\.|hermes-desktop-|hermes-onboarding-)/

@@ -49,6 +49,8 @@ const op: fc.Arbitrary<Op> = fc.record({
 interface Applied {
   readonly revision: number
   readonly change: Change
+  /** False for a change that left the store as it was (deleting what was gone). */
+  readonly changed: boolean
 }
 
 let run = 0
@@ -71,7 +73,9 @@ async function writer(
     // oxlint-disable-next-line no-await-in-loop
     const written = await store.write([change])
     snapshots.set(written.snapshot.revision, written.snapshot)
-    if (!written.conflicts.includes(key)) log.push({ revision: written.snapshot.revision, change })
+    if (!written.conflicts.includes(key)) {
+      log.push({ revision: written.snapshot.revision, change, changed: written.changed })
+    }
     view = written.snapshot
   }
 }
@@ -104,11 +108,11 @@ test('T18: concurrent writers lose nothing and a stale view never overwrites', a
             .at(-1)
           expect(stored.values[key] ?? null).toBe(last === undefined ? null : last.change.value)
         }
-        for (const { revision, change } of log) {
+        for (const { revision, change, changed } of log) {
           if (change.base === undefined) continue
-          const before = snapshots.get(revision - 1)?.values[change.key] ?? null
-          // Applied on the base it named; only deleting what is already gone may skip that.
-          expect(before === change.base || (change.value === null && before === null)).toBe(true)
+          // The value right before it: the previous revision's when it made one, else its own.
+          const before = snapshots.get(changed ? revision - 1 : revision)?.values[change.key] ?? null
+          expect(before).toBe(change.base)
         }
       },
     ),
