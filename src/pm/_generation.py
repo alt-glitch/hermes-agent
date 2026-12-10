@@ -32,6 +32,7 @@ from pm._fs import (
     KernelLock,
     LockBusy,
     Missing,
+    empty_trash,
     lock_is_held,
     open_lock,
     read_state,
@@ -233,6 +234,7 @@ class Family:
             kept = {k: v for k, v in selection.retired.items() if k not in gone}
             write_json(self.root / "selected.json", Selection(selection.generation, lease.token, kept).to_json())
         self._drop_stale_leases(selection)
+        empty_trash(self.root)
         return CollectReport(tuple(removed), tuple(leased))
 
     def _drop_stale_leases(self, selection: Selection) -> None:

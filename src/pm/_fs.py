@@ -196,11 +196,17 @@ def remove_tree(path: Path) -> bool:
 
 
 def empty_trash(root: Path) -> int:
+    """Finish what killed writers left in *root*: `.trash-*` and `.staging-*` trees and the temp
+    files of interrupted `atomic_write`s. Call it only while holding the lock every writer of
+    *root* takes, so none of them is still running."""
     count = 0
     for child in _children(root):
-        if child.name.startswith((".trash-", ".staging-")):
+        if child.name.startswith((".trash-", ".staging-")) and child.is_dir() and not child.is_symlink():
             shutil.rmtree(child, ignore_errors=True)
             count += 0 if child.exists() else 1
+        elif child.name.startswith(".") and child.name.endswith(".tmp") and child.is_file():
+            child.unlink(missing_ok=True)
+            count += 1
     return count
 
 

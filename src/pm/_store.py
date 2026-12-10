@@ -241,15 +241,14 @@ class Store:
         entry that still reference it."""
         state = self.read()
         kept: dict[str, EntryRecord] = {}
-        removed: list[str] = []
         for name, entry in state.entries.items():
             users = live(entry)
             if users and self.path(name).is_dir():
                 kept[name] = replace(entry, users=users)
-            elif self.path(name).exists():
-                remove_tree(self.path(name))
-                removed.append(name)
+        # The record drops an entry before its tree goes: a kill in between leaves an unrecorded
+        # directory (removed below, now or next time), never a record naming a missing tree.
         self.write(lease, StoreState(kept))
+        removed: list[str] = []
         for child in sorted(self.root.iterdir()) if self.root.is_dir() else ():
             if child.name.startswith(".") or child.name in kept or child.name == "store.json":
                 continue
