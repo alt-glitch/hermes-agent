@@ -145,11 +145,11 @@ class TestDispatcherOwnedPredicate:
 class TestKanbanGatesRespectContext:
     def test_task_tools_hidden_from_cron_agent(self, worker_env):
         from agent.delegation_context import non_dispatcher_owned_context
-        from tools import kanban_tools
+        from tools.specs.kanban import _check_kanban_mode
 
-        assert kanban_tools._check_kanban_mode() is True
+        assert _check_kanban_mode() is True
         with non_dispatcher_owned_context():
-            assert kanban_tools._check_kanban_mode() is False
+            assert _check_kanban_mode() is False
 
     def test_complete_does_not_default_to_worker_task(self, worker_env):
         """The damage path: kanban_complete must not inherit the task id."""
