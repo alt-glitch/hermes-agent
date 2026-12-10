@@ -7,10 +7,12 @@ so its first request extends the last one it sent before. Every row is stored as
 model's window, older rows are compacted in place (`compaction`), the one event that re-pins.
 
 Threads: `run_turn` blocks the calling thread; `interrupt` may be called from any other thread
-and stops the running turn at once (the model stream is cut, a running command is killed).
+and stops the running turn at once (the model stream is cut, a running command is killed, an open
+question is cancelled). Questions tools put to the user go to the `ask` callable given at open.
 """
 from __future__ import annotations
 
+import itertools
 import logging
 import threading
 import time
@@ -23,7 +25,8 @@ from pathlib import Path
 from hermes.agent import _open
 from hermes.agent._turn import Turn, run_turn
 from hermes.agent.compaction import Anchor, CompactionPolicy, compacted, plan, rough_tokens, summary_request
-from hermes.agent.events import Compacted, EventSink, RowStored, TurnEnded, TurnResult
+from hermes.agent.events import Compacted, Event, EventSink, RowStored, TurnEnded, TurnResult
+from hermes.agent.questions import Ask, Asking
 from hermes.agent.transcript import Transcript
 from hermes.core.home import Home
 from hermes.model import Cancel, ChatRequest, Finish, ModelError, complete
@@ -71,7 +74,7 @@ class Session:
     """Use `Session.open` or `Session.resume`; close it (or use it as a context manager)."""
 
     def __init__(self, setup: _open.Setup, session_id: str, cwd: Path, surface: ToolSurface,
-                 transcript: Transcript) -> None:
+                 transcript: Transcript, ask: Ask | None) -> None:
         self.id = session_id
         self.route = setup.route
         self.surface = surface
@@ -88,13 +91,16 @@ class Session:
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._ask = ask
+        self._question_ids = itertools.count(1)
 
     @classmethod
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = SessionOptions(),
-             packages: Provisioner | None = None, session_id: str | None = None) -> Session:
+             packages: Provisioner | None = None, session_id: str | None = None, ask: Ask | None = None) -> Session:
         """A new conversation in *cwd*. Nothing is stored until its first message. *packages*
         answers for optional packages (None: none is installed or installable). *session_id* lets
-        a client that minted the id keep it (default `YYYYmmdd_HHMMSS_xxxxxx`)."""
+        a client that minted the id keep it (default `YYYYmmdd_HHMMSS_xxxxxx`). *ask* receives the
+        questions tools put to the user (None: nobody can answer)."""
         started = time.time()
         setup = _open.setup(home, environ, options, packages or NoProvisioner())
         session_id = session_id or f"{datetime.fromtimestamp(started):%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
@@ -105,13 +111,14 @@ class Session:
             profile_name=home.profile.name, user_id=None, system_prompt=pinned.prompt,
             tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
             billing_base_url=setup.route.endpoint.url)
-        session = cls(setup, session_id, cwd, pinned.surface, Transcript(pinned.prompt))
+        session = cls(setup, session_id, cwd, pinned.surface, Transcript(pinned.prompt), ask)
         session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
         return session
 
     @classmethod
     def resume(cls, home: Home, session_id: str, *, environ: Mapping[str, str], cwd: Path | None = None,
-               options: SessionOptions = SessionOptions(), packages: Provisioner | None = None) -> Session:
+               options: SessionOptions = SessionOptions(), packages: Provisioner | None = None,
+               ask: Ask | None = None) -> Session:
         """The stored conversation *session_id*, its prompt and tools[] as pinned. *cwd* None means
         the directory it was started in (or the process's, when that one is gone)."""
         setup = _open.setup(home, environ, options, packages or NoProvisioner())
@@ -128,26 +135,29 @@ class Session:
                                system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
                                billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
         transcript = Transcript.restore(stored.system_prompt, (_open.wire(m) for m in stored.messages))
-        session = cls(setup, session_id, cwd.resolve(), surface, transcript)
+        session = cls(setup, session_id, cwd.resolve(), surface, transcript, ask)
         restore_todos(transcript.messages, session._tools.state)
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session
 
-    def run_turn(self, text: str, on_event: EventSink | None = None) -> TurnResult:
+    def run_turn(self, text: str, on_event: EventSink | None = None, *, uid: str | None = None) -> TurnResult:
         """Send *text* and run until the model answers, fails or is interrupted. Raises
-        `SessionBusy` when another thread's turn is still running."""
+        `SessionBusy` when another thread's turn is still running. *uid* is the user row's
+        message uid (minted when None)."""
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
-        emit = self._emit = on_event or _ignore
+        emit = self._emit = _serialized(on_event) if on_event else _ignore
         try:
             cancel = self._cancel = Cancel()
+            asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id)
+                      if self._ask is not None else None)
             self._turns += 1
             turn = Turn(route=self.route, surface=self.surface, transcript=self.transcript,
                         tools=replace(self._tools, cancel=cancel, turn=self._turns), environ=self._setup.environ,
                         limits=self._limits, emit=emit, cancel=cancel, anchor=self._anchor,
                         compactor=_Compactor(self, emit, cancel) if self._policy.enabled else None,
-                        inbox=self._inbox.open())
-            result = run_turn(turn, text)
+                        inbox=self._inbox.open(), asking=asking)
+            result = run_turn(turn, text, uid)
             self.surface = turn.surface
         finally:
             result_steers = self._inbox.close()
@@ -180,8 +190,8 @@ class Session:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def _stored(self, row: Mapping[str, object], message_id: int) -> None:
-        self._emit(RowStored(row, message_id))
+    def _stored(self, row: Mapping[str, object], message_id: int, uid: str) -> None:
+        self._emit(RowStored(row, message_id, uid))
 
     def _compact(self, emit: EventSink, cancel: Cancel) -> ToolSurface | None:
         """Summarize the older rows and replace them in place; None when nothing could be (no
@@ -272,3 +282,14 @@ def _today() -> str:
 
 def _ignore(_event: object) -> None:
     pass
+
+
+def _serialized(sink: EventSink) -> EventSink:
+    """One event at a time, whichever thread publishes it."""
+    lock = threading.RLock()
+
+    def emit(event: Event) -> None:
+        with lock:
+            sink(event)
+
+    return emit

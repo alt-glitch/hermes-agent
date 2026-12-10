@@ -131,7 +131,7 @@ def render_delegate_task(fn: dict[str, Any], rctx: RenderContext) -> dict[str, A
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("clarify", "clarify", s["clarify"]),
+        ToolSpec("clarify", "clarify", s["clarify"], handler="hermes.tools.clarify:clarify"),
         ToolSpec("cronjob_manage", "cronjob", s["cronjob_manage"], available=f"{_M}:cronjob_available",
                  render=f"{_M}:render_cronjob_manage"),
         ToolSpec("delegate_task", "delegation", s["delegate_task"], render=f"{_M}:render_delegate_task"),

@@ -8,13 +8,25 @@ exception leave through one exit that closes the open tool calls from their own 
 from __future__ import annotations
 
 import enum
+import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Protocol
 
 from hermes.agent.compaction import Anchor
-from hermes.agent.events import EndReason, EventSink, Retrying, ToolFinished, ToolStarted, TurnResult, UsageReported
+from hermes.agent.events import (
+    EndReason,
+    EventSink,
+    MessageStarted,
+    Retrying,
+    ToolFinished,
+    ToolProgress,
+    ToolStarted,
+    TurnResult,
+    UsageReported,
+)
+from hermes.agent.questions import Asking
 from hermes.agent.transcript import Transcript
 from hermes.model import (
     Action,
@@ -98,6 +110,7 @@ class Turn:
     anchor: Anchor
     compactor: Compactor | None = None
     inbox: Inbox | None = None
+    asking: Asking | None = None       # None: no host can answer a question
 
 
 @dataclass(slots=True)
@@ -109,8 +122,8 @@ class _State:
     calls: tuple[ToolCall, ...] = ()
 
 
-def run_turn(turn: Turn, text: str) -> TurnResult:
-    turn.transcript.append_user(text)
+def run_turn(turn: Turn, text: str, uid: str | None = None) -> TurnResult:
+    turn.transcript.append_user(text, uid=uid)
     state, phase = _State(), Phase.REQUEST
     result: TurnResult | None = None
     try:
@@ -148,6 +161,8 @@ def _request(turn: Turn, state: _State) -> Outcome:
     if limit is not None and state.api_calls >= limit:
         return TurnResult(EndReason.BUDGET, error=f"reached the limit of {limit} model calls")
     request = _request_for(turn)
+    uid = uuid.uuid4().hex
+    turn.emit(MessageStarted(uid))
     try:
         reply = complete(turn.route, request, turn.environ, on_delta=turn.emit, cancel=turn.cancel)
     except ModelError as error:
@@ -163,7 +178,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
         return TurnResult(EndReason.MODEL_ERROR, error=f"{classified.reason.value}: {classified.message}")
     state.api_calls += 1
     state.retries = 0
-    outcome = _intake(turn, state, reply)
+    outcome = _intake(turn, state, reply, uid)
     if reply.usage is not None:
         # The count covers the request and the reply, which `_intake` has just appended.
         turn.anchor.tokens = reply.usage.prompt_tokens + reply.usage.completion_tokens
@@ -198,7 +213,7 @@ def _compact_after_overflow(turn: Turn, state: _State) -> bool:
     return True
 
 
-def _intake(turn: Turn, state: _State, reply: AssistantTurn) -> Outcome:
+def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcome:
     """A cut-off call is never stored or run: retry the request once, then end the turn."""
     if reply.truncated and not reply.tool_calls:
         if not state.truncation_retried:
@@ -208,7 +223,7 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn) -> Outcome:
     # Name repair and the deferred-tool rewrite change what is stored and resent, so they run
     # before the reply enters the transcript, never after.
     calls = tuple(_canonical(normalize(call, turn.surface)) for call in reply.tool_calls)
-    state.calls = turn.transcript.append_assistant(replace(reply, tool_calls=calls))
+    state.calls = turn.transcript.append_assistant(replace(reply, tool_calls=calls), uid=uid)
     if state.calls:
         return Continue(Phase.TOOLS)
     return TurnResult(EndReason.ANSWER, text=reply.text)
@@ -227,7 +242,7 @@ def _tools(turn: Turn, state: _State) -> Outcome:
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
         with ThreadPoolExecutor(max_workers=min(len(calls), 8)) as pool:
-            outcomes = list(pool.map(lambda call: run_tool(call, turn.surface, turn.tools), calls))
+            outcomes = list(pool.map(lambda call: run_tool(call, turn.surface, _context(turn, call)), calls))
         for call, outcome in zip(calls, outcomes, strict=True):
             _answer(turn, call, outcome)
     else:
@@ -236,9 +251,15 @@ def _tools(turn: Turn, state: _State) -> Outcome:
                 break  # the turn's exit answers the calls that never started
             transcript.start(call.id)
             turn.emit(ToolStarted(call))
-            _answer(turn, call, run_tool(call, turn.surface, turn.tools))
+            _answer(turn, call, run_tool(call, turn.surface, _context(turn, call)))
     state.calls = ()
     return Continue(Phase.REQUEST)
+
+
+def _context(turn: Turn, call: ToolCall) -> ToolContext:
+    """The handler's context for *call*: its questions and progress lines name the call."""
+    asker = turn.asking.for_call(call) if turn.asking is not None else None
+    return replace(turn.tools, ask=asker, progress=lambda text: turn.emit(ToolProgress(call, text)))
 
 
 def _answer(turn: Turn, call: ToolCall, outcome: ToolOutcome) -> None:
