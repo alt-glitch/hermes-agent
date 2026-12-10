@@ -12,12 +12,12 @@ import time
 import uuid
 from dataclasses import dataclass
 
-from hermes_core import fs
-from hermes_core.redact import Mode, Redacted, RedactPolicy, Redactor, Source
-from hermes_core.text import strip_ansi
+from hermes.core import fs
+from hermes.core.redact import Mode, Redacted, RedactPolicy, Redactor, Source
+from hermes.core.text import strip_ansi
 
-from hermes_agent.tools.files.paths import is_secret_file
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.files.paths import is_secret_file
+from hermes.tools.types import ToolContext
 
 _ENV_DUMPS = frozenset({"env", "printenv", "set", "export", "declare"})
 _FILE_READERS = frozenset({"cat", "head", "tail", "type", "bat", "less", "more", "nl", "zcat", "tac", "view", "batcat",

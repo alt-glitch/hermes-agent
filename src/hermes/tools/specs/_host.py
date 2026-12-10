@@ -12,11 +12,11 @@ import os
 from pathlib import Path
 from typing import Any
 
-from hermes_core import platform
-from hermes_core.paths import user_home
-from hermes_core.scalars import parse_bool
+from hermes.core import platform
+from hermes.core.paths import user_home
+from hermes.core.scalars import parse_bool
 
-from hermes_agent.tools.types import SurfaceContext
+from hermes.tools.types import SurfaceContext
 
 
 def section(ctx: SurfaceContext, name: str) -> dict[str, Any]:

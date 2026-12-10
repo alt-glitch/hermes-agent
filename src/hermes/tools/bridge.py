@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes_agent.tools import registry
+from hermes.tools import registry
 
 SEARCH, DESCRIBE, CALL = "tool_search", "tool_describe", "tool_call"
 NAMES = frozenset({SEARCH, DESCRIBE, CALL})
@@ -70,7 +70,7 @@ class SearchConfig:
         top = _clamped(raw.get("max_search_limit"), 25, 1, 50)
         defer = raw.get("defer")
         if not isinstance(defer, list):  # absent or a scalar typo: the curated default, never "defer nothing"
-            from hermes_core.config import schema
+            from hermes.core.config import schema
 
             default = schema.field(("tools", "tool_search", "defer"))
             defer = list(default.default) if default is not None else []
@@ -568,7 +568,7 @@ def validate(name: str, args: dict[str, Any], served: Mapping[str, Any], own: An
     from jsonschema.exceptions import best_match
     from jsonschema.validators import validator_for
 
-    from hermes_agent.tools.coerce import coerce_value
+    from hermes.tools.coerce import coerce_value
 
     schema = _nullable_schema(params)
     validator = validator_for(schema)

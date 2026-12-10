@@ -10,12 +10,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hermes_agent.agent.prompt.build import Extras, build
-from hermes_agent.agent.prompt.types import PromptInputs, PromptSnapshot
-from hermes_agent.tools.skills.sync import ensure_bundled
-from hermes_core.clock import Instant
-from hermes_core.config.store import ConfigStore
-from hermes_core.home import Home
+from hermes.agent.prompt.build import Extras, build
+from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
+from hermes.tools.skills.sync import ensure_bundled
+from hermes.core.clock import Instant
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
 
 REPO = Path(__file__).resolve().parents[2]
 TOOL_NAMES = frozenset(t["function"]["name"] for t in json.loads((REPO / "contracts/turns/text/tools.json").read_text()))
@@ -132,7 +132,7 @@ def test_named_profile_line_names_its_own_home(tmp_path: Path) -> None:
 
 
 def test_importing_the_prompt_loads_no_old_module() -> None:
-    code = ("import sys; import hermes_agent.agent.prompt.build; "
+    code = ("import sys; import hermes.agent.prompt.build; "
             "old={'agent','tools','hermes_cli','hermes_constants','hermes_platform','utils','approval','session_rules',"
             "'bots','hermes_time','gateway'}; print(sorted(m for m in sys.modules if m.split('.')[0] in old))")
     out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True).stdout

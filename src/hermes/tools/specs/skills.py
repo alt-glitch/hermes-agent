@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes_agent.tools.specs import RenderContext, _host, fragments
-from hermes_agent.tools.types import ToolSpec
+from hermes.tools.specs import RenderContext, _host, fragments
+from hermes.tools.types import ToolSpec
 
-_M = "hermes_agent.tools.specs.skills"
+_M = "hermes.tools.specs.skills"
 _DESC_LIMIT, _DESC_LIMIT_MAX = 60, 1024
 
 
@@ -33,9 +33,9 @@ def render_skill_manage(fn: dict[str, Any], rctx: RenderContext) -> dict[str, An
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("skills_list", "skills", s["skills_list"], handler="hermes_agent.tools.skills.tools:skills_list",
+        ToolSpec("skills_list", "skills", s["skills_list"], handler="hermes.tools.skills.tools:skills_list",
                  parallel_safe=True),
-        ToolSpec("skill_view", "skills", s["skill_view"], handler="hermes_agent.tools.skills.tools:skill_view",
+        ToolSpec("skill_view", "skills", s["skill_view"], handler="hermes.tools.skills.tools:skill_view",
                  parallel_safe=True),
         ToolSpec("skill_manage", "skills", s["skill_manage"], render=f"{_M}:render_skill_manage"),
     )

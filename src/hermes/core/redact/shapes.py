@@ -13,8 +13,8 @@ import re
 from collections.abc import Iterable, Iterator
 from typing import NamedTuple
 
-from hermes_core.redact import views
-from hermes_core.redact.vocab import (
+from hermes.core.redact import views
+from hermes.core.redact.vocab import (
     BLOCK_TEXT, DSN_PW_PLACEHOLDER, is_mask, is_sensitive_url_param, is_userinfo_placeholder, label_of, literal_gate, rx,
     token_is_benign, vendor_matcher,
 )

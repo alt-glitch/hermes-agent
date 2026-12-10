@@ -12,9 +12,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from hermes_core.fs import FileLock, atomic_write
+from hermes.core.fs import FileLock, atomic_write
 
-from hermes_agent.tools.types import ConversationState
+from hermes.tools.types import ConversationState
 
 logger = logging.getLogger(__name__)
 

@@ -17,17 +17,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hermes_core import paths
-from hermes_core.config import layers, schema
-from hermes_core.config.env import EnvFile
-from hermes_core.config.store import ConfigStore, Unreadable
+from hermes.core import paths
+from hermes.core.config import layers, schema
+from hermes.core.config.env import EnvFile
+from hermes.core.config.store import ConfigStore, Unreadable
 
-from hermes_agent.cli.context import Decline
+from hermes.cli.context import Decline
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from hermes_agent.cli.context import Context
-    from hermes_core.home import Home
+    from hermes.cli.context import Context
+    from hermes.core.home import Home
 
 RESET, BOLD, DIM, YELLOW, CYAN = "\033[0m", "\033[1m", "\033[2m", "\033[33m", "\033[36m"
 _MISSING = object()
@@ -227,12 +227,12 @@ def _bridge_terminal(env: dict[str, str], user: Mapping[str, Any], config: Mappi
 
 
 def install_root() -> Path:
-    """The folder that holds `hermes_agent/` (what `Install:` shows)."""
-    return Path(os.path.realpath(__file__)).parents[3]
+    """The folder that holds `src/hermes/` (what `Install:` shows)."""
+    return Path(os.path.realpath(__file__)).parents[4]
 
 
 def mask_secret(value: str, empty: str = "") -> str:
-    """`sk-p...7890`; `***` under 12 characters. A copy of `hermes_core.redact.vocab.mask_secret`:
+    """`sk-p...7890`; `***` under 12 characters. A copy of `hermes.core.redact.vocab.mask_secret`:
     importing that package loads the whole redaction engine (11 ms), which these commands never use."""
     value = re.sub(r"[\x00-\x1f\x7f\x80-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2064]", "", value) if value else value
     if not value:
@@ -461,7 +461,7 @@ def _skill_files(root: Path) -> list[str]:
 
 
 def _frontmatter(text: str) -> dict[str, Any]:
-    from hermes_core.config.yaml import YamlError, parse
+    from hermes.core.config.yaml import YamlError, parse
 
     text = text.removeprefix("\ufeff")
     end = re.search(r"\n---\s*\n", text[3:]) if text.startswith("---") else None

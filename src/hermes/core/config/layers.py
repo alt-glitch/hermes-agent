@@ -12,7 +12,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
-from hermes_core.config import schema
+from hermes.core.config import schema
 
 logger = logging.getLogger(__name__)
 Lookup = Callable[[str], "str | None"]

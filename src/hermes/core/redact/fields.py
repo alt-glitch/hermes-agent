@@ -11,8 +11,8 @@ import json
 import re
 from collections.abc import Iterator
 
-from hermes_core.redact.shapes import FULL, PARTIAL, Hit, line_bounds
-from hermes_core.redact.vocab import (
+from hermes.core.redact.shapes import FULL, PARTIAL, Hit, line_bounds
+from hermes.core.redact.vocab import (
     DSN_PW_PLACEHOLDER, LINE_GUTTER, SECRET_CFG_NAMES, SECRET_HEADER_NAME_LIST, SECRET_HEADER_NAMES,
     SHELL_VAR_REF, YAML_CFG_NAMES, has_password_keyword, has_word_keyword, is_env_lookup,
     is_json_listed_key, is_mask, is_userinfo_placeholder, is_numeric_secret_key, is_reference_value, is_secret_field_name, key_has_secret_keyword,

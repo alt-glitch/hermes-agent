@@ -155,7 +155,7 @@ checkout lock inside the baseline tree's `.git`, which the replay must not write
 **One append-only obligation ledger is the only holder of a restart debt, and only a recorded
 successor closes it.** The ledger is a table in the root home (SQLite, or an `atomic_write`
 JSON-lines file under a `FileLock`) keyed by `(gateway id, incarnation)`, the incarnation a
-`hermes_core.proc.ProcessId` (pid and start time). Rows are only appended:
+`hermes.core.proc.ProcessId` (pid and start time). Rows are only appended:
 
 1. `intent (G, ProcessId)` with the relaunch recipe (unit, or argv + `Home`), written by the
    updater before any request leaves it;

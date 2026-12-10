@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes_agent.tools.types import ToolSpec
+from hermes.tools.types import ToolSpec
 
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:

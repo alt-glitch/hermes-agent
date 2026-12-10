@@ -6,23 +6,23 @@ add_argument calls in order (A), the subparsers action at its position (S), set_
 the handler (LEGACY unless named).
 """
 
-from hermes_agent.cli.spec import A, C, Need, S
+from hermes.cli.spec import A, C, Need, S
 
 NODES = (
     C(('config',),
-      handler='hermes_agent.cli.commands.config:show', needs=frozenset({Need.USER_CONFIG}),
+      handler='hermes.cli.commands.config:show', needs=frozenset({Need.USER_CONFIG}),
       help='View and edit configuration',
       description='Manage Hermes Agent configuration',
       arguments=(
         S(dest='config_command'),
     )),
     C(('config', 'show'),
-      handler='hermes_agent.cli.commands.config:show', needs=frozenset({Need.USER_CONFIG}),
+      handler='hermes.cli.commands.config:show', needs=frozenset({Need.USER_CONFIG}),
       help='Show current configuration'),
     C(('config', 'edit'),
       help='Open config file in editor'),
     C(('config', 'get'),
-      handler='hermes_agent.cli.commands.config:get', needs=frozenset({Need.USER_CONFIG}),
+      handler='hermes.cli.commands.config:get', needs=frozenset({Need.USER_CONFIG}),
       help='Print a resolved configuration value',
       arguments=(
         A('key', nargs='?', help='Configuration key (e.g., model)'),
@@ -42,10 +42,10 @@ NODES = (
         A('key', nargs='?', help='Configuration key to remove'),
     )),
     C(('config', 'path'),
-      handler='hermes_agent.cli.commands.config_paths:config_path',
+      handler='hermes.cli.commands.config_paths:config_path',
       help='Print config file path'),
     C(('config', 'env-path'),
-      handler='hermes_agent.cli.commands.config_paths:env_path',
+      handler='hermes.cli.commands.config_paths:env_path',
       help='Print .env file path'),
     C(('config', 'check'),
       help='Check for missing/outdated config'),

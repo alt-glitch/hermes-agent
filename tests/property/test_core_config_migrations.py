@@ -1,4 +1,4 @@
-"""CFG-MIGRATION: the config.yaml migration ladder (``hermes_core.config.migrations.migrate``).
+"""CFG-MIGRATION: the config.yaml migration ladder (``hermes.core.config.migrations.migrate``).
 
 Generated documents carry every stamp from below the support floor to past the latest, odd stamp
 types, and no stamp at all. Each step's trigger is written either as the value Hermes itself once
@@ -19,7 +19,7 @@ from typing import Any
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core.config.migrations import CONFIG_VERSION, Context, Migrated, migrate
+from hermes.core.config.migrations import CONFIG_VERSION, Context, Migrated, migrate
 
 SETTINGS = settings(max_examples=400, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 MISSING = object()

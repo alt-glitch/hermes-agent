@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hermes_agent.tools.types import SurfaceContext
+from hermes.tools.types import SurfaceContext
 
 FAMILIES: tuple[str, ...] = (
     "file", "terminal", "code_execution", "browser", "vision", "computer_use", "web", "skills", "media",

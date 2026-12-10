@@ -184,7 +184,7 @@ left with. The Chromium stub is the documented behaviour, not Chromium itself.
   such a lock when the holder's last descriptor closes, and a process closes every descriptor
   before it becomes a zombie, so no liveness judgment is ever needed. `AppInstanceNew.tla` adds
   `flock` and `TakeInstanceLock` (the loser is a secondary and hands over its argv); `PrimaryCrashes`
-  frees it. This is ARCHITECTURE.md's `hermes_core.fs.FileLock` semantics; Node has no `flock`, so
+  frees it. This is ARCHITECTURE.md's `hermes.core.fs.FileLock` semantics; Node has no `flock`, so
   the Electron side gets the same semantics from an abstract-namespace Unix socket bound by the
   primary (Linux, the only platform with the stale break), which doubles as the second-instance
   channel.
@@ -199,7 +199,7 @@ left with. The Chromium stub is the documented behaviour, not Chromium itself.
   is the `Lease` shape: held by the backend itself, released by the kernel) and outlives the app;
   the app's ensure is one in-flight promise per `ProfileId`.
 - ARCHITECTURE.md must add, for layer 5: `apps/desktop` `app/lifecycle.ts` owning the one-way
-  `AppPhase` and the `ChildRegistry` (the TypeScript counterpart of `hermes_core.proc`), and the
+  `AppPhase` and the `ChildRegistry` (the TypeScript counterpart of `hermes.core.proc`), and the
   instance lock above; the desktop survey's §9 `AppPhase` (`quit-held` after `tearing-down`) must
   not allow returning to `running` once teardown starts.
 

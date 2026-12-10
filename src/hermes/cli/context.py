@@ -15,8 +15,8 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping
 
-    from hermes_agent.cli.argv import Invocation
-    from hermes_core.home import Home
+    from hermes.cli.argv import Invocation
+    from hermes.core.home import Home
 
 
 class Decline(Exception):  # noqa: N818 -- a request, not an error

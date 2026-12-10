@@ -24,10 +24,10 @@ a whole package at a time, when no command routes to it.
 
 | Tree | Packages |
 |---|---|
-| New | `hermes_core/` (the kernel, layer 0) and `hermes_agent/` (the application, layers 1 to 4). `pm/` stays a separate top-level package. |
+| New | `src/hermes/core/` (the kernel, layer 0) and `src/hermes/` (the application, layers 1 to 4). `pm/` stays a separate top-level package. |
 | Old | every other top-level Python module (`agent/`, `tools/`, `gateway/`, `hermes_cli/`, `cron/`, `persistence/`, `providers/`, `tui_gateway/`, `acp_adapter/`, `approval/`, `terminal_backends/`, `plugins/`, the root modules). |
 
-The layer names below map onto `hermes_agent/` like this: `store` (persistence),
+The layer names below map onto `src/hermes/` like this: `store` (persistence),
 `model` (providers and credentials), `tools` (with `exec` and `approval` inside),
 `agent`, then the surfaces `cli`, `rpc`, `gateway`, `cron`, `services`.
 
@@ -47,7 +47,7 @@ A module may import from its own layer and the layers below it, never above.
 
 | Layer | Packages | Owns |
 |---|---|---|
-| 0 kernel | `hermes_core` | the parsed types every layer shares; stdlib only, plus the YAML reader |
+| 0 kernel | `hermes.core` | the parsed types every layer shares; stdlib only, plus the YAML reader |
 | 1 stores | `persistence`, `pm` | SQLite state; runtime provisioning |
 | 2 capability | `providers`, `tools`, `terminal_backends`, `approval`, `skills` data | what an agent can call and how |
 | 3 agent | `agent` | the turn loop, the prompt, compression, delegation |
@@ -59,7 +59,7 @@ extend. Core never imports a plugin by name.
 
 `scripts/lint/layers.py` enforces the table: it fails on an upward import.
 
-## Layer 0: `hermes_core`
+## Layer 0: `hermes.core`
 
 One module per concept. No module-level paths, no reads of `os.environ` after entry, no
 I/O at import.
@@ -116,7 +116,7 @@ class ConfigStore:
     def update(self, change: Callable[[Document], None]) -> Config: ...   # read-modify-write under FileLock
 ```
 
-The schema table (`hermes_core/config/schema.py`) is the one source for keys, types,
+The schema table (`src/hermes/core/config/schema.py`) is the one source for keys, types,
 defaults, which keys are secrets (routed to `.env`, never written to `config.yaml`) and
 the migration ladder. A value keeps the type the schema gives it: a string field holds
 `"0012345"`, not `12345`. `update()` holds a cross-process lock across the whole

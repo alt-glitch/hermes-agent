@@ -15,8 +15,8 @@ from __future__ import annotations
 import argparse
 import importlib
 import sys
-from hermes_agent.cli import table
-from hermes_agent.cli.spec import SUPPRESS, Arg, CommandSpec, Home, TopRow, Type
+from hermes.cli import table
+from hermes.cli.spec import SUPPRESS, Arg, CommandSpec, Home, TopRow, Type
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -29,7 +29,7 @@ FORMATTERS: dict[object, type[argparse.HelpFormatter]] = {
     "raw_description": argparse.RawDescriptionHelpFormatter,
     "raw_text": argparse.RawTextHelpFormatter,
 }
-NEW_TREE = ("hermes_agent.", "hermes_core.")
+NEW_TREE = ("hermes.", "hermes.core.")
 
 
 class Handoff(Exception):
@@ -74,7 +74,7 @@ def top_rows() -> dict[str, TopRow]:
 
 
 def module_nodes(module: str) -> dict[Path, CommandSpec]:
-    return {spec.path: spec for spec in importlib.import_module(f"hermes_agent.cli.table.{module}").NODES}
+    return {spec.path: spec for spec in importlib.import_module(f"hermes.cli.table.{module}").NODES}
 
 
 def node(path: Path) -> CommandSpec:

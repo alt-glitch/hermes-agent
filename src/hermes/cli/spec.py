@@ -3,7 +3,7 @@
 A `CommandSpec` is one command path: its row in the parent's command list, the keywords of its
 argparse parser, the `add_argument` calls that build it (in order, the subparsers action at its
 position), and what runs it: a new handler named `module:function`, or `LEGACY` (the old
-`hermes_cli.main` gets the process). The modules under `hermes_agent.cli.table` hold only these.
+`hermes_cli.main` gets the process). The modules under `hermes.cli.table` hold only these.
 
 The types are immutable named tuples rather than dataclasses: every `hermes` run, a legacy one
 included, imports this module, and decorating seven dataclasses costs more than the scan itself.

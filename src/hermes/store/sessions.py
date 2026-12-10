@@ -14,8 +14,8 @@ import sqlite3
 import uuid
 from pathlib import Path
 
-from hermes_agent.store.db import SCHEMA_VERSION, Database
-from hermes_agent.store.records import MessageRecord, SessionRecord, UsageDelta
+from hermes.store.db import SCHEMA_VERSION, Database
+from hermes.store.records import MessageRecord, SessionRecord, UsageDelta
 
 FTS_STORAGE_VERSION = 3
 

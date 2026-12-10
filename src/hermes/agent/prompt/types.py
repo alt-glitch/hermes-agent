@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes_core.clock import Instant
-    from hermes_core.config.store import Config
-    from hermes_core.home import Home
+    from hermes.core.clock import Instant
+    from hermes.core.config.store import Config
+    from hermes.core.home import Home
 
 
 @dataclass(frozen=True, slots=True)

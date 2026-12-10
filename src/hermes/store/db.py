@@ -55,7 +55,7 @@ class Database:
     @classmethod
     def open(cls, path: Path, schema: str, init: Callable[[sqlite3.Connection], None]) -> Database:
         """Open (creating if new) the file at *path*. *schema* names a DDL file in
-        `hermes_agent/store/schema/`; *init* writes the rows a fresh file starts with, in the
+        `src/hermes/store/schema/`; *init* writes the rows a fresh file starts with, in the
         same transaction as the DDL."""
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None, check_same_thread=False)

@@ -4,10 +4,10 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from hermes_agent.tools.specs import RenderContext, _host
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, _host
+from hermes.tools.types import SurfaceContext, ToolSpec
 
-_M = "hermes_agent.tools.specs.media"
+_M = "hermes.tools.specs.media"
 # provider -> (pm extra, credential the provider needs whatever is installed)
 _SDK_ON_DEMAND = {"edge": ("edge-tts", None), "elevenlabs": ("tts-premium", "ELEVENLABS_API_KEY"),
                   "mistral": ("mistral", "MISTRAL_API_KEY")}

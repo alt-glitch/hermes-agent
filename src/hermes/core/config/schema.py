@@ -56,7 +56,7 @@ def F(default: Any, doc: str = "", *, kind: Kind | None = None, secret: bool = F
 
 @cache
 def _index() -> dict[tuple[str, ...], Field]:
-    from hermes_core.config.table import TABLE, UNSEEDED
+    from hermes.core.config.table import TABLE, UNSEEDED
 
     index: dict[tuple[str, ...], Field] = {}
 

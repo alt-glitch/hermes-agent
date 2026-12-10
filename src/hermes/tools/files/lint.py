@@ -14,9 +14,9 @@ import tomllib
 from collections.abc import Callable
 from typing import Any
 
-from hermes_core import platform
+from hermes.core import platform
 
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.types import ToolContext
 
 _SKIP = "__SKIP__"
 _UNTRUSTED = {".ts": "npx", ".rs": "rustfmt"}

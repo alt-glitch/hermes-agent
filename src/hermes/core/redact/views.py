@@ -15,7 +15,7 @@ from __future__ import annotations
 import bisect
 from typing import NamedTuple
 
-from hermes_core.redact.vocab import rx
+from hermes.core.redact.vocab import rx
 
 _SGR = (r"(?:\x1b\[|\x9b)[\x30-\x3f]*+[\x20-\x2f]*+[\x40-\x7e]"
         r"|(?<!\\)\\++(?:x1[bB]|u001[bB]|033|e)\[[\x30-\x3f]*+[\x20-\x2f]*+[\x40-\x7e]")

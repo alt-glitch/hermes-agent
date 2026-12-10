@@ -1,8 +1,8 @@
 ------------------------------ MODULE UpdateLockNew ------------------------------
 (***************************************************************************)
-(* The update lock as a hermes_core.proc.Lease.                            *)
+(* The update lock as a hermes.core.proc.Lease.                            *)
 (*                                                                         *)
-(* A Lease is a hermes_core.fs.FileLock (flock / LockFileEx) plus a record *)
+(* A Lease is a hermes.core.fs.FileLock (flock / LockFileEx) plus a record *)
 (* naming the holder's ProcessId (pid AND start time), written while the   *)
 (* lock is held, in the same step that takes it. The kernel lock is the    *)
 (* only authority on liveness: the kernel drops it when the holder dies.   *)

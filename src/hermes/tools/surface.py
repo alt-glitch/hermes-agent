@@ -19,9 +19,9 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
-from hermes_agent.tools import bridge, registry, sanitize
-from hermes_agent.tools.specs import RenderContext
-from hermes_agent.tools.types import SurfaceContext, ToolSpec, resolve_ref
+from hermes.tools import bridge, registry, sanitize
+from hermes.tools.specs import RenderContext
+from hermes.tools.types import SurfaceContext, ToolSpec, resolve_ref
 
 logger = logging.getLogger(__name__)
 

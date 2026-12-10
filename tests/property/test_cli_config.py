@@ -23,9 +23,9 @@ from pathlib import Path
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes_agent.cli.commands import config as cmd
-from hermes_agent.cli.context import Context, Decline
-from hermes_core import home as homes
+from hermes.cli.commands import config as cmd
+from hermes.cli.context import Context, Decline
+from hermes.core import home as homes
 
 NAMES = ["work", "ops", "dev-2", "q_1"]
 spellings = st.sampled_from(["{}", " {} ", "{}\n", "{}\r\n", "\ufeff{}", "\ufeff{}\r\n", "upper"])

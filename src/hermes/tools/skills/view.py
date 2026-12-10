@@ -11,10 +11,10 @@ from collections.abc import Mapping
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from hermes_core.config.env import EnvFile
-from hermes_core.paths import is_within
+from hermes.core.config.env import EnvFile
+from hermes.core.paths import is_within
 
-from hermes_agent.tools.skills.settings import SkillSettings
+from hermes.tools.skills.settings import SkillSettings
 
 logger = logging.getLogger(__name__)
 

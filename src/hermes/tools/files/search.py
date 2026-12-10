@@ -11,12 +11,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes_core import platform
-from hermes_core.scalars import parse_int
+from hermes.core import platform
+from hermes.core.scalars import parse_int
 
-from hermes_agent.tools.exec.local import run_bounded
-from hermes_agent.tools.files.paths import dumps, error, expand, nt_namespace_error, read_block_error, redact_file_text
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.exec.local import run_bounded
+from hermes.tools.files.paths import dumps, error, expand, nt_namespace_error, read_block_error, redact_file_text
+from hermes.tools.types import ToolContext
 
 PRUNE_DIRS = (".archive", ".backups", ".cache", ".git", ".gradle", ".hg", ".m2", ".mypy_cache", ".next", ".nox", ".npm",
               ".nuget", ".nuxt", ".parcel-cache", ".pnpm-store", ".pytest_cache", ".ruff_cache", ".svelte-kit", ".svn",

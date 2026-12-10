@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes_core import platform
+from hermes.core import platform
 
-from hermes_agent.tools.specs import RenderContext, family_schemas, fragments
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, family_schemas, fragments
+from hermes.tools.types import SurfaceContext, ToolSpec
 
-_M = "hermes_agent.tools.specs.file"
-_AVAILABLE = "hermes_agent.tools.specs.terminal:terminal_available"
+_M = "hermes.tools.specs.file"
+_AVAILABLE = "hermes.tools.specs.terminal:terminal_available"
 _OPENAI_PROVIDERS = frozenset({"openai", "openai-chat", "openai-codex", "azure-openai", "codex"})
 _OPENAI_SLUGS = ("gpt-", "gpt.", "chatgpt", "codex", "o1", "o3", "o4", "o5")
 
@@ -43,13 +43,13 @@ def render_search_files(fn: dict[str, Any], rctx: RenderContext) -> dict[str, An
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("read_file", "file", s["read_file"], handler="hermes_agent.tools.files.read:read_file",
+        ToolSpec("read_file", "file", s["read_file"], handler="hermes.tools.files.read:read_file",
                  available=_AVAILABLE, parallel_safe=True, max_result_chars=100_000),
-        ToolSpec("write_file", "file", s["write_file"], handler="hermes_agent.tools.files.write:write_file",
+        ToolSpec("write_file", "file", s["write_file"], handler="hermes.tools.files.write:write_file",
                  available=_AVAILABLE, max_result_chars=100_000),
-        ToolSpec("patch", "file", s["patch"], handler="hermes_agent.tools.files.patch:patch",
+        ToolSpec("patch", "file", s["patch"], handler="hermes.tools.files.patch:patch",
                  available=_AVAILABLE, render=f"{_M}:render_patch", max_result_chars=100_000),
-        ToolSpec("search_files", "file", s["search_files"], handler="hermes_agent.tools.files.search:search_files",
+        ToolSpec("search_files", "file", s["search_files"], handler="hermes.tools.files.search:search_files",
                  available=_AVAILABLE, render=f"{_M}:render_search_files", parallel_safe=True,
                  max_result_chars=100_000),
     )

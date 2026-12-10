@@ -13,8 +13,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from hermes_agent.agent.prompt import texts
-from hermes_agent.agent.prompt.facts import Facts
+from hermes.agent.prompt import texts
+from hermes.agent.prompt.facts import Facts
 
 INTERACTIVE_PLATFORMS = frozenset({"cli", "tui", "acp", "desktop", ""})
 _MARKERS = ("pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "package.json", "tsconfig.json", "deno.json",

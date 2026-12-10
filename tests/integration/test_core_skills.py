@@ -11,13 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from hermes_core.config.store import ConfigStore
-from hermes_core.home import Home
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
 
-from hermes_agent.tools.skills.index import render_index
-from hermes_agent.tools.skills.sync import bundled_skills_dir, ensure_bundled
-from hermes_agent.tools.skills.tools import skill_view, skills_list
-from hermes_agent.tools.types import ConversationState, ToolContext
+from hermes.tools.skills.index import render_index
+from hermes.tools.skills.sync import bundled_skills_dir, ensure_bundled
+from hermes.tools.skills.tools import skill_view, skills_list
+from hermes.tools.types import ConversationState, ToolContext
 
 REPO = Path(__file__).resolve().parents[2]
 WRAPPER = Path("/home/dev/workspaces/_refs/wt/core.sh")

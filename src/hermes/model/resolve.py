@@ -13,8 +13,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes_core.endpoint import Endpoint, ProviderId
-from hermes_agent.model.types import ApiMode, Route, Secret
+from hermes.core.endpoint import Endpoint, ProviderId
+from hermes.model.types import ApiMode, Route, Secret
 
 EFFORT_LADDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 OPENAI_COMPAT_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")

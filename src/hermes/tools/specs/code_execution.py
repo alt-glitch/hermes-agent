@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes_agent.tools.specs import RenderContext, _host, fragments
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, _host, fragments
+from hermes.tools.types import SurfaceContext, ToolSpec
 
-_M = "hermes_agent.tools.specs.code_execution"
+_M = "hermes.tools.specs.code_execution"
 _MODES = ("project", "strict")
 
 

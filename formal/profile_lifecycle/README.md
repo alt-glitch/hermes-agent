@@ -119,7 +119,7 @@ generation is the name's current live one and creates directories only below the
 the home). Only `ProfileStore.create/import/restore` create a home, and create and delete hold
 the same lock from check to finish. `ProfileLifecycleNew.tla` encodes this as `lock` plus
 `WriterOpensHandle` (refused for good when `wgen # gen` or the life ended) and no raw writer.
-ARCHITECTURE.md's `hermes_core.home` (`ProfileId`, `Home`, `ProfileStore`, `bind()`) must add the
+ARCHITECTURE.md's `hermes.core.home` (`ProfileId`, `Home`, `ProfileStore`, `bind()`) must add the
 generation to `Home` (or a `ProfileHandle`) and route every profile-tree write through it; a
 `bind()` of a path alone cannot tell two lives of one name apart.
 

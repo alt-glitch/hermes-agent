@@ -37,8 +37,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Final, NamedTuple, TypeVar
 
-from hermes_core import fs, paths
-from hermes_core.scope import BoundSecrets, Scope, ScopeSwitchRefused
+from hermes.core import fs, paths
+from hermes.core.scope import BoundSecrets, Scope, ScopeSwitchRefused
 
 T = TypeVar("T")
 
@@ -774,7 +774,7 @@ class _Node(NamedTuple):
     parent: _Node | None
 
 
-_STATE: contextvars.ContextVar[_Node | None] = contextvars.ContextVar("hermes_core.binding", default=None)
+_STATE: contextvars.ContextVar[_Node | None] = contextvars.ContextVar("hermes.core.binding", default=None)
 _PROCESS: Home | None = None
 
 

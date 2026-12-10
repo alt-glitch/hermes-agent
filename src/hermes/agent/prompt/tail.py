@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from hermes_agent.agent.prompt import texts
-from hermes_agent.agent.prompt.facts import Facts
-from hermes_core import clock, scalars
+from hermes.agent.prompt import texts
+from hermes.agent.prompt.facts import Facts
+from hermes.core import clock, scalars
 
 
 def _override(spec: Any, default_hint: str) -> str:

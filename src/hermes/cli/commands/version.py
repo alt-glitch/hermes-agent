@@ -1,6 +1,6 @@
 """`hermes --version`: the version label, install directory and method, Python and OpenAI SDK
 versions, then one update-status line. Every fact comes from the install stamp
-(`hermes_agent.cli.install`): no git process runs while the stamp is current."""
+(`hermes.cli.install`): no git process runs while the stamp is current."""
 
 from __future__ import annotations
 
@@ -10,16 +10,16 @@ import sys
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING
 
-from hermes_agent.cli import install
+from hermes.cli import install
 
 if TYPE_CHECKING:
-    from hermes_agent.cli.context import Context
-    from hermes_core.home import Home
+    from hermes.cli.context import Context
+    from hermes.core.home import Home
 
 
 def main(ctx: Context) -> int:
-    # The tree holding this package is the install: hermes_agent/cli/commands/version.py.
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(os.path.dirname(__file__)))))
+    # The tree holding this package is the install: src/hermes/cli/commands/version.py.
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(os.path.dirname(__file__))))))
     for line in report(root, ctx.home, ctx.environ):
         print(line)
     return 0

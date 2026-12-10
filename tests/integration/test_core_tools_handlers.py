@@ -15,15 +15,15 @@ from pathlib import Path
 
 import pytest
 
-from hermes_core.config.store import ConfigStore
-from hermes_core.home import Home
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
 
-from hermes_agent.tools.exec.terminal import terminal
-from hermes_agent.tools.files.patch import patch
-from hermes_agent.tools.files.read import read_file
-from hermes_agent.tools.files.search import search_files
-from hermes_agent.tools.files.write import write_file
-from hermes_agent.tools.types import ConversationState, ToolContext
+from hermes.tools.exec.terminal import terminal
+from hermes.tools.files.patch import patch
+from hermes.tools.files.read import read_file
+from hermes.tools.files.search import search_files
+from hermes.tools.files.write import write_file
+from hermes.tools.types import ConversationState, ToolContext
 
 _REPO = Path(__file__).resolve().parents[2]
 _HANDLERS = {"read_file": read_file, "write_file": write_file, "patch": patch, "search_files": search_files,
@@ -140,8 +140,8 @@ def test_background_and_pty_are_refused_in_this_build(tmp_path):
 
 def test_handler_modules_load_no_old_top_level_module():
     code = ("import sys\n"
-            "import hermes_agent.tools.files.read, hermes_agent.tools.files.write, hermes_agent.tools.files.patch\n"
-            "import hermes_agent.tools.files.search, hermes_agent.tools.exec.terminal\n"
+            "import hermes.tools.files.read, hermes.tools.files.write, hermes.tools.files.patch\n"
+            "import hermes.tools.files.search, hermes.tools.exec.terminal\n"
             f"print(sorted(n for n in {_OLD_TOP_LEVEL!r} if n in sys.modules))\n")
     out = subprocess.run([sys.executable, "-c", code], cwd=_REPO, capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]", out.stdout + out.stderr

@@ -1,7 +1,7 @@
-# `hermes_core`: the public API
+# `hermes.core`: the public API
 
 Layer 0. Stdlib only; importing a module does no I/O, reads no environment and starts no thread.
-Import the module you need (`from hermes_core import home`); the package imports nothing.
+Import the module you need (`from hermes.core import home`); the package imports nothing.
 Every value type is a frozen dataclass or an `Enum`; parse at your boundary, pass the type inward.
 
 | Module | Code against |
@@ -20,4 +20,4 @@ Owned by the `kernel-config` lead: `config`, `endpoint`, `text`, `redact`.
 
 The old modules (`hermes_constants`, `hermes_scope`, `hermes_time`, `hermes_logging`,
 `process_identity`, `hermes_platform`) are facades that delegate here, kept until every caller
-has moved; new code imports `hermes_core`.
+has moved; new code imports `hermes.core`.

@@ -183,7 +183,7 @@ only a reused pid: `_pid_is_running` also counts another user's process (Permiss
 ## Design rule
 
 1. **The kernel lock is the only authority on liveness** (`UpdateLockNew.tla`). The update lock
-   is a `hermes_core.proc.Lease`: a `hermes_core.fs.FileLock` (flock / LockFileEx) plus a record
+   is a `hermes.core.proc.Lease`: a `hermes.core.fs.FileLock` (flock / LockFileEx) plus a record
    naming the holder's `ProcessId` (pid and start time), written while the lock is held. The
    kernel drops the lock when the holder dies, so a taker that gets the lock is right to take it
    and a taker that does not is facing a live holder. The record is advisory (display, signals);

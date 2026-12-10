@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from hermes_agent.tools.specs import FAMILIES, family_schemas
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import FAMILIES, family_schemas
+from hermes.tools.types import SurfaceContext, ToolSpec
 
 TOOLSETS: Mapping[str, tuple[str, ...]] = MappingProxyType({
     "web": ("web_search", "web_extract"),
@@ -122,7 +122,7 @@ def load() -> Mapping[str, ToolSpec]:
     """Every built-in spec by name, in family order."""
     table: dict[str, ToolSpec] = {}
     for family in FAMILIES:
-        module = importlib.import_module(f"hermes_agent.tools.specs.{family}")
+        module = importlib.import_module(f"hermes.tools.specs.{family}")
         for spec in module.specs(family_schemas(family)):
             table[spec.name] = spec
     return MappingProxyType(table)

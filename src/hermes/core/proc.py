@@ -41,8 +41,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from hermes_core import fs
-from hermes_core.fs import try_lock, unlock
+from hermes.core import fs
+from hermes.core.fs import try_lock, unlock
 
 TICKS_PER_SECOND: Final = 100
 # Same-process readings of an epoch start drift up to ~1 s (macOS moves it with kern.boottime;

@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from hermes_core.redact import fields, shapes, views
-from hermes_core.redact.shapes import BLOCK, EXACT, FULL, PARTIAL, ExactSecrets, Hit
-from hermes_core.redact.vocab import (
+from hermes.core.redact import fields, shapes, views
+from hermes.core.redact.shapes import BLOCK, EXACT, FULL, PARTIAL, ExactSecrets, Hit
+from hermes.core.redact.vocab import (
     BLOCK_TEXT, VENDOR_LITERALS, VENDOR_PATTERNS, is_mask, is_numeric_secret_key, label_of, literal_gate, literal_prefix,
     mask_secret, rx, vendor_matcher,
 )

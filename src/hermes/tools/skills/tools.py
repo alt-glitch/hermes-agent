@@ -12,11 +12,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hermes_agent.tools.skills import usage, view
-from hermes_agent.tools.skills.catalog import Ambiguous, Catalog, SkillEntry, load_catalog
-from hermes_agent.tools.skills.manifest import Manifest, ManifestError, parse_manifest, parse_tags
-from hermes_agent.tools.skills.settings import SkillSettings
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.skills import usage, view
+from hermes.tools.skills.catalog import Ambiguous, Catalog, SkillEntry, load_catalog
+from hermes.tools.skills.manifest import Manifest, ManifestError, parse_manifest, parse_tags
+from hermes.tools.skills.settings import SkillSettings
+from hermes.tools.types import ToolContext
 
 logger = logging.getLogger(__name__)
 

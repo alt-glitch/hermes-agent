@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes_agent.tools.specs import RenderContext, _host, fragments
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, _host, fragments
+from hermes.tools.types import SurfaceContext, ToolSpec
 
-_M = "hermes_agent.tools.specs.terminal"
+_M = "hermes.tools.specs.terminal"
 _FILE_TOOLS = frozenset({"read_file", "search_files", "patch", "write_file"})
 
 
@@ -29,7 +29,7 @@ def render_terminal(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("terminal", "terminal", s["terminal"], handler="hermes_agent.tools.exec.terminal:terminal",
+        ToolSpec("terminal", "terminal", s["terminal"], handler="hermes.tools.exec.terminal:terminal",
                  available=f"{_M}:terminal_available", render=f"{_M}:render_terminal", max_result_chars=100_000),
         ToolSpec("process_manage", "terminal", s["process_manage"]),
     )

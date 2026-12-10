@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import logging
 
-from hermes_agent.agent.prompt import threats
-from hermes_agent.agent.prompt.facts import Facts
-from hermes_core import scalars
+from hermes.agent.prompt import threats
+from hermes.agent.prompt.facts import Facts
+from hermes.core import scalars
 
 logger = logging.getLogger(__name__)
 

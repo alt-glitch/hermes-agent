@@ -5,12 +5,12 @@ import copy
 import os
 from typing import Any
 
-from hermes_core.scalars import parse_bool
+from hermes.core.scalars import parse_bool
 
-from hermes_agent.tools.specs import RenderContext, _host, fragments
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, _host, fragments
+from hermes.tools.types import SurfaceContext, ToolSpec
 
-_M = "hermes_agent.tools.specs.agent"
+_M = "hermes.tools.specs.agent"
 _SESSION_FLAGS = ("HERMES_INTERACTIVE", "HERMES_GATEWAY_SESSION", "HERMES_EXEC_ASK", "HERMES_CRON_SESSION")
 _LIVE_CONTROL = frozenset({"action", "subagent_id", "message"})
 

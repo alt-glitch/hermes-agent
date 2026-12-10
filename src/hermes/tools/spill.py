@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from hermes_core.redact import RedactPolicy, Redactor
+from hermes.core.redact import RedactPolicy, Redactor
 
 logger = logging.getLogger(__name__)
 

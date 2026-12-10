@@ -12,9 +12,9 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
-from hermes_agent.agent.transcript import IllegalAppend, Transcript
-from hermes_agent.model.types import AssistantTurn, Finish
-from hermes_agent.tools.types import Status, ToolCall, ToolOutcome
+from hermes.agent.transcript import IllegalAppend, Transcript
+from hermes.model.types import AssistantTurn, Finish
+from hermes.tools.types import Status, ToolCall, ToolOutcome
 
 
 class StoreDown(Exception):

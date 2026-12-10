@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from hermes_core.home import Home, ProfileState, Tomb, bind, bound, has_identity
+from hermes.core.home import Home, ProfileState, Tomb, bind, bound, has_identity
 
 FORMAT: Final = "%(asctime)s %(levelname)s%(session_tag)s %(name)s: %(message)s"
 VERBOSE_FORMAT: Final = "%(asctime)s - %(name)s - %(levelname)s%(session_tag)s - %(message)s"
@@ -59,9 +59,9 @@ NOISY_LOGGERS: Final = (
 
 
 def canonical_logger_name(name: str) -> str:
-    """*name* without the `hermes_agent.` package prefix, so a module keeps its component and its
+    """*name* without the `hermes.` package prefix, so a module keeps its component and its
     printed name whether it runs under its top-level name or inside the package."""
-    return name.removeprefix("hermes_agent.")
+    return name.removeprefix("hermes.")
 
 
 def display_record(record: logging.LogRecord) -> logging.LogRecord:

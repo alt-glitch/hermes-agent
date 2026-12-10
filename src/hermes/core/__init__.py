@@ -18,6 +18,6 @@ reads no environment and starts no thread.
 - `text`: `strip_ansi` and the display sanitizers, `split_message` (fence-aware, never over limit).
 - `redact`: `Redactor`, `Redacted` and `cap` (truncation takes only redacted text).
 
-Import the module you need (`from hermes_core import home`); this package imports nothing.
-The table of each module's public API is `hermes_core/README.md`.
+Import the module you need (`from hermes.core import home`); this package imports nothing.
+The table of each module's public API is `src/hermes/core/README.md`.
 """

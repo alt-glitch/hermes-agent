@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes_core.scalars import parse_bool
+from hermes.core.scalars import parse_bool
 
-from hermes_agent.tools.specs import _host
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import _host
+from hermes.tools.types import SurfaceContext, ToolSpec
 
-_M = "hermes_agent.tools.specs.web"
+_M = "hermes.tools.specs.web"
 _KEYED = {
     "exa": ("EXA_API_KEY",), "parallel": ("PARALLEL_API_KEY",), "keenable": ("KEENABLE_API_KEY",),
     "firecrawl": ("FIRECRAWL_API_KEY", "FIRECRAWL_API_URL"), "tavily": ("TAVILY_API_KEY",),

@@ -10,8 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from hermes_agent.cli import table
-from hermes_agent.cli.spec import Arg, Home
+from hermes.cli import table
+from hermes.cli.spec import Arg, Home
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -35,7 +35,7 @@ def _clean(text: str, maxlen: int = 60) -> str:
 
 def commands(text: Callable[[object], str]) -> list[Command]:
     """Every listed top-level command, sorted by name. `text` renders a help value."""
-    from hermes_agent.cli.parser import module_nodes
+    from hermes.cli.parser import module_nodes
 
     found = []
     for row in table.COMMANDS:
@@ -54,7 +54,7 @@ def commands(text: Callable[[object], str]) -> list[Command]:
 def renderer(home: Callable[[], Mapping[str, str]]) -> Callable[[object], str]:
     def text(value: object) -> str:
         if isinstance(value, Home):
-            from hermes_agent.cli.parser import render
+            from hermes.cli.parser import render
 
             return render(value, home())
         return str(value or "")

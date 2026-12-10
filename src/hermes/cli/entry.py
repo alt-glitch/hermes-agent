@@ -15,18 +15,18 @@ from __future__ import annotations
 import os
 import sys
 
-from hermes_agent.cli import legacy
-from hermes_agent.cli.argv import Invocation, scan
-from hermes_agent.cli.parser import top_rows
+from hermes.cli import legacy
+from hermes.cli.argv import Invocation, scan
+from hermes.cli.parser import top_rows
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping
 
-    from hermes_core.home import Home
+    from hermes.core.home import Home
 
-NEW_PACKAGES = frozenset({"hermes_agent", "hermes_core", "pm"})
+NEW_PACKAGES = frozenset({"hermes", "hermes.core", "pm"})
 ASSERT_FAILED = 70  # EX_SOFTWARE
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _VERSION_ARGV = (("--version",), ("-V",))
@@ -49,7 +49,7 @@ def main() -> None:
 def _run_new(invocation: Invocation, environ: Mapping[str, str]) -> int:
     _claim_or_hand_over(invocation)
     home = _home(invocation, environ)
-    from hermes_agent.cli import stdio, table
+    from hermes.cli import stdio, table
 
     stdio.prepare()
     _warn_if_pid1()
@@ -57,7 +57,7 @@ def _run_new(invocation: Invocation, environ: Mapping[str, str]) -> int:
         import argparse
 
         return _call(table.ROOT.flags["version"], invocation, home, environ, argparse.Namespace(version=True))
-    from hermes_agent.cli.parser import Finished, Handoff, parse
+    from hermes.cli.parser import Finished, Handoff, parse
 
     try:
         namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ))
@@ -66,7 +66,7 @@ def _run_new(invocation: Invocation, environ: Mapping[str, str]) -> int:
     except Handoff:
         raise _Legacy from None
     handler, needs = _handler(invocation, namespace, path)
-    from hermes_agent.cli.spec import Need
+    from hermes.cli.spec import Need
 
     if Need.USER_CONFIG in needs and environ.get("HERMES_IGNORE_USER_CONFIG") == "1":
         raise _Legacy
@@ -76,8 +76,8 @@ def _run_new(invocation: Invocation, environ: Mapping[str, str]) -> int:
 def _handler(invocation: Invocation, namespace: argparse.Namespace, path: tuple[str, ...]) -> tuple[str, frozenset]:
     """The new handler argparse's answer selects: a command's, or a root flag's when no command
     was given (`--version` counts only as the whole argv, as in the old entry)."""
-    from hermes_agent.cli import table
-    from hermes_agent.cli.parser import node
+    from hermes.cli import table
+    from hermes.cli.parser import node
 
     if path:
         spec = node(path)
@@ -105,7 +105,7 @@ def _claim_or_hand_over(invocation: Invocation) -> None:
 
 
 def _home(invocation: Invocation, environ: Mapping[str, str]) -> Home:
-    from hermes_core import home as homes
+    from hermes.core import home as homes
 
     sticky = not (_gateway_supervised(invocation.argv, environ) or "--ssh-session-token-file" in invocation.argv)
     try:
@@ -155,14 +155,14 @@ def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str
           namespace: argparse.Namespace) -> int:
     import importlib
 
-    from hermes_agent.cli.context import Context, Decline
+    from hermes.cli.context import Context, Decline
 
     module_name, _, function = handler.partition(":")
     try:
         module = importlib.import_module(module_name)
     except ModuleNotFoundError as missing:
         # A handler built on a package another branch has not landed yet (`-z` on the agent).
-        if (missing.name or "").startswith("hermes_agent.") and importlib.util.find_spec(missing.name) is None:
+        if (missing.name or "").startswith("hermes.") and importlib.util.find_spec(missing.name) is None:
             raise _Legacy from None
         raise
     try:
@@ -184,7 +184,7 @@ def _assert_new(status: int) -> int:
 def old_modules() -> list[str]:
     """Imported modules that belong to the old tree: top-level names of the repository root that
     are not new packages, found where the repository keeps them."""
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
     found = []
     for name, module in list(sys.modules.items()):
         if name.partition(".")[0] in NEW_PACKAGES:

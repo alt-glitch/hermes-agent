@@ -10,11 +10,11 @@ import posixpath
 from pathlib import Path
 from typing import Any
 
-from hermes_core.paths import expand_user, is_within
-from hermes_core.redact import Mode, RedactPolicy, Redactor, Source
-from hermes_core.scalars import parse_bool
+from hermes.core.paths import expand_user, is_within
+from hermes.core.redact import Mode, RedactPolicy, Redactor, Source
+from hermes.core.scalars import parse_bool
 
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.types import ToolContext
 
 _MAX_ERROR_CHARS = 2048
 _NT_PREFIXES = ("\\??\\", "\\\\.\\", "\\\\?\\", "//./", "//?/")

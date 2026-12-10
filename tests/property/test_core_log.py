@@ -19,8 +19,8 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
-from hermes_core import log
-from hermes_core.home import Home, ProfileId, ProfileStore, Tomb, bind, bound
+from hermes.core import log
+from hermes.core.home import Home, ProfileId, ProfileStore, Tomb, bind, bound
 
 KINDS = ("agent.log", "errors.log")
 ID = re.compile(r"rec-(\d+)")

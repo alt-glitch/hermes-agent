@@ -6,7 +6,7 @@ add_argument calls in order (A), the subparsers action at its position (S), set_
 the handler (LEGACY unless named).
 """
 
-from hermes_agent.cli.spec import A, C, S
+from hermes.cli.spec import A, C, S
 
 NODES = (
     C(('lsp',),

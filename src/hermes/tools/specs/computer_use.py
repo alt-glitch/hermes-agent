@@ -4,10 +4,10 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from hermes_agent.tools.specs import _host
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import _host
+from hermes.tools.types import SurfaceContext, ToolSpec
 
-_M = "hermes_agent.tools.specs.computer_use"
+_M = "hermes.tools.specs.computer_use"
 _STREAM_BACKENDS = frozenset({"docker", "ssh"})  # backends whose sandbox can host the screen
 
 

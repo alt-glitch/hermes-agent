@@ -18,7 +18,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core import fs
+from hermes.core import fs
 
 _BOMS = [(b"\xef\xbb\xbf", "utf-8"), (b"\xff\xfe\x00\x00", "utf-32-le"), (b"\x00\x00\xfe\xff", "utf-32-be"),
          (b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be")]
@@ -81,7 +81,7 @@ def test_text_means_the_same_with_any_bom_or_line_ending(text: str, bom: bytes, 
 
 _WRITER = textwrap.dedent("""
     import json, resource, signal, sys
-    from hermes_core import fs
+    from hermes.core import fs
     path, limit, payload = sys.argv[1], int(sys.argv[2]), sys.argv[3]
     signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
     resource.setrlimit(resource.RLIMIT_FSIZE, (limit, resource.RLIM_INFINITY))
@@ -112,7 +112,7 @@ def test_a_write_cut_short_by_a_full_disk_leaves_old_or_new(old: object, new: ob
 
 _BUMPER = textwrap.dedent("""
     import sys
-    from hermes_core import fs
+    from hermes.core import fs
     path, writer, count = sys.argv[1], sys.argv[2], int(sys.argv[3])
     for i in range(count):
         def change(store):
@@ -186,7 +186,7 @@ def test_secrets_are_owner_only_and_never_chmod_a_foreign_inode(umask: int, link
 
 _HOLDER = textwrap.dedent("""
     import sys, time
-    from hermes_core import fs
+    from hermes.core import fs
     lock = fs.FileLock(sys.argv[1])
     lock.acquire()
     print("held", flush=True)

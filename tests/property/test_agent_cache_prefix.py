@@ -17,13 +17,13 @@ from pathlib import Path
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from hermes_agent.agent.transcript import Transcript
-from hermes_agent.agent.turn import Conversation, EndReason, run_turn
-from hermes_agent.model.resolve import resolve
-from hermes_agent.tools.surface import build
-from hermes_agent.tools.types import ConversationState, SurfaceContext, ToolContext
-from hermes_core.config.store import ConfigStore
-from hermes_core.home import Home
+from hermes.agent.transcript import Transcript
+from hermes.agent.turn import Conversation, EndReason, run_turn
+from hermes.model.resolve import resolve
+from hermes.tools.surface import build
+from hermes.tools.types import ConversationState, SurfaceContext, ToolContext
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
 
 REPO = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("fake_provider_prefix", REPO / "tests" / "e2e" / "fake_provider.py")

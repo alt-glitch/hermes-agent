@@ -1,7 +1,7 @@
 ---------------------------- MODULE AppInstanceNew ----------------------------
 (***************************************************************************)
 (* Single-instance lock in the NEW design. Each launch first takes         *)
-(* hermes_core.fs.FileLock(<userData>/instance.lock), nonblocking, through *)
+(* hermes.core.fs.FileLock(<userData>/instance.lock), nonblocking, through *)
 (* a close-on-exec descriptor it keeps for its lifetime. The kernel drops  *)
 (* a flock when the holder's last descriptor closes, and a process closes  *)
 (* every descriptor before it becomes a zombie, so a dead or zombie owner  *)

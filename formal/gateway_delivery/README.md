@@ -194,12 +194,12 @@ Verdict: all three reproduced on the real code. Two corrections to the reports c
   `enforce_nonce`, an edit to the same content as a probe for edits. An adapter that cannot
   resolve a key must say so, and its unknown writes fall back to GD-06's marked-duplicate rule.
   For those adapters exactly-once cannot be promised.
-- Token lock: the lock is a `hermes_core.proc` `Lease`: an exclusive non-blocking `flock` on a
+- Token lock: the lock is a `hermes.core.proc` `Lease`: an exclusive non-blocking `flock` on a
   per-token file that is opened with O_CREAT and never unlinked or renamed. The kernel releases it
   when the holder dies. The `ProcessId` record (pid and start time) is written while holding the
   flock and is diagnostic text only; no decision reads it. `TokenLockNew.tla` encodes this as
   `flock` (granted to one process, freed by `Crashes`), and checks `OneHolderPerToken` and
-  `CrashedHolderReclaimed`. ARCHITECTURE.md lists `Lease` in `hermes_core.proc`. It should state
+  `CrashedHolderReclaimed`. ARCHITECTURE.md lists `Lease` in `hermes.core.proc`. It should state
   that a `Lease` is a kernel lock on a never-unlinked file, and that `ProcessId` serves
   diagnostics and signalling, never lock validity.
 

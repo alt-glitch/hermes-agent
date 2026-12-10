@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from hermes_agent.agent.prompt import coding, context_files, environment, guidance, identity, memory, tail
-from hermes_agent.agent.prompt.facts import Facts
-from hermes_agent.agent.prompt.types import PromptInputs, PromptSection, PromptSnapshot
-from hermes_core.clock import Instant
+from hermes.agent.prompt import coding, context_files, environment, guidance, identity, memory, tail
+from hermes.agent.prompt.facts import Facts
+from hermes.agent.prompt.types import PromptInputs, PromptSection, PromptSnapshot
+from hermes.core.clock import Instant
 
 _SKILL_TOOLS = ("skills_list", "skill_view", "skill_manage")
 
@@ -76,7 +76,7 @@ def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
 def _skills_index(facts: Facts) -> str:
     if not any(name in facts.names for name in _SKILL_TOOLS):
         return ""
-    from hermes_agent.tools.skills.index import render_index  # catalog scan only when skills are on
+    from hermes.tools.skills.index import render_index  # catalog scan only when skills are on
     i = facts.inputs
     return render_index(i.home, i.config, i.environ, cwd=i.cwd, platform=i.platform, tool_names=facts.names,
                         toolsets=facts.toolsets, oneshot=facts.oneshot)

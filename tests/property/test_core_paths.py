@@ -12,8 +12,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core import paths
-from hermes_core.paths import WinKind, WinPath
+from hermes.core import paths
+from hermes.core.paths import WinKind, WinPath
 
 # --- PP-07: is P inside R ----------------------------------------------------------------------
 

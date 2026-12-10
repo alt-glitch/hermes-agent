@@ -9,7 +9,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core.config.env import UNWRITABLE, EnvFile, quote
+from hermes.core.config.env import UNWRITABLE, EnvFile, quote
 
 names = st.one_of(st.sampled_from(["OPENAI_API_KEY", "HOME", "A", "a", "_X1", "export"]),
                   st.from_regex(r"[A-Za-z_][A-Za-z0-9_]{0,8}", fullmatch=True))

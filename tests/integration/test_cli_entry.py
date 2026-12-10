@@ -89,7 +89,7 @@ def test_new_command_runs_on_new_code_and_matches_golden(command, capture_home):
 
 
 def test_assert_new_fails_a_run_that_imported_old_code():
-    probe = ("import os, sys; os.environ['HERMES_ASSERT_NEW'] = '1'; from hermes_agent.cli import entry; "
+    probe = ("import os, sys; os.environ['HERMES_ASSERT_NEW'] = '1'; from hermes.cli import entry; "
              "print(entry._assert_new(0)); import hermes_time; print(entry._assert_new(0))")
     proc = subprocess.run([sys.executable, "-c", probe], cwd=REPO, capture_output=True, text=True, timeout=60)
     assert proc.stdout.split() == ["0", str(70)], proc.stderr
@@ -188,20 +188,20 @@ def test_paths_match_the_old_code_across_homes_and_profiles(command, tmp_path):
 
 ONESHOT_PROBE = """
 import sys, types
-fake = types.ModuleType("hermes_agent.agent.oneshot")
+fake = types.ModuleType("hermes.agent.oneshot")
 def run(prompt, home, options):
     print(repr(prompt), home.profile.name, options)
     return 7
 fake.run = run
-sys.modules["hermes_agent.agent.oneshot"] = fake
+sys.modules["hermes.agent.oneshot"] = fake
 sys.argv = ["hermes", *sys.argv[1:]]
-from hermes_agent.cli.entry import main
+from hermes.cli.entry import main
 main()
 """
 
 
 def test_oneshot_runs_the_agents_oneshot_when_it_exists(capture_home):
-    """The `-z` row: `hermes_agent.agent.oneshot.run(prompt, home, options)` once that module exists."""
+    """The `-z` row: `hermes.agent.oneshot.run(prompt, home, options)` once that module exists."""
     (capture_home / "profiles" / "work").mkdir(parents=True)
     (capture_home / "profiles" / "work" / "config.yaml").write_text("model: {}\n")
     argv = ["-p", "work", "-z", "say hi", "-m", "m1", "--yolo", "-s", "a,b", "-s", "c", "--safe-mode"]

@@ -14,10 +14,10 @@ from collections.abc import Callable, Mapping
 from difflib import SequenceMatcher
 from typing import Any
 
-from hermes_agent.tools.files import ledger
-from hermes_agent.tools.files.paths import dumps, error, resolve, write_block_error
-from hermes_agent.tools.files.write import _line_ending, _to_ending, write_text
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.files import ledger
+from hermes.tools.files.paths import dumps, error, resolve, write_block_error
+from hermes.tools.files.write import _line_ending, _to_ending, write_text
+from hermes.tools.types import ToolContext
 
 Span = tuple[int, int]
 SHAPE_ERROR = ("patch takes one of two shapes: path + old_string + new_string (find-and-replace), or patch alone "

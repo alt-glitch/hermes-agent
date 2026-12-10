@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hermes_agent.cli import completion
+from hermes.cli import completion
 
 if TYPE_CHECKING:
-    from hermes_agent.cli.context import Context
+    from hermes.cli.context import Context
 
 
 def main(ctx: Context) -> int:
-    from hermes_agent.cli.entry import placeholders
+    from hermes.cli.entry import placeholders
 
     text = completion.renderer(lambda: placeholders(ctx.home, ctx.environ))
     print(completion.SHELLS.get(ctx.args.shell, completion.bash)(completion.commands(text)))

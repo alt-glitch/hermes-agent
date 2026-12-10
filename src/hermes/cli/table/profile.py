@@ -6,7 +6,7 @@ add_argument calls in order (A), the subparsers action at its position (S), set_
 the handler (LEGACY unless named).
 """
 
-from hermes_agent.cli.spec import A, C, Need, S
+from hermes.cli.spec import A, C, Need, S
 
 NODES = (
     C(('profile',),
@@ -15,7 +15,7 @@ NODES = (
         S(dest='profile_action'),
     )),
     C(('profile', 'list'),
-      handler='hermes_agent.cli.commands.profile:list_profiles', needs=frozenset({Need.USER_CONFIG}),
+      handler='hermes.cli.commands.profile:list_profiles', needs=frozenset({Need.USER_CONFIG}),
       help='List all profiles'),
     C(('profile', 'use'),
       help='Set sticky default profile',

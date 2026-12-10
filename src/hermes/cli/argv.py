@@ -18,8 +18,8 @@ from __future__ import annotations
 import re
 from collections import namedtuple
 
-from hermes_agent.cli import table
-from hermes_agent.cli.spec import Arg
+from hermes.cli import table
+from hermes.cli.spec import Arg
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:

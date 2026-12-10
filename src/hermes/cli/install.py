@@ -29,10 +29,10 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from hermes_core import fs
+from hermes.core import fs
 
 if TYPE_CHECKING:
-    from hermes_core.home import Home
+    from hermes.core.home import Home
 
 RELEASE_DATE = "2026.9.24"  # hermes_cli.__release_date__; the release script bumps both
 OFFICIAL_REPOSITORY = "NousResearch/hermes-agent"
@@ -262,7 +262,7 @@ def _settings(path: str, iid: str) -> Settings:
         return Settings()
     except OSError:
         return Settings(readable=False)
-    from hermes_core.config import yaml
+    from hermes.core.config import yaml
 
     try:
         data = yaml.parse(text)
@@ -361,7 +361,7 @@ def install_method(root: str, home: Home, environ: Mapping[str, str]) -> str:
     if method and method != "docker":
         return method
     if method == "docker":
-        from hermes_core import platform
+        from hermes.core import platform
 
         if platform.container_in(environ):  # a home shared with a container must not stamp the host
             return method

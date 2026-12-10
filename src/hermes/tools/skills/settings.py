@@ -15,12 +15,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes_core import paths
-from hermes_core.platform import container_in
+from hermes.core import paths
+from hermes.core.platform import container_in
 
 if TYPE_CHECKING:
-    from hermes_core.config.store import Config
-    from hermes_core.home import Home
+    from hermes.core.config.store import Config
+    from hermes.core.home import Home
 
 # Never disableable: the system prompt points at `hermes-agent` unconditionally.
 ESSENTIAL_SKILLS = frozenset({"hermes-agent"})

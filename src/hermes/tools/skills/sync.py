@@ -23,15 +23,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes_core.fs import atomic_write
+from hermes.core.fs import atomic_write
 
-from hermes_agent.tools.skills.catalog import is_excluded_path
-from hermes_agent.tools.skills.manifest import skill_name_of
-from hermes_agent.tools.skills.settings import ESSENTIAL_SKILLS, SkillSettings
+from hermes.tools.skills.catalog import is_excluded_path
+from hermes.tools.skills.manifest import skill_name_of
+from hermes.tools.skills.settings import ESSENTIAL_SKILLS, SkillSettings
 
 if TYPE_CHECKING:
-    from hermes_core.config.store import Config
-    from hermes_core.home import Home
+    from hermes.core.config.store import Config
+    from hermes.core.home import Home
 
 logger = logging.getLogger(__name__)
 

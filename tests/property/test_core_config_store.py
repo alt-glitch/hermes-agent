@@ -12,14 +12,14 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core.config.env import UNWRITABLE
-from hermes_core.config.store import ConfigStore, Unreadable
-from hermes_core.config.yaml import parse, render
+from hermes.core.config.env import UNWRITABLE
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.config.yaml import parse, render
 
 WRITER = """
 import sys
 from pathlib import Path
-from hermes_core.config.store import ConfigStore
+from hermes.core.config.store import ConfigStore
 root, me, count = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 store = ConfigStore(root)
 for i in range(count):

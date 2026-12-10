@@ -21,7 +21,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from hermes_agent.cli import completion, parser
+from hermes.cli import completion, parser
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = REPO / "contracts"
@@ -45,14 +45,14 @@ def test_every_row_renders_its_golden_help_page(path, monkeypatch):
     monkeypatch.setenv("COLUMNS", "100")
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.setenv("TERM", "dumb")
-    for name in [m for m in sys.modules if m.startswith("hermes_agent.cli.table.")]:
+    for name in [m for m in sys.modules if m.startswith("hermes.cli.table.")]:
         monkeypatch.delitem(sys.modules, name)
     out = io.StringIO()
     with contextlib.redirect_stdout(out), pytest.raises(parser.Finished) as done:
         parser.parse([*path, "--help"], lambda: {"home": CAPTURE_HOME, "home_path": CAPTURE_HOME})
     assert done.value.status == 0
     assert normalize(out.getvalue()) == golden_page(path)
-    loaded = {m.rsplit(".", 1)[1] for m in sys.modules if m.startswith("hermes_agent.cli.table.")}
+    loaded = {m.rsplit(".", 1)[1] for m in sys.modules if m.startswith("hermes.cli.table.")}
     assert loaded <= ({parser.top_rows()[path[0]].module} if path else set())
 
 

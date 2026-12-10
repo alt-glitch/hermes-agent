@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes_agent.tools.specs import _host
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import _host
+from hermes.tools.types import SurfaceContext, ToolSpec
 
-_M = "hermes_agent.tools.specs.vision"
+_M = "hermes.tools.specs.vision"
 # The old auto route after the main provider: OpenRouter, Nous Portal, DeepInfra.
 _AGGREGATOR_KEYS = ("OPENROUTER_API_KEY", "DEEPINFRA_API_KEY")
 

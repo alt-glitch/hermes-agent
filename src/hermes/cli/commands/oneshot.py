@@ -1,6 +1,6 @@
 """`hermes -z PROMPT`: one conversation turn on the new agent, only the reply on stdout.
 
-Until the `core` lead's `hermes_agent.agent.oneshot` exists, importing this module fails on that
+Until the `core` lead's `hermes.agent.oneshot` exists, importing this module fails on that
 name and the entry hands `-z` to the old code.
 """
 
@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hermes_agent.agent.oneshot import run
-from hermes_agent.agent.types import OneshotOptions
-from hermes_agent.cli.context import Decline
+from hermes.agent.oneshot import run
+from hermes.agent.types import OneshotOptions
+from hermes.cli.context import Decline
 
 if TYPE_CHECKING:
-    from hermes_agent.cli.context import Context
+    from hermes.cli.context import Context
 
 # Flags that pick another launch (TUI, worktree, resumed session, profiler): the old code's for now.
 _OTHER_LAUNCH = ("tui", "tui_native", "cli", "tui_dev", "worktree", "in_dir", "no_restore_cwd", "cpu_profile",

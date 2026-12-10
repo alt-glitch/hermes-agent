@@ -14,8 +14,8 @@ import re
 import threading
 from pathlib import Path
 
-from hermes_agent.agent.prompt import threats
-from hermes_agent.agent.prompt.facts import Facts
+from hermes.agent.prompt import threats
+from hermes.agent.prompt.facts import Facts
 
 logger = logging.getLogger(__name__)
 

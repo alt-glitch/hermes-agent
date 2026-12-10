@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from hermes_agent.cli.install import install_id
+from hermes.cli.install import install_id
 
 ROOT = Path(__file__).resolve().parents[2]
 REFS = Path("/home/dev/workspaces/_refs")
@@ -46,8 +46,8 @@ pytestmark = pytest.mark.skipif(not (VENV / "bin/python").exists(), reason="base
 
 NEW_DRIVER = """
 import os, sys
-from hermes_core import home
-from hermes_agent.cli.commands import version
+from hermes.core import home
+from hermes.cli.commands import version
 for line in version.report(sys.argv[1], home.resolve(os.environ, sys.argv[2] or None), os.environ):
     print(line)
 old = sorted(m for m in sys.modules if m.partition(".")[0] in set(sys.argv[3].split(",")))

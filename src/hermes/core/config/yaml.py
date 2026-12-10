@@ -20,7 +20,7 @@ from collections.abc import Callable
 from functools import cache
 from typing import Any
 
-from hermes_core.config.schema import Kind, kind
+from hermes.core.config.schema import Kind, kind
 
 MISSING: Any = object()
 Path = tuple[str, ...]

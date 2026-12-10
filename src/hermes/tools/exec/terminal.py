@@ -13,14 +13,14 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from hermes_core import platform
-from hermes_core.paths import expand_user
-from hermes_core.scalars import parse_bool, parse_int
+from hermes.core import platform
+from hermes.core.paths import expand_user
+from hermes.core.scalars import parse_bool, parse_int
 
-from hermes_agent.tools.exec import hints, output
-from hermes_agent.tools.exec.local import run_shell
-from hermes_agent.tools.files.paths import dumps, error
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.exec import hints, output
+from hermes.tools.exec.local import run_shell
+from hermes.tools.files.paths import dumps, error
+from hermes.tools.types import ToolContext
 
 FOREGROUND_MAX_TIMEOUT = 600
 _CWD_KEY, _SNAP_KEY = "terminal.cwd", "terminal.snapshot"

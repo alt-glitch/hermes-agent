@@ -15,9 +15,9 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core.config.layers import rebase
-from hermes_core.config.schema import Kind, kind, parse_value
-from hermes_core.config.yaml import Document, parse, render, render_scalar, typed
+from hermes.core.config.layers import rebase
+from hermes.core.config.schema import Kind, kind, parse_value
+from hermes.core.config.yaml import Document, parse, render, render_scalar, typed
 
 EXAMPLE = (Path(__file__).parents[2] / "cli-config.yaml.example").read_text(encoding="utf-8")
 

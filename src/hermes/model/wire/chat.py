@@ -11,8 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes_agent.model.types import AssistantTurn, ChatRequest, Finish, Route, Usage
-from hermes_agent.tools.types import ToolCall
+from hermes.model.types import AssistantTurn, ChatRequest, Finish, Route, Usage
+from hermes.tools.types import ToolCall
 
 
 def body(route: Route, request: ChatRequest) -> dict[str, Any]:

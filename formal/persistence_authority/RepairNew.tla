@@ -2,7 +2,7 @@
 (***************************************************************************)
 (* The repair budget under the new rule: an attempt is claimed durably     *)
 (* BEFORE the surgery it pays for, and the claim is written so it cannot   *)
-(* tear: hermes_core.fs.atomic_write (temp + fsync + rename), or one row   *)
+(* tear: hermes.core.fs.atomic_write (temp + fsync + rename), or one row   *)
 (* in a small SQLite ops table committed in its own transaction. A ledger  *)
 (* that cannot be read counts as exhausted (fail closed). Same damaged     *)
 (* file, same crash points and the same invariant as RepairOld.            *)

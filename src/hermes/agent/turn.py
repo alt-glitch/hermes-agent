@@ -12,14 +12,14 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
-from hermes_agent.agent.transcript import Transcript
-from hermes_agent.model import client
-from hermes_agent.model.errors import Action, ModelError
-from hermes_agent.model.wire import chat
-from hermes_agent.model.types import AssistantTurn, ChatRequest, Route, Usage
-from hermes_agent.tools import dispatch
-from hermes_agent.tools.surface import ToolSurface
-from hermes_agent.tools.types import ToolCall, ToolContext, ToolOutcome
+from hermes.agent.transcript import Transcript
+from hermes.model import client
+from hermes.model.errors import Action, ModelError
+from hermes.model.wire import chat
+from hermes.model.types import AssistantTurn, ChatRequest, Route, Usage
+from hermes.tools import dispatch
+from hermes.tools.surface import ToolSurface
+from hermes.tools.types import ToolCall, ToolContext, ToolOutcome
 
 
 class Phase(enum.Enum):

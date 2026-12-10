@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import Literal
 
-from hermes_agent.tools.skills.manifest import Manifest, ManifestError, read_manifest, strings
-from hermes_agent.tools.skills.settings import SkillSettings
+from hermes.tools.skills.manifest import Manifest, ManifestError, read_manifest, strings
+from hermes.tools.skills.settings import SkillSettings
 
 logger = logging.getLogger(__name__)
 

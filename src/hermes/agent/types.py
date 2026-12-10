@@ -1,5 +1,5 @@
 """Types the agent package exposes to its callers, written by the `entry` lead before the `core`
-lead's package lands: `hermes_agent.agent.oneshot.run(prompt, home, options) -> int` takes a
+lead's package lands: `hermes.agent.oneshot.run(prompt, home, options) -> int` takes a
 `OneshotOptions` (the `hermes -z` flags, parsed once by the CLI).
 """
 

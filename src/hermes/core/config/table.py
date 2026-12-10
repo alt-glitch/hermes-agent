@@ -5,7 +5,7 @@ key docs. A plain dict is a section; `F(default, doc)` is a leaf whose kind is i
 the default unless given. Keys the runtime reads without a seeded default are in `UNSEEDED`.
 """
 
-from hermes_core.config.schema import F, Kind
+from hermes.core.config.schema import F, Kind
 
 TABLE = {
     "model": F("", kind=Kind.TEXT),

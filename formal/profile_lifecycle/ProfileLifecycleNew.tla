@@ -1,7 +1,7 @@
 ---------------------------- MODULE ProfileLifecycleNew ----------------------------
 (***************************************************************************)
 (* One named profile home, profiles/p, in the NEW design                   *)
-(* (ARCHITECTURE.md layer 0: hermes_core.home ProfileStore, FileLock).     *)
+(* (ARCHITECTURE.md layer 0: hermes.core.home ProfileStore, FileLock).     *)
 (*                                                                         *)
 (*  - Writers never hold a path. They hold a ProfileHandle(name, gen) from *)
 (*    ProfileStore, and every write is handle.open(rel): under the         *)

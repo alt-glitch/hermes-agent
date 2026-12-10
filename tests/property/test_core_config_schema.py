@@ -12,9 +12,9 @@ from pathlib import Path
 from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core.config import schema
-from hermes_core.config.schema import Kind
-from hermes_core.config.yaml import parse
+from hermes.core.config import schema
+from hermes.core.config.schema import Kind
+from hermes.core.config.yaml import parse
 
 FIELDS = schema.fields()
 by_kind = {k: [f.path for f in FIELDS if f.kind is k] for k in Kind}

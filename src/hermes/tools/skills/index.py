@@ -11,12 +11,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes_agent.tools.skills.catalog import TIER_LOCAL, TIER_PROJECT, SkillEntry, load_catalog
-from hermes_agent.tools.skills.settings import SkillSettings, clip_description
+from hermes.tools.skills.catalog import TIER_LOCAL, TIER_PROJECT, SkillEntry, load_catalog
+from hermes.tools.skills.settings import SkillSettings, clip_description
 
 if TYPE_CHECKING:
-    from hermes_core.config.store import Config
-    from hermes_core.home import Home
+    from hermes.core.config.store import Config
+    from hermes.core.home import Home
 
 ONESHOT_GUIDANCE = (
     "## Skills\n"

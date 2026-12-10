@@ -4,9 +4,9 @@ from __future__ import annotations
 import logging
 import re
 
-from hermes_agent.agent.prompt import texts, threats
-from hermes_agent.agent.prompt.context_files import read_text, truncate
-from hermes_agent.agent.prompt.facts import Facts
+from hermes.agent.prompt import texts, threats
+from hermes.agent.prompt.context_files import read_text, truncate
+from hermes.agent.prompt.facts import Facts
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ def _user_authored(facts: Facts) -> bool:
     if not manifest.is_file():
         return True
     try:
-        from hermes_core.config.yaml import parse
+        from hermes.core.config.yaml import parse
         data = parse(manifest.read_text(encoding="utf-8-sig")) or {}
     except Exception as error:  # any parse failure means "a distribution we cannot read"
         logger.debug("Could not read distribution manifest %s: %s", manifest, error)

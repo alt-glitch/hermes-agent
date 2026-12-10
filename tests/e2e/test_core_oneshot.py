@@ -42,7 +42,7 @@ def run_oneshot(tmp_path: Path, prompt: str, steps: list[dict]):
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
         env.update(HERMES_HOME=str(home), HERMES_ASSERT_NEW="1", TZ="UTC", NO_COLOR="1")
-        proc = subprocess.run([sys.executable, "-P", "-m", "hermes_agent.agent.oneshot", "-z", prompt], cwd=work,
+        proc = subprocess.run([sys.executable, "-P", "-m", "hermes.agent.oneshot", "-z", prompt], cwd=work,
                               env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
     finally:
         server.shutdown()

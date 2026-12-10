@@ -14,9 +14,9 @@ import tempfile
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 
-from hermes_agent.agent.prompt import texts
-from hermes_agent.agent.prompt.facts import Facts
-from hermes_core import platform
+from hermes.agent.prompt import texts
+from hermes.agent.prompt.facts import Facts
+from hermes.core import platform
 
 # Used when the live backend probe is unavailable: only what the backend choice implies.
 _BACKEND_DESCRIPTIONS = {

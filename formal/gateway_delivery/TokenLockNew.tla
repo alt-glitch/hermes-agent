@@ -1,7 +1,7 @@
 ----------------------------- MODULE TokenLockNew -----------------------------
 (***************************************************************************)
 (* The same two processes and one crash on the rewrite's design: the token *)
-(* lock is a `hermes_core.proc` `Lease`. The lease file for the token is   *)
+(* lock is a `hermes.core.proc` `Lease`. The lease file for the token is   *)
 (* opened with O_CREAT (never O_EXCL, never unlinked or renamed) and the   *)
 (* lease is an exclusive `flock` on that open file description, taken      *)
 (* without blocking. The kernel drops it when the holder dies, so nobody   *)

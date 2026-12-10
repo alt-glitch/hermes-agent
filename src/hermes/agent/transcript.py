@@ -13,8 +13,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes_agent.model.types import AssistantTurn, Usage
-from hermes_agent.tools.types import Status, ToolCall, ToolOutcome
+from hermes.model.types import AssistantTurn, Usage
+from hermes.tools.types import Status, ToolCall, ToolOutcome
 
 
 class IllegalAppend(Exception):

@@ -29,7 +29,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Final
 from urllib.parse import urlparse
 
-from hermes_core.config.migration_table import (
+from hermes.core.config.migration_table import (
     AGENT_BROWSER_ENV_KEYS, API_MODE_ALIASES, BROWSER_BACKEND_OFF_NOTE, BROWSER_BACKEND_REASONS,
     BUILTIN_PERSONALITIES, CAMEL_ALIASES, CLEAR_LEGACY_MODEL_ENV, CODEX_PROVIDER_NAMES, CURATOR_LOGS, DROP,
     LEGACY_RELAY_PLUGINS, LOCAL_WHISPER_MODELS, MCP_FALSE_WORDS, MCP_TRUE_WORDS, MISSING, MOA_CODEX_REPLACEMENT,

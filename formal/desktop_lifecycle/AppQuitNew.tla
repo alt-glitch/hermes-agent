@@ -1,7 +1,7 @@
 ----------------------------- MODULE AppQuitNew -----------------------------
 (***************************************************************************)
 (* Quit of the desktop app in the NEW design (ARCHITECTURE.md layer 5 with *)
-(* hermes_core.proc); same variables and invariants as AppQuitOld.        *)
+(* hermes.core.proc); same variables and invariants as AppQuitOld.        *)
 (*                                                                         *)
 (*  - Quit is one value, `phase`, that only moves running -> quitting ->   *)
 (*    quit. The active-work confirmation is asked only while running,      *)

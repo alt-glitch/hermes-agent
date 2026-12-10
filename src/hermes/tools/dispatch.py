@@ -17,10 +17,10 @@ from collections.abc import Mapping
 from difflib import SequenceMatcher
 from typing import Any
 
-from hermes_agent.tools import bridge, registry, spill
-from hermes_agent.tools.coerce import coerce_value
-from hermes_agent.tools.surface import ToolSurface
-from hermes_agent.tools.types import Status, ToolCall, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+from hermes.tools import bridge, registry, spill
+from hermes.tools.coerce import coerce_value
+from hermes.tools.surface import ToolSurface
+from hermes.tools.types import Status, ToolCall, ToolContext, ToolOutcome, ToolSpec, resolve_ref
 
 logger = logging.getLogger(__name__)
 

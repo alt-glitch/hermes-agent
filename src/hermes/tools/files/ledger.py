@@ -10,7 +10,7 @@ import os
 import stat
 from dataclasses import dataclass, field, replace
 
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.types import ToolContext
 
 # (st_dev, st_ino, size, mtime_ns, ctime_ns) and the same plus the sha256 digest.
 Meta = tuple[int, int, int, int, int]

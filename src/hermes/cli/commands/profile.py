@@ -24,12 +24,12 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from hermes_agent.cli.context import Decline
-from hermes_core import home as homes
-from hermes_core import paths, proc
+from hermes.cli.context import Decline
+from hermes.core import home as homes
+from hermes.core import paths, proc
 
 if TYPE_CHECKING:
-    from hermes_agent.cli.context import Context
+    from hermes.cli.context import Context
 
 # The env keys that make an adapter connect as a bot, from the old platform registry
 # (`hermes_cli.profile_channels.credential_env_keys`, bundled platforms).
@@ -108,7 +108,7 @@ def _active(home: homes.Home) -> str:
 def _yaml(path: Path) -> Mapping[str, Any] | None:
     """A YAML file's mapping: `{}` when absent or empty, `_NOT_A_MAPPING` when its top level is
     something else, None when unreadable or invalid."""
-    from hermes_core.config import yaml
+    from hermes.core.config import yaml
 
     try:
         raw = path.read_bytes()
@@ -238,7 +238,7 @@ def _gateway_pid(home: Path) -> int | None:
 
 
 def _lock_held(lock: Path) -> bool:
-    from hermes_core import fs
+    from hermes.core import fs
 
     try:
         fd = os.open(lock, os.O_RDWR | os.O_APPEND)
@@ -511,7 +511,7 @@ def _run_elsewhere(root: Path):
 
 
 def _env_credentials(home: Path, marked) -> dict[str, str]:
-    from hermes_core.config.env import EnvFile
+    from hermes.core.config.env import EnvFile
 
     path = home / ".env"
     if marked(home) or not path.is_file():

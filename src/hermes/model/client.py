@@ -12,10 +12,10 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
-from hermes_core.endpoint import Endpoint
-from hermes_agent.model.errors import ModelError, classify
-from hermes_agent.model.types import AssistantTurn, ChatRequest, Route
-from hermes_agent.model.wire import chat
+from hermes.core.endpoint import Endpoint
+from hermes.model.errors import ModelError, classify
+from hermes.model.types import AssistantTurn, ChatRequest, Route
+from hermes.model.wire import chat
 
 USER_AGENT = "HermesAgent"
 MAX_ERROR_BODY = 64 * 1024

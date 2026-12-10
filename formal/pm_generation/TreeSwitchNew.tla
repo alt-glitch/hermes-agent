@@ -5,7 +5,7 @@
 (* `hermes update` never edits the live tree. It builds the target commit  *)
 (* as a complete sibling tree (a new directory, file by file), flushes it, *)
 (* and only then rewrites the one selection record that names the live    *)
-(* tree (hermes_core.fs.atomic_write: temp, fsync, rename). A launch reads *)
+(* tree (hermes.core.fs.atomic_write: temp, fsync, rename). A launch reads *)
 (* the selection once, takes a lease on the tree it names, and imports     *)
 (* every module from that tree, however long it runs. A selected tree is   *)
 (* never written again; a superseded one is removed only by gc, which      *)

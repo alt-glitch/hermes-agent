@@ -8,7 +8,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core import scalars
+from hermes.core import scalars
 
 words = st.sampled_from(sorted(scalars.TRUE_WORDS | scalars.FALSE_WORDS))
 spelled_words = st.tuples(words, st.sampled_from(["", " ", "\t"]), st.sampled_from([str.lower, str.upper, str.title])

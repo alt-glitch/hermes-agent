@@ -20,7 +20,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import Bundle, RuleBasedStateMachine, invariant, rule
 
-from hermes_core.home import (Home, ProfileExists, ProfileId, ProfileMissing, ProfileRetired, ProfileState,
+from hermes.core.home import (Home, ProfileExists, ProfileId, ProfileMissing, ProfileRetired, ProfileState,
                               ProfileStore, make_dir, refuses_mkdir)
 
 NAMES = ["a", "b", "c"]

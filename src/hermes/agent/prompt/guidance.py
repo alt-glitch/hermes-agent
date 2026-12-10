@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes_agent.agent.prompt import memory, texts
-from hermes_agent.agent.prompt.facts import Facts
+from hermes.agent.prompt import memory, texts
+from hermes.agent.prompt.facts import Facts
 
 _GATE_WORDS = {**dict.fromkeys(("true", "always", "yes", "on"), True),
                **dict.fromkeys(("false", "never", "no", "off"), False)}

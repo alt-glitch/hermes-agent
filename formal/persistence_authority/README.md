@@ -218,7 +218,7 @@ Verdict: all seven counterexamples reproduced on the real baseline code.
   markers. `RepairNew` writes `failed_attempts + 1` with `atomic_write` before any backup or
   scratch copy and reads an unreadable ledger as exhausted; `MigrationNew` commits each backfill
   with its own done-marker in one transaction, a failure ends the chain with the step pending, and
-  `schema_version` is written only when every marker exists. Maps to `hermes_core.fs.atomic_write`;
+  `schema_version` is written only when every marker exists. Maps to `hermes.core.fs.atomic_write`;
   ARCHITECTURE.md layer 1 must add both rules (it names neither repair nor migration today).
 - (c) Busy is one typed outcome at one boundary, and an accepted write leaves only by committing.
   `WriterNew`: patience spent backs the queued write off and keeps it queued; a read raises

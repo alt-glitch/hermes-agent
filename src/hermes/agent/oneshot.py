@@ -23,25 +23,25 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from hermes_core.clock import Instant
-from hermes_core.config.env import EnvFile
-from hermes_core.config.store import Config, ConfigStore
-from hermes_core.home import Home
-from hermes_agent.agent.prompt.build import Extras
-from hermes_agent.agent.prompt.build import build as build_prompt
-from hermes_agent.agent.prompt.environment import toolchain_line
-from hermes_agent.agent.prompt.facts import wants_toolchain
-from hermes_agent.agent.prompt.types import PromptInputs
-from hermes_agent.agent.transcript import RowMeta, Transcript
-from hermes_agent.agent.turn import Conversation, End, EndReason, Limits, run_turn
-from hermes_agent.model.resolve import RouteError, RouteProblem, resolve
-from hermes_agent.model.types import Route, Usage
-from hermes_agent.store.records import MessageRecord, SessionRecord, UsageDelta
-from hermes_agent.store.sessions import SessionStore, open_state
-from hermes_agent.tools.skills.sync import ensure_bundled
-from hermes_agent.tools.surface import ToolSurface
-from hermes_agent.tools.surface import build as build_surface
-from hermes_agent.tools.types import ConversationState, SurfaceContext, ToolContext
+from hermes.core.clock import Instant
+from hermes.core.config.env import EnvFile
+from hermes.core.config.store import Config, ConfigStore
+from hermes.core.home import Home
+from hermes.agent.prompt.build import Extras
+from hermes.agent.prompt.build import build as build_prompt
+from hermes.agent.prompt.environment import toolchain_line
+from hermes.agent.prompt.facts import wants_toolchain
+from hermes.agent.prompt.types import PromptInputs
+from hermes.agent.transcript import RowMeta, Transcript
+from hermes.agent.turn import Conversation, End, EndReason, Limits, run_turn
+from hermes.model.resolve import RouteError, RouteProblem, resolve
+from hermes.model.types import Route, Usage
+from hermes.store.records import MessageRecord, SessionRecord, UsageDelta
+from hermes.store.sessions import SessionStore, open_state
+from hermes.tools.skills.sync import ensure_bundled
+from hermes.tools.surface import ToolSurface
+from hermes.tools.surface import build as build_surface
+from hermes.tools.types import ConversationState, SurfaceContext, ToolContext
 
 
 class Unsupported(Exception):
@@ -188,12 +188,12 @@ class _Sink:
 
 
 def main(argv: list[str]) -> int:
-    """`python -m hermes_agent.agent.oneshot -z PROMPT` until the entry point routes `-z` here."""
-    from hermes_core.home import resolve as resolve_home
-    from hermes_core.home import set_process_home
+    """`python -m hermes.agent.oneshot -z PROMPT` until the entry point routes `-z` here."""
+    from hermes.core.home import resolve as resolve_home
+    from hermes.core.home import set_process_home
 
     if len(argv) != 2 or argv[0] not in ("-z", "--oneshot"):
-        sys.stderr.write("usage: python -m hermes_agent.agent.oneshot -z PROMPT\n")
+        sys.stderr.write("usage: python -m hermes.agent.oneshot -z PROMPT\n")
         return 2
     home = resolve_home(os.environ)
     set_process_home(home)
@@ -205,8 +205,8 @@ def main(argv: list[str]) -> int:
 
 def _assert_new(code: int) -> int:
     """Fail when any module of the old tree was imported: a `new` command runs in one tree."""
-    root = Path(__file__).resolve().parents[2]
-    new = {"hermes_core", "hermes_agent", "pm"}
+    root = Path(__file__).resolve().parents[3]
+    new = {"hermes", "pm"}
     old = {path.stem for path in root.iterdir()
            if (path.suffix == ".py" or (path / "__init__.py").exists()) and path.stem not in new}
     loaded = sorted(name for name in sys.modules if name.partition(".")[0] in old)

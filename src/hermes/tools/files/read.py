@@ -12,13 +12,13 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from hermes_core.scalars import parse_int
+from hermes.core.scalars import parse_int
 
-from hermes_agent.tools.files import ledger, page
-from hermes_agent.tools.files.paths import (
+from hermes.tools.files import ledger, page
+from hermes.tools.files.paths import (
     dumps, error, expand, is_blocked_device, nt_namespace_error, read_block_error, redact_file_text, resolve,
 )
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.types import ToolContext
 
 BINARY_EXTENSIONS = frozenset({
     ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".webp", ".tiff", ".tif",

@@ -13,11 +13,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes_core import fs
+from hermes.core import fs
 
-from hermes_agent.tools.files import ledger, lint
-from hermes_agent.tools.files.paths import dumps, error, resolve, write_block_error
-from hermes_agent.tools.types import ToolContext
+from hermes.tools.files import ledger, lint
+from hermes.tools.files.paths import dumps, error, resolve, write_block_error
+from hermes.tools.types import ToolContext
 
 _LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _BOM = "\ufeff"

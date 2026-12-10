@@ -10,7 +10,7 @@ import pytest
 from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core.endpoint import ALIASES, Endpoint, ProviderId
+from hermes.core.endpoint import ALIASES, Endpoint, ProviderId
 
 DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
 schemes = st.sampled_from(sorted(DEFAULT_PORTS))

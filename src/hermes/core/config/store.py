@@ -18,10 +18,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
-from hermes_core.config import layers, schema
-from hermes_core.config.env import EnvFile
-from hermes_core.config.yaml import Document, YamlError, same
-from hermes_core.fs import FileLock, atomic_write, write_secret
+from hermes.core.config import layers, schema
+from hermes.core.config.env import EnvFile
+from hermes.core.config.yaml import Document, YamlError, same
+from hermes.core.fs import FileLock, atomic_write, write_secret
 
 SecretNamer = Callable[[tuple[str, ...], Mapping[str, Any]], str]
 T = TypeVar("T")

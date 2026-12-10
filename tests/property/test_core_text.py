@@ -1,4 +1,4 @@
-"""Properties of ``hermes_core.text``.
+"""Properties of ``hermes.core.text``.
 
 UNS-3: a sanitizer leaves no ESC or C1 byte, only deletes, and a second pass changes nothing.
 GD-01: ``split_message`` keeps every chunk within the limit (also counted in UTF-16 units), closes
@@ -13,7 +13,7 @@ from functools import cache
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core.text import (
+from hermes.core.text import (
     sanitize_display_text,
     split_message,
     strip_ansi,

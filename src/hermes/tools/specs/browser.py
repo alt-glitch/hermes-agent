@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from hermes_core.scalars import parse_bool
+from hermes.core.scalars import parse_bool
 
-from hermes_agent.tools.specs import RenderContext, _host, fragments
-from hermes_agent.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, _host, fragments
+from hermes.tools.types import SurfaceContext, ToolSpec
 
-_M = "hermes_agent.tools.specs.browser"
+_M = "hermes.tools.specs.browser"
 
 
 def browser_exec_available(ctx: SurfaceContext) -> bool:

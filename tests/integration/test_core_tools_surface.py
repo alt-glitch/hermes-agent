@@ -10,11 +10,11 @@ import sys
 from pathlib import Path
 from types import MappingProxyType
 
-from hermes_agent.tools import dispatch
-from hermes_agent.tools.surface import ToolSurface, build
-from hermes_agent.tools.types import ConversationState, Status, SurfaceContext, ToolCall, ToolContext, ToolSpec
-from hermes_core.config.store import ConfigStore
-from hermes_core.home import Home
+from hermes.tools import dispatch
+from hermes.tools.surface import ToolSurface, build
+from hermes.tools.types import ConversationState, Status, SurfaceContext, ToolCall, ToolContext, ToolSpec
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import Home
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = "model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:1/v1\n"
@@ -73,9 +73,9 @@ def test_building_imports_no_handler_and_no_old_module(tmp_path: Path) -> None:
     code = (
         "import json, os, sys\n"
         "from pathlib import Path\n"
-        "from hermes_core.config.store import ConfigStore\n"
-        "from hermes_agent.tools.types import SurfaceContext\n"
-        "from hermes_agent.tools.surface import build\n"
+        "from hermes.core.config.store import ConfigStore\n"
+        "from hermes.tools.types import SurfaceContext\n"
+        "from hermes.tools.surface import build\n"
         "env = dict(os.environ)\n"
         f"cfg = ConfigStore(Path({str(home)!r})).load(lookup=env.get)\n"
         "s = build(SurfaceContext('cli', 'fake-model', 'custom', True, cfg, env))\n"
@@ -84,8 +84,8 @@ def test_building_imports_no_handler_and_no_old_module(tmp_path: Path) -> None:
                          check=True, cwd=tmp_path)
     loaded = json.loads(out.stdout.splitlines()[-1])
     assert [m for m in loaded if m.split(".")[0] in OLD_TOP_LEVEL] == []
-    assert [m for m in loaded if m.startswith(("hermes_agent.tools.files", "hermes_agent.tools.exec",
-                                               "hermes_agent.tools.skills"))] == []
+    assert [m for m in loaded if m.startswith(("hermes.tools.files", "hermes.tools.exec",
+                                               "hermes.tools.skills"))] == []
 
 
 def test_pin_round_trips_byte_for_byte_in_the_old_shape(tmp_path: Path) -> None:
@@ -147,7 +147,7 @@ def test_bridge_reaches_deferred_tools(tmp_path: Path) -> None:
 
 def _one_tool(name: str, handler, schema_of: str = "terminal", max_chars: int | None = None) -> ToolSurface:
     """A surface holding one plugin-style tool (a callable handler) on a built-in schema."""
-    from hermes_agent.tools.registry import load
+    from hermes.tools.registry import load
 
     schema = {**load()[schema_of].schema, "name": name}
     spec = ToolSpec(name, "test", schema, handler=handler, max_result_chars=max_chars)

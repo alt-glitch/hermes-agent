@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, available_timezones
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core import clock
+from hermes.core import clock
 
 _DST_ZONES = sorted(z for z in ("America/New_York", "Europe/London", "Europe/Berlin", "Australia/Sydney",
                                 "America/Santiago", "Pacific/Auckland", "Asia/Tehran", "Australia/Lord_Howe",

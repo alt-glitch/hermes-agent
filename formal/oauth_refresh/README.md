@@ -222,7 +222,7 @@ returns. In-memory pools are read caches for picking a credential and never writ
 back, so there is no recency merge to get wrong. `PoolStatusNew.tla` encodes it as `Apply` on the
 current `store` row; `view` is never written back.
 
-ARCHITECTURE.md maps: `FileLock` and `atomic_write` (`hermes_core.fs`); the pool rule is the
+ARCHITECTURE.md maps: `FileLock` and `atomic_write` (`hermes.core.fs`); the pool rule is the
 `ConfigStore.update` rule ("writes only the keys it changed, under FileLock") applied to pool rows.
 ARCHITECTURE.md must add an auth store element beside `ConfigStore`: a `GrantStore` (one file per
 grant, keyed under the owning `Home`; `refresh(grant_id, post)` is its only writer, with the

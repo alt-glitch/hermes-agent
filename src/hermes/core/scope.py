@@ -1,6 +1,6 @@
 """Who an activity serves: `(tenant, agent, actor)`, the agent's owner, and the turn's lease.
 
-Every activity a gateway runs for a profile binds a `Scope` (with `hermes_core.home.push`): a turn,
+Every activity a gateway runs for a profile binds a `Scope` (with `hermes.core.home.push`): a turn,
 cache eviction, a cron tick, a notifier, a deferred callback. A turn binds a `TurnScope`, which
 adds the session, the turn and the turn's `Fence`. The actor is always present: the person a turn
 serves, or a `System` reason for work no person started. Every scope also names the agent's owner
@@ -9,7 +9,7 @@ administer the agent. On a local install the tenant is `LOCAL_TENANT`, the agent
 home path, the actor and owner are `LOCAL_OWNER`, and it may administer.
 
 Values only: the context-local slot they are bound in, together with the home, the secret mapping
-and the terminal policy, is `hermes_core.home.Binding`.
+and the terminal policy, is `hermes.core.home.Binding`.
 """
 
 from __future__ import annotations

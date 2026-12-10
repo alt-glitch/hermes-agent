@@ -2,7 +2,7 @@
 
 Sections never read the process environment, the clock or config files themselves: the
 environment is `inputs.environ`, the clock is `inputs.started` (or the rebuild moment),
-host facts come from `hermes_core.platform`.
+host facts come from `hermes.core.platform`.
 """
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from datetime import tzinfo
 from typing import TYPE_CHECKING, Any
 
-from hermes_core import clock, paths, platform, scalars
+from hermes.core import clock, paths, platform, scalars
 
 if TYPE_CHECKING:
-    from hermes_agent.agent.prompt.types import PromptInputs
+    from hermes.agent.prompt.types import PromptInputs
 
 # Backends whose tools run in a sandbox or on another host: the host's OS, home and cwd would mislead.
 REMOTE_BACKENDS = frozenset({"docker", "modal", "daytona", "ssh", "vercel_sandbox", "managed_modal"})

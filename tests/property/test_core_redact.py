@@ -1,4 +1,4 @@
-"""Properties of ``hermes_core.redact``.
+"""Properties of ``hermes.core.redact``.
 
 REDACT-LEAK: a vendor token in any wrapper (JSON, repr, header, URL query, env assignment, CLI flag,
 ANSI wrap or split, backslash escape, control-char split, percent-encoding, glued to a word) leaves no
@@ -21,7 +21,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes_core.redact import Mode, Redacted, Redactor, Source, cap
+from hermes.core.redact import Mode, Redacted, Redactor, Source, cap
 
 ALNUM = string.ascii_letters + string.digits
 B64URL = ALNUM + "_-"

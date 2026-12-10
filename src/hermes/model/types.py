@@ -10,8 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes_core.endpoint import Endpoint
-from hermes_agent.tools.types import ToolCall
+from hermes.core.endpoint import Endpoint
+from hermes.tools.types import ToolCall
 
 
 class ApiMode(enum.StrEnum):
