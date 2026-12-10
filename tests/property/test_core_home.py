@@ -82,7 +82,8 @@ def test_every_spelling_of_a_home_names_one_root_and_profile(case: tuple[str, st
         env = {"HERMES_HOME": path, "HOME": tmp}
         assert os.path.samefile(H.resolve(env, "default").path, tree["R"])
         assert os.path.samefile(H.resolve(env, "a").path, tree["R"] / "profiles" / "a")
-        assert H.ProfileStore(home.root).profiles() == [H.ProfileId("a"), H.ProfileId("w")]
+        # The alias link `lnk` is listed under its own name, as the old roster listed it.
+        assert H.ProfileStore(home.root).profiles() == [H.ProfileId("a"), H.ProfileId("lnk"), H.ProfileId("w")]
 
 
 # --- PP-02: a home key is the directory the spelling names now --------------------------------
@@ -132,6 +133,26 @@ class HomeKeyMachine(RuleBasedStateMachine):
 
 HomeKeyMachine.TestCase.settings = settings(max_examples=60, stateful_step_count=15, deadline=None)
 test_home_key_tracks_the_directory_named_now = HomeKeyMachine.TestCase
+
+
+@settings(max_examples=30, deadline=None)
+@given(st.lists(st.sampled_from(["x", "y"]), min_size=1, max_size=6))
+def test_a_retargeted_link_is_keyed_by_its_new_target(targets: list[str]) -> None:
+    """The machine's rarest step, every time: a home reached through a link is keyed by the
+    directory the link names at the call, however often it was keyed before (PP-02)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        for d in ("x", "y"):
+            (base / d).mkdir()
+        link = base / "link"
+        link.symlink_to(base / "x")
+        assert H.Home.at(link).key == H.home_key(str(link)) == os.path.normcase(os.path.realpath(base / "x"))
+        for target in targets:
+            link.unlink()
+            link.symlink_to(base / target)
+            want = os.path.normcase(os.path.realpath(base / target))
+            assert H.Home.at(link).key == want
+            assert H.home_key(str(link)) == want
 
 
 # --- PP-04: one grammar at every gate ----------------------------------------------------------

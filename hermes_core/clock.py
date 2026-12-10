@@ -185,17 +185,17 @@ _SURROGATE: Final = re.compile(r"[\ud800-\udfff]")
 _ESCAPED_BYTES: Final = re.compile(r"[\x00-\x7f\udc80-\udcff]*")
 
 
-def _repair_surrogates(text: str) -> str:
+def _repair_surrogates(text: str, encoding: str | None = None) -> str:
     """Locale text made UTF-8 safe; the same object when it already is. Windows returns zone names
     in the ANSI code page, which a UTF-8 locale decodes into lone surrogates: recover those bytes
-    with the locale codec, else replace each surrogate with U+FFFD."""
+    with *encoding* (default: the locale codec), else replace each surrogate with U+FFFD."""
     if text.isascii() or not _SURROGATE.search(text):
         return text
     if _ESCAPED_BYTES.fullmatch(text):
         import locale
 
         try:
-            return text.encode("ascii", "surrogateescape").decode(locale.getencoding())
+            return text.encode("ascii", "surrogateescape").decode(encoding or locale.getencoding())
         except (LookupError, UnicodeError):
             pass
     return _SURROGATE.sub("\ufffd", text)

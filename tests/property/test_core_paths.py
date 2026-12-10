@@ -110,10 +110,12 @@ def test_every_translator_agrees_and_round_trips(raw: str) -> None:
     if parsed.kind in (WinKind.DRIVE_RELATIVE, WinKind.ROOTED, WinKind.RELATIVE, WinKind.DEVICE):
         assert wsl is None and msys is None  # no fixed meaning: refused, never invented
     if parsed.kind is WinKind.DRIVE:
+        assert wsl is not None and msys is not None and native is not None
         assert paths.from_wsl(wsl) == parsed == paths.from_msys(msys)
         assert WinPath.parse(native) == parsed
         assert PureWindowsPath(native) == PureWindowsPath(ntpath.normpath(native))
     if parsed.kind in (WinKind.UNC, WinKind.WSL):
+        assert native is not None
         assert WinPath.parse(native) == parsed
     assert WinPath.parse(raw.replace("/", "\\")) == parsed  # separators never matter
     if raw.replace("/", "\\").lower().startswith(("\\\\wsl$\\", "\\\\wsl.localhost\\")):
@@ -151,7 +153,7 @@ cwd_values = st.one_of(
 @example("./")
 @example("AUTO")
 @example(" auto")  # three values the gateway kept as relative cwds while the file tools treated them as unset
-def test_terminal_cwd_has_one_meaning(value: object) -> None:
+def test_terminal_cwd_has_one_meaning(value: str | None) -> None:
     home = paths.TaskHome("/home/u")
     try:
         parsed = paths.parse_cwd(value, home, nt=False)

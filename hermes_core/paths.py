@@ -107,8 +107,11 @@ def apply_pardir(spelled: str, cwd: str | None = None) -> str:
     if os.name == "nt":
         return os.path.normpath(os.path.join(cwd or os.getcwd(), spelled))
     absolute = spelled if spelled.startswith("/") else os.path.join(cwd or os.getcwd(), spelled)
+    parts = absolute.split("/")
+    if ".." not in parts:  # nothing the filesystem must decide: `.` and `//` are lexical
+        return "/" + "/".join(part for part in parts if part and part != ".")
     path = "/"
-    for part in absolute.split("/"):
+    for part in parts:
         if part == "..":
             path = os.path.dirname(os.path.realpath(path) if os.path.islink(path) else path)
         elif part and part != ".":

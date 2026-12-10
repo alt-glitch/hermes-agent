@@ -1,7 +1,9 @@
 """Layer 0: the parsed types every layer shares. Stdlib only; importing a module does no I/O,
 reads no environment and starts no thread.
 
-- `home`: `ProfileId`, `Home`, `ProfileStore`, `resolve()`, `bind()`/`current()`.
+- `home`: `ProfileId`, `Home`, `ProfileStore`, `resolve()`, `bind()`/`current()`, the one `Binding`
+  of scope, home, secrets and terminal policy (`push()`/`pop()`).
+- `scope`: `Scope`, `TurnScope`, `Fence` and the actor/owner values a binding carries.
 - `paths`: `~`/`$VAR` expansion over a given environment, `..` as the OS applies it, containment,
   Windows/WSL/MSYS translation, `~` and `terminal.cwd` meaning.
 - `fs`: decoding user-written files, atomic publish, kernel file locks, locked read-modify-write.
@@ -17,4 +19,5 @@ reads no environment and starts no thread.
 - `redact`: `Redactor`, `Redacted` and `cap` (truncation takes only redacted text).
 
 Import the module you need (`from hermes_core import home`); this package imports nothing.
+The table of each module's public API is `hermes_core/README.md`.
 """
