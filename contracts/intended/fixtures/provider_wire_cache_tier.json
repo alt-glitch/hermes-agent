@@ -3,6 +3,76 @@
   "anthropic": {
    "api_mode": "anthropic_messages",
    "base_url": "https://api.anthropic.com",
+   "keepalive": {
+    "max_tokens": 1,
+    "messages": [
+     {
+      "content": "list files",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "command": "ls"
+        },
+        "name": "terminal",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "content": "a.txt\nb.txt",
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       },
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "thanks, now summarize",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-opus-5-5",
+    "system": "You are a test agent.",
+    "tool_choice": {
+     "type": "auto"
+    },
+    "tools": [
+     {
+      "cache_control": {
+       "ttl": "1h",
+       "type": "ephemeral"
+      },
+      "description": "Run a shell command.",
+      "input_schema": {
+       "properties": {
+        "command": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "command"
+       ],
+       "type": "object"
+      },
+      "name": "terminal"
+     }
+    ]
+   },
    "model": "claude-opus-5.5",
    "provider": "anthropic",
    "unset": {
@@ -79,6 +149,85 @@
   "minimax": {
    "api_mode": "anthropic_messages",
    "base_url": "https://api.minimax.io/anthropic",
+   "keepalive": {
+    "max_tokens": 1,
+    "messages": [
+     {
+      "content": "list files",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "id": "call_1",
+        "input": {
+         "command": "ls"
+        },
+        "name": "terminal",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "content": "a.txt\nb.txt",
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       },
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "thanks, now summarize",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "MiniMax-M2",
+    "system": [
+     {
+      "cache_control": {
+       "ttl": "1h",
+       "type": "ephemeral"
+      },
+      "text": "You are a test agent.",
+      "type": "text"
+     }
+    ],
+    "tool_choice": {
+     "type": "auto"
+    },
+    "tools": [
+     {
+      "description": "Run a shell command.",
+      "input_schema": {
+       "properties": {
+        "command": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "command"
+       ],
+       "type": "object"
+      },
+      "name": "terminal"
+     }
+    ]
+   },
    "model": "MiniMax-M2",
    "provider": "minimax",
    "unset": {
@@ -164,6 +313,114 @@
   "nous-claude": {
    "api_mode": "chat_completions",
    "base_url": "https://inference-api.nousresearch.com/v1",
+   "keepalive": {
+    "extra_body": {
+     "reasoning": {
+      "effort": "medium",
+      "enabled": true
+     },
+     "session_id": "wire-snapshot",
+     "tags": [
+      "product=hermes-agent",
+      "client=hermes-client-v<VERSION>",
+      "conversation=wire-snapshot"
+     ]
+    },
+    "extra_headers": {
+     "X-OpenRouter-Cache": "false"
+    },
+    "max_tokens": 1,
+    "messages": [
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "You are a test agent.",
+        "type": "text"
+       }
+      ],
+      "role": "system"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "list files",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": "",
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"command\": \"ls\"}",
+         "name": "terminal"
+        },
+        "id": "call_1",
+        "type": "function"
+       }
+      ]
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "a.txt\nb.txt",
+        "type": "text"
+       }
+      ],
+      "role": "tool",
+      "tool_call_id": "call_1"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "thanks, now summarize",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "anthropic/claude-opus-5.5",
+    "tools": [
+     {
+      "function": {
+       "description": "Run a shell command.",
+       "name": "terminal",
+       "parameters": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
+       }
+      },
+      "type": "function"
+     }
+    ]
+   },
    "model": "anthropic/claude-opus-5.5",
    "provider": "nous",
    "unset": {
@@ -275,6 +532,105 @@
   "openrouter-claude": {
    "api_mode": "chat_completions",
    "base_url": "https://openrouter.ai/api/v1",
+   "keepalive": {
+    "extra_body": {
+     "session_id": "wire-snapshot"
+    },
+    "extra_headers": {
+     "X-OpenRouter-Cache": "false"
+    },
+    "max_tokens": 1,
+    "messages": [
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "You are a test agent.",
+        "type": "text"
+       }
+      ],
+      "role": "system"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "list files",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": "",
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"command\": \"ls\"}",
+         "name": "terminal"
+        },
+        "id": "call_1",
+        "type": "function"
+       }
+      ]
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "a.txt\nb.txt",
+        "type": "text"
+       }
+      ],
+      "role": "tool",
+      "tool_call_id": "call_1"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "thanks, now summarize",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "anthropic/claude-opus-5.5",
+    "tools": [
+     {
+      "function": {
+       "description": "Run a shell command.",
+       "name": "terminal",
+       "parameters": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
+       }
+      },
+      "type": "function"
+     }
+    ]
+   },
    "model": "anthropic/claude-opus-5.5",
    "provider": "openrouter",
    "unset": {

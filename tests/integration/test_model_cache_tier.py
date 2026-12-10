@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from hermes.model import ChatRequest, RouteRequest, build_request, resolve
-from hermes.model.cache_tier import CacheTier, marker_ttl, next_tier, start_tier, touched
+from hermes.model.cache_tier import CacheTier, keepalive_request, marker_ttl, next_tier, start_tier, touched
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[2] / "contracts" / "intended" / "fixtures"
                       / "provider_wire_cache_tier.json").read_text(encoding="utf-8"))
@@ -69,6 +69,27 @@ def test_one_hour_markers_on_the_wire_match_main(name: str) -> None:
     ours.pop("stream", None)
     ours.pop("stream_options", None)
     assert _markers(ours) == _markers(want) and ours == want
+
+
+@pytest.mark.parametrize("name", sorted(FIXTURE["one_hour_requests"]))
+def test_the_keepalive_is_the_request_main_warms_with(name: str) -> None:
+    """agent/prompt_cache_lifecycle/warmer.py:822-841: the same request, not streamed, one output token,
+    OpenRouter's response cache bypassed on chat completions."""
+    cell = FIXTURE["one_hour_requests"][name]
+    route = resolve(RouteRequest(provider=cell["provider"], model=cell["model"], base_url=cell["base_url"],
+                                 api_key="sk-tes...0000"), {})
+    request = ChatRequest(MESSAGES, TOOLS, session_id="wire-snapshot", cache_ttl=marker_ttl(CacheTier("1h"), route))
+    planned = keepalive_request(route, request)
+    assert planned is not None
+    sent = build_request(*planned, stream=False)
+    recorded = cell["keepalive"]
+    want = {k: v for k, v in recorded.items() if k not in ("timeout", "extra_headers", "extra_body")}
+    want.update(recorded.get("extra_body") or {})
+    ours = json.loads(re.sub(r"client=hermes-client-v[^\"]*", "client=hermes-client-v<VERSION>", json.dumps(sent.body)))
+    assert ours == want
+    headers = dict(sent.headers)
+    for name_, value in (recorded.get("extra_headers") or {}).items():
+        assert headers.get(name_) == value
 
 
 def _markers(body: Any) -> list[Any]:
