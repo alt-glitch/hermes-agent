@@ -2,8 +2,8 @@
 
 Every value is read from the files of `ctx.home` and from `ctx.environ`, never from `os.environ`
 or another profile: the old CLI loaded `<home>/.env` into the process environment before any
-command ran; here that load is a pure function (`_environment`) whose result only these commands
-see. Secrets are masked unless `config get --raw` (or the profile turned redaction off).
+command ran; here that load is a pure function (`_apply_dotenv`) whose result only these commands
+see. Corners still only the old code covers raise `Decline` before any output, and the old code runs. Secrets are masked unless `config get --raw` (or the profile turned redaction off).
 """
 
 from __future__ import annotations
@@ -21,6 +21,8 @@ from hermes_core import paths
 from hermes_core.config import layers, schema
 from hermes_core.config.env import EnvFile
 from hermes_core.config.store import ConfigStore, Unreadable
+
+from hermes_agent.cli.context import Decline
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -78,12 +80,19 @@ class Profile:
 
 def load(ctx: Context) -> Profile:
     home, environ = ctx.home, ctx.environ
+    if os.path.lexists(home.root / "profiles_run_elsewhere"):
+        raise Decline  # a plugin may run this profile elsewhere: its .env is then not read here
     store = ConfigStore(home.path)
     env_file = store.env() if store.env_path.exists() else None
     managed_dir = _managed_dir(environ)
     managed, managed_env_file = _managed_files(managed_dir)
-    env = _apply_dotenv(dict(environ), (store.env_path, env_file),
-                        (managed_dir / ".env" if managed_dir else None, managed_env_file))
+    env, notes = _apply_dotenv(dict(environ), (store.env_path, env_file),
+                               (managed_dir / ".env" if managed_dir else None, managed_env_file))
+    if (env_file or managed_env_file) and any(
+            name.endswith(("_API_KEY", "_TOKEN", "_SECRET", "_KEY")) and not value.isascii()
+            for name, value in env.items()):
+        raise Decline  # the old loader strips non-ASCII from credentials and explains it on stderr
+    sys.stderr.write("".join(notes))
     user, failed = _user_tree(store)
     config = layers.effective(user, lookup=env.get, managed=managed)
     redact = _redact_enabled(env, None if failed or not store.config_path.exists() else config)
@@ -95,10 +104,11 @@ def load(ctx: Context) -> Profile:
 
 
 def _apply_dotenv(env: dict[str, str], own: tuple[Path, EnvFile | None],
-                  managed: tuple[Path | None, EnvFile | None]) -> dict[str, str]:
-    """The environment as the old process held it after its dotenv pass: the profile's `.env`
-    overrides the launch values, then the administrator's managed `.env` overrides both."""
-    launch = dict(env)
+                  managed: tuple[Path | None, EnvFile | None]) -> tuple[dict[str, str], list[str]]:
+    """The environment as the old process held it after its dotenv pass (the profile's `.env`
+    overrides the launch values, then the administrator's managed `.env` overrides both), and the
+    warnings that pass printed."""
+    launch, notes = dict(env), []
     for (path, layer), base in ((own, launch), (managed, env)):
         if layer is None:
             continue
@@ -106,14 +116,14 @@ def _apply_dotenv(env: dict[str, str], own: tuple[Path, EnvFile | None],
             if name.upper() not in _LAUNCH_ONLY:
                 env[name] = value
             else:
-                sys.stderr.write(f"dotenv {path}: ignoring launch-only key {name} — only the launch environment "
-                                 "may set it\n")
+                notes.append(f"dotenv {path}: ignoring launch-only key {name} — only the launch environment "
+                             "may set it\n")
     env_file = own[1]
     if env_file is not None:
         defined = {a.name for a in env_file.assignments if a.value is not None}
         for name in _PROFILE_ROUTING - defined:
             env.pop(name, None)
-    return env
+    return env, notes
 
 
 def _user_tree(store: ConfigStore) -> tuple[dict[str, Any], bool]:
@@ -576,8 +586,10 @@ _USAGE = ("Usage: hermes config get <key> [--json] [--raw]\n\nExamples:\n  herme
 
 
 def get(ctx: Context) -> int:
-    p = load(ctx)  # first: its warnings come before the usage text, as the old startup printed them
     key = getattr(ctx.args, "key", None)
+    if key and "." not in key and not _ENV_SHAPE.match(key) and not _is_env_key(key) and key not in _roots():
+        raise Decline  # a bare name may be a registered env setting (`discord_home_channel`): old code knows them
+    p = load(ctx)  # before the usage text: its warnings came first in the old startup too
     if not key:
         sys.stdout.write(_USAGE)
         return 1

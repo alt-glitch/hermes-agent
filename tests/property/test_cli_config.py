@@ -24,7 +24,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hermes_agent.cli.commands import config as cmd
-from hermes_agent.cli.context import Context
+from hermes_agent.cli.context import Context, Decline
 from hermes_core import home as homes
 
 NAMES = ["work", "ops", "dev-2", "q_1"]
@@ -118,7 +118,10 @@ def test_get_never_prints_a_secret_unmasked(path, leaf, secret, shape, as_json, 
         keys = ["SOMETHING_API_KEY"] if env_name else [
             ".".join(str(p) for p in path[:n]) + ("." + leaf if n == len(path) else "") for n in range(1, len(path) + 1)]
         for key in keys:
-            code, out = _run(cmd.get, environ, None, key=key, json=as_json, raw=False)
+            try:
+                code, out = _run(cmd.get, environ, None, key=key, json=as_json, raw=False)
+            except Decline:  # a bare custom root: the old code answers it
+                continue
             assert code == 0 and shown not in out, (key, out)
             code, out = _run(cmd.get, environ, None, key=key, json=as_json, raw=True)
             assert code == 0 and shown in out, (key, out)
