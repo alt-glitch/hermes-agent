@@ -16,7 +16,8 @@ from typing import Any
 from hermes.core import platform
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.tools.exec import hints, output
+from hermes.tools.exec import _hints as hints
+from hermes.tools.exec import _output as output
 from hermes.tools.exec.local import run_shell
 from hermes.tools.files.paths import dumps, error
 from hermes.tools.types import ToolContext
@@ -94,7 +95,7 @@ def _split_marker(output: str, marker: str) -> tuple[str | None, str]:
 
 
 def _refusal(args: Mapping[str, Any]) -> str | None:
-    """Calls the old foreground path refused, plus what this build cannot run."""
+    """Calls the foreground terminal refuses, and what this build cannot run."""
     if "command" not in args and "code" in args:
         return error("terminal received a 'code' parameter, but it requires a shell command in 'command'. Use "
                      "execute_code(code=...) for Python; for shell, retry as terminal(command=...).")
@@ -157,7 +158,7 @@ def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
 
 def _result(command: str, cwd: str, code: int, seen: output.Shown, ended: str | None,
             fallback: dict[str, str] | None) -> dict[str, Any]:
-    """The old result: output, exit_code, error, then the optional fields in their wire order."""
+    """output, exit_code, error, then the optional fields, in the order the model has always seen."""
     result: dict[str, Any] = {"output": seen.text, "exit_code": code, "error": None}
     if ended and os.path.realpath(ended) != os.path.realpath(cwd):
         result["cwd"] = ended

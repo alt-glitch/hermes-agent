@@ -36,7 +36,7 @@ def _ready_after_install(ctx: SurfaceContext, provider: str) -> bool:
 def tts_available(ctx: SurfaceContext) -> bool:
     """The configured TTS provider can run now or after its first-use install. Command providers
     (`tts.providers.<name>.command`) count; openai, minimax, xai, the local engines and plugin providers
-    need checks that are not ported and read as unavailable."""
+    need checks this build lacks and read as unavailable."""
     provider = _tts_provider(ctx)
     providers = _host.section(ctx, "tts").get("providers")
     entry = providers.get(provider) if isinstance(providers, dict) else None

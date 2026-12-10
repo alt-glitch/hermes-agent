@@ -80,7 +80,7 @@ def wants_toolchain(config: Any, environ: Any) -> bool:
 
 def _zone(inputs: PromptInputs) -> tuple[tzinfo, str]:
     """`HERMES_TIMEZONE`, then config `timezone`, else server-local. An unknown name falls back
-    to server-local, as the old clock did (it logged and carried on)."""
+    to server-local: a typo in config must not break the prompt."""
     name = (inputs.environ.get("HERMES_TIMEZONE") or "").strip()
     if not name:
         configured = inputs.config.get("timezone")

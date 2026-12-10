@@ -1,30 +1,31 @@
 """Behavioral guidance blocks and the conditions that include them.
 
-Old source: `agent/system_prompt.py:289-313,585-615`. Universal blocks need any tool; the
-tool-aware paragraph needs the tool it names; enforcement and execution discipline are model
-gates (`agent.tool_use_enforcement` / `agent.execution_guidance`: "auto" matches the model
-lists, true/false force, a list gives model-name substrings).
+Universal blocks need any tool; the tool-aware paragraph needs the tool it names;
+enforcement and execution discipline are model gates (`agent.tool_use_enforcement` /
+`agent.execution_guidance`: "auto" matches the model lists, true/false force, a list gives
+model-name substrings).
 """
 from __future__ import annotations
 
 from typing import Any
 
-from hermes.agent.prompt import memory, texts
+from hermes.agent.prompt import _memory as memory
+from hermes.agent.prompt import _texts as texts
 from hermes.agent.prompt.facts import Facts
 
-_GATE_WORDS = {**dict.fromkeys(("true", "always", "yes", "on"), True),
-               **dict.fromkeys(("false", "never", "no", "off"), False)}
+_FORCING_WORDS = {**dict.fromkeys(("true", "always", "yes", "on"), True),
+                  **dict.fromkeys(("false", "never", "no", "off"), False)}
 
 
 def model_gate(setting: Any, model: str, default_models: tuple[str, ...]) -> bool:
-    if setting is True or setting is False:
+    """A boolean or a yes/no word forces the gate; a list names model-name substrings (any
+    case); anything else ("auto") matches *default_models*."""
+    if isinstance(setting, bool):
         return setting
-    if isinstance(setting, str) and setting.lower() in _GATE_WORDS:
-        return _GATE_WORDS[setting.lower()]
-    lowered = (model or "").lower()
-    if isinstance(setting, list):
-        return any(p.lower() in lowered for p in setting if isinstance(p, str))
-    return any(p in lowered for p in default_models)
+    if isinstance(setting, str) and (forced := _FORCING_WORDS.get(setting.lower())) is not None:
+        return forced
+    needles = [s.lower() for s in setting if isinstance(s, str)] if isinstance(setting, list) else default_models
+    return any(needle in model.lower() for needle in needles)
 
 
 def memory_guidance(facts: Facts) -> str:

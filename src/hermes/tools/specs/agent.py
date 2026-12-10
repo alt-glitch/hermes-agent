@@ -6,7 +6,6 @@ import os
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-
 from hermes.tools.specs import RenderContext, _host, fragments
 from hermes.tools.types import SurfaceContext, ToolSpec
 
@@ -16,9 +15,8 @@ _LIVE_CONTROL = frozenset({"action", "subagent_id", "message"})
 
 
 def cronjob_available(ctx: SurfaceContext) -> bool:
-    """Every surface whose process the old code marked as attended or scheduled (the CLI set
-    HERMES_INTERACTIVE, the gateway HERMES_EXEC_ASK, cron HERMES_CRON_SESSION) gets the tool. Those
-    markers are the platform here; ACP set none."""
+    """Every attended or scheduled surface gets the tool: every platform but ACP, and an ACP process
+    that carries one of the session markers (HERMES_INTERACTIVE, HERMES_EXEC_ASK, HERMES_CRON_SESSION)."""
     return ctx.platform != "acp" or any(_host.flag(ctx, name) for name in _SESSION_FLAGS)
 
 
@@ -104,11 +102,11 @@ def _restrict_children_line(desc: str, available: frozenset[str]) -> str:
     blocked = [t for t in ("clarify", "memory", "cronjob_manage") if t in available]
     if len(blocked) == 3:
         return desc
-    for full, self_named in (("delegate_task, clarify, memory, or cronjob", True), ("clarify, memory, or cronjob", False)):
-        if full in desc:
-            break
-    else:
+    phrasings = (("delegate_task, clarify, memory, or cronjob", True), ("clarify, memory, or cronjob", False))
+    found = next((phrasing for phrasing in phrasings if phrasing[0] in desc), None)
+    if found is None:
         return desc
+    full, self_named = found
     if not blocked:
         start = desc.find("- Children cannot call " + full)
         return desc if start == -1 else desc[:start] + desc[desc.index("\n", start) + 1:]
@@ -120,7 +118,7 @@ def _restrict_children_line(desc: str, available: frozenset[str]) -> str:
 def render_delegate_task(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
     """Limits follow config. A one-shot session gets the joined variant: no live-control parameters
     (no running child to reach) and no background-delivery paragraph. Delegation backends other than
-    the built-in one (`delegation.backend`) are not ported, so their extra task fields never appear."""
+    the built-in one (`delegation.backend`) are not in this build, so their extra task fields never appear."""
     ctx = rctx.surface
     independent = parse_bool(_delegation(ctx).get("independent_completions"), False)
     props = {k: dict(v) for k, v in fn["parameters"]["properties"].items()}

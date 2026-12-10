@@ -1,6 +1,6 @@
 """search_files: ripgrep over the conversation's working directory, by content (regex) or by file
-name (glob), paginated, with the old "complete" sentence that says whether hidden or gitignored
-files hold more."""
+name (glob), paginated, with the "complete" sentence that says whether hidden or gitignored files
+hold more."""
 from __future__ import annotations
 
 import fnmatch
@@ -13,7 +13,6 @@ from typing import Any
 
 from hermes.core import platform
 from hermes.core.scalars import parse_int
-
 from hermes.tools.exec.local import run_bounded
 from hermes.tools.files.paths import dumps, error, expand, nt_namespace_error, read_block_error, redact_file_text
 from hermes.tools.types import ToolContext
@@ -21,7 +20,8 @@ from hermes.tools.types import ToolContext
 PRUNE_DIRS = (".archive", ".backups", ".cache", ".git", ".gradle", ".hg", ".m2", ".mypy_cache", ".next", ".nox", ".npm",
               ".nuget", ".nuxt", ".parcel-cache", ".pnpm-store", ".pytest_cache", ".ruff_cache", ".svelte-kit", ".svn",
               ".tox", ".Trash", ".turbo", ".venv", ".yarn", "__pycache__", "backup", "backups", "build", "coverage",
-              "dist", "dist-packages", "node_modules", "out", "site-packages", "target", "third_party", "vendor", "venv")
+              "dist", "dist-packages", "node_modules", "out", "site-packages", "target", "third_party", "vendor",
+              "venv")
 _MATCH = re.compile(r"^([A-Za-z]:)?(.*?):(\d+):(.*)$")
 _CONTEXT = re.compile(r"^(.*?)-(\d+)-(.*)$")
 _MODE_FLAGS = {"files_only": "-l", "count": "-c"}
@@ -177,7 +177,7 @@ def _zero_hint(rg: str, q: Query, ctx: ToolContext) -> str | None:
 
 
 def _wire(raw: dict[str, Any]) -> dict[str, Any]:
-    """The old `SearchResult.to_dict(densify=True)` key order; 5+ matches become one path-grouped block."""
+    """The result in the key order the model has always seen; 5+ matches become one path-grouped block."""
     out: dict[str, Any] = {"total_count": raw.get("total_count", 0)}
     matches = raw.get("matches") or []
     if len(matches) >= 5:

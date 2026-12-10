@@ -11,9 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.paths import expand_user, is_within
-from hermes.core.redact import Mode, RedactPolicy, Redactor, Source
+from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.core.scalars import parse_bool
-
 from hermes.tools.types import ToolContext
 
 _MAX_ERROR_CHARS = 2048
@@ -137,7 +136,7 @@ def _protected_instruction(raw: str, resolved: Path, ctx: ToolContext) -> str | 
 
 
 def write_block_error(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
-    """The write guards in the old order: namespace, pseudo filesystems, system paths, the
+    """The write guards, first refusal wins: namespace, pseudo filesystems, system paths, the
     profile's config file, then agent-instruction files (no approval channel here: refused)."""
     if nt := nt_namespace_error(raw, "Write"):
         return nt

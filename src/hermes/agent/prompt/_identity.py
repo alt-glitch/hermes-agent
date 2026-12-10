@@ -4,8 +4,9 @@ from __future__ import annotations
 import logging
 import re
 
-from hermes.agent.prompt import texts, threats
-from hermes.agent.prompt.context_files import read_text, truncate
+from hermes.agent.prompt import _texts as texts
+from hermes.agent.prompt import _threats as threats
+from hermes.agent.prompt._context_files import read_text, truncate
 from hermes.agent.prompt.facts import Facts
 
 logger = logging.getLogger(__name__)

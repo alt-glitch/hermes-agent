@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-
 from hermes.tools.specs import _host
 from hermes.tools.types import SurfaceContext, ToolSpec
 
@@ -30,7 +29,8 @@ def _backend_available(ctx: SurfaceContext, name: str, web: dict[str, Any]) -> b
 def _keyless_ready(ctx: SurfaceContext, web: dict[str, Any]) -> bool:
     if not parse_bool(web.get("keyless_fallback", True), True):
         return False
-    tiers = web.get("provider_tier") if isinstance(web.get("provider_tier"), dict) else {}
+    tiers = web.get("provider_tier")
+    tiers = tiers if isinstance(tiers, dict) else {}
     return any(str(tiers.get(name) or "").strip().lower() != "paid" for name in _KEYLESS_RING)
 
 

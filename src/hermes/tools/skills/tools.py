@@ -1,7 +1,7 @@
 """The skills_list and skill_view handlers (progressive disclosure: names and descriptions first,
 a skill's full SKILL.md and its linked files on request). Both resolve names through the catalog.
 
-Plugin-provided skills (``plugin:skill``) are not ported: a qualified name falls through to the
+Plugin-provided skills (``plugin:skill``) are not in this build: a qualified name falls through to the
 on-disk ``category/skill`` form, which is what a categorized local skill also answers to.
 """
 from __future__ import annotations
@@ -12,10 +12,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hermes.tools.skills import usage, view
-from hermes.tools.skills.catalog import Ambiguous, Catalog, SkillEntry, load_catalog
-from hermes.tools.skills.manifest import Manifest, ManifestError, parse_manifest, parse_tags
-from hermes.tools.skills.settings import SkillSettings
+from hermes.tools.skills import _usage as usage
+from hermes.tools.skills import view
+from hermes.tools.skills._catalog import Ambiguous, Catalog, SkillEntry, load_catalog
+from hermes.tools.skills._manifest import Manifest, ManifestError, parse_manifest, parse_tags
+from hermes.tools.skills._settings import SkillSettings
 from hermes.tools.types import ToolContext
 
 logger = logging.getLogger(__name__)

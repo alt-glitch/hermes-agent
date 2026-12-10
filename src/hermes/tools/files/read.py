@@ -13,10 +13,17 @@ from collections.abc import Mapping
 from typing import Any
 
 from hermes.core.scalars import parse_int
-
-from hermes.tools.files import ledger, page
+from hermes.tools.files import _ledger as ledger
+from hermes.tools.files import _page as page
 from hermes.tools.files.paths import (
-    dumps, error, expand, is_blocked_device, nt_namespace_error, read_block_error, redact_file_text, resolve,
+    dumps,
+    error,
+    expand,
+    is_blocked_device,
+    nt_namespace_error,
+    read_block_error,
+    redact_file_text,
+    resolve,
 )
 from hermes.tools.types import ToolContext
 
@@ -173,7 +180,7 @@ def read_file(args: Mapping[str, Any], ctx: ToolContext) -> str:
     raw = args.get("path", "") or ""
     try:
         return _read(raw, args, ctx)
-    except Exception as exc:  # the old tool answered every failure as its error text
+    except Exception as exc:  # the model gets every failure as an error result, never a crash
         return error(str(exc))
 
 

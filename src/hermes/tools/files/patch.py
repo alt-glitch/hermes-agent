@@ -1,25 +1,29 @@
 """patch: find-and-replace in one file, answered with the unified diff.
 
 A verbatim `old_string` is replaced by `new_string` byte for byte (TS05: no escape repair on an
-exact match). Without one, part of the old chain runs in its order: the whole-line strategies (each
-line stripped; leading indentation ignored; first and last lines stripped), then the similarity
-tier (anchored first/last lines; every line 0.80 similar), re-indenting the replacement onto the
-file. The V4A shape is not in this build."""
+exact match). Without one, looser matchers run in order: whole lines compared stripped, without
+leading indentation, or with only the first and last stripped; then by similarity (anchored first
+and last lines; every line 0.80 similar). A loose match re-indents the replacement onto the file.
+The V4A shape is not in this build."""
 from __future__ import annotations
 
 import difflib
 import hashlib
+import itertools
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from difflib import SequenceMatcher
+from pathlib import Path
 from typing import Any
 
-from hermes.tools.files import ledger
+from hermes.tools.files import _ledger as ledger
 from hermes.tools.files.paths import dumps, error, resolve, write_block_error
-from hermes.tools.files.write import _line_ending, _to_ending, write_text
+from hermes.tools.files.write import line_ending, with_ending, write_text
 from hermes.tools.types import ToolContext
 
 Span = tuple[int, int]
+Finder = Callable[[str, str], list[Span]]
 SHAPE_ERROR = ("patch takes one of two shapes: path + old_string + new_string (find-and-replace), or patch alone "
                "(a V4A '*** Begin Patch' ... '*** End Patch' body). Send one and leave the other's fields out.")
 IDENTICAL = ("No edit was applied because old_string and new_string are identical. Provide the existing text to "
@@ -33,65 +37,79 @@ _TYPOGRAPHY = str.maketrans({"\u201c": '"', "\u201d": '"', "\u2018": "'", "\u201
 SIMILARITY = frozenset({"block_anchor", "context_aware"})
 
 
-def _strip_boundary(lines: list[str]) -> list[str]:
-    lines = list(lines)
-    lines[0] = lines[0].strip()
-    if len(lines) > 1:
-        lines[-1] = lines[-1].strip()
-    return lines
+@dataclass(frozen=True, slots=True)
+class _Lines:
+    """Content split on `\n`, with the span any run of whole lines covers."""
+
+    text: str
+    lines: tuple[str, ...]
+    starts: tuple[int, ...]            # each line's offset, then one past the end
+
+    @classmethod
+    def of(cls, text: str) -> _Lines:
+        lines = tuple(text.split("\n"))
+        return cls(text, lines, tuple(itertools.accumulate((len(line) + 1 for line in lines), initial=0)))
+
+    def spans(self, n: int, keep: Callable[[int], bool]) -> list[Span]:
+        """The span of every run of *n* lines whose first line index passes *keep*."""
+        return [(self.starts[i], min(len(self.text), self.starts[i + n] - 1))
+                for i in range(len(self.lines) - n + 1) if keep(i)]
 
 
-def _windows(content: str, n: int, accept: Callable[[int], bool]) -> list[Span]:
-    """Spans of every n-line window starting at line i for which accept(i)."""
-    lines, starts, pos = content.split("\n"), [], 0
-    for line in lines:
-        starts.append(pos)
-        pos += len(line) + 1
-    return [(starts[i], min(len(content), starts[i] + sum(len(line) + 1 for line in lines[i:i + n]) - 1))
-            for i in range(len(lines) - n + 1) if accept(i)]
-
-
-def _transformed(transform: Callable[[list[str]], list[str]]) -> Callable[[str, str], list[Span]]:
+def _same_after(transform: Callable[[list[str]], list[str]]) -> Finder:
+    """Runs of lines equal to the pattern's once both go through *transform*."""
     def find(content: str, pattern: str) -> list[Span]:
-        lines, want = content.split("\n"), transform(pattern.split("\n"))
-        return _windows(content, len(want), lambda i: transform(lines[i:i + len(want)]) == want)
+        text, want = _Lines.of(content), transform(pattern.split("\n"))
+        return text.spans(len(want), lambda i: transform(list(text.lines[i:i + len(want)])) == want)
     return find
 
 
-def _block_anchor(content: str, pattern: str) -> list[Span]:
-    """First and last lines anchor the window; the middle must be similar enough."""
+def _trim_ends(lines: list[str]) -> list[str]:
+    """Only the first and last lines stripped: a selection's ragged edges."""
+    return [line.strip() if i in (0, len(lines) - 1) else line for i, line in enumerate(lines)]
+
+
+def _anchored_block(content: str, pattern: str) -> list[Span]:
+    """First and last lines equal (stripped, typography folded) and the middle similar enough;
+    a lone anchored candidate needs less similarity than one of several."""
     want = pattern.translate(_TYPOGRAPHY).split("\n")
-    n, lines = len(want), content.translate(_TYPOGRAPHY).split("\n")
+    n = len(want)
     if n < 2:
         return []
-    anchored = {i for i in range(len(lines) - n + 1)
-                if lines[i].strip() == want[0].strip() and lines[i + n - 1].strip() == want[-1].strip()}
-    threshold, middle = (0.50 if len(anchored) == 1 else 0.70), "\n".join(want[1:-1])
-    return _windows(content, n, lambda i: i in anchored and (n <= 2 or SequenceMatcher(
-        None, "\n".join(lines[i + 1:i + n - 1]), middle).ratio() >= threshold))
+    text, folded = _Lines.of(content), content.translate(_TYPOGRAPHY).split("\n")
+    anchored = {i for i in range(len(folded) - n + 1)
+                if folded[i].strip() == want[0].strip() and folded[i + n - 1].strip() == want[-1].strip()}
+    floor, middle = (0.50 if len(anchored) == 1 else 0.70), "\n".join(want[1:-1])
+    return text.spans(n, lambda i: i in anchored and (n <= 2 or SequenceMatcher(
+        None, "\n".join(folded[i + 1:i + n - 1]), middle).ratio() >= floor))
 
 
-def _context_aware(content: str, pattern: str) -> list[Span]:
-    """Every non-blank line at least 0.80 similar, first and last lines included."""
-    want, lines = pattern.split("\n"), content.split("\n")
+def _similar_lines(content: str, pattern: str) -> list[Span]:
+    """Every non-blank pattern line at least 0.80 similar to its file line, first and last included."""
+    want, text = pattern.split("\n"), _Lines.of(content)
 
-    def sim(a: str, b: str) -> float:
-        return 1.0 if a == b else SequenceMatcher(None, a, b).ratio()
+    def close(mine: str, theirs: str) -> bool:
+        mine, theirs = mine.strip(), theirs.strip()
+        return mine == theirs or SequenceMatcher(None, mine, theirs).ratio() >= 0.80
 
-    def accept(i: int) -> bool:
-        block = lines[i:i + len(want)]
-        return (sim(want[0].strip(), block[0].strip()) >= 0.80 and sim(want[-1].strip(), block[-1].strip()) >= 0.80
-                and all(not p.strip() or sim(p.strip(), c.strip()) >= 0.80 for p, c in zip(want, block)))
-    return [] if len(want) > len(lines) else _windows(content, len(want), accept)
+    def keep(i: int) -> bool:
+        block = text.lines[i:i + len(want)]
+        return (close(want[0], block[0]) and close(want[-1], block[-1])
+                and all(not mine.strip() or close(mine, theirs) for mine, theirs in zip(want, block, strict=True)))
+    return text.spans(len(want), keep)
 
 
-_FUZZY: tuple[tuple[str, Callable[[str, str], list[Span]]], ...] = (
-    ("line_trimmed", _transformed(lambda ls: [line.strip() for line in ls])),
-    ("indentation_flexible", _transformed(lambda ls: [line.lstrip() for line in ls])),
-    ("trimmed_boundary", _transformed(_strip_boundary)), ("block_anchor", _block_anchor),
-    ("context_aware", _context_aware))
-_EXACT: tuple[tuple[str, Callable[[str, str], list[Span]]], ...] = (
-    ("exact", lambda c, p: [m.span() for m in re.finditer(re.escape(p), c)]),)
+def _occurrences(content: str, pattern: str) -> list[Span]:
+    return [m.span() for m in re.finditer(re.escape(pattern), content)]
+
+
+# Tried in order when old_string is not in the file verbatim; the first that finds anything wins.
+_FUZZY: tuple[tuple[str, Finder], ...] = (
+    ("line_trimmed", _same_after(lambda ls: [line.strip() for line in ls])),
+    ("indentation_flexible", _same_after(lambda ls: [line.lstrip() for line in ls])),
+    ("trimmed_boundary", _same_after(_trim_ends)), ("block_anchor", _anchored_block),
+    ("context_aware", _similar_lines))
+_EXACT: tuple[tuple[str, Finder], ...] = (("exact", _occurrences),)
 
 
 def _indent(line: str) -> str:
@@ -119,7 +137,8 @@ def _locations(content: str, spans: list[Span]) -> str:
         line_start = content.rfind("\n", 0, start) + 1
         line_end = content.find("\n", line_start)
         snippet = content[line_start:len(content) if line_end == -1 else line_end].strip()
-        rows.append(f"  L{content.count(chr(10), 0, start) + 1}: {snippet[:77] + '...' if len(snippet) > 80 else snippet}")
+        shown = snippet[:77] + "..." if len(snippet) > 80 else snippet
+        rows.append(f"  L{content.count(chr(10), 0, start) + 1}: {shown}")
     if len(spans) > 5:
         rows.append(f"  ... and {len(spans) - 5} more")
     return "\n".join(rows)
@@ -221,14 +240,14 @@ def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
         return error("old_string and new_string required")
     try:
         return dumps(_apply(raw, resolved, old, new, bool(args.get("replace_all", False)), ctx))
-    except Exception as exc:  # the old tool answered every failure as its error text
+    except Exception as exc:  # the model gets every failure as an error result, never a crash
         return error(str(exc))
 
 
 def _apply(raw: str, resolved: str, old: str, new: str, replace_all: bool, ctx: ToolContext) -> dict[str, Any]:
     warning, known = ledger.stale_reason(ctx, resolved), ledger.baseline_sha(ctx, resolved)
     try:
-        data = open(resolved, "rb").read()
+        data = Path(resolved).read_bytes()
     except OSError:
         data = None
     content = None if data is None else data.decode("utf-8", "surrogateescape").removeprefix("\ufeff")
@@ -238,8 +257,8 @@ def _apply(raw: str, resolved: str, old: str, new: str, replace_all: bool, ctx: 
         out = _miss(resolved, content, old, new, changed[1] or "")
     else:
         updated = changed[0] or ""
-        if ending := _line_ending(content):
-            updated = _to_ending(updated, ending)
+        if ending := line_ending(content):
+            updated = with_ending(updated, ending)
         written = write_text(resolved, updated, ctx)
         if written.error:
             out = {"success": False, "error": f"Failed to write changes: {written.error}"}

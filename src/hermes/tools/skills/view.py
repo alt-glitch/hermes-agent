@@ -7,14 +7,13 @@ import json
 import logging
 import re
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from hermes.core.config.env import EnvFile
 from hermes.core.paths import is_within
-
-from hermes.tools.skills.settings import SkillSettings
+from hermes.tools.skills._settings import SkillSettings
 from hermes.tools.types import Provisioner
 
 logger = logging.getLogger(__name__)
@@ -114,42 +113,56 @@ def serve_file(skill_dir: Path, file_path: str, label: str) -> str:
                   "file_type": target.suffix})
 
 
-def _dict_list(raw: Any) -> list:
+def required_env_vars(frontmatter: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The secrets a skill declares, one row per valid variable name, the first declaration of a
+    name winning. Declarations come from `required_environment_variables`, then
+    `setup.collect_secrets`, then the older `prerequisites.env_vars` list."""
+    setup = frontmatter.get("setup")
+    setup = setup if isinstance(setup, dict) else {}
+    rows: dict[str, dict[str, Any]] = {}
+    for declared in _secret_declarations(frontmatter, setup):
+        name = str(declared.get("name") or declared.get("env_var") or "").strip()
+        if name and name not in rows and _ENV_NAME.match(name):
+            rows[name] = _secret_row(name, declared, _text_or_none(setup.get("help")))
+    return list(rows.values())
+
+
+def _secret_declarations(frontmatter: Mapping[str, Any], setup: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
+    for item in _mappings_or_list(frontmatter.get("required_environment_variables")):
+        if isinstance(item, str):
+            yield {"name": item}
+        elif isinstance(item, dict):
+            yield item
+    for item in _mappings_or_list(setup.get("collect_secrets")):
+        if isinstance(item, dict):  # `provider_url` doubles as the help text
+            yield {"name": item.get("env_var"), "prompt": item.get("prompt"),
+                   "url": str(item.get("provider_url") or item.get("url") or "").strip() or None}
+    prerequisites = frontmatter.get("prerequisites")
+    older = (prerequisites.get("env_vars") if isinstance(prerequisites, dict) else None) or []
+    for value in [older] if isinstance(older, str) else older:
+        if str(value).strip():
+            yield {"name": str(value)}
+
+
+def _secret_row(name: str, declared: Mapping[str, Any], setup_help: str | None) -> dict[str, Any]:
+    row: dict[str, Any] = {"name": name, "prompt": str(declared.get("prompt") or f"Enter value for {name}").strip()}
+    if help_text := _text_or_none(declared.get("help") or declared.get("provider_url") or declared.get("url")
+                                  or setup_help):
+        row["help"] = help_text
+    if required_for := _text_or_none(declared.get("required_for")):
+        row["required_for"] = required_for
+    if declared.get("optional"):
+        row["optional"] = True
+    return row
+
+
+def _mappings_or_list(raw: Any) -> list[Any]:
+    """A YAML field that may hold one mapping or a list of them."""
     return [raw] if isinstance(raw, dict) else raw if isinstance(raw, list) else []
 
 
-def _clean(value: Any) -> str | None:
+def _text_or_none(value: Any) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def required_env_vars(frontmatter: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """``required_environment_variables``, ``setup.collect_secrets`` and legacy
-    ``prerequisites.env_vars`` merged, validated, first entry wins."""
-    setup = frontmatter.get("setup") if isinstance(frontmatter.get("setup"), dict) else {}
-    setup_help = _clean(setup.get("help"))
-    prereqs = frontmatter.get("prerequisites")
-    legacy = (prereqs.get("env_vars") if isinstance(prereqs, dict) else None) or []
-    legacy = [legacy] if isinstance(legacy, str) else legacy
-    entries = [{"name": i} if isinstance(i, str) else i
-               for i in _dict_list(frontmatter.get("required_environment_variables")) if isinstance(i, (str, dict))]
-    entries += [{"name": i.get("env_var"), "prompt": i.get("prompt"),
-                 "url": str(i.get("provider_url") or i.get("url") or "").strip() or None}
-                for i in _dict_list(setup.get("collect_secrets")) if isinstance(i, dict)]
-    entries += [{"name": str(v)} for v in legacy if str(v).strip()]
-    required: dict[str, dict[str, Any]] = {}
-    for entry in entries:
-        name = str(entry.get("name") or entry.get("env_var") or "").strip()
-        if not name or name in required or not _ENV_NAME.match(name):
-            continue
-        row: dict[str, Any] = {"name": name, "prompt": str(entry.get("prompt") or f"Enter value for {name}").strip()}
-        if help_text := _clean(entry.get("help") or entry.get("provider_url") or entry.get("url") or setup_help):
-            row["help"] = help_text
-        if required_for := _clean(entry.get("required_for")):
-            row["required_for"] = required_for
-        if entry.get("optional"):
-            row["optional"] = True
-        required[name] = row
-    return list(required.values())
 
 
 def _env_present(name: str, dotenv: EnvFile, environ: Mapping[str, str]) -> bool:
@@ -201,7 +214,8 @@ def readiness(frontmatter: Mapping[str, Any], settings: SkillSettings, platform:
         note = f"{note} {setup_help}" if setup_help else note
         backend = str(settings.environ.get("TERMINAL_ENV", "local")).strip().lower() or "local"
         if backend in _REMOTE_BACKENDS:
-            note += f" {backend.upper()}-backed skills need these requirements available inside the remote environment as well."
+            note += (f" {backend.upper()}-backed skills need these requirements available inside the remote "
+                     "environment as well.")
         extras["setup_note"] = note
     return fields, extras
 
@@ -221,7 +235,9 @@ def _elide(text: str, limit: int) -> str:
     return kept + marker(len(text) - len(kept), len(text))
 
 
-def _inline_shell(command: str, cwd: Path, timeout: int, environ: Mapping[str, str]) -> str:
+def _shell_snippet(command: str, cwd: Path, timeout: int, environ: Mapping[str, str]) -> str:
+    """What a `!`cmd`` snippet becomes: its stdout (else its stderr), elided, or a bracketed note
+    when it did not run or printed nothing while failing."""
     try:
         done = subprocess.run(["bash", "-c", command], cwd=str(cwd), capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=max(1, int(timeout)), check=False,
@@ -232,10 +248,11 @@ def _inline_shell(command: str, cwd: Path, timeout: int, environ: Mapping[str, s
         return "[inline-shell error: bash not found]"
     except OSError as exc:
         return f"[inline-shell error: {exc}]"
-    output = (done.stdout or "").rstrip("\n") or (done.stderr or "").rstrip("\n")
-    if done.returncode != 0 and not output:
+    printed = next((text for text in ((done.stdout or "").rstrip("\n"), (done.stderr or "").rstrip("\n")) if text), "")
+    if not printed and done.returncode != 0:
+        # Indistinguishable from an empty answer unless said: the command most likely never ran.
         return f"[inline-shell exit {done.returncode} with no output: {command}]"
-    return _elide(output, _INLINE_SHELL_MAX)
+    return _elide(printed, _INLINE_SHELL_MAX)
 
 
 def _community_hub_skill(skill_dir: Path, skills_root: Path) -> bool:
@@ -263,7 +280,7 @@ def preprocess(content: str, skill_dir: Path, session_id: str, settings: SkillSe
         values = {"HERMES_SKILL_DIR": str(skill_dir), "HERMES_SESSION_ID": session_id or None}
         content = _TEMPLATE.sub(lambda m: values[m.group(1)] or m.group(0), content)
     if settings.inline_shell and "!`" in content and not _community_hub_skill(skill_dir, settings.local):
-        content = _INLINE_SHELL.sub(lambda m: _inline_shell(cmd, skill_dir, settings.inline_shell_timeout,
+        content = _INLINE_SHELL.sub(lambda m: _shell_snippet(cmd, skill_dir, settings.inline_shell_timeout,
                                                             settings.environ) if (cmd := m.group(1).strip()) else "",
                                     content)
     return content

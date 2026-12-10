@@ -1,9 +1,9 @@
-"""Tool Search: deferrable tools leave `tools[]` and are reached through tool_search (BM25 over the
-catalog), tool_describe (schemas) and tool_call (invoke).
+"""Tool Search: deferrable tools leave `tools[]` and are reached through three bridge tools,
+tool_search (BM25 over the catalog), tool_describe (schemas) and tool_call (invoke).
 
 The catalog is the surface's own reachable definitions, so it is as stable as the pinned surface.
-Ported from the old `tools/deferral.py` and `tools/tool_search_catalog.py` for local tools;
-connector (`connectors__*`) search, MCP servers and parked tools are not part of this build.
+Local tools only: connector (`connectors__*`) search and MCP servers are not part of this build.
+Every string here is what the model reads, in the wording it has always been given.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from hermes.tools import registry
 
@@ -22,38 +22,42 @@ NAMES = frozenset({SEARCH, DESCRIBE, CALL})
 CHARS_PER_TOKEN = 4.0
 SUMMARY_MAX_CHARS = 80
 MAX_QUERIES, MAX_DESCRIBE = 7, 10
-_TRI_STATE = {"true": "on", "1": "on", "yes": "on", "false": "off", "0": "off", "no": "off"}
-_TOKEN = re.compile(r"[A-Za-z0-9]+")
+_SWITCH_WORDS = {"true": "on", "1": "on", "yes": "on", "false": "off", "0": "off", "no": "off"}
 _SENTENCE_END = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\betc)[.!?](?=\s|$)")
 _CONNECTIONS_HINT = (
     " Searches also cover the user's connected app accounts, whose tools are hosted and so never listed "
     "here (results named `connectors__<app>__<tool>`); `manage_connections` checks or connects an account "
     "and installs MCP servers.")
+# Hosted connector search is not part of this build: a session offering manage_connections hears
+# what a user who never set connectors up hears.
+_CONNECTORS_NOT_SET_UP = {"status": "not_set_up", "hint": (
+    "Hosted connectors are not set up for this user yet. Call manage_connections to connect the app first; that "
+    "sets them up. Hosted apps (Gmail, Calendar, Notion and more) are then searchable. If the request is better "
+    "served by the tools above, use those instead.")}
+_NO_MATCH_HINT = ("This query returned no lexical matches, but the sources above are connected and their tools "
+                  "remain available. Retry tool_search with the service name plus a concrete action or object "
+                  "before concluding the capability is unavailable.")
 
 
-def _tri_state(value: Any) -> str:
-    text = str(value).strip().lower()
-    return _TRI_STATE.get(text, text if text in ("auto", "on", "off") else "auto")
+class Surface(Protocol):
+    """What the bridge reads of a `ToolSurface`."""
 
-
-def _clamped(value: Any, fallback: int, lo: int, hi: int) -> int:
-    try:
-        value = int(value)
-    except (TypeError, ValueError):
-        value = fallback
-    return max(lo, min(hi, value))
-
-
-def _float(value: Any, fallback: float) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return fallback
+    @property
+    def reachable(self) -> tuple[Mapping[str, Any], ...]: ...
+    @property
+    def deferred(self) -> frozenset[str]: ...
+    @property
+    def names(self) -> frozenset[str]: ...
+    @property
+    def registered(self) -> frozenset[str]: ...
+    @property
+    def search(self) -> SearchConfig: ...
+    def toolset_of(self, name: str) -> str | None: ...
 
 
 @dataclass(frozen=True, slots=True)
 class SearchConfig:
-    """`tools.tool_search`, every field clamped: a config typo must not break the agent."""
+    """`tools.tool_search`, every field bounded: a config typo must not break the agent."""
 
     enabled: str = "auto"
     threshold_pct: float = 5.0
@@ -67,25 +71,44 @@ class SearchConfig:
     def parse(cls, raw: Any) -> SearchConfig:
         if not isinstance(raw, Mapping):
             raw = {"enabled": "off" if raw is False else "auto"}
-        top = _clamped(raw.get("max_search_limit"), 25, 1, 50)
+        ceiling = _bounded(raw.get("max_search_limit"), 25, 1, 50)
         defer = raw.get("defer")
         if not isinstance(defer, list):  # absent or a scalar typo: the curated default, never "defer nothing"
             from hermes.core.config import schema
 
             default = schema.field(("tools", "tool_search", "defer"))
             defer = list(default.default) if default is not None else []
-        return cls(
-            enabled=_tri_state(raw.get("enabled", "auto")),
-            threshold_pct=max(0.0, min(100.0, _float(raw.get("threshold_pct"), 5.0))),
-            search_default_limit=_clamped(raw.get("search_default_limit"), 5, 1, top), max_search_limit=top,
-            listing=_tri_state(raw.get("listing", "auto")),
-            listing_max_tokens=_clamped(raw.get("listing_max_tokens"), 4000, 200, 60000),
-            defer=frozenset(str(n).strip() for n in defer if str(n).strip()))
+        return cls(enabled=_switch(raw.get("enabled", "auto")),
+                   threshold_pct=max(0.0, min(100.0, _real(raw.get("threshold_pct"), 5.0))),
+                   search_default_limit=_bounded(raw.get("search_default_limit"), 5, 1, ceiling),
+                   max_search_limit=ceiling, listing=_switch(raw.get("listing", "auto")),
+                   listing_max_tokens=_bounded(raw.get("listing_max_tokens"), 4000, 200, 60000),
+                   defer=frozenset(str(n).strip() for n in defer if str(n).strip()))
 
     def listing_budget(self, context_length: int | None) -> int:
-        """min(listing_max_tokens, threshold_pct of the context); unknown context uses a 10K leg."""
-        pct = int(context_length * (self.threshold_pct / 100.0)) if context_length and context_length > 0 else 10_000
-        return max(0, min(self.listing_max_tokens, pct))
+        """min(listing_max_tokens, threshold_pct of the context); an unknown context allows 10K."""
+        share = int(context_length * (self.threshold_pct / 100.0)) if context_length and context_length > 0 else 10_000
+        return max(0, min(self.listing_max_tokens, share))
+
+
+def _switch(value: Any) -> str:
+    word = str(value).strip().lower()
+    return _SWITCH_WORDS.get(word, word if word in ("auto", "on", "off") else "auto")
+
+
+def _real(value: Any, fallback: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _bounded(value: Any, fallback: int, lo: int, hi: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        number = fallback
+    return max(lo, min(hi, number))
 
 
 def is_deferrable(name: str, toolset: str | None, defer: frozenset[str]) -> bool:
@@ -96,22 +119,29 @@ def is_deferrable(name: str, toolset: str | None, defer: frozenset[str]) -> bool
         return True
     if name in registry.CORE_TOOLS or toolset is None:
         return False
-    gated = registry.CLIENT_SURFACE_TOOLSETS | registry.SESSION_PLATFORM_TOOLSETS.keys()
-    return toolset.startswith("mcp-") or toolset not in gated
+    return toolset.startswith("mcp-") or toolset not in _gui_toolsets()
+
+
+def _gui_toolsets() -> frozenset[str]:
+    return registry.CLIENT_SURFACE_TOOLSETS | frozenset(registry.SESSION_PLATFORM_TOOLSETS)
 
 
 def fn_name(definition: Mapping[str, Any]) -> str:
     return (definition.get("function") or {}).get("name", "")
 
 
-# --- the listing embedded in tool_search ----------------------------------------------------------
+def _source_label(toolset: str | None) -> str:
+    return (toolset or "other").removeprefix("mcp-")
+
+
+# --- the catalog listing in tool_search's description --------------------------------------------
 
 
 def short_desc(description: str, max_chars: int = SUMMARY_MAX_CHARS) -> str:
     """First sentence, clipped on a word boundary; e.g./i.e./etc. do not end a sentence."""
     text = " ".join((description or "").split())
-    match = _SENTENCE_END.search(text)
-    text = text[:match.end()] if match else text
+    end = _SENTENCE_END.search(text)
+    text = text[:end.end()] if end else text
     if len(text) <= max_chars:
         return text
     clipped = text[:max_chars]
@@ -119,60 +149,68 @@ def short_desc(description: str, max_chars: int = SUMMARY_MAX_CHARS) -> str:
     return clipped.rstrip(",;: ") + "…"
 
 
-def _label(toolset: str | None) -> str:
-    return (toolset or "other").removeprefix("mcp-")
+@dataclass(frozen=True, slots=True)
+class _Group:
+    """The deferred tools of one source, as `(name, first sentence)` in name order."""
 
+    label: str
+    tools: tuple[tuple[str, str], ...]
 
-def _render_group(label: str, tools: list[tuple[str, str]], mode: str) -> str:
-    if mode == "summary":
-        return f"{label} ({len(tools)} tools — names not listed; discover via `{SEARCH}`)"
-    if mode == "full":
-        lines = [f"- {name}: {desc}" if desc else f"- {name}" for name, desc in tools]
-    else:
-        lines = [", ".join(name for name, _ in tools)] if len(tools) > 1 else [f"- {tools[0][0]}"]
-    # A one-tool group's heading says nothing its single line does not.
-    return "\n".join(lines if len(tools) == 1 else [f"{label} tools ({len(tools)}):", *lines])
+    def render(self, mode: str) -> str:
+        """`full` lists names and sentences, `names` only names, `summary` only the count."""
+        count = len(self.tools)
+        if mode == "summary":
+            return f"{self.label} ({count} tools — names not listed; discover via `{SEARCH}`)"
+        if mode == "full":
+            lines = [f"- {name}: {desc}" if desc else f"- {name}" for name, desc in self.tools]
+        else:
+            lines = [", ".join(name for name, _ in self.tools)] if count > 1 else [f"- {self.tools[0][0]}"]
+        # A one-tool group's heading says nothing its single line does not.
+        return "\n".join(lines if count == 1 else [f"{self.label} tools ({count}):", *lines])
+
+    def headless(self, mode: str) -> bool:
+        return len(self.tools) == 1 and mode != "summary"
 
 
 def listing(deferred: Iterable[Mapping[str, Any]], toolset_of: Mapping[str, str],
             max_tokens: int) -> tuple[str | None, str]:
-    """`- name: first sentence` lines grouped per source, sorted so the bytes are stable. Degrades
-    per group, largest first, when over budget: full, names only, then summarized groups."""
-    groups: dict[str, list[tuple[str, str]]] = {}
+    """The catalog text and its form. Groups are sorted so the bytes are stable; over budget, the
+    groups with the longest name lists collapse to a count one at a time (`mixed`, then `groups`)."""
+    members: dict[str, list[tuple[str, str]]] = {}
     for definition in deferred:
         if name := fn_name(definition):
-            fn = definition["function"]
-            groups.setdefault(_label(toolset_of.get(name)), []).append((name, short_desc(fn.get("description", ""))))
+            members.setdefault(_source_label(toolset_of.get(name)), []).append(
+                (name, short_desc(definition["function"].get("description", ""))))
+    groups = [_Group(label, tuple(sorted(tools))) for label, tools in sorted(members.items())]
     if not groups:
         return None, "none"
-    groups = {label: sorted(tools) for label, tools in groups.items()}
-    header = f"Deferred tool catalog (call schemas via `{DESCRIBE}`, invoke via `{CALL}`):"
-
-    def fits(modes: dict[str, str]) -> str | None:
-        # Headless one-tool lines go first: between groups they would read as members of the one above.
-        singles = [_render_group(lbl, groups[lbl], modes[lbl]) for lbl in sorted(groups)
-                   if len(groups[lbl]) == 1 and modes[lbl] != "summary"]
-        blocks = [_render_group(lbl, groups[lbl], modes[lbl]) for lbl in sorted(groups)
-                  if len(groups[lbl]) > 1 or modes[lbl] == "summary"]
-        text = "\n".join([header, *singles, *blocks])
-        return text if math.ceil(len(text) / CHARS_PER_TOKEN) <= max_tokens else None
-
     for mode in ("full", "names"):
-        if (text := fits(dict.fromkeys(groups, mode))) is not None:
+        if (text := _fit(groups, {g.label: mode for g in groups}, max_tokens)) is not None:
             return text, mode
-    summarized: set[str] = set()
-    for lbl in sorted(groups, key=lambda g: (-len(_render_group(g, groups[g], "names")), g)):
-        summarized.add(lbl)
+    collapsed: set[str] = set()
+    for group in sorted(groups, key=lambda g: (-len(g.render("names")), g.label)):
+        collapsed.add(group.label)
         for rest in ("full", "names"):
-            if (text := fits({g: "summary" if g in summarized else rest for g in groups})) is not None:
-                return text, "groups" if len(summarized) == len(groups) else "mixed"
+            modes = {g.label: "summary" if g.label in collapsed else rest for g in groups}
+            if (text := _fit(groups, modes, max_tokens)) is not None:
+                return text, "groups" if len(collapsed) == len(groups) else "mixed"
     return None, "none"
+
+
+def _fit(groups: list[_Group], modes: Mapping[str, str], max_tokens: int) -> str | None:
+    """The listing in *modes* when it fits. Headless one-tool lines come first: placed between
+    groups they would read as members of the group above."""
+    first = [g.render(modes[g.label]) for g in groups if g.headless(modes[g.label])]
+    rest = [g.render(modes[g.label]) for g in groups if not g.headless(modes[g.label])]
+    text = "\n".join([f"Deferred tool catalog (call schemas via `{DESCRIBE}`, invoke via `{CALL}`):", *first, *rest])
+    return text if math.ceil(len(text) / CHARS_PER_TOKEN) <= max_tokens else None
 
 
 def _search_description(count: int, text: str | None, form: str, connections: bool) -> str:
     lead = (f"Search {count} additional tools that are loaded on demand. " if count
             else "Search remote connector tools (email, calendars, issue trackers, and more). " if connections
-            else "Search tools that are not in your tool list, such as ones that became available during this session. ")
+            else "Search tools that are not in your tool list, such as ones that became available during this "
+                 "session. ")
     desc = (lead + "Send one keyword query per capability you need; returns matching tool names and descriptions. "
             f"Then `{DESCRIBE}` loads schemas and `{CALL}` invokes. Tools already in your tool list need no search."
             + (_CONNECTIONS_HINT if connections else ""))
@@ -191,12 +229,6 @@ def _search_description(count: int, text: str | None, form: str, connections: bo
     return desc + "\n\n" + text
 
 
-def _schema(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
-    return {"type": "function", "function": {
-        "name": name, "description": description,
-        "parameters": {"type": "object", "properties": properties, "required": required}}}
-
-
 def schemas(count: int, text: str | None, form: str, connections: bool) -> list[dict[str, Any]]:
     """The three bridge definitions, kept short: every byte is paid on every turn."""
     names = {"type": "array", "items": {"type": "string"}, "description": (
@@ -206,46 +238,29 @@ def schemas(count: int, text: str | None, form: str, connections: bool) -> list[
         "arguments": {"type": "object", "description": "Arguments matching the tool schema."}},
         "required": ["name", "arguments"]}
     return [
-        _schema(SEARCH, _search_description(count, text, form, connections), {
+        _definition(SEARCH, _search_description(count, text, form, connections), {
             "queries": {"type": "array", "items": {"type": "string"}, "description": (
                 "One query per capability: service + action + object keywords (e.g. ['gmail send email', "
                 "'github create issue']), never a question; every word must match tool text. Searched in parallel.")},
             "limit": {"type": "integer", "description": "Max matches per query (default 5)."}}, ["queries"]),
-        _schema(DESCRIBE, f"Load the full JSON schemas for tools returned by `{SEARCH}`. Required before "
-                f"`{CALL}` if a tool's parameters are unknown. Batch every schema you need into one call.",
-                {"names": names}, ["names"]),
-        _schema(CALL, "Invoke deferred tools: `calls` is an array of {name, arguments}, one entry per invocation "
-                "(batch independent calls; results come back in order). Arguments match the schema from "
-                f"`{DESCRIBE}`; approvals and hooks apply as usual.",
-                {"calls": {"type": "array", "items": call,
-                           "description": "One or more independent deferred tool invocations."}}, ["calls"]),
+        _definition(DESCRIBE, f"Load the full JSON schemas for tools returned by `{SEARCH}`. Required before "
+                    f"`{CALL}` if a tool's parameters are unknown. Batch every schema you need into one call.",
+                    {"names": names}, ["names"]),
+        _definition(CALL, "Invoke deferred tools: `calls` is an array of {name, arguments}, one entry per invocation "
+                    "(batch independent calls; results come back in order). Arguments match the schema from "
+                    f"`{DESCRIBE}`; approvals and hooks apply as usual.",
+                    {"calls": {"type": "array", "items": call,
+                               "description": "One or more independent deferred tool invocations."}}, ["calls"]),
     ]
 
 
-# --- the three bridge calls -----------------------------------------------------------------------
+def _definition(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {"type": "function", "function": {
+        "name": name, "description": description,
+        "parameters": {"type": "object", "properties": properties, "required": required}}}
 
 
-def _error(message: str, **extra: Any) -> str:
-    return json.dumps({"error": message, **extra}, ensure_ascii=False)
-
-
-def _string_list(args: Mapping[str, Any], key: str, *, dedupe: bool, max_items: int,
-                 retry: str) -> tuple[list[str] | None, str | None]:
-    """A list-of-strings argument; a bare string (a common slip) is a one-item list."""
-    raw = args.get(key)
-    raw = [raw] if isinstance(raw, str) else raw
-    if not isinstance(raw, list):
-        return None, _error(f"{key} is required and must be an array of strings")
-    out: list[str] = []
-    for item in raw:
-        text = str(item or "").strip()
-        if text and (not dedupe or text not in out):
-            out.append(text)
-    if not out:
-        return None, _error(f"{key} is required and must contain at least one non-empty string")
-    if len(out) > max_items:
-        return None, _error(f"too many {key}: {len(out)} > max {max_items}. {retry}")
-    return out, None
+# --- the catalog and its search -------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,144 +271,208 @@ class Entry:
     source_name: str
     tokens: tuple[str, ...]
 
+    @classmethod
+    def of(cls, definition: Mapping[str, Any], toolset: str | None) -> Entry:
+        """Indexed on the name's words, the source (unless the name already says it), the
+        description and the parameter names."""
+        function = definition["function"]
+        name, description = function["name"], function.get("description", "") or ""
+        words = re.sub(r"[_.:-]", " ", name.removeprefix("mcp__"))
+        source = _source_label(toolset) if toolset else ""
+        source = source if source and source not in words.split() else ""
+        params = " ".join(((function.get("parameters") or {}).get("properties") or {}).keys())
+        return cls(name, description, definition, toolset or "",
+                   tuple(_stems(f"{words} {source} {description} {params}")))
 
-def _tokenize(text: str) -> list[str]:
+    def record(self) -> dict[str, Any]:
+        """What tool_search tells about a match: enough to call it if the arguments are obvious."""
+        required = (self.definition.get("function") or {}).get("parameters", {}).get("required")
+        required = required if isinstance(required, list) else []
+        return {"source": "mcp" if self.source_name.startswith("mcp-") else "plugin", "source_name": self.source_name,
+                "description": self.description if len(self.description) <= 500 else self.description[:500] + "…",
+                "required": [r[:64] for r in required if isinstance(r, str)][:32]}
+
+
+def _stems(text: str) -> list[str]:
     """Lowercase alphanumeric tokens, Snowball-stemmed, so "issues" matches `create_issue`."""
+    if not text:
+        return []
     import snowballstemmer
 
     stemmer = snowballstemmer.stemmer("english")  # stateful: one per call, never shared across threads
-    return [stemmer.stemWord(token.lower()) for token in _TOKEN.findall(text)] if text else []
+    return [stemmer.stemWord(token.lower()) for token in re.findall(r"[A-Za-z0-9]+", text)]
 
 
-def _entry(definition: Mapping[str, Any], toolset: str | None) -> Entry:
-    fn = definition["function"]
-    name = fn["name"]
-    words = re.sub(r"[_.:-]", " ", name.removeprefix("mcp__"))
-    label = _label(toolset) if toolset else ""
-    extra = label if label and label not in words.split() else ""
-    params = " ".join(((fn.get("parameters") or {}).get("properties") or {}).keys())
-    text = f"{words} {extra} {fn.get('description', '') or ''} {params}"
-    return Entry(name, fn.get("description", "") or "", definition, toolset or "", tuple(_tokenize(text)))
-
-
-def catalog(surface: Any) -> list[Entry]:
+def catalog(surface: Surface) -> list[Entry]:
     """What the bridge reaches: the deferred tools, and any reachable tool the pinned list lacks."""
-    return [_entry(d, surface.toolset_of(fn_name(d))) for d in surface.reachable
-            if fn_name(d) not in NAMES and (fn_name(d) in surface.deferred or fn_name(d) not in surface.names)]
+    return [Entry.of(d, surface.toolset_of(name)) for d in surface.reachable
+            if (name := fn_name(d)) not in NAMES and (name in surface.deferred or name not in surface.names)]
 
 
-def _idf(token: str, doc_freq: Mapping[str, int], n: int) -> float:
-    df = doc_freq.get(token, 0)
-    return math.log(1 + (n - df + 0.5) / (df + 0.5))
+class _Index:
+    """BM25 (k1 1.5, b 0.75) over a catalog."""
 
+    def __init__(self, entries: list[Entry]) -> None:
+        self.entries = entries
+        self.size = len(entries)
+        self.mean_length = sum(len(e.tokens) for e in entries) / max(self.size, 1)
+        self.doc_freq = Counter(token for e in entries for token in set(e.tokens))
 
-def _bm25(query: list[str], doc: tuple[str, ...], avg_dl: float, doc_freq: Mapping[str, int], n: int) -> float:
-    k1, b, score, tf = 1.5, 0.75, 0.0, Counter(doc)
-    for q in query:
-        if doc_freq.get(q, 0) and tf.get(q, 0):
-            score += _idf(q, doc_freq, n) * tf[q] * (k1 + 1) / (tf[q] + k1 * (1 - b + b * len(doc) / max(avg_dl, 1.0)))
-    return score
+    def idf(self, token: str) -> float:
+        df = self.doc_freq.get(token, 0)
+        return math.log(1 + (self.size - df + 0.5) / (df + 0.5))
+
+    def score(self, query: list[str], doc: tuple[str, ...]) -> float:
+        k1, b, total, tf = 1.5, 0.75, 0.0, Counter(doc)
+        for q in query:
+            if self.doc_freq.get(q, 0) and tf.get(q, 0):
+                total += self.idf(q) * tf[q] * (k1 + 1) / (
+                    tf[q] + k1 * (1 - b + b * len(doc) / max(self.mean_length, 1.0)))
+        return total
+
+    def search(self, query: str, limit: int) -> list[Entry]:
+        """Top entries, admitted by the query's rarest token (a document without the word that names
+        the intent answers another question) and, for a long query, half its answerable terms. An
+        exact name always comes first."""
+        tokens = _stems(query) if self.entries and limit > 0 else []
+        if not tokens:
+            return []
+        gate = max(tokens, key=self.idf)
+        answerable = {t for t in tokens if self.doc_freq.get(t, 0) > 0}
+        need = 1 if len(answerable) < 4 else math.ceil(len(answerable) * 0.5)
+        exact = query.strip().lower()
+        scored: list[tuple[float, Entry]] = []
+        for entry in self.entries:
+            have = set(entry.tokens)
+            if entry.name.lower() == exact:
+                scored.append((math.inf, entry))
+            elif gate in have and sum(1 for t in answerable if t in have) >= need:
+                scored.append((self.score(tokens, entry.tokens), entry))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [entry for _, entry in scored[:limit]]
 
 
 def search(entries: list[Entry], query: str, limit: int) -> list[Entry]:
-    """Top entries by BM25, admitted by the query's rarest token (a document without the word that names
-    the intent answered another question) and, for long queries, half the answerable terms."""
-    tokens = _tokenize(query) if entries and limit > 0 else []
-    if not tokens:
-        return []
-    n, avg_dl = len(entries), sum(len(e.tokens) for e in entries) / max(len(entries), 1)
-    doc_freq = Counter(tok for e in entries for tok in set(e.tokens))
-    gate = max(tokens, key=lambda t: _idf(t, doc_freq, n))
-    answerable = {t for t in tokens if doc_freq.get(t, 0) > 0}
-    need = 1 if len(answerable) < 4 else math.ceil(len(answerable) * 0.5)
-    exact = query.strip().lower()
-
-    def admitted(e: Entry) -> bool:
-        have = set(e.tokens)
-        return e.name.lower() == exact or (gate in have and sum(1 for t in answerable if t in have) >= need)
-
-    scored = [(math.inf if e.name.lower() == exact else _bm25(tokens, e.tokens, avg_dl, doc_freq, n), e)
-              for e in entries if admitted(e)]
-    scored.sort(key=lambda pair: pair[0], reverse=True)
-    return [e for _, e in scored[:limit]]
+    return _Index(entries).search(query, limit)
 
 
-def _record(entry: Entry) -> dict[str, Any]:
-    required = (entry.definition.get("function") or {}).get("parameters", {}).get("required")
-    desc = entry.description if len(entry.description) <= 500 else entry.description[:500] + "…"
-    return {"source": "mcp" if entry.source_name.startswith("mcp-") else "plugin", "source_name": entry.source_name,
-            "description": desc,
-            "required": [r[:64] for r in (required if isinstance(required, list) else []) if isinstance(r, str)][:32]}
+# --- tool_search and tool_describe ----------------------------------------------------------------
 
 
-# Hosted connector search (the Nous gateway) is not part of this build. A session that offers
-# manage_connections gets the answer the old code gave a user who never set connectors up.
-_CONNECTORS_NOT_SET_UP = {"status": "not_set_up", "hint": (
-    "Hosted connectors are not set up for this user yet. Call manage_connections to connect the app first; that "
-    "sets them up. Hosted apps (Gmail, Calendar, Notion and more) are then searchable. If the request is better "
-    "served by the tools above, use those instead.")}
+def _error(message: str, **extra: Any) -> str:
+    return json.dumps({"error": message, **extra}, ensure_ascii=False)
 
 
-def tool_search(args: Mapping[str, Any], surface: Any) -> str:
-    queries, err = _string_list(args, "queries", dedupe=False, max_items=MAX_QUERIES,
-                                retry="Retry with fewer, more targeted queries.")
-    if err or queries is None:
-        return err or _error("queries must be a non-empty list of strings")
+def _names_arg(args: Mapping[str, Any], key: str, *, unique: bool, most: int, retry: str) -> list[str] | str:
+    """A list-of-strings argument, or the error to answer; a bare string (a common slip) is one item."""
+    raw = args.get(key)
+    raw = [raw] if isinstance(raw, str) else raw
+    if not isinstance(raw, list):
+        return _error(f"{key} is required and must be an array of strings")
+    items: list[str] = []
+    for item in raw:
+        text = str(item or "").strip()
+        if text and not (unique and text in items):
+            items.append(text)
+    if not items:
+        return _error(f"{key} is required and must contain at least one non-empty string")
+    if len(items) > most:
+        return _error(f"too many {key}: {len(items)} > max {most}. {retry}")
+    return items
+
+
+def tool_search(args: Mapping[str, Any], surface: Surface) -> str:
+    queries = _names_arg(args, "queries", unique=False, most=MAX_QUERIES,
+                         retry="Retry with fewer, more targeted queries.")
+    if isinstance(queries, str):
+        return queries
     config = surface.search
     raw = args.get("limit")
-    limit = config.search_default_limit if raw is None else _clamped(raw, config.search_default_limit, 1,
+    limit = config.search_default_limit if raw is None else _bounded(raw, config.search_default_limit, 1,
                                                                      config.max_search_limit)
-    entries = catalog(surface)
-    counts = Counter(_label(e.source_name) for e in entries)
+    index = _Index(catalog(surface))
+    counts = Counter(_source_label(e.source_name) for e in index.entries)
     sources = [{"name": name, "tool_count": counts[name]} for name in sorted(counts)]
-    results, tools = [], {}
+    results: list[dict[str, Any]] = []
+    tools: dict[str, Any] = {}
     for query in queries:
-        hits = search(entries, query, limit)
+        hits = index.search(query, limit)
         for hit in hits:
-            tools.setdefault(hit.name, _record(hit))
-        group: dict[str, Any] = {"query": query, "matches": [h.name for h in hits]}
+            tools.setdefault(hit.name, hit.record())
+        result: dict[str, Any] = {"query": query, "matches": [h.name for h in hits]}
         if not hits and sources:
-            group["available_sources"] = sources
-            group["hint"] = ("This query returned no lexical matches, but the sources above are connected and their "
-                             "tools remain available. Retry tool_search with the service name plus a concrete action "
-                             "or object before concluding the capability is unavailable.")
-        results.append(group)
-    payload: dict[str, Any] = {"queries": queries, "total_available": len(entries), "results": results, "tools": tools}
+            result |= {"available_sources": sources, "hint": _NO_MATCH_HINT}
+        results.append(result)
+    payload: dict[str, Any] = {"queries": queries, "total_available": len(index.entries), "results": results,
+                               "tools": tools}
     if "manage_connections" in _session_names(surface):
         payload["connectors"] = _CONNECTORS_NOT_SET_UP
     return json.dumps(payload, ensure_ascii=False)
 
 
-def _unavailable(name: str) -> str:
+def tool_describe(args: Mapping[str, Any], surface: Surface) -> str:
+    names = _names_arg(args, "names", unique=True, most=MAX_DESCRIBE, retry="Retry with fewer names per call.")
+    if isinstance(names, str):
+        return names
+    served = {e.name: e.definition["function"] for e in catalog(surface)}
+    tools: dict[str, Any] = {}
+    not_found: list[str] = []
+    errors: dict[str, str] = {}
+    for name in names:
+        if (function := served.get(name)) is not None:
+            tools[name] = {"description": function.get("description", ""), "parameters": function.get("parameters", {})}
+        elif missing := _core_missing(name, surface):
+            errors[name] = missing
+        elif name in surface.registered and not _deferrable(name, surface):
+            errors[name] = _misdirected(name, surface)
+        else:
+            not_found.append(name)
+    result: dict[str, Any] = {"tools": tools}
+    if not_found:
+        result |= {"not_found": not_found,
+                   "hint": "Names in not_found are not currently available. Re-run tool_search to refresh."}
+    if errors:
+        result["errors"] = errors
+    return json.dumps(result, ensure_ascii=False)
+
+
+# --- why a name is out of the bridge's reach ------------------------------------------------------
+
+
+def _session_names(surface: Surface) -> frozenset[str]:
+    return frozenset(fn_name(d) for d in surface.reachable)
+
+
+def _deferrable(name: str, surface: Surface) -> bool:
+    return is_deferrable(name, surface.toolset_of(name), surface.search.defer)
+
+
+def _not_here(name: str) -> str:
     return (f"'{name}' is not available in this execution context. "
             "Don't retry it — state the assumption and proceed with the work.")
 
 
-def _out_of_scope(name: str, surface: Any) -> str | None:
-    """A GUI-surface tool outside a desktop session: tool_search can never satisfy it, so say why."""
-    if surface.toolset_of(name) in registry.CLIENT_SURFACE_TOOLSETS | registry.SESSION_PLATFORM_TOOLSETS.keys():
+def _gui_only(name: str, surface: Surface) -> str | None:
+    """A GUI-surface tool outside a desktop session: no search can satisfy it, so say why."""
+    if surface.toolset_of(name) in _gui_toolsets():
         return (f"'{name}' needs a desktop-app session with a GUI surface (preview/terminal panes). "
                 "This session has none: use it only from the Hermes desktop app, not via tool_search.")
     return None
 
 
-def _session_names(surface: Any) -> frozenset[str]:
-    return frozenset(fn_name(d) for d in surface.reachable)
-
-
-def _session_unavailable(name: str, surface: Any) -> str | None:
+def _core_missing(name: str, surface: Surface) -> str | None:
     """A core tool this session lacks, deferred or not: tool_search cannot surface it here."""
     if name in _session_names(surface) or name not in registry.CORE_TOOLS or name not in surface.registered:
         return None
-    return _out_of_scope(name, surface) or _unavailable(name)
+    return _gui_only(name, surface) or _not_here(name)
 
 
-def _not_deferrable(name: str, surface: Any) -> str:
-    """Two mistakes need opposite corrections: a directly-listed tool (call it directly) and an unknown
-    name (typically a deferred tool cited by its bare suffix)."""
+def _misdirected(name: str, surface: Surface) -> str:
+    """A name the bridge never serves. The two usual mistakes need opposite corrections: a listed
+    tool is called directly; an unknown name is typically a deferred tool cited by its suffix."""
     if name in registry.CORE_TOOLS or name in surface.registered:
         if name not in _session_names(surface):
-            return _unavailable(name)
+            return _not_here(name)
         return f"'{name}' is a directly-listed tool, not a deferred one. Call it directly instead of via tool_call."
     candidates = sorted(n for n in surface.registered if n.endswith(f"__{name}"))
     hint = (f" Did you mean {', '.join(repr(c) for c in candidates)}?" if candidates
@@ -402,65 +481,67 @@ def _not_deferrable(name: str, surface: Any) -> str:
             f"name tool_search returns (e.g. mcp__<server>__{{tool}}).{hint}")
 
 
-def tool_describe(args: Mapping[str, Any], surface: Any) -> str:
-    names, err = _string_list(args, "names", dedupe=True, max_items=MAX_DESCRIBE,
-                              retry="Retry with fewer names per call.")
-    if err or names is None:
-        return err or _error("names must be a non-empty list of strings")
-    by_name = {e.name: e.definition["function"] for e in catalog(surface)}
-    tools: dict[str, Any] = {}
-    not_found: list[str] = []
-    errors: dict[str, str] = {}
-    for name in names:
-        if (fn := by_name.get(name)) is not None:
-            tools[name] = {"description": fn.get("description", ""), "parameters": fn.get("parameters", {})}
-        elif unavailable := _session_unavailable(name, surface):
-            errors[name] = unavailable
-        elif name in surface.registered and not is_deferrable(name, surface.toolset_of(name), surface.search.defer):
-            errors[name] = _not_deferrable(name, surface)
-        else:
-            not_found.append(name)
-    result: dict[str, Any] = {"tools": tools}
-    if not_found:
-        result["not_found"] = not_found
-        result["hint"] = "Names in not_found are not currently available. Re-run tool_search to refresh."
-    if errors:
-        result["errors"] = errors
-    return json.dumps(result, ensure_ascii=False)
+# --- tool_call ------------------------------------------------------------------------------------
 
 
-def _entries(args: Mapping[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
-    """`{"calls": [{name, arguments}]}`, tolerating the legacy single shape and JSON-string envelopes."""
+@dataclass(frozen=True, slots=True)
+class _Call:
+    name: str
+    arguments: dict[str, Any]
+
+
+def resolve_call(args: Mapping[str, Any], surface: Surface) -> tuple[str, dict[str, Any]] | str:
+    """The tool a tool_call names and its arguments, or the error text to answer instead."""
+    calls = _parse_calls(args)
+    if isinstance(calls, str):
+        return _error(calls)
+    if len(calls) > 1:
+        return _error(_one_at_a_time(calls))
+    name, arguments = calls[0].name, calls[0].arguments
+    if name in {e.name for e in catalog(surface)}:
+        return name, arguments
+    if missing := _core_missing(name, surface):
+        return _error(missing)
+    if not _deferrable(name, surface):
+        return _error(_misdirected(name, surface))
+    return _error(_gui_only(name, surface) or (
+        _not_here(name) if name in registry.CORE_TOOLS and name in surface.registered
+        else f"'{name}' is not available in this session. Use tool_search to find tools you can call."))
+
+
+def _parse_calls(args: Mapping[str, Any]) -> list[_Call] | str:
+    """`{"calls": [{name, arguments}]}`; also the single `{name, arguments}` shape and a JSON-string
+    `calls`, both of which models send."""
     raw = args.get("calls")
     if raw is None:
         if not str(args.get("name") or "").strip():
-            return [], "tool_call requires 'calls' (an array of {name, arguments})"
+            return "tool_call requires 'calls' (an array of {name, arguments})"
         raw = [{"name": args.get("name"), "arguments": args.get("arguments")}]
     if isinstance(raw, str):
         try:
             raw = json.loads(raw, strict=False)  # models leave literal newlines inside long strings
         except json.JSONDecodeError as e:
-            return [], f"tool_call 'calls' is not valid JSON: {e}"
+            return f"tool_call 'calls' is not valid JSON: {e}"
     raw = [raw] if isinstance(raw, dict) else raw
     if not isinstance(raw, list) or not raw:
-        return [], "tool_call 'calls' must be a non-empty array of {name, arguments}"
-    entries = []
+        return "tool_call 'calls' must be a non-empty array of {name, arguments}"
+    calls: list[_Call] = []
     for i, item in enumerate(raw):
-        entry, problem = _entry_of(i, item)
-        if problem:
-            return [], problem
-        entries.append(entry)
-    return entries, None
+        call = _parse_call(i, item)
+        if isinstance(call, str):
+            return call
+        calls.append(call)
+    return calls
 
 
-def _entry_of(i: int, item: Any) -> tuple[dict[str, Any], str | None]:
+def _parse_call(i: int, item: Any) -> _Call | str:
     if not isinstance(item, dict):
-        return {}, f"tool_call calls[{i}] must be an object with 'name' and 'arguments'"
+        return f"tool_call calls[{i}] must be an object with 'name' and 'arguments'"
     name = str(item.get("name") or "").strip()
     if not name:
-        return {}, f"tool_call calls[{i}] requires a 'name'"
+        return f"tool_call calls[{i}] requires a 'name'"
     if name in NAMES:
-        return {}, f"tool_call cannot invoke '{name}' (it is itself a bridge tool)"
+        return f"tool_call cannot invoke '{name}' (it is itself a bridge tool)"
     arguments = item.get("arguments")
     if arguments is None or (isinstance(arguments, str) and not arguments.strip()):
         arguments = {}  # how some gateways spell "no arguments" for a parameterless tool
@@ -468,93 +549,31 @@ def _entry_of(i: int, item: Any) -> tuple[dict[str, Any], str | None]:
         try:
             arguments = json.loads(arguments, strict=False)
         except json.JSONDecodeError as e:
-            return {}, f"tool_call calls[{i}].arguments is not valid JSON: {e}"
+            return f"tool_call calls[{i}].arguments is not valid JSON: {e}"
     if not isinstance(arguments, dict):
-        return {}, f"tool_call calls[{i}].arguments must be an object"
-    return {"name": name, "arguments": arguments}, None
+        return f"tool_call calls[{i}].arguments must be an object"
+    return _Call(name, arguments)
 
 
-def _batch_error(entries: list[dict[str, Any]]) -> str:
-    """Restate the valid shape with the caller's own first entry: small models re-send an identical batch
-    when told only the constraint."""
-    first = entries[0]
-    args = json.dumps(first.get("arguments", {}), ensure_ascii=False, separators=(",", ":"))
-    args = "{...}" if len(args) > 1500 else args
-    retry = '{{"calls":[{{"name":{},"arguments":{}}}]}}'.format(json.dumps(first["name"], ensure_ascii=False), args)
-    rest = (f" then issue the remaining {len(entries) - 1} call(s) as separate tool_call invocations"
-            if len(entries) > 1 else "")
-    return (f"tool_call takes exactly one entry for local tools; you sent {len(entries)}. Retry with only: {retry}"
+def _one_at_a_time(calls: list[_Call]) -> str:
+    """Restate the valid shape with the caller's own first entry: small models re-send an identical
+    batch when told only the constraint."""
+    first = calls[0]
+    arguments = json.dumps(first.arguments, ensure_ascii=False, separators=(",", ":"))
+    arguments = "{...}" if len(arguments) > 1500 else arguments
+    retry = f'{{"calls":[{{"name":{json.dumps(first.name, ensure_ascii=False)},"arguments":{arguments}}}]}}'
+    rest = (f" then issue the remaining {len(calls) - 1} call(s) as separate tool_call invocations"
+            if len(calls) > 1 else "")
+    return (f"tool_call takes exactly one entry for local tools; you sent {len(calls)}. Retry with only: {retry}"
             f"{rest}. Only connectors__ names may be batched together.")
 
 
-def resolve_call(args: Mapping[str, Any], surface: Any) -> tuple[str, dict[str, Any]] | str:
-    """The tool a tool_call names and its arguments, or the error text to answer instead."""
-    entries, err = _entries(args)
-    if err:
-        return _error(err)
-    if len(entries) > 1:
-        return _error(_batch_error(entries))
-    name, arguments = entries[0]["name"], entries[0]["arguments"]
-    reachable = {e.name for e in catalog(surface)}
-    if name not in reachable:
-        if unavailable := _session_unavailable(name, surface):
-            return _error(unavailable)
-        if not is_deferrable(name, surface.toolset_of(name), surface.search.defer):
-            return _error(_not_deferrable(name, surface))
-        return _error(_out_of_scope(name, surface) or (
-            _unavailable(name) if name in registry.CORE_TOOLS and name in surface.registered
-            else f"'{name}' is not available in this session. Use tool_search to find tools you can call."))
-    return name, arguments
-
-
-_LITERAL_KEYS = frozenset({"const", "default", "enum", "example", "examples"})
-
-
-def _nullable_schema(node: Any) -> Any:
-    """A JSON Schema copy honouring OpenAPI `nullable: true`, which coercion already accepts."""
-    if isinstance(node, list):
-        return [_nullable_schema(item) for item in node]
-    if not isinstance(node, dict):
-        return node
-    out = {k: (v if k in _LITERAL_KEYS else _nullable_schema(v)) for k, v in node.items() if k != "nullable"}
-    if node.get("nullable") is not True:
-        return out
-    kind = out.get("type")
-    kind = [kind] if isinstance(kind, str) else kind
-    if isinstance(kind, list):
-        out["type"] = kind if "null" in kind else [*kind, "null"]
-        return out
-    return {"anyOf": [out, {"type": "null"}]}
-
-
-def _path(error: Any) -> str:
-    path = "arguments"
-    for part in getattr(error, "absolute_path", ()):
-        if isinstance(part, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part):
-            path += f".{part}"
-        else:
-            path += f"[{part if isinstance(part, int) else json.dumps(part, ensure_ascii=False)}]"
-    return path
-
-
-def _handler_applies_limit(error: Any, own: Any) -> bool:
-    """A number over its maximum or a list over its length limit, when the tool's own schema states that
-    limit: a direct call reaches the handler, which cuts or refuses it, so the bridge must not differ."""
-    upper = error.validator in ("maximum", "exclusiveMaximum") or (
-        error.validator == "maxItems" and error.schema.get("minItems") != error.schema.get("maxItems"))
-    node = own
-    for part in error.absolute_schema_path:
-        in_object = isinstance(node, dict) and part in node
-        in_list = isinstance(node, list) and isinstance(part, int) and 0 <= part < len(node)
-        if not (in_object or in_list):
-            return False
-        node = node[part]
-    return upper and node == error.validator_value
+# --- argument validation for a blind call ---------------------------------------------------------
 
 
 def validate(name: str, args: dict[str, Any], served: Mapping[str, Any], own: Any) -> str | None:
-    """A deferred tool is called blind (schema unseen), so its arguments are checked here against the
-    schema tool_describe served: the required probe first, then JSON Schema on the coerced copy."""
+    """A deferred tool is called blind (its schema unseen), so its arguments are checked here against
+    the schema tool_describe serves: required names first, then JSON Schema on the coerced copy."""
     params = served.get("parameters")
     if not isinstance(params, dict):
         return None
@@ -570,16 +589,69 @@ def validate(name: str, args: dict[str, Any], served: Mapping[str, Any], own: An
 
     from hermes.tools.coerce import coerce_value
 
-    schema = _nullable_schema(params)
+    schema = _honour_nullable(params)
     validator = validator_for(schema)
     validator.check_schema(schema)
     errors = (e for e in validator(schema).iter_errors(coerce_value(dict(args), own or params))
-              if not _handler_applies_limit(e, own))
+              if not _handler_enforces(e, own))
     error = best_match(errors)
     if error is None:
         return None
-    path, constraint = _path(error), str(error.validator or "schema")
+    path, constraint = _location(error.absolute_path), str(error.validator or "schema")
     detail = re.sub(r"\s+", " ", str(error.message)).strip()
     detail = detail[:597] + "..." if len(detail) > 600 else detail
     return _error(f"tool_call to '{name}' failed argument validation at {path} ({constraint}): {detail}. "
                   "The tool was NOT invoked.", path=path, constraint=constraint, parameters=params, hint=hint)
+
+
+def _honour_nullable(node: Any) -> Any:
+    """A JSON Schema copy in which OpenAPI `nullable: true` admits null, as coercion already does."""
+    if isinstance(node, list):
+        return [_honour_nullable(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    literal = ("const", "default", "enum", "example", "examples")
+    out = {k: (v if k in literal else _honour_nullable(v)) for k, v in node.items() if k != "nullable"}
+    if node.get("nullable") is not True:
+        return out
+    kind = out.get("type")
+    kind = [kind] if isinstance(kind, str) else kind
+    if isinstance(kind, list):
+        out["type"] = kind if "null" in kind else [*kind, "null"]
+        return out
+    return {"anyOf": [out, {"type": "null"}]}
+
+
+def _location(parts: Iterable[Any]) -> str:
+    """Where in the arguments an error points, as `arguments.items[0]["odd key"]`."""
+    return "arguments" + "".join(_step(part) for part in parts)
+
+
+def _step(part: Any) -> str:
+    if isinstance(part, int):
+        return f"[{part}]"
+    if isinstance(part, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part):
+        return f".{part}"
+    return f"[{json.dumps(part, ensure_ascii=False)}]"
+
+
+def _handler_enforces(error: Any, own: Any) -> bool:
+    """A number over its maximum, or a list over a length limit, that the tool's own schema states:
+    a direct call reaches the handler, which cuts or refuses it, so a bridged call must too."""
+    upper_bound = error.validator in ("maximum", "exclusiveMaximum") or (
+        error.validator == "maxItems" and error.schema.get("minItems") != error.schema.get("maxItems"))
+    return upper_bound and _lookup(own, error.absolute_schema_path) == error.validator_value
+
+
+_ABSENT = object()
+
+
+def _lookup(node: Any, path: Iterable[Any]) -> Any:
+    """The value at *path* inside nested dicts and lists, `_ABSENT` when the path leaves them."""
+    for part in path:
+        in_dict = isinstance(node, dict) and part in node
+        in_list = isinstance(node, list) and isinstance(part, int) and 0 <= part < len(node)
+        if not (in_dict or in_list):
+            return _ABSENT
+        node = node[part]
+    return node

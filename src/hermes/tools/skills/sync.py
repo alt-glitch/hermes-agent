@@ -1,12 +1,20 @@
-"""Seed and update the repo's bundled skills in a home, tracked by ``skills/.bundled_manifest``.
+"""Bundled skills seeded into a home and kept current, tracked by `skills/.bundled_manifest`.
 
-The manifest is shared with the old tree, so its format and rules are the old ones exactly: one
-``name:md5`` line per skill, sorted (a v1 bare-name line migrates by baselining the user's copy).
-A NEW skill is copied and recorded; an EXISTING one is updated only when the bundled copy changed
-AND the user's copy still hashes to the recorded origin (else it is user-modified and kept); a
-skill the user DELETED is not re-added; an entry whose skill left the bundle is dropped once no
-active or archived copy remains. A synced home costs one hash of the bundled tree (~10 ms), so
-there is no stamp file to keep in step.
+Every Hermes version sharing a home reads that manifest, so its format is fixed: one `name:md5`
+line per skill, sorted by name (a bare `name` line has no hash yet), the hash being `tree_hash`
+of the copy as shipped. Per bundled skill:
+
+- an `skills.external_dirs` entry provides it: nothing is written, and a byte-identical local
+  copy an earlier sync left is removed;
+- not recorded: copied and recorded; a same-named skill already there is kept, and recorded
+  only when byte-identical;
+- recorded and present: replaced when the bundle changed and the copy still hashes to the
+  record, else the user changed it and it stays; a hashless entry records the copy as it is;
+- recorded and absent: the user deleted it, unless the bundle moved it (an unchanged copy at
+  the old path follows).
+
+A recorded skill that left the bundle is forgotten once no copy of it remains, active or
+archived. A synced home costs one hash of the bundled tree, so there is no stamp to keep in step.
 """
 from __future__ import annotations
 
@@ -16,18 +24,16 @@ import logging
 import os
 import shutil
 import stat
-import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.fs import atomic_write
-
-from hermes.tools.skills.catalog import is_excluded_path
-from hermes.tools.skills.manifest import skill_name_of
-from hermes.tools.skills.settings import ESSENTIAL_SKILLS, SkillSettings
+from hermes.tools.skills._catalog import is_excluded_path
+from hermes.tools.skills._manifest import skill_name_of
+from hermes.tools.skills._settings import ESSENTIAL_SKILLS, SkillSettings
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
@@ -37,101 +43,10 @@ logger = logging.getLogger(__name__)
 
 NO_BUNDLED_SKILLS_MARKER = ".no-bundled-skills"
 MANIFEST = ".bundled_manifest"
-# Generated runtime state, never generic cache/ or dotfiles: updater ownership, not a security policy.
-_RUNTIME_CACHE_DIRS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
-
-
-def bundled_skills_dir(environ: Mapping[str, str]) -> Path:
-    """``HERMES_BUNDLED_SKILLS`` (package-manager wrappers), else the checkout's ``skills/``
-    (``src/hermes/tools/skills/sync.py`` is five levels below it)."""
-    override = environ.get("HERMES_BUNDLED_SKILLS", "").strip()
-    return Path(override) if override else Path(__file__).resolve().parents[4] / "skills"
-
-
-def _is_runtime_cache(path: Path, skill_dir: Path) -> bool:
-    """Python/tool caches; sibling bytecode only beside its source (a lone .pyc may be shipped)."""
-    relative = path.relative_to(skill_dir)
-    if any(part in _RUNTIME_CACHE_DIRS for part in relative.parts[:-1]):
-        return True
-    if path.name in _RUNTIME_CACHE_DIRS and path.is_dir():
-        return True
-    return path.suffix in {".pyc", ".pyo"} and path.with_suffix(".py").is_file()
-
-
-def _ignore_runtime_cache(directory: str, names: list[str]) -> list[str]:
-    root = Path(directory)
-    return [name for name in names if _is_runtime_cache(root / name, root)]
-
-
-def _package_files(directory: Path, include_runtime_cache: bool) -> list[tuple[tuple[str, ...], str]]:
-    """``(relative parts, path)`` of every file, in the order ``sorted(directory.rglob("*"))`` gives
-    (pathlib orders by components; symlinked dirs are listed, not entered). Strings, not Paths:
-    this runs over the whole bundle on every sync."""
-    found = []
-    for here, _dirs, files in os.walk(directory):
-        rel = os.path.relpath(here, directory)
-        parts = () if rel == "." else tuple(rel.split(os.sep))
-        cached = any(p in _RUNTIME_CACHE_DIRS for p in parts)
-        for name in files:
-            full = os.path.join(here, name)
-            if not os.path.isfile(full):
-                continue
-            if not include_runtime_cache and (cached or (
-                    name.endswith((".pyc", ".pyo")) and os.path.isfile(full[:-4] + ".py"))):
-                continue
-            found.append(((*parts, name), full))
-    found.sort(key=lambda item: item[0])
-    return found
-
-
-def dir_hash(directory: Path, *, include_runtime_cache: bool = False) -> str:
-    """MD5 over each file's relative path and bytes, in sorted order: the manifest's hash."""
-    hasher = hashlib.md5(usedforsecurity=False)
-    with suppress(OSError):
-        for parts, full in _package_files(directory, include_runtime_cache):
-            hasher.update(os.sep.join(parts).encode("utf-8"))
-            with open(full, "rb") as f:
-                hasher.update(f.read())
-    return hasher.hexdigest()
-
-
-def _matches_origin(directory: Path, origin: str, user_hash: str | None = None) -> bool:
-    """Unchanged ownership against a clean OR an exact pre-filter (cache-included) hash."""
-    if not origin:
-        return False
-    current = dir_hash(directory) if user_hash is None else user_hash
-    return current == origin or dir_hash(directory, include_runtime_cache=True) == origin
-
-
-def read_manifest_file(path: Path) -> dict[str, str]:
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except OSError:
-        return {}
-    result = {}
-    for line in filter(None, (ln.strip() for ln in text.splitlines())):
-        name, sep, hash_val = line.partition(":")
-        result[name.strip() if sep else line] = hash_val.strip() if sep else ""
-    return result
-
-
-def manifest_text(entries: Mapping[str, str]) -> str:
-    return "".join(f"{n}:{h}\n" for n, h in sorted(entries.items()))
-
-
-def _lines(path: Path) -> set[str]:
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except OSError:
-        return set()
-    return {s for s in (ln.strip() for ln in text.splitlines()) if s and not s.startswith("#")}
-
-
-def _skill_mds(root: Path, *, relative: bool = False) -> list[Path]:
-    if not root.exists():
-        return []
-    return [md for md in root.rglob("SKILL.md")
-            if not (is_excluded_path(md.relative_to(root), root=root) if relative else is_excluded_path(md))]
+# Generated by running a skill's scripts, never shipped: neither hashed nor copied. Generic
+# `cache/` dirs and dotfiles may be shipped content, so they count.
+_CACHE_DIRS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
+_BYTECODE = (".pyc", ".pyo")
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,255 +61,330 @@ class SyncResult:
     shadowed_by_external: tuple[str, ...] = ()
     total_bundled: int = 0
     essential_only: bool = False
-    messages: tuple[str, ...] = ()          # what the old sync printed when not quiet
 
 
-@dataclass(slots=True)
-class _Run:
-    """One sync's working state; never outlives `ensure_bundled`."""
-
-    skills: Path
-    bundled: Path
-    manifest: dict[str, str]
-    skipped: int = 0
-    out: dict[str, list[str]] = field(default_factory=lambda: {k: [] for k in (
-        "copied", "updated", "user_modified", "suppressed", "relocated", "shadowed_by_external", "messages")})
-    active_index: dict[str, list[Path]] | None = None
-    hub_paths: set[str] = field(default_factory=set)
-
-    def say(self, msg: str) -> None:
-        self.out["messages"].append(msg)
-
-    def rel(self, path: Path) -> str:
-        return path.relative_to(self.skills).as_posix()
-
-    def rmtree(self, path: Path) -> None:
-        """rmtree that makes read-only entries (Nix/deb copies) writable, refusing anything that is
-        not strictly inside the skills root."""
-        target, root = Path(path).resolve(), self.skills.resolve()
-        if root not in target.parents:
-            raise ValueError(f"refusing to rmtree {target!r}: not strictly under {root!r}")
-
-        def on_error(func, fpath, _exc):
-            for p in (os.path.dirname(fpath), fpath):
-                with suppress(OSError):
-                    os.chmod(p, stat.S_IRWXU)
-            func(fpath)
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(path, onexc=on_error)
-        else:
-            shutil.rmtree(path, onerror=on_error)
+def bundled_skills_dir(environ: Mapping[str, str]) -> Path:
+    """`HERMES_BUNDLED_SKILLS` (package-manager wrappers), else the checkout's `skills/`
+    (this file is five levels below it)."""
+    override = environ.get("HERMES_BUNDLED_SKILLS", "").strip()
+    return Path(override) if override else Path(__file__).resolve().parents[4] / "skills"
 
 
-def _hub_paths(skills: Path) -> set[str]:
-    try:
-        data = json.loads((skills / ".hub" / "lock.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return set()
-    installed = data.get("installed") if isinstance(data, dict) else None
-    entries = [e for e in (installed or {}).values() if isinstance(e, dict)] if isinstance(installed, dict) else []
-    return {str(e["install_path"]).strip("/") for e in entries if e.get("install_path")}
-
-
-def _recover_renamed(run: _Run, name: str, dest: Path) -> str | None:
-    """Move a stale copy to its new path after an upstream rename or recategorization (else it reads
-    as user-deleted forever). Only a copy that still hashes to the origin, proof we placed it, moves."""
-    origin = run.manifest.get(name, "")
-    if not origin:
-        return None
-    if run.active_index is None:
-        run.active_index = {}
-        for md in _skill_mds(run.skills):
-            run.active_index.setdefault(skill_name_of(md, md.parent.name), []).append(md.parent)
-        run.hub_paths = _hub_paths(run.skills)
-    for candidate in run.active_index.get(name, []):
-        if candidate == dest or not candidate.is_dir():
-            continue
-        try:
-            rel = run.rel(candidate)
-        except ValueError:
-            continue
-        if rel in run.hub_paths:
-            continue
-        if not _matches_origin(candidate, origin):
-            run.say(f"  ⚠ {name}: upstream moved this skill to {run.rel(dest)}, but your modified copy at {rel} "
-                    f"was kept — it will not receive updates. Run `hermes skills reset {name} --restore` to "
-                    "move to the new location.")
-            continue
-        try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(candidate), str(dest))
-        except OSError:
-            logger.warning("Could not relocate renamed skill %s -> %s", candidate, dest, exc_info=True)
-            return None
-        run.say(f"  → {name} (moved {rel} → {run.rel(dest)})")
-        return rel
-    return None
-
-
-def _defer_to_external(run: _Run, name: str, dest: Path, bundled_hash: str) -> None:
-    """An external_dirs source provides this skill: a local copy would collide. Remove a stale local
-    shadow from an earlier sync only when it is byte-identical (a user's own skill differs)."""
-    run.out["shadowed_by_external"].append(name)
-    run.skipped += 1
-    run.say(f"  ⇢ {name} (deferred to external_dirs, not written to local tree)")
-    if dest.exists() and dir_hash(dest) == bundled_hash:
-        run.rmtree(dest)
-        run.say(f"  ✓ removed stale shadow of {name}")
-        run.manifest.pop(name, None)
-
-
-def _install_new(run: _Run, name: str, src: Path, dest: Path, bundled_hash: str) -> None:
-    try:
-        if dest.exists():
-            # Never overwrite a same-named user skill; baseline only a byte-identical copy.
-            run.skipped += 1
-            if dir_hash(dest) == bundled_hash:
-                run.manifest[name] = bundled_hash
-            else:
-                run.say(f"  ⚠ {name}: bundled version shipped but you already have a local skill by this name "
-                        f"— yours was kept. Run `hermes skills reset {name}` to replace it with the bundled version.")
-            return
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(src, dest, ignore=_ignore_runtime_cache)
-        run.out["copied"].append(name)
-        run.manifest[name] = bundled_hash
-        run.say(f"  + {name}")
-    except OSError as e:
-        run.say(f"  ! Failed to copy {name}: {e}")  # not recorded: the next sync retries
-
-
-def _replace_dir(run: _Run, src: Path, dest: Path) -> None:
-    """Swap in a fresh copy through a .bak sibling, restoring it when the copy fails."""
-    backup = dest.with_suffix(".bak")
-    if backup.exists():  # a stale .bak would make move() nest dest inside it
-        run.rmtree(backup)
-    shutil.move(str(dest), str(backup))
-    try:
-        shutil.copytree(src, dest, ignore=_ignore_runtime_cache)
-    except OSError:
-        if dest.exists():
-            with suppress(OSError):
-                run.rmtree(dest)
-        if not dest.exists():
-            shutil.move(str(backup), str(dest))
-        raise
+def tree_hash(directory: Path, *, with_caches: bool = False) -> str:
+    """MD5 over each file's relative path and bytes, in path-component order: the manifest hash.
+    An unreadable file ends the hash early, so the copy reads as changed instead of failing."""
+    digest = hashlib.md5(usedforsecurity=False)
     with suppress(OSError):
-        run.rmtree(backup)
+        for parts, path in _tree_files(directory, with_caches):
+            digest.update(os.sep.join(parts).encode("utf-8"))
+            digest.update(Path(path).read_bytes())
+    return digest.hexdigest()
 
 
-def _update_existing(run: _Run, name: str, src: Path, dest: Path, bundled_hash: str) -> None:
-    origin = run.manifest.get(name, "")
-    if origin and bundled_hash == origin:  # bundled unchanged: skip without hashing the user copy
-        run.skipped += 1
-        return
-    user_hash = dir_hash(dest)
-    if not origin:  # v1 migration: baseline from the user's copy
-        run.manifest[name] = user_hash
-        run.skipped += 1
-        return
-    if not _matches_origin(dest, origin, user_hash):
-        run.out["user_modified"].append(name)
-        run.say(f"  ~ {name} (user-modified, skipping)")
-        return
-    try:
-        _replace_dir(run, src, dest)
-    except OSError as e:
-        run.say(f"  ! Failed to update {name}: {e}")
-        return
-    run.manifest[name] = bundled_hash
-    run.out["updated"].append(name)
-    run.say(f"  ↑ {name} (updated)")
-
-
-def _sync_one(run: _Run, name: str, src: Path, external: set[str]) -> None:
-    dest = run.skills / src.relative_to(run.bundled)
-    bundled_hash = dir_hash(src)
-    orphan = dest.with_suffix(".bak")  # an interrupted update left the only copy there
-    if orphan.exists() and not dest.exists():
-        try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(orphan), str(dest))
-        except OSError:
-            logger.warning("Could not recover orphaned skill backup %s", orphan, exc_info=True)
-    if not dest.exists() and name in run.manifest and _recover_renamed(run, name, dest):
-        run.out["relocated"].append(name)
-    if name in external:
-        _defer_to_external(run, name, dest, bundled_hash)
-    elif name not in run.manifest:
-        _install_new(run, name, src, dest, bundled_hash)
-    elif dest.exists():
-        _update_existing(run, name, src, dest, bundled_hash)
-    else:
-        run.skipped += 1  # recorded but gone: the user deleted it
-
-
-def _clean_removed(run: _Run, bundled_names: set[str]) -> list[str]:
-    """Drop entries for skills that left the bundle once no copy is left: an entry is a still-present
-    copy's only built-in provenance record."""
-    removed = sorted(set(run.manifest) - bundled_names)
-    if not removed:
-        return []
-    archive = run.skills / ".archive"
-    present = {skill_name_of(md, md.parent.name) for md in _skill_mds(run.skills)} | (
-        {p.name for p in archive.iterdir() if p.is_dir()} if archive.is_dir() else set())
-    cleaned = [name for name in removed if name not in present]
-    for name in cleaned:
-        del run.manifest[name]
-    return cleaned
-
-
-def _seed_descriptions(run: _Run, only_dirs: set[Path] | None) -> None:
-    for desc in run.bundled.rglob("DESCRIPTION.md"):
-        target = run.skills / desc.relative_to(run.bundled)
-        if (only_dirs is not None and target.parent not in only_dirs) or target.exists():
+def _tree_files(root: Path, with_caches: bool) -> list[tuple[tuple[str, ...], str]]:
+    """Regular files (a symlinked directory is not entered). Strings, not Paths: this walks the
+    whole bundle on every sync."""
+    found: list[tuple[tuple[str, ...], str]] = []
+    for here, _dirs, names in os.walk(root):
+        relative = os.path.relpath(here, root)
+        parts = () if relative == "." else tuple(relative.split(os.sep))
+        if not with_caches and _CACHE_DIRS.intersection(parts):
             continue
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(desc, target)
-        except OSError as e:
-            logger.debug("Could not copy %s: %s", desc, e)
+        for name in names:
+            path = os.path.join(here, name)
+            if os.path.isfile(path) and (with_caches or not _is_sibling_bytecode(path)):
+                found.append(((*parts, name), path))
+    return sorted(found)
 
 
-def _external_names(settings: SkillSettings | None) -> set[str]:
-    names: set[str] = set()
-    for ext in settings.external_dirs if settings else ():
-        for md in _skill_mds(ext):
-            names.update({md.parent.name, skill_name_of(md, "")})
-    names.discard("")
-    return names
+def _is_sibling_bytecode(path: str) -> bool:
+    """Bytecode beside its source is a build product; a lone .pyc may be what the skill ships."""
+    return path.endswith(_BYTECODE) and os.path.isfile(path[:-4] + ".py")
+
+
+def _skip_caches(directory: str, names: list[str]) -> list[str]:
+    """`shutil.copytree` ignore hook: the same files `tree_hash` leaves out."""
+    return [name for name in names
+            if (name in _CACHE_DIRS and os.path.isdir(os.path.join(directory, name)))
+            or _is_sibling_bytecode(os.path.join(directory, name))]
+
+
+def read_manifest_file(path: Path) -> dict[str, str]:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return {}
+    entries: dict[str, str] = {}
+    for line in filter(None, (raw.strip() for raw in text.splitlines())):
+        name, colon, digest = line.partition(":")
+        entries[name.strip() if colon else line] = digest.strip()
+    return entries
+
+
+def manifest_text(entries: Mapping[str, str]) -> str:
+    return "".join(f"{name}:{digest}\n" for name, digest in sorted(entries.items()))
 
 
 def ensure_bundled(home: Home, *, bundled_dir: Path | None = None, config: Config | None = None,
                    environ: Mapping[str, str] | None = None) -> SyncResult:
-    """Sync *bundled_dir* (default `bundled_skills_dir(environ)`) into ``<home>/skills``. *config* is
-    needed only for ``skills.external_dirs`` (a skill an external dir provides is never copied)."""
-    environ = {} if environ is None else environ
-    bundled = bundled_dir if bundled_dir is not None else bundled_skills_dir(environ)
+    """Sync *bundled_dir* (default `bundled_skills_dir(environ)`) into `<home>/skills`. *config* is
+    read only for `skills.external_dirs`."""
+    environ = environ or {}
+    bundle = bundled_dir if bundled_dir is not None else bundled_skills_dir(environ)
+    # A profile that opted out still gets the essentials: the system prompt points at them.
     essential_only = (Path(home.path) / NO_BUNDLED_SKILLS_MARKER).exists()
-    if not bundled.exists():
+    if not bundle.exists():
         return SyncResult(essential_only=essential_only)
     skills = Path(home.path) / "skills"
     skills.mkdir(mode=0o700, parents=True, exist_ok=True)
-    found = [(skill_name_of(md, md.parent.name), md.parent) for md in _skill_mds(bundled, relative=True)]
+    shipped = [(skill_name_of(md, md.parent.name), md.parent) for md in _skill_files(bundle, relative=True)]
     if essential_only:
-        found = [(n, s) for n, s in found if n in ESSENTIAL_SKILLS]
-    suppressed = _lines(skills / ".curator_suppressed")
-    settings = SkillSettings.parse(home, config, environ) if config is not None else None
-    external = _external_names(settings)
+        shipped = [(name, src) for name, src in shipped if name in ESSENTIAL_SKILLS]
+    pruned = _listed_names(skills / ".curator_suppressed")
+    external = _external_names(SkillSettings.parse(home, config, environ)) if config is not None else frozenset()
     manifest_path = skills / MANIFEST
-    run = _Run(skills, bundled, read_manifest_file(manifest_path))
-    before = manifest_text(run.manifest) if manifest_path.exists() else None
-    for name, src in found:
-        if name in suppressed and name not in ESSENTIAL_SKILLS:  # curator-pruned built-ins stay pruned
-            run.out["suppressed"].append(name)
+    sync = _Sync(skills, bundle, read_manifest_file(manifest_path), external)
+    before = manifest_text(sync.recorded) if manifest_path.exists() else None
+    suppressed = []
+    for name, src in shipped:
+        if name in pruned and name not in ESSENTIAL_SKILLS:  # the curator retired it; it stays retired
+            suppressed.append(name)
+        else:
+            sync.place(name, src)
+    # Opted out, `shipped` is only the essentials: forgetting the rest would orphan their copies.
+    cleaned = [] if essential_only else sync.forget_removed({name for name, _ in shipped})
+    categories = {(skills / src.relative_to(bundle)).parent for _, src in shipped} if essential_only else None
+    _seed_descriptions(bundle, skills, categories)
+    if manifest_text(sync.recorded) != before:
+        atomic_write(manifest_path, manifest_text(sync.recorded))
+    return SyncResult(
+        copied=tuple(sync.copied), updated=tuple(sync.updated), skipped=sync.skipped,
+        user_modified=tuple(sync.user_modified), cleaned=tuple(cleaned), suppressed=tuple(suppressed),
+        relocated=tuple(sync.relocated), shadowed_by_external=tuple(sync.shadowed), total_bundled=len(shipped),
+        essential_only=essential_only)
+
+
+@dataclass(slots=True)
+class _Sync:
+    """One sync of a bundle into a home's skills dir; never outlives `ensure_bundled`."""
+
+    skills: Path
+    bundle: Path
+    recorded: dict[str, str]                 # the manifest, edited in place
+    external: frozenset[str]
+    copied: list[str] = field(default_factory=list)
+    updated: list[str] = field(default_factory=list)
+    user_modified: list[str] = field(default_factory=list)
+    relocated: list[str] = field(default_factory=list)
+    shadowed: list[str] = field(default_factory=list)
+    skipped: int = 0
+    _copies: dict[str, list[Path]] | None = None   # skill name -> dirs in the home, built on first need
+    _hub_paths: frozenset[str] = frozenset()
+
+    def place(self, name: str, src: Path) -> None:
+        dest = self.skills / src.relative_to(self.bundle)
+        shipped = tree_hash(src)
+        self._restore_interrupted_swap(dest)
+        if not dest.exists() and name in self.recorded and (moved_from := self._follow_move(name, dest)):
+            self.relocated.append(name)
+            logger.info("skill %s moved from %s to %s", name, moved_from, self._relative(dest))
+        if name in self.external:
+            self._defer(name, dest, shipped)
+        elif name not in self.recorded:
+            self._install(name, src, dest, shipped)
+        elif dest.exists():
+            self._refresh(name, src, dest, shipped)
+        else:
+            self.skipped += 1  # recorded but gone: the user deleted it
+
+    def _restore_interrupted_swap(self, dest: Path) -> None:
+        """A crash mid-update can leave the only copy in the `.bak` sibling."""
+        backup = dest.with_suffix(".bak")
+        if backup.exists() and not dest.exists():
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(backup, dest)
+            except OSError:
+                logger.warning("Could not recover orphaned skill backup %s", backup, exc_info=True)
+
+    def _follow_move(self, name: str, dest: Path) -> str | None:
+        """Move a copy from the path an earlier bundle used to *dest* (else the skill would read as
+        deleted forever). Only a copy that still hashes to the record, proof we placed it, moves;
+        hub-installed copies are not ours."""
+        origin = self.recorded.get(name, "")
+        if not origin:
+            return None
+        if self._copies is None:
+            self._copies = {}
+            for md in _skill_files(self.skills):
+                self._copies.setdefault(skill_name_of(md, md.parent.name), []).append(md.parent)
+            self._hub_paths = _hub_install_paths(self.skills)
+        for copy in self._copies.get(name, []):
+            if copy == dest or not copy.is_dir() or not copy.is_relative_to(self.skills):
+                continue
+            where = self._relative(copy)
+            if where in self._hub_paths:
+                continue
+            if not _hashes_to(copy, origin):
+                logger.warning("skill %s moved to %s upstream; your modified copy at %s was kept and will not "
+                               "receive updates", name, self._relative(dest), where)
+                continue
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(copy, dest)
+            except OSError:
+                logger.warning("Could not relocate renamed skill %s -> %s", copy, dest, exc_info=True)
+                return None
+            return where
+        return None
+
+    def _defer(self, name: str, dest: Path, shipped: str) -> None:
+        self.shadowed.append(name)
+        self.skipped += 1
+        if dest.exists() and tree_hash(dest) == shipped:
+            self._rmtree(dest)
+            self.recorded.pop(name, None)
+
+    def _install(self, name: str, src: Path, dest: Path, shipped: str) -> None:
+        if dest.exists():
+            self.skipped += 1
+            if tree_hash(dest) == shipped:
+                self.recorded[name] = shipped
+            else:  # a differing hash recorded now would read as user-modified forever
+                logger.info("bundled skill %s not installed: a local skill by that name exists", name)
+            return
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src, dest, ignore=_skip_caches)
+        except OSError as error:  # not recorded, so the next sync tries again
+            logger.warning("Failed to copy bundled skill %s: %s", name, error)
+            return
+        self.copied.append(name)
+        self.recorded[name] = shipped
+
+    def _refresh(self, name: str, src: Path, dest: Path, shipped: str) -> None:
+        origin = self.recorded[name]
+        if origin and origin == shipped:  # the bundle did not change: the copy need not be hashed
+            self.skipped += 1
+            return
+        current = tree_hash(dest)
+        if not origin:  # a hashless entry: an edit and an update look alike, so adopt the copy
+            self.recorded[name] = current
+            self.skipped += 1
+            return
+        if not _hashes_to(dest, origin, current):
+            self.user_modified.append(name)
+            return
+        try:
+            self._swap(src, dest)
+        except OSError as error:
+            logger.warning("Failed to update bundled skill %s: %s", name, error)
+            return
+        self.recorded[name] = shipped
+        self.updated.append(name)
+
+    def _swap(self, src: Path, dest: Path) -> None:
+        """Replace *dest* with a copy of *src* through a `.bak` sibling, put back if the copy fails."""
+        backup = dest.with_suffix(".bak")
+        if backup.exists():  # a stale one would make the move nest dest inside it
+            self._rmtree(backup)
+        shutil.move(dest, backup)
+        try:
+            shutil.copytree(src, dest, ignore=_skip_caches)
+        except OSError:
+            if dest.exists():
+                with suppress(OSError):
+                    self._rmtree(dest)
+            if not dest.exists():
+                shutil.move(backup, dest)
+            raise
+        with suppress(OSError):
+            self._rmtree(backup)
+
+    def forget_removed(self, bundled: set[str]) -> list[str]:
+        """Entries for skills the bundle dropped, removed once no copy is left: while one is, the
+        entry is its only record of being a built-in."""
+        removed = sorted(set(self.recorded) - bundled)
+        if not removed:
+            return []
+        archive = self.skills / ".archive"
+        present = {skill_name_of(md, md.parent.name) for md in _skill_files(self.skills)}
+        if archive.is_dir():
+            present |= {entry.name for entry in archive.iterdir() if entry.is_dir()}
+        gone = [name for name in removed if name not in present]
+        for name in gone:
+            del self.recorded[name]
+        return gone
+
+    def _relative(self, path: Path) -> str:
+        return path.relative_to(self.skills).as_posix()
+
+    def _rmtree(self, path: Path) -> None:
+        """Delete a tree strictly inside the skills dir, read-only entries (Nix, deb copies) included."""
+        if self.skills.resolve() not in path.resolve().parents:
+            raise ValueError(f"refusing to delete {path}: not inside {self.skills}")
+        shutil.rmtree(path, onexc=_force_writable)
+
+
+def _force_writable(retry: Callable[..., object], path: str, _error: BaseException) -> None:
+    for target in (os.path.dirname(path), path):
+        with suppress(OSError):
+            os.chmod(target, stat.S_IRWXU)
+    retry(path)
+
+
+def _hashes_to(directory: Path, origin: str, current: str | None = None) -> bool:
+    """The copy is what was recorded, measured with or without caches: a record written before
+    caches were left out of the hash counts them."""
+    if not origin:
+        return False
+    return (current or tree_hash(directory)) == origin or tree_hash(directory, with_caches=True) == origin
+
+
+def _skill_files(root: Path, *, relative: bool = False) -> list[Path]:
+    """Every SKILL.md under *root*. With *relative*, exclusions look only below *root*: an install
+    prefix inside `site-packages` must not exclude the whole bundle."""
+    if not root.exists():
+        return []
+    return [md for md in root.rglob("SKILL.md")
+            if not (is_excluded_path(md.relative_to(root), root=root) if relative else is_excluded_path(md))]
+
+
+def _listed_names(path: Path) -> frozenset[str]:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return frozenset()
+    return frozenset(s for s in (line.strip() for line in text.splitlines()) if s and not s.startswith("#"))
+
+
+def _hub_install_paths(skills: Path) -> frozenset[str]:
+    try:
+        lock = json.loads((skills / ".hub" / "lock.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return frozenset()
+    installed = lock.get("installed") if isinstance(lock, dict) else None
+    if not isinstance(installed, dict):
+        return frozenset()
+    return frozenset(str(entry["install_path"]).strip("/") for entry in installed.values()
+                     if isinstance(entry, dict) and entry.get("install_path"))
+
+
+def _external_names(settings: SkillSettings) -> frozenset[str]:
+    """Directory and declared names of every skill an external dir provides."""
+    names = {name for root in settings.external_dirs for md in _skill_files(root)
+             for name in (md.parent.name, skill_name_of(md, ""))}
+    return frozenset(names - {""})
+
+
+def _seed_descriptions(bundle: Path, skills: Path, categories: set[Path] | None) -> None:
+    """Category DESCRIPTION.md files the home lacks (only *categories*, when given)."""
+    for description in bundle.rglob("DESCRIPTION.md"):
+        target = skills / description.relative_to(bundle)
+        if target.exists() or (categories is not None and target.parent not in categories):
             continue
-        _sync_one(run, name, src, external)
-    # Opted out: `found` is only the essential set, so cleaning would drop tracking for the rest.
-    cleaned = [] if essential_only else _clean_removed(run, {n for n, _ in found})
-    _seed_descriptions(run, {(skills / s.relative_to(bundled)).parent for _, s in found} if essential_only else None)
-    if manifest_text(run.manifest) != before:
-        atomic_write(manifest_path, manifest_text(run.manifest))
-    out = {k: tuple(v) for k, v in run.out.items()}
-    return SyncResult(skipped=run.skipped, cleaned=tuple(cleaned), total_bundled=len(found),
-                      essential_only=essential_only, **out)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(description, target)
+        except OSError as error:
+            logger.debug("Could not copy %s: %s", description, error)

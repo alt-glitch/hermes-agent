@@ -1,8 +1,8 @@
 """Availability facts several tool families share, each a pure read of `SurfaceContext` (plus a
-`find_spec` or a small file read where the old check made the same one). No subprocess, no network.
+`find_spec` or a small file read). No subprocess, no network.
 
 `ctx.environ` is the profile's effective environment: the process environment with the profile's
-`.env` secrets merged in, which is what the old `get_secret` read.
+`.env` secrets merged in.
 """
 from __future__ import annotations
 
@@ -15,12 +15,11 @@ from typing import Any
 from hermes.core import platform
 from hermes.core.paths import user_home
 from hermes.core.scalars import parse_bool
-
 from hermes.tools.types import SurfaceContext
 
 
 def section(ctx: SurfaceContext, name: str) -> dict[str, Any]:
-    """A config section as a dict; a null or malformed one reads as empty, as the old readers did."""
+    """A config section as a dict; a null or malformed one reads as empty."""
     value = ctx.config.get(name)
     return value if isinstance(value, dict) else {}
 
@@ -34,8 +33,8 @@ def flag(ctx: SurfaceContext, name: str) -> bool:
 
 
 def terminal_setting(ctx: SurfaceContext, key: str, env_name: str, default: str) -> str:
-    """A `terminal.*` setting as the old env bridge resolved it: a key written in config.yaml beats
-    the `TERMINAL_*` variable, which beats the default."""
+    """A `terminal.*` setting: a key written in config.yaml beats the `TERMINAL_*` variable, which
+    beats the default."""
     user = ctx.config.user.get("terminal") if isinstance(ctx.config.user, dict) else None
     if isinstance(user, dict) and user.get(key) not in (None, ""):
         return str(user[key]).strip()
@@ -73,8 +72,7 @@ def lazy_installs_allowed(ctx: SurfaceContext) -> bool:
 
 def runtime_binary(ctx: SurfaceContext, package: str, binary: str) -> Path | None:
     """The binary of a pm-installed runtime package, read from the store's facts the way
-    `pm.installed_package` reads them (store = HERMES_RUNTIME_DIR). Only that store is consulted: the
-    install-stamp and payload lookups are not ported."""
+    `pm.installed_package` reads them (store = HERMES_RUNTIME_DIR). Only that store is consulted."""
     store = env(ctx, "HERMES_RUNTIME_DIR")
     if not store:
         return None
@@ -98,7 +96,7 @@ def browser_harness_available() -> bool:
 
 
 def native_tool_images(ctx: SurfaceContext) -> bool:
-    """Whether images ride back inside tool results to the main model. The old answer needs the model
+    """Whether images ride back inside tool results to the main model. The answer needs the model
     catalog in every branch (even `agent.image_input_mode: native` requires the model to be attested
     vision-capable), and `SurfaceContext` does not carry that yet, so it reads as False: the text-first
     browser header, and vision_analyze only through an auxiliary client."""
@@ -111,7 +109,7 @@ def home_path(ctx: SurfaceContext) -> str:
 
 
 def display_home(ctx: SurfaceContext) -> str:
-    """The profile home as the old `display_hermes_home` spelled it: `~/...` under the user's home."""
+    """The profile home as tool descriptions spell it: `~/...` under the user's home."""
     base, home = user_home(ctx.environ), home_path(ctx)
     if base and (home == base or home.startswith(base.rstrip(os.sep) + os.sep)):
         return "~/" + Path(os.path.relpath(home, base)).as_posix()
