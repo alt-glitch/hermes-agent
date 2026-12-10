@@ -69,7 +69,7 @@ class Wake(Enum):
 class Event(Enum):
     CONNECTED = "connected"  # handshake and tools/list done
     PROVEN = "proven"        # a keepalive, a tool call or the proof timer showed the session healthy
-    ENDED = "ended"          # the live session returned for a reconnect (arg: in-flight calls were cut)
+    ENDED = "ended"          # the live session ended for a reconnect (arg: True when it dropped on its own)
     RECYCLE = "recycle"      # an idle stdio session reached its lifetime limit (arg: reason)
     FAILED = "failed"        # the attempt or the session raised (arg: Failure)
     TIMER = "timer"          # ``deadline`` passed and the probe gates allow an attempt
@@ -193,11 +193,12 @@ def _proven(lc: Lifecycle, now: float, _arg: Any, _gate: Any) -> State:
     return State.LIVE
 
 
-def _ended(lc: Lifecycle, now: float, cut_calls: Any, _gate: Any) -> State:
-    """The session returned for a reconnect. A proven session, or one whose teardown cut calls
-    still in flight, reconnects at once without charging the budget; an unproven one that keeps
-    dropping is a rapid-drop loop and parks once the budget is spent."""
-    if lc.proven or cut_calls:
+def _ended(lc: Lifecycle, now: float, dropped: Any, _gate: Any) -> State:
+    """The session ended for a reconnect and one starts at once. Only an unproven session that
+    dropped on its own is charged: one that keeps doing so is a crash loop and parks once the budget
+    is spent. A reconnect someone asked for (reload, a recovery) is never charged, or a reload right
+    after a revival would park the server it was meant to bring back."""
+    if lc.proven or not dropped:
         lc.retries = 0 if lc.proven else lc.retries
         lc.backoff = 1.0
     else:

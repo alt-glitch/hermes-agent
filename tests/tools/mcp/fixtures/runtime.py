@@ -9,6 +9,7 @@ from typing import Any, Iterator
 from agent.secret_scope import is_multiplex_active, set_multiplex_active
 from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 from tests.waiting import wait_until
+from tools.mcp import connection
 from tools.mcp import models as mcp_models
 from tools.mcp.auth.coordinator import reset_manager_for_tests
 from tools.mcp.lifecycle import RECONNECT_BUDGET, State
@@ -116,21 +117,31 @@ def force_park_http_server(
     *,
     owner_home: Path | None = None,
 ) -> None:
-    """Force a connected MCP HTTP server into a transient parked state and wait for deregistration."""
+    """Force a connected MCP HTTP server into a transient parked state and wait for deregistration:
+    with its budget spent and its session unproven, the reconnect after a reload meets a refused
+    connection once (the network, faked at the transport) and parks."""
     target_tool = tool_name or f"mcp__{server_name}__read_item"
-    # An unproven session whose rapid-drop budget is spent parks on the next drop.
     task_obj.lifecycle.proven = False
     task_obj.lifecycle.retries = RECONNECT_BUDGET
+    real_http = connection.TRANSPORTS["http"]
+
+    async def _refused_once(task, config):
+        connection.TRANSPORTS["http"] = real_http
+        raise ConnectionRefusedError("connection refused")
 
     def _trigger() -> None:
-        assert reconnect_mcp_server(server_name)
-        wait_until(
-            lambda: task_obj.lifecycle.state is State.PARKED
-            and task_obj.session is None
-            and registry.get_entry(target_tool) is None,
-            timeout=5.0,
-            what=f"{server_name} parked and deregistered {target_tool}",
-        )
+        connection.TRANSPORTS["http"] = _refused_once
+        try:
+            assert reconnect_mcp_server(server_name)
+            wait_until(
+                lambda: task_obj.lifecycle.state is State.PARKED
+                and task_obj.session is None
+                and registry.get_entry(target_tool) is None,
+                timeout=5.0,
+                what=f"{server_name} parked and deregistered {target_tool}",
+            )
+        finally:
+            connection.TRANSPORTS["http"] = real_http
 
     if owner_home is not None:
         with scoped_home(owner_home):

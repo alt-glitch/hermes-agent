@@ -444,8 +444,9 @@ class MCPServerTask:
             pass
 
     async def _wait_for_lifecycle_event(self) -> str:
-        """Serve the live session until it must end: ``"shutdown"``, ``"recycle"`` (idle stdio
-        limit reached), ``"teardown"`` (a reconnect that cut in-flight calls) or ``"reconnect"``."""
+        """Serve the live session until it must end: ``"shutdown"``, ``"recycle"`` (idle stdio limit
+        reached), ``"reconnect"`` (someone asked), ``"dropped"`` (keepalive failed, child died) or
+        ``"teardown"`` (dropped while calls were in flight: they were cut, so not the server's fault)."""
         is_http = self._is_http()
         configured = self._config.get("keepalive_interval")
         keepalive_interval = None
@@ -460,6 +461,7 @@ class MCPServerTask:
             proof_at = loop.time() + _models._DEFAULT_KEEPALIVE_INTERVAL
         shutdown_task, wake_task = self._event_waiters()
         rpc_idle_task = None
+        requested = False
         waiters: list[Any] = [shutdown_task, wake_task]
         try:
             while True:
@@ -477,6 +479,7 @@ class MCPServerTask:
                 waiters = [t for t in (shutdown_task, wake_task, rpc_idle_task) if t is not None]
                 done, _pending = await asyncio.wait(waiters, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
                 if shutdown_task in done or wake_task in done:
+                    requested = True
                     break
                 if rpc_idle_task in done:
                     rpc_idle_task = None
@@ -518,7 +521,8 @@ class MCPServerTask:
             self._fail_inflight_calls("shutdown")
             return "shutdown"
         self._take_wake()
-        return "teardown" if self._fail_inflight_calls("reconnect") else "reconnect"
+        cut = self._fail_inflight_calls("reconnect")
+        return "reconnect" if requested else "teardown" if cut else "dropped"
 
     def _recycle(self, reason: str) -> str:
         self._advance_generation()
@@ -698,10 +702,10 @@ class MCPServerTask:
                 "not charging the rapid-drop budget",
                 self.name,
             )
-        else:
+        elif reason == "reconnect":
             logger.debug("MCP server '%s': reconnecting (OAuth recovery or manual refresh)", self.name)
         repeat = lc.park is not None
-        _before, after = lc.handle(Event.ENDED, _now(), reason == "teardown")
+        _before, after = lc.handle(Event.ENDED, _now(), reason == "dropped")
         if after is State.PARKED:
             self._log_park(
                 repeat,
@@ -1045,7 +1049,7 @@ class MCPServerTask:
         logger.debug("MCP server '%s': transport TaskGroup exited after live session (%r) — reconnecting", self.name, eg)
         self.session = None
         self._ready.clear()
-        return "reconnect"
+        return "dropped"
 
     def _build_oauth_auth(self, url: str, config: dict):
         if self._auth_type != "oauth":
