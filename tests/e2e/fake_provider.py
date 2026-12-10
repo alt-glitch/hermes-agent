@@ -16,6 +16,9 @@ Requests without tools (titles, summaries) get `aux_text` and consume nothing.
     {"text": "hello"}                                   a final assistant message
     {"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]}
     {"status": 429, "error": "rate limited"}            an API error
+
+Optional keys on any step: `delay` (seconds before the reply starts) and `chunk_delay`
+(seconds between streamed chunks, for a reply that is still arriving when a test acts).
 """
 
 import argparse
@@ -142,7 +145,9 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "close")
             self.end_headers()
-            for item in stream_chunks(step, model, seq):
+            for n, item in enumerate(stream_chunks(step, model, seq)):
+                if n and (pause := step.get("chunk_delay")):
+                    time.sleep(pause)
                 self.wfile.write(f"data: {json.dumps(item)}\n\n".encode())
                 self.wfile.flush()
             self.wfile.write(b"data: [DONE]\n\n")

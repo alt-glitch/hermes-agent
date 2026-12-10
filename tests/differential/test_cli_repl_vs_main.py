@@ -1,0 +1,405 @@
+"""The interactive REPL (`hermes`, `hermes chat`), differential: the same keystrokes through main and
+through new code, in a pseudo-terminal, with `tests/e2e/fake_provider.py` as the model.
+
+Each scenario prepares a home (config.yaml naming the fake provider, `.env` with a fake key, the
+shared-metrics question already answered unless the scenario is about it), runs main in a 100x30
+pty, then new code in the same directory (so paths, and paths the program truncates, are equal),
+and compares the frames each run recorded. A frame is the terminal's transcript (scrollback, then
+the visible screen; `tests/e2e/repl_pty.py`) at a named point, after the named normalizations; or
+the user messages the model received; or, for `chat -q`, stdout, stderr and the exit status.
+Normalizations are listed per scenario: `version`, `session` (ids), `durations` (timers, rates),
+`times` (clock times, dates), `paths` (the run directory), `ports`, `tips` (the random startup
+tip), `placeholder` (the random composer example), `spinner` (rows holding a spinner frame).
+
+Main starts a gateway daemon per home; it is stopped after each run, and main's first start in a
+fresh home takes several seconds. Recorded frames go to `$HERMES_REPL_RECORD/{main,new}/<name>.txt`
+(a temporary directory when unset), so a failing scenario leaves both sides to read. Runs live in
+`$HERMES_REPL_RUNS/<name>` (else the test's tmp_path). `HERMES_REPL_NEW` overrides the command that
+starts new code. With `HERMES_REPL_STYLED=1` a frame row that no normalization touched is compared
+with its colors and attributes (`{fg=..,bold}` tags), so the skin's look is judged too.
+
+Not covered: colors unless HERMES_REPL_STYLED is set (and never on rows with a timer or a random
+text); timing (how fast anything appears, spinner cadence, mid-turn frames are taken at a moment,
+so their content is only as stable as the moment); other terminal sizes and resizes; mouse;
+image protocols and the alternate screen; terminals that answer OSC 11 or the kitty keyboard
+query (this emulator answers only cursor-position and device-attribute queries); locales other
+than C.UTF-8; and anything a scenario does not type.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import difflib
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from main_tree import hermes, launcher, requires_main
+from tests.e2e import fake_provider
+from tests.e2e.repl_pty import Terminal, Timeout
+
+pytestmark = [requires_main, pytest.mark.platforms("linux")]
+
+REPO = Path(__file__).resolve().parents[2]
+NEW = Path(sys.executable).parent / "hermes"
+COLUMNS, LINES = 100, 30
+ANSWERED = "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n"
+BASE = ("version", "session", "durations", "times", "paths", "ports", "tips", "placeholder")
+KEY_GAP = 0.15  # slower than main's paste-burst window (50 ms), so a key counts as typed, not pasted
+
+
+# -- scenarios ---------------------------------------------------------------------------------------
+
+Step = tuple[str, Any]
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """Keystrokes and waits (`steps`), the model's script, and what the home holds."""
+
+    steps: tuple[Step, ...]
+    script: tuple[dict, ...] = ({"text": "Hello there, friend."},)
+    config: str = ""
+    answered: bool = True
+    argv: tuple[str, ...] = ()
+    normalize: tuple[str, ...] = BASE
+    prepare: tuple[str, ...] = ()  # a `chat -q` turn run first in the same home; its session id is $PRIOR
+    pty: bool = True
+
+
+TURN = (("ready", None), ("type", "hello"), ("keys", ("enter",)), ("wait", "Hello there, friend."), ("idle", 800))
+SLOW_TOOL = {"delay": 2, "tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2; echo slow-done"}}]}
+BUSY_SCRIPT = (SLOW_TOOL, {"text": "Finished first."}, {"text": "Answered second."})
+
+
+def busy(last_reply: str) -> tuple[Step, ...]:
+    """Send a turn whose tool call is slow, type a second message while it runs, wait for `last_reply`."""
+    return (("ready", None), ("type", "first"), ("keys", ("enter",)), ("requests", 1), ("sleep", 0.5),
+            ("type", "second"), ("keys", ("enter",)), ("sleep", 0.7), ("snap", "typed-while-busy"),
+            ("wait", last_reply), ("idle", 2500), ("snap", "after"), ("sent", None))
+
+
+LONG_REPLY = "\n".join(f"streamed line {n}" for n in range(1, 61))  # main streams whole lines only
+PASTE3 = "alpha line\nbeta line\ngamma line"
+PASTE8 = "\n".join(f"pasted row {n}" for n in range(1, 9))
+
+SCENARIOS: dict[str, Scenario] = {
+    "start-modern": Scenario((("ready", None), ("snap", "start"), ("keys", ("ctrl-d",)), ("exit", None))),
+    "start-classic": Scenario((("ready", None), ("snap", "start"), ("keys", ("ctrl-d",)), ("exit", None)),
+                              config="display:\n  cli_layout: classic\n"),
+    "first-run-consent": Scenario((("wait", "No thanks"), ("idle", 800), ("snap", "offer"), ("keys", ("enter",)),
+                                   ("ready", None), ("snap", "start")), answered=False),
+    "text-turn": Scenario((*TURN, ("snap", "reply"), ("keys", ("up",)), ("idle", 500), ("snap", "history-up"),
+                           ("sent", None))),
+    "text-turn-classic": Scenario((*TURN, ("snap", "reply")), config="display:\n  cli_layout: classic\n"),
+    "markdown-reply": Scenario(
+        (("ready", None), ("type", "show markdown"), ("keys", ("enter",)), ("wait", "closing line"), ("idle", 800),
+         ("snap", "reply")),
+        script=({"text": "# Title\n\nSome **bold** and `code`.\n\n- one\n- two\n\n```python\nprint(1)\n```\n\n"
+                         "| a | b |\n|---|---|\n| 1 | 2 |\n\nclosing line"},)),
+    "tool-call": Scenario(
+        (("ready", None), ("type", "run echo"), ("keys", ("enter",)), ("wait", "Ran it."), ("idle", 1000),
+         ("snap", "reply"), ("sent", None)),
+        script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi-from-tool"}}]},
+                {"text": "Ran it."})),
+    "parallel-tools": Scenario(
+        (("ready", None), ("type", "run two"), ("keys", ("enter",)), ("wait", "Ran both."), ("idle", 1000),
+         ("snap", "reply"), ("sent", None)),
+        script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "echo first-call"}},
+                                {"name": "read_file", "arguments": {"path": "notes.txt"}}]},
+                {"text": "Ran both."})),
+    "multiline-alt-enter": Scenario(
+        (("ready", None), ("type", "line one"), ("keys", ("alt-enter",)), ("type", "line two"),
+         ("keys", ("alt-enter",)), ("type", "line three"), ("idle", 500), ("snap", "draft"), ("keys", ("enter",)),
+         ("wait", "Hello there, friend."), ("idle", 800), ("snap", "reply"), ("sent", None))),
+    "paste-3-lines": Scenario(
+        (("ready", None), ("paste", PASTE3), ("type", " typed after"), ("idle", 500), ("snap", "draft"),
+         ("keys", ("enter",)), ("wait", "Hello there, friend."), ("idle", 800), ("snap", "reply"), ("sent", None))),
+    "paste-8-lines": Scenario(
+        (("ready", None), ("paste", PASTE8), ("type", " typed after"), ("idle", 500), ("snap", "draft"),
+         ("keys", ("enter",)), ("wait", "Hello there, friend."), ("idle", 800), ("snap", "reply"), ("sent", None))),
+    "ctrl-c-streaming": Scenario(
+        (("ready", None), ("type", "talk slowly"), ("keys", ("enter",)), ("wait", "streamed line 3"),
+         ("keys", ("ctrl-c",)), ("sleep", 1.0), ("idle", 1500), ("snap", "interrupted"), ("sent", None)),
+        script=({"text": LONG_REPLY, "chunk_delay": 0.1},),
+        normalize=(*BASE, "spinner")),
+    "busy-interrupt": Scenario(busy("Finished first."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
+                               config="display:\n  busy_input_mode: interrupt\n"),
+    "busy-queue": Scenario(busy("Answered second."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
+                           config="display:\n  busy_input_mode: queue\n"),
+    "busy-steer": Scenario(busy("Finished first."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
+                           config="display:\n  busy_input_mode: steer\n"),
+    "help": Scenario((("ready", None), ("type", "/help"), ("keys", ("enter",)), ("idle", 1000), ("snap", "help"))),
+    "unknown-slash": Scenario((("ready", None), ("type", "/frobnicate"), ("keys", ("enter",)), ("idle", 1000),
+                               ("snap", "after"))),
+    "retired-slash": Scenario((("ready", None), ("type", "/sessions"), ("keys", ("enter",)), ("idle", 1000),
+                               ("snap", "after"))),
+    "exit-command": Scenario((*TURN, ("type", "/exit"), ("idle", 300), ("snap", "typed"), ("keys", ("enter",)),
+                              ("exit", None))),
+    "ctrl-d-exit": Scenario((*TURN, ("snap", "before"), ("keys", ("ctrl-d",)), ("exit", None))),
+    "resume": Scenario((("ready", None), ("idle", 1000), ("snap", "start"), ("keys", ("ctrl-d",)), ("exit", None)),
+                       script=({"text": "Noted: kiwi."}, {"text": "Hello there, friend."}),
+                       prepare=("remember the word kiwi",), argv=("--resume", "$PRIOR")),
+    "continue": Scenario((("ready", None), ("idle", 1000), ("snap", "start"), ("keys", ("ctrl-d",)), ("exit", None)),
+                         script=({"text": "Noted: kiwi."}, {"text": "Hello there, friend."}),
+                         prepare=("remember the word kiwi",), argv=("--continue",)),
+    "chat-q": Scenario((), argv=("chat", "-q", "hello"), pty=False),
+    "chat-Q": Scenario((), argv=("chat", "-q", "hello", "-Q"), pty=False),
+}
+
+
+# -- normalization -----------------------------------------------------------------------------------
+
+SPINNER = re.compile(r"(?:^|\s)[\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f] \S")  # a spinner frame
+PROMPT = "\u276f"  # the composer's glyph
+
+
+def _placeholders() -> list[str]:
+    """The composer's example prompts, from the English catalog (data both sides ship)."""
+    text = (REPO / "locales" / "en.yaml").read_text(encoding="utf-8")
+    block = re.search(r"^  placeholder:\n((?:    p\d+: .*\n)+)", text, re.M)
+    return [json.loads(v) for v in re.findall(r'^    p\d+: (".*")$', block.group(1), re.M)] if block else []
+
+
+def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
+    """A function that applies the named normalizations to a frame's text."""
+    placeholders = sorted(_placeholders(), key=len, reverse=True)
+    subs: list[tuple[re.Pattern[str], str]] = []
+    if "paths" in names:
+        subs += [(re.compile(re.escape(str(run / "home"))), "$HERMES_HOME"),
+                 (re.compile(re.escape(str(run / "work"))), "$WORK"),
+                 (re.compile(re.escape(str(run / "u"))), "$USERHOME"),
+                 (re.compile(re.escape(str(run))), "$RUN")]
+    if "version" in names:
+        subs += [(re.compile(r"v?git\.[0-9a-f]{7,}"), "$VERSION"), (re.compile(r"\(\d{4}\.\d+\.\d+\)"), "($DATE)"),
+                 (re.compile(r"upstream [0-9a-f]{7,}"), "upstream $COMMIT")]
+    if "session" in names:
+        subs += [(re.compile(r"local-[0-9a-f]{64}"), "$SESSION"),
+                 (re.compile(r"\b\d{8}_\d{6}_[0-9a-f]{6}\b"), "$SESSION"),
+                 (re.compile(r"(Session:\s+)[0-9a-f]{8}\b"), r"\1$SID")]
+    if "ports" in names:
+        subs.append((re.compile(r"(127\.0\.0\.1|localhost):\d+"), r"\1:$PORT"))
+    if "durations" in names:
+        subs += [(re.compile(r"\b\d+(?:\.\d+)?\s?t/s\b"), "$N t/s"),
+                 (re.compile(r"\b(?:\d+h ?)?(?:\d+m ?)?\d+(?:\.\d+)?(?:ms|s)\b"), "$T"),
+                 (re.compile(r"\b\d+m\b(?= ago| elapsed)"), "$T")]
+    if "times" in names:
+        subs += [(re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "$DAY"),
+                 (re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?\b"), "$TIME"),
+                 (re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}\b"), "$MON $D")]
+
+    def apply(text: str) -> str:
+        for pattern, replacement in subs:
+            text = pattern.sub(replacement, text)
+        if "tips" in names:  # the tip wraps; it runs to the next blank row
+            text = re.sub(r"(✦ Tip: )[^\n]*(?:\n[^\n]+)*", r"\1$TIP", text)
+        if "placeholder" in names:
+            for example in placeholders:
+                text = re.sub(rf"({PROMPT} ){re.escape(example)}$", r"\1$PLACEHOLDER", text, flags=re.M)
+        if "spinner" in names:
+            text = "\n".join("$SPINNER-ROW" if SPINNER.search(row) else row for row in text.split("\n"))
+        return text
+
+    return apply
+
+
+# -- one run -----------------------------------------------------------------------------------------
+
+def stop_daemons(root: Path) -> None:
+    """End processes whose HERMES_HOME lies under `root` (main's per-home gateway daemon)."""
+    marker = b"HERMES_HOME=" + str(root).encode()
+
+    def holders() -> list[int]:
+        found = []
+        for environ in Path("/proc").glob("[0-9]*/environ"):
+            with contextlib.suppress(OSError):
+                if any(v.startswith(marker) for v in environ.read_bytes().split(b"\0")):
+                    found.append(int(environ.parent.name))
+        return found
+
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in holders():
+            with contextlib.suppress(OSError):
+                os.kill(pid, sig)
+        deadline = time.monotonic() + 15
+        while holders() and time.monotonic() < deadline:
+            time.sleep(0.2)
+
+
+@dataclass
+class Side:
+    """One program under test, in one run directory."""
+
+    main: bool
+    run: Path
+    port: int = 0
+    frames: list[str] = field(default_factory=list)
+
+    def command(self, args: list[str]) -> tuple[list[str], dict[str, str]]:
+        env = {"HOME": str(self.run / "u"), "HERMES_HOME": str(self.run / "home"), "LANG": "C.UTF-8",
+               "LC_ALL": "C.UTF-8", "TZ": "UTC", "TERM": "xterm-256color", "HERMES_NO_UPDATE_CHECK": "1",
+               "XDG_CACHE_HOME": str(self.run / "cache"), "XDG_CONFIG_HOME": str(self.run / "u" / ".config")}
+        if self.main:
+            env.update(PATH="/usr/bin:/bin", BENCH_HOME=env["HERMES_HOME"], BENCH_CWD=str(self.run / "work"))
+            return [str(launcher()), str(hermes()), *args], env
+        env["PATH"] = os.environ.get("PATH", "/usr/bin:/bin")
+        if runtime := os.environ.get("HERMES_RUNTIME_DIR"):
+            env["HERMES_RUNTIME_DIR"] = runtime
+        prefix = shlex.split(os.environ.get("HERMES_REPL_NEW", "")) or [str(NEW)]
+        return [*prefix, *args], env
+
+    def requests(self) -> list[dict]:
+        log = self.run / "requests.jsonl"
+        bodies = [json.loads(line) for line in log.read_text().split("\n") if line] if log.exists() else []
+        return [r["body"] for r in bodies
+                if r["path"].rstrip("/").endswith("/chat/completions") and r["body"].get("tools")]
+
+
+def prepare_home(side: Side, scenario: Scenario) -> None:
+    for name in ("home", "work", "u", "cache"):
+        (side.run / name).mkdir(parents=True, exist_ok=True)
+    (side.run / "home" / "config.yaml").write_text(
+        f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{side.port}/v1\n"
+        + (ANSWERED if scenario.answered else "") + scenario.config)
+    (side.run / "home" / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+    (side.run / "work" / "notes.txt").write_text("a note for read_file\n")
+
+
+def run_plain(side: Side, args: list[str], clean: Callable[[str], str]) -> tuple[str, str, int]:
+    argv, env = side.command(args)
+    done = subprocess.run(argv, env=env, cwd=side.run / "work", stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, timeout=300, check=False)
+    return clean(done.stdout), clean(done.stderr), done.returncode
+
+
+def user_texts(body: dict) -> list[str]:
+    texts = []
+    for message in body.get("messages", []):
+        if message.get("role") == "user":
+            content = message.get("content")
+            if isinstance(content, list):
+                content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+            texts.append(str(content))
+    return texts
+
+
+def frame_text(term: Terminal, clean: Callable[[str], str], styled: bool) -> str:
+    plain = term.transcript()
+    text = clean(plain)
+    if not styled:
+        return text
+    original = dict(zip(plain.split("\n"), term.transcript(styled=True).split("\n"), strict=False))
+    return "\n".join(original.get(row, row) for row in text.split("\n"))
+
+
+def drive(side: Side, scenario: Scenario, clean: Callable[[str], str], args: list[str], styled: bool) -> None:
+    """Run the scenario's steps against one program, appending frames as it goes."""
+    argv, env = side.command(args)
+    with Terminal.spawn(argv, env=env, cwd=side.run / "work", columns=COLUMNS, lines=LINES) as term:
+        try:
+            for verb, arg in scenario.steps:
+                act(term, side, verb, arg, clean, styled)
+        except Timeout as stop:
+            side.frames.append(f"=== driver stopped: {str(stop).splitlines()[0]}\n{clean(term.transcript())}")
+        finally:
+            (side.run / "pty.raw").write_bytes(bytes(term.raw))
+
+
+def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], str], styled: bool) -> None:
+    if verb == "ready":  # the composer is drawn and the program has gone quiet
+        term.wait_text(PROMPT, timeout=150, screen_only=True)
+        term.wait_idle(800, timeout=60)
+    elif verb == "type":
+        term.type(str(arg), per_key=0.01)
+        time.sleep(KEY_GAP)
+    elif verb == "keys":
+        time.sleep(KEY_GAP)
+        term.press(*arg, gap=KEY_GAP)
+    elif verb == "paste":
+        term.paste(str(arg))
+    elif verb == "wait":
+        term.wait_text(str(arg), timeout=90)
+    elif verb == "idle":
+        term.wait_idle(int(arg), timeout=90)
+    elif verb == "sleep":
+        time.sleep(float(arg))
+    elif verb == "requests":
+        term.wait_for(lambda _: len(side.requests()) >= int(arg), timeout=90, what=f"{arg} model request(s)")
+    elif verb == "snap":
+        side.frames.append(f"=== {arg}\n{frame_text(term, clean, styled)}")
+    elif verb == "exit":
+        code = term.wait_exit(60)
+        side.frames.append(f"=== after exit (status {code})\n{frame_text(term, clean, styled)}")
+    elif verb == "sent":
+        rows = [f"request {n}: {json.dumps(user_texts(body), ensure_ascii=False)}"
+                for n, body in enumerate(side.requests(), start=1)]
+        side.frames.append("=== user messages the model received\n" + clean("\n".join(rows)) + "\n")
+    else:
+        raise ValueError(verb)
+
+
+def run_side(main: bool, name: str, scenario: Scenario, root: Path, record: Path) -> str:
+    """Run one side in `root/name/run`, then keep that directory as `root/name/{main,new}`."""
+    run = root / name / "run"
+    log = run / "requests.jsonl"
+    run.mkdir(parents=True)
+    server = fake_provider.serve([dict(s) for s in scenario.script], log)
+    side = Side(main=main, run=run, port=server.server_address[1])
+    clean = normalizer(scenario.normalize, run)
+    styled = os.environ.get("HERMES_REPL_STYLED") == "1"
+    try:
+        prepare_home(side, scenario)
+        args = list(scenario.argv)
+        for prompt in scenario.prepare:
+            out, err, code = run_plain(side, ["chat", "-q", prompt, "-Q"], lambda s: s)
+            found = re.search(r"session_id: (\S+)", err)
+            side.frames.append(f"=== prepared with chat -q {prompt!r} -Q (status {code}, "
+                               f"{'a session id' if found else 'no session id'})\n")
+            args = [found.group(1) if found and a == "$PRIOR" else a for a in args]
+        if scenario.pty:
+            drive(side, scenario, clean, args, styled)
+        else:
+            out, err, code = run_plain(side, args, clean)
+            side.frames.append(f"=== status {code}\n--- stdout\n{out}--- stderr\n{err}")
+    finally:
+        server.shutdown()
+        server.server_close()
+        stop_daemons(run)
+    run.rename(run.with_name("main" if main else "new"))
+    text = "\n".join(side.frames)
+    (record / ("main" if main else "new")).mkdir(parents=True, exist_ok=True)
+    (record / ("main" if main else "new") / f"{name}.txt").write_text(text)
+    return text
+
+
+@pytest.fixture(scope="module")
+def record() -> Path:
+    if where := os.environ.get("HERMES_REPL_RECORD"):
+        return Path(where)
+    return Path(tempfile.mkdtemp(prefix="hermes-repl-record-"))
+
+
+@pytest.mark.parametrize("name", list(SCENARIOS))
+def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
+    root = Path(os.environ["HERMES_REPL_RUNS"]) if os.environ.get("HERMES_REPL_RUNS") else tmp_path
+    scenario = SCENARIOS[name]
+    stop_daemons(root / name)
+    if (root / name).exists():
+        shutil.rmtree(root / name)
+    theirs = run_side(True, name, scenario, root, record)
+    ours = run_side(False, name, scenario, root, record)
+    if ours != theirs:
+        diff = "".join(difflib.unified_diff(theirs.splitlines(True), ours.splitlines(True), "main", "new", n=2))
+        pytest.fail(f"{name}: the screens differ (main and new under {record})\n{diff[:6000]}")
