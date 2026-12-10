@@ -59,13 +59,23 @@ class ToolSurface:
         return registry.get_entry(name)
 
 
+def _definition(spec, ctx: RenderCtx) -> dict[str, Any] | None:
+    """*spec* rendered for this session; a render that fails serves the static schema."""
+    try:
+        return spec.definition(ctx)
+    except (Exception, SystemExit) as exc:  # one tool's render never takes the surface down
+        logger.warning("render for tool %s raised %s; serving its static schema", spec.name, type(exc).__name__,
+                       exc_info=True)
+        return {"type": "function", "function": {**spec.schema, "name": spec.name}}
+
+
 def render_definitions(names: Iterable[str]) -> list[dict[str, Any]]:
     """The available tools among *names*, in name order, each rendered against the others."""
     entries = registry._merged(None)
     memo: dict = {}
     specs = [spec for name in sorted(set(names)) if (spec := entries.get(name)) is not None and is_available(spec, memo)]
     ctx = RenderCtx(frozenset(spec.name for spec in specs))
-    return [d for spec in specs if (d := spec.definition(ctx)) is not None]
+    return [d for spec in specs if (d := _definition(spec, ctx)) is not None]
 
 
 def build(enabled_toolsets: list[str] | None = None, disabled_toolsets: list[str] | None = None, *,

@@ -20,6 +20,7 @@ from typing import Any, Dict, List
 
 import pytest
 import hermes_yaml as yaml
+from tests._fixtures.tool_schemas import rendered
 
 
 @pytest.fixture(autouse=True)
@@ -124,10 +125,8 @@ def _invoke_tool(home, cfg: dict, args: dict, tool_name: str = "video_generate")
     if hasattr(cfg_mod, "_invalidate_load_config_cache"):
         cfg_mod._invalidate_load_config_cache()
 
-    from tools.registry import discover_builtin_tools, registry
-    if tool_name not in registry._tools:
-        discover_builtin_tools()
-    handler = registry._tools[tool_name].handler
+    from tools.registry import registry
+    handler = registry.get_entry(tool_name).handler
     return json.loads(handler(args))
 
 
@@ -256,5 +255,5 @@ def test_model_is_never_an_agent_choice(matrix_env):
     assert result["model"] == "pixverse-v6"
     assert fal_calls[0]["endpoint"] == "fal-ai/pixverse/v6/text-to-video"
 
-    schemas = [vt._build_dynamic_video_schema(), xt.XAI_VIDEO_EDIT_SCHEMA, xt.XAI_VIDEO_EXTEND_SCHEMA]
+    schemas = [rendered("video_generate"), xt.XAI_VIDEO_EDIT_SCHEMA, xt.XAI_VIDEO_EXTEND_SCHEMA]
     assert all("model" not in schema["parameters"]["properties"] for schema in schemas)

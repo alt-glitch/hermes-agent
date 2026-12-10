@@ -20,7 +20,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from typing import Any, Optional
 
 from hermes_constants import hermes_home_key, normalize_scope
@@ -92,14 +92,64 @@ def tool_result(data=None, **kwargs) -> str:
     return json.dumps(data if data is not None else kwargs, ensure_ascii=False)
 
 
-def check_available(fn: Callable[[], Any]) -> bool:
-    """One availability verdict. A check that raises answers False and is logged."""
-    try:
-        return bool(fn())
-    except Exception:
-        logger.warning("availability check %s raised; treating the tool as unavailable",
-                       getattr(fn, "__qualname__", fn), exc_info=True)
+# A check gets this long and then counts as unavailable. Its thread stays parked, and later checks
+# in the same profile answer False at once instead of waiting or starting another: a hung probe
+# would otherwise hold a session's first turn before its provider request, silently.
+CHECK_DEADLINE_SECONDS = 10.0
+_hung: set[tuple[Any, str]] = set()
+_reported: set[tuple[Any, str]] = set()
+_checks_lock = threading.Lock()
+
+
+def _report_once(ref: Any, what: str, exc: BaseException | None = None) -> None:
+    from agent.secret_scope import UnscopedSecretError
+
+    if isinstance(exc, UnscopedSecretError):
+        # Expected at boot under multiplexing: no profile secret scope exists yet, so the check fails closed.
+        logger.debug("availability check %s ran with no secret scope; tool unavailable", getattr(ref, "__qualname__", ref))
+        return
+    with _checks_lock:
+        if (key := (ref, what)) in _reported:
+            return
+        _reported.add(key)
+    logger.warning("availability check %s %s; its tools are unavailable", getattr(ref, "__qualname__", ref), what,
+                   exc_info=exc is not None and not isinstance(exc, SystemExit))
+
+
+def check_available(ref: Any) -> bool:
+    """One availability verdict, bounded and isolated: a check that raises anything (SystemExit included)
+    or does not answer within ``CHECK_DEADLINE_SECONDS`` answers False, reported once. The check runs
+    under the caller's context variables (profile and secret scope)."""
+    key = (ref, hermes_home_key())
+    with _checks_lock:
+        if key in _hung:
+            return False
+    outcome: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            outcome["value"] = bool(resolve(ref)())
+        except BaseException as exc:  # health: allow BLE001 -- a check's failure is its own tools' only
+            outcome["error"] = exc
+        finally:
+            with _checks_lock:
+                outcome["done"] = True
+                _hung.discard(key)
+
+    worker = threading.Thread(target=copy_context().run, args=(run,), name="availability-check", daemon=True)
+    worker.start()
+    worker.join(CHECK_DEADLINE_SECONDS)
+    with _checks_lock:
+        if not outcome.get("done"):
+            _hung.add(key)
+    if not outcome.get("done"):
+        _report_once(ref, f"did not answer within {CHECK_DEADLINE_SECONDS:.0f}s")
         return False
+    if "error" in outcome:
+        error = outcome["error"]
+        _report_once(ref, f"raised {type(error).__name__}", error)
+        return False
+    return outcome["value"]
 
 
 def is_available(spec: ToolSpec, memo: Optional[dict] = None) -> bool:
@@ -108,7 +158,7 @@ def is_available(spec: ToolSpec, memo: Optional[dict] = None) -> bool:
         return True
     if memo is not None and spec.available in memo:
         return memo[spec.available]
-    verdict = check_available(resolve(spec.available))
+    verdict = check_available(spec.available)
     if memo is not None:
         memo[spec.available] = verdict
     return verdict
@@ -146,7 +196,7 @@ def _overrides_render(overrides: Callable[[], Any], name: str) -> Callable[[dict
     def render(fn: dict, _ctx: RenderCtx) -> dict:
         try:
             extra = overrides()
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:
             logger.warning("dynamic_schema_overrides for tool %s raised %s; using static schema", name, exc,
                            exc_info=True)
             return fn
@@ -530,7 +580,7 @@ class ToolRegistry:
             kwargs = _kwargs_accepted_by(handler, kwargs)
             result = run_async(handler(args, **kwargs)) if spec.is_async else handler(args, **kwargs)
             return flag_unknown_args(self._normalize_handler_result(name, result), name, unknown, valid)
-        except Exception as e:
+        except (Exception, SystemExit) as e:  # a plugin handler's sys.exit() ends its call, not the host
             logger.exception("Tool %s dispatch error: %s", name, _bound_error_text(str(e)))
             from storage_user_copy import error_type_name
             from tools.results import _sanitize_tool_error

@@ -23,15 +23,34 @@ def words(text: str) -> frozenset[str]:
     return frozenset(text.split())
 
 
-def resolve(ref: Ref) -> Callable[..., Any]:
-    """The callable *ref* names, importing its module on first use."""
-    if callable(ref):
-        return ref
+def _import(ref: str) -> Callable[..., Any]:
     module, _, attr = ref.partition(":")
     obj: Any = importlib.import_module(module)
     for part in attr.split("."):
         obj = getattr(obj, part)
     return obj
+
+
+class HandlerRef(str):
+    """A ``"module:function"`` handler that is also callable: the first call imports the module."""
+
+    def target(self) -> Callable[..., Any]:
+        found = self.__dict__.get("_target")
+        if found is None:
+            found = self.__dict__["_target"] = _import(self)
+        return found
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self.target()(*args, **kwargs)
+
+
+def resolve(ref: Ref) -> Callable[..., Any]:
+    """The callable *ref* names, importing its module on first use."""
+    if isinstance(ref, HandlerRef):
+        return ref.target()
+    if isinstance(ref, str):
+        return _import(ref)
+    return ref
 
 
 def ref_module(ref: Ref) -> str:
@@ -107,6 +126,10 @@ class ToolSpec:
     default_platforms: frozenset[str] = frozenset()
     execution_timeout: float | None = None
     summary: str | None = None  # registry listing text when it differs from the schema description
+
+    def __post_init__(self) -> None:
+        if isinstance(self.handler, str) and not isinstance(self.handler, HandlerRef):
+            object.__setattr__(self, "handler", HandlerRef(self.handler))
 
     def definition(self, ctx: RenderCtx | None = None) -> dict[str, Any] | None:
         """The OpenAI-format tool definition this spec serves, or None when the render drops it."""

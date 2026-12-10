@@ -10,7 +10,7 @@ than offered a call that fails."""
 from typing import Callable, Optional
 
 from tools import desktop_ui
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 from tools.tour_presets import TourPreset
 
 ACTIONS = ("targets", "show", "start", "next", "prev", "stop")
@@ -66,95 +66,6 @@ def tour_tool(action: str = "", surface: Optional[str] = None, selector: Optiona
     return desktop_ui.passthrough_json(raw)
 
 
-_STEP_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "selector": {
-            "type": "string",
-            "description": "Element to highlight; omit = centered narration.",
-        },
-        "title": {"type": "string", "description": "Popover title."},
-        "text": {"type": "string", "description": "Popover body."},
-        "side": {
-            "type": "string",
-            "enum": list(SIDES),
-            "description": "Popover side; omit to auto-place.",
-        },
-    },
-}
-
-TOUR_SCHEMA = {
-    "name": "gui_tour",
-    # Description keeps the targets-first flow + stable-selector preference:
-    # without them the model guesses selectors on re-rendering UI.
-    # See #95681.
-    "description": (
-        "Run a guided desktop GUI tour: dim the screen, highlight elements, add popovers. Surfaces: 'app' (Hermes itself) "
-        "or 'preview' (the page in the preview pane). A general look around "
-        "the app is ONE call: action='start' with no steps runs the app's "
-        "built-in tour (preset 'quick' or 'full', default full). For a "
-        "custom tour, call action='targets' first — prefer targets marked "
-        "stable:true (their selectors survive re-renders); re-scan if one "
-        "stops matching. Then narrate with action='show' (one highlight per "
-        "call, replaces the last — pair each with a chat message) or hand "
-        "over with action='start' + steps (user gets Next/Prev; "
-        "'next'/'prev' also page it). 'stop' clears. Use for "
-        "how-does-X-work / where-is-Y walkthroughs."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "action": {
-                "type": "string",
-                "enum": list(ACTIONS),
-                "description": "start alone runs the built-in tour; targets first for custom steps.",
-            },
-            "surface": {
-                "type": "string",
-                "enum": list(SURFACES),
-                "description": "'app' or 'preview'.",
-                "default": "app",
-            },
-            "selector": {
-                "type": "string",
-                "description": "show: selector from targets (prefer stable). Omit = centered narration.",
-            },
-            "title": {"type": "string", "description": "show: popover title."},
-            "text": {"type": "string", "description": "show: popover body."},
-            "side": {
-                "type": "string",
-                "enum": list(SIDES),
-                "description": "show: popover side; omit to auto-place.",
-            },
-            "steps": {
-                "type": "array",
-                "items": _STEP_SCHEMA,
-                "description": "start: ordered steps; omit for the built-in tour.",
-            },
-            "preset": {
-                "type": "string",
-                "enum": list(PRESETS),
-                "description": "start without steps: 'quick' (four essentials) or 'full'.",
-            },
-            "step_index": {
-                "type": "integer",
-                "description": "start: 0-indexed first step.",
-            },
-        },
-        "required": ["action"],
-    },
-}
-
-
 def check_tours_enabled() -> bool:
     """The user's Settings → Appearance switch. On unless they turned it off."""
     return desktop_ui.user_enabled("in_app_tours", default=True)
-
-
-registry.register(
-    name="gui_tour", toolset="desktop_ui", schema=TOUR_SCHEMA, check_fn=check_tours_enabled,
-    handler=lambda args, **kw: tour_tool(
-        action=args.get("action", ""), callback=kw.get("callback"),
-        **{k: args.get(k) for k in ("surface", "selector", "title", "text", "side", "steps",
-                                    "step_index", "preset")}),
-    emoji="🧭")

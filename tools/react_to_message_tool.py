@@ -9,7 +9,7 @@ import json
 
 from gateway.session_context import get_session_env
 from tools import desktop_ui
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 
 def _open_session_db():
@@ -67,59 +67,3 @@ def react_to_message_tool(emoji: str, message_row_id=None, messages_back=None) -
 def check_react_requirements() -> bool:
     """Opt-in flag (Settings → Appearance); ``desktop_ui`` already restricts to GUI sessions."""
     return desktop_ui.user_enabled("message_reactions", default=False)
-
-
-REACT_TO_MESSAGE_SCHEMA = {
-    "name": "react_to_message",
-    "description": (
-        "React to a message with a single emoji, the way you'd tapback in iMessage. "
-        "Reach for it when a reaction is what a person would do: something funny gets "
-        "a 😂, warmth gets a ❤️, a plan you're on board with gets a 👍 — then just "
-        "carry on with whatever the message actually needs. If a reaction says it "
-        "all, it can BE the reply (skip the redundant 'sounds good!' turn). Use it "
-        "like a person would: occasionally, when felt — not on every message, and "
-        "never as a status signal. NEVER narrate or explain a reaction ('I reacted "
-        "with...', 'Reacting now') — the emoji appearing on the bubble is the whole "
-        "point, and commentary kills it. Defaults to the user's most recent message. "
-        "One reaction per message: a different emoji replaces yours, an empty string "
-        "retracts it."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "emoji": {
-                "type": "string",
-                "description": (
-                    "The emoji to react with (e.g. '❤️', '😂', '👍'). Pass an empty "
-                    "string to remove your reaction."
-                ),
-            },
-            "message_row_id": {
-                "type": "integer",
-                "description": (
-                    "Optional. The specific message to react to. Omit to react to the "
-                    "user's latest message, which is almost always what you want."
-                ),
-            },
-            "messages_back": {
-                "type": "integer",
-                "description": (
-                    "Optional. React to an EARLIER user message: 1 = the one before "
-                    "the latest, 2 = two before, and so on. For when something lands "
-                    "late — the joke you only got after answering."
-                ),
-            },
-        },
-        "required": ["emoji"],
-    },
-}
-
-
-registry.register(
-    name="react_to_message", toolset="desktop_ui", schema=REACT_TO_MESSAGE_SCHEMA,
-    handler=lambda args, **kw: react_to_message_tool(
-        emoji=args.get("emoji", ""), message_row_id=args.get("message_row_id"),
-        messages_back=args.get("messages_back")),
-    check_fn=check_react_requirements, emoji="💛",
-    self_checked_args=("emoji",),  # no emoji retracts the reaction
-)

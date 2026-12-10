@@ -1,10 +1,11 @@
 """Tool specs: manage_connections, manage_catalog. Schemas: ``connections.json``."""
 
-from tools.spec import ToolSpec, words
+from tools.spec import ToolSpec
 
 
 def handle_manage_connections(args, **kw):
-    from tools.connectors.tool import gateway_config, manage_connections
+    from tools.connectors.gateway import config as gateway_config
+    from tools.connectors.tool import manage_connections
 
     return manage_connections(
         args,
@@ -15,7 +16,7 @@ def handle_manage_connections(args, **kw):
 
 
 def handle_manage_catalog(args, **kw):
-    from tools.connectors.tool import manage_catalog
+    from tools.connectors.catalog_tool import manage_catalog
 
     return manage_catalog(args, session_id=kw.get("session_id"))
 

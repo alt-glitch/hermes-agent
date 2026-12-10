@@ -5,6 +5,7 @@ a monotonic revision so UI clients can reject stale updates. One ``todo_list`` t
 
 import json
 from typing import Any, Dict, List, Optional
+from tools.registry import tool_error
 
 VALID_STATUSES = {"pending", "in_progress", "completed", "cancelled"}
 # The list is re-read after every compression (format_for_injection), so unbounded
@@ -236,68 +237,11 @@ def check_todo_requirements() -> bool:
     return True
 
 
-# Behavioral guidance is baked into the (static, cached) description; item shape and merge
-# semantics live ONLY in the parameter schema.
-TODO_SCHEMA = {
-    "name": "todo_list",
-    "description": (
-        # See #95681.
-        "Track a task list for multi-step work (3+ steps). Use for complex tasks "
-        "with 3+ steps or when the user provides multiple tasks. "
-        "For 'all N items' tasks, enumerate every instance as its own checklist "
-        "item so none are silently dropped. "
-        "Call with no parameters to read the current list.\n"
-        "List order is priority. Only ONE item in_progress at a time. "
-        "Break large phases into subtasks via parent. "
-        "Mark an item completed only after the work is verified done, never "
-        "based on intent. If something fails, cancel it and add a revised "
-        "item. Always returns the full current list."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "todos": {
-                "type": "array",
-                "description": "Task items to write.",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "id": {
-                            "type": "string"
-                        },
-                        "content": {
-                            "type": "string",
-                            "description": "Task description"
-                        },
-                        "status": {
-                            "type": "string",
-                            "enum": ["pending", "in_progress", "completed", "cancelled"]
-                        },
-                        "parent": {
-                            "type": "string",
-                            "description": "Optional id of another item, making this a nested subtask. Omit for top-level."
-                        }
-                    },
-                    "required": ["id", "content", "status"]
-                }
-            },
-            "merge": {
-                "type": "boolean",
-                "description": (
-                    "true: update existing items by id, add new ones. "
-                    "false: replace the entire list with a fresh plan."
-                ),
-                "default": False
-            }
-        },
-        "required": []
-    }
-}
 
 # Pre-rename names that replay as the Todo tool. tools.calls._LEGACY_TOOL_ALIASES derives its todo
 # entries from this, so the alias map and the transcript/TUI predicates below cannot drift.
 TODO_LEGACY_ALIASES = ("todo",)
-TODO_TOOL_NAMES = frozenset((TODO_SCHEMA["name"], *TODO_LEGACY_ALIASES))
+TODO_TOOL_NAMES = frozenset(("todo_list", *TODO_LEGACY_ALIASES))
 
 
 def is_todo_tool_name(name: Any) -> bool:
@@ -337,12 +281,3 @@ def is_todo_tool_call(tool_call: Any) -> bool:
 
     entries, error = normalize_tool_call_entries(args)
     return not error and len(entries) == 1 and is_todo_tool_name(entries[0]["name"])
-
-
-from tools.registry import registry, tool_error
-
-registry.register(
-    name="todo_list", toolset="todo", schema=TODO_SCHEMA, check_fn=check_todo_requirements,
-    handler=lambda args, **kw: todo_tool(
-        todos=args.get("todos"), merge=args.get("merge", False), store=kw.get("store")),
-    emoji="📋")

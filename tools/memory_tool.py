@@ -13,7 +13,6 @@ from hermes_constants import get_hermes_home
 from typing import Dict, Any, List, Optional, Tuple
 
 from utils import is_truthy_value
-from tools.registry import no_cache_check_fn
 
 # fcntl is Unix-only; Windows uses msvcrt. MemoryStore reads both lazily from
 # this module (tests patch ``memory_tool.fcntl``).
@@ -312,7 +311,6 @@ def get_builtin_memory_store_flags(config: Optional[dict[str, Any]] = None) -> t
     )
 
 
-@no_cache_check_fn
 def check_memory_requirements() -> bool:
     """Snapshot store flags and report whether the built-in tool is available."""
     _memory_surface_flags.set(None)
@@ -373,72 +371,6 @@ def apply_memory_pending(payload: dict[str, Any], store: MemoryStore) -> dict[st
                                      payload.get("matched_entry"))
 
 
-MEMORY_SCHEMA: dict[str, Any] = {
-    "name": "memory",
-    "description": (
-        "Save durable facts to persistent memory that survive across sessions. Memory is "
-        "injected into every future turn, so keep entries compact and high-signal.\n\n"
-        "HOW: make ALL your changes to one target in ONE call via an 'operations' array (each "
-        "item: {action, content?, old_text?}). The batch applies atomically and the char limit is "
-        "checked only on the FINAL result — so a single call can remove/patch stale entries "
-        "to free room AND add new ones, even when an add alone would overflow. The response "
-        "reports current/limit chars and confirms completion; one batch call finishes the "
-        "update, so don't repeat it.\n\n"
-        "WHEN: only for facts that apply to EVERY session regardless of task: who the user "
-        "is, stable environment facts, standing conventions with no task home. Anything "
-        "learned while doing a task (procedures, pitfalls, and the user's preferences and "
-        "corrections for that kind of work) belongs in the task's skill via skill_manage, "
-        "where it loads only when relevant; memory is injected into every turn and must "
-        "stay small.\n\n"
-        "IF FULL: an add is rejected with the current entries shown. Reissue as ONE batch that "
-        "removes or shortens enough stale entries and adds the new one together.\n\n"
-        "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your "
-        "notes (environment, conventions, tool quirks, lessons).\n\n"
-        "SKIP: trivial/obvious info, easily re-discovered facts, raw data dumps, task progress, "
-        "completed-work logs, temporary TODO state (use session_search for those). Reusable "
-        "procedures belong in a skill, not memory."
-    ),
-    # Each field is advertised once, inside operations[]. The handler still ACCEPTS the
-    # top-level single-op shape (action/content/old_text) and the new_text alias: models
-    # drift and older transcripts replay them.
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "target": {
-                "type": "string",
-                "enum": ["memory", "user"],
-                "description": "Which memory store: 'memory' for personal notes, 'user' for user profile."
-            },
-            "operations": {
-                "type": "array",
-                "description": (
-                    "Changes applied atomically in one call against the final char budget; "
-                    "a single change is a one-item list."
-                ),
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "action": {"type": "string", "enum": ["add", "patch", "remove"]},
-                        "content": {
-                            "type": "string",
-                            "description": ("Required for 'add' and 'patch'. For 'add', the new entry. For 'patch', "
-                                            "the text that replaces old_text; the rest of the entry is kept."),
-                        },
-                        "old_text": {
-                            "type": "string",
-                            "description": ("REQUIRED for 'patch' and 'remove': text from one entry. 'patch' replaces "
-                                            "exactly this span (it must occur once in the entry); 'remove' deletes the "
-                                            "whole entry. Omit for 'add'."),
-                        },
-                    },
-                    "required": ["action"],
-                    "additionalProperties": False,
-                },
-            },
-        },
-        "required": ["target", "operations"],
-    },
-}
 
 
 # Schema text when only one built-in store is enabled: (target description, TARGETS replacement).
@@ -450,33 +382,20 @@ _SINGLE_TARGET_TEXT = {
                 "TARGET: only 'user' is enabled for user profile facts (name, role, preferences, style).")}
 
 
-def _build_memory_schema_overrides() -> dict[str, Any]:
+def render_memory(fn: dict[str, Any], ctx=None) -> dict[str, Any]:
     """Narrow the advertised target surface using the availability snapshot."""
     flags = _memory_surface_flags.get() or get_builtin_memory_store_flags()
     _memory_surface_flags.set(None)
     targets = [t for t, on in zip(("memory", "user"), flags) if on]
-    parameters = copy.deepcopy(MEMORY_SCHEMA["parameters"])
-    target_schema, description = parameters["properties"]["target"], MEMORY_SCHEMA["description"]
+    parameters = copy.deepcopy(fn["parameters"])
+    target_schema, description = parameters["properties"]["target"], fn["description"]
     target_schema["enum"] = targets
     if narrowed := _SINGLE_TARGET_TEXT.get(tuple(targets)):
         target_schema["description"], replacement = narrowed
         description = description.replace(
             "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your "
             "notes (environment, conventions, tool quirks, lessons).", replacement)
-    return {"description": description, "parameters": parameters}
+    return {**fn, "description": description, "parameters": parameters}
 
 
-from tools.registry import registry, tool_error
-
-registry.register(
-    name="memory",
-    toolset="memory",
-    schema=MEMORY_SCHEMA,
-    handler=lambda args, **kw: memory_tool(
-        action=args.get("action", ""), target=args.get("target"), store=kw.get("store"),
-        **{k: args.get(k) for k in ("content", "old_text", "new_text", "operations")}),
-    check_fn=check_memory_requirements,
-    emoji="🧠",
-    # Flat single-op shape from old transcripts; memory_tool words its own missing-field errors.
-    compat_args=("action", "content", "old_text", "new_text"), self_checked_args=("target", "operations"),
-    dynamic_schema_overrides=_build_memory_schema_overrides)
+from tools.registry import tool_error

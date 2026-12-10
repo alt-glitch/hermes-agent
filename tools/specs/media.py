@@ -20,7 +20,7 @@ def specs(s):
             schema=s["image_generate"],
             handler="tools.image_generation_tool:_handle_image_generate",
             available="tools.image_generation_tool:check_image_generation_requirements",
-            render=merge_overrides("tools.image_generation_tool:_build_dynamic_image_schema"),
+            render="tools.image_generation_tool:render_image_generate",
             emoji="🎨",
             compat_args=words(
                 "complexity creativity image_url intensity movement reference_image_urls resolution thinking upscale"
@@ -42,7 +42,7 @@ def specs(s):
             schema=s["video_generate"],
             handler="tools.video_generation_tool:_handle_video_generate",
             available="tools.video_generation_tool:check_video_generation_requirements",
-            render=merge_overrides("tools.video_generation_tool:_build_dynamic_video_schema"),
+            render="tools.video_generation_tool:render_video_generate",
             emoji="🎬",
             compat_args=words("audio image_url negative_prompt operation reference_image_urls seed upscale video_url"),
         ),

@@ -1,6 +1,8 @@
 """Tool specs: clarify, cronjob_manage, delegate_task, memory, session_search, todo_list. Schemas: ``agent.json``."""
 
-from tools.spec import ToolSpec, merge_overrides, words
+import copy
+
+from tools.spec import ToolSpec, words
 
 
 def handle_clarify(args, **kw):
@@ -10,7 +12,8 @@ def handle_clarify(args, **kw):
 
 
 def handle_delegate_task(args, **kw):
-    from tools.delegate_task_tool import _model_background_value, _strip_model_hidden_task_fields, delegate_task
+    from agent.subagents.spawn import delegate_task
+    from tools.delegate_task_tool import _model_background_value, _strip_model_hidden_task_fields
 
     return delegate_task(
         goal=args.get("goal"),
@@ -71,19 +74,126 @@ def handle_todo_list(args, **kw):
     return todo_tool(todos=args.get("todos"), merge=args.get("merge", False), store=kw.get("store"))
 
 
-_delegate_limits = merge_overrides("tools.delegate_task_tool:_build_dynamic_schema_overrides")
+def _build_top_level_description(*, independent_completions=None) -> str:
+    """delegate_task description: ONLY guidance stated nowhere else in the schema
+    (limits live in the 'tasks' parameter description, rebuilt per get_definitions())."""
+    from agent.subagents.config import _get_max_spawn_depth, _get_orchestrator_enabled
+
+    try:
+        orchestration_available = _get_max_spawn_depth() >= 2 and _get_orchestrator_enabled()
+    except Exception:
+        orchestration_available = False
+    # Mention recursion only where it's actually available. send_message is deliberately not named (gateway-internal
+    # vocabulary); model_tools session-filters the list to tools the session has.
+    if orchestration_available:
+        restrictions_rule = (
+            "- Children cannot call clarify, memory, or cronjob.\n"
+            f"- Children can themselves delegate while depth remains (max_spawn_depth={_get_max_spawn_depth()}); the "
+            "runtime derives this from depth automatically.\n"
+        )
+    else:
+        restrictions_rule = "- Children cannot call delegate_task, clarify, memory, or cronjob.\n"
+    from agent.subagents.config import _get_independent_completions
+
+    if independent_completions is None:
+        independent_completions = _get_independent_completions()
+    delivery = _DELIVERY_INDEPENDENT if independent_completions else _DELIVERY_JOINED
+    return _DESCRIPTION_HEAD.format(delivery=delivery) + restrictions_rule + _DESCRIPTION_TAIL
+
+
+# The independent variant states the dispatch-time choice and its cost: a parent that meant to answer once but left
+# tasks ungrouped is woken per result and spends a filler turn on each.
+_DELIVERY_JOINED = " (one message per call)"
+_DELIVERY_INDEPENDENT = (
+    ", one message per `group`. Choose at dispatch: if you will respond only once ALL tasks are done, give every "
+    "task the same `group`; give a task its own `group` only when you will act on its result the moment it lands, "
+    "because each separate result re-enters alone and costs a turn"
+)
+
+_DESCRIPTION_DELIVERY = (
+    "Sessions without a later-result consumer (including one-shot CLI and cron) join parallel children "
+    "and return results in this tool call. "
+    "Otherwise runs in the background: dispatch returns live transcript paths and results re-enter "
+    "as a new message when subagents finish{delivery}. Background results are delivered only "
+    "BETWEEN your turns: finish whatever does not depend on them, then give a one-line status and END YOUR TURN. Never "
+    "wait or poll on transcripts, artifact files, or CI for a child.\n\n"
+)
+_ONESHOT_DESCRIPTION_DELIVERY = "Parallel children are joined and their results return in this tool call.\n\n"
+_DESCRIPTION_HEAD = (
+    "Spawn isolated subagents. Each gets its own conversation, terminal session, and toolset, and only its final "
+    "summary returns to you.\n\n"
+    + _DESCRIPTION_DELIVERY
+    + "USE FOR: reasoning-heavy subtasks, work that would flood your context, or independent parallel workstreams.\n"
+    "DO NOT USE FOR (use these instead):\n"
+    "- Mechanical multi-step work with no reasoning needed -> execute_code\n"
+    "- A single tool call -> call the tool directly\n"
+    "- Tasks needing user interaction -> subagents cannot ask questions\n"
+    "- Durable work that must survive this session -> cronjob or terminal(background=True, notify=True, "
+    "persist_on_release=True); /stop, /new, or process exit halts running subagents (whole tree); each returns an "
+    "'interrupted' completion with partial output.\n\n"
+    "RULES:\n"
+    "- Children know nothing of this conversation: pass everything needed via 'context', including any required "
+    'output language, tone, or style (e.g. "respond in Chinese").\n'
+    '- Child summaries are SELF-REPORTS, not verified facts: a child claiming "uploaded successfully" or '
+    '"file written" may be wrong. For external side effects (uploads, remote writes, publishing), require a '
+    "verifiable handle (URL, ID, absolute path) and verify it yourself before telling the user the operation "
+    "succeeded.\n"
+    "- Children cannot close tracked work: a child asked to close it returns findings instead; "
+    "the parent applies the transition.\n"
+)
+_DESCRIPTION_TAIL = (
+    "- Children inherit the parent model unless pinned via delegation.provider / delegation.model in config.yaml."
+)
+
+
+def _delegate_limits(fn: dict) -> dict:
+    """The description and ``tasks`` limits for the user's delegation config."""
+    from agent.subagents import config as delegate_tool_config
+    from agent.subagents.config import _get_independent_completions, _get_max_concurrent_children
+
+    independent_completions = _get_independent_completions()
+    overrides_params = {**fn["parameters"]}
+    # Copy properties so the static schema dict is never mutated.
+    overrides_params["properties"] = {k: dict(v) for k, v in fn["parameters"]["properties"].items()}
+    tasks = overrides_params["properties"]["tasks"]
+    tasks["maxItems"] = _get_max_concurrent_children()
+    if independent_completions:
+        tasks["items"] = {**tasks["items"], "required": ["goal", "group"]}
+    else:
+        tasks["items"] = {
+            **tasks["items"],
+            "properties": {k: v for k, v in tasks["items"]["properties"].items() if k != "group"},
+        }
+
+    # The active delegation provider's per-task parameters and guidance (delegation.backend; none for the
+    # built-in default). Built from config with the rest of the definition, never per turn.
+    from agent.subagents.routes import schema_extension
+
+    extra_params, addendum = schema_extension(delegate_tool_config._load_config())
+    if extra_params:
+        tasks = overrides_params["properties"]["tasks"]
+        tasks["items"] = {**tasks["items"], "properties": {**tasks["items"]["properties"], **extra_params}}
+    description = _build_top_level_description(independent_completions=independent_completions)
+    return {
+        **fn,
+        "description": f"{description}\n{addendum}" if addendum else description,
+        "parameters": overrides_params,
+    }
 
 
 def render_delegate_task(fn, ctx):
     """Limits follow config; the child-restrictions line names only sibling tools the session has
     (or goes when none apply), so the model never learns vocabulary it cannot use."""
-    fn = _delegate_limits(fn, ctx)
+    fn = _delegate_limits(fn)
     blocked = [t for t in ("clarify", "memory", "cronjob_manage") if t in ctx.available]
     if len(blocked) == 3:
         return fn
     desc = fn.get("description", "")
     # The depth-off variant also names delegate_task itself; it contains the other, so test it first.
-    for full, self_named in (("delegate_task, clarify, memory, or cronjob", True), ("clarify, memory, or cronjob", False)):
+    for full, self_named in (
+        ("delegate_task, clarify, memory, or cronjob", True),
+        ("clarify, memory, or cronjob", False),
+    ):
         if full in desc:
             break
     else:
@@ -95,8 +205,46 @@ def render_delegate_task(fn, ctx):
     else:
         start = desc.find("- Children cannot call " + full)
         if start != -1:
-            desc = desc[:start] + desc[desc.index("\n", start) + 1:]
+            desc = desc[:start] + desc[desc.index("\n", start) + 1 :]
     return {**fn, "description": desc}
+
+
+def cronjob_available() -> bool:
+    """Available in interactive CLI mode, gateway/messaging platforms, and cron runs (the
+    scheduler is internal; no crontab needed). Flags must be explicitly truthy via
+    ``env_var_enabled``. An external cron worker has the presence vars stripped from its env, so
+    the cron session marker keeps ``cron.allow_agent_scheduling`` meaningful there."""
+    from gateway.session_context import get_session_env
+    from utils import env_var_enabled, is_truthy_value
+
+    return (
+        env_var_enabled("HERMES_INTERACTIVE")
+        or env_var_enabled("HERMES_GATEWAY_SESSION")
+        or env_var_enabled("HERMES_EXEC_ASK")
+        or is_truthy_value(get_session_env("HERMES_CRON_SESSION", ""))
+    )
+
+
+def render_cronjob_manage(fn, ctx):
+    """The ``script`` path hint names the ACTIVE profile's home: one gateway process serves every
+    profile, so a path fixed at import would name the launch profile's."""
+    from hermes_constants import display_hermes_home
+
+    params = copy.deepcopy(fn["parameters"])
+    params["properties"]["script"]["description"] = (
+        "Optional script run each tick; stdout is injected into the agent's prompt as context (with no_agent=True "
+        f"the script IS the job). Relative paths resolve under {display_hermes_home()}/scripts/; .sh/.bash via bash, "
+        "else Python. On update, '' clears."
+    )
+    return {**fn, "parameters": params}
+
+
+def session_search_available() -> bool:
+    """Needs the profile home the SQLite state database lives in."""
+    from hermes_constants import get_hermes_home
+
+    return get_hermes_home().expanduser().exists()
+
 
 def specs(s):
     return (
@@ -113,8 +261,8 @@ def specs(s):
             toolset="cronjob",
             schema=s["cronjob_manage"],
             handler="tools.cronjob_tools:_cronjob_handler",
-            available="tools.cronjob_tools:check_cronjob_requirements",
-            render=merge_overrides("tools.cronjob_tools:_cronjob_schema_overrides"),
+            available="tools.specs.agent:cronjob_available",
+            render="tools.specs.agent:render_cronjob_manage",
             emoji="⏰",
             compat_args=words(
                 "attach_to_session catch_up context_from continuity deliver enabled_toolsets failure_deliver grace_minutes include_disabled job_id monitor_script monitor_url name no_agent paused_reason pinned prompt reason repeat schedule script skill skills timezone workdir wrap_response"
@@ -135,7 +283,7 @@ def specs(s):
             schema=s["memory"],
             handler="tools.specs.agent:handle_memory",
             available="tools.memory_tool:check_memory_requirements",
-            render=merge_overrides("tools.memory_tool:_build_memory_schema_overrides"),
+            render="tools.memory_tool:render_memory",
             emoji="🧠",
             compat_args=words("action content new_text old_text"),
             self_checked_args=words("operations target"),
@@ -145,7 +293,7 @@ def specs(s):
             toolset="session_search",
             schema=s["session_search"],
             handler="tools.specs.agent:handle_session_search",
-            available="tools.session_search_tool:check_session_search_requirements",
+            available="tools.specs.agent:session_search_available",
             emoji="🔍",
         ),
         ToolSpec(

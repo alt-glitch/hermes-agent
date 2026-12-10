@@ -10,8 +10,6 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Optional
 
-from tools.connectors.catalog_tool import MANAGE_CATALOG_SCHEMA, manage_catalog
-from tools.connectors.gateway import config as gateway_config
 from tools.connectors.managed import run_managed_action
 from tools.connectors.mcp import run_mcp_operation
 from tools.connectors.mcp_ops import build_mcp_status_rows
@@ -28,7 +26,7 @@ from tools.connectors.targets import (
     parse_status_filter,
     validate_action,
 )
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 
 def _filter_hosted_rows(rows: list[dict[str, Any]], *, state: Optional[str], query: Optional[str]) -> list[dict[str, Any]]:
@@ -278,24 +276,3 @@ MANAGE_CONNECTIONS_SCHEMA: dict[str, Any] = {
         "required": [],
     },
 }
-
-
-registry.register(
-    name="manage_connections",
-    toolset="connections",
-    schema=MANAGE_CONNECTIONS_SCHEMA,
-    handler=lambda args, **kw: manage_connections(
-        args, session_id=kw.get("session_id"), tool_call_id=kw.get("tool_call_id"),
-        connectors_available=gateway_config.connectors_available,
-    ),
-    emoji="🔗",
-)
-
-# Registry dispatch has no card callback, so it answers with the CLI pointer.
-registry.register(
-    name="manage_catalog",
-    toolset="catalog",
-    schema=MANAGE_CATALOG_SCHEMA,
-    handler=lambda args, **kw: manage_catalog(args, session_id=kw.get("session_id")),
-    emoji="🧩",
-)

@@ -20,7 +20,7 @@ from tools.arg_coercion import coerce_tool_args
 from tools.context import CallIds
 from tools.registry import registry, tool_error
 from tools.results import _sanitize_tool_error
-from tools.todo_tool import TODO_LEGACY_ALIASES, TODO_SCHEMA
+from tools.todo_tool import TODO_LEGACY_ALIASES
 from tools.toolsets import _select_tool_names
 from tools.user_device.dispatch import device_dispatch
 
@@ -67,7 +67,7 @@ _AGENT_LOOP_TOOLS = {"todo_list", "memory", "session_search", "delegate_task"}
 # Legacy tool-name aliases accepted at every dispatch seam (old sessions/saved
 # prompts keep working); schemas advertise only new names.
 _LEGACY_TOOL_ALIASES: dict[str, str] = {
-    **dict.fromkeys(TODO_LEGACY_ALIASES, str(TODO_SCHEMA["name"])), "cronjob": "cronjob_manage", "process": "process_manage",
+    **dict.fromkeys(TODO_LEGACY_ALIASES, "todo_list"), "cronjob": "cronjob_manage", "process": "process_manage",
     "tour": "gui_tour", "tip": "show_tip",
 }
 

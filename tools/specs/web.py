@@ -1,6 +1,6 @@
 """Tool specs: web_search, web_extract. Schemas: ``web.json``."""
 
-from tools.spec import ToolSpec, words
+from tools.spec import ToolSpec
 
 
 def handle_web_search(args, **kw):

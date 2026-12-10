@@ -1,6 +1,6 @@
 """Tool specs: computer_use. Schemas: ``computer_use.json``."""
 
-from tools.spec import ToolSpec, words
+from tools.spec import ToolSpec
 
 
 def handle_computer_use(args, **kw):

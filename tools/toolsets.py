@@ -49,7 +49,7 @@ _HERMES_CORE_TOOLS = [
     "kanban_complete", "kanban_block", "kanban_request_review",
     "kanban_request_changes",
     "kanban_heartbeat",
-    "kanban_comment", "kanban_create", "kanban_link",
+    "kanban_comment", "kanban_create", "kanban_link", "kanban_schedule",
     "kanban_unblock",
     "kanban_attach", "kanban_attach_url", "kanban_attachments",
     "computer_use",
@@ -131,6 +131,9 @@ TOOLSETS = {
         "click, type, extract, screenshots), raw CDP, dialogs and vault logins",
         [t for t in _HERMES_CORE_TOOLS if t.startswith("browser_")],
     ),
+    # The browser tools' own toolsets (their specs name these), so listings never show them as plugins.
+    "browser-use": _ts("Drive a real browser with Python over CDP (browser-harness)", ["browser_exec"]),
+    "browser-cdp": _ts("Raw Chrome DevTools Protocol commands and native browser dialogs", ["browser_cdp", "browser_dialog"]),
     "cronjob": _ts(
         "Cronjob management tool - create, list, update, pause, resume, remove, and "
         "trigger scheduled tasks",
@@ -662,8 +665,6 @@ def _select_tool_names(enabled_toolsets: Optional[list[str]], disabled_toolsets:
                 tools.update(resolve_toolset(ts_name))
     # Disabled toolsets are always subtracted LAST, so a tool in a disabled
     # toolset is stripped even when a composite (hermes-cli) re-enables it.
-    # This ensures that even if a composite toolset (like hermes-cli) is enabled, any tools belonging to a
-    # disabled toolset are strictly stripped out. See issue #17309.
     if disabled_toolsets:
         _apply_toolset_selection(tools, disabled_toolsets, quiet_mode, disable=True)
     return tools

@@ -16,7 +16,7 @@ from typing import Any
 from session_rules import onboarding_flow as flow
 from agent.onboarding_text import finish_reminder, reminder
 from agent.onboarding_text import question as beat_question
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -182,41 +182,3 @@ def setup_beat_tool(args: Mapping[str, Any], *, db=None, persistence=None, sessi
         # Otherwise the model answers a card the user moved past while their message waits for the turn to end.
         end_turn()
     return result
-
-
-SETUP_BEAT_SCHEMA = {
-    "name": "setup_beat",
-    "description": (
-        "Run the first-run onboarding in this chat. Shows the card for a beat and waits for the user, then "
-        "returns their answer and what to do next. beat=next shows the next beat. Pass value to record an answer "
-        "they gave in words, skip to record that they skipped a beat. The build card needs options: your picks "
-        "from the list its reminder gives. beat=done ends onboarding after the first "
-        "build is shown and its close card is answered. Nothing here ends it early: a user who wants to stop "
-        "presses Skip setup."
-    ),
-    "parameters": {
-        "type": "object",
-        "required": ["beat"],
-        "properties": {
-            "beat": {"type": "string", "enum": list(BEATS)},
-            "question": {"type": "string", "description": "Your line above the card."},
-            "value": {"type": "string", "description": "Record an answer given in words (a name, or an option id). No card."},
-            "skip": {"type": "boolean", "description": "They skipped this beat in words. No card."},
-            "suggest": {"type": "array", "items": {"type": "string"},
-                        "description": "connectors only: slugs pinned as Suggested."},
-            "options": {"type": "array", "maxItems": 4, "description": "build only: up to four picks, ids from the list.",
-                        "items": {"type": "object", "required": ["id", "label"],
-                                  "properties": {"id": {"type": "string"},
-                                                 "label": {"type": "string", "maxLength": 32}}}},
-        },
-    },
-}
-
-
-registry.register(
-    name="setup_beat", toolset="onboarding", schema=SETUP_BEAT_SCHEMA,
-    # The agent loop runs it inline with the session's record and card callback
-    # (agent/inline_tool_executors.py); a bare registry dispatch has neither.
-    handler=lambda args, **kw: setup_beat_tool(args),
-    emoji="🎛",
-)

@@ -10,7 +10,7 @@ renderer resolves refs and owns the overlay). ``desktop_ui`` toolset only.
 from typing import Callable, Optional
 
 from tools.desktop_ui import passthrough_json
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 ACTIONS = ("add", "hold", "remove", "clear")
 
@@ -44,55 +44,3 @@ def annotate_preview_tool(
             "Open a page with open_preview first. If the pane IS open, the desktop app "
             "may be older than this backend — its bridge-unavailable error names that case.")
     return passthrough_json(raw)
-
-
-ANNOTATE_PREVIEW_SCHEMA = {
-    "name": "annotate_preview",
-    "description": (
-        "Highlight preview-pane elements with lasting marks (drive_preview's fade). "
-        "Point at findings, flag what you're about to change, keep your place. Use the refs "
-        "from drive_preview action='elements'. add: outline one element "
-        "(optional short label — a word or two, drawn on the page). hold: "
-        "freeze the whole visible field, every element outlined and named. "
-        "remove/clear: take one/all down. Marks follow their element on "
-        "scroll; navigation clears them."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "action": {
-                "type": "string",
-                "enum": list(ACTIONS),
-                "default": "add",
-            },
-            "ref": {
-                "type": "string",
-                "description": "Ref from drive_preview elements.",
-            },
-            "selector": {
-                "type": "string",
-                "description": "CSS selector fallback. Prefer ref.",
-            },
-            "label": {
-                "type": "string",
-                "description": "Optional caption, e.g. 'cheapest'.",
-            },
-        },
-        "required": [],
-    },
-}
-
-
-registry.register(
-    name="annotate_preview",
-    toolset="desktop_ui",
-    schema=ANNOTATE_PREVIEW_SCHEMA,
-    handler=lambda args, **kw: annotate_preview_tool(
-        action=args.get("action", "add"),
-        ref=args.get("ref"),
-        selector=args.get("selector"),
-        label=args.get("label"),
-        callback=kw.get("callback"),
-    ),
-    emoji="🔖",
-)

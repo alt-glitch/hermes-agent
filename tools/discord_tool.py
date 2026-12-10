@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from agent.secret_scope import get_secret
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -646,19 +646,3 @@ def _run_discord_action(action: str, valid_actions: dict[str, Any], tool_label: 
 discord_core = functools.partial(_run_discord_action, valid_actions=_CORE_ACTIONS, tool_label="discord")
 discord_admin_handler = functools.partial(
     _run_discord_action, valid_actions=_ADMIN_ACTIONS, tool_label="discord_admin")
-
-
-# Static (un-detected) schemas at import; the intent/config-filtered ones come from
-# get_dynamic_schema_core/admin via model_tools' dynamic schema overrides.
-for _name, _actions, _handler in (
-    ("discord", _CORE_ACTIONS, discord_core), ("discord_admin", _ADMIN_ACTIONS, discord_admin_handler),
-):
-    _static_schema = _build_schema(list(_actions), caps={"detected": False}, tool_name=_name)
-    assert _static_schema is not None
-    registry.register(
-        name=_name,
-        toolset=_name,
-        schema=_static_schema,
-        handler=lambda args, _h=_handler, **kw: _h(**{"action": "", **args}),
-        check_fn=check_discord_tool_requirements,
-        requires_env=["DISCORD_BOT_TOKEN"])

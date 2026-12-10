@@ -17,9 +17,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 import tools.image_generation_tool as ig
 from tools.image_generation_tool import (
     FAL_MODELS,
-    IMAGE_GENERATE_SCHEMA,
-    _build_dynamic_image_schema,
 )
+from tests._fixtures.tool_schemas import rendered, served
 
 
 class TestCatalogCapabilityCoverage(unittest.TestCase):
@@ -49,7 +48,7 @@ class TestDynamicParamGating(unittest.TestCase):
                           return_value=(model_id, FAL_MODELS[model_id])), \
              patch.object(ig, "_read_configured_image_provider",
                           return_value=None):
-            return _build_dynamic_image_schema()
+            return rendered("image_generate")
 
     def _t2i_only(self):
         return next(m for m, meta in FAL_MODELS.items()
@@ -96,7 +95,7 @@ class TestDynamicParamGating(unittest.TestCase):
              patch("agent.image_gen_registry.get_provider",
                    return_value=_Prov()), \
              patch("hermes_cli.plugins._ensure_plugins_discovered"):
-            schema = _build_dynamic_image_schema()
+            schema = rendered("image_generate")
         props = schema["parameters"]["properties"]
         self.assertEqual(sorted(props), ["aspect_ratio", "prompt"])
         self.assertNotIn("upscale", props)
@@ -110,7 +109,7 @@ class TestDynamicParamGating(unittest.TestCase):
                           return_value="nous"), \
              patch.object(ig, "_read_configured_image_model",
                           return_value="krea-2-medium"):
-            schema = _build_dynamic_image_schema()
+            schema = rendered("image_generate")
         props = schema["parameters"]["properties"]
         self.assertIn("image_url", props)
         self.assertEqual(
@@ -125,7 +124,7 @@ class TestDynamicParamGating(unittest.TestCase):
 
         with patch.object(ig, "_read_configured_image_provider", return_value="nous"), \
              patch.object(ig, "_read_configured_image_model", return_value="krea-2-medium"):
-            props = _build_dynamic_image_schema()["parameters"]["properties"]
+            props = rendered("image_generate")["parameters"]["properties"]
         declared = KreaImageGenProvider().capabilities()["creative_controls"]
         self.assertTrue(declared)
         self.assertLessEqual(set(declared), set(props))
@@ -136,7 +135,7 @@ class TestDynamicParamGating(unittest.TestCase):
         """A backend declaring source_image_role "style" gets the style wording; FAL keeps the edit wording."""
         with patch.object(ig, "_read_configured_image_provider", return_value="nous"), \
              patch.object(ig, "_read_configured_image_model", return_value="krea-2-medium"):
-            krea = _build_dynamic_image_schema()
+            krea = rendered("image_generate")
         fal = self._schema_for(self._edit_multi_ref())
         self.assertIs(krea["parameters"]["properties"]["image_url"], ig._STYLE_IMAGE_URL_PARAM)
         self.assertIs(fal["parameters"]["properties"]["image_url"], ig._IMAGE_URL_PARAM)
@@ -154,7 +153,7 @@ class TestDynamicParamGating(unittest.TestCase):
         home = Path(os.environ["HERMES_HOME"])
         home.mkdir(parents=True, exist_ok=True)
         (home / "config.yaml").write_text("image_gen:\n  provider: nous\n  model: krea-3\n")
-        props = _build_dynamic_image_schema()["parameters"]["properties"]
+        props = rendered("image_generate")["parameters"]["properties"]
         cap = KreaImageGenProvider().capabilities()["max_reference_images"]
         self.assertIs(props["image_url"], ig._IMAGE_URL_PARAM)
         self.assertEqual(props["reference_image_urls"]["maxItems"], cap)
@@ -164,7 +163,7 @@ class TestDynamicParamGating(unittest.TestCase):
     def test_static_schema_carries_no_capability_args(self):
         """The registration-time placeholder must stay minimal — dynamic
         overrides own the capability args (do-not-re-add guard)."""
-        props = IMAGE_GENERATE_SCHEMA["parameters"]["properties"]
+        props = served("image_generate")["parameters"]["properties"]
         self.assertEqual(sorted(props), ["aspect_ratio", "prompt"])
 
 

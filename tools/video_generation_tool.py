@@ -19,54 +19,11 @@ from agent.video_gen_provider import (
     DEFAULT_ASPECT_RATIO,
     DEFAULT_RESOLUTION,
     error_response)
-from tools.registry import registry, tool_error
+from tools.registry import tool_error
 
 logger = logging.getLogger(__name__)
 
 
-VIDEO_GENERATE_SCHEMA: dict[str, Any] = {
-    "name": "video_generate",
-    # Placeholder: description AND params are rebuilt at get_tool_definitions() time by
-    # _build_dynamic_video_schema() from capabilities() + the model's catalog entry. Optional
-    # args are advertised ONLY when honored; the handler accepts them regardless (replay compat).
-    "description": "(rebuilt at get_definitions() time — see _build_dynamic_video_schema)",
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "prompt": {
-                "type": "string",
-                "description": (
-                    "Text instruction describing the desired video, motion, "
-                    "subject, style, camera movement, etc."
-                ),
-            },
-            "duration": {
-                "type": "integer",
-                "description": (
-                    "Desired video duration in seconds. Providers clamp to "
-                    "their supported range. Omit for the provider default."
-                ),
-            },
-            "aspect_ratio": {
-                "type": "string",
-                "enum": list(COMMON_ASPECT_RATIOS),
-                "description": "Output aspect ratio.",
-                "default": DEFAULT_ASPECT_RATIO,
-            },
-            "resolution": {
-                "type": "string",
-                "enum": list(COMMON_RESOLUTIONS),
-                "description": "Output resolution.",
-                "default": DEFAULT_RESOLUTION,
-            },
-            # No ``model`` here: the backend/model is user configuration (``video_gen.model``), never an
-            # agent choice (#83080 ruling). Capability-gated args are added by _build_dynamic_video_schema; never statically.
-        },
-        # NOTE (schema diet, #95681): image_url / reference_image_urls / negative_prompt / audio / seed /
-        # upscale are added per-capability by _build_dynamic_video_schema.
-        "required": ["prompt"],
-    },
-}
 
 
 def _read_video_gen_key(key: str) -> Optional[str]:
@@ -286,10 +243,10 @@ def _provider_call(provider: Any, method: str, default: Any) -> Any:
         return default
 
 
-def _build_dynamic_video_schema() -> dict[str, Any]:
+def render_video_generate(fn: dict[str, Any], ctx=None) -> dict[str, Any]:
     """Description AND params from capabilities() + the model's catalog entry; enums and duration
     bounds tighten to the active model. Unadvertised args are still accepted (replay compat)."""
-    static_props = VIDEO_GENERATE_SCHEMA["parameters"]["properties"]
+    static_props = fn["parameters"]["properties"]
     parts: list[str] = [_GENERIC_DESCRIPTION]
     configured_model = _read_configured_video_model()
     provider = _resolve_active_provider()
@@ -297,7 +254,7 @@ def _build_dynamic_video_schema() -> dict[str, Any]:
         parts.append(
             "\nNo video backend is available. Calls will return an error "
             "until the user picks one via `hermes tools` → Video Generation.")
-        return _schema("\n".join(parts), {"prompt": static_props["prompt"]})
+        return {**fn, **_schema("\n".join(parts), {"prompt": static_props["prompt"]})}
     caps = _provider_call(provider, "capabilities", {})
     models = _provider_call(provider, "list_models", [])
     active_model = configured_model or provider.default_model()
@@ -362,20 +319,4 @@ def _build_dynamic_video_schema() -> dict[str, Any]:
             "- audio: native stereo audio is generated with every video "
             "(always on; no toggle) — describe the desired sound in the "
             "prompt")
-    return _schema("\n".join(parts), properties)
-
-
-registry.register(
-    name="video_generate",
-    toolset="video_gen",
-    schema=VIDEO_GENERATE_SCHEMA,
-    handler=_handle_video_generate,
-    check_fn=check_video_generation_requirements,
-    requires_env=[],
-    is_async=False,
-    emoji="🎬",
-    dynamic_schema_overrides=_build_dynamic_video_schema,
-    # ``operation``/``video_url`` are refused by the handler (edit/extend unsupported); the
-    # rest are advertised only for backends that support them.
-    compat_args=("operation", "video_url", "image_url", "reference_image_urls", "negative_prompt",
-                 "audio", "seed", "upscale"))
+    return {**fn, **_schema("\n".join(parts), properties)}

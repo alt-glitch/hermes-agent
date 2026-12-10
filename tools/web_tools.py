@@ -26,6 +26,7 @@ from tools.web_tools_extract import (
     _extract_safe_urls, _merge_in_order, _no_provider_error, _resolve_extract_provider, _result_entry,
     _strict_selection_error, _validate_extract_urls,
 )
+from tools.registry import tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -523,64 +524,3 @@ def check_web_api_key() -> bool:
 
 
 # ─── Registry ─────────────────────────────────────────────────────────────────
-from tools.registry import registry, tool_error
-
-WEB_SEARCH_SCHEMA = {
-    "name": "web_search",
-    "description": "Search the web: returns titles, URLs and snippets. Read pages with web_extract. The query is passed through to the configured backend, so operators such as site:domain, filetype:pdf, intitle:word, -term, and \"exact phrase\" may work when the backend supports them.",
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "query": {
-                "type": "string",
-                "description": "The search query to look up on the web. You may include backend-supported operators such as site:example.com, filetype:pdf, intitle:word, -term, or \"exact phrase\"."
-            },
-            "limit": {
-                "type": "integer",
-                "description": "Maximum number of results to return.",
-                "minimum": 1,
-                "maximum": 100,
-                "default": 5
-            }
-        },
-        "required": ["query"]
-    }
-}
-
-WEB_EXTRACT_SCHEMA = {
-    "name": "web_extract",
-    "description": "Extract content from web page URLs. Returns clean page content in markdown/text (no LLM summarization — fast). Also works with PDF URLs (arxiv papers, documents) — pass the PDF link directly. Pages within the char budget (default 15000) return whole; larger pages return a head+tail window with a footer telling you the full text's saved file path and the read_file call to page through the omitted middle. Inline images appear as [IMAGE: alt] placeholders; real image URLs are kept as links. If a URL fails, times out, or needs JS, login or clicks, use a browser tool instead.",
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "urls": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "List of URLs to extract content from",
-                "maxItems": 5
-            },
-            "char_limit": {
-                "type": "integer",
-                "description": "Optional per-page character budget sent back (default 15000). Pages larger than this are head+tail truncated with the full text stored to disk. Raise it when you need more of a long page inline.",
-                "minimum": 2000
-            }
-        },
-        "required": ["urls"]
-    }
-}
-
-registry.register(
-    name="web_search", toolset="web", schema=WEB_SEARCH_SCHEMA,
-    handler=lambda args, **kw: web_search_tool(args.get("query", ""), limit=args.get("limit", 5)),
-    check_fn=check_web_api_key, requires_env=_web_requires_env(), emoji="🔍",
-    max_result_size_chars=100_000,
-)
-registry.register(
-    name="web_extract", toolset="web", schema=WEB_EXTRACT_SCHEMA,
-    handler=lambda args, **kw: web_extract_tool(
-        args.get("urls", [])[:5] if isinstance(args.get("urls"), list) else [], "markdown",
-        char_limit=args.get("char_limit"),
-    ),
-    check_fn=check_web_api_key, requires_env=_web_requires_env(), is_async=True, emoji="📄",
-    max_result_size_chars=100_000,
-)

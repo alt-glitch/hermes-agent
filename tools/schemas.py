@@ -8,6 +8,7 @@ build, not at import.
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -18,7 +19,7 @@ from tools.spec import RenderCtx
 
 _MEMO_SECONDS = 30.0
 _MEMO_MAX = 8
-_memo: dict[tuple, tuple[float, list[dict[str, Any]]]] = {}
+_memo: dict[tuple, tuple[float, bytes]] = {}
 _memo_lock = threading.Lock()
 _plugins_discovered = False
 
@@ -65,21 +66,22 @@ def get_tool_definitions(enabled_toolsets: Optional[list[str]] = None, disabled_
     if not quiet_mode:
         built = surface.build(enabled_toolsets, disabled_toolsets, quiet=False, defer=defer)
         _last_resolved_tool_names = [t["function"]["name"] for t in built.reachable]
-        return list(built.tools)
+        return json.loads(built.wire)
     key = _memo_key(enabled_toolsets, disabled_toolsets, defer)
     now = time.monotonic()
     with _memo_lock:
         hit = _memo.get(key)
     if hit is None or now - hit[0] >= _MEMO_SECONDS:
         built = surface.build(enabled_toolsets, disabled_toolsets, quiet=True, defer=defer)
-        hit = (now, list(built.tools))
+        hit = (now, built.wire)
         _last_resolved_tool_names = [t["function"]["name"] for t in built.reachable]
         with _memo_lock:
             _memo.pop(key, None)
             while len(_memo) >= _MEMO_MAX:
                 _memo.pop(next(iter(_memo)))
             _memo[key] = hit
-    return list(hit[1])
+    # Decoded per call: callers append to and edit what they get, and the memo holds only bytes.
+    return json.loads(hit[1])
 
 
 def _clear_tool_defs_cache() -> None:

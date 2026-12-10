@@ -13,6 +13,7 @@ import datetime
 import threading
 import uuid
 from typing import Any, Dict, Optional
+from tools.registry import tool_error
 
 # Imported lazily by _load_fal_client() (~64 ms on every CLI cold start); a test-monkeypatched
 # value short-circuits the loader.
@@ -608,41 +609,7 @@ def check_image_generation_requirements() -> bool:
 
 
 # --- Registry ---
-from tools.registry import registry, tool_error
 
-IMAGE_GENERATE_SCHEMA: dict[str, Any] = {
-    "name": "image_generate",
-    # Placeholder: description AND params are rebuilt at get_tool_definitions() time by
-    # _build_dynamic_image_schema() from the active backend's capabilities. Edit-only args
-    # and upscale are advertised ONLY when supported; the handler accepts them regardless
-    # (replay compat + teaching errors).
-    "description": (
-        "Generate or edit images with the configured model. Edit/reference "
-        "capabilities are rendered at serving time."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "prompt": {
-                "type": "string",
-                "description": (
-                    "The text prompt describing the desired image (text-to-"
-                    "image) or the edit to apply (image-to-image). Be detailed "
-                    "and descriptive."
-                ),
-            },
-            "aspect_ratio": {
-                "type": "string",
-                "enum": list(VALID_ASPECT_RATIOS),
-                "description": "The aspect ratio of the generated image. 'landscape' is 16:9 wide, 'portrait' is 16:9 tall, 'square' is 1:1.",
-                "default": DEFAULT_ASPECT_RATIO,
-            },
-            # image_url / reference_image_urls / upscale are added per-capability; never statically.
-        },
-        # See #95681.
-        "required": ["prompt"],
-    },
-}
 
 
 # --- Plugin provider dispatch + managed-mode Krea routing ---
@@ -940,7 +907,7 @@ def _active_image_capabilities() -> dict[str, Any]:
     return info
 
 
-# Param snippets assembled per-capability by _build_dynamic_image_schema.
+# Param snippets assembled per-capability by render_image_generate.
 _IMAGE_URL_PARAM = {
     "type": "string",
     "description": (
@@ -1007,7 +974,7 @@ _UPSCALE_PARAM = {
 }
 
 
-def _build_dynamic_image_schema() -> dict[str, Any]:
+def render_image_generate(fn: dict[str, Any], ctx=None) -> dict[str, Any]:
     """Render description AND params from the active model's capabilities; args it cannot
     honor are NOT advertised (the handler still accepts them for replay compat)."""
     base_desc = (
@@ -1019,7 +986,7 @@ def _build_dynamic_image_schema() -> dict[str, Any]:
     info = _active_image_capabilities()
     max_refs = int(info.get("max_reference_images") or 0)
     can_edit = "image" in set(info.get("modalities") or ["text"])
-    static_props = IMAGE_GENERATE_SCHEMA["parameters"]["properties"]
+    static_props = fn["parameters"]["properties"]
     properties: dict[str, Any] = {
         "prompt": static_props["prompt"], "aspect_ratio": static_props["aspect_ratio"]}
     style_refs = info.get("source_image_role") == "style"
@@ -1055,15 +1022,5 @@ def _build_dynamic_image_schema() -> dict[str, Any]:
     for name in info.get("creative_controls") or []:
         if name in _CREATIVE_CONTROL_PARAMS:
             properties[name] = _CREATIVE_CONTROL_PARAMS[name]
-    return {"description": base_desc.format(lead=lead, edit_clause=edit_clause),
+    return {**fn, "description": base_desc.format(lead=lead, edit_clause=edit_clause),
             "parameters": {"type": "object", "properties": properties, "required": ["prompt"]}}
-
-
-registry.register(
-    name="image_generate", toolset="image_gen", schema=IMAGE_GENERATE_SCHEMA,
-    handler=_handle_image_generate, check_fn=check_image_generation_requirements, requires_env=[],
-    is_async=False,   # sync fal_client API to avoid "Event loop is closed" in gateway
-    emoji="🎨", dynamic_schema_overrides=_build_dynamic_image_schema,
-    # Advertised only for providers that support them, but always read by the handler.
-    compat_args=("image_url", "reference_image_urls", "upscale", *_CREATIVE_CONTROL_PARAMS),
-)

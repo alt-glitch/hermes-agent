@@ -9,8 +9,20 @@ from typing import Any, Mapping, Optional
 
 from tools.connectors.turn import CARD, LINK, SIDE
 
+# Why a hosted connector step could not run (the statuses tool_search and tool_describe report).
+SIGN_IN_EXPIRED = "sign_in_expired"
+UNREACHABLE = "unreachable"
+# No Nous identity yet: the first hosted manage_connections action creates one.
+NOT_SET_UP = "not_set_up"
+NOT_SET_UP_MESSAGE = ("Hosted connectors are not set up for this user yet. "
+                      "Call manage_connections to connect the app first; that sets them up.")
+
 __all__ = [
+    "NOT_SET_UP",
+    "NOT_SET_UP_MESSAGE",
     "SIDE_AGENT_HINT",
+    "SIGN_IN_EXPIRED",
+    "UNREACHABLE",
     "GatewayAuthError",
     "GatewayUnavailable",
     "IdempotencyConflict",
