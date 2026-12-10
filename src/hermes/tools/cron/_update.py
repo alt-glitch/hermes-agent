@@ -188,11 +188,7 @@ def _reschedule(c: Call, merged: dict[str, Any], u: Updates) -> None:
     if "schedule" in u:
         merged["schedule_display"] = u.get("schedule_display", merged.get("schedule_display"))
         if merged.get("state") != "paused" and schedule is not None:
-            nxt = _schedule.next_run(schedule, zone, c.now())
-            if nxt is None and schedule.kind == "once":
-                raise ValueError(f"Requested one-shot time {schedule.run_at} is more than "
-                                 f"{_schedule.ONESHOT_GRACE_SECONDS}s in the past and cannot be scheduled.")
-            merged["next_run_at"] = nxt
+            merged["next_run_at"] = _schedule.first_run(schedule, zone, c.now())
         merged.pop("quota_hold_until", None)
         merged.pop("quota_hold_cron_expr", None)
     elif "timezone" in u and merged.get("state") != "paused" and schedule is not None and \

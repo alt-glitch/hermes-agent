@@ -198,3 +198,12 @@ def next_run(schedule: Schedule, zone: tzinfo, now: datetime, last_run: datetime
                 return candidate.isoformat()
         wall = expr.next_after(wall)
     return None
+
+
+def first_run(schedule: Schedule, zone: tzinfo, now: datetime) -> str | None:
+    """`next_run`, refusing a one-shot outside the grace window: stored, it would never fire."""
+    nxt = next_run(schedule, zone, now)
+    if nxt is None and schedule.kind == "once":
+        raise ValueError(f"Requested one-shot time {schedule.run_at} is more than {ONESHOT_GRACE_SECONDS}s in the "
+                         "past and cannot be scheduled.")
+    return nxt

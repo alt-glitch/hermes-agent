@@ -12,11 +12,8 @@ from hermes.core.home import Home, InvalidProfileName, ProfileId, ProfileState
 MAX_GRACE_MINUTES = 24 * 60
 
 
-def optional_text(value: Any, *, strip_slash: bool = False) -> str | None:
-    if value is None:
-        return None
-    out = str(value).strip()
-    return (out.rstrip("/") if strip_slash else out) or None
+def optional_text(value: Any) -> str | None:
+    return None if value is None else str(value).strip() or None
 
 
 def str_list(items: Any) -> list[str]:

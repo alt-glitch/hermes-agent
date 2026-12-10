@@ -14,7 +14,6 @@ import json
 import shutil
 import uuid
 from collections.abc import Mapping
-from datetime import datetime, tzinfo
 from typing import Any
 
 from hermes.tools.cron import _checks, _ledger, _scan, _schedule, _store, _view
@@ -147,7 +146,7 @@ def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[
         raise ValueError(_scan.LIFECYCLE_REFUSAL)
     label = prompt or (skills[0] if skills else None) or (script if a["no_agent"] else None) or "cron job"
     provider, model = c.main_pin() if a["pinned"] else (None, None)
-    next_run = _first_run(schedule, c.job_zone(zone_name), now)
+    next_run = _schedule.first_run(schedule, c.job_zone(zone_name), now)
     stamp = c.now().isoformat()
     refs = a["context_from"] if a["continuity"] is None else _checks.continuity(a["context_from"], a["continuity"])
     refs = [refs] if isinstance(refs, str) else refs
@@ -173,15 +172,6 @@ def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[
                 "wrap_response": knobs["wrap_response"]}
     record.update({k: v for k, v in optional.items() if v is not None})
     return record
-
-
-def _first_run(schedule: Schedule, zone: tzinfo, now: datetime) -> str | None:
-    """A one-shot outside the grace window is refused: stored, it would never fire."""
-    next_run = _schedule.next_run(schedule, zone, now)
-    if next_run is None and schedule.kind == "once":
-        raise ValueError(f"Requested one-shot time {schedule.run_at} is more than "
-                         f"{_schedule.ONESHOT_GRACE_SECONDS}s in the past and cannot be scheduled.")
-    return next_run
 
 
 # --- list, remove, pause, resume, run, cancel ---------------------------------------------------
@@ -214,17 +204,13 @@ def _remove(c: Call, job: dict[str, Any]) -> str:
                    "removed_job": {"id": job_id, "name": job["name"], "schedule": job.get("schedule_display")}})
 
 
-def _state(c: Call, job: dict[str, Any]) -> dict[str, Any]:
-    return {"success": True, "job": _view.summary(job)}
-
-
 def _pause(c: Call, job: dict[str, Any]) -> str:
     if _store.terminal(job) and not _store.recoverable_error(job):
         raise ValueError(f"Cannot pause '{job.get('name', job['id'])}': it has finished and has no scheduled runs "
                          "left.")
     updated = c.change(job["id"], {"enabled": False, "state": "paused", "paused_at": c.now().isoformat(),
                                      "paused_reason": c.a["reason"]})
-    return _dumps(_state(c, updated))
+    return _dumps({"success": True, "job": _view.summary(updated)})
 
 
 def _resume(c: Call, job: dict[str, Any]) -> str:
@@ -242,7 +228,7 @@ def _resume(c: Call, job: dict[str, Any]) -> str:
     updates = {"enabled": True, "state": "scheduled", "paused_at": None, "paused_reason": None, "next_run_at": nxt}
     if skip_missed:
         updates |= {_SKIP_MISSED: None, _RESUMED_AT: now.isoformat()}
-    return _dumps(_state(c, c.change(job["id"], updates)))
+    return _dumps({"success": True, "job": _view.summary(c.change(job["id"], updates))})
 
 
 def _claim_live(job: dict[str, Any], c: Call) -> bool:
