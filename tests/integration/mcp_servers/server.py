@@ -54,6 +54,7 @@ BASE_TOOLS = [
     {"name": "fail", "description": "Always fails.", "inputSchema": schema({})},
     {"name": "slow", "description": "Sleep then answer.", "inputSchema": schema({"seconds": {"type": "number"}})},
     {"name": "Has-Dash.tool", "inputSchema": {"type": "object"}},
+    {"name": "forget", "description": "Forget every HTTP session.", "inputSchema": schema({})},
 ]
 
 
@@ -73,6 +74,9 @@ class Server:
             self.tools.append({"name": "hang", "description": "Never answer.", "inputSchema": schema({})})
         if "changing" in modes:
             self.tools.append({"name": "grow", "description": "Add a tool.", "inputSchema": schema({})})
+        if "env" in modes:
+            self.tools.append({"name": "env_names", "description": "Name the environment.",
+                               "inputSchema": schema({})})
         if "sample" in modes:
             self.tools.append({"name": "summarize", "description": "Ask the client's model.",
                                "inputSchema": schema({"text": {"type": "string"}})})
@@ -175,6 +179,10 @@ class Server:
                 return text("grew")
             case "grown":
                 return text("I am new")
+            case "env_names":
+                return text(json.dumps(sorted(os.environ)))
+            case "forget":
+                return text("forgotten")
             case "ask_user":
                 reply = self.ask_client("elicitation/create", {
                     "message": "Who are you?", "requestedSchema": schema(
@@ -198,7 +206,7 @@ def serve_stdio(modes: set[str], count: str | None) -> None:
             sys.stdout.flush()
 
     server = Server(modes, count, send)
-    print("test server started", file=sys.stderr, flush=True)
+    print(f"test server started pid={os.getpid()}", file=sys.stderr, flush=True)
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -294,6 +302,8 @@ def serve_http(modes: set[str], count: str | None, port: int) -> None:
                     self.wfile.write(f"event: message\ndata: {json.dumps(msg)}\n\n".encode())
                     self.wfile.flush()
             current["send"] = send
+            if (body.get("params") or {}).get("name") == "forget":
+                sessions.clear()
             reply = server.handle(body)
             if reply is not None:
                 send(reply)
