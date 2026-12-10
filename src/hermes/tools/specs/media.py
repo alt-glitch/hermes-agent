@@ -60,8 +60,10 @@ def render_text_to_speech(fn: dict[str, Any], rctx: RenderContext) -> dict[str, 
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("image_generate", "image_gen", s["image_generate"], available=f"{_M}:image_generation_available",
+        ToolSpec("image_generate", "image_gen", s["image_generate"], handler="hermes.tools.media.image:image_generate",
+                 available=f"{_M}:image_generation_available",
                  parallel_safe=True),
-        ToolSpec("text_to_speech", "tts", s["text_to_speech"], available=f"{_M}:tts_available",
+        ToolSpec("text_to_speech", "tts", s["text_to_speech"], handler="hermes.tools.media.tts:text_to_speech",
+                 available=f"{_M}:tts_available",
                  render=f"{_M}:render_text_to_speech"),
     )

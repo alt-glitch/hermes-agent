@@ -33,6 +33,7 @@ def vision_available(ctx: SurfaceContext) -> bool:
 
 def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("vision_analyze", "vision", s["vision_analyze"], available=f"{_M}:vision_available",
+        ToolSpec("vision_analyze", "vision", s["vision_analyze"], handler="hermes.tools.vision:vision_analyze",
+                 available=f"{_M}:vision_available",
                  parallel_safe=True),
     )
