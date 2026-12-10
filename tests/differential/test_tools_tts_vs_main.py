@@ -22,9 +22,9 @@ from typing import Any
 
 import pytest
 from main_tree import launcher, requires_main
+from tests.integration.test_tools_tts import StandIn, audio, context, needs_ffmpeg
 
 from hermes.tools.media.tts import spoken_text
-from tests.integration.test_tools_tts import StandIn, audio, context, needs_ffmpeg
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main, needs_ffmpeg]
 
