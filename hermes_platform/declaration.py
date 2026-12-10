@@ -5,23 +5,18 @@ from __future__ import annotations
 import re
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional, cast
 
-from hermes_platform.resolver.app import LOCATION_KINDS, AppDef, AppLocation
+from hermes_platform.resolver.app import LOCATION_KINDS, AppDef, AppLocation, VersionKind
 
 __all__ = [
     "KEY_NAME_RE",
-    "AppSpec",
     "Declaration",
     "DeclarationError",
-    "RequiresSpec",
-    "clear",
     "gpu_label",
     "location_is_rooted",
     "lookup",
-    "parse_app",
     "parse_declaration",
-    "parse_requires",
     "register",
     "unregister",
 ]
@@ -52,7 +47,7 @@ class RequiresSpec:
 
 @dataclass(frozen=True)
 class Declaration:
-    """A parsed declaration; satisfies ``hermes_platform.resolver.availability._HasRequirements``."""
+    """A parsed declaration: what ``hermes_platform.resolver.availability`` judges."""
 
     name: str
     app: Optional[AppSpec]
@@ -200,7 +195,7 @@ def _parse_app_os(where: str, name: str, osf: str, raw: Any) -> AppDef:
             raise DeclarationError(f"{where}: app.{osf}.liveness.{key_name} must be a simple key name")
     return AppDef(
         app_id=name, os_family=osf, presence=presence, locations=locations,
-        version_kind=vkind, version_arg=varg,
+        version_kind=cast(VersionKind, vkind), version_arg=varg,
         liveness_kind=lkind, liveness_path=lpath.strip(),
         liveness_pid_key=str(liveness.get("pid_key") or "pid"),
         liveness_url_key=str(liveness.get("url_key") or "http"),
@@ -209,7 +204,7 @@ def _parse_app_os(where: str, name: str, osf: str, raw: Any) -> AppDef:
     )
 
 
-def parse_app(raw: Any, *, name: str, where: str) -> Optional[AppSpec]:
+def _parse_app(raw: Any, *, name: str, where: str) -> Optional[AppSpec]:
     """Parse the ``app:`` block (already-decoded mapping, not YAML text) into an ``AppSpec``."""
     if raw is None:
         return None
@@ -222,7 +217,7 @@ def parse_app(raw: Any, *, name: str, where: str) -> Optional[AppSpec]:
     return AppSpec(per_os={osf: _parse_app_os(where, name, osf, raw[osf]) for osf in raw})
 
 
-def parse_requires(raw: Any, app: Optional[AppSpec], *, where: str) -> RequiresSpec:
+def _parse_requires(raw: Any, app: Optional[AppSpec], *, where: str) -> RequiresSpec:
     """Parse the ``requires:`` block; needs the parsed ``app`` to cross-check version policy."""
     if raw is None:
         return RequiresSpec()
@@ -257,8 +252,8 @@ def parse_requires(raw: Any, app: Optional[AppSpec], *, where: str) -> RequiresS
 
 def parse_declaration(name: str, raw_app: Any, raw_requires: Any, *, where: str) -> Declaration:
     """Parse both blocks of one declaration. ``where`` is the human label in error messages."""
-    app = parse_app(raw_app, name=name, where=where)
-    return Declaration(name=name, app=app, requires=parse_requires(raw_requires, app, where=where))
+    app = _parse_app(raw_app, name=name, where=where)
+    return Declaration(name=name, app=app, requires=_parse_requires(raw_requires, app, where=where))
 
 
 _REGISTRY: dict[str, Declaration] = {}
@@ -289,10 +284,3 @@ def lookup(server_name: str) -> Optional[Declaration]:
     """Return the declaration registered for *server_name*, if any."""
     with _REGISTRY_LOCK:
         return _REGISTRY.get(server_name)
-
-
-def clear() -> None:
-    """Drop every registration."""
-    with _REGISTRY_LOCK:
-        _REGISTRY.clear()
-    _changed()

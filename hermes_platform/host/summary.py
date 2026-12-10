@@ -1,6 +1,6 @@
 """One summary of this machine and its OS account, for the desktop first-run onboarding.
 
-Hardware facts come from ``hermes_platform.host``. Account facts (full name, locale) come from OS
+Hardware facts come from ``hermes_platform.host.facts``. Account facts (full name, locale) come from OS
 user records through ``pwd`` or Win32/CoreFoundation calls, never from environment variables such
 as HOME or LANG, and never from a subprocess or the network. They describe the machine that runs
 the Hermes backend; when the desktop app drives a remote backend, that is not the user's laptop.
@@ -14,8 +14,9 @@ import platform
 import re
 import sys
 
+from hermes_core.platform import is_container, is_wsl, read_host_text
 from hermes_platform.host import facts as host
-from hermes_platform.host import products, runtime
+from hermes_platform.host import products
 
 # Generic account names that are not a person's name.
 _NON_NAMES = frozenset({
@@ -37,6 +38,8 @@ def _posix_account() -> tuple[str, str]:
 
 def _windows_account() -> tuple[str, str]:
     """Return (login, display name) from Win32 account APIs."""
+    if sys.platform != "win32":
+        return "", ""
     import ctypes
     from ctypes import wintypes
 
@@ -100,6 +103,8 @@ def _darwin_locale() -> str:
 
 
 def _windows_locale() -> str:
+    if sys.platform != "win32":
+        return ""
     import ctypes
 
     buffer = ctypes.create_unicode_buffer(85)
@@ -109,14 +114,10 @@ def _windows_locale() -> str:
 def _linux_locale() -> str:
     """System locale from its config file; the shell's LANG is deliberately not read."""
     for path in ("/etc/locale.conf", "/etc/default/locale"):
-        try:
-            with open(path, encoding="utf-8-sig") as handle:
-                for line in handle:
-                    key, _, value = line.strip().partition("=")
-                    if key == "LANG" and value:
-                        return value.strip("\"'").split(".", 1)[0].replace("_", "-")
-        except OSError:
-            continue
+        for line in read_host_text(path).splitlines():
+            key, _, value = line.strip().partition("=")
+            if key == "LANG" and value:
+                return value.strip("\"'").split(".", 1)[0].replace("_", "-")
     return ""
 
 
@@ -170,8 +171,8 @@ def summary() -> dict:
         "ram_gb": round(ram / 2**30) if ram else None,
         "gpu_class": None if gpu == "unknown" else gpu,
         "vendor": host.cpu_vendor(),
-        "wsl": runtime.is_wsl(),
-        "container": runtime.is_container(),
+        "wsl": is_wsl(),
+        "container": is_container(),
     }
     return {
         "machine": {key: value for key, value in machine.items() if value not in (None, "")},
