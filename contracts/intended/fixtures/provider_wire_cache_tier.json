@@ -1,0 +1,8490 @@
+{
+ "one_hour_requests": {
+  "anthropic": {
+   "api_mode": "anthropic_messages",
+   "base_url": "https://api.anthropic.com",
+   "model": "claude-opus-5.5",
+   "provider": "anthropic",
+   "unset": {
+    "max_tokens": 128000,
+    "messages": [
+     {
+      "content": "list files",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "command": "ls"
+        },
+        "name": "terminal",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "content": "a.txt\nb.txt",
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       },
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "thanks, now summarize",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-opus-5-5",
+    "system": "You are a test agent.",
+    "tool_choice": {
+     "type": "auto"
+    },
+    "tools": [
+     {
+      "cache_control": {
+       "ttl": "1h",
+       "type": "ephemeral"
+      },
+      "description": "Run a shell command.",
+      "input_schema": {
+       "properties": {
+        "command": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "command"
+       ],
+       "type": "object"
+      },
+      "name": "terminal"
+     }
+    ]
+   }
+  },
+  "minimax": {
+   "api_mode": "anthropic_messages",
+   "base_url": "https://api.minimax.io/anthropic",
+   "model": "MiniMax-M2",
+   "provider": "minimax",
+   "unset": {
+    "max_tokens": 131072,
+    "messages": [
+     {
+      "content": "list files",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "id": "call_1",
+        "input": {
+         "command": "ls"
+        },
+        "name": "terminal",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "content": "a.txt\nb.txt",
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       },
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "thanks, now summarize",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "MiniMax-M2",
+    "system": [
+     {
+      "cache_control": {
+       "ttl": "1h",
+       "type": "ephemeral"
+      },
+      "text": "You are a test agent.",
+      "type": "text"
+     }
+    ],
+    "tool_choice": {
+     "type": "auto"
+    },
+    "tools": [
+     {
+      "description": "Run a shell command.",
+      "input_schema": {
+       "properties": {
+        "command": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "command"
+       ],
+       "type": "object"
+      },
+      "name": "terminal"
+     }
+    ]
+   }
+  },
+  "nous-claude": {
+   "api_mode": "chat_completions",
+   "base_url": "https://inference-api.nousresearch.com/v1",
+   "model": "anthropic/claude-opus-5.5",
+   "provider": "nous",
+   "unset": {
+    "extra_body": {
+     "reasoning": {
+      "effort": "medium",
+      "enabled": true
+     },
+     "session_id": "wire-snapshot",
+     "tags": [
+      "product=hermes-agent",
+      "client=hermes-client-v<VERSION>",
+      "conversation=wire-snapshot"
+     ]
+    },
+    "messages": [
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "You are a test agent.",
+        "type": "text"
+       }
+      ],
+      "role": "system"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "list files",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": "",
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"command\": \"ls\"}",
+         "name": "terminal"
+        },
+        "id": "call_1",
+        "type": "function"
+       }
+      ]
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "a.txt\nb.txt",
+        "type": "text"
+       }
+      ],
+      "role": "tool",
+      "tool_call_id": "call_1"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "thanks, now summarize",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "anthropic/claude-opus-5.5",
+    "timeout": 1800.0,
+    "tools": [
+     {
+      "function": {
+       "description": "Run a shell command.",
+       "name": "terminal",
+       "parameters": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
+       }
+      },
+      "type": "function"
+     }
+    ]
+   }
+  },
+  "openrouter-claude": {
+   "api_mode": "chat_completions",
+   "base_url": "https://openrouter.ai/api/v1",
+   "model": "anthropic/claude-opus-5.5",
+   "provider": "openrouter",
+   "unset": {
+    "extra_body": {
+     "session_id": "wire-snapshot"
+    },
+    "messages": [
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "You are a test agent.",
+        "type": "text"
+       }
+      ],
+      "role": "system"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "list files",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": "",
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"command\": \"ls\"}",
+         "name": "terminal"
+        },
+        "id": "call_1",
+        "type": "function"
+       }
+      ]
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "a.txt\nb.txt",
+        "type": "text"
+       }
+      ],
+      "role": "tool",
+      "tool_call_id": "call_1"
+     },
+     {
+      "content": [
+       {
+        "cache_control": {
+         "ttl": "1h",
+         "type": "ephemeral"
+        },
+        "text": "thanks, now summarize",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "anthropic/claude-opus-5.5",
+    "timeout": 1800.0,
+    "tools": [
+     {
+      "function": {
+       "description": "Run a shell command.",
+       "name": "terminal",
+       "parameters": {
+        "properties": {
+         "command": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "command"
+        ],
+        "type": "object"
+       }
+      },
+      "type": "function"
+     }
+    ]
+   }
+  }
+ },
+ "sessions": [
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "auto-cli-60-60-60-hit",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "auto-cli-60-60-60-cold",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "auto-cli-240-299-301-hit",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "auto-cli-240-299-301-cold",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "auto-cli-301-30-30-hit",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "auto-cli-301-30-30-cold",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "auto-cli-600-10-4000-hit",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "auto-cli-600-10-4000-cold",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "auto-cli-299-300-299-hit",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "auto-cli-299-300-299-cold",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "auto-cli-304-305-10-hit",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "auto-cli-304-305-10-cold",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "auto-cli-305-4000-10-hit",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "auto-cli-305-4000-10-cold",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "auto-telegram-60-60-60-hit",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "auto-telegram-60-60-60-cold",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "auto-telegram-240-299-301-hit",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "auto-telegram-240-299-301-cold",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "auto-telegram-301-30-30-hit",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "auto-telegram-301-30-30-cold",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "auto-telegram-600-10-4000-hit",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "auto-telegram-600-10-4000-cold",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "auto-telegram-299-300-299-hit",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "auto-telegram-299-300-299-cold",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "auto-telegram-304-305-10-hit",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "auto-telegram-304-305-10-cold",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "auto-telegram-305-4000-10-hit",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "auto-telegram-305-4000-10-cold",
+   "setting": "auto",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "auto-cron-60-60-60-hit",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "auto-cron-60-60-60-cold",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "auto-cron-240-299-301-hit",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "auto-cron-240-299-301-cold",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "auto-cron-301-30-30-hit",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "auto-cron-301-30-30-cold",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "auto-cron-600-10-4000-hit",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "auto-cron-600-10-4000-cold",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "auto-cron-299-300-299-hit",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "auto-cron-299-300-299-cold",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "auto-cron-304-305-10-hit",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "auto-cron-304-305-10-cold",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "auto-cron-305-4000-10-hit",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "auto-cron-305-4000-10-cold",
+   "setting": "auto",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "auto-subagent-60-60-60-hit",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "auto-subagent-60-60-60-cold",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "auto-subagent-240-299-301-hit",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "auto-subagent-240-299-301-cold",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "auto-subagent-301-30-30-hit",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "auto-subagent-301-30-30-cold",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "auto-subagent-600-10-4000-hit",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "auto-subagent-600-10-4000-cold",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "auto-subagent-299-300-299-hit",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "auto-subagent-299-300-299-cold",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "auto-subagent-304-305-10-hit",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "auto-subagent-304-305-10-cold",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "auto-subagent-305-4000-10-hit",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "auto-subagent-305-4000-10-cold",
+   "setting": "auto",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "5m-cli-60-60-60-hit",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "5m-cli-60-60-60-cold",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "5m-cli-240-299-301-hit",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "5m-cli-240-299-301-cold",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "5m-cli-301-30-30-hit",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "5m-cli-301-30-30-cold",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "5m-cli-600-10-4000-hit",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "5m-cli-600-10-4000-cold",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "5m-cli-299-300-299-hit",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "5m-cli-299-300-299-cold",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "5m-cli-304-305-10-hit",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "5m-cli-304-305-10-cold",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "5m-cli-305-4000-10-hit",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "5m-cli-305-4000-10-cold",
+   "setting": "5m",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "5m-telegram-60-60-60-hit",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "5m-telegram-60-60-60-cold",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "5m-telegram-240-299-301-hit",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "5m-telegram-240-299-301-cold",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "5m-telegram-301-30-30-hit",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "5m-telegram-301-30-30-cold",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "5m-telegram-600-10-4000-hit",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "5m-telegram-600-10-4000-cold",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "5m-telegram-299-300-299-hit",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "5m-telegram-299-300-299-cold",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "5m-telegram-304-305-10-hit",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "5m-telegram-304-305-10-cold",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "5m-telegram-305-4000-10-hit",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "5m-telegram-305-4000-10-cold",
+   "setting": "5m",
+   "source": "telegram",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "5m-cron-60-60-60-hit",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "5m-cron-60-60-60-cold",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "5m-cron-240-299-301-hit",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "5m-cron-240-299-301-cold",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "5m-cron-301-30-30-hit",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "5m-cron-301-30-30-cold",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "5m-cron-600-10-4000-hit",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "5m-cron-600-10-4000-cold",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "5m-cron-299-300-299-hit",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "5m-cron-299-300-299-cold",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "5m-cron-304-305-10-hit",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "5m-cron-304-305-10-cold",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "5m-cron-305-4000-10-hit",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "5m-cron-305-4000-10-cold",
+   "setting": "5m",
+   "source": "cron",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "5m-subagent-60-60-60-hit",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "5m-subagent-60-60-60-cold",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "5m-subagent-240-299-301-hit",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "5m-subagent-240-299-301-cold",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "5m-subagent-301-30-30-hit",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "5m-subagent-301-30-30-cold",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "5m-subagent-600-10-4000-hit",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "5m-subagent-600-10-4000-cold",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "5m-subagent-299-300-299-hit",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "5m-subagent-299-300-299-cold",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "5m-subagent-304-305-10-hit",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "5m-subagent-304-305-10-cold",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "5m-subagent-305-4000-10-hit",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "5m-subagent-305-4000-10-cold",
+   "setting": "5m",
+   "source": "subagent",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "1h-cli-60-60-60-hit",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "1h-cli-60-60-60-cold",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "1h-cli-240-299-301-hit",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "1h-cli-240-299-301-cold",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "1h-cli-301-30-30-hit",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "1h-cli-301-30-30-cold",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "1h-cli-600-10-4000-hit",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "1h-cli-600-10-4000-cold",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "1h-cli-299-300-299-hit",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "1h-cli-299-300-299-cold",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "1h-cli-304-305-10-hit",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "1h-cli-304-305-10-cold",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "1h-cli-305-4000-10-hit",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "1h-cli-305-4000-10-cold",
+   "setting": "1h",
+   "source": "cli",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "1h-telegram-60-60-60-hit",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "1h-telegram-60-60-60-cold",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "1h-telegram-240-299-301-hit",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "1h-telegram-240-299-301-cold",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "1h-telegram-301-30-30-hit",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "1h-telegram-301-30-30-cold",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "1h-telegram-600-10-4000-hit",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "1h-telegram-600-10-4000-cold",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "1h-telegram-299-300-299-hit",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "1h-telegram-299-300-299-cold",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "1h-telegram-304-305-10-hit",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "1h-telegram-304-305-10-cold",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "1h-telegram-305-4000-10-hit",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "1h-telegram-305-4000-10-cold",
+   "setting": "1h",
+   "source": "telegram",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "1h-cron-60-60-60-hit",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "1h-cron-60-60-60-cold",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "1h-cron-240-299-301-hit",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "1h-cron-240-299-301-cold",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "1h-cron-301-30-30-hit",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "1h-cron-301-30-30-cold",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "1h-cron-600-10-4000-hit",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "1h-cron-600-10-4000-cold",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "1h-cron-299-300-299-hit",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "1h-cron-299-300-299-cold",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "1h-cron-304-305-10-hit",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "1h-cron-304-305-10-cold",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "1h-cron-305-4000-10-hit",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "1h-cron-305-4000-10-cold",
+   "setting": "1h",
+   "source": "cron",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "1h-subagent-60-60-60-hit",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000060
+    ],
+    [
+     "reply",
+     1800000065,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000120
+    ],
+    [
+     "reply",
+     1800000125,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000180
+    ]
+   ],
+   "name": "1h-subagent-60-60-60-cold",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "1h-subagent-240-299-301-hit",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000240
+    ],
+    [
+     "reply",
+     1800000245,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000539
+    ],
+    [
+     "reply",
+     1800000544,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000840
+    ]
+   ],
+   "name": "1h-subagent-240-299-301-cold",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "1h-subagent-301-30-30-hit",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000301
+    ],
+    [
+     "reply",
+     1800000306,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000331
+    ],
+    [
+     "reply",
+     1800000336,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000361
+    ]
+   ],
+   "name": "1h-subagent-301-30-30-cold",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "1h-subagent-600-10-4000-hit",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000600
+    ],
+    [
+     "reply",
+     1800000605,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000610
+    ],
+    [
+     "reply",
+     1800000615,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004610
+    ]
+   ],
+   "name": "1h-subagent-600-10-4000-cold",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "1h-subagent-299-300-299-hit",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000299
+    ],
+    [
+     "reply",
+     1800000304,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000599
+    ],
+    [
+     "reply",
+     1800000604,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000898
+    ]
+   ],
+   "name": "1h-subagent-299-300-299-cold",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "1h-subagent-304-305-10-hit",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000304
+    ],
+    [
+     "reply",
+     1800000309,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000609
+    ],
+    [
+     "reply",
+     1800000614,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000619
+    ]
+   ],
+   "name": "1h-subagent-304-305-10-cold",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     119997,
+     0
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "1h-subagent-305-4000-10-hit",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800000305
+    ],
+    [
+     "reply",
+     1800000310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004305
+    ],
+    [
+     "reply",
+     1800004310,
+     0,
+     119950
+    ],
+    [
+     "user",
+     1800004315
+    ]
+   ],
+   "name": "1h-subagent-305-4000-10-cold",
+   "setting": "1h",
+   "source": "subagent",
+   "tiers": [
+    "1h",
+    "1h",
+    "1h",
+    "1h",
+    "1h"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "user",
+     1800000900
+    ]
+   ],
+   "name": "auto-cli-no-reply-then-long-gap",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m"
+   ]
+  },
+  {
+   "events": [
+    [
+     "user",
+     1800000000
+    ],
+    [
+     "reply",
+     1800000005,
+     0,
+     0
+    ],
+    [
+     "user",
+     1800000900
+    ]
+   ],
+   "name": "auto-cli-reply-touched-nothing",
+   "setting": "auto",
+   "source": "cli",
+   "tiers": [
+    "5m",
+    "5m",
+    "5m"
+   ]
+  }
+ ]
+}

@@ -12,12 +12,23 @@
 - `errors` + `errors.toml`: why a call failed (`Reason`) and the recovery ladder (`Action`s), one table.
 - `fallback`: fallback chains and side-task routes read from config into `RouteRequest`s.
 - `metadata` + `models.toml`: context windows as data.
+- `cache_tier`: the prompt-cache tier (5m / 1h under `auto`), the marker TTL per route, the keep-alive plan.
 - `cancel`: `Cancel`, the stop signal a caller sets from any thread.
 - `types`: `Route`, `ChatRequest`, `HttpRequest`, `AssistantTurn`, `ToolCall`, `Usage`, deltas.
 """
 
 from hermes.model._catalog import Provider, providers
 from hermes.model._reasoning import Reasoning, parse_reasoning
+from hermes.model.cache_tier import (
+    CacheTier,
+    KeepAlive,
+    keepalive_delay,
+    keepalive_request,
+    marker_ttl,
+    next_tier,
+    start_tier,
+    touched,
+)
 from hermes.model.cancel import Cancel, Cancelled
 from hermes.model.client import complete
 from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
@@ -50,6 +61,7 @@ __all__ = [
     "AssistantTurn",
     "AuthSnapshot",
     "AuthStore",
+    "CacheTier",
     "Cancel",
     "Cancelled",
     "ChatRequest",
@@ -58,6 +70,7 @@ __all__ = [
     "Delta",
     "Finish",
     "HttpRequest",
+    "KeepAlive",
     "ModelError",
     "Provider",
     "Purpose",
@@ -82,9 +95,15 @@ __all__ = [
     "context_window",
     "dropped_entries",
     "fallback_chain",
+    "keepalive_delay",
+    "keepalive_request",
+    "marker_ttl",
+    "next_tier",
     "parse_reasoning",
     "providers",
     "repair",
     "resolve",
     "scoped_chain",
+    "start_tier",
+    "touched",
 ]
