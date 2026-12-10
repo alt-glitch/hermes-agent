@@ -121,8 +121,9 @@ def _acquire_call_server(server_name: str, tool_timeout: float):
     lifecycle = server.lifecycle if server is not None else None
     coming = lifecycle is not None and (lifecycle.state is State.CONNECTING or lifecycle.accepts(Wake.ON_DEMAND))
     if coming:
+        since = lifecycle.changes
         _loop.wake(server, Wake.ON_DEMAND)
-        if _loop._wait_for_server_session_ready(server, timeout=min(5.0, float(tool_timeout or 5.0))):
+        if _loop._wait_for_server_session_ready(server, timeout=min(5.0, float(tool_timeout or 5.0)), since=since):
             return server, None
     _models._bump_server_error(server_name)
     if coming:
@@ -148,7 +149,7 @@ def _lookup_reconnectable_server(server_name: str, require_loop: bool = False):
 
 def _retry_once(server_name: str, retry_call, op_description: str, what: str):
     """Re-run ``retry_call`` after a recovery step. Returns the result when the RPC completed
-    (an application error is still the tool's real answer, and still a breaker strike per #10447);
+    (an application error is still the tool's real answer, and still a breaker strike);
     None when the retry raised (caller falls through)."""
     try:
         result = retry_call()
@@ -227,11 +228,8 @@ def _handle_session_expired_and_retry(server_name: str, exc: BaseException, retr
     """Transport reconnect + one retry on session expiry; None to fall through. Skips
     ``handle_401``: the token is valid, only the server-side session is stale.
 
-    Unlike :func:`_handle_auth_error_and_retry`, this does **not** call the OAuth manager's ``handle_401`` —
-    the access token is still valid, only the server-side session state is stale. Setting
-    ``_reconnect_event`` causes the server task's lifecycle loop to tear down the current
-    ``streamablehttp_client`` + ``ClientSession`` and rebuild them, reusing the existing OAuth provider
-    instance. See #13383.
+    An EXPLICIT wake makes the server's run loop tear down the current transport and session and
+    rebuild them, reusing the OAuth provider.
 
     At-most-once for writes: a session-expired shape can be synthesized by a proxy AFTER the upstream
     executed the request, and the transport errors this classifier also matches (``ClosedResourceError``,
@@ -340,7 +338,7 @@ def _close_unscheduled(made: list) -> None:
 def _run_admitted(server_name: str, server: Any, call, tool_timeout: float):
     """Run coroutine function *call* on the MCP loop. On another profile's connection the current
     profile was admitted under one identity: compared on the loop right before the RPC starts, so
-    an owner reconnect with other resolved inputs never serves this profile's call (#133722). A
+    an owner reconnect with other resolved inputs never serves this profile's call. A
     mismatch drops the adoption; the next discovery pass re-adopts on a match or connects this
     profile's own server."""
     admission = _foreign_admission(server_name, server)
@@ -550,8 +548,8 @@ def _error_result_text(result) -> str:
 
 def _render_content_blocks(result, server_name: str) -> tuple[str, int, list[str]]:
     """Text passes through; image/audio blocks are cached (MEDIA: tags); resource blocks are
-    materialized rather than silently dropped; unsupported blocks become an inline drop notice
-    (kimi-code#3227). Returns ``(text, usable_parts, image_paths)``: ``usable_parts`` counts REAL
+    materialized rather than silently dropped; unsupported blocks become an inline drop notice.
+    Returns ``(text, usable_parts, image_paths)``: ``usable_parts`` counts REAL
     rendered blocks (whitespace-only text and drop notices excluded) for the structuredContent
     arbitration; ``image_paths`` are the files THIS call's image blocks were cached to — never
     parsed back out of the text, where a server-written ``MEDIA:`` line could name any local file."""
@@ -599,7 +597,7 @@ def _content_dual_emits_structured(result, structured) -> bool:
     order and ``ensure_ascii`` escaping do not matter; checked per block because the spec puts the
     copy in *a* block and a server may add a status line next to it. Deterministic equality, not a
     richness heuristic: a prose summary or a reorganised rendering fails it and keeps its
-    ``structuredContent`` (#115430)."""
+    ``structuredContent``."""
     return any(_text_is_value(text, structured) for text in _text_blocks(result))
 
 
@@ -654,8 +652,8 @@ def _render_call_tool_result(result, server_name: str, image_paths: Optional[lis
     call's image blocks were cached to). ``content`` and ``structuredContent`` are both
     forwarded, except that a ``structuredContent`` whose JSON also sits verbatim in a text block
     (the spec's backwards-compat dual-emit; compared as parsed JSON) is dropped, because that copy
-    would reach the model twice (kimi-code#3234). Any other usable text — a status line, a prose
-    summary, a reorganised rendering — keeps ``structuredContent`` alongside it (#115430): the
+    would reach the model twice. Any other usable text — a status line, a prose
+    summary, a reorganised rendering — keeps ``structuredContent`` alongside it: the
     earlier "content wins whenever it rendered anything" rule irreversibly lost servers whose
     data lived only in ``structuredContent``, while the residual duplicate for a faithful
     reorganisation costs only tokens, so data-preservation wins. No richness or size heuristic is
@@ -1677,7 +1675,7 @@ def _register_from_cache_sync(name: str, config: dict, entry: dict) -> list[str]
     through ``_ensure_lazy_server_connected``). Trust metadata is recorded first so the
     call-time gate is identical for live and cached registrations.
 
-    Lazy startup (#56832, design by Vansh5632): tools appear in the registry immediately; the first real
+    Lazy startup: tools appear in the registry immediately; the first real
     call routes through ``_get_connected_server_for_call`` → ``_ensure_lazy_server_connected``.
     """
     from tools.mcp.schema import config_fingerprint, tools_from_cache_entry, utility_tools_from_cache_entry

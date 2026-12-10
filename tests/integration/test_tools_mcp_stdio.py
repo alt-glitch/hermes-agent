@@ -29,7 +29,8 @@ def _clean_mcp():
 
 
 def _call(name: str, args: dict | None = None) -> dict:
-    return json.loads(registry.dispatch(name, args or {}))
+    raw = registry.dispatch(name, args or {})
+    return raw if isinstance(raw, dict) else json.loads(raw)
 
 
 def _pid_answer() -> str | None:

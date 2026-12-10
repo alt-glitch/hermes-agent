@@ -9,7 +9,6 @@ import json
 import logging
 import math
 import os
-import random
 import re
 import threading
 import time
@@ -83,12 +82,7 @@ _MCP_LOG_LEVEL_MAP = {
     "emergency": logging.CRITICAL,
 }
 _DEFAULT_CONNECT_TIMEOUT = 60
-_MAX_RECONNECT_RETRIES = 5
-_MAX_INITIAL_CONNECT_RETRIES = 3
-_MAX_BACKOFF_SECONDS = 60
 _RECYCLED_RECONNECT_TIMEOUT = 15.0
-_PARKED_RETRY_INTERVAL = 300
-_PARKED_PROBE_BACKOFF_MAX = 3600
 _STDIO_RESPAWN_WAIT_SEC = 15.0
 _DEFAULT_KEEPALIVE_INTERVAL = 180
 _MIN_KEEPALIVE_INTERVAL = 5
@@ -154,7 +148,6 @@ def _server_visible_in_scope(key, scope: Optional[str]) -> bool:
 
 _MISSING = object()
 _DEFAULT_TOOL_TIMEOUT = 300
-_BACKOFF_JITTER = 0.2
 _CREDENTIAL_PATTERN = re.compile(
     r"(?:ghp_[A-Za-z0-9_]{1,255}|sk-[A-Za-z0-9_-](?:\.?[A-Za-z0-9_-]){0,254}|Bearer\s+\S+"
     r"|(?:token|key|API_KEY|password|secret)=[^\s&,;\"']{1,255})",
@@ -186,10 +179,6 @@ def _resolve_tool_timeout(config: dict) -> float:
     except Exception:
         logger.debug("mcp.tool_call timeout resolution failed", exc_info=True)
     return _DEFAULT_TOOL_TIMEOUT
-
-
-def _jittered(seconds: float) -> float:
-    return max(0.0, seconds * random.uniform(1.0 - _BACKOFF_JITTER, 1.0 + _BACKOFF_JITTER))
 
 
 def _env_ref_name(ref: str) -> str:

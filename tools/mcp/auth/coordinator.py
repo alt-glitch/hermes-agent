@@ -26,10 +26,10 @@ logger = logging.getLogger(__name__)
 
 
 # Authorization servers that advertise ``authorization_response_iss_parameter_supported`` and then
-# omit ``iss`` from the redirect (#111135). Exact issuer match, nothing else is relaxed.
+# omit ``iss`` from the redirect. Exact issuer match, nothing else is relaxed.
 _ISS_OMITTING_ISSUERS = frozenset({"https://api.figma.com"})
 
-# Path-scoped issuers whose redirect ``iss`` is their bare origin (monday.com, #96107). Exact issuer
+# Path-scoped issuers whose redirect ``iss`` is their bare origin (monday.com). Exact issuer
 # match; every other path issuer keeps the SDK's strict RFC 9207 comparison.
 _ORIGIN_ISS_ISSUERS = frozenset({"https://auth.monday.com/mcp"})
 
@@ -52,7 +52,7 @@ _authorization_requested = contextvars.ContextVar("_mcp_oauth_authorization_requ
 def request_authorization() -> Generator[None, None, None]:
     """Authorize even when the server never challenges: Google's hosted Gmail/Calendar/Drive MCP servers
     answer ``initialize`` and ``tools/list`` anonymously and only want a token for ``tools/call``, so the
-    login probe never saw the 401 that starts the SDK flow and ended with no token (#89412, #137289).
+    login probe never saw the 401 that starts the SDK flow and ended with no token.
 
     Inside this block the first anonymous 2xx resource response is handed to the SDK as a bare 401, so
     the full SDK flow (PRM/ASM discovery, issuer checks, registration, consent, token exchange) runs
@@ -70,7 +70,7 @@ def interactive_login() -> Generator[None, None, None]:
     """The login mode of every interactive MCP sign-in: ``hermes mcp login``, the dashboard's
     ``/api/mcp/{name}/oauth/start`` worker and the Desktop/TUI gateway's ``mcp.oauth.*`` sessions.
     The user is present (no TTY needed) and the sign-in starts even on a server that never
-    challenges; one seam, so no surface can drift back to waiting for a 401 (#89412)."""
+    challenges; one seam, so no surface can drift back to waiting for a 401."""
     with force_interactive_oauth(), request_authorization():
         yield
 
@@ -93,7 +93,7 @@ def stamp_default_user_agent(request):
     WAF-fronted authorization servers (www.tradingview.com, coda.io) answer 403 to header-less
     requests while curl and a plain ``client.get()`` get 200 — the metadata document is then "not
     found", the SDK falls back to guessing ``/register`` and ``/authorize`` on the MCP host, and the
-    user sees ``Registration failed: 404`` (#113771). Only an absent header is filled, so a
+    user sees ``Registration failed: 404``. Only an absent header is filled, so a
     configured ``oauth.user_agent`` (token requests) still wins."""
     if "user-agent" not in request.headers:
         request.headers["User-Agent"] = DEFAULT_AUTH_REQUEST_USER_AGENT
@@ -112,7 +112,7 @@ def _asm_discovery_failure(response) -> str | None:
 
 def _with_discovery_context(exc: Exception, failures: list[str]):
     """Re-shape a registration error raised after every metadata fetch failed: lead with the discovery
-    failure, since the 404 on the guessed ``/register`` URL is only its consequence (#113771)."""
+    failure, since the 404 on the guessed ``/register`` URL is only its consequence."""
     return type(exc)(f"{_DISCOVERY_CONTEXT_LEAD} ({'; '.join(failures)}); dynamic client registration "
                      f"then fell back to a guessed endpoint on the MCP host and failed: {exc}")
 
@@ -140,7 +140,7 @@ def metadata_issued_by_origin(metadata: Any, auth_server_url: str | None, respon
     actually read from (the final request after any followed redirect), so a redirected document never
     matches. Whoever can publish that document already
     controls the origin's well-known tree, so accepting it grants a path-controlling attacker nothing.
-    Strava's MCP connector publishes exactly this pair (#116233). Anything else (another origin, a
+    Strava's MCP connector publishes exactly this pair. Anything else (another origin, a
     different path, the root or OIDC fallback documents, a redirect target) still goes through the
     exact-string check."""
     from urllib.parse import urlsplit
@@ -170,7 +170,7 @@ def entra_issuer_template_matches(metadata: Any, auth_server_url: str | None) ->
     Entra's ``/common`` and ``/organizations`` endpoints return
     ``https://login.microsoftonline.com/{tenantid}/v2.0`` as the issuer of their OIDC metadata — the
     placeholder is only substituted on the tenant-specific endpoint — so the exact-string comparison
-    of RFC 8414 §3.3 rejects Microsoft-hosted MCP servers (Sentinel, #132730) that advertise one of
+    of RFC 8414 §3.3 rejects Microsoft-hosted MCP servers (Sentinel) that advertise one of
     these authorization servers. The boundary stays as narrow as the document's own claim: the
     advertised server must be exactly one of the two Entra multi-tenant endpoints, and the issuer
     must be exactly the template on that same host — ``str(AnyHttpUrl)`` percent-encodes the braces
@@ -255,8 +255,8 @@ async def _perform_authorization_code_grant_with_compatible_query(
 
 def redirect_iss_for_issuer(context: Any, iss: str | None) -> str | None:
     """The discovered issuer when redirect *iss* names it in a tolerated other shape, else None (the
-    SDK's strict check then decides): the origin of a documented path-scoped issuer (monday.com, #96107), or a
-    concrete Entra tenant endpoint for the ``{tenantid}`` template (#132730)."""
+    SDK's strict check then decides): the origin of a documented path-scoped issuer (monday.com), or a
+    concrete Entra tenant endpoint for the ``{tenantid}`` template."""
     meta = getattr(context, "oauth_metadata", None)
     issuer = str(getattr(meta, "issuer", "") or "")
     if not iss or not issuer or iss == issuer:
@@ -274,7 +274,7 @@ def google_offline_access_params(context: Any) -> dict[str, str]:
     one only when the authorization request carries ``access_type=offline`` — its idiom where OIDC
     servers use the ``offline_access`` scope that MCP discovery would advertise — so without the
     parameter the grant ends with the short-lived access token and every later reconnect (a gateway
-    process, cron) fails back to an interactive login it cannot perform (#117510). Empty for every
+    process, cron) fails back to an interactive login it cannot perform. Empty for every
     other issuer, whose requests keep the SDK-built parameters untouched."""
     from urllib.parse import urlsplit
     issuer = _metadata_issuer(context)

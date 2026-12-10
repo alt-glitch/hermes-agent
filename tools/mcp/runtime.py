@@ -206,7 +206,12 @@ def _wait_for_server_session_ready(
     timeout: float = 15.0,
     stop_on_failure_after: Optional[int] = None,
     abort_event: Optional[threading.Event] = None,
+    since: Optional[int] = None,
 ) -> bool:
+    """Poll until *srv* serves a session other than *old_session*. Gives up at *timeout*, on a
+    failed attempt after *stop_on_failure_after*, on *abort_event*, or once the lifecycle has moved
+    since *since* (its ``changes`` when the caller asked) into PARKED or CLOSED: no attempt comes
+    from there without another wake."""
     step = 0.05
     iterations = max(1, int(max(float(timeout), 0.0) / step))
     for i in range(iterations):
@@ -217,7 +222,8 @@ def _wait_for_server_session_ready(
             return False
         if stop_on_failure_after is not None and srv.lifecycle.failures > stop_on_failure_after:
             return False
-        if srv.lifecycle.state is State.CLOSED:
+        lc = srv.lifecycle
+        if lc.state is State.CLOSED or (since is not None and lc.changes > since and lc.state is State.PARKED):
             return False
         if i < iterations - 1:
             time.sleep(step)
@@ -240,6 +246,7 @@ def _wake_if_disconnected_and_wait(
     if loop is None or not loop.is_running():
         return False
     start_failures = srv.lifecycle.failures if stop_on_failure else None
+    since = srv.lifecycle.changes
     refused = threading.Event()
 
     def _wake() -> None:
@@ -256,6 +263,7 @@ def _wake_if_disconnected_and_wait(
         timeout=timeout,
         stop_on_failure_after=start_failures,
         abort_event=refused,
+        since=since,
     )
 
 
@@ -274,6 +282,7 @@ def _signal_reconnect_and_wait(
     connecting = srv.lifecycle.state is State.CONNECTING
     old_session = srv.session if (_server_is_ready(srv) and not connecting) else None
     start_failures = srv.lifecycle.failures if stop_on_failure else None
+    since = srv.lifecycle.changes
 
     def _request_reconnect() -> None:
         if srv.lifecycle.state is State.CONNECTING:
@@ -290,6 +299,7 @@ def _signal_reconnect_and_wait(
         old_session=old_session,
         timeout=timeout,
         stop_on_failure_after=start_failures,
+        since=since,
     )
 
 

@@ -9,7 +9,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Mapping, Optional, Set, Tuple
+from typing import Any, Generator, Mapping, Optional
 
 from agent import secret_scope
 from agent.runtime_scope import bind_profile_scope
@@ -27,7 +27,6 @@ from tools.mcp.models import (
     ConnectClaim,
     MCPRuntimeStore,
     _key_name,
-    _key_scope,
     _key_visible_in_scope,
     _parse_boolish,
     _resolve_server_key,
@@ -90,10 +89,10 @@ def _owner_scope_home() -> Optional[Path]:
     single-profile process (scope key ``None``).
 
     The owner is the profile the connection is keyed under (``_mcp_registry_scope()``), never the
-    ambient one, so a served profile is never handed another profile's token (#111151). A scope the
+    ambient one, so a served profile is never handed another profile's token. A scope the
     caller already bound is rebuilt rather than trusted: a bound mapping is a snapshot, and the
     gateway's boot-time one is taken before the profile's external secret source may have answered
-    (#119092) — the rebuild retries that hydration (cached once it succeeds)."""
+    — the rebuild retries that hydration (cached once it succeeds)."""
     scope_key = _models._mcp_registry_scope()
     if scope_key is None:
         return None
@@ -107,7 +106,7 @@ async def _install_owner_secret_scope():
     ``MCPServerTask.start`` ensure_futures the run task, which copies THIS context, so one
     binding covers transport bring-up (``_build_safe_env`` stdio child env) and every later
     revival inside that task; unscoped, those ``get_secret`` reads fail closed under multiplexing
-    and the server parks with zero tools (#113746). ``${VAR}`` refs are interpolated earlier, at
+    and the server parks with zero tools. ``${VAR}`` refs are interpolated earlier, at
     config load, under :func:`_owner_secret_scope`.
     """
     from agent.secret_scope import set_secret_scope
@@ -148,7 +147,7 @@ def _owner_secret_scope():
     ``_load_mcp_config`` interpolates ``${VAR}`` header/URL refs through ``get_secret`` and swallows
     the resulting ``UnscopedSecretError`` into ``{}``, so an unscoped discover / reconcile / status /
     probe for a routed profile saw ZERO servers — stdio siblings included — before the connect-site
-    binding could ever run (#113746). Same owner rule; scope key ``None`` binds nothing."""
+    binding could ever run. Same owner rule; scope key ``None`` binds nothing."""
     from agent.secret_scope import reset_secret_scope, set_secret_scope
     home = _owner_scope_home()
     if home is None:
@@ -197,17 +196,19 @@ async def _connect_server(name: str, config: dict) -> _conn.MCPServerTask:
 
 def _request_lazy_reconnect(server_name: str, server: _conn.MCPServerTask) -> bool:
     """Wake a recycled stdio server and wait briefly for a fresh session."""
+    since = server.lifecycle.changes
     if not server._is_recycled_stdio() or not _loop.wake(server, Wake.ON_DEMAND):
         return False
     return _loop._wait_for_server_session_ready(
-        server, timeout=_models._RECYCLED_RECONNECT_TIMEOUT, stop_on_failure_after=server.lifecycle.failures)
+        server, timeout=_models._RECYCLED_RECONNECT_TIMEOUT, stop_on_failure_after=server.lifecycle.failures,
+        since=since)
 
 
 def _resolve_server_lazy(name: str, config: dict) -> bool:
     """True when ``mcp_servers.<name>.lazy`` defers connect to first tool use (default off).
 
     Gated per-server by ``mcp_servers.<name>.lazy`` in config (default OFF), following the same per-server
-    key pattern as ``idle_timeout_seconds``. Design from #56832 (Vansh5632).
+    key pattern as ``idle_timeout_seconds``.
     """
     return _parse_boolish(config.get("lazy", False), default=False)
 
@@ -223,7 +224,7 @@ def _note_connect_failure(name: str, exc: BaseException) -> str:
 
 
 def _stderr_tail_note(name: str) -> str:
-    """Operator-facing stderr tail for a connect-failure log line (#125300).
+    """Operator-facing stderr tail for a connect-failure log line.
 
     ``Connection closed`` alone hides why the child died — the reason sits in the shared
     mcp-stderr.log. The stored status message stays single-line; only the log line quotes
@@ -275,8 +276,6 @@ def _ensure_lazy_server_connected(server_name: str) -> bool:
     """Connect a lazily-registered server on demand (sync; blocks). Honours the cooldown and the
     ``_server_connecting`` dedup set; routes through ``_discover_and_register_server`` so
     park/recycle/cooldown bookkeeping stays in one place. True when a live session exists.
-
-    See #50394.
     """
     with _store.lock:
         key = _resolve_server_key(server_name)
@@ -326,7 +325,7 @@ def _get_connected_server_for_call(server_name: str) -> Optional[_conn.MCPServer
     the wake-up point for recycled stdio ones.
 
     Also the single first-use connect point for lazy (schema-cache registered) servers, so raw tool calls
-    AND the resource/prompt utility handlers all trigger the deferred spawn (#56832).
+    AND the resource/prompt utility handlers all trigger the deferred spawn.
     """
     with _store.lock:
         key = _resolve_server_key(server_name)
@@ -545,7 +544,7 @@ def _connected_summary(names, *, lazy_tools: int = 0,
 
 def _log_summary(prefix: str, names, **lazy) -> None:
     """Log ``<prefix> N tool(s) from M server(s) (K failed: name (reason), ...)`` when anything
-    happened. The failures are named on the summary line itself (#114746): the count alone left
+    happened. The failures are named on the summary line itself: the count alone left
     the failing server identifiable only by elimination, and a candidate skipped for its retry
     cooldown never gets a per-server WARNING at all."""
     new_tool_count, connected_count, failed = _connected_summary(names, **lazy)
@@ -807,7 +806,7 @@ def get_mcp_status(configured: Optional[dict[str, dict]] = None, *, include_runt
 
     ``lazy`` is a registered-but-not-spawned server (``lazy: true``, tools from the schema
     cache): its tools are callable and the process starts on first use. Reporting it as
-    ``configured`` (never registered) misreads a working setup (#111717)."""
+    ``configured`` (never registered) misreads a working setup."""
     if configured is None:
         with _owner_secret_scope():
             configured = _config._load_mcp_config()

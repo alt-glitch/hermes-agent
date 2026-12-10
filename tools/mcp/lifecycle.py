@@ -6,11 +6,12 @@ reviving is made here, from one table. The task performs the effects: it opens a
 state is CONNECTING, waits for ``deadline`` or an accepted wake while BACKOFF, PARKED or RECYCLED, and
 drops the session and its tools whenever the state leaves LIVE.
 
-Bounds this table guarantees (the property test in ``tests/property/test_tools_mcp.py`` checks them):
-a server that is reachable again is LIVE within ``PROBE_INTERVAL_MAX`` of the clock, unless a person
-parked it on purpose (``single_instance``) or its credentials still fail; a permanent failure is not
-retried before ``PROBE_INTERVAL`` without a wake; a header-credential failure is not retried at all
-until the credentials change or a person asks.
+Bounds this table guarantees (``tests/property/test_tools_mcp.py`` checks them): a server usable
+again is LIVE within ``PROBE_INTERVAL_MAX`` plus one backoff of clock time, unless its config marks it
+``single_instance`` (another process holds it: only an explicit refresh revives it); a permanent
+failure is not retried before ``PROBE_INTERVAL`` without a wake, bar one reconnect for an auth error
+on a healthy session; rejected header credentials are not retried until they change or a person
+asks.
 """
 
 from __future__ import annotations
@@ -120,6 +121,7 @@ class Lifecycle:
     recycled: Optional[str] = None     # why an idle stdio session was closed, until the next attempt settles
     attempts: int = 0                  # attempts started (monotonic): a waiter's "has a newer attempt settled"
     failures: int = 0                  # attempts failed (monotonic)
+    changes: int = 0                   # state changes (monotonic): "has it moved since I asked"
 
     def accepts(self, wake: Wake) -> bool:
         state = self.state
@@ -144,6 +146,7 @@ class Lifecycle:
         step = TRANSITIONS.get((before, event))
         if step is not None:
             self.state = step(self, now, arg, gate)
+            self.changes += self.state is not before
         return before, self.state
 
     def _budget(self) -> int:

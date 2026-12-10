@@ -13,7 +13,7 @@ import os
 import threading
 import time
 from contextlib import asynccontextmanager
-from typing import Any, Iterable, Optional
+from typing import Any, Awaitable, Callable, Iterable, Optional
 
 import psutil
 
@@ -221,12 +221,13 @@ class MCPServerTask:
         inputs its credential park waits on have changed, DISCOVERY otherwise. Reads only; a
         header park's comparison needs the owner's secret scope bound by the caller."""
         lc = self.lifecycle
-        if lc.state is not State.PARKED or lc.gate is None:
+        gate, park = lc.gate, lc.park   # read once: the loop thread may move on meanwhile
+        if lc.state is not State.PARKED or gate is None:
             return Wake.DISCOVERY
-        if lc.park is Park.AUTH:
-            storage, stamp = lc.gate
+        if park is Park.AUTH:
+            storage, stamp = gate
             return Wake.CREDENTIALS if storage.credential_stamp() != stamp else Wake.DISCOVERY
-        if lc.park is Park.CREDENTIALS and not self._header_auth_inputs_unchanged():
+        if park is Park.CREDENTIALS and not self._header_auth_inputs_unchanged():
             return Wake.CREDENTIALS
         return Wake.DISCOVERY
 
@@ -834,8 +835,9 @@ class MCPServerTask:
             lc.handle(Event.SHUTDOWN, now)
             return
         if self._wake_event.is_set():
-            cause = self._take_wake().value
-            lc.handle(Event.WAKE, now, Wake(cause))
+            wake = self._take_wake()
+            cause = wake.value
+            lc.handle(Event.WAKE, now, wake)
         elif lc.deadline is not None and now >= lc.deadline:
             cause = "self-probe"
             if state is State.PARKED and not await self._probe_allowed():
@@ -1286,7 +1288,10 @@ class MCPServerTask:
 
 
 # How each transport runs one attempt: open it, serve the session, return how it ended.
-TRANSPORTS = {"stdio": MCPServerTask._run_stdio, "http": MCPServerTask._run_http}
+TRANSPORTS: dict[str, Callable[[MCPServerTask, dict], Awaitable[str]]] = {
+    "stdio": MCPServerTask._run_stdio,
+    "http": MCPServerTask._run_http,
+}
 
 
 _OSV_MALWARE_CHECK_TIMEOUT_S = 5.0

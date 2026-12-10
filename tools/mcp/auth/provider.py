@@ -244,10 +244,10 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
 
         - monday.com's metadata names the path-scoped issuer ``https://auth.monday.com/mcp`` and its
           redirect carries ``iss=https://auth.monday.com``, so the code the user just consented to was
-          rejected (#96107). For the documented issuers in ``_ORIGIN_ISS_ISSUERS`` only, an ``iss``
+          rejected. For the documented issuers in ``_ORIGIN_ISS_ISSUERS`` only, an ``iss``
           that is exactly the issuer's origin is accepted.
         - Entra's multi-tenant documents name the ``{tenantid}`` template (``entra_issuer_template_matches``)
-          while a redirect ``iss`` would carry the concrete tenant endpoint (#132730).
+          while a redirect ``iss`` would carry the concrete tenant endpoint.
 
         The mix-up defense RFC 9207 exists for is between authorization servers on different origins;
         any other issuer, an ``iss`` on another origin or path, and a missing ``iss`` keep the strict rule."""
@@ -276,7 +276,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
 
     def _tolerate_missing_iss_for_known_server(self) -> None:
         """Figma advertises ``authorization_response_iss_parameter_supported`` and then omits ``iss``
-        from the redirect, so the SDK's RFC 9207 check rejects every valid code (#111135). For that
+        from the redirect, so the SDK's RFC 9207 check rejects every valid code. For that
         one issuer only, fill a missing ``iss`` with the discovered issuer and warn; a present-but-
         different ``iss`` still fails the SDK check, and every other server keeps the strict rule."""
         issuer = _metadata_issuer(self.context)
@@ -297,7 +297,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
         self.context.callback_handler = _fill_iss
 
     def _request_google_offline_access(self) -> None:
-        """Wrap the redirect handler so Google's authorization URL asks for a refresh token (#117510).
+        """Wrap the redirect handler so Google's authorization URL asks for a refresh token.
 
         ``access_type=offline`` is what makes Google issue one at all, and ``prompt=consent`` is what
         makes it re-issue one on repeat logins (the first consent already spent the grant); MCP
@@ -326,11 +326,11 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
     async def _hermes_accept_origin_issued_metadata(self, response):
         """Accept an authorization server's metadata document whose ``issuer`` differs from the advertised
         identifier only in a shape the SDK's exact-string check (RFC 8414 §3.3) refuses: a path-scoped
-        server naming its origin (see ``metadata_issued_by_origin``, Strava #116233), a root issuer
+        server naming its origin (see ``metadata_issued_by_origin``, Strava), a root issuer
         spelled with the trailing slash on one side only (Otter.ai advertises ``https://otter.ai/`` and its
-        document names ``https://otter.ai``, #132233), which the SDK's own ``issuers_match`` treats as
+        document names ``https://otter.ai``), which the SDK's own ``issuers_match`` treats as
         one server but applies only on the legacy no-PRM path, or the ``{tenantid}`` template of a known
-        Entra multi-tenant endpoint (see ``entra_issuer_template_matches``, Sentinel #132730).
+        Entra multi-tenant endpoint (see ``entra_issuer_template_matches``, Sentinel).
 
         The SDK validates inside its Step 2 loop right after reading the response, so the document is
         installed on the context here and the SDK is handed an empty 204: ``handle_auth_metadata_response``
@@ -442,7 +442,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
         SDK's ``_exchange_token_authorization_code``/``_refresh_token`` and ``tools.mcp.auth.flows``
         — and travel through ``client.send()``, which never merges the client's default headers, so
         without a stamp the POST leaves with NO ``User-Agent`` at all and a WAF-fronted authorization
-        server answers 403 (#115329)."""
+        server answers 403."""
         ua = getattr(self, "_hermes_token_user_agent", None)
         if ua:
             request.headers["User-Agent"] = ua
@@ -577,7 +577,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
         """Accept any 2xx token response; a 2xx body (it carries the tokens) never reaches an error.
 
         A non-2xx body carries no tokens and is the only clue to WHY the exchange failed — a WAF's
-        HTML "Request blocked" page vs the issuer's ``invalid_grant`` JSON (#115329) — so a short,
+        HTML "Request blocked" page vs the issuer's ``invalid_grant`` JSON — so a short,
         tag-stripped, redacted excerpt rides along with the status."""
         from mcp.client.auth.oauth2 import OAuthTokenError
         if not (200 <= response.status_code < 300):
@@ -610,7 +610,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
         """The server the discovery this process just ran found (the device flow runs its own every time,
         so no cached metadata is involved): the PRM-advertised server, else the origin. Without PRM the
         device flow accepts metadata whose issuer lives on another host, and a refresh is checked against
-        that issuer (``configured_secret_belongs_at``), so that issuer is the server (@BearHuddleston).
+        that issuer (``configured_secret_belongs_at``), so that issuer is the server.
         Same-host shapes (a path issuer, the root slash) stay the origin, the string the SDK compares."""
         if self.context.auth_server_url:
             return str(self.context.auth_server_url)
@@ -652,7 +652,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
         # RFC 6749 §6: a refresh response may omit refresh_token (AS does not rotate) and scope
         # (unchanged). The SDK's own _handle_refresh_response carries both forward; this override
         # must too, or every non-rotating refresh erases the stored refresh_token and the server
-        # dies at the NEXT expiry with a forced browser re-auth (#62333).
+        # dies at the NEXT expiry with a forced browser re-auth.
         prior = self.context.current_tokens
         if prior is not None:
             if token_response.refresh_token is None:

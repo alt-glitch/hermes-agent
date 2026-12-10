@@ -52,8 +52,9 @@ class VirtualClockLoop(asyncio.SelectorEventLoop):
     def __init__(self) -> None:
         super().__init__()
         self.now = 0.0
-        real_select = self._selector.select
-        self._selector.select = lambda timeout=None: real_select(None if timeout is None or timeout > 0 else 0)
+        selector = self._selector  # ty: ignore[missing-attribute]
+        real_select = selector.select
+        selector.select = lambda timeout=None: real_select(None if timeout is None or timeout > 0 else 0)
 
     def time(self) -> float:
         return self.now
@@ -63,8 +64,8 @@ async def _settle(loop: VirtualClockLoop) -> None:
     """Run until nothing is ready and no timer is due."""
     for _ in range(100_000):
         await asyncio.sleep(0)
-        due = any(h.when() <= loop.now for h in loop._scheduled if not h.cancelled())  # type: ignore[attr-defined]
-        if not loop._ready and not due:  # type: ignore[attr-defined]
+        due = any(h.when() <= loop.now for h in loop._scheduled if not h.cancelled())  # ty: ignore[missing-attribute]
+        if not loop._ready and not due:  # ty: ignore[missing-attribute]
             return
     raise AssertionError("MCP loop never settled")
 
@@ -73,7 +74,7 @@ async def _advance(loop: VirtualClockLoop, target: float) -> None:
     """Move the clock to *target*, stopping at every timer on the way so each fires at its time."""
     while True:
         await _settle(loop)
-        timers = [h.when() for h in loop._scheduled if not h.cancelled()]  # type: ignore[attr-defined]
+        timers = [h.when() for h in loop._scheduled if not h.cancelled()]  # ty: ignore[missing-attribute]
         nxt = min(timers, default=None)
         if nxt is None or nxt > target:
             loop.now = max(loop.now, target)
@@ -131,8 +132,8 @@ class FakeServer:
         self.open[name] += 1
         self.max_open[name] = max(self.max_open[name], self.open[name])
         try:
-            if self.gate is not None and name == RACER:
-                self.gated.set()
+            if self.gate is not None and name == RACER and not self.gated.is_set():
+                self.gated.set()        # only the first racer attempt waits: a second one shows at once
                 await self.gate.wait()
             inputs, header_names = transport._connect_inputs(name, config)
             task._resolved_identity = handlers._identity_digest(inputs)
@@ -206,7 +207,7 @@ class FakeSession:
         self._check()
         return SimpleNamespace(tools=[_tool("read_item", True), _tool("write_item", False)], next_cursor=None)
 
-    async def call_tool(self, name, arguments=None, **_kwargs):
+    async def call_tool(self, name: str, arguments: dict, **_kwargs):
         self._check()
         fault, self.server.call_fault = self.server.call_fault, None
         if fault == "die_before":
@@ -309,10 +310,9 @@ class Lifecycle(RuleBasedStateMachine):
                 assert token != self.config_token or asked != self.asked, (
                     "rejected header credentials retried before they changed or a person asked")
             permanent = outcome in ("NonMcpEndpointError", "McpCredentialsRejectedError", "OAuthNonInteractiveError")
-            if permanent:
-                self.last_permanent = (when, self.asked, outcome)
-            elif outcome == "ok":
-                self.last_permanent = None
+            # Only the attempt right after a permanent failure is bound; a transient one backs off.
+            self.last_permanent = (when, self.asked, outcome) if permanent else None
+            if outcome == "ok":
                 self.grace_spent = False
             self.credentials_rejected = (
                 (self.config_token, self.asked) if outcome == "McpCredentialsRejectedError" else None)
@@ -398,10 +398,17 @@ class Lifecycle(RuleBasedStateMachine):
         runtime.reconnect_mcp_server(SERVER)
         self.settle()
 
-    @rule(seconds=st.sampled_from([0.5, 1, 5, 30, 61, 181, 300, 700, 1800, 3600, 4000]))
+    @rule(seconds=st.sampled_from([0.5, 1, 5, 30, 61, 181, 300, 700]))
     def clock_advances(self, seconds: float) -> None:
         self.on_loop(lambda: _advance(self.loop, self.loop.now + seconds))
         self.check_attempts()
+
+    @rule(seconds=st.sampled_from([1800, 3600, 4000, 7200]))
+    def clock_jumps(self, seconds: float) -> None:
+        self.clock_advances(seconds)
+
+    def expect_live(self) -> None:
+        assert self.task.lifecycle.state is State.LIVE, self.task.lifecycle
 
     @precondition(lambda self: self.task.session is not None and self.fake.usable(self.config_token))
     @rule(write=st.booleans(), fault=st.sampled_from([None, "die_before", "die_after", "stale"]))
@@ -498,6 +505,42 @@ def mcp_world(monkeypatch):
 def test_connection_lifecycle(mcp_world) -> None:
     run_state_machine_as_test(
         Lifecycle,
-        settings=settings(max_examples=60, stateful_step_count=30, deadline=None,
+        settings=settings(max_examples=100, stateful_step_count=30, deadline=None,
                           suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much]),
     )
+
+
+# Each invariant's shortest story, run every time (the random walk above may not draw it).
+SCENARIOS = {
+    "a transient park revives by itself": ("plain", [
+        ("server_dies", {"abrupt": True}), ("clock_advances", {"seconds": 700}),
+        ("server_returns", {}), ("clock_jumps", {"seconds": 4000})]),
+    "rejected credentials wait for new ones": ("header", [
+        ("server_rotates_token", {}), ("clock_jumps", {"seconds": 4000}), ("clock_jumps", {"seconds": 7200}),
+        ("edit_config_token", {"right": True}), ("clock_jumps", {"seconds": 4000})]),
+    "an OAuth park revives on new tokens": ("oauth", [
+        ("oauth_revoked", {}), ("clock_advances", {"seconds": 700}), ("oauth_completed", {}), ("expect_live", {})]),
+    "a permanent failure is not retried in a storm": ("plain", [
+        ("misconfigured_endpoint", {"broken": True}), ("clock_jumps", {"seconds": 7200}),
+        ("misconfigured_endpoint", {"broken": False}), ("clock_jumps", {"seconds": 4000})]),
+    "a write cut after the server ran it is not replayed": ("plain", [
+        ("call", {"write": True, "fault": "die_after"}), ("call", {"write": True, "fault": "stale"}),
+        ("call", {"write": False, "fault": "die_after"})]),
+    "racing discoveries and a shutdown mid-connect": ("plain", [
+        ("concurrent_discovery", {"shutdown_mid_connect": False}),
+        ("concurrent_discovery", {"shutdown_mid_connect": True})]),
+}
+
+
+@pytest.mark.parametrize("story", SCENARIOS)
+def test_lifecycle_story(mcp_world, story: str) -> None:
+    kind, steps = SCENARIOS[story]
+    machine = Lifecycle()
+    try:
+        machine.boot(kind)
+        for step, kwargs in steps:
+            getattr(machine, step)(**kwargs)
+            machine.one_attempt_per_server()
+            machine.reachable_server_reconnects()
+    finally:
+        machine.teardown()
