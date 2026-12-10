@@ -16,7 +16,6 @@ import random
 import re
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -38,8 +37,9 @@ GATEWAYS = ["none", "lock", "pid-no-lock", "state", "state-stopped", "dead", "no
 HELPER = "import fcntl, os, time\nif os.environ['LOCK']:\n    f = open(os.environ['LOCK'], 'a+')\n" \
          "    fcntl.flock(f, fcntl.LOCK_EX)\nprint('ready', flush=True)\ntime.sleep(600)\n"
 # Shaped like the POSIX launcher old Hermes publishes (`python -I -c <source> ARGV`), minus the import.
-LAUNCHER = "import os, re, sys\n" + HELPER.replace("time.sleep(600)", "if False:\n    from hermes_cli.main import main\n"
-                                                    "time.sleep(600)\nsys.exit(main())")
+LAUNCHER = "import os, re, sys\n" + HELPER.replace(
+    "time.sleep(600)", "if False:\n    from hermes_cli.main import main\ntime.sleep(600)\nsys.exit(main())")
+STAMP = r"\d{8}-\d{6}"
 MARKERS = ("config.yaml", ".env", "SOUL.md", "profile.yaml")
 
 
@@ -65,9 +65,11 @@ def build(rng: random.Random, case: Path) -> tuple[dict[str, str], list[str], li
         if marker != "none":
             write(home / marker, config(rng) if marker == "config.yaml" else "")
         if rng.random() < 0.4:
-            write(home / "profile.yaml", rng.choice(["display_name: Wörk Bot\n", f"display_name: {name}\n", "display_name: 7\n"]))
+            shown = rng.choice(["Wörk Bot", name, "7"])
+            write(home / "profile.yaml", f"display_name: {shown}\n")
         if rng.random() < 0.3:
-            write(home / "distribution.yaml", rng.choice(["name: kit\nversion: 1.10\n", "name: kit\n", "name: ''\n", "- x\n"]))
+            kit = rng.choice(["name: kit\nversion: 1.10\n", "name: kit\n", "name: ''\n", "- x\n"])
+            write(home / "distribution.yaml", kit)
         if (tomb := rng.choice([None, None, b"incomplete\n", b"deleted\n"])) is not None:
             write(root / "profiles" / ".deleted" / name, tomb)
         pick = rng.choice(["none", "own", "custom", "both"])
@@ -78,6 +80,8 @@ def build(rng: random.Random, case: Path) -> tuple[dict[str, str], list[str], li
     write(root / "profiles" / ".deleted" / "gone", b"deleted\n") if rng.random() < 0.3 else None
     write(bin_dir / "tool", b"\x7fELF\x02\x01\x01\x00\xff\xfe hermes -p work")
     write(bin_dir / "w.sh", "hermes -p work\n")
+    if rng.random() < 0.3:
+        host_record(rng, case / "u" / ".local" / "state" / "hermes" / "gateway-locks")
     if named and rng.random() < 0.5:
         token = rng.choice(["TELEGRAM_BOT_TOKEN=123:abc\n", "export SLACK_BOT_TOKEN='xoxb 1'\nDISCORD_BOT_TOKEN=d\n"])
         write(root / ".env", token)
@@ -95,6 +99,26 @@ def build(rng: random.Random, case: Path) -> tuple[dict[str, str], list[str], li
     if mode == "env-profile":
         env["HERMES_HOME"] = str(root / "profiles" / live[0])
     return env, argv, ["default", *live]
+
+
+HOST_RECORDS = ["dead-pid", "lock-free", "no-lock-file", "old-protocol", "unstamped", "garbage", "role-unknown"]
+
+
+def host_record(rng: random.Random, locks: Path) -> None:
+    """A machine-wide host-gateway record that names no live owner, in one of the shapes a crashed,
+    old or broken writer leaves (both trees must then ignore it)."""
+    shape = rng.choice(HOST_RECORDS)
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    record = {"role": "gateway", "home": str(locks), "pid": dead.pid, "createTime": 1.5, "startTime": 7,
+              "bootEpoch": "", "protocolVersion": 1, "profiles": ["default"]}
+    if shape in ("lock-free", "no-lock-file", "old-protocol", "unstamped", "role-unknown"):
+        record["pid"] = os.getpid()  # alive, yet still no owner for another reason
+    record.update({"old-protocol": {"protocolVersion": 0}, "unstamped": {"createTime": None, "startTime": None},
+                   "role-unknown": {"role": "web"}}.get(shape, {}))
+    write(locks / "host-gateway.json", "{not json" if shape == "garbage" else json.dumps(record))
+    if shape != "no-lock-file":
+        write(locks / "host-gateway.lock", "")
 
 
 def spawn(case: Path, profile: str | None, lock: Path | None, launcher: bool) -> subprocess.Popen:
@@ -115,17 +139,21 @@ def gateway(rng: random.Random, case: Path, live: list[str], procs: list[subproc
     home = root if owner == "default" else root / "profiles" / owner
     held = scenario not in ("pid-no-lock", "state", "state-stopped", "dead", "not-gateway")
     flag = "other" if scenario == "other-profile" else None if owner == "default" else owner
-    proc = subprocess.Popen(["sleep", "600"]) if scenario == "not-gateway" else spawn(case, flag, home / "gateway.lock" if held else None,
-                                                                                        scenario == "launcher")
+    if scenario == "not-gateway":
+        proc = subprocess.Popen(["sleep", "600"])
+    else:
+        proc = spawn(case, flag, home / "gateway.lock" if held else None, scenario == "launcher")
     procs.append(proc)
     started = int(Path(f"/proc/{proc.pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[19])
     if scenario == "dead":
         proc.kill(), proc.wait()
     record = {"pid": proc.pid, "kind": "hermes-gateway", "argv": ["hermes", "gateway", "run"], "hermes_home": str(home),
               "start_time": started + (5000 if scenario == "start-mismatch" else 0)}
-    record.update({"home-mismatch": {"hermes_home": str(case / "elsewhere")}, "foreign-pidns": {"pidns": "1"}}.get(scenario, {}))
+    tweaks = {"home-mismatch": {"hermes_home": str(case / "elsewhere")}, "foreign-pidns": {"pidns": "1"}}
+    record.update(tweaks.get(scenario, {}))
     if scenario.startswith("state") or scenario in ("dead", "not-gateway"):
-        write(home / "gateway_state.json", json.dumps(dict(record, gateway_state="stopped" if scenario == "state-stopped" else "running")))
+        phase = "stopped" if scenario == "state-stopped" else "running"
+        write(home / "gateway_state.json", json.dumps(dict(record, gateway_state=phase)))
     else:
         write(home / "gateway.pid", str(proc.pid) if scenario == "bare-pid" else json.dumps(record))
     if scenario in ("served", "served-blank"):
@@ -155,9 +183,9 @@ def run(argv: list[str], env: dict[str, str], new: bool) -> tuple[str, str, int]
         base = environment()
         command, cwd = [str(hermes()), *argv], CHECKOUT
         env = dict(env, **{k: base[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
-    done = subprocess.run(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
-                          check=False)
-    return re.sub(r"\d{8}-\d{6}", "<stamp>", done.stdout), re.sub(r"\d{8}-\d{6}", "<stamp>", done.stderr), done.returncode
+    done = subprocess.run(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=120, check=False)
+    return re.sub(STAMP, "<stamp>", done.stdout), re.sub(STAMP, "<stamp>", done.stderr), done.returncode
 
 
 @pytest.mark.parametrize("seed", range(int(os.environ.get("PROFILE_DIFF_CASES", "40"))))
@@ -182,7 +210,8 @@ def test_profile_list_matches_original(seed: int, tmp_path: Path) -> None:
 
 
 NOT_BUILT = {  # forms of `profile list` this build does not have yet, and the file that brings each about
-    "host-gateway record": ("u/.local/state/hermes/gateway-locks/host-gateway.json", "{}"),
+    "duplicate key in the own config.yaml": ("h/config.yaml", "a: 1\na: 2\n"),
+    "live host-gateway record": ("u/.local/state/hermes/gateway-locks/host-gateway.json", None),
     "${VAR} in a bot token": ("h/profiles/work/.env", "TELEGRAM_BOT_TOKEN=${T}\n"),
     "profile plugins and a shared token": ("h/profiles/work/plugins/p/plugin.yaml", "name: p\n"),
     "inline-source gateway": ("h/gateway.pid", None),
@@ -195,11 +224,15 @@ def test_forms_not_built_say_so_and_write_nothing(name: str, tmp_path: Path) -> 
         write(tmp_path / home / ".env", "TELEGRAM_BOT_TOKEN=1:a\n")
     relative, text = NOT_BUILT[name]
     procs = []
-    if text is None:  # a live `python -c SRC gateway run` holding the lock: not a launcher this port knows
-        procs.append(subprocess.Popen([sys.executable, "-c", HELPER, "gateway", "run"], stdout=subprocess.PIPE, text=True,
-                                      env={"LOCK": str(tmp_path / "h" / "gateway.lock")}))
+    if text is None:  # a live process holding the lock: `python -c SRC gateway run` is not a launcher this port knows
+        host = relative.endswith(".json")
+        lock = tmp_path / (relative.replace(".json", ".lock") if host else "h/gateway.lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        procs.append(subprocess.Popen([sys.executable, "-c", HELPER, "gateway", "run"], stdout=subprocess.PIPE,
+                                      text=True, env={"LOCK": str(lock)}))
         assert procs[0].stdout.readline() == "ready\n"
-        text = str(procs[0].pid)
+        text = str(procs[0].pid) if relative.endswith(".pid") else json.dumps(
+            {"role": "gateway", "pid": procs[0].pid, "startTime": 1, "protocolVersion": 1})
     write(tmp_path / relative, text)
     env = dict(CAPTURE, HOME=str(tmp_path / "u"), HERMES_HOME=str(tmp_path / "h"))
     try:
