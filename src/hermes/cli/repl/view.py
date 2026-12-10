@@ -168,7 +168,14 @@ class View:
                 f"{self._fg('ui_accent', title, bold=True) if title else ''} {counts}")
 
     def banner(self, conversation: Conversation, session: Session) -> str:
-        return ""
+        import shutil
+
+        from hermes.cli.repl import banner
+
+        facts = banner.gather(conversation.home, conversation.config, model=session.route.model,
+                              cwd=Path.cwd(), session_id=session.id)
+        return banner.render(facts, width=shutil.get_terminal_size().columns, color=self.color, skin=self.skin,
+                             classic=_classic(conversation.config))
 
     def welcome(self, settings: Settings) -> str:
         from hermes.cli.repl.tips import random_tip
@@ -265,6 +272,13 @@ class View:
         body = f"{left} · {place}" if place else left
         pad = max(width - len(body) - len(hints) - 1, 1)
         return [("class:status-bar", body + " " * pad + hints + " ")]
+
+
+def _classic(config: Mapping[str, Any]) -> bool:
+    """`display.cli_layout: classic` keeps the boxed transcript; anything else is the glyph layout."""
+    display = config.get("display")
+    layout = display.get("cli_layout") if isinstance(display, Mapping) else None
+    return str(layout or "modern").strip().lower() == "classic"
 
 
 def _duration(seconds: float) -> str:
