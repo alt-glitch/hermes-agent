@@ -22,8 +22,9 @@ TEST_DIRS = {"tests", "tests-js", "e2e", "__tests__", "evals"}
 def kind(path: PurePosixPath) -> str | None:
     name, parts = path.name, set(path.parts[:-1])
     suffix = path.suffix.lower()
-    if parts & TEST_DIRS or ".test." in name or ".spec." in name or name.startswith("test_"):
-        return "test" if suffix in CODE | DATA | DOCS or not suffix else None
+    verification = path.parts[0] in {"formal", "contracts"}  # models and golden files, new in the rewrite
+    if verification or parts & TEST_DIRS or ".test." in name or ".spec." in name or name.startswith("test_"):
+        return "test" if verification or suffix in CODE | DATA | DOCS or not suffix else None
     if ".generated." in name or name in {"uv.lock", "pnpm-lock.yaml", "package-lock.json", "flake.lock", "Cargo.lock"}:
         return "data"
     if suffix in CODE or (not suffix and name in {"hermes", "activate", "justfile", "Dockerfile"}):
