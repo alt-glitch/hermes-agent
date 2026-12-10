@@ -106,7 +106,6 @@ class AgentEngine:
     home: Home
     catalog: Catalog
     environ: Mapping[str, str] = field(default_factory=lambda: dict(os.environ))
-    platform: str = "cli"
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -199,13 +198,14 @@ class AgentEngine:
         if cached is not None:
             self._forget(key)
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
-                                 options=SessionOptions(source=row.source, platform=self.platform, model=row.model,
+                                 options=SessionOptions(source=row.source, platform=platform_of(row.source), model=row.model,
                                                         provider=row.provider))
         return self._remember(key, _Open(session, choice, self.catalog.last_message(row.tip))), False
 
     def _new(self, key: SessionId, create: NewSession | None) -> _Open:
         choice = create.model if create else None
-        options = SessionOptions(source=create.source if create else "desktop", platform=self.platform,
+        source = create.source if create else "desktop"
+        options = SessionOptions(source=source, platform=platform_of(source),
                                  model=choice.model if choice else None, provider=choice.provider if choice else None)
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
         session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
@@ -230,6 +230,12 @@ class AgentEngine:
             opened = self._open.pop(key, None)
         if opened is not None:
             opened.session.close()
+
+
+def platform_of(source: str) -> str:
+    """The surface a conversation's prompt is written for: the terminal UI and the desktop app have
+    their own (`main` tells the model which one it is in); any other client gets the CLI's."""
+    return source if source in ("tui", "desktop") else "cli"
 
 
 class _Relay:

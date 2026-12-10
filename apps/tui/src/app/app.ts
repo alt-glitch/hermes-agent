@@ -239,7 +239,7 @@ export class App {
     ])
     if (tools.status === 'fulfilled') {
       this.facts.toolsets = tools.value.tools
-        .map(group => ({ name: group.toolset, tools: [...group.tools] }))
+        .map(group => ({ name: group.toolset, tools: group.tools.toSorted() }))
         .toSorted((a, b) => a.name.localeCompare(b.name))
       this.facts.contextMax = tools.value.context_window
     }

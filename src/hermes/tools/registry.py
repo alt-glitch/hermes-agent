@@ -50,6 +50,11 @@ PLATFORM_TOOLSETS: Mapping[str, tuple[str, ...]] = MappingProxyType({
             "file", "image_gen", "memory", "session_search", "skills", "terminal", "todo", "tts", "vision", "web"),
 })
 
+# Surfaces that run with another platform's toolset choice: the terminal UI and the desktop app use
+# the CLI's (`platform_toolsets.cli`, as `main`'s `tui_gateway` reads it), while the prompt and the
+# session-platform gates still see their own platform.
+TOOLSET_PLATFORM: Mapping[str, str] = MappingProxyType({"tui": "cli", "desktop": "cli"})
+
 # Toolsets that exist only for some session platforms; every other platform loses them.
 SESSION_PLATFORM_TOOLSETS: Mapping[str, frozenset[str]] = MappingProxyType({
     "onboarding": frozenset({"desktop"}), "catalog": frozenset({"desktop"})})
@@ -150,12 +155,13 @@ def _string_list(value: Any) -> list[str]:
 def platform_toolsets(ctx: SurfaceContext) -> tuple[str, ...]:
     """The toolsets the platform enables: a saved `platform_toolsets.<platform>` list (toolset names and
     `hermes-*` composites; MCP server names are not served by this build), else the platform default."""
-    saved = (ctx.config.get("platform_toolsets") or {}).get(ctx.platform)
+    platform = TOOLSET_PLATFORM.get(ctx.platform, ctx.platform)
+    saved = (ctx.config.get("platform_toolsets") or {}).get(platform)
     if isinstance(saved, list):
         return tuple(str(name) for name in saved)
-    if ctx.platform not in PLATFORM_TOOLSETS:
+    if platform not in PLATFORM_TOOLSETS:
         raise ValueError(f"no default toolsets for platform {ctx.platform!r} in this build")
-    return PLATFORM_TOOLSETS[ctx.platform]
+    return PLATFORM_TOOLSETS[platform]
 
 
 def disabled_toolsets(ctx: SurfaceContext) -> tuple[str, ...]:
