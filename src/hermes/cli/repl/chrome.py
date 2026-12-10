@@ -259,6 +259,21 @@ def top_rule(snap: Snapshot, now: float, accent: str, label: str) -> Fragments:
     return _fit([*left, (_RULE, "─" * max(0, snap.width - used)), *right], snap.width)
 
 
+_QUEUE_ROWS = 3
+
+
+def queue_dock(queued: list[str], width: int, rows: int, t: Strings) -> Fragments:
+    """The prompts waiting for the next turn, above the composer: a heading, then the first few."""
+    if not queued:
+        return []
+    shown = min(len(queued), _QUEUE_ROWS if rows >= 24 else 1)
+    heading = t("cli.subagents.queue_heading", count=len(queued), controls=t("cli.subagents.controls_collapse"))
+    lines = [f" {heading}", *(f" {n}. {' '.join(text.split())}" for n, text in enumerate(queued[:shown], 1))]
+    if len(queued) > shown:
+        lines.append("  " + t("cli.subagents.more_queued", count=len(queued) - shown))
+    return [(_DIM, "\n".join(trim(line, width) for line in lines))]
+
+
 def placeholder(busy: bool, mode: str, example: str, t: Strings, classic: bool) -> str:
     """The composer's grey text: an example prompt when idle, what Enter does while a turn runs."""
     if busy:

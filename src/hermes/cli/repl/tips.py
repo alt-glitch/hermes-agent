@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 def _keys(strings: Strings, prefix: str, width: int) -> list[str]:
     from hermes.cli.i18n import Strings as Catalog
 
-    english = Catalog("en")
+    english = strings if strings.language == "en" else Catalog("en")  # one parse of the catalog, not two
     keys = []
     for index in range(1, 10_000):
         key = f"{prefix}{index:0{width}d}"

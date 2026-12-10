@@ -64,8 +64,26 @@ class Conversation:
     def elapsed(self) -> float:
         return self._clock() - self._started
 
-    def open(self) -> Session:
-        """The session this launch names, opened (the home's layout made first)."""
+    @property
+    def model(self) -> str:
+        """The model the session will run (`--model`, else `model.default`), known before it opens."""
+        section = self.config.get("model")
+        configured = (section.get("default") or section.get("model")) if isinstance(section, Mapping) else section
+        return str(self.launch.options.model or configured or "")
+
+    def seed_skills(self) -> None:
+        """Copy the bundled skills into a home that has never had them, so the banner a first run
+        prints lists them; later runs leave the check to `Session.open`, behind the prompt."""
+        if (self.home.path / "skills" / ".bundled_manifest").exists():
+            return
+        from hermes.core.config.store import Config
+        from hermes.tools import sync_bundled_skills
+
+        sync_bundled_skills(self.home, config=Config(dict(self.config)), environ=self.environ)
+
+    def open(self, session_id: str | None = None) -> Session:
+        """The session this launch names, opened (the home's layout made first); a new one takes
+        *session_id* when given (the REPL shows it before the session opens)."""
         from hermes.agent import Session
         from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
         from hermes.core.home import initialize
@@ -73,9 +91,10 @@ class Conversation:
         initialize(self.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
         if self.target.target is Target.FOUND and self.target.session_id:
             self.session = Session.resume(self.home, self.target.session_id, environ=self.environ,
-                                          options=self.launch.options)
+                                          options=self.launch.options.session())
         else:
-            self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(), options=self.launch.options)
+            self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(),
+                                        options=self.launch.options.session(), session_id=session_id)
         return self.session
 
     def resumed_line(self) -> Styled | None:

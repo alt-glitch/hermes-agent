@@ -10,12 +10,14 @@ from __future__ import annotations
 import enum
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hermes.agent import SessionOptions
 from hermes.cli.context import Context, NotBuilt
+
+if TYPE_CHECKING:
+    from hermes.agent import SessionOptions
 
 # Flags that select another program around the chat (the terminal UI, a worktree, a profiler).
 _OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev", "worktree": "--worktree",
@@ -37,8 +39,34 @@ class Launch:
     resume: str | None              # `--resume ID` (or `latest`)
     continue_name: str | bool       # `--continue [NAME]`: False when absent, True for the most recent
     create_if_missing: bool
-    options: SessionOptions
+    options: Options
     stream_json: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Options:
+    """The flags that shape the session (`SessionOptions`'s fields), kept apart from the agent so the
+    REPL can draw its prompt before the agent is imported."""
+
+    source: str = "cli"
+    oneshot: bool = False
+    model: str | None = None
+    provider: str | None = None
+    reasoning: str | None = None
+    toolsets: tuple[str, ...] | None = None
+    skills: tuple[str, ...] = ()
+    usage_file: str | None = None
+    yolo: bool = False
+    accept_hooks: bool = False
+    pass_session_id: bool = False
+    checkpoints: bool = False
+    ignore_user_config: bool = False
+    ignore_rules: bool = False
+
+    def session(self) -> SessionOptions:
+        from hermes.agent import SessionOptions
+
+        return SessionOptions(**asdict(self))
 
 
 def parse(ctx: Context) -> Launch:
@@ -70,9 +98,9 @@ def parse(ctx: Context) -> Launch:
                   options=replace(chosen, oneshot=True) if single else chosen)
 
 
-def options(args: Any, environ: Mapping[str, str], *, source: str) -> SessionOptions:
+def options(args: Any, environ: Mapping[str, str], *, source: str) -> Options:
     safe = bool(getattr(args, "safe_mode", False))
-    return SessionOptions(
+    return Options(
         source=source, model=getattr(args, "model", None), provider=getattr(args, "provider", None),
         reasoning=getattr(args, "reasoning", None), toolsets=_split(getattr(args, "toolsets", None)),
         skills=tuple(name for value in getattr(args, "skills", None) or () for name in _split(value) or ()),

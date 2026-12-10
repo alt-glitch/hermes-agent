@@ -16,8 +16,10 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from hermes.agent import Event, Session, TurnEnded, TurnResult
+if TYPE_CHECKING:  # the agent loads with the session, after the prompt is up
+    from hermes.agent import Event, Session, TurnResult
 
 
 class TurnState(enum.Enum):
@@ -123,13 +125,15 @@ class Host:
         try:
             self.session.run_turn(text, self.inbox.put)
         except BaseException as error:  # the surface must still hear the turn end
-            from hermes.agent import EndReason
+            from hermes.agent import EndReason, TurnEnded, TurnResult
 
             self.inbox.put(TurnEnded(TurnResult(EndReason.MODEL_ERROR, error=f"{type(error).__name__}: {error}")))
             raise
 
     def settle(self, event: Event) -> None:
         """Account for *event* as the surface drains it: `TurnEnded` returns the state to IDLE."""
+        from hermes.agent import TurnEnded
+
         if isinstance(event, TurnEnded):
             self._move(Move.END)
             self.last_result = event.result

@@ -9,29 +9,21 @@ what a key does depends only on the host's state and the composer's text.
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hermes.agent import (
-    EndReason,
-    Event,
-    RowStored,
-    TextDelta,
-    ToolFinished,
-    ToolStarted,
-    TurnEnded,
-    UsageReported,
-)
 from hermes.cli.repl import chrome, markdown
 from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
 from hermes.cli.repl.paste import Pastes, expand, normalize
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.toolrows import Tally, rows
 from hermes.cli.slash.reply import Effect, Reply
-from hermes.tools import Status
 
 if TYPE_CHECKING:
     from prompt_toolkit.application import Application
@@ -39,7 +31,7 @@ if TYPE_CHECKING:
     from prompt_toolkit.key_binding import KeyPressEvent
     from prompt_toolkit.layout import Container
 
-    from hermes.agent import Session
+    from hermes.agent import Event, Session, ToolFinished, TurnEnded, UsageReported
     from hermes.cli.repl.conversation import Conversation
     from hermes.cli.repl.launch import Launch
 
@@ -96,33 +88,83 @@ class Repl:
         self._last_ctrl_c = 0.0
         self._window: int | None = None
         self._clock = clock
+        self.session_id = ""
+        self._opener = threading.Thread(target=self._open, name="hermes-open", daemon=True)
+        self._opened: Session | None = None
+        self._open_error = ""
 
     # -- lifecycle --------------------------------------------------------------------------------
 
     def run(self) -> int:
+        """Print the banner and draw the prompt first; a new session opens behind it (Session.open
+        reads the prompt's files and probes the toolchain), and the first message waits for it."""
         from prompt_toolkit.patch_stdout import patch_stdout
 
         from hermes.cli.repl.tips import random_tip
 
-        session = self.conversation.open()
-        self.host = Host(session, clock=self._clock)
+        session = self.conversation.open() if self.conversation.resumed else None
+        if session is not None:
+            self._adopt(session)
+        else:
+            self.conversation.seed_skills()
+        self.session_id = session.id if session else f"{datetime.now():%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
         if room := self.view.make_room():
             self.view.write(room)
-        self.view.write(self.view.banner(self.conversation, session))
-        if self.conversation.resumed:
+        model = session.route.model if session else self.conversation.model
+        self.view.write(self.view.banner(self.conversation, model=model, session_id=self.session_id,
+                                         surface=session.surface if session else None))
+        if session is not None:
             self._show_resumed(session)
         self.view.write(self.view.welcome(random_tip(self.strings)))
         self.app = self._build()
         if self.launch.query:
             self._submit(self.launch.query)
         with patch_stdout(raw=True):
-            self.app.run(pre_run=self._start_pump)
-        self._finish(session)
+            self.app.run(pre_run=self._start)
+        self._finish()
         return self.exit_code
 
-    def _start_pump(self) -> None:
-        if self.app is not None:
-            self.app.create_background_task(self._pump())
+    def _start(self) -> None:
+        """Start the event pump, and open the session once the prompt has been drawn."""
+        app = self.app
+        if app is None:
+            return
+        app.create_background_task(self._pump())
+        if self.host is not None:
+            return
+
+        def drawn(_: object) -> None:
+            app.after_render -= drawn
+            if self._opener.ident is None:
+                self._opener.start()
+
+        app.after_render += drawn
+
+    def _open(self) -> None:
+        try:
+            self._opened = self.conversation.open(self.session_id)
+        except Exception as error:  # shown in the transcript; the chat cannot start without it
+            self._open_error = f"{type(error).__name__}: {error}"
+
+    def _ready(self, *, wait: bool) -> Host | None:
+        """The host once the session is open (*wait*: block until it is); None while it opens or when
+        it failed (the failure is printed once and the chat ends)."""
+        if self.host is None and (wait or not self._opener.is_alive()):
+            if wait and self._opener.ident is None:
+                self._opener.start()   # asked for before the prompt was drawn (a `-q` seed)
+            if self._opener.ident is not None:
+                self._opener.join()
+            if self._opened is not None:
+                self._adopt(self._opened)
+            elif self._open_error and self.app is not None:
+                self.view.write(self.view.error_line(self._open_error))
+                self._open_error = ""
+                self.exit_code = 1
+                self.app.exit(result=1)
+        return self.host
+
+    def _adopt(self, session: Session) -> None:
+        self.host = Host(session, clock=self._clock)
 
     def _show_resumed(self, session: Session) -> None:
         line = self.conversation.resumed_line()
@@ -132,14 +174,17 @@ class Repl:
         if entries:
             self.view.write(self.view.recap(entries, skipped))
 
-    def _finish(self, session: Session) -> None:
-        host = self.host
-        assert host is not None
-        if host.busy:
+    def _finish(self) -> None:
+        host = self._ready(wait=True) if self._opener.ident is not None or self.host else None
+        if host is not None and host.busy:
             host.interrupt()
             while host.busy and (event := host.wait(5.0)) is not None:
                 host.settle(event)
         self.view.write(self.view.shutting_down())
+        if host is None:
+            self.view.write(self.view.clear_terminal() + self.view.goodbye())
+            return
+        session = host.session
         session.close()
         title = self.view.session_title(self.conversation.home, session.id)
         self.view.write(self.view.clear_terminal() + self.view.exit_summary(
@@ -186,11 +231,14 @@ class Repl:
         status = ConditionalContainer(Window(FormattedTextControl(self._status), height=1, wrap_lines=False),
                                       filter=Condition(lambda: not self.settings.statusbar_hidden))
         top = Window(FormattedTextControl(self._rule_top), height=1, wrap_lines=False)
+        queued = Condition(lambda: bool(self.host and self.host.pending))
+        dock = ConditionalContainer(Window(FormattedTextControl(self._queue), wrap_lines=False,
+                                           dont_extend_height=True), filter=queued)
         bottom = Window(char="─", height=1, style=rule)
         menu = CompletionsMenu(max_height=12, scroll_offset=1)
         if self.view.classic:
-            return HSplit([status, Window(char="─", height=1, style=rule), self.input, bottom, menu])
-        return HSplit([top, self.input, bottom, menu, status])
+            return HSplit([dock, status, Window(char="─", height=1, style=rule), self.input, bottom, menu])
+        return HSplit([dock, top, self.input, bottom, menu, status])
 
     def _bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], Any]]:
         """The key table: Enter sends, Alt+Enter and Ctrl+J add a line, Tab queues while a turn runs,
@@ -228,16 +276,16 @@ class Repl:
     def _snapshot(self) -> chrome.Snapshot:
         host, meter, now = self.host, self._meter, self._clock()
         busy = bool(host and host.busy)
-        title = (self.view.session_title(self.conversation.home, host.session.id) if host else None) or ""
+        title = self.settings.get("pending_title") or self.view.session_title(self.conversation.home, self.session_id)
         latency = sum(meter.latencies) / len(meter.latencies) if meter.latencies else None
         velocity = sum(meter.outputs) / sum(meter.latencies) if meter.latencies and sum(meter.latencies) else None
         prompt = now - meter.prompt_started if busy and meter.prompt_started is not None else meter.prompt_seconds
         return chrome.Snapshot(
-            width=self._width(), model=host.session.route.model if host else "", busy=busy,
+            width=self._width(), model=host.session.route.model if host else self.conversation.model, busy=busy,
             busy_mode=self.settings.busy_input_mode, session_seconds=self.conversation.elapsed(),
             prompt_seconds=prompt, idle_seconds=None if busy or meter.answered_at is None else now - meter.answered_at,
             context_tokens=meter.context, context_length=self._context_length(), estimated=meter.estimated,
-            latency=latency, velocity=velocity, cwd=str(Path.cwd()), title=title,
+            latency=latency, velocity=velocity, cwd=str(Path.cwd()), title=title or "",
             activity=self.strings("cli.modern.working"), classic=self.view.classic)
 
     def _context_length(self) -> int:
@@ -252,6 +300,12 @@ class Repl:
         skin = self.view.skin
         return _formatted(chrome.top_rule(self._snapshot(), time.monotonic(), skin.color("ui_accent", "#FFBF00"),
                                           skin.color("ui_label", "#DAA520")))
+
+    def _queue(self) -> StyleAndTextTuples:
+        size = self.app.output.get_size() if self.app else None
+        queued = list(self.host.pending) if self.host else []
+        return _formatted(chrome.queue_dock(queued, size.columns if size else 80, size.rows if size else 24,
+                                            self.strings))
 
     def _status(self) -> StyleAndTextTuples:
         snap = self._snapshot()
@@ -321,8 +375,9 @@ class Repl:
     # -- input ------------------------------------------------------------------------------------
 
     def _handle_input(self, text: str) -> None:
-        host = self.host
-        assert host is not None
+        host = self._ready(wait=True)
+        if host is None:
+            return
         if text.lstrip().startswith("/") and not text.lstrip().startswith("//"):
             self._slash(text.strip())
             return
@@ -343,8 +398,9 @@ class Repl:
         self._invalidate()
 
     def _submit(self, text: str) -> None:
-        host = self.host
-        assert host is not None
+        host = self._ready(wait=True)
+        if host is None:
+            return
         full = expand(text)
         self.view.write(self.view.user_echo(full))
         self._gap = not self.view.classic
@@ -358,7 +414,8 @@ class Repl:
         from hermes.cli.repl.slash_host import SlashHost
         from hermes.cli.slash.dispatch import dispatch
 
-        self.view.write(self.view.slash_echo(line))
+        if not (self.host and self.host.busy):  # a command typed while a turn runs is not echoed
+            self.view.write(self.view.slash_echo(line))
         reply = dispatch(line, SlashHost(self))
         if reply.lines:
             self.view.write(self.view.reply(reply))
@@ -408,12 +465,12 @@ class Repl:
         while a turn runs, for the spinner and its clocks. An idle screen stays quiet: its clocks
         catch up on the next repaint."""
         while True:
-            host, changed = self.host, False
+            host, changed = self._ready(wait=False), False
             while host is not None and (event := host.wait(0)) is not None:
                 host.settle(event)
                 self._render(event)
                 changed = True
-                if isinstance(event, TurnEnded) and host.pending and self.app is not None:
+                if _ended(event) and host.pending and self.app is not None:
                     self._next_pending(host)
             spinning = self._spinning()
             if changed or spinning:
@@ -438,6 +495,8 @@ class Repl:
         self.view.write(text)
 
     def _render(self, event: Event) -> None:
+        from hermes.agent import RowStored, TextDelta, ToolFinished, ToolStarted, TurnEnded, UsageReported
+
         turn = self._turn
         if isinstance(event, TextDelta):
             self._stream_text(event.text)
@@ -484,7 +543,7 @@ class Repl:
         turn = self._turn
         started = turn.calls.pop(event.call.id, self._clock())
         turn.asked = self._clock()
-        failed = event.status is not Status.OK
+        failed = event.status.value != "ok"
         turn.tally.record(event.call.name, failed or _failed(event.call.name, event.content))
         if self.settings.tool_progress == "off":
             return
@@ -502,6 +561,8 @@ class Repl:
         meter.context, meter.estimated = turn.anchor, False
 
     def _turn_ended(self, event: TurnEnded) -> None:
+        from hermes.agent import EndReason
+
         turn, meter, result = self._turn, self._meter, event.result
         if result.reason is EndReason.ANSWER and turn.stream is None and result.text:
             self._stream_text(result.text + "\n")
@@ -516,6 +577,25 @@ class Repl:
         self._account(turn)
         meter.prompt_seconds = now - (meter.prompt_started or turn.started)
         meter.answered_at = now
+        self._store_pending_title()
+
+    def _store_pending_title(self) -> None:
+        """A title named before the first message (`/title`) is stored once the conversation has a row."""
+        title = self.settings.get("pending_title")
+        host = self.host
+        if not title or host is None:
+            return
+        from hermes.store.sessions import SessionStore, TitleRefused, open_state
+
+        db = open_state(self.conversation.home.path)
+        try:
+            if SessionStore(db).rename(host.session.id, str(title)):
+                self.settings.set("pending_title", None)
+        except TitleRefused as refused:
+            self.settings.set("pending_title", None)
+            self.view.write(self.view.error_line(str(refused)))
+        finally:
+            db.close()
 
     def _account(self, turn: _Turn) -> None:
         """The context the next request will carry: the turn's first count plus a rough estimate of
@@ -531,6 +611,12 @@ class Repl:
     def _invalidate(self) -> None:
         if self.app is not None:
             self.app.invalidate()
+
+
+def _ended(event: Event) -> bool:
+    from hermes.agent import TurnEnded
+
+    return isinstance(event, TurnEnded)
 
 
 def _formatted(fragments: list[tuple[str, str]]) -> StyleAndTextTuples:

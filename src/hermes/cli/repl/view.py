@@ -20,7 +20,6 @@ from hermes.cli.repl.markdown import width as cells
 from hermes.cli.repl.skins import Skin, load
 
 if TYPE_CHECKING:
-    from hermes.agent import Session
     from hermes.cli.i18n import Strings
     from hermes.cli.repl.conversation import Conversation
     from hermes.cli.repl.host import Disposition, Stats
@@ -28,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.cli.slash.reply import Reply
     from hermes.core.home import Home
     from hermes.model import ToolCall
+    from hermes.tools import ToolSurface
 
 RESET, BOLD, DIM = "\x1b[0m", "\x1b[1m", "\x1b[2m"
 RED = "\x1b[38;2;239;83;80m"
@@ -309,11 +309,13 @@ class View:
             return text
         return f"\x1b[2;38;2;{r};{g};{b}m{text}{RESET}"
 
-    def banner(self, conversation: Conversation, session: Session) -> str:
+    def banner(self, conversation: Conversation, *, model: str, session_id: str,
+               surface: ToolSurface | None = None) -> str:
+        """The startup banner; *surface* is a resumed conversation's pinned tools."""
         from hermes.cli.repl import banner
 
-        facts = banner.gather(conversation.home, conversation.config, model=session.route.model, cwd=Path.cwd(),
-                              session_id=session.id, surface=session.surface if conversation.resumed else None)
+        facts = banner.gather(conversation.home, conversation.config, model=model, cwd=Path.cwd(),
+                              session_id=session_id, surface=surface)
         text = banner.render(facts, width=self.columns(), color=self.color, skin=self.skin, classic=self.classic)
         return f"{text}\n" if text else text
 
