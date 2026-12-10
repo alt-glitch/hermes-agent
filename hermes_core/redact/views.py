@@ -6,7 +6,8 @@ view in which those spellings are decoded, and each match is masked over the raw
 
 - ``decoded``: escapes decoded to their character; noise (CSI sequences, controls other than
   ``\\t\\n\\r``, zero-width and bidi marks) becomes a separator.
-- ``joined``: the same, with noise and line breaks removed, so a token split by them is one run.
+- ``joined``: the same, with noise removed instead, so a token split by it is one run. Line breaks
+  stay: a token wrapped across lines is the wrap join's call (``shapes.vendor_tokens``).
 """
 
 from __future__ import annotations
@@ -16,31 +17,35 @@ from typing import NamedTuple
 
 from hermes_core.redact.vocab import rx
 
-_CSI = (r"(?:\x1b\[|\x9b)[\x30-\x3f]*+[\x20-\x2f]*+[\x40-\x7e]"
-        r"|\x1b(?:[\x20-\x2f]++[\x30-\x7e]|[NO][^\x00-\x1f\x7f]|[78=>M])"
+_SGR = (r"(?:\x1b\[|\x9b)[\x30-\x3f]*+[\x20-\x2f]*+[\x40-\x7e]"
         r"|(?<!\\)\\++(?:x1[bB]|u001[bB]|033|e)\[[\x30-\x3f]*+[\x20-\x2f]*+[\x40-\x7e]")
+_SHORT_ESC = r"\x1b(?:[\x20-\x2f]++[\x30-\x7e]|[NO][^\x00-\x1f\x7f]|[78=>M])"
+_CSI = rf"{_SGR}|{_SHORT_ESC}"
 _CONTROL = r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u2028-\u202f\u2060\ufeff]"
 _ESCAPE = (r"%[0-9A-Fa-f]{2}|(?<!\\)\\++(?:[nrtbfv\"'/]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2}|U[0-9A-Fa-f]{8})")
 _SPECIAL = rf"{_CSI}|{_CONTROL}+|{_ESCAPE}"
-_BREAKS = "\n\r\t"
-_ESCAPE_CHAR = {"n": "\n", "r": "\n", "t": "\t", "b": "\n", "f": "\n", "v": "\n", '"': '"', "'": "'", "/": "/"}
+# The joined view reads a short escape (``ESC - Q``) as its ESC alone: the bytes after it may be a
+# token's own (``GOCSPX`` ESC ``-Qz7x…``), and the decoded view already reads them as a sequence.
+_SPECIAL_JOINED = rf"{_SGR}|{_CONTROL}+|{_ESCAPE}"
+_ESCAPE_CHAR = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", '"': '"', "'": "'", "/": "/"}
 
 
 def has_special(text: str) -> bool:
     return rx(_SPECIAL).search(text) is not None
 
 
-def _decode(unit: str) -> str:
-    """The character an escape spelling stands for; a control or noise character becomes ``\\n``."""
+def _decode(unit: str, noise: str) -> str:
+    """The character an escape spelling stands for: a line break as ``\\n`` or ``\\t``, a control
+    or noise character as ``noise``."""
     if unit[0] == "%":
         ch = chr(int(unit[1:], 16))
     else:
         body = unit.lstrip("\\")
-        if body[0] in _ESCAPE_CHAR:
-            return _ESCAPE_CHAR[body[0]]
-        value = int(body[1:], 16)
-        ch = chr(value) if value <= 0x10FFFF else "\n"
-    return "\n" if rx(_CONTROL).fullmatch(ch) or ch in "\x1b\x9b" else ch
+        value = 0 if body[0] in _ESCAPE_CHAR else int(body[1:], 16)
+        ch = _ESCAPE_CHAR.get(body[0]) or (chr(value) if value <= 0x10FFFF else "\x00")
+    if ch in "\r\n":
+        return "\n"
+    return noise if ch != "\t" and (rx(_CONTROL).fullmatch(ch) or ch in "\x1b\x9b") else ch
 
 
 class View(NamedTuple):
@@ -77,12 +82,11 @@ def build(text: str, *, joined: bool) -> View:
             starts.append(vlen), raw.append(a), width.append(-1), out.append(text[a:b])
             vlen += b - a
 
-    for m in rx(rf"{_SPECIAL}|[\n\r\t]+" if joined else _SPECIAL).finditer(text):
+    noise = "" if joined else "\n"
+    for m in rx(_SPECIAL_JOINED if joined else _SPECIAL).finditer(text):
         literal(pos, m.start())
         unit = m.group(0)
-        ch = _decode(unit) if unit[0] in "%\\" and "[" not in unit else "\n"  # else CSI, controls, breaks
-        if joined and ch in _BREAKS:
-            ch = ""
+        ch = _decode(unit, noise) if unit[0] in "%\\" and "[" not in unit else noise  # else CSI, controls
         if ch:
             starts.append(vlen), raw.append(m.start()), width.append(m.end() - m.start()), out.append(ch)
             vlen += 1

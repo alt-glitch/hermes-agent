@@ -46,6 +46,8 @@ VENDOR_PATTERNS: tuple[str, ...] = (
 )
 GENERIC_SK = VENDOR_PATTERNS[0]
 _GOOGLE_PREFIXES = ("GOCSPX-", "ya29.", "1//0")
+# Prefixes no identifier is spelled with, so a match glued to a word by ``-``/``_`` is still a key.
+_UNMISTAKABLE_PREFIXES = (*_GOOGLE_PREFIXES, "eyJ")  # eyJ: base64 of '{"', a JWT header
 
 
 def literal_prefix(pattern: str) -> str:
@@ -176,12 +178,14 @@ def token_is_benign(token: str, label: str, glued: bool) -> bool:
     non-opaque match glued to an identifier by ``-``/``_`` (``backup-sk-prod``)."""
     if reads_as_words(token[len(label):]):
         return True
-    return glued and not token.startswith(_GOOGLE_PREFIXES) and not is_opaque(token)
+    return glued and not token.startswith(_UNMISTAKABLE_PREFIXES) and not is_opaque(token)
 
 
 # --- masks -------------------------------------------------------------------------------------
 
 _DISPLAY_CONTROL = r"[\x00-\x1f\x7f\x80-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2064]"
+BLOCK_TEXT = "[REDACTED PRIVATE KEY]"  # what a private key block becomes
+
 # A value that IS an earlier mask: re-masking it would erase what it keeps visible (vendor label,
 # scheme word) and break idempotence.
 _MASK_TOKEN = (r"\*{3}|«redacted[^»\s]{0,40}»|\[REDACTED(?: PRIVATE KEY\])?|\[redacted[\w-]{0,20}\]"
@@ -344,7 +348,9 @@ def is_path_reference(value: str) -> bool:
 def should_redact_assignment(key: str, value: str, *, check_keyword: bool) -> bool:
     """The shared gate for ``KEY=value``-shaped pairs: references, literals and earlier masks stay;
     a credential-naming key masks any literal, a weak one (``token``, ``key``) only opaque values."""
-    if is_env_lookup(value) or is_mask(value) or value.startswith("«redacted"):
+    # A value opening with a block mask was masked already: the private key spanned lines, so
+    # the rest of its line was never part of the value (a second pass must read as the first).
+    if is_env_lookup(value) or is_mask(value) or value.startswith(("«redacted", BLOCK_TEXT)):
         return False
     if value.lower() in _CONFIG_LITERALS:
         return False
@@ -390,7 +396,7 @@ REFERENCE_VALUE = (
     r"|\{[A-Za-z_][\w.]*\}|%(?:\([A-Za-z_]\w*\))?s|%[A-Z_][A-Z0-9_]*%"
     r"|(?:\$env|process\.env|import\.meta\.env)\.[A-Za-z_]\w*)"
     rf"|\$\({_READER}{_READER_ARGS}\)"
-    rf"|\{{\{{(?:{_TEMPLATE_BODY}\}}\}}|\.?(?:{_NAME_PATH})?)|<[A-Za-z][\w.-]*>"
+    rf"|\$?\{{\{{(?:{_TEMPLATE_BODY}\}}\}}|\.?(?:{_NAME_PATH})?)|<[A-Za-z][\w.-]*>"  # Jinja, ``${{ }}`` Actions
     r")[`)\]},;]*")
 
 

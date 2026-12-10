@@ -29,12 +29,13 @@ class TestTuiApprovalEmitRedaction:
 
     def test_emit_approval_request_redacts_command_in_payload(self, monkeypatch):
         tui_server, sent = self._sent(monkeypatch)
-        raw = "curl -H 'Authorization: token ghp_01...6789' https://api.github.com"
+        token = "ghp_" + "0123456789abcdefghijABCDEFGHIJ012345"  # a mask-shaped value is already masked
+        raw = f"curl -H 'Authorization: token {token}' https://api.github.com"
         tui_server._emit_approval_request("sess-1", {"command": raw, "description": "x"})
 
         assert sent["method"] == "approval" and sent["sid"] == "sess-1"
         # credential removed, non-command field + command structure preserved
-        assert "ghp_01...6789" not in sent["params"]["command"]
+        assert token not in sent["params"]["command"]
         assert sent["params"]["description"] == "x"
         assert "github.com" in sent["params"]["command"]
 
