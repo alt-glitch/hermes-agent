@@ -1,0 +1,4 @@
+# PM-05: restart and pause obligations of `hermes update`
+RestartObligationOld.tla	RestartObligationOld.cfg	fail:ObligationKept
+RestartObligationOld.tla	RestartObligationOld_Discharge.cfg	fail:DischargeBySuccessor
+RestartObligationNew.tla	RestartObligationNew.cfg	pass
