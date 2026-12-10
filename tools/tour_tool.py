@@ -64,8 +64,3 @@ def tour_tool(action: str = "", surface: Optional[str] = None, selector: Optiona
         return tool_error("The tour request timed out, or no GUI window answered. "
                           "For surface='preview' open a page in the preview pane first.")
     return desktop_ui.passthrough_json(raw)
-
-
-def check_tours_enabled() -> bool:
-    """The user's Settings → Appearance switch. On unless they turned it off."""
-    return desktop_ui.user_enabled("in_app_tours", default=True)

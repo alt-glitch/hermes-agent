@@ -91,6 +91,27 @@ def handle_gui_tour(args, **kw):
     )
 
 
+def check_react_requirements() -> bool:
+    """Opt-in flag (Settings → Appearance); ``desktop_ui`` already restricts to GUI sessions."""
+    from tools import desktop_ui
+
+    return desktop_ui.user_enabled("message_reactions", default=False)
+
+
+def check_tips_enabled() -> bool:
+    """The user's Settings → Appearance switch. On unless they turned it off."""
+    from tools import desktop_ui
+
+    return desktop_ui.user_enabled("in_app_tips", default=True)
+
+
+def check_tours_enabled() -> bool:
+    """The user's Settings → Appearance switch. On unless they turned it off."""
+    from tools import desktop_ui
+
+    return desktop_ui.user_enabled("in_app_tours", default=True)
+
+
 def specs(s):
     return (
         ToolSpec(
@@ -141,7 +162,7 @@ def specs(s):
             toolset="desktop_ui",
             schema=s["react_to_message"],
             handler="tools.specs.desktop:handle_react_to_message",
-            available="tools.react_to_message_tool:check_react_requirements",
+            available="tools.specs.desktop:check_react_requirements",
             emoji="💛",
             self_checked_args=words("emoji"),
         ),
@@ -178,7 +199,7 @@ def specs(s):
             toolset="desktop_ui",
             schema=s["show_tip"],
             handler="tools.specs.desktop:handle_show_tip",
-            available="tools.tip_tool:check_tips_enabled",
+            available="tools.specs.desktop:check_tips_enabled",
             emoji="💡",
             self_checked_args=words("selector text"),
         ),
@@ -187,7 +208,7 @@ def specs(s):
             toolset="desktop_ui",
             schema=s["gui_tour"],
             handler="tools.specs.desktop:handle_gui_tour",
-            available="tools.tour_tool:check_tours_enabled",
+            available="tools.specs.desktop:check_tours_enabled",
             emoji="🧭",
         ),
     )

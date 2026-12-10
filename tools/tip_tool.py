@@ -31,8 +31,3 @@ def tip_tool(text: str, selector: str, title: str = "", side: str = "") -> str:
     if not ok:
         return tool_error("tip is only available in the Hermes desktop app.")
     return json.dumps({"success": True, "selector": selector}, ensure_ascii=False)
-
-
-def check_tips_enabled() -> bool:
-    """The user's Settings → Appearance switch. On unless they turned it off."""
-    return desktop_ui.user_enabled("in_app_tips", default=True)

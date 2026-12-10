@@ -13,9 +13,7 @@ import pytest
 
 from hermes_constants import get_hermes_home
 from tools import desktop_ui
-from tools.react_to_message_tool import check_react_requirements
-from tools.tip_tool import check_tips_enabled
-from tools.tour_tool import check_tours_enabled
+from tools.specs.desktop import check_react_requirements, check_tips_enabled, check_tours_enabled
 
 
 @pytest.fixture
