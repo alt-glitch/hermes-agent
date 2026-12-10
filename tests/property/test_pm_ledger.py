@@ -148,3 +148,24 @@ class Restarts(RuleBasedStateMachine):
 Restarts.TestCase.settings = settings(max_examples=20, stateful_step_count=15, deadline=None,
                                       suppress_health_check=[HealthCheck.too_slow])
 TestRestarts = Restarts.TestCase
+
+
+def test_an_owed_entry_outlives_the_update_and_every_timeout() -> None:
+    """The PM-05 sequence: the update asks, the gateway accepts, the updater dies; neither a void
+    nor a non-successor may close the entry, and the next launch still sees it owed."""
+    machine = Restarts()
+    machine.start()
+    try:
+        machine.an_update_starts()
+        machine.the_update_records_intent("g1")
+        machine.the_gateway_accepts("g1")
+        machine.the_updater_is_killed()
+        machine.nothing_but_a_successor_closes_an_owed_entry("g1")
+        machine.a_launch_recovers()
+        assert [o.service for o in machine.ledger.owed()] == ["g1"]
+        machine.the_gateway_exits("g1")
+        machine.a_successor_is_launched_and_recorded("g1")
+        assert machine.ledger.owed() == []
+        machine.every_asked_gateway_is_owed_or_has_a_recorded_successor()
+    finally:
+        machine.teardown()

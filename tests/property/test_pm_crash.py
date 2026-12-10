@@ -296,3 +296,57 @@ def _rebase(layout: Layout, old: Path, new: Path) -> None:
 Machine.TestCase.settings = settings(max_examples=30, stateful_step_count=14, deadline=None,
                                      suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much])
 TestCrashes = Machine.TestCase
+
+
+def test_every_kill_point_of_an_upgrade_and_its_gc_leaves_whole_records() -> None:
+    """Exhaustive over kill points rather than sampled: an upgrade of one tool, killed at its
+    k-th filesystem call for every k, then the gc that retires the old entry, killed likewise."""
+    machine = Machine()
+    machine.start()
+    try:
+        machine._install("ripgrep")
+        machine._pin("ripgrep", "2.0")
+        for k in range(1, 400):
+            if not killed_at(k, lambda: machine._install("ripgrep")):
+                break
+            machine._check_records()
+            machine.the_install_state_names_only_recorded_entries()
+        for k in range(1, 400):
+            machine._pin("ripgrep", "3.0" if k % 2 else "2.0")
+            machine._install("ripgrep")
+            if not killed_at(k, lambda: collect(machine.layout, say=lambda _line: None)):
+                break
+            machine._check_records()
+            machine.the_install_state_names_only_recorded_entries()
+    finally:
+        machine.teardown()
+
+
+def test_gc_keeps_a_superseded_generation_while_a_process_runs_from_it() -> None:
+    """The PM-03 sequence: boot from A, select B, let the grace pass, gc; A stays until the
+    process exits, then the next gc reclaims it."""
+    machine = Machine()
+    machine.start()
+    try:
+        machine.build_generation(None)
+        machine.a_process_boots()
+        running = machine.booted[0][1]
+        machine.build_generation(None)
+        machine.the_grace_passes()
+        collect(machine.layout, say=lambda _line: None)
+        machine.selected_and_booted_generations_exist()
+        machine.a_process_exits(_Pick(0))
+        collect(machine.layout, say=lambda _line: None)
+        assert not (machine.layout.venv_family / running).exists()
+    finally:
+        machine.teardown()
+
+
+class _Pick:
+    """Stands in for hypothesis's data object in a hand-written sequence."""
+
+    def __init__(self, value: int) -> None:
+        self.value = value
+
+    def draw(self, _strategy: object) -> int:
+        return self.value

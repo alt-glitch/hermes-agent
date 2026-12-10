@@ -270,3 +270,37 @@ def test_environment_prints_only_the_interpreter(installed: Path) -> None:
     assert again.stdout == result.stdout
     both = pm(installed, "environment", "side", check=False)
     assert both.returncode == 2 and both.stdout == ""
+
+
+def test_an_extra_ensured_mid_process_is_importable_in_that_process(tmp_path: Path, upstream: Upstream) -> None:
+    """What `hermes.tools` does for an optional dependency: `Extras.ensure` builds a generation
+    with the extra and the running process imports from it, without a restart."""
+    checkout = make_checkout(tmp_path, lock_for(upstream))
+    pyproject = checkout / "pyproject.toml"
+    pyproject.write_text(pyproject.read_text().replace(
+        "[build-system]", '[project.optional-dependencies]\ndemo = ["certifi==2026.10.19"]\n'
+                          'all = ["hello[demo]"]\nlater = ["certifi==2026.10.19"]\nfresh = ["certifi==2026.10.19"]\n'
+                          '[tool.hermes.extras-anchors]\nlater = "certifi"\nfresh = "certifi"\n[build-system]'))
+    subprocess.run(["uv", "lock", "--offline", "--project", str(checkout)], check=True, capture_output=True,
+                   env={**os.environ, "UV_CACHE_DIR": str(UV_CACHE), "UV_NO_CONFIG": "1"})
+    pm(tmp_path, "install", "--without", "later")
+    python = next((tmp_path / "store").glob("python-*")) / "bin" / "python3"
+    code = ("import sys; from pm import Extras, Layout; e = Extras.load(Layout.resolve()); "
+            "print(e.declared, e.available('later'), e.supported('later'));"
+            "\ntry:\n    e.ensure('later')\nexcept Exception as error:\n    print('refused:', error)\n"
+            "import pm; pm.Extras  # the package root resolves lazily\n"
+            "import subprocess\n")
+    env = {**os.environ, "PYTHONPATH": str(checkout / "src"), "HERMES_HOME": str(tmp_path / "home"),
+           "HERMES_RUNTIME_DIR": str(tmp_path / "store"), "UV_CACHE_DIR": str(UV_CACHE), "UV_OFFLINE": "1"}
+    refused = subprocess.run([str(python), "-c", code], env=env, capture_output=True, text=True, timeout=600)
+    assert "('all', 'demo', 'fresh', 'later') False True" in refused.stdout
+    assert "refused: venv: extra 'later' was left out with --without" in refused.stdout, refused.stderr
+    family = next((tmp_path / "home" / "installs").iterdir()) / "venv"
+    before = json.loads((family / "selected.json").read_text())["generation"]
+    ensured = subprocess.run([str(python), "-c", "from pm import Extras, Layout; e = Extras.load(Layout.resolve()); "
+                              "e.ensure('fresh'); import certifi; print('imported', certifi.__name__)"],
+                             env=env, capture_output=True, text=True, timeout=600)
+    assert ensured.stdout.strip() == "imported certifi", ensured.stderr
+    after = json.loads((family / "selected.json").read_text())["generation"]
+    assert after != before, "ensure must build and select a generation holding the extra"
+    assert json.loads((family / after / "manifest.json").read_text())["extras"] == ["all", "fresh"]
