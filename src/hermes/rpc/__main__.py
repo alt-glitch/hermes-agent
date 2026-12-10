@@ -38,10 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     home = resolve(os.environ, args.profile)
     set_process_home(home)
     if args.ensure:
-        from hermes.rpc._daemon import ensure
+        from hermes.rpc.commands import gateway_ensure
 
-        sys.stdout.write(json.dumps(ensure(home)) + "\n")
-        return 0
+        return gateway_ensure(argparse.Namespace(home=home, args=argparse.Namespace(timeout="60")))
     if args.stdio or args.acp:
         from hermes.rpc import _stdio
 
