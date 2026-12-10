@@ -1,0 +1,93 @@
+# Built-in skin `sisyphus` (main's skin_engine data). A user skin in <home>/skins/<name>.yaml takes the same keys.
+name: sisyphus
+description: Sisyphean theme — austere grayscale with persistence
+colors:
+  banner_border: '#B7B7B7'
+  banner_title: '#F5F5F5'
+  banner_accent: '#E7E7E7'
+  banner_dim: '#5C5C5C'
+  banner_text: '#D3D3D3'
+  ui_accent: '#E7E7E7'
+  ui_label: '#D3D3D3'
+  ui_ok: '#919191'
+  ui_error: '#E7E7E7'
+  ui_warn: '#B7B7B7'
+  prompt: '#F5F5F5'
+  input_rule: '#656565'
+  response_border: '#B7B7B7'
+  status_bar_bg: '#202020'
+  status_bar_text: '#D3D3D3'
+  status_bar_strong: '#F5F5F5'
+  status_bar_dim: '#6D6D6D'
+  status_bar_good: '#B7B7B7'
+  status_bar_warn: '#D3D3D3'
+  status_bar_bad: '#E7E7E7'
+  status_bar_critical: '#F5F5F5'
+  session_label: '#919191'
+  session_border: '#656565'
+  completion_menu_bg: '#202020'
+  completion_menu_current_bg: '#585858'
+  selection_bg: '#666666'
+  shell_dollar: '#E7E7E7'
+  voice_status_bg: '#202020'
+spinner:
+  waiting_faces:
+  - (◉)
+  - (◌)
+  - (◬)
+  - (⬤)
+  - (::)
+  thinking_faces:
+  - (◉)
+  - (◬)
+  - (◌)
+  - (○)
+  - (●)
+  thinking_verbs:
+  - finding traction
+  - measuring the grade
+  - resetting the boulder
+  - counting the ascent
+  - testing leverage
+  - setting the shoulder
+  - pushing uphill
+  - enduring the loop
+  wings:
+  - - ⟪◉
+    - ◉⟫
+  - - ⟪◬
+    - ◬⟫
+  - - ⟪◌
+    - ◌⟫
+  - - ⟪⬤
+    - ⬤⟫
+branding:
+  agent_name: Sisyphus Agent
+  welcome: Welcome to Sisyphus Agent! Type your message or /help for commands.
+  goodbye: The boulder waits. ◉
+  response_label: ' ◉ Sisyphus '
+  prompt_symbol: ◉
+  help_header: (◉) Available Commands
+tool_prefix: │
+banner_logo: |-
+  [bold #F5F5F5]███████╗██╗███████╗██╗   ██╗██████╗ ██╗  ██╗██╗   ██╗███████╗       █████╗  ██████╗ ███████╗███╗   ██╗████████╗[/]
+  [bold #E7E7E7]██╔════╝██║██╔════╝╚██╗ ██╔╝██╔══██╗██║  ██║██║   ██║██╔════╝      ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝[/]
+  [#D7D7D7]███████╗██║███████╗ ╚████╔╝ ██████╔╝███████║██║   ██║███████╗█████╗███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║[/]
+  [#BFBFBF]╚════██║██║╚════██║  ╚██╔╝  ██╔═══╝ ██╔══██║██║   ██║╚════██║╚════╝██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║[/]
+  [#8F8F8F]███████║██║███████║   ██║   ██║     ██║  ██║╚██████╔╝███████║      ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║[/]
+  [#626262]╚══════╝╚═╝╚══════╝   ╚═╝   ╚═╝     ╚═╝  ╚═╝ ╚═════╝ ╚══════╝      ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝[/]
+banner_hero: |-
+  [#B7B7B7]⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⣀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#D3D3D3]⠀⠀⠀⠀⠀⠀⠀⣠⣾⣿⣿⣿⣿⣷⣄⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#E7E7E7]⠀⠀⠀⠀⠀⠀⣾⣿⣿⣿⣿⣿⣿⣿⣷⠀⠀⠀⠀⠀⠀⠀[/]
+  [#F5F5F5]⠀⠀⠀⠀⠀⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇⠀⠀⠀⠀⠀⠀[/]
+  [#E7E7E7]⠀⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿⣿⣿⣿⠀⠀⠀⠀⠀⠀⠀[/]
+  [#D3D3D3]⠀⠀⠀⠀⠀⠀⠘⢿⣿⣿⣿⣿⣿⡿⠃⠀⠀⠀⠀⠀⠀⠀[/]
+  [#B7B7B7]⠀⠀⠀⠀⠀⠀⠀⠀⠙⠿⣿⠿⠋⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#919191]⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#656565]⠀⠀⠀⠀⠀⠀⠀⠀⠀⣰⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#656565]⠀⠀⠀⠀⠀⠀⠀⠀⣰⣿⣿⣆⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#4A4A4A]⠀⠀⠀⠀⠀⠀⠀⣰⣿⣿⣿⣿⣆⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#4A4A4A]⠀⠀⠀⠀⠀⣀⣴⣿⣿⣿⣿⣿⣿⣦⣀⠀⠀⠀⠀⠀⠀[/]
+  [#656565]⠀⠀⠀━━━━━━━━━━━━━━━━━━━━━━━⠀⠀⠀[/]
+  [dim #4A4A4A]⠀⠀⠀⠀⠀⠀⠀⠀⠀the boulder⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]

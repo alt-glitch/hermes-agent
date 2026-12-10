@@ -1,39 +1,135 @@
-"""Which `.env` lines configure a messaging channel (a bot token, an allowlist, a home channel), so
-a new profile can take the launch profile's provider keys without its bots.
+"""Which settings make a home a messaging channel (a bot token, an allowlist, a home channel, a
+platform section, a bot's runtime state), so a new profile can take keys and config without them.
 
 The table is data from the old platform registry (the bundled platforms; plugin platforms are not
-consulted): a key is a channel key when a platform owns its prefix, or it is a gateway-wide policy.
+consulted): each platform owns the `.env` keys under its prefixes, longest prefix first, and the
+gateway-wide policy keys are channel settings too. A prefix a platform shares with a tool
+(`EMAIL_` mail scripts, `TWILIO_` telephony, `HASS_` the Home Assistant tools) is a channel key only
+while the source home runs that platform, or when the key is a policy key; a fresh profile, with no
+source to ask, treats every such key as a channel key.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+from typing import Any
 
-_PREFIXES = (
-    "A2A_", "API_SERVER_", "BLUEBUBBLES_", "BUZZ_", "DINGTALK_", "DISCORD_", "EMAIL_", "FEISHU_", "GATEWAY_RELAY_",
-    "GOOGLE_CHAT_", "HASS_", "HOMEASSISTANT_", "IRC_", "LINE_", "MATRIX_", "MATTERMOST_", "MSGRAPH_WEBHOOK_", "NTFY_",
-    "PHOTON_", "QQBOT_", "QQ_", "RAFT_", "RELAY_", "SIGNAL_", "SIMPLEX_", "SLACK_", "SMS_", "TEAMS_", "TELEGRAM_",
-    "TWILIO_", "WEBHOOK_", "WECOM_", "WEIXIN_", "WHATSAPP_", "YUANBAO_",
+_OWNERS = (
+    ("MSGRAPH_WEBHOOK_", "msgraph_webhook"), ("WECOM_CALLBACK_", "wecom_callback"),
+    ("WHATSAPP_CLOUD_", "whatsapp_cloud"), ("HOMEASSISTANT_", "homeassistant"), ("GATEWAY_RELAY_", "relay"),
+    ("BLUEBUBBLES_", "bluebubbles"), ("GOOGLE_CHAT_", "google_chat"), ("API_SERVER_", "api_server"),
+    ("MATTERMOST_", "mattermost"), ("DINGTALK_", "dingtalk"), ("TELEGRAM_", "telegram"), ("WHATSAPP_", "whatsapp"),
+    ("DISCORD_", "discord"), ("SIMPLEX_", "simplex"), ("WEBHOOK_", "webhook"), ("YUANBAO_", "yuanbao"),
+    ("FEISHU_", "feishu"), ("MATRIX_", "matrix"), ("PHOTON_", "photon"), ("SIGNAL_", "signal"), ("TWILIO_", "sms"),
+    ("WEIXIN_", "weixin"), ("EMAIL_", "email"), ("QQBOT_", "qqbot"), ("RELAY_", "relay"), ("SLACK_", "slack"),
+    ("TEAMS_", "teams"), ("WECOM_", "wecom"), ("BUZZ_", "buzz"), ("HASS_", "homeassistant"), ("LINE_", "line"),
+    ("NTFY_", "ntfy"), ("RAFT_", "raft"), ("A2A_", "a2a"), ("IRC_", "irc"), ("SMS_", "sms"), ("QQ_", "qqbot"),
 )
+PLATFORMS = frozenset(pid for _, pid in _OWNERS)
+GATEWAY = "gateway"  # the gateway-wide policy, not an adapter
 _POLICY = frozenset({"GATEWAY_ALLOWED_USERS", "GATEWAY_ALLOW_ALL_USERS"})
+_POLICY_MARKERS = ("_ALLOWED_USERS", "_ALLOW_ALL_USERS", "_ALLOWED_CHATS", "_HOME_CHANNEL", "_HOME_ADDRESS")
+# A shared prefix, and the keys whose values all set make the platform run without an explicit switch.
+_SHARED = {"email": ("EMAIL_", frozenset({"EMAIL_ADDRESS", "EMAIL_IMAP_HOST", "EMAIL_PASSWORD", "EMAIL_SMTP_HOST"})),
+           "homeassistant": ("HASS_", frozenset({"HASS_TOKEN"})), "sms": ("TWILIO_", frozenset({"TWILIO_ACCOUNT_SID"}))}
+_OWNER_KEYS = ("multiplex_profiles", "profile_routes")  # the multiplexer's own settings
+_STATE = frozenset({"platforms", "pairing", "whatsapp", "gateway", "channel_directory.json", "channel_aliases.json"})
 _ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 
 
+def platform_of(key: str, running: frozenset[str] | None = None) -> str | None:
+    """The platform owning `.env` key *key* (`gateway` for the gateway-wide policy), or None.
+    *running* is the shared-prefix platforms the source runs; None counts them all as running."""
+    if key in _POLICY:
+        return GATEWAY
+    pid = next((pid for prefix, pid in _OWNERS if key.startswith(prefix)), None)
+    shared = _SHARED.get(pid or "")
+    if (pid is not None and shared and running is not None and key.startswith(shared[0]) and pid not in running
+            and not any(marker in key for marker in _POLICY_MARKERS)):
+        return None  # a tool's key the source never used as a bot
+    return pid
+
+
 def is_channel_key(name: str) -> bool:
-    return name in _POLICY or name.startswith(_PREFIXES)
+    return platform_of(name) is not None
 
 
-def strip_env(raw: bytes) -> bytes:
+def strip_env(raw: bytes, running: frozenset[str] | None = None) -> bytes:
     """*raw* without the lines assigning a channel key; unchanged bytes when there is none. A
     rewritten file is the kept lines joined by LF, ending with one when the input did."""
     text = raw.decode("utf-8-sig", errors="replace")
     kept, dropped = [], False
     for line in text.splitlines():
         match = _ASSIGNMENT.match(line)
-        if match and is_channel_key(match.group(1)):
+        if match and platform_of(match.group(1), running) is not None:
             dropped = True
         else:
             kept.append(line)
     if not dropped:
         return raw
     return ("\n".join(kept) + ("\n" if text.endswith("\n") or kept else "")).encode("utf-8")
+
+
+def env_keys(raw: bytes) -> Iterator[str]:
+    for line in raw.decode("utf-8-sig", errors="replace").splitlines():
+        if match := _ASSIGNMENT.match(line):
+            yield match.group(1)
+
+
+def running(tree: Mapping[str, Any], env: Mapping[str, str]) -> frozenset[str]:
+    """The shared-prefix platforms a home runs: switched on in its config.yaml (either nesting), or,
+    with no switch there, every enabling key set (non-blank) in its `.env`."""
+    found = set()
+    gateway: Mapping[str, Any] = tree["gateway"] if isinstance(tree.get("gateway"), dict) else {}
+    for pid, (_, enabling) in _SHARED.items():
+        switch = None
+        for section in (tree.get("platforms"), gateway.get("platforms")):
+            block = section.get(pid) if isinstance(section, dict) else None
+            if isinstance(block, dict) and "enabled" in block:
+                switch = bool(block["enabled"])
+                break
+        if switch if switch is not None else all((env.get(k) or "").strip() for k in enabling):
+            found.add(pid)
+    return frozenset(found)
+
+
+def config_paths(tree: Mapping[str, Any]) -> list[tuple[str, ...]]:
+    """Where a config.yaml holds platform identity: `platforms`, each platform's own block and the
+    multiplexer's settings, at the top and under `gateway`, in the old order."""
+    gateway: Mapping[str, Any] = tree["gateway"] if isinstance(tree.get("gateway"), dict) else {}
+    paths: list[tuple[str, ...]] = [("platforms",)] if "platforms" in tree else []
+    paths += [("gateway", "platforms")] if "platforms" in gateway else []
+    for key in _OWNER_KEYS:
+        paths += [(key,)] if key in tree else []
+        paths += [("gateway", key)] if key in gateway else []
+    for pid in sorted(PLATFORMS):
+        paths += [(pid,)] if pid in tree else []
+        paths += [("gateway", pid)] if pid in gateway else []
+    return paths
+
+
+def configured(tree: Mapping[str, Any], env_raw: bytes, env: Mapping[str, str]) -> list[str]:
+    """The platforms a home has any channel setting for (what a channel-less clone leaves behind)."""
+    active = running(tree, env)
+    found = {p for k in env_keys(env_raw) if (p := platform_of(k, active)) not in (None, GATEWAY)}
+    for path in config_paths(tree):
+        node: Any = tree
+        for part in path:
+            node = node[part]
+        if path[-1] == "platforms" and isinstance(node, dict):
+            found.update(str(k) for k in node)
+        elif path[-1] in PLATFORMS:
+            found.add(path[-1])
+    return sorted(str(p) for p in found)
+
+
+def state_entries(home: Path) -> list[Path]:
+    """Root entries holding a bot's runtime identity: pairing approvals, device sessions, the
+    gateway's ledgers, channel directories, and every `<platform>_*` file or folder."""
+    prefixes = tuple(f"{pid}_" for pid in PLATFORMS)
+    try:
+        return sorted(e for e in home.iterdir() if e.name in _STATE or e.name.startswith(prefixes))
+    except OSError:
+        return []

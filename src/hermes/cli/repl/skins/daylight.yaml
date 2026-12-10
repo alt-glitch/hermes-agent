@@ -1,0 +1,43 @@
+# Built-in skin `daylight` (main's skin_engine data). A user skin in <home>/skins/<name>.yaml takes the same keys.
+name: daylight
+description: Light theme for bright terminals with dark text and cool blue accents
+colors:
+  banner_border: '#2563EB'
+  banner_title: '#0F172A'
+  banner_accent: '#1D4ED8'
+  banner_dim: '#475569'
+  banner_text: '#111827'
+  ui_accent: '#2563EB'
+  ui_label: '#0F766E'
+  ui_ok: '#15803D'
+  ui_error: '#B91C1C'
+  ui_warn: '#B45309'
+  prompt: '#111827'
+  input_rule: '#6E94BE'
+  response_border: '#2563EB'
+  status_bar_bg: '#E5EDF8'
+  status_bar_text: '#111827'
+  status_bar_strong: '#2563EB'
+  status_bar_dim: '#838890'
+  status_bar_good: '#15803D'
+  status_bar_warn: '#B45309'
+  status_bar_bad: '#B45309'
+  status_bar_critical: '#B91C1C'
+  session_label: '#1D4ED8'
+  session_border: '#64748B'
+  completion_menu_bg: '#F8FAFC'
+  completion_menu_current_bg: '#DBEAFE'
+  completion_menu_meta_bg: '#EEF2FF'
+  completion_menu_meta_current_bg: '#BFDBFE'
+  selection_bg: '#D3E0FB'
+  shell_dollar: '#2563EB'
+  voice_status_bg: '#E5EDF8'
+spinner: {}
+branding:
+  agent_name: Hermes Agent
+  welcome: Welcome to Hermes Agent! Type your message or /help for commands.
+  goodbye: Goodbye! ☤
+  response_label: ' ☤ Hermes '
+  prompt_symbol: ❯
+  help_header: '[?] Available Commands'
+tool_prefix: │

@@ -1,0 +1,92 @@
+# Built-in skin `poseidon` (main's skin_engine data). A user skin in <home>/skins/<name>.yaml takes the same keys.
+name: poseidon
+description: Ocean-god theme — deep blue and seafoam
+colors:
+  banner_border: '#2A6FB9'
+  banner_title: '#A9DFFF'
+  banner_accent: '#5DB8F5'
+  banner_dim: '#44638F'
+  banner_text: '#EAF7FF'
+  ui_accent: '#5DB8F5'
+  ui_label: '#A9DFFF'
+  ui_ok: '#4caf50'
+  ui_error: '#ef5350'
+  ui_warn: '#ffa726'
+  prompt: '#EAF7FF'
+  input_rule: '#2A6FB9'
+  response_border: '#5DB8F5'
+  status_bar_bg: '#0F2440'
+  status_bar_text: '#EAF7FF'
+  status_bar_strong: '#A9DFFF'
+  status_bar_dim: '#52708A'
+  status_bar_good: '#6ED7B0'
+  status_bar_warn: '#5DB8F5'
+  status_bar_bad: '#3576BC'
+  status_bar_critical: '#D94F4F'
+  session_label: '#A9DFFF'
+  session_border: '#496884'
+  completion_menu_bg: '#0F2440'
+  completion_menu_current_bg: '#254D73'
+  selection_bg: '#2A587F'
+  shell_dollar: '#5DB8F5'
+  voice_status_bg: '#0F2440'
+spinner:
+  waiting_faces:
+  - (≈)
+  - (Ψ)
+  - (∿)
+  - (◌)
+  - (◠)
+  thinking_faces:
+  - (Ψ)
+  - (∿)
+  - (≈)
+  - (⌁)
+  - (◌)
+  thinking_verbs:
+  - charting currents
+  - sounding the depth
+  - reading foam lines
+  - steering the trident
+  - tracking undertow
+  - plotting sea lanes
+  - calling the swell
+  - measuring pressure
+  wings:
+  - - ⟪≈
+    - ≈⟫
+  - - ⟪Ψ
+    - Ψ⟫
+  - - ⟪∿
+    - ∿⟫
+  - - ⟪◌
+    - ◌⟫
+branding:
+  agent_name: Poseidon Agent
+  welcome: Welcome to Poseidon Agent! Type your message or /help for commands.
+  goodbye: Fair winds! Ψ
+  response_label: ' Ψ Poseidon '
+  prompt_symbol: Ψ
+  help_header: (Ψ) Available Commands
+tool_prefix: │
+banner_logo: |-
+  [bold #B8E8FF]██████╗  ██████╗ ███████╗███████╗██╗██████╗  ██████╗ ███╗   ██╗       █████╗  ██████╗ ███████╗███╗   ██╗████████╗[/]
+  [bold #97D6FF]██╔══██╗██╔═══██╗██╔════╝██╔════╝██║██╔══██╗██╔═══██╗████╗  ██║      ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝[/]
+  [#75C1F6]██████╔╝██║   ██║███████╗█████╗  ██║██║  ██║██║   ██║██╔██╗ ██║█████╗███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║[/]
+  [#4FA2E0]██╔═══╝ ██║   ██║╚════██║██╔══╝  ██║██║  ██║██║   ██║██║╚██╗██║╚════╝██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║[/]
+  [#2E7CC7]██║     ╚██████╔╝███████║███████╗██║██████╔╝╚██████╔╝██║ ╚████║      ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║[/]
+  [#1B4F95]╚═╝      ╚═════╝ ╚══════╝╚══════╝╚═╝╚═════╝  ╚═════╝ ╚═╝  ╚═══╝      ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝[/]
+banner_hero: |-
+  [#2A6FB9]⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#5DB8F5]⠀⠀⠀⠀⠀⠀⠀⠀⠀⣠⣾⣿⣷⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#5DB8F5]⠀⠀⠀⠀⠀⠀⠀⢠⣿⠏⠀Ψ⠀⠹⣿⡄⠀⠀⠀⠀⠀⠀⠀[/]
+  [#A9DFFF]⠀⠀⠀⠀⠀⠀⠀⣿⡟⠀⠀⠀⠀⠀⢻⣿⠀⠀⠀⠀⠀⠀⠀[/]
+  [#A9DFFF]⠀⠀⠀≈≈≈≈≈⣿⡇⠀⠀⠀⠀⠀⢸⣿≈≈≈≈≈⠀⠀⠀[/]
+  [#5DB8F5]⠀⠀⠀⠀⠀⠀⠀⣿⡇⠀⠀⠀⠀⠀⢸⣿⠀⠀⠀⠀⠀⠀⠀[/]
+  [#2A6FB9]⠀⠀⠀⠀⠀⠀⠀⢿⣧⠀⠀⠀⠀⠀⣼⡿⠀⠀⠀⠀⠀⠀⠀[/]
+  [#2A6FB9]⠀⠀⠀⠀⠀⠀⠀⠘⢿⣷⣄⣀⣠⣾⡿⠃⠀⠀⠀⠀⠀⠀⠀[/]
+  [#153C73]⠀⠀⠀⠀⠀⠀⠀⠀⠈⠻⣿⣿⡿⠟⠁⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#153C73]⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀[/]
+  [#5DB8F5]⠀⠀⠀⠀⠀≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈⠀⠀⠀⠀⠀[/]
+  [#A9DFFF]⠀⠀⠀⠀⠀⠀≈≈≈≈≈≈≈≈≈≈≈≈≈⠀⠀⠀⠀⠀⠀[/]
+  [dim #153C73]⠀⠀⠀⠀⠀⠀⠀deep waters hold⠀⠀⠀⠀⠀⠀⠀[/]

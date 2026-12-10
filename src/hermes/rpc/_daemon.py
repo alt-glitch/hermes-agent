@@ -21,7 +21,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +56,8 @@ def attach(home: Home, *, start: bool, timeout: float = START_TIMEOUT) -> dict[s
     raw = _ensure(home, timeout, start=start)
     if "process" not in raw:
         return raw
+    import urllib.request  # only when a server is asked for a ticket
+
     try:
         request = urllib.request.Request(f"{raw['http_origin']}/api/ticket",
                                          headers={"Authorization": f"Bearer {raw['token']}"})
@@ -102,6 +103,8 @@ def _live(path: Path, pid: int | None = None) -> dict[str, Any] | None:
         return None
     if (pid is not None and process.pid != pid) or verdict(process) is not Verdict.SAME:
         return None
+    import urllib.request  # only when a recorded server is probed
+
     try:
         with urllib.request.urlopen(f"{raw['http_origin']}/health", timeout=2) as response:
             return raw if response.status == 200 else None
