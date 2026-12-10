@@ -1,0 +1,289 @@
+"""`auth.json`: the credential store as users have it on disk, read once into frozen types.
+
+The file (`HERMES_HOME/auth.json`, mode 0600) holds `version` (1), `providers.<id>` (one login per
+provider: OAuth tokens and their metadata), `active_provider`, `credential_pool.<provider>` (a list of
+rows), `suppressed_sources.<provider>` (seeded sources the user removed) and `updated_at`. Every writer
+takes the kernel lock on `auth.lock` beside it, the same lock `main` takes, so the two programs never
+interleave a read-modify-write.
+
+A write never starts from a snapshot. `AuthStore.transact` re-reads the file under the lock, lets one
+change edit the parsed document in place and writes it back in one atomic replace; a pool row is
+changed field by field (`AuthStore.apply`), so whatever a field the change does not name holds, from
+`main` or from a newer version of Hermes, survives untouched.
+"""
+from __future__ import annotations
+
+import dataclasses
+import enum
+import hashlib
+import json
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any, Protocol, TypeVar
+
+from hermes.core.fs import MISSING, Corrupt, CorruptFile, FileLock, read_json, write_secret
+
+T = TypeVar("T")
+STORE_VERSION = 1
+LOCK_TIMEOUT = 15.0
+
+
+class RowStatus(enum.StrEnum):
+    OK = "ok"
+    EXHAUSTED = "exhausted"     # cooling down; usable again after its reset time
+    DEAD = "dead"               # refused for good (revoked, refresh spent): only a new sign-in clears it
+
+
+def epoch(value: Any) -> float | None:
+    """Seconds since the epoch from what the store holds: seconds, milliseconds, or ISO-8601 text."""
+    if isinstance(value, bool) or value is None or value == "":
+        return None
+    if isinstance(value, int | float):
+        number = float(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        try:
+            number = float(text)
+        except ValueError:
+            try:
+                parsed = datetime.fromisoformat(text.removesuffix("Z") + ("+00:00" if text.endswith("Z") else ""))
+            except ValueError:
+                return None
+            return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).timestamp()
+    else:
+        return None
+    if number <= 0:
+        return None
+    return number / 1000.0 if number > 1e12 else number
+
+
+def iso_now(now: float) -> str:
+    return datetime.fromtimestamp(now, UTC).isoformat()
+
+
+def fingerprint(secret: str) -> str:
+    """The non-reversible tag `main` stores in place of a borrowed secret (`sha256:<16 hex>`)."""
+    return "sha256:" + hashlib.sha256(secret.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, dict):
+        return MappingProxyType({k: _freeze(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(v) for v in value)
+    return value
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _int(value: Any, default: int = 0) -> int:
+    return int(value) if isinstance(value, int | float) and not isinstance(value, bool) else default
+
+
+@dataclass(frozen=True, slots=True)
+class PoolRow:
+    """One `credential_pool.<provider>[]` row. `secret` is what goes on the wire: the row's own token,
+    or, for a row that stores only a reference (`env:VAR`, a `device_code` mirror), the value it
+    refers to, filled in by whoever built the view."""
+
+    provider: str
+    id: str
+    label: str
+    source: str
+    auth_type: str
+    priority: int
+    secret: str = field(repr=False)
+    refresh_token: str = field(default="", repr=False)
+    base_url: str = ""
+    status: RowStatus | None = None
+    status_at: float | None = None
+    error_code: int | None = None
+    error_reason: str = ""
+    reset_at: float | None = None
+    cleared_at: float | None = None
+    failure_reason: str = ""
+    cooldown_kind: str = ""
+    transient_strikes: int = 0
+    request_count: int = 0
+    version: int = 0
+    secret_fingerprint: str = ""
+    raw: Mapping[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def is_oauth(self) -> bool:
+        return self.auth_type == "oauth"
+
+    def with_secret(self, secret: str) -> PoolRow:
+        return dataclasses.replace(self, secret=secret)
+
+
+def parse_row(provider: str, raw: Mapping[str, Any]) -> PoolRow | None:
+    row_id = _text(raw.get("id"))
+    if not row_id:
+        return None
+    status = raw.get("last_status")
+    code = raw.get("last_error_code")
+    return PoolRow(
+        provider=provider, id=row_id, label=_text(raw.get("label")) or _text(raw.get("source")) or provider,
+        source=_text(raw.get("source")) or "manual", auth_type=_text(raw.get("auth_type")) or "api_key",
+        priority=_int(raw.get("priority")), secret=_text(raw.get("access_token")),
+        refresh_token=_text(raw.get("refresh_token")), base_url=_text(raw.get("base_url")),
+        status=RowStatus(status) if status in RowStatus.__members__.values() else None,
+        status_at=epoch(raw.get("last_status_at")), error_code=code if isinstance(code, int) else None,
+        error_reason=_text(raw.get("last_error_reason")), reset_at=epoch(raw.get("last_error_reset_at")),
+        cleared_at=epoch(raw.get("status_cleared_at")), failure_reason=_text(raw.get("failure_reason")),
+        cooldown_kind=_text(raw.get("cooldown_kind")), transient_strikes=_int(raw.get("transient_strikes")),
+        request_count=_int(raw.get("request_count")), version=_int(raw.get("row_version")),
+        secret_fingerprint=_text(raw.get("secret_fingerprint")), raw=raw)
+
+
+@dataclass(frozen=True, slots=True)
+class AuthSnapshot:
+    """The store at one moment, immutable. `corrupt`: the file exists but does not decode; readers
+    see an empty store and every writer refuses (`CorruptFile`) rather than replace it."""
+
+    data: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    pools: Mapping[str, tuple[PoolRow, ...]] = field(default_factory=dict, repr=False)
+    corrupt: bool = False
+
+    @classmethod
+    def parse(cls, document: Mapping[str, Any], *, corrupt: bool = False) -> AuthSnapshot:
+        frozen = _freeze(normalized(dict(document)))
+        pool = frozen.get("credential_pool")
+        pools: dict[str, tuple[PoolRow, ...]] = {}
+        for provider, rows in (pool.items() if isinstance(pool, Mapping) else ()):
+            parsed = (parse_row(provider, r) for r in rows if isinstance(r, Mapping)) if isinstance(rows, tuple) else ()
+            pools[provider] = tuple(sorted((r for r in parsed if r), key=lambda r: r.priority))
+        return cls(frozen, MappingProxyType(pools), corrupt)
+
+    def provider_state(self, provider: str) -> Mapping[str, Any] | None:
+        providers = self.data.get("providers")
+        state = providers.get(provider) if isinstance(providers, Mapping) else None
+        return state if isinstance(state, Mapping) else None
+
+    def rows(self, provider: str) -> tuple[PoolRow, ...]:
+        return self.pools.get(provider, ())
+
+    def suppressed(self, provider: str) -> frozenset[str]:
+        section = self.data.get("suppressed_sources")
+        listed = section.get(provider) if isinstance(section, Mapping) else None
+        return frozenset(map(str, listed)) if isinstance(listed, tuple | Mapping) else frozenset()
+
+    @property
+    def active_provider(self) -> str | None:
+        value = self.data.get("active_provider")
+        return value if isinstance(value, str) and value else None
+
+
+def normalized(document: dict[str, Any]) -> dict[str, Any]:
+    """The v1 shape of whatever decoded: a pre-v1 `systems` file becomes its `providers` block; a
+    document without one gains it. Other top-level keys stay as they are."""
+    systems = document.get("systems")
+    if not isinstance(document.get("providers"), dict) and isinstance(systems, dict):
+        document = {k: v for k, v in document.items() if k != "systems"}
+        document["providers"] = {"nous": systems["nous_portal"]} if "nous_portal" in systems else {}
+        document["active_provider"] = "nous" if document["providers"] else None
+    if not isinstance(document.get("providers"), dict):
+        document["providers"] = {}
+    document.setdefault("version", STORE_VERSION)
+    return document
+
+
+class RowChange(Protocol):
+    """A per-row operation: edit *row* in place (or return False to delete it)."""
+
+    def __call__(self, row: dict[str, Any], now: float) -> bool: ...
+
+
+def pool_rows(document: dict[str, Any], provider: str) -> list[Any]:
+    pool = document.get("credential_pool")
+    if not isinstance(pool, dict):
+        pool = document["credential_pool"] = {}
+    rows = pool.get(provider)
+    if not isinstance(rows, list):
+        rows = pool[provider] = []
+    return rows
+
+
+class AuthStore:
+    """One `auth.json` and its lock. Reads take no lock (every write is an atomic replace); each
+    write is one locked re-read, change and replace."""
+
+    def __init__(self, path: str | os.PathLike[str], *, lock_timeout: float = LOCK_TIMEOUT) -> None:
+        self.path = Path(path)
+        self.lock_timeout = lock_timeout
+
+    @classmethod
+    def at(cls, home: str | os.PathLike[str]) -> AuthStore:
+        return cls(Path(home) / "auth.json")
+
+    def lock(self, timeout: float | None = None) -> FileLock:
+        # `main` locks `<real auth.json>` with its suffix swapped, so homes linking one store share it.
+        real = Path(os.path.realpath(self.path)) if self.path.is_symlink() else self.path
+        return FileLock(real.with_suffix(".lock"), timeout=self.lock_timeout if timeout is None else timeout)
+
+    def read(self) -> AuthSnapshot:
+        value = read_json(self.path)
+        if value is MISSING:
+            return AuthSnapshot.parse({})
+        if isinstance(value, Corrupt) or not isinstance(value, dict):
+            return AuthSnapshot.parse({}, corrupt=True)
+        return AuthSnapshot.parse(value)
+
+    def _load_locked(self) -> dict[str, Any]:
+        value = read_json(self.path)
+        if value is MISSING:
+            return normalized({})
+        if isinstance(value, Corrupt):
+            raise CorruptFile(self.path, value)
+        if not isinstance(value, dict):
+            raise CorruptFile(self.path, Corrupt(json.dumps(value).encode(), "auth.json is not an object"))
+        return normalized(value)
+
+    def transact(self, change: Callable[[dict[str, Any]], T], *, timeout: float | None = None,
+                 now: float | None = None) -> T:
+        """Run *change* on the current document under the lock; write it back only if it changed."""
+        with self.lock(timeout):
+            document = self._load_locked()
+            before = json.dumps(document, sort_keys=True)
+            result = change(document)
+            if json.dumps(document, sort_keys=True) != before:
+                self._write(document, now)
+            return result
+
+    def _write(self, document: dict[str, Any], now: float | None) -> None:
+        document["version"] = STORE_VERSION
+        document["updated_at"] = iso_now(datetime.now(UTC).timestamp() if now is None else now)
+        write_secret(self.path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+
+    def apply(self, provider: str, row_id: str, change: RowChange, *, now: float) -> PoolRow | None:
+        """Apply *change* to the row the store holds now. None when the row is gone (removed by
+        anyone): an operation on a removed row is refused, never a resurrection."""
+        return self.apply_many(provider, [(row_id, change)], now=now).get(row_id)
+
+    def apply_many(self, provider: str, changes: list[tuple[str, RowChange]], *, now: float
+                   ) -> dict[str, PoolRow | None]:
+        def edit(document: dict[str, Any]) -> dict[str, PoolRow | None]:
+            rows = pool_rows(document, provider)
+            done: dict[str, PoolRow | None] = {}
+            for row_id, change in changes:
+                index = next((i for i, r in enumerate(rows) if isinstance(r, dict) and r.get("id") == row_id), None)
+                if index is None:
+                    done[row_id] = None
+                    continue
+                row = rows[index]
+                if not change(row, now):
+                    del rows[index]
+                    done[row_id] = None
+                    continue
+                row["row_version"] = _int(row.get("row_version")) + 1
+                done[row_id] = parse_row(provider, _freeze(row))
+            return done
+
+        return self.transact(edit, now=now)

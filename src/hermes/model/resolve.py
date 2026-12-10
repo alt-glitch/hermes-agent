@@ -15,6 +15,7 @@ from typing import Any
 from hermes.core.endpoint import Endpoint, ProviderId
 from hermes.model._catalog import Catalog, Provider, catalog
 from hermes.model._reasoning import Reasoning, parse_reasoning
+from hermes.model.credentials import AuthSnapshot, credential_for
 from hermes.model.types import ApiMode, Purpose, Route, Secret, Timeouts
 
 NO_KEY = "no-key-required"
@@ -81,11 +82,13 @@ def _user_headers(section: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
     return tuple(merged.values())
 
 
-def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog | None = None) -> Route:
-    """The route for *request*; `environ` is the process environment with the home's `.env` applied.
-    Raises `RouteError` before any request when the provider is unknown or underspecified."""
+def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog | None = None,
+            auth: AuthSnapshot | None = None) -> Route:
+    """The route for *request*; `environ` is the process environment with the home's `.env` applied,
+    `auth` the home's `auth.json` as read (pooled keys, logins). Raises `RouteError` before any request
+    when the provider is unknown or underspecified."""
     table = table or catalog()
-    row, base_url = _provider(request, environ, table)
+    row, base_url = _provider(request, environ, table, auth)
     if not base_url:
         raise RouteError(RouteProblem.MISSING, f"provider {row.id!r} needs model.base_url")
     endpoint = Endpoint.parse(base_url)
@@ -107,20 +110,25 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     headers = tuple((name, value.replace("{user_agent}", user_agent)) for name, value in quirks.headers.items()
                     if name.lower() not in own) + request.headers
     local = _is_local(endpoint)
+    named = row.id not in ("", "custom")
+    found = credential_for(auth, row.id, endpoint, environ) if auth is not None and named else None
     return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire,
-                 api_key=Secret(request.api_key or _env_key(row, endpoint, environ)), reasoning=reasoning,
+                 api_key=Secret(request.api_key or (found.secret.value if found else _env_key(row, endpoint, environ)
+                                                    if auth is None or _own_endpoint(row, endpoint) else "")),
+                 credential=None if request.api_key else found, reasoning=reasoning,
                  quirks=quirks, purpose=purpose, task=request.task, headers=headers,
                  timeouts=Timeouts(read=1800.0 if local else 120.0), client_version=request.client_version,
                  local_runtime=request.local_runtime)
 
 
-def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog) -> tuple[Provider, str]:
+def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
+              auth: AuthSnapshot | None) -> tuple[Provider, str]:
     name = request.provider.strip()
     if not name:
         return Provider(id="", wire=ApiMode.CHAT), request.base_url
     provider = str(ProviderId.parse(name))
     if provider == "auto":
-        provider = "custom" if request.base_url else _auto(environ, table)
+        provider = "custom" if request.base_url else _auto(environ, table, auth)
     row = table.providers.get(provider)
     if row is None:
         raise RouteError(RouteProblem.UNSUPPORTED, f"provider {provider!r} is not served by this build")
@@ -180,13 +188,16 @@ def _own_endpoint(quirks: Provider, endpoint: Endpoint) -> bool:
     return endpoint.path in ("", base) or endpoint.path.startswith(base + "/")
 
 
-def _auto(environ: Mapping[str, str], table: Catalog) -> str:
-    """No provider named: OpenRouter when its key is set, else the first provider whose key is."""
+def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None) -> str:
+    """No provider named: OpenRouter when its key is set, else the first provider whose key is, else the
+    login `auth.json` marks active (a stale login never overrides a key the user exported)."""
     if environ.get("OPENROUTER_API_KEY", "").strip():
         return "openrouter"
     for row in table.providers.values():
         if row.auth == "api_key" and any(environ.get(name, "").strip() for name in row.keys):
             return row.id
+    if auth is not None and auth.active_provider and auth.active_provider in table.providers:
+        return auth.active_provider
     raise RouteError(RouteProblem.MISSING, "no provider is configured: run `hermes model`")
 
 

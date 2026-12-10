@@ -7,6 +7,7 @@
 - `_cache`: prompt-cache marker placement per layout.
 - `wire/`: per wire, a pure request builder and a stream accumulator; `build_request` dispatches.
 - `client`: `complete(route, request, environ)`, one streaming HTTP call.
+- `credentials/`: `auth.json` (`AuthStore`), the credential pool, OAuth refresh, `credential_for`.
 - `errors` + `errors.toml`: why a call failed (`Reason`) and the recovery ladder (`Action`s), one table.
 - `fallback`: fallback chains and side-task routes read from config into `RouteRequest`s.
 - `metadata` + `models.toml`: context windows as data.
@@ -18,6 +19,7 @@ from hermes.model._catalog import Provider, providers
 from hermes.model._reasoning import Reasoning, parse_reasoning
 from hermes.model.cancel import Cancel, Cancelled
 from hermes.model.client import complete
+from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
 from hermes.model.errors import Action, Classified, ModelError, Reason, classify
 from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
 from hermes.model.metadata import context_window
@@ -42,9 +44,44 @@ from hermes.model.wire import build_request
 from hermes.model.wire.chat import canonical_arguments
 
 __all__ = [
-    "Action", "ApiMode", "AssistantTurn", "Cancel", "Cancelled", "ChatRequest", "Classified", "Delta", "Finish",
-    "HttpRequest", "ModelError", "Provider", "Purpose", "Reason", "Reasoning", "ReasoningDelta", "Route",
-    "RouteError", "RouteProblem", "RouteRequest", "Secret", "TextDelta", "Timeouts", "ToolCall", "Usage",
-    "auxiliary_request", "build_request", "canonical_arguments", "classify", "complete", "context_window",
-    "dropped_entries", "fallback_chain", "parse_reasoning", "providers", "resolve", "scoped_chain",
+    "Action",
+    "ApiMode",
+    "AssistantTurn",
+    "AuthSnapshot",
+    "AuthStore",
+    "Cancel",
+    "Cancelled",
+    "ChatRequest",
+    "Classified",
+    "Credential",
+    "Delta",
+    "Finish",
+    "HttpRequest",
+    "ModelError",
+    "Provider",
+    "Purpose",
+    "Reason",
+    "Reasoning",
+    "ReasoningDelta",
+    "Route",
+    "RouteError",
+    "RouteProblem",
+    "RouteRequest",
+    "Secret",
+    "TextDelta",
+    "Timeouts",
+    "ToolCall",
+    "Usage",
+    "auxiliary_request",
+    "build_request",
+    "canonical_arguments",
+    "classify",
+    "complete",
+    "context_window",
+    "dropped_entries",
+    "fallback_chain",
+    "parse_reasoning",
+    "providers",
+    "resolve",
+    "scoped_chain",
 ]

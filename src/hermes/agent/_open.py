@@ -22,7 +22,7 @@ from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.home import Home
 from hermes.core.scalars import parse_int
-from hermes.model import Route, RouteRequest, Usage, resolve
+from hermes.model import AuthSnapshot, AuthStore, Route, RouteRequest, Usage, resolve
 from hermes.store import MessageRecord, SessionRecord, SessionStore, UsageDelta, open_state
 from hermes.tools import (
     ConversationState,
@@ -70,7 +70,7 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         config = Config(effective({}, lookup=environ.get), {})
     else:
         config = ConfigStore(home.path).load(lookup=environ.get)
-    route = _route(config, options, environ)
+    route = _route(config, options, environ, AuthStore.at(home.path).read())
     return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options)
 
 
@@ -84,7 +84,7 @@ def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
     return {**base, **dotenv}
 
 
-def _route(config: Config, options: SessionOptions, environ: Mapping[str, str]) -> Route:
+def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], auth: AuthSnapshot) -> Route:
     section: Any = config.get("model")
     section = dict(section) if isinstance(section, dict) else {"default": section}
     if options.model:
@@ -94,7 +94,7 @@ def _route(config: Config, options: SessionOptions, environ: Mapping[str, str]) 
     agent = dict(config.get("agent") or {})
     if options.reasoning:
         agent["reasoning_effort"] = options.reasoning
-    return resolve(RouteRequest.from_section(section, agent), environ)
+    return resolve(RouteRequest.from_section(section, agent), environ, auth=auth)
 
 
 def surface(setup: Setup) -> ToolSurface:

@@ -14,6 +14,7 @@ from hermes.core.endpoint import Endpoint
 if TYPE_CHECKING:
     from hermes.model._catalog import Provider
     from hermes.model._reasoning import Reasoning
+    from hermes.model.credentials import Credential
 
 
 class ApiMode(enum.StrEnum):
@@ -70,6 +71,7 @@ class Route:
     timeouts: Timeouts = Timeouts()
     stream_usage: bool = True          # False once the endpoint refused `stream_options`
     local_runtime: bool = False        # the llama-server Hermes manages
+    credential: Credential | None = field(default=None, repr=False)  # where api_key came from (pool row, login)
     client_version: str = "0.0.0"
 
     def without_stream_usage(self) -> Route:
