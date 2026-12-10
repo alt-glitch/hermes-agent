@@ -56,7 +56,7 @@ def route(home: Home) -> Any:
     """The profile's model route, or None when its config names none this build can call."""
     from hermes.core.config.env import EnvFile
     from hermes.core.config.store import ConfigStore
-    from hermes.model.resolve import RouteError, resolve
+    from hermes.model import RouteError, RouteRequest, resolve
 
     try:
         dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(os.environ)
@@ -65,7 +65,7 @@ def route(home: Home) -> Any:
     environ = {**os.environ, **dotenv}
     config = ConfigStore(home.path).load(lookup=environ.get)
     try:
-        return resolve(config.get("model"), dict(config.get("agent") or {}), environ)
+        return resolve(RouteRequest.from_section(config.get("model"), dict(config.get("agent") or {})), environ)
     except RouteError:
         return None
 

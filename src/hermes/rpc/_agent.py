@@ -229,7 +229,7 @@ def _replay(transcript: Any, rows: list[MessageRecord]) -> None:
 
 
 def _route(config: Config, environ: Mapping[str, str], model: str | None, provider: str | None) -> Any:
-    from hermes.model.resolve import RouteError, resolve
+    from hermes.model import RouteError, RouteRequest, resolve
 
     section: Any = config.get("model")
     section = dict(section) if isinstance(section, dict) else {"default": section}
@@ -238,7 +238,7 @@ def _route(config: Config, environ: Mapping[str, str], model: str | None, provid
     if provider:
         section["provider"] = provider
     try:
-        return resolve(section, dict(config.get("agent") or {}), environ)
+        return resolve(RouteRequest.from_section(section, dict(config.get("agent") or {})), environ)
     except RouteError as error:
         raise Unavailable(str(error)) from error
 

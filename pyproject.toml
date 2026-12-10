@@ -43,7 +43,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md"]
+hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml"]
 
 [tool.uv]
 default-groups = []

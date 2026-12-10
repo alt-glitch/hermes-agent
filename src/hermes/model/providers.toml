@@ -1,0 +1,565 @@
+# Every inference provider a Hermes user can pick, as data. Parsed once into `Provider` rows
+# (`hermes.model._catalog`); `resolve` and the wires read nothing else about a provider.
+#
+# Provider names and their other spellings live in `hermes.core.endpoint` (one alias table for the
+# whole program); a section here is keyed by the canonical id.
+#
+# Fields (all optional except `wire`):
+#   display        name shown to the user
+#   wire           chat | anthropic | responses | bedrock | gemini
+#   base_url       default endpoint ("" = the user configures it)
+#   base_url_env   environment variable that overrides base_url
+#   keys           environment variables holding a key, in priority order
+#   auth           api_key | oauth_device_code | oauth_external | oauth_minimax | aws_sdk | vertex | none
+#   hosts          hosts that identify this provider when only a URL is known
+#   models         how a configured model id becomes the wire id: as_is | aggregator | flat |
+#                  flat_dashed_claude | dashed | strip_vendor | deepseek | strip_own | strip_own_lower
+#   reasoning      the chat-completions reasoning dialect (`hermes.model._reasoning.DIALECTS`)
+#   default_effort the level a main-conversation request sends when the user set none
+#   supports_reasoning   always | openrouter_catalog | probe (default: never)
+#   max_tokens     output cap sent when the request names none
+#   max_tokens_param  the body field of the output cap, when the endpoint names its own
+#   temperature    omit: the server picks (never sent)
+#   headers        client headers; "{user_agent}" is HermesAgent/<version>
+#   session_header a header carrying the conversation id (relay affinity)
+#   session_body   true: `session_id` in the body (sticky routing on aggregators)
+#   tags           true: Nous Portal product tags
+#   body           fixed body fields
+#   prepare        strip_tool_name | qwen_parts: message shaping the endpoint needs
+#   cache_markers  claude_kimi | claude_kimi_qwen | qwen: Anthropic-style cache_control on the OpenAI wire
+#   prompt_cache_key  true: the endpoint takes a content-addressed `prompt_cache_key`
+#   forwards_max_tokens  true: auxiliary calls send their output cap
+#   [[<id>.rule]]  model = "<regex on the lowercased id>" plus any field above, first match wins
+
+[nous]
+display = "Nous Portal"
+wire = "chat"
+base_url = "https://inference-api.nousresearch.com/v1"
+base_url_env = "NOUS_INFERENCE_BASE_URL"
+keys = ["NOUS_API_KEY"]
+auth = "oauth_device_code"
+hosts = ["nousresearch.com"]
+models = "aggregator"
+reasoning = "nous"
+supports_reasoning = "always"
+session_body = true
+tags = true
+cache_markers = "claude_kimi_qwen"
+
+[openai-codex]
+display = "OpenAI Codex"
+wire = "responses"
+base_url = "https://chatgpt.com/backend-api/codex"
+base_url_env = "HERMES_CODEX_BASE_URL"
+auth = "oauth_external"
+models = "strip_vendor"
+
+[openai-api]
+display = "OpenAI API"
+wire = "responses"
+base_url = "https://api.openai.com/v1"
+base_url_env = "OPENAI_BASE_URL"
+keys = ["OPENAI_API_KEY"]
+hosts = ["api.openai.com"]
+
+[xai-oauth]
+display = "xAI Grok OAuth (SuperGrok / Premium+)"
+wire = "responses"
+base_url = "https://cli-chat-proxy.grok.com/v1"
+base_url_env = "HERMES_XAI_BASE_URL"
+auth = "oauth_external"
+models = "strip_own"
+
+[qwen-oauth]
+display = "Qwen OAuth"
+wire = "chat"
+base_url = "https://portal.qwen.ai/v1"
+keys = ["QWEN_API_KEY"]
+auth = "oauth_external"
+models = "strip_own"
+max_tokens = 65536
+prepare = "qwen_parts"
+body = { vl_high_resolution_images = true }
+qwen_metadata = true
+
+[lmstudio]
+display = "LM Studio"
+wire = "chat"
+base_url = "http://127.0.0.1:1234/v1"
+base_url_env = "LM_BASE_URL"
+keys = ["LM_API_KEY"]
+supports_reasoning = "probe"
+reasoning = "lmstudio"
+
+[zai]
+display = "Z.AI / GLM"
+wire = "chat"
+base_url = "https://api.z.ai/api/paas/v4"
+base_url_env = "GLM_BASE_URL"
+keys = ["GLM_API_KEY", "ZAI_API_KEY", "Z_AI_API_KEY"]
+hosts = ["api.z.ai"]
+models = "strip_own"
+reasoning = "zai"
+
+[kimi-coding]
+display = "Kimi / Moonshot"
+wire = "chat"
+base_url = "https://api.moonshot.ai/v1"
+base_url_env = "KIMI_BASE_URL"
+keys = ["KIMI_API_KEY", "KIMI_CODING_API_KEY"]
+hosts = ["moonshot.ai", "api.kimi.com"]
+models = "strip_own"
+reasoning = "kimi"
+max_tokens = 32000
+temperature = "omit"
+headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "Hermes Agent", User-Agent = "{user_agent}", Accept-Encoding = "gzip" }
+
+[kimi-coding-cn]
+display = "Kimi / Moonshot (China)"
+wire = "chat"
+base_url = "https://api.moonshot.cn/v1"
+keys = ["KIMI_CN_API_KEY"]
+hosts = ["moonshot.cn"]
+models = "strip_own"
+reasoning = "kimi"
+max_tokens = 32000
+temperature = "omit"
+headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "Hermes Agent", User-Agent = "{user_agent}", Accept-Encoding = "gzip" }
+
+[stepfun]
+display = "StepFun Step Plan"
+wire = "chat"
+base_url = "https://api.stepfun.ai/step_plan/v1"
+base_url_env = "STEPFUN_BASE_URL"
+keys = ["STEPFUN_API_KEY"]
+
+[arcee]
+display = "Arcee AI"
+wire = "chat"
+base_url = "https://api.arcee.ai/api/v1"
+base_url_env = "ARCEE_BASE_URL"
+keys = ["ARCEEAI_API_KEY"]
+models = "strip_own"
+
+[gmi]
+display = "GMI Cloud"
+wire = "chat"
+base_url = "https://api.gmi-serving.com/v1"
+base_url_env = "GMI_BASE_URL"
+keys = ["GMI_API_KEY"]
+headers = { User-Agent = "{user_agent}" }
+
+[actual]
+display = "Actual Computer"
+wire = "chat"
+base_url = "https://api.actual.inc/v1"
+base_url_env = "ACTUAL_BASE_URL"
+keys = ["ACTUAL_API_KEY"]
+reasoning = "actual"
+
+[minimax]
+display = "MiniMax"
+wire = "anthropic"
+base_url = "https://api.minimax.io/anthropic"
+base_url_env = "MINIMAX_BASE_URL"
+keys = ["MINIMAX_API_KEY"]
+hosts = ["api.minimax.io"]
+models = "strip_own"
+reasoning = "minimax_openai"
+
+[minimax-oauth]
+display = "MiniMax (OAuth · minimax.io)"
+wire = "anthropic"
+base_url = "https://api.minimax.io/anthropic"
+auth = "oauth_minimax"
+models = "strip_own"
+reasoning = "minimax_openai"
+
+[anthropic]
+display = "Anthropic"
+wire = "anthropic"
+base_url = "https://api.anthropic.com"
+base_url_env = "ANTHROPIC_BASE_URL"
+keys = ["ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]
+hosts = ["api.anthropic.com"]
+models = "dashed"
+
+[alibaba]
+display = "Qwen Cloud"
+wire = "chat"
+base_url = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+base_url_env = "DASHSCOPE_BASE_URL"
+keys = ["DASHSCOPE_API_KEY"]
+models = "strip_own"
+reasoning = "dashscope"
+cache_markers = "qwen"
+
+[alibaba-coding-plan]
+display = "Alibaba Cloud (Coding Plan)"
+wire = "chat"
+base_url = "https://coding-intl.dashscope.aliyuncs.com/v1"
+base_url_env = "ALIBABA_CODING_PLAN_BASE_URL"
+keys = ["ALIBABA_CODING_PLAN_API_KEY", "DASHSCOPE_API_KEY"]
+reasoning = "dashscope"
+
+[minimax-cn]
+display = "MiniMax (China)"
+wire = "anthropic"
+base_url = "https://api.minimaxi.com/anthropic"
+base_url_env = "MINIMAX_CN_BASE_URL"
+keys = ["MINIMAX_CN_API_KEY"]
+hosts = ["api.minimaxi.com"]
+models = "strip_own"
+reasoning = "minimax_openai"
+
+[deepseek]
+display = "DeepSeek"
+wire = "chat"
+base_url = "https://api.deepseek.com/v1"
+base_url_env = "DEEPSEEK_BASE_URL"
+keys = ["DEEPSEEK_API_KEY"]
+hosts = ["api.deepseek.com"]
+models = "deepseek"
+reasoning = "deepseek"
+
+[xai]
+display = "xAI"
+wire = "responses"
+base_url = "https://api.x.ai/v1"
+base_url_env = "XAI_BASE_URL"
+keys = ["XAI_API_KEY"]
+hosts = ["api.x.ai"]
+models = "strip_own"
+headers = { User-Agent = "{user_agent}" }
+
+[nvidia]
+display = "NVIDIA NIM"
+wire = "chat"
+base_url = "https://integrate.api.nvidia.com/v1"
+base_url_env = "NVIDIA_BASE_URL"
+keys = ["NVIDIA_API_KEY"]
+hosts = ["integrate.api.nvidia.com"]
+max_tokens = 16384
+prepare = "strip_tool_name"
+forwards_max_tokens = true
+
+[ai-gateway]
+display = "Vercel AI Gateway"
+wire = "chat"
+base_url = "https://ai-gateway.vercel.sh/v1"
+base_url_env = "AI_GATEWAY_BASE_URL"
+keys = ["AI_GATEWAY_API_KEY"]
+hosts = ["ai-gateway.vercel.sh"]
+models = "aggregator"
+reasoning = "ai_gateway"
+supports_reasoning = "always"
+headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "Hermes Agent" }
+
+[opencode-zen]
+display = "OpenCode Zen"
+wire = "chat"
+base_url = "https://opencode.ai/zen/v1"
+base_url_env = "OPENCODE_ZEN_BASE_URL"
+keys = ["OPENCODE_ZEN_API_KEY"]
+models = "flat_dashed_claude"
+reasoning = "ox_alpha"
+session_header = "x-opencode-session"
+cache_markers = "qwen"
+headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "Hermes Agent", User-Agent = "{user_agent}" }
+
+[[opencode-zen.rule]]
+model = "^(claude-|union-alpha|qwen)"
+wire = "anthropic"
+
+[[opencode-zen.rule]]
+model = "^(gpt-|grok-|muse-spark)"
+wire = "responses"
+
+[opencode-go]
+display = "OpenCode Go"
+wire = "chat"
+base_url = "https://opencode.ai/zen/go/v1"
+base_url_env = "OPENCODE_GO_BASE_URL"
+keys = ["OPENCODE_GO_API_KEY"]
+models = "flat"
+session_header = "x-opencode-session"
+cache_markers = "qwen"
+headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "Hermes Agent", User-Agent = "{user_agent}" }
+
+[[opencode-go.rule]]
+model = "^(gpt-|grok-|muse-spark)"
+wire = "responses"
+
+[[opencode-go.rule]]
+model = "^(claude-|minimax-|qwen|union-alpha)"
+wire = "anthropic"
+
+[[opencode-go.rule]]
+model = "glm-5[.p-]2"
+reasoning = "glm52_relay"
+
+[[opencode-go.rule]]
+model = "(^|/)kimi-k2"
+reasoning = "kimi_k2_relay"
+
+[[opencode-go.rule]]
+model = "(^|/)deepseek-"
+reasoning = "deepseek_relay"
+
+[[opencode-go.rule]]
+model = "(^|/)mimo-v2\\.5-pro$"
+max_tokens = 131072
+
+[kilocode]
+display = "Kilo Code"
+wire = "chat"
+base_url = "https://api.kilo.ai/api/gateway"
+base_url_env = "KILOCODE_BASE_URL"
+keys = ["KILOCODE_API_KEY"]
+hosts = ["kilo.ai"]
+models = "aggregator"
+
+[huggingface]
+display = "Hugging Face"
+wire = "chat"
+base_url = "https://router.huggingface.co/v1"
+base_url_env = "HF_BASE_URL"
+keys = ["HF_TOKEN"]
+
+[xiaomi]
+display = "Xiaomi MiMo"
+wire = "chat"
+base_url = "https://api.xiaomimimo.com/v1"
+base_url_env = "XIAOMI_BASE_URL"
+keys = ["XIAOMI_API_KEY"]
+hosts = ["xiaomimimo.com"]
+models = "strip_own_lower"
+
+[tencent-tokenhub]
+display = "Tencent TokenHub"
+wire = "chat"
+base_url = "https://tokenhub.tencentmaas.com/v1"
+base_url_env = "TOKENHUB_BASE_URL"
+keys = ["TOKENHUB_API_KEY"]
+hosts = ["tokenhub.tencentmaas.com"]
+reasoning = "tokenhub"
+default_effort = "high"
+
+[tencent-tokenplan]
+display = "Tencent TokenPlan"
+wire = "anthropic"
+base_url = "https://api.lkeap.cloud.tencent.com/plan/anthropic"
+base_url_env = "TOKENPLAN_BASE_URL"
+keys = ["TOKENPLAN_API_KEY"]
+
+[ollama-cloud]
+display = "Ollama Cloud"
+wire = "chat"
+base_url = "https://ollama.com/v1"
+base_url_env = "OLLAMA_BASE_URL"
+keys = ["OLLAMA_API_KEY"]
+hosts = ["ollama.com"]
+models = "strip_own"
+reasoning = "ollama_cloud"
+supports_reasoning = "probe"
+
+[bedrock]
+display = "AWS Bedrock"
+wire = "bedrock"
+base_url = "https://bedrock-runtime.us-east-1.amazonaws.com"
+base_url_env = "BEDROCK_BASE_URL"
+auth = "aws_sdk"
+
+# Claude on Bedrock speaks Messages (Anthropic's Bedrock surface), unless a bearer token is set.
+[[bedrock.rule]]
+model = "anthropic\\.claude|^claude"
+wire = "anthropic"
+
+[vertex]
+display = "Google Vertex AI"
+wire = "chat"
+base_url = ""
+auth = "vertex"
+reasoning = "gemini_openai_nested"
+
+[azure-foundry]
+display = "Azure Foundry"
+wire = "chat"
+base_url = ""
+base_url_env = "AZURE_FOUNDRY_BASE_URL"
+keys = ["AZURE_FOUNDRY_API_KEY"]
+
+[[azure-foundry.rule]]
+model = "^([^/]*/)?(codex|gpt-5|o1|o3|o4)"
+wire = "responses"
+
+[alibaba-cn]
+display = "Alibaba Cloud DashScope (China)"
+wire = "chat"
+base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+base_url_env = "DASHSCOPE_CN_BASE_URL"
+keys = ["DASHSCOPE_API_KEY"]
+reasoning = "dashscope"
+
+[alibaba-token-plan]
+display = "Alibaba Cloud (Token Plan)"
+wire = "chat"
+base_url = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+base_url_env = "ALIBABA_TOKEN_PLAN_BASE_URL"
+keys = ["ALIBABA_TOKEN_PLAN_API_KEY"]
+reasoning = "dashscope"
+
+[alibaba-token-plan-cn]
+display = "Alibaba Cloud (Token Plan, China)"
+wire = "chat"
+base_url = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+base_url_env = "ALIBABA_TOKEN_PLAN_CN_BASE_URL"
+keys = ["ALIBABA_TOKEN_PLAN_CN_API_KEY", "ALIBABA_TOKEN_PLAN_API_KEY"]
+reasoning = "dashscope"
+
+[alibaba-coding-plan-cn]
+display = "Alibaba Cloud (Coding Plan, China)"
+wire = "chat"
+base_url = "https://coding.dashscope.aliyuncs.com/v1"
+base_url_env = "ALIBABA_CODING_PLAN_CN_BASE_URL"
+keys = ["ALIBABA_CODING_PLAN_CN_API_KEY", "ALIBABA_CODING_PLAN_API_KEY", "DASHSCOPE_API_KEY"]
+reasoning = "dashscope"
+
+[commandcode]
+display = "CommandCode"
+wire = "chat"
+base_url = "https://api.commandcode.ai/provider/v1"
+base_url_env = "COMMANDCODE_BASE_URL"
+keys = ["COMMANDCODE_API_KEY"]
+
+[[commandcode.rule]]
+model = "^deepseek/"
+reasoning = "deepseek"
+
+[commandcode-anthropic]
+display = "CommandCode (Anthropic)"
+wire = "anthropic"
+base_url = "https://api.commandcode.ai/provider/v1"
+base_url_env = "COMMANDCODE_ANTHROPIC_BASE_URL"
+keys = ["COMMANDCODE_API_KEY"]
+
+[deepinfra]
+display = "DeepInfra"
+wire = "chat"
+base_url = "https://api.deepinfra.com/v1/openai"
+base_url_env = "DEEPINFRA_BASE_URL"
+keys = ["DEEPINFRA_API_KEY"]
+reasoning = "deepinfra"
+
+[fireworks]
+display = "Fireworks AI"
+wire = "chat"
+base_url = "https://api.fireworks.ai/inference/v1"
+keys = ["FIREWORKS_API_KEY"]
+hosts = ["fireworks.ai"]
+reasoning = "passthrough"
+headers = { HTTP-Referer = "https://hermes-agent.nousresearch.com", X-Title = "Hermes Agent", User-Agent = "{user_agent}" }
+
+[meta-ai]
+display = "Meta AI"
+wire = "responses"
+base_url = "https://api.meta.ai/v1"
+base_url_env = "META_BASE_URL"
+keys = ["MODEL_API_KEY", "META_API_KEY", "META_MODEL_API_KEY"]
+max_tokens = 16384
+
+[nebius-token-factory]
+display = "Nebius Token Factory"
+wire = "chat"
+base_url = "https://api.tokenfactory.nebius.com/v1"
+base_url_env = "NEBIUS_BASE_URL"
+keys = ["NEBIUS_API_KEY", "NEBIUS_TOKEN_FACTORY_API_KEY"]
+models = "strip_own"
+reasoning = "nebius"
+
+[novita]
+display = "NovitaAI"
+wire = "chat"
+base_url = "https://api.novita.ai/openai/v1"
+base_url_env = "NOVITA_BASE_URL"
+keys = ["NOVITA_API_KEY"]
+hosts = ["novita.ai"]
+
+[router]
+display = "Ramp Router"
+wire = "responses"
+base_url = "https://api.router.com/v1"
+base_url_env = "RAMP_ROUTER_BASE_URL"
+keys = ["RAMP_ROUTER_API_KEY", "ROUTER_API_KEY"]
+headers = { User-Agent = "{user_agent}" }
+
+[upstage]
+display = "Upstage Solar"
+wire = "chat"
+base_url = "https://api.upstage.ai/v1"
+base_url_env = "UPSTAGE_BASE_URL"
+keys = ["UPSTAGE_API_KEY"]
+hosts = ["upstage.ai"]
+reasoning = "upstage"
+
+[gemini]
+display = "Google AI Studio"
+wire = "chat"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+keys = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
+hosts = ["generativelanguage.googleapis.com"]
+models = "strip_own"
+reasoning = "gemini"
+
+[custom]
+display = "Custom endpoint"
+wire = "chat"
+base_url = ""
+auth = "none"
+models = "strip_own"
+reasoning = "custom"
+default_effort = "medium"
+
+[openrouter]
+display = "OpenRouter"
+wire = "chat"
+base_url = "https://openrouter.ai/api/v1"
+keys = ["OPENROUTER_API_KEY"]
+hosts = ["openrouter.ai"]
+models = "aggregator"
+reasoning = "openrouter"
+supports_reasoning = "openrouter_catalog"
+session_body = true
+cache_markers = "claude_kimi"
+forwards_max_tokens = true
+
+
+# Endpoints reached by URL alone (no provider named: `hermes-agent --base-url`, library callers).
+# Keyed by host; the quirks a request to that host takes. Any other host gets none.
+
+[endpoints."openrouter.ai"]
+wire = "chat"
+reasoning = "legacy_nested"
+supports_reasoning = "openrouter_catalog"
+cache_markers = "claude_kimi"
+
+[endpoints."nousresearch.com"]
+wire = "chat"
+reasoning = "legacy_nested"
+supports_reasoning = "always"
+cache_markers = "claude_kimi_qwen"
+
+[endpoints."moonshot.ai"]
+wire = "chat"
+reasoning = "kimi_host"
+
+[endpoints."moonshot.cn"]
+wire = "chat"
+reasoning = "kimi_host"
+
+[endpoints."api.kimi.com"]
+wire = "anthropic"
+
+[endpoints."tokenhub.tencentmaas.com"]
+wire = "chat"
+reasoning = "tokenhub_host"

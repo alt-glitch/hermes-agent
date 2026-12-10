@@ -17,10 +17,9 @@ from typing import Any
 from hermes.core.endpoint import Endpoint
 from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify
-from hermes.model.types import AssistantTurn, ChatRequest, Delta, Route
-from hermes.model.wire import chat
+from hermes.model.types import AssistantTurn, ChatRequest, Delta, HttpRequest, Route
+from hermes.model.wire import build_request, chat
 
-USER_AGENT = "HermesAgent"
 MAX_ERROR_BODY = 64 * 1024
 
 
@@ -29,23 +28,23 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
     """Send one chat request and fold its stream into a turn. Raises `ModelError`, or `Cancelled`
     when *cancel* is set while the request is in flight (the connection is cut at once)."""
     accumulator = chat.Accumulator()
-    for event in _post_events(route, chat.body(route, request), environ, cancel or Cancel()):
+    for event in _post_events(route, build_request(route, request), environ, cancel or Cancel()):
         for delta in accumulator.feed(event):
             if on_delta is not None:
                 on_delta(delta)
     return accumulator.finish_turn()
 
 
-def _post_events(route: Route, payload: dict[str, Any], environ: Mapping[str, str],
+def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
                  cancel: Cancel) -> Iterator[dict[str, Any]]:
-    data = json.dumps(payload, ensure_ascii=False).encode()
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": USER_AGENT,
-               "Authorization": f"Bearer {route.api_key.value}", **dict(route.headers)}
-    connection = _connect(route.endpoint, route.timeout, environ)
+    data = json.dumps(request.body, ensure_ascii=False).encode()
+    headers = {"User-Agent": f"HermesAgent/{route.client_version}", **dict(request.headers)}
+    target = Endpoint.parse(request.url)
+    connection = _connect(target, request.timeout.read, environ)
     try:
         with cancel.on_cancel(lambda: _cut(connection)):
             try:
-                connection.request("POST", _target(route.endpoint, connection, "/chat/completions"), data, headers)
+                connection.request(request.method, _target(target, connection), data, headers)
                 response = connection.getresponse()
                 if response.status != 200:
                     raise ModelError(_http_error(response))
@@ -123,11 +122,11 @@ def _connect(endpoint: Endpoint, timeout: float, environ: Mapping[str, str]) -> 
     return http.client.HTTPConnection(target_host, target_port, timeout=timeout)
 
 
-def _target(endpoint: Endpoint, connection: http.client.HTTPConnection, suffix: str) -> str:
+def _target(endpoint: Endpoint, connection: http.client.HTTPConnection) -> str:
     """A plain-http proxy takes the absolute URL; everything else the path."""
-    path = f"{endpoint.path}{suffix}" + (f"?{endpoint.query}" if endpoint.query else "")
+    path = (endpoint.path or "/") + (f"?{endpoint.query}" if endpoint.query else "")
     if endpoint.scheme == "http" and connection.host != endpoint.host:
-        return f"{endpoint.url}{suffix}"
+        return endpoint.url
     return path
 
 

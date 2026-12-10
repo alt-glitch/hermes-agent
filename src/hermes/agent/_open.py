@@ -22,7 +22,7 @@ from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.home import Home
 from hermes.core.scalars import parse_int
-from hermes.model import Route, Usage, resolve
+from hermes.model import Route, RouteRequest, Usage, resolve
 from hermes.store import MessageRecord, SessionRecord, SessionStore, UsageDelta, open_state
 from hermes.tools import (
     ConversationState,
@@ -94,7 +94,7 @@ def _route(config: Config, options: SessionOptions, environ: Mapping[str, str]) 
     agent = dict(config.get("agent") or {})
     if options.reasoning:
         agent["reasoning_effort"] = options.reasoning
-    return resolve(section, agent, environ)
+    return resolve(RouteRequest.from_section(section, agent), environ)
 
 
 def surface(setup: Setup) -> ToolSurface:
