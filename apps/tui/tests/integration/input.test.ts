@@ -21,11 +21,11 @@ afterEach(async () => {
   for (const world of worlds.splice(0)) await world.close()
 })
 
-function launch(world: World, args: string[] = []): Pty {
+function launch(world: World, args: string[] = [], env: Record<string, string> = {}): Pty {
   const spec = launchFor('new', world, args, [100, 30])
   const pty = new Pty({
     ...spec,
-    env: { ...spec.env, HERMES_TUI_ACTIVE_SESSION_FILE: join(world.root, 'active.json') },
+    env: { ...spec.env, HERMES_TUI_ACTIVE_SESSION_FILE: join(world.root, 'active.json'), ...env },
   })
   ptys.push(pty)
   return pty
@@ -99,6 +99,21 @@ describe('busy input against the real backend', () => {
     await type(pty, '!ls\r')
     const text = await waitFor(pty, 'marker.txt')
     expect(text).toContain('❯ !ls')
+  }, 60_000)
+
+  test('Ctrl+G hands the draft to $EDITOR; what it saves is sent and the screen comes back', async () => {
+    const world = await makeWorld('it-editor', [{ text: 'Edited reply.' }], '')
+    worlds.push(world)
+    // An editor that appends a line to the draft it was given.
+    const editor = join(world.root, 'editor.sh')
+    writeFileSync(editor, '#!/bin/sh\nprintf "%s from the editor" "$(cat "$1")" > "$1"\n', { mode: 0o755 })
+    const pty = launch(world, [], { EDITOR: editor })
+    await waitFor(pty, READY)
+    await type(pty, 'typed')
+    pty.write('\x07')
+    const text = await waitFor(pty, 'Edited reply.')
+    expect(text).toContain('❯ typed from the editor')
+    expect(text).toContain('Hermes Agent')
   }, 60_000)
 
   test('an input a crash left in the journal comes back unconfirmed; Alt+K sends it once', async () => {
