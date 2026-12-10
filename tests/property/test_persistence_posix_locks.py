@@ -55,7 +55,7 @@ _DIAGNOSTICS = {
 
 
 def _other_process_can_write(db: Path) -> str:
-    return subprocess.run([sys.executable, "-c", _TRY_WRITE, str(db)], capture_output=True, text=True,
+    return subprocess.run([sys.executable, "-c", _TRY_WRITE, str(db)], check=True, capture_output=True, text=True,
                           timeout=30).stdout.strip()
 
 
