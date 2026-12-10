@@ -157,3 +157,15 @@ def test_container_mode_runs_the_same_argv_in_the_container(tmp_path: Path) -> N
     (home / ".container-mode").write_text("backend=rm -rf\n")
     bad = run(["status"], home, PATH=f"{tools}:/usr/bin:/bin")
     assert bad.returncode == 1 and "has backend='rm -rf', which container routing does not accept" in bad.stderr
+
+
+def test_pm_runs_its_own_command_line(capture_home: Path) -> None:
+    """`hermes pm ...` hands the rest of argv to `pm.cli` (the pm lead's package); until it lands
+    the command says it is not in this build."""
+    import importlib.util
+
+    proc = run(["pm", "--help"], capture_home)
+    if importlib.util.find_spec("pm") is None:
+        assert (proc.returncode, proc.stderr) == (NOT_BUILT, "`hermes pm` is not in this build of Hermes yet.\n")
+    else:
+        assert (proc.returncode, proc.stdout) == (0, golden("outputs", "pm-help.txt"))

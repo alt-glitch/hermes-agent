@@ -1,8 +1,8 @@
 """`hermes`: from argv to the handler of one command path.
 
-Order: scan argv (`argv.scan`) -> resolve the profile home -> container routing -> argparse for
-the selected path only (help and usage errors are printed here) -> the path's handler, imported
-only now. A path with no handler is a command this build does not have yet: one line on stderr
+Order: scan argv (`argv.scan`) -> resolve the profile home -> `hermes pm` (its own command line) ->
+container routing -> argparse for the selected path only (help and usage errors are printed here)
+-> the path's handler, imported only now. A path with no handler is a command this build does not have yet: one line on stderr
 and exit `NOT_BUILT`; its help page still renders from the table.
 """
 
@@ -47,6 +47,8 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
 
     stdio.prepare()
     _warn_if_pid1()
+    if invocation.rest[:1] == ("pm",):
+        return _pm(home, list(invocation.rest[1:]))
     if os.path.lexists(home.path / ".container-mode"):
         from hermes.cli import container
 
@@ -174,6 +176,20 @@ def _warn_if_pid1() -> None:
               "Orphaned child processes will not be reaped and will accumulate as zombies. Use the "
               "image's default ENTRYPOINT (docker/entrypoint-dispatch.sh) instead of overriding it, or "
               "run with `docker run --init` / `init: true` in Compose.", file=sys.stderr)
+
+
+def _pm(home: Home, argv: list[str]) -> int:
+    """`hermes pm ...` is the runtime provisioner's own command line (`pm.cli`, standard library only,
+    independent of `hermes`); it runs on this host even in container mode and learns the profile home
+    from `HERMES_HOME`, the one interface it reads."""
+    import importlib.util
+
+    if importlib.util.find_spec("pm") is None:
+        return _not_built("hermes pm")
+    from pm.cli import main as pm_main
+
+    os.environ["HERMES_HOME"] = str(home.path)
+    return pm_main(argv)
 
 
 def _not_built(what: str) -> int:
