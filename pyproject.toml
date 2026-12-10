@@ -746,6 +746,8 @@ include = [
   "plugins.*",
   "providers",
   "providers.*",
+  "hermes_core",
+  "hermes_core.*",
   "hermes_platform",
   "hermes_platform.*",
   "hermes_agent",

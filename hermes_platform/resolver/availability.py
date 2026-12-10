@@ -6,12 +6,13 @@ never connects, and holds no cache: the callers that need a TTL (the tool regist
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
-from typing import Literal, Protocol
+from dataclasses import dataclass
+from typing import Literal
 
+from hermes_platform.declaration import Declaration
 from hermes_platform.host import facts
-from hermes_platform.resolver.app import AppDef, AppResolver
+from hermes_platform.resolver.app import AppResolver
 from hermes_platform.resolver.core import Candidate, CheckState, Resolution
 
 AvailabilityState = Literal[
@@ -27,21 +28,6 @@ AvailabilityState = Literal[
 OFFERABLE: frozenset[str] = frozenset({"available", "no_requirements"})
 
 
-class _HasRequirements(Protocol):
-    """The slice of a catalog entry `availability` reads; keeps this module free of `hermes_cli` imports."""
-
-    @property
-    def requires_app(self) -> bool: ...
-
-    @property
-    def min_version(self) -> str | None: ...
-
-    @property
-    def required_gpu(self) -> str | None: ...
-
-    def app_for(self, os_family: str) -> AppDef | None: ...
-
-
 @dataclass(frozen=True)
 class Availability:
     state: AvailabilityState
@@ -55,9 +41,6 @@ class Availability:
 
     def __bool__(self) -> bool:
         raise TypeError("Availability is not a boolean; read .offerable or .state")
-
-    def as_dict(self) -> dict:
-        return {"state": self.state, "version": self.version, "path": self.path, "min_version": self.min_version}
 
 
 def _version_parts(version: str) -> list[int] | None:
@@ -77,7 +60,7 @@ def version_at_least(found: str, minimum: str) -> bool:
     return a >= b
 
 
-def availability(entry: _HasRequirements, *, os_family: str | None = None) -> Availability:
+def availability(entry: Declaration, *, os_family: str | None = None) -> Availability:
     gpu = entry.required_gpu
     if not entry.requires_app and gpu is None:
         return Availability("no_requirements")

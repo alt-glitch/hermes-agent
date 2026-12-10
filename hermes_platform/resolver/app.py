@@ -2,22 +2,22 @@
 
 `locate` stats every declared location in order (fixed paths, PATH, uninstall entries, the flatpak,
 snap and Applications directories) and lists directories for a `*` path segment; the first present
-one wins. `inspect` reads the version source in-process.
-`probe` re-reads the vendor's runtime file on every call; its bearer token is only ever
-attached to endpoint URLs that re-verify as plain loopback http.
+one wins. `inspect` reads the version source in-process. `probe` and `endpoint` re-read the vendor's
+runtime file on every call; its bearer token only ever travels with an endpoint URL that
+re-verifies as plain loopback http.
 """
 
 from __future__ import annotations
 
+import contextlib
 import glob
 import json
 import os
 import plistlib
 import re
 import sys
-import time
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator, Literal
+from typing import Callable, Iterator, Literal
 from urllib.parse import urlsplit
 
 from hermes_platform.resolver import known_dirs
@@ -29,6 +29,7 @@ from hermes_platform.resolver.core import (
     LookupContext,
     Observation,
     Resolution,
+    expand,
     locate_command,
 )
 
@@ -74,10 +75,6 @@ class AppDef:
     endpoint_path: str = "/mcp"
 
 
-def _expand(path: str) -> str:
-    return os.path.expandvars(os.path.expanduser(path))
-
-
 @dataclass(frozen=True)
 class Endpoint:
     url: str
@@ -91,10 +88,6 @@ class Endpoint:
 class AppResolver:
     definition: AppDef
 
-    @property
-    def name(self) -> str:
-        return self.definition.app_id
-
     # ---- locate: stat only -------------------------------------------------------------
 
     def locate(self, ctx: LookupContext | None = None) -> Resolution:
@@ -105,25 +98,17 @@ class AppResolver:
 
     # ---- inspect: bounded file reads and in-process OS APIs -----------------------------
 
-    def inspect(self, res: Resolution, ctx: LookupContext | None = None) -> Inspection:
-        if not res.found:
-            return Inspection(Observation.not_checked(), Observation.not_checked())
-        return Inspection(version=self._version(res.command[0]), signer=Observation.not_checked())
+    def inspect(self, res: Resolution) -> Inspection:
+        return Inspection(self._version(res.command[0]) if res.found else Observation.not_checked())
 
     def _version(self, path: str) -> Observation[str]:
-        kind = self.definition.version_kind
+        d = self.definition
+        if d.version_kind == "none":
+            return Observation.not_checked()
         try:
-            if kind == "none":
-                return Observation.not_checked()
-            if kind == "plist":
-                return _plist_version(path)
-            if kind == "pe_resource":
-                return _pe_version(path)
-            if kind == "uninstall_registry":
-                return _uninstall_registry_version(self.definition.version_arg)
+            return _VERSION_SOURCES[d.version_kind](d.version_arg if d.version_kind == "uninstall_registry" else path)
         except Exception as exc:  # a vendor's plist/PE/registry entry is untrusted input; never abort the caller
             return Observation(CheckState.ERROR, detail=exc.__class__.__name__)
-        return Observation(CheckState.UNAVAILABLE, detail=f"unknown version kind {kind}")
 
     # ---- probe: fresh, never cached ------------------------------------------------------
 
@@ -132,7 +117,7 @@ class AppResolver:
         d = self.definition
         if d.liveness_kind != "server_json":
             return None
-        session = _read_server_json(_expand(d.liveness_path), d)
+        session = _read_server_json(expand(d.liveness_path), d)
         if session is None or _pid_alive(session.pid).value is not True:
             return None
         endpoint = _endpoint_observation(session.url, d.endpoint_path)
@@ -140,21 +125,17 @@ class AppResolver:
             return None
         return Endpoint(endpoint.value, session.token)
 
-    def probe(self, res: Resolution, *, effort: Effort, deadline_s: float = 3.0) -> Probe:
+    def probe(self, res: Resolution, *, effort: Effort = Effort.LOCAL) -> Probe:
+        """Whether the app's process is alive and its runtime file names a loopback endpoint. *res*
+        and *effort* are the resolver protocol's; a local probe needs neither."""
         d = self.definition
-        nc: Observation = Observation.not_checked()
         if d.liveness_kind != "server_json":
-            return Probe(running=nc, answering=nc, endpoint=nc)
-        session = _read_server_json(_expand(d.liveness_path), d)
+            return Probe(running=Observation.not_checked(), endpoint=Observation.not_checked())
+        session = _read_server_json(expand(d.liveness_path), d)
         if session is None:
             absent = Observation(CheckState.ABSENT, False, "runtime file missing or unreadable")
-            return Probe(running=absent, answering=nc, endpoint=Observation(CheckState.ABSENT))
-        running = _pid_alive(session.pid)
-        endpoint_obs = _endpoint_observation(session.url, d.endpoint_path)
-        if effort is Effort.LOCAL or running.value is not True or endpoint_obs.state is not CheckState.PRESENT:
-            return Probe(running=running, answering=nc, endpoint=endpoint_obs)
-        answering = _mcp_initialize(session, endpoint_obs.value or "", deadline_s)
-        return Probe(running=running, answering=answering, endpoint=endpoint_obs)
+            return Probe(running=absent, endpoint=Observation(CheckState.ABSENT))
+        return Probe(running=_pid_alive(session.pid), endpoint=_endpoint_observation(session.url, d.endpoint_path))
 
 
 # ---- locations: each yields (candidate, resolution kind) in probe order -----------------
@@ -179,7 +160,7 @@ def _version_order(path: str) -> list:
 
 
 def _path_hits(d: AppDef, loc: AppLocation, ctx: LookupContext | None) -> list[_Hit]:
-    target, source = _expand(loc.value), f"app:{d.app_id}"
+    target, source = expand(loc.value), f"app:{d.app_id}"
     not_found: list[_Hit] = [(Candidate(target, source, False), "known_path")]
     if not os.path.isabs(target) or "%" in target or "$" in target:
         return not_found
@@ -197,8 +178,6 @@ def _command_hits(d: AppDef, loc: AppLocation, ctx: LookupContext | None) -> lis
 
 
 def _uninstall_hits(d: AppDef, loc: AppLocation, ctx: LookupContext | None) -> list[_Hit]:
-    if sys.platform != "win32":
-        return []
     # A UNC InstallLocation is skipped so a presence check never touches the network.
     return [_hit(d, f"app:{d.app_id}:{loc.kind}", os.path.join(entry["InstallLocation"], loc.file))
             for entry in _uninstall_entries(loc.value)
@@ -207,7 +186,7 @@ def _uninstall_hits(d: AppDef, loc: AppLocation, ctx: LookupContext | None) -> l
 
 def _in_dirs(dirs: Callable[[], tuple[str, ...]]) -> _Locator:
     def hits(d: AppDef, loc: AppLocation, ctx: LookupContext | None) -> list[_Hit]:
-        return [_hit(d, f"app:{d.app_id}:{loc.kind}", os.path.join(_expand(root), loc.value)) for root in dirs()]
+        return [_hit(d, f"app:{d.app_id}:{loc.kind}", os.path.join(expand(root), loc.value)) for root in dirs()]
     return hits
 
 
@@ -279,32 +258,11 @@ def _pe_version(path: str) -> Observation[str]:
     return Observation(CheckState.PRESENT, f"{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}.{ls & 0xFFFF}")
 
 
-def _uninstall_values(entry: Any) -> dict[str, str]:
-    """The uninstall entry's values that exist; any of them may be missing."""
-    import winreg
-
-    values: dict[str, str] = {}
-    for value_name in ("DisplayName", "DisplayVersion", "InstallLocation"):
-        try:
-            values[value_name] = str(winreg.QueryValueEx(entry, value_name)[0])
-        except OSError:
-            continue
-    return values
-
-
-def _uninstall_entry(key: Any, index: int) -> dict[str, str]:
-    """One child entry's values; an entry can vanish between EnumKey and OpenKey, which reads as no values."""
-    import winreg
-
-    try:
-        with winreg.OpenKey(key, winreg.EnumKey(key, index)) as entry:
-            return _uninstall_values(entry)
-    except OSError:
-        return {}
-
-
 def _uninstall_entries(display_name_prefix: str) -> Iterator[dict[str, str]]:
-    """Each uninstall entry whose `DisplayName` starts with the prefix, machine-wide before per-user."""
+    """The `DisplayName`, `DisplayVersion` and `InstallLocation` values (each may be missing) of every
+    uninstall entry whose `DisplayName` starts with the prefix, machine-wide before per-user."""
+    if sys.platform != "win32":
+        return
     import winreg
 
     roots = (
@@ -317,7 +275,12 @@ def _uninstall_entries(display_name_prefix: str) -> Iterator[dict[str, str]]:
             with winreg.OpenKey(hive, root) as key:
                 count = winreg.QueryInfoKey(key)[0]
                 for i in range(count):
-                    values = _uninstall_entry(key, i)
+                    values: dict[str, str] = {}
+                    # An entry can vanish between EnumKey and OpenKey: it reads as no values.
+                    with contextlib.suppress(OSError), winreg.OpenKey(key, winreg.EnumKey(key, i)) as entry:
+                        for value_name in ("DisplayName", "DisplayVersion", "InstallLocation"):
+                            with contextlib.suppress(OSError):
+                                values[value_name] = str(winreg.QueryValueEx(entry, value_name)[0])
                     if values.get("DisplayName", "").startswith(display_name_prefix):
                         yield values
         except OSError:
@@ -333,6 +296,11 @@ def _uninstall_registry_version(display_name_prefix: str) -> Observation[str]:
     if "DisplayVersion" not in entry:
         return Observation(CheckState.UNAVAILABLE, detail="entry has no DisplayVersion")
     return Observation(CheckState.PRESENT, entry["DisplayVersion"])
+
+
+_VERSION_SOURCES: dict[str, Callable[[str], Observation[str]]] = {
+    "plist": _plist_version, "pe_resource": _pe_version, "uninstall_registry": _uninstall_registry_version,
+}
 
 
 # ---- liveness: the token stays inside this section -------------------------------------
@@ -422,53 +390,3 @@ def _endpoint_observation(raw_url: str, fixed_path: str) -> Observation[str]:
     if not _is_plain_loopback_http(rejoined) or rejoined.port != port:
         return Observation(CheckState.UNAVAILABLE, detail="endpoint path must stay on loopback")
     return Observation(CheckState.PRESENT, composed)
-
-
-def _mcp_initialize(session: _Session, endpoint: str, deadline_s: float) -> Observation[bool]:
-    """One MCP `initialize` POST under one absolute deadline covering connect, headers, and body."""
-    import http.client
-
-    try:
-        parts = urlsplit(endpoint)
-        port = parts.port
-    except ValueError:
-        return Observation(CheckState.UNAVAILABLE, detail="malformed endpoint")
-    if port is None or not (1 <= port <= 65535) or not _is_plain_loopback_http(parts):
-        # Belt under _endpoint_observation: the caller-side path tail is manifest text, so the
-        # re-parsed URL must still name a loopback host:port before any connection -- the bearer
-        # token rides on this request.
-        return Observation(CheckState.UNAVAILABLE, detail="endpoint is not a loopback http URL")
-    body = json.dumps({
-        "jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                   "clientInfo": {"name": "hermes", "version": "probe"}},
-    }).encode()
-    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-    if session.token:
-        headers["Authorization"] = f"Bearer {session.token}"
-    deadline = time.monotonic() + max(0.1, deadline_s)
-
-    def remaining() -> float:
-        left = deadline - time.monotonic()
-        if left <= 0:
-            raise TimeoutError
-        return left
-
-    conn = None
-    try:
-        conn = http.client.HTTPConnection(parts.hostname or "127.0.0.1", port, timeout=remaining())
-        conn.request("POST", parts.path or "/", body=body, headers=headers)
-        conn.sock.settimeout(remaining())
-        status = conn.getresponse().status
-    except TimeoutError:
-        return Observation(CheckState.ABSENT, False, f"no answer within {deadline_s:g} s")
-    except (OSError, http.client.HTTPException, ValueError):
-        # ValueError covers a non-ASCII path (conn.request -> UnicodeEncodeError) from a
-        # directly-constructed AppDef, which never passed the declaration charset check.
-        return Observation(CheckState.ABSENT, False, "connection refused or timed out")
-    finally:
-        if conn is not None:
-            conn.close()
-    if status in (200, 401, 403):
-        return Observation(CheckState.PRESENT, True, f"http {status}")
-    return Observation(CheckState.ABSENT, False, f"http {status}")

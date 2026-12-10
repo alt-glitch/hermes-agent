@@ -1,15 +1,18 @@
-"""Result and context types shared by every resolver, plus passive command location.
+"""Result types shared by the resolvers, and `locate_command`: `hermes_core.platform.which` plus the
+directories tools install to outside PATH, every candidate recorded in the order it was tried.
 
-`locate_command` reads only file metadata. It never opens a file, spawns, or connects.
+Location reads file metadata only: it never opens a file, spawns, or connects.
 """
 
 from __future__ import annotations
 
 import os
-import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Generic, Literal, TypeVar
+
+from hermes_core import paths
+from hermes_core.platform import Search, find, is_executable_file, which
 
 Kind = Literal["explicit_path", "path_executable", "known_path", "package_runner", "missing"]
 
@@ -56,21 +59,23 @@ class Candidate:
 
 @dataclass(frozen=True)
 class LookupContext:
-    """`path`: ABSENT = caller did not say (ambient), None = ambient, "" = search nothing."""
+    """`path`: ABSENT or None = this process's PATH, "" = search nothing. `pathext`: None = this
+    process's PATHEXT."""
 
     path: str | None | _Absent = ABSENT
     pathext: str | None = None
 
-    def effective_path(self) -> str | None:
-        if isinstance(self.path, str):
-            return self.path
-        return None
+    def search(self) -> Search:
+        """This process's search with the context's overrides applied."""
+        overrides = {key: value for key, value in (("PATH", self.path), ("PATHEXT", self.pathext))
+                     if isinstance(value, str)}
+        return Search.for_child({**os.environ, **overrides} if overrides else None)
 
 
 @dataclass(frozen=True)
 class Resolution:
     kind: Kind
-    candidates: tuple[Candidate, ...] = field(default_factory=tuple)
+    candidates: tuple[Candidate, ...] = ()
 
     @property
     def command(self) -> tuple[str, ...]:
@@ -91,59 +96,27 @@ class Resolution:
         return self.kind != "missing"
 
 
-def _which(name: str, ctx: LookupContext) -> str | None:
-    if ctx.path == "":
-        return None
-    effective = ctx.effective_path()
-    if ctx.pathext is not None and os.name == "nt":
-        # shutil.which reads PATHEXT from os.environ; an explicit pathext is honored without mutating it.
-        exts = [e for e in ctx.pathext.split(os.pathsep) if e]
-        for ext in ["", *exts]:
-            hit = shutil.which(name + ext) if effective is None else shutil.which(name + ext, path=effective)
-            if hit:
-                return hit
-        return None
-    return shutil.which(name) if effective is None else shutil.which(name, path=effective)
-
-
-def _is_executable_file(path: str) -> bool:
-    return os.path.isfile(path) and os.access(path, os.X_OK)
-
-
-def _expand(path: str) -> str:
-    return os.path.expandvars(os.path.expanduser(path))
+def expand(path: str) -> str:
+    """`~` and `$VAR`/`%VAR%` in a declared location, from this process's environment."""
+    return paths.expand_vars(paths.expand_user(path, os.environ), os.environ)
 
 
 def locate_command(name: str, ctx: LookupContext | None = None, *, known_dirs: tuple[str, ...] = ()) -> Resolution:
-    """Find `name` on PATH, then in `known_dirs`, recording every candidate in probe order."""
-    ctx = ctx or LookupContext()
+    """Find `name` on PATH, then in `known_dirs`, recording every candidate in probe order. A name
+    with a directory part is an explicit path: present only when absolute and executable."""
     name = name.strip()
     if os.sep in name or (os.altsep and os.altsep in name):
-        expanded = _expand(name)
-        # A relative explicit path would resolve against the ambient cwd; only absolute paths are trusted.
-        present = os.path.isabs(expanded) and _is_executable_file(expanded)
-        cand = Candidate(expanded, "explicit", present)
-        return Resolution("explicit_path" if present else "missing", (cand,))
-
-    candidates: list[Candidate] = []
-    hit = _which(name, ctx)
-    candidates.append(Candidate(hit or name, "PATH", hit is not None))
+        expanded = expand(name)
+        present = os.path.isabs(expanded) and is_executable_file(expanded)
+        return Resolution("explicit_path" if present else "missing", (Candidate(expanded, "explicit", present),))
+    search = (ctx or LookupContext()).search()
+    hit = which(name, search)
+    candidates = [Candidate(hit or name, "PATH", hit is not None)]
     for d in known_dirs:
-        base = os.path.join(_expand(d), name)
-        found = next((v for v in _known_dir_variants(base) if _is_executable_file(v)), None)
-        candidates.append(Candidate(found or base, f"known_dir:{d}", found is not None))
-
-    kind: Kind = "missing"
-    for c in candidates:
-        if c.present:
-            kind = "path_executable" if c.source == "PATH" else "known_path"
-            break
+        base = expand(d)
+        # No cwd: a known dir whose variable did not expand is relative and names nothing.
+        found = find(name, Search((base,), search.exts, search.nt), None, is_executable_file)
+        candidates.append(Candidate(found or os.path.join(base, name), f"known_dir:{d}", found is not None))
+    kind: Kind = next(("path_executable" if c.source == "PATH" else "known_path" for c in candidates if c.present),
+                      "missing")
     return Resolution(kind, tuple(candidates))
-
-
-def _known_dir_variants(base: str) -> tuple[str, ...]:
-    """On Windows a bare name in a known dir may carry any PATHEXT suffix; one candidate is recorded per dir."""
-    if os.name != "nt":
-        return (base,)
-    exts = [e for e in os.environ.get("PATHEXT", ".EXE;.CMD;.BAT").split(os.pathsep) if e]
-    return (base, *[base + e for e in exts])
