@@ -4,15 +4,12 @@ profile). Both enter the system prompt as a FROZEN snapshot at session start;
 mid-session writes hit disk but never change the prompt (prefix cache intact).
 Single `memory` tool: add/patch/remove or a batch `operations` list."""
 
-import copy
 import json
 import logging
-from contextvars import ContextVar
 from pathlib import Path
 from hermes_constants import get_hermes_home
 from typing import Dict, Any, List, Optional, Tuple
 
-from utils import is_truthy_value
 
 # fcntl is Unix-only; Windows uses msvcrt. MemoryStore reads both lazily from
 # this module (tests patch ``memory_tool.fcntl``).
@@ -28,12 +25,6 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-# One tool-definition pass must use ONE config decision for availability and the
-# dynamic target schema: the check_fn result flows to the immediately following
-# dynamic_schema_overrides call; ContextVar isolates concurrent profile builds.
-_memory_surface_flags: ContextVar[Optional[tuple[bool, bool]]] = ContextVar("memory_surface_flags", default=None)
-
-
 def get_memory_dir() -> Path:
     """Profile-scoped memories dir, resolved per call (HERMES_HOME may switch after import)."""
     return get_hermes_home() / "memories"
@@ -41,6 +32,7 @@ def get_memory_dir() -> Path:
 
 from tools.memory_tool_store import (
     ENTRY_DELIMITER, FAILURE_CLASS, MEMORY_BLOCK_HEADERS, PATCH_DROP_HINT, MemoryStore, _scan_memory_content)
+from tools.specs.agent import get_builtin_memory_config, get_builtin_memory_store_flags
 
 
 def load_on_disk_store() -> MemoryStore:
@@ -288,37 +280,6 @@ def _memory_tool(action, target, content, old_text, new_text, operations, store)
     return _applied(_STORE_ACTIONS[action][0](store, target, content, old_text))
 
 
-def get_builtin_memory_config(config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    """Normalized ``memory`` config section ({} when missing/malformed → flags default to
-    enabled). ``agent_init`` reads the same section so availability and store cannot diverge."""
-    if config is None:
-        try:
-            from hermes_cli.config import load_config_readonly
-            config = load_config_readonly()
-        except Exception:
-            logger.debug("Could not read memory config for availability", exc_info=True)
-            return {}
-    section = config.get("memory") if isinstance(config, dict) else None
-    return section if isinstance(section, dict) else {}
-
-
-def get_builtin_memory_store_flags(config: Optional[dict[str, Any]] = None) -> tuple[bool, bool]:
-    """Return ``(memory_enabled, user_profile_enabled)`` from resolved config."""
-    section = get_builtin_memory_config(config)
-    return (
-        is_truthy_value(section.get("memory_enabled"), default=True),
-        is_truthy_value(section.get("user_profile_enabled"), default=True),
-    )
-
-
-def check_memory_requirements() -> bool:
-    """Snapshot store flags and report whether the built-in tool is available."""
-    _memory_surface_flags.set(None)
-    flags = get_builtin_memory_store_flags()
-    _memory_surface_flags.set(flags)
-    return flags[0] or flags[1]
-
-
 def _memory_target_error(
     store: MemoryStore, target: str | None, operations: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
@@ -371,31 +332,6 @@ def apply_memory_pending(payload: dict[str, Any], store: MemoryStore) -> dict[st
                                      payload.get("matched_entry"))
 
 
-
-
-# Schema text when only one built-in store is enabled: (target description, TARGETS replacement).
-_SINGLE_TARGET_TEXT = {
-    ("memory",): ("The enabled built-in store: 'memory' for personal notes.",
-                  "TARGET: only 'memory' is enabled for personal notes (environment, conventions, "
-                  "tool quirks, lessons)."),
-    ("user",): ("The enabled built-in store: 'user' for user profile.",
-                "TARGET: only 'user' is enabled for user profile facts (name, role, preferences, style).")}
-
-
-def render_memory(fn: dict[str, Any], ctx=None) -> dict[str, Any]:
-    """Narrow the advertised target surface using the availability snapshot."""
-    flags = _memory_surface_flags.get() or get_builtin_memory_store_flags()
-    _memory_surface_flags.set(None)
-    targets = [t for t, on in zip(("memory", "user"), flags) if on]
-    parameters = copy.deepcopy(fn["parameters"])
-    target_schema, description = parameters["properties"]["target"], fn["description"]
-    target_schema["enum"] = targets
-    if narrowed := _SINGLE_TARGET_TEXT.get(tuple(targets)):
-        target_schema["description"], replacement = narrowed
-        description = description.replace(
-            "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your "
-            "notes (environment, conventions, tool quirks, lessons).", replacement)
-    return {**fn, "description": description, "parameters": parameters}
 
 
 from tools.registry import tool_error

@@ -1139,9 +1139,8 @@ def _init_memory(agent, _agent_cfg, skip_memory, platform, memory_manager=None):
     if not skip_memory or _memory_toolset_requested:
         # Memory is optional — don't break agent init
         with suppress(Exception):
-            from tools.memory_tool import (
-                MemoryStore, get_builtin_memory_config, get_builtin_memory_store_flags,
-            )
+            from tools.memory_tool import MemoryStore
+            from tools.specs.agent import get_builtin_memory_config, get_builtin_memory_store_flags
             mem_config = get_builtin_memory_config(_agent_cfg)
             agent._memory_enabled, agent._user_profile_enabled = get_builtin_memory_store_flags(
                 _agent_cfg

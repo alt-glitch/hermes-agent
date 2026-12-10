@@ -1,6 +1,7 @@
 """Tool specs: clarify, cronjob_manage, delegate_task, memory, session_search, todo_list. Schemas: ``agent.json``."""
 
 import copy
+import logging
 
 from tools.spec import ToolSpec, words
 
@@ -239,6 +240,61 @@ def render_cronjob_manage(fn, ctx):
     return {**fn, "parameters": params}
 
 
+def get_builtin_memory_config(config: dict | None = None) -> dict:
+    """Normalized ``memory`` config section ({} when missing/malformed → flags default to
+    enabled). ``agent_init`` reads the same section so availability and store cannot diverge."""
+    if config is None:
+        try:
+            from hermes_cli.config import load_config_readonly
+            config = load_config_readonly()
+        except Exception:
+            logging.getLogger(__name__).debug("Could not read memory config for availability", exc_info=True)
+            return {}
+    section = config.get("memory") if isinstance(config, dict) else None
+    return section if isinstance(section, dict) else {}
+
+
+def get_builtin_memory_store_flags(config: dict | None = None) -> tuple[bool, bool]:
+    """Return ``(memory_enabled, user_profile_enabled)`` from resolved config."""
+    from utils import is_truthy_value
+
+    section = get_builtin_memory_config(config)
+    return (
+        is_truthy_value(section.get("memory_enabled"), default=True),
+        is_truthy_value(section.get("user_profile_enabled"), default=True),
+    )
+
+
+def check_memory_requirements() -> bool:
+    """The built-in tool is available while either store is enabled."""
+    flags = get_builtin_memory_store_flags()
+    return flags[0] or flags[1]
+
+
+# Schema text when only one built-in store is enabled: (target description, TARGETS replacement).
+_SINGLE_TARGET_TEXT = {
+    ("memory",): ("The enabled built-in store: 'memory' for personal notes.",
+                  "TARGET: only 'memory' is enabled for personal notes (environment, conventions, "
+                  "tool quirks, lessons)."),
+    ("user",): ("The enabled built-in store: 'user' for user profile.",
+                "TARGET: only 'user' is enabled for user profile facts (name, role, preferences, style).")}
+
+
+def render_memory(fn, ctx=None):
+    """Advertise only the enabled stores as targets."""
+    flags = get_builtin_memory_store_flags()
+    targets = [t for t, on in zip(("memory", "user"), flags) if on]
+    parameters = copy.deepcopy(fn["parameters"])
+    target_schema, description = parameters["properties"]["target"], fn["description"]
+    target_schema["enum"] = targets
+    if narrowed := _SINGLE_TARGET_TEXT.get(tuple(targets)):
+        target_schema["description"], replacement = narrowed
+        description = description.replace(
+            "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your "
+            "notes (environment, conventions, tool quirks, lessons).", replacement)
+    return {**fn, "description": description, "parameters": parameters}
+
+
 def session_search_available() -> bool:
     """Needs the profile home the SQLite state database lives in."""
     from hermes_constants import get_hermes_home
@@ -282,8 +338,8 @@ def specs(s):
             toolset="memory",
             schema=s["memory"],
             handler="tools.specs.agent:handle_memory",
-            available="tools.memory_tool:check_memory_requirements",
-            render="tools.memory_tool:render_memory",
+            available="tools.specs.agent:check_memory_requirements",
+            render="tools.specs.agent:render_memory",
             emoji="🧠",
             compat_args=words("action content new_text old_text"),
             self_checked_args=words("operations target"),
