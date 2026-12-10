@@ -165,6 +165,11 @@ def _refused(route: Route, server: str) -> str | None:
     return None
 
 
+def _respawn_wait(route: Route) -> float:
+    """How long a recovery waits for a fresh session: 15 s, or less when connects are bounded tighter."""
+    return min(RESPAWN_WAIT, route.config.connect_timeout)
+
+
 def _connected(route: Route, server: str, timeout: float, ctx: ToolContext) -> Connection | str:
     if refusal := _refused(route, server):
         return refusal
@@ -273,14 +278,14 @@ def _recover(exc: BaseException, target: Target, route: Route, args: Mapping[str
     if expired:
         conn.reconnect()
         if not (safe or (isinstance(exc, Closed) and not exc.in_flight)):
-            back = conn.ensure(RESPAWN_WAIT, ctx.cancel)
+            back = conn.ensure(_respawn_wait(route), ctx.cancel)
             if back:
                 route.breaker.reset()
             else:
                 route.breaker.strike()
             state = "been re-established" if back else "not recovered yet"
             return error(SESSION_UNCERTAIN.format(s=server, state=state), outcome_uncertain=True, server=server)
-        again = _retry(target, route, args, ctx, conn, RESPAWN_WAIT)
+        again = _retry(target, route, args, ctx, conn, _respawn_wait(route))
         if isinstance(again, str):
             return again
         exc = again
@@ -298,7 +303,7 @@ def _auth(exc: HttpRefused, target: Target, route: Route, args: Mapping[str, Any
 
         if Tokens(route.home, server, cfg.url or "").refresh():
             conn.reconnect()
-            again = _retry(target, route, args, ctx, conn, RESPAWN_WAIT)
+            again = _retry(target, route, args, ctx, conn, _respawn_wait(route))
             if isinstance(again, str):
                 return again
     route.breaker.strike()
@@ -311,15 +316,15 @@ def _stdio_died(exc: Closed, target: Target, route: Route, args: Mapping[str, An
                 conn: Connection) -> str:
     server = target.server
     if exc.in_flight:                       # it may have run: respawn for the next call, never replay this one
-        conn.ensure(RESPAWN_WAIT, ctx.cancel)
+        conn.ensure(_respawn_wait(route), ctx.cancel)
         route.breaker.strike()
         return error(STDIO_UNCERTAIN.format(s=server), outcome_uncertain=True)
-    again = _retry(target, route, args, ctx, conn, RESPAWN_WAIT)
+    again = _retry(target, route, args, ctx, conn, _respawn_wait(route))
     if isinstance(again, str):
         return again
     route.breaker.strike()
     if isinstance(again, Closed) and str(again) == "no fresh session":
-        return error(STDIO_NO_RESPAWN.format(s=server, t=RESPAWN_WAIT))
+        return error(STDIO_NO_RESPAWN.format(s=server, t=_respawn_wait(route)))
     if isinstance(again, Closed):
         return error(STDIO_UNCERTAIN.format(s=server) if again.in_flight else STDIO_DIED_AGAIN.format(s=server),
                      **({"outcome_uncertain": True} if again.in_flight else {}))

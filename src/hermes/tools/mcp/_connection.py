@@ -68,11 +68,15 @@ def _version() -> str:
         return "0"
 
 
+Transports = Callable[[ServerConfig], Transport]
+"""Opens the transport for one connect attempt; None uses the configured one (stdio, HTTP, SSE)."""
+
+
 class Connection:
     def __init__(self, config: ServerConfig, *, environ: Mapping[str, str], cwd: str, stderr_log: Path | None,
-                 hooks: Hooks, sampling: bool = False) -> None:
+                 hooks: Hooks, sampling: bool = False, transports: Transports | None = None) -> None:
         self.config, self.environ, self.cwd, self.stderr_log = config, environ, cwd, stderr_log
-        self.hooks, self.sampling = hooks, sampling
+        self.hooks, self.sampling, self._transports = hooks, sampling, transports
         self.life = Lifecycle()
         self.error = ""                      # why the last attempt failed, for status and refusals
         self.discovered: Discovered | None = None
@@ -332,6 +336,8 @@ class Connection:
             raise
 
     def _transport_for(self, cfg: ServerConfig) -> Transport:
+        if self._transports is not None:
+            return self._transports(cfg)
         if cfg.transport is Kind.STDIO:
             from hermes.core.platform import Search, which
             from hermes.tools.mcp._env import stdio_env

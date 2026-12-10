@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.tools.mcp import _calls, _schema
-from hermes.tools.mcp._connection import Connection, Discovered, Hooks
+from hermes.tools.mcp._connection import Connection, Discovered, Hooks, Transports
 from hermes.tools.mcp._elicit import Sampler, elicit
 from hermes.tools.mcp._lifecycle import Park, State
 from hermes.tools.mcp._rpc import METHOD_NOT_FOUND, RpcError
@@ -90,8 +90,10 @@ def selection(ctx: SurfaceContext, settings: Settings) -> Pick:
 
 
 class Hub:
-    def __init__(self, home: Home, environ: Mapping[str, str], *, cwd: str | None = None) -> None:
+    def __init__(self, home: Home, environ: Mapping[str, str], *, cwd: str | None = None,
+                 transports: Transports | None = None) -> None:
         self.home, self.environ = home, {**environ, "HERMES_HOME": str(home.path)}
+        self._transports = transports
         self.cwd = cwd or environ.get("TERMINAL_CWD") or os.getcwd()
         self.settings = Settings()
         self._lock = threading.RLock()
@@ -141,7 +143,7 @@ class Hub:
         hooks = Hooks(server_request=self._server_request, changed=self._changed, connected=self._connected,
                       bearer=self._bearer, refresh=self._refresh_token)
         return Connection(cfg, environ=self.environ, cwd=self.cwd, stderr_log=self.home.path / "logs" /
-                          "mcp-stderr.log", hooks=hooks, sampling=True)
+                          "mcp-stderr.log", hooks=hooks, sampling=True, transports=self._transports)
 
     def _bearer(self, cfg: ServerConfig) -> str | None:
         if not cfg.oauth:
