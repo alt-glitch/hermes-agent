@@ -65,10 +65,11 @@ def run_time_line(now: datetime) -> str:
     return f"[CURRENT RUN TIME: {now.strftime('%A, %Y-%m-%d %H:%M %Z').strip()}{zone}]\n\n"
 
 
-def user_message(job: Job, now: Instant, extra: str | None = None) -> str:
-    """*extra*: the run-now request's own context (`hermes cron run`, `cronjob(action='run')`)."""
+def user_message(job: Job, now: Instant, extra: str | None = None, notepad: str = "") -> str:
+    """*extra*: the run-now request's own context (`hermes cron run`, `cronjob(action='run')`);
+    *notepad*: the job's notepad section (`notepad.section`), empty when it has none."""
     prompt = f"{job.prompt}\n\n## Run Context\n{extra}" if extra else job.prompt
-    return CRON_HINT + run_time_line(now.at(job.zone)) + prompt
+    return CRON_HINT + run_time_line(now.at(job.zone)) + notepad + prompt
 
 
 def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery.Target]) -> dict[str, str]:

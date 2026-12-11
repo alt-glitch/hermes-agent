@@ -218,7 +218,9 @@ class Scheduler:
 
     def _plan_job(self, job: Job, now: Instant, open_rows: list[Execution]) -> Plan:
         limit = None
-        if job.repeat_times is not None:
+        # A one-shot runs its one instant at most once by its claim; a re-armed one-shot (a new
+        # instant, `repeat.completed` reset) must not be held back by the earlier run's row.
+        if job.repeat_times is not None and not isinstance(job.schedule, Once):
             ran = self.ledger.runs(job.id)
             if max(ran, job.repeat_done) >= job.repeat_times:
                 return Plan(job, None, (), (), "", None, spent=True)

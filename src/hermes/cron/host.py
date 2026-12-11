@@ -18,6 +18,7 @@ from hermes.core.clock import Instant
 from hermes.core.home import Home
 from hermes.cron import deliver as delivery
 from hermes.cron import jobs as jobfile
+from hermes.cron import notepad
 from hermes.cron import run as turns
 from hermes.cron._executions import SqliteLedger
 from hermes.cron.deliver import Courier
@@ -58,7 +59,8 @@ class Work:
         now = Instant.now()
         targets = delivery.resolve(job.record, self.courier.homes() if self.courier else {})[0]
         extra = job.record.get("manual_run_prompt") if execution.scheduled is None else None
-        message = turns.user_message(job, now, extra if isinstance(extra, str) else None)
+        pad = notepad.section(self.home.path / "cron" / "notepad.db", job.id)
+        message = turns.user_message(job, now, extra if isinstance(extra, str) else None, pad)
         try:
             result = self.turn(job, message, turns.session_environ(self.environ, job, targets), lost)
         except Exception as error:  # a failed setup is this run's failure, recorded like any other
