@@ -207,11 +207,23 @@ export class RuntimeInstaller {
     }
     child.process.stdout?.on('data', forward('stdout'))
     child.process.stderr?.on('data', forward('stderr'))
+    // 'exit' can come before the pipes are drained: a fast failing stage's last lines (the ones
+    // that say why it failed) would be lost. Wait for both pipes to close as well.
+    const drained = Promise.all(
+      [child.process.stdout, child.process.stderr].map(
+        stream =>
+          new Promise<void>(resolve => {
+            if (stream === null || stream === undefined || stream.closed) resolve()
+            else stream.once('close', () => resolve())
+          }),
+      ),
+    )
     let timer: ReturnType<typeof setTimeout> | undefined
     const timedOut = new Promise<'timeout'>(resolve => {
       timer = setTimeout(() => resolve('timeout'), STAGE_TIMEOUT_MS)
     })
     const code = await Promise.race([child.process.exited, timedOut])
+    if (code !== 'timeout') await Promise.race([drained, new Promise(resolve => setTimeout(resolve, 2000))])
     clearTimeout(timer)
     this.#current = null
     if (code === 'timeout') {
@@ -270,13 +282,24 @@ export function pinOf(stamp: { readonly commit?: unknown } | null): InstallDeps[
 export function runtimeHandlers(
   installer: RuntimeInstaller,
   installed: () => void,
+  bundled: () => boolean,
+  log: Logger,
 ): HandlersOf<typeof runtimeChannels> {
+  const install = async (): Promise<InstallStatus> => {
+    const status = await installer.install()
+    if (status.state === 'done') installed()
+    return status
+  }
   return {
     'runtime.status': () => installer.status,
-    'runtime.install': async () => {
-      const status = await installer.install()
-      if (status.state === 'done') installed()
-      return status
+    'runtime.install': install,
+    'runtime.repair': async () => {
+      if (bundled()) {
+        log.warn('install', 'repair refused on a bundled build; repairing it means reinstalling the app')
+        return { ok: false, error: 'bundled-immutable' }
+      }
+      log.info('install', 'repair requested: running the installer over the existing install')
+      return { ok: true, status: await install() }
     },
     'runtime.cancel': () => installer.cancel(),
   }

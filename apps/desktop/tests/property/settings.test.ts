@@ -63,6 +63,8 @@ describe('settings store', () => {
         zoomLevel: fc.integer({ min: -90, max: 90 }).map(n => n / 10),
         backgroundPrestage: fc.boolean(),
         disableF12: fc.boolean(),
+        projectDir: fc.constantFrom(null, '/work/a', '/work/b'),
+        dataUrlReadMaxMb: fc.integer({ min: 1, max: 4096 }),
       },
       { requiredKeys: [] },
     )
@@ -78,6 +80,8 @@ describe('settings store', () => {
           zoomLevel: 0,
           backgroundPrestage: true,
           disableF12: false,
+          projectDir: null,
+          dataUrlReadMaxMb: 16,
           ...Object.assign({}, ...changes),
         }
         expect(settings.get()).toEqual(expected)
@@ -110,6 +114,8 @@ describe('settings store', () => {
       JSON.stringify({ profile: 'work', defaultRoute: { connectionId: null, profile: 'work' } }),
     )
     writeFileSync(join(dir, 'disable-f12.json'), JSON.stringify({ on: true }, null, 2))
+    writeFileSync(join(dir, 'project-dir.json'), JSON.stringify({ dir: '/home/me/code' }, null, 2))
+    writeFileSync(join(dir, 'data-url-read-max.json'), JSON.stringify({ maxMb: 64 }, null, 2))
     const settings = new Settings(dir)
     expect(settings.get()).toEqual({
       minimizeToTray: true,
@@ -117,6 +123,8 @@ describe('settings store', () => {
       zoomLevel: 0.5,
       backgroundPrestage: false,
       disableF12: true,
+      projectDir: '/home/me/code',
+      dataUrlReadMaxMb: 64,
     })
     expect(settings.window.get()).toEqual({
       x: 10,
@@ -139,6 +147,8 @@ describe('settings store', () => {
       'window-state',
       'active-profile',
       'disable-f12',
+      'project-dir',
+      'data-url-read-max',
     ]) {
       writeFileSync(join(dir, `${name}.json`), '{not json')
     }
@@ -149,6 +159,8 @@ describe('settings store', () => {
       zoomLevel: 0,
       backgroundPrestage: true,
       disableF12: false,
+      projectDir: null,
+      dataUrlReadMaxMb: 16,
     })
     expect(settings.window.get()).toBeNull()
     expect(settings.activeProfile.get()).toBeNull()

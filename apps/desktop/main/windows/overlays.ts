@@ -12,6 +12,8 @@ import type { BrowserWindow } from 'electron'
 import type { Rect, WindowRole } from '@hermes/desktop-ipc'
 import { HUD_MIN, PET_MIN, placedInside } from '../geometry.ts'
 import { workAreas } from '../windows.ts'
+import type { Translucency } from '@hermes/desktop-ipc'
+import { hudFrost } from '../translucency.ts'
 
 type OverlayRole = Extract<WindowRole, { kind: 'hud' } | { kind: 'pet' }>
 
@@ -52,11 +54,13 @@ export class Overlays {
   readonly #main: () => BrowserWindow | null
   // Keyed by window id; Electron never reuses one, so an entry left by a closed window is inert.
   readonly #drags = new Map<number, Drag>()
-  readonly #frost = new Map<number, boolean>()
+  readonly #frost = new Map<number, string | null>()
+  readonly #translucency: () => Translucency
 
-  constructor(platform: NodeJS.Platform, main: () => BrowserWindow | null) {
+  constructor(platform: NodeJS.Platform, main: () => BrowserWindow | null, translucency: () => Translucency) {
     this.#platform = platform
     this.#main = main
+    this.#translucency = translucency
   }
 
   move(window: BrowserWindow, role: OverlayRole, phase: 'start' | 'move' | 'end'): void {
@@ -104,10 +108,12 @@ export class Overlays {
     }
     // macOS only: on Windows any backdrop material on a transparent window kills its transparency.
     if (surface.frost !== undefined && role.kind === 'hud' && this.#platform === 'darwin') {
-      // Re-issuing restarts the material's fade, so only a change is applied.
-      if (this.#frost.get(window.id) !== surface.frost) {
-        this.#frost.set(window.id, surface.frost)
-        window.setVibrancy(surface.frost ? 'under-window' : null)
+      // The user's glass material while glass is on; none when it is off (a transparent window
+      // has no page to hide a material behind). Re-issuing restarts its fade: only a change goes.
+      const { vibrancy } = hudFrost(this.#translucency(), surface.frost)
+      if (this.#frost.get(window.id) !== vibrancy) {
+        this.#frost.set(window.id, vibrancy)
+        window.setVibrancy(vibrancy)
       }
     }
   }

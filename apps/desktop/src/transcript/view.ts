@@ -7,6 +7,7 @@
 import type {
   Message,
   MessageId,
+  RequestId,
   Prompt,
   QueuedInput,
   Session,
@@ -41,6 +42,7 @@ const userFromMessage = (message: Message): UserRow => ({
     part.kind === 'attachment' ? [{ id: part.attachment, name: part.name, mime: part.mime }] : [],
   ),
   pending: false,
+  at: message.created_at,
 })
 
 const userFromPending = (prompt: PendingPrompt): UserRow => ({
@@ -49,6 +51,7 @@ const userFromPending = (prompt: PendingPrompt): UserRow => ({
   text: prompt.text,
   attachments: prompt.attachments.map((a): AttachmentView => ({ id: a.id, name: a.name, mime: a.mime })),
   pending: true,
+  at: prompt.at,
 })
 
 /** Each tool result row answers the newest call with its id before it, within one run. */
@@ -122,6 +125,7 @@ const assistantFromMessage = (c: Context, message: Message): AssistantRow => ({
   text: textOf(message, 'text'),
   tools: toolsOf(c, message.id, message),
   state: 'stored',
+  at: message.created_at,
 })
 
 const storedRow = (c: Context, id: MessageId): Row | null => {
@@ -152,6 +156,7 @@ const extraRow = (c: Context, row: Extra): Row => {
         text: row.kind === 'streaming' ? row.text.text : row.text,
         tools: toolsOf(c, row.key, undefined),
         state: row.kind,
+        at: null,
       }
     }
     case 'turn-end':
@@ -248,3 +253,25 @@ export const paging = (t: Transcript): Paging => ({
 })
 
 export const header = (t: Transcript): Session | null => t.header
+
+/**
+ * The prompt this client drew at Enter that the server has not started or stored yet: the
+ * window shows it working (Stop, the loading line) from Enter on, as main does. Not busy: busy
+ * stays the server's run state (`status`).
+ */
+export const sending = (t: Transcript): RequestId | null => {
+  for (const prompt of [...t.pending.values()].toSorted((a, b) => b.order - a.order)) {
+    if (t.stored.has(messageOf(prompt.request))) continue
+    if (t.queue.some(q => q.request === prompt.request)) continue
+    return prompt.request
+  }
+  return null
+}
+
+/** The run state as the window shows it: the server's, or a prompt sent and not started yet. */
+export const shownStatus = (t: Transcript): Status => {
+  const current = status(t)
+  if (current.running) return current
+  const request = sending(t)
+  return request === null ? current : { ...current, running: true, request }
+}

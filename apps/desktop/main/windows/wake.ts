@@ -2,6 +2,9 @@
  * The wake cue: a small click-through window at the top of the built-in display that shows the
  * wake word was heard (`detected`) and that speech is being captured (`capturing`). The page
  * fades itself out on `hidden`; the window hides after the fade and is kept for the next wake.
+ *
+ * macOS only, as in `main` (53b8f44e75, "notch wake indicator"): the cue is drawn to sit in the
+ * notch of a Mac's built-in display; elsewhere there is no notch for it and nothing is shown.
  */
 
 import { screen } from 'electron'
@@ -14,12 +17,14 @@ const FADE_MS = 500
 
 export class WakeCue {
   readonly #windows: Windows
+  readonly #enabled: boolean
   #state: WakeState = 'hidden'
   #window: BrowserWindow | null = null
   #hideTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(windows: Windows) {
+  constructor(windows: Windows, platform: NodeJS.Platform) {
     this.#windows = windows
+    this.#enabled = platform === 'darwin'
   }
 
   get state(): WakeState {
@@ -27,6 +32,7 @@ export class WakeCue {
   }
 
   set(state: WakeState): void {
+    if (!this.#enabled) return
     this.#state = state
     clearTimeout(this.#hideTimer)
     const window = this.#window

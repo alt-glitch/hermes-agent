@@ -14,9 +14,10 @@ import {
   powerMonitor,
   protocol,
   session,
+  shell,
 } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, release } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
 import { DEFAULT_PROFILE } from './backend.ts'
@@ -24,13 +25,14 @@ import { ChildRegistry, nodeSpawner } from './children.ts'
 import { SSH_DEFAULTS } from './connections/ssh.ts'
 import { wireConnections } from './connections/wire.ts'
 import { DeepLinks } from './deep-links.ts'
-import { FileGrants } from './files.ts'
 import { installGuard } from './guard.ts'
+import { browserFeatures } from './browser.ts'
 import { buildHandlers } from './handlers.ts'
 import type { DesktopConfig } from './desktop-config.ts'
 import type { Identity } from './identity.ts'
 import type { LaunchRemedy, Outcome, Plan } from './launch-remedy.ts'
 import { SWITCH, writeRecord } from './launch-remedy.ts'
+import { GatewayService } from './gateway-service.ts'
 import { findInstaller, pinOf, RuntimeInstaller, runtimeHandlers } from './install.ts'
 import type { Launch } from './instance.ts'
 import { installDirOf, locateHermes } from './locate.ts'
@@ -38,7 +40,7 @@ import { registerHandlers } from './ipc.ts'
 import { Lifecycle } from './lifecycle.ts'
 import { FileLogger } from './log.ts'
 import { Editing } from './edit.ts'
-import { MEDIA_SCHEME, mediaResponse } from './media.ts'
+import { MEDIA_SCHEME, mediaHandler } from './media.ts'
 import { linkCli } from './cli-link.ts'
 import { offerApplicationsFolder } from './mac-install.ts'
 import { menuTemplate } from './menu.ts'
@@ -58,6 +60,9 @@ import { toggleDevTools, Windows } from './windows.ts'
 import type { RendererSource } from './windows.ts'
 import { windowFeatures } from './windows/features.ts'
 import { workspaceFeatures } from './workspace/index.ts'
+import { supportOf, WindowLook } from './translucency.ts'
+import { systemProbe, UpdateGate } from './update-hold.ts'
+import { reportHandoff } from './update-report.ts'
 
 export interface Launches {
   /** Registers the handler for launches handed over by later starts (and macOS `open-url`). */
@@ -109,6 +114,15 @@ export async function start(
     startup.devServer !== null
       ? { kind: 'url', url: startup.devServer }
       : { kind: 'file', path: join(appRoot, 'dist', 'renderer', 'index.html') }
+  const look: WindowLook = new WindowLook({
+    userData: app.getPath('userData'),
+    platform,
+    support: supportOf(platform, release()),
+    dark: () => nativeTheme.shouldUseDarkColors,
+    appWindows: () => windows.appWindows(),
+  })
+  // The theme the user pinned, before the first window takes its backing from it.
+  nativeTheme.themeSource = look.themeSource
   const facts = (role: WindowRole): BootFacts => ({
     window: role,
     platform,
@@ -119,6 +133,7 @@ export async function start(
     dark: nativeTheme.shouldUseDarkColors,
     titleBar: platform === 'darwin' ? 'native' : 'custom',
     flags: { local: startup.args.local, freshInstall: startup.args.freshInstall },
+    translucency: { ...look.support, state: look.translucency },
   })
   const windows: Windows = new Windows({
     platform,
@@ -127,6 +142,7 @@ export async function start(
     settings,
     log,
     facts,
+    look,
     mainClose: () =>
       lifecycle.phase === 'quitting'
         ? 'close'
@@ -144,7 +160,15 @@ export async function start(
     },
     onZoom: level => void settings.set({ zoomLevel: level }).then(applySettings),
   })
-  const features = windowFeatures({ windows, settings, log, platform, globalShortcut })
+  const features = windowFeatures({
+    windows,
+    settings,
+    log,
+    platform,
+    globalShortcut,
+    translucency: () => look.translucency,
+  })
+  const browser = browserFeatures({ windows, log, guestPreload: join(appRoot, 'dist', 'guest.cjs') })
   const tray = new TrayMode({
     platform,
     iconPath: join(appRoot, 'assets', platform === 'darwin' ? 'icon-mac.png' : 'icon.png'),
@@ -176,12 +200,12 @@ export async function start(
     children,
     log,
     env: childEnv,
-    userData: app.getPath('userData'),
     home: homedir(),
+    dataUrlMaxMb: () => settings.get().dataUrlReadMaxMb,
+    projectDir: () => settings.get().projectDir,
     platform,
     appRoot,
     version: app.getVersion(),
-    window: windowId => windows.window(windowId),
     pushTo: (windowId, channel, payload) => windows.pushTo(windowId, channel, payload),
   })
   const resourcesPath = app.isPackaged ? process.resourcesPath : null
@@ -201,8 +225,12 @@ export async function start(
       home: homedir(),
       ignoreExisting: startup.ignoreExisting,
     })
+  const updateGate = new UpdateGate(startup.hermesHome, systemProbe(platform), message =>
+    log.warn('updates', message),
+  )
   const { backends, connections, oauthWindows } = wireConnections({
     startup,
+    gate: updateGate,
     userData: app.getPath('userData'),
     children,
     log,
@@ -215,7 +243,16 @@ export async function start(
       forwardTimeoutS: config.sshForwardTimeoutS ?? SSH_DEFAULTS.forwardTimeoutS,
     },
     onStatus: status => windows.broadcast('backend.changed', status),
+    onExit: profile => windows.broadcast('backend.exited', { profile, code: null, signal: null }),
     onConnections: view => windows.broadcast('connections.changed', view),
+  })
+  const gatewayService = new GatewayService({
+    children,
+    log,
+    locate,
+    env: childEnv,
+    targetKind: () => connections.target().kind,
+    broadcast: status => windows.broadcast('gatewayService.changed', status),
   })
   const installer = new RuntimeInstaller({
     children,
@@ -255,6 +292,8 @@ export async function start(
       log,
       hermes: () => locate()?.command ?? null,
       emit: status => updater.report(status),
+      hermesHome: startup.hermesHome,
+      userData: app.getPath('userData'),
       quit: exit => {
         if (exit !== undefined) exitAction = exit
         lifecycle.requestQuit(true)
@@ -296,6 +335,8 @@ export async function start(
   }
 
   lifecycle.onTeardown('windows', () => windows.destroyAll())
+  lifecycle.onTeardown('look', () => look.flush())
+  lifecycle.onTeardown('backends', () => backends.stop())
   lifecycle.onTeardown(
     'ipc',
     registerHandlers(
@@ -303,13 +344,13 @@ export async function start(
       buildHandlers(
         {
           platform,
+          home: homedir(),
           logPath,
           log,
           lifecycle,
           windows,
           backends,
           deepLinks,
-          files: new FileGrants(),
           settings,
           updater,
           relaunch: () => {
@@ -317,16 +358,26 @@ export async function start(
             lifecycle.requestQuit(true)
           },
           settingsChanged: applySettings,
+          startAnyway: () => updateGate.startAnyway(),
+          pinTheme: source => void look.pinTheme(source),
           workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
         },
         {
-          ...runtimeHandlers(installer, () => void backends.get(backends.primary).retry()),
+          ...runtimeHandlers(
+            installer,
+            () => void backends.get(backends.primary).retry(),
+            () => locate()?.source === 'bundle',
+            log,
+          ),
           ...preferencesHandlers(preferences, snapshot => windows.broadcast('prefs.changed', snapshot)),
           ...editing.handlers(),
           ...powerHandlers(() => power),
           ...features.handlers,
           ...connections.handlers(),
           ...workspace.handlers,
+          ...gatewayService.handlers(),
+          ...browser.handlers,
+          'appearance.translucency': state => look.set(state),
         },
       ),
       event => windows.trust(event),
@@ -407,7 +458,23 @@ export async function start(
   )
   lifecycle.onTeardown('power', () => power?.stop())
   installDownloads(session.defaultSession, app.getPath('downloads'))
-  protocol.handle(MEDIA_SCHEME, mediaResponse)
+  protocol.handle(
+    MEDIA_SCHEME,
+    mediaHandler(() => connections.mediaSource()),
+  )
+  // A launch after an update the app handed to `hermes update`: say how it ended.
+  void reportHandoff({
+    userData: app.getPath('userData'),
+    home: startup.hermesHome,
+    log,
+    now: () => Date.now(),
+    ask: async options => (await dialog.showMessageBox(options)).response,
+    openUpdates: () => {
+      const main = windows.main
+      if (main !== null) windows.pushTo(main.id, 'app.command', 'open-updates')
+    },
+    reveal: path => shell.showItemInFolder(path),
+  }).catch(error => log.warn('updates', 'could not report the last update', { error: String(error) }))
   void offerApplicationsFolder({
     app,
     dialog,

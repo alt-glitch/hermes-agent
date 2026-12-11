@@ -1,7 +1,7 @@
 // The desktop UI judge. See contracts/desktop/README.md.
 //
 //   bun scripts/contracts/desktop/judge.ts capture --target main --dist <main-dist> [--only s[/c]] [--force]
-//   bun scripts/contracts/desktop/judge.ts compare --target main|new --dist <dist> [--only s[/c]] [--out <dir>]
+//   bun scripts/contracts/desktop/judge.ts compare --target main|new --dist <dist> [--only s[/c]] [--out <dir>] [--record-draws]
 //   bun scripts/contracts/desktop/judge.ts shoot --target main|new --dist <dist> [--only s[/c]] [--out <dir>]
 //   bun scripts/contracts/desktop/judge.ts record [--home <empty dir>]
 //   bun scripts/contracts/desktop/judge.ts inspect --target main|new --dist <dist> [--only s[/c]] [--out <dir>]
@@ -15,6 +15,7 @@ import { type Browser, chromium } from 'playwright-core'
 import { comparePixels, lineDiff } from './compare'
 import type { Layout } from './layout'
 import { diffLayoutPaths } from './layout-diff'
+import type { CapturePicks } from './main/draws'
 import { mainTarget, type MainTargetSession } from './main/target'
 import { newTarget } from './new/target'
 import { type Capture, type RunOptions, ScenarioRun, type TargetSession, VIEWPORT } from './runner'
@@ -27,6 +28,8 @@ const SEEDS = join(CONTRACTS, 'seeds')
 const GOLDEN = join(CONTRACTS, 'golden')
 const INDEX = join(CONTRACTS, 'index.json')
 const WIRE = join(CONTRACTS, 'main-wire.json')
+/** Per scenario and capture, the values behind main's named random picks (main/draws.ts); read by the new target. */
+const PICKS = join(CONTRACTS, 'main-picks.json')
 
 /**
  * A capture matches when its structure is equal and at most this percent of its pixels differ.
@@ -49,6 +52,8 @@ interface Args {
   outGiven: boolean
   home: null | string
   diff: null | [string, string]
+  /** compare --target main: also record main's random picks into main-picks.json. */
+  recordDraws: boolean
 }
 
 function parseArgs(argv: string[]): Args {
@@ -70,6 +75,7 @@ function parseArgs(argv: string[]): Args {
     only: value('--only') ?? null,
     out: resolve(value('--out') ?? join(import.meta.dir, 'out')),
     outGiven: value('--out') !== undefined,
+    recordDraws: rest.includes('--record-draws'),
     target: (value('--target') ?? 'main') as Args['target']
   }
 }
@@ -118,6 +124,28 @@ interface RunResult {
 interface ScenarioOptions extends RunOptions {
   /** Stop after the capture `captureFilter` names instead of running the remaining steps. */
   stopAtFilter?: boolean
+  /** main target: record main's named random picks (main/draws.ts). */
+  recordDraws?: boolean
+}
+
+async function readPicks(): Promise<Record<string, CapturePicks>> {
+  return existsSync(PICKS) ? ((await Bun.file(PICKS).json()) as Record<string, CapturePicks>) : {}
+}
+
+/** Merge one run's picks into main-picks.json (a scenario without picks has no entry). */
+async function writePicks(recorded: Map<string, CapturePicks>): Promise<void> {
+  const all = await readPicks()
+
+  for (const [scenario, draws] of recorded) {
+    if (Object.keys(draws).length) {
+      all[scenario] = draws
+    } else {
+      delete all[scenario]
+    }
+  }
+
+  const sorted = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)))
+  await Bun.write(PICKS, `${JSON.stringify(sorted, null, 1)}\n`)
 }
 
 async function runScenario(
@@ -127,7 +155,10 @@ async function runScenario(
   captureFilter: null | string,
   options: ScenarioOptions = {}
 ): Promise<RunResult> {
-  const target = args.target === 'main' ? await mainTarget(args.dist, scenario) : await newTarget(args.dist, scenario)
+  const target =
+    args.target === 'main'
+      ? await mainTarget(args.dist, scenario, { recordDraws: options.recordDraws })
+      : await newTarget(args.dist, scenario, (await readPicks())[scenario.name])
   const run = new ScenarioRun(browser, scenario, target, options)
   const captures: Capture[] = []
   let failure: null | string = null
@@ -181,12 +212,14 @@ function entryFor(scenario: Scenario, capture: Capture, noise: null | string): C
     locale: scenario.settings.locale,
     noisy: noise !== null,
     ...(noise ? { noise } : {}),
+    ...(capture.pageName ? { page: capture.pageName } : {}),
     route: capture.route,
     scenario: scenario.name,
     shell: scenario.settings.shell,
     theme: scenario.settings.theme,
-    viewport: VIEWPORT,
-    window: scenario.settings.window ?? 'main'
+    ...(capture.transparent ? { transparent: true } : {}),
+    viewport: { deviceScaleFactor: VIEWPORT.deviceScaleFactor, height: capture.viewport.height, width: capture.viewport.width },
+    window: capture.window
   }
 }
 
@@ -242,6 +275,7 @@ async function capture(args: Args) {
   const selected = await loadScenarios(args.only)
   const index: CaptureEntry[] = existsSync(INDEX) ? ((await Bun.file(INDEX).json()) as CaptureEntry[]) : []
   const wire = new WireReport()
+  const drawn = new Map<string, CapturePicks>()
   const browser = await launch()
   let written = 0
 
@@ -256,7 +290,7 @@ async function capture(args: Args) {
       }
 
       // Two runs: the first is the golden, the second measures noise.
-      const first = await runScenario(browser, args, scenario, captureFilter)
+      const first = await runScenario(browser, args, scenario, captureFilter, { recordDraws: true })
       const second = await runScenario(browser, args, scenario, captureFilter)
       const failed = first.failure ?? second.failure
 
@@ -265,6 +299,7 @@ async function capture(args: Args) {
       }
 
       wire.add(scenario.name, first.target as MainTargetSession)
+      drawn.set(scenario.name, (first.target as MainTargetSession).picks)
 
       if (!captureFilter && existsSync(dir)) {
         rmSync(dir, { recursive: true })
@@ -321,6 +356,7 @@ async function capture(args: Args) {
 
   index.sort((a, b) => a.scenario.localeCompare(b.scenario))
   await Bun.write(INDEX, `${JSON.stringify(index, null, 2)}\n`)
+  await writePicks(drawn)
 
   if (!args.only) {
     await Bun.write(WIRE, `${JSON.stringify(wire.toJSON(), null, 2)}\n`)
@@ -336,12 +372,18 @@ async function compare(args: Args) {
   let total = 0
   let matched = 0
   let noisyTotal = 0
+  const recordDraws = args.recordDraws && args.target === 'main'
+  const drawn = new Map<string, CapturePicks>()
 
   mkdirSync(args.out, { recursive: true })
 
   try {
     for (const { captureFilter, scenario } of selected) {
-      const result = await runScenario(browser, args, scenario, captureFilter)
+      const result = await runScenario(browser, args, scenario, captureFilter, { recordDraws })
+
+      if (recordDraws && !result.failure) {
+        drawn.set(scenario.name, (result.target as MainTargetSession).picks)
+      }
 
       if (result.failure) {
         console.log(`${scenario.name}: run stopped: ${result.failure}`)
@@ -396,6 +438,10 @@ async function compare(args: Args) {
     }
   } finally {
     await browser.close()
+  }
+
+  if (recordDraws) {
+    await writePicks(drawn)
   }
 
   console.log(`MATCH: ${matched} of ${total} (${noisyTotal} noisy)`)

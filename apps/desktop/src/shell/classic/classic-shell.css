@@ -3,9 +3,9 @@
   grid-template-columns: 260px 1px 1fr;
   grid-template-rows: 1fr 20px;
   height: 100%;
-  background: #fff;
-  font-family: system-ui, sans-serif;
-  font-size: 14px;
+  background: var(--background);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .classic-titlebar-button {
@@ -13,7 +13,7 @@
   height: 24px;
   display: inline-grid;
   place-items: center;
-  color: #777;
+  color: var(--ui-text-tertiary);
 }
 
 .classic-titlebar-left {
@@ -31,7 +31,7 @@
 }
 
 .classic-pane-resize {
-  background: #ececec;
+  background: var(--ui-stroke-tertiary);
 }
 
 .classic-workspace {
@@ -44,7 +44,7 @@
   height: 34px;
   display: flex;
   align-items: center;
-  border-bottom: 1px solid #ececec;
+  border-bottom: 1px solid var(--ui-stroke-tertiary);
 }
 
 .classic-tabs > [role='tablist'] {
@@ -61,13 +61,13 @@
   padding: 0 10px;
   font-size: 12px;
   text-transform: uppercase;
-  border-bottom: 2px solid #2b5fd9;
+  border-bottom: 2px solid var(--dt-primary);
 }
 
 .classic-tab-dot {
   width: 6px;
   height: 6px;
-  border: 1px solid #999;
+  border: 1px solid var(--ui-text-quaternary);
   border-radius: 50%;
 }
 
@@ -79,7 +79,7 @@
 
 .classic-tab-new {
   width: 24px;
-  color: #999;
+  color: var(--ui-text-secondary);
 }
 
 .classic-stage {
@@ -96,8 +96,18 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: #777;
+  color: var(--ui-text-tertiary);
   text-align: center;
+  /* main centres the intro in the thread's viewport, which runs 40px under the composer band. */
+  margin-bottom: -40px;
+}
+
+/* main: the line wraps in a 544px measure, slightly tightened. */
+.classic-intro > p {
+  max-width: 544px;
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: -0.025em;
 }
 
 .brand-wing {
@@ -109,13 +119,47 @@
   margin: 0 auto 12px;
 }
 
+/* The upright wing drawing used as a luminance mask, turned 45° onto its side inside the box,
+   then twice more as green and red fringes, colour-dodged and offset (main's brand art; the
+   geometry is the design's, as shares of the box). */
+.brand-wing > span {
+  position: absolute;
+  top: 45.957%;
+  left: 48.262%;
+  width: 50.142%;
+  aspect-ratio: 78.1 / 156.92;
+  background: currentcolor;
+  mask: url('../../assets/catalog-wing-retro.svg') center / contain no-repeat;
+  mask-mode: luminance;
+  translate: -50% -50%;
+  rotate: 45deg;
+}
+
+.brand-wing > span:nth-child(n + 2) {
+  opacity: 0.45;
+  mix-blend-mode: color-dodge;
+}
+
+.brand-wing > span:nth-child(2) {
+  top: calc(45.957% + 1.296%);
+  left: calc(48.262% + 0.558%);
+  background: #79f200;
+}
+
+.brand-wing > span:nth-child(3) {
+  top: calc(45.957% - 0.862%);
+  left: calc(48.262% - 0.928%);
+  background: #f20000;
+}
+
 .classic-composer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  min-height: 40px;
   padding: 0 8px;
-  border: 1px solid #2b5fd9;
+  border: 1px solid var(--dt-composer-ring);
   border-radius: 6px;
 }
 
@@ -126,7 +170,7 @@
 
 .classic-composer-input:empty::before {
   content: attr(data-placeholder);
-  color: #888;
+  color: var(--ui-text-tertiary);
 }
 
 .classic-composer-pill {
@@ -134,15 +178,15 @@
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: #777;
+  color: var(--ui-text-tertiary);
 }
 
 .classic-composer-voice {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #222;
-  color: #fff;
+  background: var(--ui-text-primary);
+  color: var(--background);
   display: grid;
   place-items: center;
 }
@@ -154,7 +198,7 @@
   gap: 12px;
   padding: 0 10px;
   font-size: 11px;
-  color: #555;
+  color: var(--ui-text-tertiary);
 }
 
 .classic-status-item {
@@ -165,4 +209,17 @@
 
 .classic-status-spacer {
   flex: 1;
+}
+
+/* An open chat: the thread fills the workspace and the composer sits at its foot. */
+.classic-stage-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-height: 0;
+}
+
+.classic-composer .composer-attachments {
+  flex-basis: 100%;
 }

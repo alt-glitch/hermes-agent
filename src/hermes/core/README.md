@@ -17,6 +17,72 @@ Every value type is a frozen dataclass or an `Enum`; parse at your boundary, pas
 | `platform` | `os_family()`, `is_wsl()`, `is_container()`, `container_in(environ, exists, read)`, `is_termux(environ=None)`, `machine_name()`, `process_arch()`, `native_arch()`, `interactive_session()`, `windows_session_id()`. `which(name, search=None, *, cwd=None)` (never the cwd unless PATH lists it), `Search.parse(path, pathext)`, `Search.for_child(environ)`, `find(name, search, cwd, is_executable)`, `is_executable_file(path)`, `system_tool(name)`. |
 | `i18n` | `Strings(language, home=None)`: `strings(key, **fields)` (the text in the language, `str.format`ted; the key itself when no catalog has it), `.get(key)`; `Strings.for_profile(home, config, environ)` (`HERMES_LANGUAGE`, else `display.language`, else English); `language_id(value, home)` (a code, alias or regional tag to the catalog it names). Catalogs: the repository's `locales/<lang>.yaml` under `<home>/locales/<lang>.yaml`, read once each. |
 
+## Types: the vocabulary every package uses
+
+The compiler (`ty check src`) should reject a mixed-up id, a millisecond count passed as seconds, a credential
+reaching a log line, and an unhandled variant. Each meaning below has one type, made by one function that checks it.
+Brands are `NewType`s: free at run time and accepted wherever their base type is, so a package adopts them one
+signature at a time. Calling a brand directly (`SessionId(x)`) skips the check; outside `hermes.core` and the row
+readers of `hermes.store` it is counted by `scripts/lint/py_types.py` (`brand_call`), whose counts may only go down.
+
+| Type (module) | Made by | Prevents |
+|---|---|---|
+| `SessionId`, `MessageUid`, `TurnId` (`ids`) | `session_id(text)`, `message_uid(text)`, `turn_id(text)`; `new_session_id(now)`, `new_local_session_id()` | one id passed for another; an id holding `/`, `..`, whitespace or a control character reaching a file name or a log line |
+| `MessageId` (`ids`) | `message_id(n)` | a row id that is a bool, zero or negative |
+| `ToolCallId` (`ids`) | `tool_call_id(text)` | a call id confused with a session or message id; an empty id pairing every result |
+| `ProviderId`, `ModelId` (`ids`) | `endpoint.provider_id(text)` (folds aliases), `model_id(text)` | `"OpenRouter "` and `openrouter` as two providers; a provider name sent as a model |
+| `JobId`, `TaskId` (`ids`) | `job_id(text)`, `task_id(text)`; `new_job_id()`, `new_task_id()` | a cron job id where a kanban task id is expected |
+| `ProfileId` (`home`) | `ProfileId.parse(text)` | (existing) a profile name that is not canonical |
+| `Seconds`, `Millis` (`units`) | `seconds(x)`, `millis(x)`; `to_millis`, `to_seconds` | seconds and milliseconds mixed: only the conversions cross |
+| `EpochSeconds`, `EpochMillis` (`units`) | `epoch_seconds(x)` (refuses 1970..2103 overflow: a millisecond value), `epoch_millis(x)` | a JavaScript millisecond stamp stored as seconds (the year 57,000) |
+| `ByteCount` (`units`) | `byte_count(n)` | a size confused with a count of characters or items |
+| `Instant` (`clock`) | `Instant.now()`, `.of(aware)`, `parse_instant`, `from_epoch_millis` | `instant + 5` (5 what?): only `Seconds` add or subtract |
+| `Secret` (`secret`) | `Secret(text)`; `reveal()` is the only way out | a key in `repr`, `str`, an f-string (any spec), `%s`, a log record, an exception, a pickle, `json.dumps`, `vars()` |
+| `JsonValue`, `JsonObject`, `JsonArray`, `JsonMapping` (`json`) | `parse_json(text)`, `parse_object(text)`, `to_json(x)`; narrow with `as_object`, `as_str`, `as_int`, ... | `Any` for opaque data, `.get()` chains that guess; NaN written as JSON |
+| `HomePath` (`layout`) | `home_path(home, *parts)` and the named paths (`state_db(home)`, `config_yaml(home)`, `config_backups(home)`, ...) | a user-typed path where Hermes' own file is meant; a part with `..` escaping the home |
+| `EnvVar[T]` (`environ`) | `EnvVar(name, parse)`; `read(environ, var) -> T \| None` | `os.environ.get` with a different truth table at each reader |
+
+Cost (measured, load 20): importing `ids`, `units`, `secret`, `json`, `layout` costs 0.17-0.32 ms each and none of
+them imports `dataclasses` (which `--version` never loads); a brand call is 17 ns, a checking function 100-230 ns,
+`home_path` 0.9 us. So: brands everywhere, checking functions at each boundary (CLI argument, wire payload, file
+read), never inside a per-token or per-row loop; rows a store reads are branded without a second check.
+
+Variants are tagged unions, matched exhaustively. Each variant is a frozen class with a `kind` literal; the union is
+a `type` alias; a `match` ends in `assert_never`, so adding a variant is a type error at every match that forgot it:
+
+```python
+@dataclass(frozen=True, slots=True)
+class Found:
+    value: JsonValue
+    kind: Literal["found"] = "found"
+
+@dataclass(frozen=True, slots=True)
+class Missing:
+    kind: Literal["missing"] = "missing"
+
+@dataclass(frozen=True, slots=True)
+class Corrupt:
+    raw: bytes
+    reason: str
+    kind: Literal["corrupt"] = "corrupt"
+
+type Read = Found | Missing | Corrupt
+
+def describe(read: Read) -> str:
+    match read:
+        case Found(value=value):
+            return f"ok: {value!r}"
+        case Missing():
+            return "not there"
+        case Corrupt(reason=reason):
+            return f"unreadable: {reason}"
+        case _:
+            assert_never(read)  # ty: "type-assertion-failure" here when a variant is not handled
+```
+
+Persisted states are `StrEnum`s with a transition table; no dataclass carries three or more optional fields that
+are really variants (`optional_bag` in the ratchet counts them).
+
 Owned by the `kernel-config` lead: `config`, `endpoint`, `text`, `redact`.
 
 The old modules (`hermes_constants`, `hermes_scope`, `hermes_time`, `hermes_logging`,

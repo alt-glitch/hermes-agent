@@ -1,5 +1,7 @@
 /**
- * The stand-in backend for end-to-end tests, playing `hermes [--profile P] gateway ensure --json`.
+ * The stand-in backend for end-to-end tests, playing `hermes [--profile P] gateway ensure|attach --json`
+ * (it answers both with a reusable token). `gateway service-status|install|uninstall` go to
+ * `gateway-service-standin.ts`.
  *
  * It starts (once per profile, detached, like the real gateway) a tiny server that accepts a
  * WebSocket the way rpc's server does (token as a subprotocol) and answers `ping` with `pong`, then prints the
@@ -65,7 +67,11 @@ if (args[0] === 'serve') {
   }, 5_000)
 } else {
   const profile = args[args.indexOf('--profile') + 1] ?? 'default'
-  if (!(args.includes('gateway') && args.includes('ensure'))) {
+  if (args.includes('gateway') && ['service-status', 'install', 'uninstall'].some(c => args.includes(c))) {
+    const { serviceCommand } = await import('./gateway-service-standin.ts')
+    process.exit(await serviceCommand(args, dir))
+  }
+  if (!(args.includes('gateway') && (args.includes('ensure') || args.includes('attach')))) {
     process.stderr.write(`stand-in hermes: unsupported ${args.join(' ')}\n`)
     process.exit(2)
   }

@@ -33,10 +33,9 @@ export function spinnerFrame(now: number): string {
 const s = (text: string, style: Style = {}): Span => ({ text, style })
 
 /** Lines behind a gutter: `first` on the first line, its width in blanks after; none of it is copied. */
-function gutter(first: Span[], width: number, body: Line[]): Line[] {
+function gutter(first: Span[], _width: number, body: Line[]): Line[] {
   const marked = first.map(span => ({ text: span.text, style: { ...span.style, noSelect: true } }))
   const pad = s(' '.repeat(textWidth(first.map(x => x.text).join(''))), { noSelect: true })
-  void width
   return body.map((line, i) => [...(i === 0 ? marked : [pad]), ...line])
 }
 

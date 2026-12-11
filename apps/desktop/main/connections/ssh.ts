@@ -3,11 +3,11 @@
  * hosts and hardware keys all work as they do in a terminal). The host's Hermes owns its backend's
  * lifecycle; the desktop only asks and forwards:
  *
- *   1. `ssh <opts> <host> -- <hermes> [--profile P] gateway ensure --json`, a child in the
- *      registry, its verdict parsed like a local ensure;
+ *   1. `ssh <opts> <host> -- <hermes> [--profile P] gateway attach --start --json`, a child in
+ *      the registry, its verdict parsed like a local attach (a single-use ticket);
  *   2. one port forward per remote backend, `ssh -N -L 127.0.0.1:<free>:127.0.0.1:<remote port>`,
  *      a registry child held until the connection is dropped or the app quits;
- *   3. the renderer gets the forwarded address and the host backend's token.
+ *   3. the renderer gets the forwarded address and the ticket for one handshake.
  *
  * ssh runs with BatchMode (it must never wait on a prompt) and trust-on-first-use host keys
  * (`accept-new`, never `no`). A changed host key or refused credentials end in a failure that
@@ -131,13 +131,21 @@ export class SshTunnels {
     return args
   }
 
-  /** Runs the host's `gateway ensure`; the endpoint is the host's own (not forwarded). */
-  async ensure(target: SshTarget, profile: ProfileId): Promise<Endpoint | BackendFailure> {
+  /** Runs the host's `gateway attach --start`; the endpoint is the host's own (not forwarded). */
+  async ensure(target: SshTarget, profile: ProfileId, recover = false): Promise<Endpoint | BackendFailure> {
     const remote = target.remoteProfile ?? profile
-    const command = [target.remoteHermesPath ?? 'hermes', '--profile', remote, 'gateway', 'ensure', '--json']
+    const command = [
+      target.remoteHermesPath ?? 'hermes',
+      '--profile',
+      remote,
+      'gateway',
+      'attach',
+      recover ? '--recover' : '--start',
+      '--json',
+    ]
     const run = await runCaptured(
       this.#deps.children,
-      `ssh ensure (${who(target)})`,
+      `ssh attach (${who(target)})`,
       this.#deps.options.command,
       [...this.#base(target), target.host, '--', ...command.map(quote)],
       { env: this.#deps.env, timeoutMs: this.#deps.options.connectTimeoutS * 1000 + ENSURE_BUDGET_MS },
@@ -171,9 +179,14 @@ export class SshTunnels {
     return parseEnsure(run.stdout)
   }
 
-  /** Ensure on the host, then forward its backend to a local port; the renderer dials that. */
-  async open(id: ConnectionId, target: SshTarget, profile: ProfileId): Promise<Endpoint | BackendFailure> {
-    const remote = await this.ensure(target, profile)
+  /** Attach on the host, then forward its backend to a local port; the renderer dials that. */
+  async open(
+    id: ConnectionId,
+    target: SshTarget,
+    profile: ProfileId,
+    recover = false,
+  ): Promise<Endpoint | BackendFailure> {
+    const remote = await this.ensure(target, profile, recover)
     if (isFailure(remote)) return remote
     const remoteBase = new URL(remote.httpOrigin)
     const key = `${id}\0${remoteBase.port}`
@@ -195,6 +208,7 @@ export class SshTunnels {
       wsUrl: `${ws.protocol}//${local}${ws.pathname}${ws.search}`,
       httpOrigin: `http://${local}${remoteBase.pathname.replace(/\/$/, '')}`,
       token: remote.token,
+      ...(remote.singleUse === true ? { singleUse: true } : {}),
     }
   }
 

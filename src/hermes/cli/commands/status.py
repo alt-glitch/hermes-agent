@@ -72,11 +72,25 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
     section = dict(section) if isinstance(section, dict) else {"default": section}
     try:
         request = RouteRequest.from_section(section, dict(config.get("agent") or {}))
-        return TurnView(config, resolve(request, seen, auth=AuthStore.at(home.path).read()), None, seen)
+        table = None if ignore_user_config else _plugin_table(home, seen)
+        return TurnView(config, resolve(request, seen, auth=AuthStore.at(home.path).read(), table=table), None, seen)
     except RouteError as failure:
         return TurnView(config, None, failure, seen)
     except ValueError:  # an unparsable provider or base_url: the turn fails with a traceback today
         raise NotBuilt("hermes status (with a model section the resolver refuses)") from None
+
+
+def _plugin_table(home: Home, environ: Mapping[str, str]) -> Any:
+    """The provider table a session of *home* resolves against: the shipped one with the profile's plugin
+    providers (manifests only), as `hermes.agent._open` builds it; None when the profile has no plugin."""
+    from hermes.plugins import has_any
+
+    if not has_any(home):
+        return None
+    from hermes.plugins import Plugins
+    from hermes.plugins.providers import catalog
+
+    return catalog(Plugins.open(home, environ))[0]
 
 
 def model_line(view: TurnView) -> str:
@@ -108,6 +122,8 @@ def provider_line(view: TurnView, home: Home) -> str:
         if provider == "openrouter" and ((isinstance(base_url, str) and base_url.strip())
                                          or view.environ.get("OPENAI_BASE_URL")):
             provider = "custom"
+        if view.route.quirks.transport is not None and view.route.quirks.display:
+            return view.route.quirks.display  # a plugin's provider: its label, as `main` showed it
         return provider_label(provider)
     section = view.config.get("model")
     asked = section.get("provider") if isinstance(section, dict) else None

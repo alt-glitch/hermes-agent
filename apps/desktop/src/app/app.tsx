@@ -1,5 +1,6 @@
 /** The window's root: for the app window, the shell the user chose around the route's page. */
 
+import { QuickEntryRelay } from './relays'
 import { useServices } from './services'
 import { useStore } from '../core/react'
 import { ClassicShell } from '../shell/classic/classic-shell'
@@ -10,9 +11,14 @@ import { QuickEntry } from '../windows/quick-entry'
 import { WakeCue } from '../windows/wake'
 
 const MainWindow = () => {
-  const { look } = useServices()
+  const { look, bridge } = useServices()
   const shell = useStore(look, value => value.shell)
-  return shell === 'portal' ? <PortalShell /> : <ClassicShell />
+  return (
+    <>
+      {bridge.boot.window.kind === 'main' && <QuickEntryRelay />}
+      {shell === 'portal' ? <PortalShell /> : <ClassicShell />}
+    </>
+  )
 }
 
 /** What each kind of window shows; main decides the kind before the first paint. */

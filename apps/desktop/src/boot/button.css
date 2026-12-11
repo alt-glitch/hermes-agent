@@ -1,0 +1,76 @@
+.setup-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 2.5px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.setup-button:disabled {
+  pointer-events: none;
+  cursor: default;
+  opacity: 0.5;
+}
+
+.setup-button svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.setup-button[data-size='sm'] {
+  padding: 4px 10px;
+}
+
+.setup-button[data-size='xs'] {
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.setup-button[data-size='xs'] svg {
+  width: 12px;
+  height: 12px;
+}
+
+.setup-button[data-variant='default'] {
+  background: var(--dt-primary);
+  color: var(--dt-primary-foreground, #fff);
+}
+
+.setup-button[data-variant='secondary'] {
+  background: var(--ui-bg-quaternary);
+  color: var(--ui-text-primary);
+}
+
+.setup-button[data-variant='ghost'] {
+  color: var(--ui-text-secondary);
+}
+
+.setup-button[data-variant='secondary']:hover,
+.setup-button[data-variant='ghost']:hover {
+  background: var(--chrome-action-hover);
+  color: var(--ui-text-primary);
+}
+
+.setup-button[data-variant='text'] {
+  color: var(--dt-muted-foreground);
+  text-underline-offset: 4px;
+}
+
+.setup-button[data-variant='text']:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
+:root[data-shell='portal'] .setup-button[data-variant='text'] {
+  border-radius: 3px;
+  font-weight: 600;
+}

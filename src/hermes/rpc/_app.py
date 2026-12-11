@@ -15,11 +15,12 @@ from dataclasses import dataclass, field
 from importlib import metadata
 from typing import TYPE_CHECKING, Any
 
+from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc._streams import Observer, Streams
 from hermes.rpc.handlers._rows import session_of
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
-from hermes.rpc.types import Epoch, Session, SessionId, SessionInfo
+from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, SessionInfo
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -119,8 +120,12 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
-    streams, catalog, modules = Streams(epoch, observer=observer), Catalog(state), Modules(home)
-    agent = _Engine(home, catalog, modules, platform_of)  # also answers `session.info` beside a stand-in
+    catalog, modules = Catalog(state), Modules(home)
+    streams = Streams(epoch, observer=observer, seed=lambda key: newest_message(catalog, key))
+    def notice(key: SessionId, text: str) -> None:
+        streams.emit(key, ev.Notice(id=NoticeId(uuid.uuid4().hex), level="info", text=text))
+
+    agent = _Engine(home, catalog, modules, platform_of, notice)  # also answers `session.info` beside a stand-in
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
@@ -146,8 +151,10 @@ class _Engine:
     client that only lists sessions should not wait for before `hello`."""
 
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
-                 platform_of: Callable[[str], str | None] | None = None) -> None:
+                 platform_of: Callable[[str], str | None] | None = None,
+                 notice: Callable[[SessionId, str], None] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
+        self.notice = notice
         self._engine: Any = None
         self._lock = threading.Lock()
 
@@ -157,13 +164,16 @@ class _Engine:
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         return self._loaded().info(key, create)
 
+    def rewind(self, key: SessionId, through: MessageId) -> str | None:
+        return self._loaded().rewind(key, through)
+
     def _loaded(self) -> Any:
         self.modules.load()
         with self._lock:
             if self._engine is None:
                 from hermes.rpc._agent import AgentEngine
 
-                self._engine = AgentEngine(home=self.home, catalog=self.catalog)
+                self._engine = AgentEngine(home=self.home, catalog=self.catalog, notice=self.notice)
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
             return self._engine
@@ -197,6 +207,15 @@ def _connection_verbs(handlers: Handlers[Services]) -> None:
     def unfollow(call: Call[Services], params: methods.Unfollow) -> methods.Ok:
         call.services.streams.unfollow(params.session, call.connection)
         return methods.Ok()
+
+
+def newest_message(catalog: Catalog, key: SessionId) -> MessageId | None:
+    """The newest message `sessions.messages` shows for *key* (None: no such session, or empty)."""
+    try:
+        rows, _more = catalog.messages(key, before=None, limit=1)
+    except KeyError:
+        return None
+    return MessageId(rows[-1].uid) if rows else None
 
 
 def _version() -> str:

@@ -140,8 +140,14 @@ def test_models_list_and_set_default_write_the_model_section(home: Path) -> None
     try:
         catalog = client.ok("models.list")
         assert catalog["current"] == {"provider": "custom", "model": "local-model"}
-        assert {p["id"]: [x["id"] for x in p["models"]] for p in catalog["providers"]} == {
-            "custom": ["local-model"], "custom:lab": ["big", "small"]}
+        rows = {p["id"]: p for p in catalog["providers"]}
+        # Every provider of the model layer's table, in its order, with its label and key state
+        # (`hermes.model.inventory`); then the user's named endpoints.
+        assert next(iter(rows)) == "nous" and len(rows) >= 49 and list(rows)[-1] == "custom:lab"
+        assert rows["custom"]["name"] == "Custom endpoint" and rows["custom"]["configured"] is True
+        assert rows["anthropic"]["configured"] is False and rows["anthropic"]["models"]
+        assert [x["id"] for x in rows["custom"]["models"]] == ["local-model"]
+        assert [x["id"] for x in rows["custom:lab"]["models"]] == ["big", "small"]
         changed = client.ok("models.set_default", {"choice": {"provider": "custom:lab", "model": "big"}})
         assert changed["current"] == {"provider": "custom:lab", "model": "big"}
         model = ConfigStore(home).user()["model"]
@@ -154,10 +160,13 @@ def test_models_list_and_set_default_write_the_model_section(home: Path) -> None
 
 def test_profiles_create_rename_delete_leave_the_others_alone(client: Client, home: Path) -> None:
     (home / "config.yaml").write_text("model:\n  default: m1\n  provider: custom\n")
+    (home / "profile.yaml").write_text("display_name: Main desk\ndescription: Writes the reports.\n")
     assert client.ok("profiles.list") == {"profiles": [{"name": "default", "path": str(home), "active": True,
-                                                         "model": "m1"}], "serving": "default"}
+                                                         "model": "m1", "display_name": "Main desk",
+                                                         "description": "Writes the reports."}], "serving": "default"}
     created = client.ok("profiles.create", {"name": "Work"})
-    assert created == {"name": "work", "path": str(home / "profiles" / "work"), "active": False, "model": "m1"}
+    assert created == {"name": "work", "path": str(home / "profiles" / "work"), "active": False, "model": "m1",
+                       "display_name": None, "description": None}
     assert (home / "profiles" / "work" / ".env").exists() and (home / "profiles" / "work" / "memories").is_dir()
     client.ok("profiles.create", {"name": "keep"})
     (home / "profiles" / "keep" / "memories" / "MEMORY.md").write_text("mine")
@@ -238,7 +247,40 @@ def test_cron_list_reads_mains_jobs_file(client: Client, home: Path) -> None:
                          "last_status": "ok", "deliver": "telegram"}
     assert listed[1]["schedule"] == "every 30m" and listed[1]["enabled"] is False
     assert listed[1]["last_status"] == "error" and listed[1]["deliver"] == "local"
-    assert client.fails("cron.run", {"id": "a1b2c3"}) == "unsupported"
+    assert client.fails("cron.run", {"id": "a1b2c3"}) == "unsupported"  # no scheduler serves this home
+
+
+def test_cron_save_delete_and_run_write_mains_jobs_file(client: Client, home: Path) -> None:
+    made = client.ok("cron.save", {"id": None, "name": "Brief", "schedule": "0 9 * * *", "prompt": "Summarize"})
+    assert (made["name"], made["schedule"], made["prompt"], made["enabled"], made["deliver"]) == \
+        ("Brief", "0 9 * * *", "Summarize", True, "local")
+    assert made["next_run_at"] is not None
+    stored = json.loads((home / "cron" / "jobs.json").read_text())["jobs"]
+    assert [job["id"] for job in stored] == [made["id"]] and stored[0]["schedule"]["expr"] == "0 9 * * *"
+    assert client.ok("cron.list")["jobs"] == [made]
+
+    changed = client.ok("cron.save", {"id": made["id"], "name": "Evening", "schedule": "every 2h",
+                                      "prompt": "Summarize", "enabled": False})
+    assert (changed["id"], changed["name"], changed["schedule"], changed["enabled"]) == \
+        (made["id"], "Evening", "every 120m", False)
+    assert json.loads((home / "cron" / "jobs.json").read_text())["jobs"][0]["state"] == "paused"
+    resumed = client.ok("cron.save", {**{k: changed[k] for k in ("id", "name", "prompt", "deliver")},
+                                      "schedule": "every 2h", "enabled": True})
+    assert resumed["enabled"] is True and resumed["next_run_at"] is not None
+    assert client.fails("cron.save", {"id": "nope", "name": "x", "schedule": "every 2h", "prompt": "x"}) == "not_found"
+    assert client.fails("cron.save", {"id": None, "name": "x", "schedule": "whenever", "prompt": "x"}) == \
+        "invalid_params"
+
+    assert client.fails("cron.run", {"id": made["id"]}) == "unsupported"  # nobody would run it
+    (home / "cron" / "ticker_heartbeat").write_text(f"{dt.datetime.now(dt.UTC).timestamp()} {os.getpid()}")
+    assert client.ok("cron.run", {"id": made["id"]}) == {"session": None}
+    queued = json.loads((home / "cron" / "jobs.json").read_text())["jobs"][0]
+    assert queued["manual_run_at"] == queued["next_run_at"]  # due now for the scheduler serving the home
+    assert client.fails("cron.run", {"id": "nope"}) == "not_found"
+
+    assert client.ok("cron.delete", {"id": made["id"]}) == {"deleted": True}
+    assert client.ok("cron.delete", {"id": made["id"]}) == {"deleted": False}
+    assert client.ok("cron.list")["jobs"] == []
 
 
 def test_kanban_board_reads_a_fresh_board(client: Client, home: Path) -> None:
@@ -292,7 +334,28 @@ def test_an_uploaded_attachment_can_be_named_by_a_send(client: Client, home: Pat
                                         "attachments": ["0" * 32], "create": {"source": "desktop"}})
     assert missing["error"]["data"]["kind"] == "not_found"
     assert client.fails("attachments.put", {"name": "a", "mime": "x", "data": "@@@"}) == "invalid_params"
-    assert client.fails("voice.transcribe", {"audio": data, "mime": "audio/wav"}) == "unsupported"
+
+
+def test_a_recording_becomes_text_through_the_profiles_stt_settings(home: Path) -> None:
+    """`voice.transcribe` runs the profile's `stt.*` choice as the gateway's voice notes do (here a
+    command provider that prints the recording); nothing is left behind in the home."""
+    (home / "config.yaml").write_text("stt:\n  provider: echoer\n  providers:\n    echoer:\n"
+                                      "      command: cat {input_path}\n")
+    client = Client(home)
+    try:
+        audio = base64.b64encode(b"  hello from the microphone \n").decode()
+        assert client.ok("voice.transcribe", {"audio": audio, "mime": "audio/webm;codecs=opus"}) == {
+            "text": "hello from the microphone"}
+        assert list((home / "cache" / "voice").iterdir()) == []
+        assert client.fails("voice.transcribe", {"audio": audio, "mime": "text/plain"}) == "invalid_params"
+        assert client.fails("voice.transcribe", {"audio": "@@@", "mime": "audio/wav"}) == "invalid_params"
+        assert client.fails("voice.transcribe", {"audio": "", "mime": "audio/wav"}) == "invalid_params"
+        (home / "config.yaml").write_text("stt:\n  provider: bad\n  providers:\n    bad:\n"
+                                          "      command: echo oops >&2; exit 3\n")
+        failed = client.call("voice.transcribe", {"audio": audio, "mime": "audio/wav"})
+        assert failed["error"]["data"]["kind"] == "internal" and failed["error"]["message"]
+    finally:
+        client.close()
 
 
 def test_slash_commands_run_against_the_session_verbs(home: Path) -> None:

@@ -1,0 +1,7 @@
+- paragraph: Type an address above to browse, or ask Hermes to open a page.
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Notifications"
+- region "Notifications"

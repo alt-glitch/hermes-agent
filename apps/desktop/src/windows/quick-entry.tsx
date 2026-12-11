@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
+import { NONE } from '../core/store'
 import './quick-entry.css'
 
 const CURRENT = 'current'
@@ -17,7 +18,7 @@ const RECENT_LIMIT = 8
 
 export const QuickEntry = () => {
   const { bridge, sessions, backends } = useServices()
-  const recent = useStore(sessions(backends.home()).state, state => state.value?.sessions ?? [])
+  const recent = useStore(sessions(backends.home()).state, state => state.value?.sessions ?? NONE)
   const connected = useStore(sessions(backends.home()).state, state => state.status === 'ready')
   const [draft, setDraft] = useState('')
   const [target, setTarget] = useState(CURRENT)
