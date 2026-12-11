@@ -18,7 +18,7 @@ from hermes.tools.specs import FAMILIES, family_schemas
 # Built-in tools this build has no row for yet; an unknown-tool answer still says a call to
 # one "does not exist in this session" rather than "does not exist".
 OTHER_BUILTIN_NAMES = frozenset((
-    "discord", "discord_admin", "kanban_attach", "kanban_attach_url", "kanban_attachments", "kanban_block",
+    "kanban_attach", "kanban_attach_url", "kanban_attachments", "kanban_block",
     "kanban_comment", "kanban_complete", "kanban_create", "kanban_heartbeat", "kanban_link", "kanban_list",
     "kanban_request_changes", "kanban_request_review", "kanban_schedule", "kanban_show", "kanban_unblock"))
 
