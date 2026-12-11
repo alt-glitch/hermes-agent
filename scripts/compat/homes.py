@@ -404,6 +404,13 @@ def summarize(reports: list[dict[str, object]], compare: bool) -> int:
             for side, ch in changed.items():
                 print(f"  read commands on {side}: created {len(ch['created'])}, modified {len(ch['modified'])}, "
                       f"deleted {len(ch['deleted'])} files")
+            if "main" in changed:  # what only the rewrite touched: the writes main does not intend
+                only = {kind: sorted(set(changed["new"][kind]) - set(changed["main"][kind])) for kind in changed["new"]}
+                for kind, names in only.items():
+                    shapes = sorted({re.sub(r"^profiles/[^/]+/", "profiles/<p>/", re.sub(r"[^/]+$", "*", n))
+                                     for n in names})
+                    if names:
+                        print(f"  only the rewrite {kind} {len(names)}: {', '.join(shapes)[:300]}")
     by_command: dict[tuple[str, str, str], int] = {}
     for report in reports:
         for r in report["results"]:  # type: ignore[union-attr]
