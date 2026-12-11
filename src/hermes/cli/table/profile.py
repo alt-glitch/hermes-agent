@@ -65,6 +65,10 @@ class ProfileImport(Args):
     import_name: Annotated[str | None, A('--name', help='Profile name (default: inferred from archive)', metavar='NAME', dest='import_name')]
 
 
+
+class ProfileInfo(Args):
+    profile_name: Annotated[str, A('profile_name', help='Profile to inspect')]
+
 NODES = (
     C(('profile',),
       handler='hermes.cli.commands.profile:profile_status',
@@ -141,8 +145,7 @@ NODES = (
         A('-y', '--yes', action='store_true', help='Skip confirmation'),
     )),
     C(('profile', 'info'),
+      handler='hermes.cli.commands.profile.distribution:info_profile',
       help="Show a profile's distribution manifest (version, requirements, source)",
-      arguments=(
-        A('profile_name', help='Profile to inspect'),
-    )),
+      arguments=ProfileInfo),
 )
