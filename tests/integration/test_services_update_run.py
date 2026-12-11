@@ -92,7 +92,10 @@ def _run(tree: Tree, home: Path, channel: str = "main", snapshot: Callable[[], s
 
 
 def _update(
-    tree: Tree, home: Path, channel: str = "main", snapshot: Callable[[], str | None] | None = None
+    tree: Tree,
+    home: Path,
+    channel: str = "main",
+    snapshot: Callable[[Callable[[str], None]], str | None] | None = None,
 ) -> tuple[int, str]:
     lines: list[str] = []
     code = update(_run(tree, home, channel, snapshot), lines.append)
@@ -184,7 +187,8 @@ def _held_in_child(tree: Tree, home: Path) -> int:
     return subprocess.run([sys.executable, "-c", script], capture_output=True, text=True).returncode
 
 
-def test_local_commits_are_never_rewritten(setup: tuple[Path, Path, Tree]) -> None:
+def test_local_commits_stay_reachable(setup: tuple[Path, Path, Tree]) -> None:
+    """The update moves past local commits (as `main` does) but never loses them: a ref still reaches them."""
     work, home, tree = setup
     (tree.root / "mine.txt").write_text("x")
     _git(tree.root, "add", "mine.txt")
@@ -192,8 +196,10 @@ def test_local_commits_are_never_rewritten(setup: tuple[Path, Path, Tree]) -> No
     mine = tree.head()
     _commit(work, "ok", "second")
     code, out = _update(tree, home)
-    assert code == 1 and tree.head() == mine
-    assert "cannot move forward" in out
+    assert code == 0, out
+    assert _git(tree.root, "for-each-ref", "--contains", mine, "--format=%(refname)").startswith(
+        "refs/hermes-update-backups/diverged-main-"
+    )
 
 
 def test_check_and_stable_channel(setup: tuple[Path, Path, Tree]) -> None:
@@ -243,8 +249,10 @@ def test_the_pre_update_snapshot_keeps_one_and_never_the_users_own(setup: tuple[
     mine = take_snapshot(home, "mine")
     assert mine is not None
 
-    def snap() -> str | None:
+    def snap(say: Callable[[str], None]) -> str | None:
         taken = take_snapshot(home, "pre-update", keep=1, max_file_size=1024, prune_label_only=True)
+        if taken:
+            say(f"◆ Pre-update snapshot: {taken.id}")
         return taken.id if taken else None
 
     _commit(work, "ok", "second")
@@ -259,3 +267,83 @@ def test_the_pre_update_snapshot_keeps_one_and_never_the_users_own(setup: tuple[
     assert kept == sorted([mine.id, second]) and first not in kept
     manifest = (home / "state-snapshots" / second / "manifest.json").read_text()
     assert '"state.db"' in manifest.split('"oversized_skipped"')[1]
+
+
+def test_a_full_pre_update_backup_saves_every_profile_and_a_zip(setup: tuple[Path, Path, Tree]) -> None:
+    """`updates.pre_update_backup: full`: a snapshot of the invoking home and of each sibling profile, then a zip
+    of the root under `backups/` (restorable with `hermes import`), the newest `backup_keep` kept."""
+    from hermes.services.update.backups import Mode, save
+
+    work, home, tree = setup
+    (home / "config.yaml").write_text("model:\n  default: x\n")
+    for name in ("alpha", "beta"):
+        (home / "profiles" / name).mkdir(parents=True)
+        (home / "profiles" / name / "config.yaml").write_text(f"model:\n  default: {name}\n")
+    zips = home / "backups"
+    zips.mkdir()
+    for stamp in ("2020-01-01-000000", "2020-01-02-000000"):
+        (zips / f"pre-update-{stamp}.zip").write_bytes(b"old")
+    _commit(work, "ok", "second")
+    code, out = _update(tree, home, snapshot=lambda say: save(home, home, Mode.FULL, 2, say).snapshot)
+    assert code == 0, out
+    assert "◆ Pre-update snapshot: " in out and "◆ Sibling profile snapshot(s): alpha=" in out, out
+    for name in ("alpha", "beta"):
+        assert any((home / "profiles" / name / "state-snapshots").iterdir())
+    kept = sorted(p.name for p in zips.glob("pre-update-*.zip"))
+    assert len(kept) == 2 and kept[0] == "pre-update-2020-01-02-000000.zip", kept
+    newest = zips / kept[1]
+    import zipfile
+
+    with zipfile.ZipFile(newest) as archive:
+        names = archive.namelist()
+    assert "config.yaml" in names and "profiles/alpha/config.yaml" in names
+    assert f"Restore:  hermes import {newest}" in out
+
+
+def _local_commit(tree: Tree, name: str) -> str:
+    (tree.root / name).write_text(name + "\n")
+    _git(tree.root, "add", name)
+    _git(tree.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", f"local {name}")
+    return _git(tree.root, "rev-parse", "HEAD")
+
+
+def test_local_commits_on_the_update_branch_are_kept_behind_a_rescue_ref(setup: tuple[Path, Path, Tree]) -> None:
+    """`main`'s reconcile on the update branch itself: the old HEAD behind `refs/hermes-update-backups/diverged-
+    main-*`, the commits counted and named, then the checkout reset to the target."""
+    work, home, tree = setup
+    mine = _local_commit(tree, "local.txt")
+    target = _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert tree.head() == target
+    refs = _git(tree.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/hermes-update-backups/")
+    assert refs.startswith("refs/hermes-update-backups/diverged-main-") and refs.endswith(mine), refs
+    assert "1 commit(s) not on origin/main leave the branch" in out, out
+    assert "resetting to match remote" in out
+
+
+def test_local_commits_on_a_branch_of_their_own_are_merged(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    _git(tree.root, "checkout", "-q", "-b", "mine", "--track", "origin/main")
+    mine = _local_commit(tree, "local.txt")
+    target = _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 0, out
+    head = tree.head()
+    assert head not in (mine, target)
+    parents = _git(tree.root, "rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+    assert sorted(parents) == sorted([mine, target]), parents
+    assert "Checkout is on custom branch 'mine'" in out
+    assert _git(tree.root, "tag", "--list", "pre-update-*")
+
+
+def test_a_merge_conflict_stops_with_nothing_changed(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    _git(tree.root, "checkout", "-q", "-b", "mine", "--track", "origin/main")
+    (tree.root / "NOTES").write_text("mine\n")
+    _git(tree.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "local notes")
+    mine = _git(tree.root, "rev-parse", "HEAD")
+    _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 1 and "Merge conflict between local commits and upstream" in out, out
+    assert tree.head() == mine and not _git(tree.root, "status", "--porcelain", "--untracked-files=no")

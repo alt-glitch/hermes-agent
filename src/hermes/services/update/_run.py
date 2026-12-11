@@ -56,7 +56,7 @@ class Run(NamedTuple):
     environ: Mapping[str, str]
     label: Callable[[], str]  # the installed version's label, read again after the move
     argv: tuple[str, ...]
-    snapshot: Callable[[], str | None] | None = None  # the pre-update backup (None: off); its id
+    snapshot: Callable[[Say], str | None] | None = None  # the pre-update backup (None: off); says what it saved
 
 
 class Receipt:
@@ -119,14 +119,11 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
     say("")
     if run.snapshot is not None:
         try:
-            taken = run.snapshot()
+            taken = run.snapshot(say)
         except OSError as error:
             taken = None
             say(f"  ⚠ Pre-update snapshot failed: {error}")
-        if taken:
-            receipt.step(Phase.SNAPSHOT, Outcome(True, f"snapshot={taken}"))
-            say(f"◆ Pre-update snapshot: {taken}")
-            say("")
+        receipt.step(Phase.SNAPSHOT, Outcome(bool(taken), f"snapshot={taken}" if taken else "no snapshot"))
     if not run.official:
         say("⚠ Updating from fork:")
         say(f"  {run.origin}")
@@ -138,10 +135,6 @@ def _update(run: Run, receipt: Receipt, say: Say) -> int:
     except SourceError as error:
         receipt.step(Phase.RESOLVE, Outcome(False, str(error)))
         say(f"✗ {error}")
-        return receipt.finish("failure", 1)
-    if target.relation is Relation.DIVERGED:
-        say(f"✗ Your checkout has commits that {target.ref} does not, so it cannot move forward to it.")
-        say(f"  Merge or rebase them onto {target.ref} yourself (cd {tree.root}), then run `hermes update`.")
         return receipt.finish("failure", 1)
     if target.relation is Relation.CURRENT:
         installed = tree.install(run.python, run.environ, _quiet)  # repairs an environment that drifted
@@ -161,7 +154,14 @@ def _move(run: Run, receipt: Receipt, target: Target, say: Say) -> int:
     say("→ Pulling updates...")
     parked = _park(tree)
     receipt.step(Phase.PARK, Outcome(True, f"local edits parked in stash {parked}" if parked else "nothing to park"))
-    moved = tree.git("merge", "--ff-only", "--quiet", target.sha)
+    if target.relation is Relation.DIVERGED:
+        moved = _reconcile(run, target, previous, say)
+        if moved is None:
+            _unpark(tree, parked, keep=False, say=say)
+            receipt.step(Phase.MOVE, Outcome(False, "merge conflict"))
+            return receipt.finish("failure", 1)
+    else:
+        moved = tree.git("merge", "--ff-only", "--quiet", target.sha)
     if moved.returncode != 0:
         receipt.step(Phase.MOVE, Outcome(False, moved.stderr.strip()))
         _unpark(tree, parked, keep=False, say=say)
@@ -193,6 +193,73 @@ def _move(run: Run, receipt: Receipt, target: Target, say: Say) -> int:
         return receipt.finish("partial", 1)
     say(f"✓ Update complete! ({before_label} → {run.label()}) [{run.branch} @ {tree.short()}]")
     return receipt.finish("success", 0)
+
+
+RESCUE_PREFIX = "refs/hermes-update-backups"
+
+
+def _reconcile(run: Run, target: Target, previous: str, say: Say):
+    """A checkout the target cannot fast-forward (`main`'s `_reconcile_diverged_checkout`). On a branch of
+    the person's own (not the update branch) their commits must survive: merge the target, tagged first,
+    and stop without a change on a conflict (None). On the update branch itself: keep the old HEAD behind a
+    rescue ref, say how to find the commits, and reset to the target."""
+    tree = run.tree
+    current = tree.git("branch", "--show-current").stdout.strip()
+    if current and current != run.branch:
+        say(
+            f"  ⚠ Checkout is on custom branch '{current}' — merging {target.ref} instead of resetting so local "
+            "commits survive..."
+        )
+        tree.git("tag", f"pre-update-{time.strftime('%Y%m%d-%H%M%S')}")
+        merged = tree.git("merge", "--no-edit", target.sha)
+        if merged.returncode != 0:
+            tree.git("merge", "--abort")
+            say("✗ Merge conflict between local commits and upstream — update stopped, nothing was changed.")
+            say(f"  Resolve manually: cd {tree.root} && git merge {target.ref}")
+            say("  Then re-run the update. Local work is untouched.")
+            return None
+        return merged
+    shared = tree.git("merge-base", "HEAD", target.sha)
+    common = shared.returncode == 0 and bool(shared.stdout.strip())
+    kind = "diverged" if common else "orphan"
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    rescue = f"{RESCUE_PREFIX}/{kind}-{run.branch}-{stamp}-{previous[:12]}"
+    head = (
+        f"  ⚠ Local history has diverged from {target.ref} — "
+        if common
+        else f"  ⚠ Local history shares no common ancestor with {target.ref} (orphan divergence) — "
+    )
+    if tree.git("update-ref", rescue, previous).returncode == 0:
+        say(f"{head}backed up current HEAD to {rescue} before resetting. This backup expires after 30 days.")
+        if common:
+            dropped = tree.git("rev-list", "--count", f"{target.sha}..{previous}").stdout.strip()
+            say(
+                f"    {dropped or 'Some'} commit(s) not on {target.ref} leave the branch; list them with: "
+                f"git log {target.ref}..{rescue}"
+            )
+    else:
+        say(
+            f"{head}attempted to back up current HEAD to {rescue} before resetting, but the backup write failed "
+            f"(pre-reset SHA was {previous})."
+        )
+    _prune_rescues(tree, run.branch)
+    say("  ⚠ Fast-forward not possible (history diverged), resetting to match remote...")
+    # `--keep`, not `main`'s `--hard`: an untracked file at a path the target adds stops the reset instead of
+    # being overwritten (tracked edits are already parked, and the old HEAD is behind the rescue ref).
+    return tree.git("reset", "--keep", "--quiet", target.sha)
+
+
+def _prune_rescues(tree: Tree, branch: str, keep: int = 10, days: int = 30) -> None:
+    """Each rescue ref pins a snapshot against `git gc`: keep the newest `keep` of each kind and none older
+    than `days` (`main`'s `_prune_orphan_rescue_refs`, #87694)."""
+    cutoff = time.strftime("%Y%m%d-%H%M%S", time.gmtime(time.time() - days * 86400))
+    for kind in ("orphan", "diverged", "detached"):
+        prefix = f"{RESCUE_PREFIX}/{kind}-{branch}-"
+        listed = tree.git("for-each-ref", "--format=%(refname)", "--sort=refname", f"{prefix}*")
+        refs = [r.strip() for r in listed.stdout.splitlines() if r.strip()] if listed.returncode == 0 else []
+        stale = set(refs[:-keep]) | {r for r in refs if r[len(prefix) :][:15] < cutoff}
+        for ref in sorted(stale):
+            tree.git("update-ref", "-d", ref)
 
 
 def tree_head(tree: Tree) -> str:
