@@ -1,0 +1,1209 @@
+surface	id	label	where
+cli-flags	hermes --accept-hooks	Auto-approve any unseen shell hooks declared in config.yaml without a TTY prompt. Equivalent to HERMES_ACCEPT_HOOKS=1 or hooks_auto_accept: true in config.yaml. Use on CI / headless runs that can't prompt.	hermes_cli/main.py:3166
+cli-flags	hermes --checkpoints	Enable filesystem checkpoints before destructive file operations (use /rollback to restore)	hermes_cli/main.py:3166
+cli-flags	hermes --cli	Force the classic prompt_toolkit REPL (overrides display.interface=tui)	hermes_cli/main.py:3166
+cli-flags	hermes --continue	Resume a session by name, or the most recent if no name given	hermes_cli/main.py:3166
+cli-flags	hermes --cpu-profile	Profile this process with cProfile and write PATH (pstats) plus PATH.txt (top functions) on exit. A relative PATH goes under the profile's logs/profiles/. Adds overhead for as long as the process runs; under --tui it profiles the launcher, not the agent backend.	hermes_cli/main.py:3166
+cli-flags	hermes --dev	With --tui: run TypeScript sources via tsx (skip dist build)	hermes_cli/main.py:3166
+cli-flags	hermes --ignore-rules	Skip auto-injection of AGENTS.md, SOUL.md, .cursorrules, memory, and preloaded skills	hermes_cli/main.py:3166
+cli-flags	hermes --ignore-user-config	Ignore ~/workspaces/_refs/tmp/parity/main-probe/home/config.yaml and fall back to built-in defaults (credentials in .env are still loaded)	hermes_cli/main.py:3166
+cli-flags	hermes --in	Change into DIR before starting or resuming. Combined with '--resume latest' or -c, the most recent session for DIR's workspace is picked, and the session stays in DIR (skips the recorded-cwd restore).	hermes_cli/main.py:3166
+cli-flags	hermes --model	Model override for this invocation (e.g. anthropic/claude-sonnet-4.6). Applies to -z/--oneshot and --tui. Also settable via HERMES_INFERENCE_MODEL env var.	hermes_cli/main.py:3166
+cli-flags	hermes --native	With --tui: use native terminal scrollback and disable mouse tracking	hermes_cli/main.py:3166
+cli-flags	hermes --no-restore-cwd	Don't cd into a resumed session's recorded working directory.	hermes_cli/main.py:3166
+cli-flags	hermes --oneshot	One-shot mode: send a single prompt and print ONLY the final response text to stdout. No banner, no spinner, no tool previews, no session_id line. Tools, memory, rules, and AGENTS.md in the CWD are loaded as normal; approvals are auto-bypassed. Intended for scripts / pipes.	hermes_cli/main.py:3166
+cli-flags	hermes --pass-session-id	Include the session ID in the agent's system prompt	hermes_cli/main.py:3166
+cli-flags	hermes --provider	Provider override for this invocation (e.g. openrouter, anthropic). Applies to -z/--oneshot and --tui. The persistent provider lives in config.yaml under model.provider — use `hermes setup` or edit the file to change it.	hermes_cli/main.py:3166
+cli-flags	hermes --reasoning	Reasoning effort for this invocation: none, minimal, low, medium, high, xhigh, max, or ultra. Overrides agent.reasoning_effort in config.yaml for this run only; the persistent level lives there (or per-model under agent.reasoning_overrides).	hermes_cli/main.py:3166
+cli-flags	hermes --resume	Resume a previous session by ID or title, or pass 'latest' for the most recent session (workspace-scoped, like -c with no name)	hermes_cli/main.py:3166
+cli-flags	hermes --safe-mode	Troubleshooting mode: disable ALL customizations — user config, AGENTS.md/memory injection, plugins, and MCP servers (implies --ignore-user-config and --ignore-rules)	hermes_cli/main.py:3166
+cli-flags	hermes --skills	Preload one or more skills for the session (repeat flag or comma-separate)	hermes_cli/main.py:3166
+cli-flags	hermes --toolsets	Comma-separated toolsets to enable for this invocation. Applies to -z/--oneshot and --tui.	hermes_cli/main.py:3166
+cli-flags	hermes --tui	Launch the modern TUI instead of the classic REPL	hermes_cli/main.py:3166
+cli-flags	hermes --usage-file	One-shot mode only: after the run, write a JSON usage report (estimated cost, token counts, model, api_calls) to PATH. The report is written even when the run fails, so pipelines can always account for spend. No effect outside -z/--oneshot.	hermes_cli/main.py:3166
+cli-flags	hermes --version	Show version and exit	hermes_cli/main.py:3166
+cli-flags	hermes --worktree	Run in an isolated git worktree (for parallel agents)	hermes_cli/main.py:3166
+cli-flags	hermes --yolo	Bypass all dangerous command approval prompts (use at your own risk)	hermes_cli/main.py:3166
+cli-flags	hermes acp --accept-hooks	Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).	hermes_cli/main_agent_cmds.py:80
+cli-flags	hermes acp --check	Verify ACP dependencies and adapter imports, then exit	hermes_cli/main_agent_cmds.py:80
+cli-flags	hermes acp --setup	Run interactive Hermes provider/model setup for ACP terminal auth	hermes_cli/main_agent_cmds.py:80
+cli-flags	hermes acp --setup-browser	Install PM's pinned Chromium for browser_exec (idempotent).	hermes_cli/main_agent_cmds.py:80
+cli-flags	hermes acp --version	Print Hermes ACP version and exit	hermes_cli/main_agent_cmds.py:80
+cli-flags	hermes acp --yes	Accept all prompts (used by --setup-browser to skip the ~400 MB Chromium download confirmation).	hermes_cli/main_agent_cmds.py:80
+cli-flags	hermes approvals suggest --apply	Merge the numbered proposals (from a prior run) into command_allowlist in config.yaml	hermes_cli/main.py:1945
+cli-flags	hermes approvals suggest --days	How far back to scan session history (default: 90; 0 = all)	hermes_cli/main.py:1945
+cli-flags	hermes approvals suggest --db	Path to an alternate session database (default: ~/.hermes/state.db)	hermes_cli/main.py:1945
+cli-flags	hermes approvals suggest --json	Emit machine-readable JSON instead of human-readable text	hermes_cli/main.py:1945
+cli-flags	hermes approvals suggest --limit	Maximum number of proposals to show (default: 20)	hermes_cli/main.py:1945
+cli-flags	hermes approvals suggest --min-count	Minimum approval count for a pattern to be proposed (default: 2)	hermes_cli/main.py:1945
+cli-flags	hermes approvals test --env-type	Terminal backend type to evaluate against (default: local; isolated sandboxes skip the guards; docker does only without host bind mounts)	hermes_cli/main.py:1945
+cli-flags	hermes approvals test --json	Emit machine-readable JSON instead of human-readable text	hermes_cli/main.py:1945
+cli-flags	hermes approvals test <command_words>	The command to evaluate (prefix with -- to protect its flags)	hermes_cli/main.py:1945
+cli-flags	hermes auth add --api-key	API key value (otherwise prompted securely)	hermes_cli/main.py:1603
+cli-flags	hermes auth add --browser	openai-codex only: sign in with the browser authorization-code (PKCE) flow on http://localhost:1455/auth/callback instead of the default device-code flow; falls back to device code when that port is busy (config: auth.codex_login_flow)	hermes_cli/main.py:1603
+cli-flags	hermes auth add --ca-bundle	Custom CA bundle for OAuth login	hermes_cli/main.py:1603
+cli-flags	hermes auth add --client-id	OAuth client id	hermes_cli/main.py:1603
+cli-flags	hermes auth add --force-consent	Force the OAuth consent prompt to issue a fresh refresh token	hermes_cli/main.py:1603
+cli-flags	hermes auth add --inference-url	Nous inference base URL	hermes_cli/main.py:1603
+cli-flags	hermes auth add --insecure	Disable TLS verification for OAuth login	hermes_cli/main.py:1603
+cli-flags	hermes auth add --label	Optional display label	hermes_cli/main.py:1603
+cli-flags	hermes auth add --no-browser	Do not auto-open a browser for OAuth login	hermes_cli/main.py:1603
+cli-flags	hermes auth add --portal-url	Nous portal base URL	hermes_cli/main.py:1603
+cli-flags	hermes auth add --priority	Place the new credential at this priority (0 = tried first under fill_first); appends last when omitted	hermes_cli/main.py:1603
+cli-flags	hermes auth add --scope	OAuth scope override	hermes_cli/main.py:1603
+cli-flags	hermes auth add --timeout	OAuth/network timeout in seconds	hermes_cli/main.py:1603
+cli-flags	hermes auth add --type	Credential type to add	hermes_cli/main.py:1603
+cli-flags	hermes auth add <provider>	Provider id (for example: anthropic, openai-codex, openrouter)	hermes_cli/main.py:1603
+cli-flags	hermes auth disconnect --sub	Target account subject ID (for multi-account providers)	hermes_cli/main.py:1603
+cli-flags	hermes auth disconnect <provider>	Provider id	hermes_cli/main.py:1603
+cli-flags	hermes auth list <provider>	Optional provider filter	hermes_cli/main.py:1603
+cli-flags	hermes auth logout --sub	Target account subject ID (for multi-account providers)	hermes_cli/main.py:1603
+cli-flags	hermes auth logout <provider>	Provider id	hermes_cli/main.py:1603
+cli-flags	hermes auth priority <priority>	New priority; others are renumbered	hermes_cli/main.py:1603
+cli-flags	hermes auth priority <provider>	Provider id	hermes_cli/main.py:1603
+cli-flags	hermes auth priority <target>	Credential index, entry id, or exact label	hermes_cli/main.py:1603
+cli-flags	hermes auth refresh <provider>	Provider id	hermes_cli/main.py:1603
+cli-flags	hermes auth refresh <target>	Credential index, entry id, or exact label (required when the pool holds more than one)	hermes_cli/main.py:1603
+cli-flags	hermes auth remove <provider>	Provider id	hermes_cli/main.py:1603
+cli-flags	hermes auth remove <target>	Credential index, entry id, or exact label	hermes_cli/main.py:1603
+cli-flags	hermes auth reset <provider>	Provider id	hermes_cli/main.py:1603
+cli-flags	hermes auth reset <target>	Optional credential index, entry id, or exact label; clears every credential when omitted	hermes_cli/main.py:1603
+cli-flags	hermes auth status <provider>	Provider id	hermes_cli/main.py:1603
+cli-flags	hermes auth upgrade --no-browser	Do not auto-open a browser for sign-in	hermes_cli/main.py:1603
+cli-flags	hermes auth upgrade --timeout	Network timeout in seconds	hermes_cli/main.py:1603
+cli-flags	hermes backup --keep	After a full backup, delete older hermes-backup-*.zip files in the output directory beyond the newest N (default 3; 0 keeps everything)	hermes_cli/main.py:1603
+cli-flags	hermes backup --label	Label for the snapshot (only used with --quick)	hermes_cli/main.py:1603
+cli-flags	hermes backup --output	Output path for the zip file (default: ~/hermes-backup-<timestamp>.zip)	hermes_cli/main.py:1603
+cli-flags	hermes backup --quick	Quick snapshot: only critical state files (config, state.db, .env, auth, cron)	hermes_cli/main.py:1603
+cli-flags	hermes backup --routines-paused	Every scheduled job in the archive is paused (this machine's own jobs keep running), so the agent it is restored on never runs a routine this machine also runs. The Hermes Cloud transfer passes it	hermes_cli/main.py:1603
+cli-flags	hermes browser close-profile --browser	Override detected default browser (chrome/edge/brave/brave-origin/chromium)	hermes_cli/subcommands/browser.py:32
+cli-flags	hermes browser export-signins --json	--json	hermes_cli/subcommands/browser.py:32
+cli-flags	hermes bundles create --description	Human-readable description shown in /help and `hermes bundles list`	hermes_cli/bundles.py:177
+cli-flags	hermes bundles create --force	Overwrite an existing bundle with the same name	hermes_cli/bundles.py:177
+cli-flags	hermes bundles create --instruction	Extra guidance prepended to the loaded skill content	hermes_cli/bundles.py:177
+cli-flags	hermes bundles create --skill	Skill name to include (repeat for multiple)	hermes_cli/bundles.py:177
+cli-flags	hermes bundles create <name>	Bundle name (becomes the /slash command)	hermes_cli/bundles.py:177
+cli-flags	hermes bundles delete <name>	Bundle name	hermes_cli/bundles.py:177
+cli-flags	hermes bundles show <name>	Bundle name	hermes_cli/bundles.py:177
+cli-flags	hermes chat --accept-hooks	Auto-approve any unseen shell hooks declared in config.yaml without a TTY prompt (see also HERMES_ACCEPT_HOOKS env var and hooks_auto_accept: in config.yaml).	hermes_cli/main.py:1469
+cli-flags	hermes chat --api-key	API key for this launch only; not persisted.	hermes_cli/main.py:1469
+cli-flags	hermes chat --base-url	OpenAI-compatible endpoint for --provider custom (e.g. http://127.0.0.1:8000/v1).	hermes_cli/main.py:1469
+cli-flags	hermes chat --checkpoints	Enable filesystem checkpoints before destructive file operations (use /rollback to restore)	hermes_cli/main.py:1469
+cli-flags	hermes chat --cli	Force the classic prompt_toolkit REPL (overrides display.interface=tui)	hermes_cli/main.py:1469
+cli-flags	hermes chat --continue	Resume a session by name, or the most recent if no name given	hermes_cli/main.py:1469
+cli-flags	hermes chat --create-if-missing	With -c/--continue <name>: if no session matches the name, create a new session with that title and proceed (instead of failing with a not-found error). Programmatic callers that want 'send to this named thread, making it if needed'.	hermes_cli/main.py:1469
+cli-flags	hermes chat --dev	With --tui: run TypeScript sources via tsx (skip dist build)	hermes_cli/main.py:1469
+cli-flags	hermes chat --format	Output format for single-query mode (-q). 'text' prints the final response as plain text (default). 'stream-json' emits newline-delimited JSON events (JSONL), implies --quiet, and cannot be combined with --tui.	hermes_cli/main.py:1469
+cli-flags	hermes chat --ignore-rules	Skip auto-injection of AGENTS.md, SOUL.md, .cursorrules, memory, and preloaded skills. Combine with --ignore-user-config for a fully isolated run.	hermes_cli/main.py:1469
+cli-flags	hermes chat --ignore-user-config	Ignore ~/workspaces/_refs/tmp/parity/main-probe/home/config.yaml and fall back to built-in defaults (credentials in .env are still loaded). Useful for isolated CI runs, reproduction, and third-party integrations.	hermes_cli/main.py:1469
+cli-flags	hermes chat --image	Optional local image path to attach to a single query	hermes_cli/main.py:1469
+cli-flags	hermes chat --in	Change into DIR before starting or resuming (scopes '--resume latest' / -c lookups to DIR's workspace).	hermes_cli/main.py:1469
+cli-flags	hermes chat --max-turns	Maximum tool-calling iterations per conversation turn (default: unlimited, or agent.max_turns in config)	hermes_cli/main.py:1469
+cli-flags	hermes chat --model	Model to use (e.g., anthropic/claude-sonnet-4)	hermes_cli/main.py:1469
+cli-flags	hermes chat --native	Use native terminal scrollback and disable mouse tracking	hermes_cli/main.py:1469
+cli-flags	hermes chat --no-restore-cwd	Don't cd into a resumed session's recorded working directory.	hermes_cli/main.py:1469
+cli-flags	hermes chat --oneshot	With -q/--query-file: answer the query and exit (legacy single-query behavior) instead of seeding an interactive session. Implied on non-TTY stdio and by -Q/--quiet.	hermes_cli/main.py:1469
+cli-flags	hermes chat --pass-session-id	Include the session ID in the agent's system prompt	hermes_cli/main.py:1469
+cli-flags	hermes chat --provider	Inference provider (default: auto). Built-in or a user-defined name from `providers:` in config.yaml.	hermes_cli/main.py:1469
+cli-flags	hermes chat --query	Query to run. On a real TTY the prompt seeds an interactive session (submitted literally as the first turn); combined with --oneshot or -Q, or on a non-TTY, it answers and exits.	hermes_cli/main.py:1469
+cli-flags	hermes chat --query-file	Read the single query from a file instead of the command line ('-' reads stdin). Safe for arbitrary text: nothing is shell-interpreted, so quotes, $(...), and backticks are preserved verbatim. Mutually exclusive with -q.	hermes_cli/main.py:1469
+cli-flags	hermes chat --quiet	Quiet mode for programmatic use: suppress banner, spinner, and tool previews. Only output the final response and session info.	hermes_cli/main.py:1469
+cli-flags	hermes chat --reasoning	Reasoning effort for this session: none, minimal, low, medium, high, xhigh, max, or ultra. Overrides agent.reasoning_effort for this run only (same levels as the /reasoning slash command).	hermes_cli/main.py:1469
+cli-flags	hermes chat --resume	Resume a previous session by ID (shown on exit), or 'latest' for the most recent session	hermes_cli/main.py:1469
+cli-flags	hermes chat --run-budget	Optional wall-clock budget in seconds for each conversation run. At 80%% elapsed the agent gets a one-time wrap-up notice, and implicit provider stale timeouts are capped to the remaining budget so one hung call can't consume the run. Unset = off. Also configurable as agent.run_budget_seconds in config.yaml. Intended for one-shot/eval invocations with a hard ceiling.	hermes_cli/main.py:1469
+cli-flags	hermes chat --safe-mode	Troubleshooting mode: disable ALL customizations — user config, AGENTS.md/memory injection, plugins, and MCP servers (implies --ignore-user-config and --ignore-rules). Use to isolate whether a problem comes from your setup or from Hermes itself.	hermes_cli/main.py:1469
+cli-flags	hermes chat --skills	Preload one or more skills for the session (repeat flag or comma-separate)	hermes_cli/main.py:1469
+cli-flags	hermes chat --source	Session source tag for filtering (default: cli). Use 'tool' for third-party integrations that should not appear in user session lists.	hermes_cli/main.py:1469
+cli-flags	hermes chat --toolsets	Comma-separated toolsets to enable	hermes_cli/main.py:1469
+cli-flags	hermes chat --tui	Launch the modern TUI instead of the classic REPL	hermes_cli/main.py:1469
+cli-flags	hermes chat --verbose	Verbose output	hermes_cli/main.py:1469
+cli-flags	hermes chat --worktree	Run in an isolated git worktree (for parallel agents on the same repo)	hermes_cli/main.py:1469
+cli-flags	hermes chat --yolo	Bypass all dangerous command approval prompts (use at your own risk)	hermes_cli/main.py:1469
+cli-flags	hermes checkpoints clear --force	Skip confirmation prompt	hermes_cli/checkpoints.py:136
+cli-flags	hermes checkpoints clear-legacy --force	Skip confirmation prompt	hermes_cli/checkpoints.py:162
+cli-flags	hermes checkpoints list --limit	--limit	hermes_cli/checkpoints.py:28
+cli-flags	hermes checkpoints prune --force	Skip the orphan-deletion confirmation prompt	hermes_cli/checkpoints.py:65
+cli-flags	hermes checkpoints prune --keep-orphans	Skip deleting projects whose workdir no longer exists	hermes_cli/checkpoints.py:65
+cli-flags	hermes checkpoints prune --max-size-mb	After orphan/stale prune, drop oldest commits per project until total size <= this (default 500)	hermes_cli/checkpoints.py:65
+cli-flags	hermes checkpoints prune --retention-days	Drop projects whose last_touch is older than N days (default 7)	hermes_cli/checkpoints.py:65
+cli-flags	hermes checkpoints status --limit	Max projects to list (default 20)	hermes_cli/checkpoints.py:28
+cli-flags	hermes clipboard image --json	Print one JSON object on stdout	hermes_cli/subcommands/clipboard.py:8
+cli-flags	hermes clipboard image --out	File to write	hermes_cli/subcommands/clipboard.py:8
+cli-flags	hermes cloud transfer --agent	The cloud agent to replace	hermes_cli/subcommands/cloud.py:6
+cli-flags	hermes cloud transfer --new	Create a new cloud agent (named after this machine unless NAME is given)	hermes_cli/subcommands/cloud.py:6
+cli-flags	hermes cloud transfer --yes	Do not ask for confirmation	hermes_cli/subcommands/cloud.py:6
+cli-flags	hermes cloud undo --agent	The cloud agent to restore	hermes_cli/subcommands/cloud.py:6
+cli-flags	hermes cloud undo --archive	The undo point the transfer printed (a backup on the cloud agent)	hermes_cli/subcommands/cloud.py:6
+cli-flags	hermes cloud undo --yes	Do not ask for confirmation	hermes_cli/subcommands/cloud.py:6
+cli-flags	hermes codex-runtime migrate --dry-run	Report what would be written without touching config.toml	hermes_cli/subcommands/codex_runtime.py:16
+cli-flags	hermes codex-runtime migrate --json	Print the migration report as JSON (for automation)	hermes_cli/subcommands/codex_runtime.py:16
+cli-flags	hermes completion <shell>	Shell type (default: bash)	hermes_cli/subcommands/completion.py:15
+cli-flags	hermes computer-use doctor --include	Run only the listed checks. Repeat for multiple (e.g. --include tcc_accessibility --include bundle_identity). Unknown names are reported by cua-driver.	hermes_cli/subcommands/computer_use.py:199
+cli-flags	hermes computer-use doctor --json	Emit the raw structured payload as JSON (same shape as `tools/call`).	hermes_cli/subcommands/computer_use.py:199
+cli-flags	hermes computer-use doctor --skip	Skip the listed checks. Repeat for multiple. Wins over --include.	hermes_cli/subcommands/computer_use.py:199
+cli-flags	hermes computer-use install --upgrade	Reconcile cua-driver with Hermes' pinned PM package and repair host setup.	hermes_cli/subcommands/computer_use.py:199
+cli-flags	hermes computer-use permissions status --json	Emit the normalized permission payload as JSON.	hermes_cli/subcommands/computer_use.py:199
+cli-flags	hermes computer-use screen install --yes	Do not ask before running the package manager	hermes_cli/subcommands/computer_use.py:199
+cli-flags	hermes computer-use screen status --json	Emit the status payload as JSON.	hermes_cli/subcommands/computer_use.py:199
+cli-flags	hermes computer-use screen stop --force	Stop even while a human holds control from Hermes Desktop	hermes_cli/subcommands/computer_use.py:199
+cli-flags	hermes config get --json	Print value as JSON	hermes_cli/main.py:1955
+cli-flags	hermes config get --raw	Print credential values unmasked (default masks api_key/token/secret-shaped values)	hermes_cli/main.py:1955
+cli-flags	hermes config get <key>	Configuration key (e.g., model)	hermes_cli/main.py:1955
+cli-flags	hermes config set --force	Write a key the running version doesn't recognize: an unknown path under a known section is otherwise refused, and an unknown top-level key is written with a notice.	hermes_cli/main.py:1955
+cli-flags	hermes config set <key>	Configuration key (e.g., model, terminal.backend)	hermes_cli/main.py:1955
+cli-flags	hermes config set <value>	Value to set	hermes_cli/main.py:1955
+cli-flags	hermes config unset <key>	Configuration key to remove	hermes_cli/main.py:1955
+cli-flags	hermes connectors accounts --all	Also show retired accounts	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors accounts <app>	Only show accounts of this app	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors connect --alias	Name for a new account (for example work); with --reconnect, the name or label to repair	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors connect --force	With --reconnect, sign in again even if the account is connected	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors connect --reconnect	Repair an account that stopped working	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors connect <app>	App to connect, for example gmail	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors disconnect --alias	Name or label of the account to remove	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors disconnect --yes	Skip the confirmation prompt	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors disconnect <app>	App the account belongs to	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors rename --to	New name for the account	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors rename <app>	App the account belongs to	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes connectors rename <name>	Current name or label of the account	hermes_cli/connectors_cmd.py:231
+cli-flags	hermes cron --accept-hooks	Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).	hermes_cli/main.py:1603
+cli-flags	hermes cron cancel --reason	Optional note recorded with the cancelled run	hermes_cli/main.py:1603
+cli-flags	hermes cron cancel <job_id>	Job ID whose in-flight run to stop	hermes_cli/main.py:1603
+cli-flags	hermes cron create --catch-up	Runs missed while the machine was off: 'on' runs once on return, 'off' skips them (each is booked as a 'missed' row in `hermes cron runs`). Default: cron.catch_up_missed for recurring jobs; one-shots skip.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --continuity	Each run wakes up with the job's own previous output injected into its prompt, so it can dedupe against what was already reported and continue where the last run left off (scouts, monitors, incremental digests). First run is unchanged.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --deliver	Delivery target: origin, local, telegram, discord, signal, platform:chat_id, or bot-chat[:profile] (inject output into a local profile's canonical Bot Chat as a message the bot responds to), or room:<room_id>[@profile] (post into a Group Chat; wakes only the Bots it @mentions)	hermes_cli/main.py:1603
+cli-flags	hermes cron create --failure-deliver	Override target for FAILURE notices only (same grammar as --deliver). 'local' suppresses failure notices entirely; run state stays visible in `hermes cron list`. Omit = failures follow --deliver.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --grace-minutes	Catch-up window override in minutes (0-1440) for a cron schedule. Default: half the period, clamped to 2-120 minutes. 0 = never catch up (a missed occurrence is skipped, not run late).	hermes_cli/main.py:1603
+cli-flags	hermes cron create --interpreter	Absolute or ~ path to a Python in your own venv (e.g. ~/venvs/report/bin/python) for a .py --script / --monitor-script, so it can import packages Hermes does not ship. .sh/.bash still run under bash. Omit to use Hermes' Python.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --model	Pin this job to a specific inference model (user-owned; the agent's cronjob tool cannot set this). Omit to follow cron.model, then the main agent model (`hermes model`), at fire time.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --monitor-script	Monitor mode: path to a cheap source script under ~/.hermes/scripts/ that runs each tick BEFORE the agent. Unchanged output (exact-bytes hash) suppresses the agent run entirely; changed output injects a MONITOR CHANGE DETECTED diff into the prompt. Script output must be stable (no timestamps). Mutually exclusive with --monitor-url; incompatible with --no-agent.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --monitor-url	Monitor mode: http(s) URL fetched with a bounded GET each tick instead of a script. Same hash-suppression semantics as --monitor-script.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --name	Optional human-friendly job name	hermes_cli/main.py:1603
+cli-flags	hermes cron create --no-agent	Skip the LLM entirely — run --script on schedule and deliver its stdout directly. Empty stdout = silent. Classic watchdog pattern (memory alerts, disk alerts, CI pings).	hermes_cli/main.py:1603
+cli-flags	hermes cron create --no-wrap-response	Deliver this job's output raw, without the cron header/footer.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --paused	Create disabled in one write; resume to schedule, or explicitly run now.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --paused-reason	Auditable reason; requires --paused.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --pin	Lock the CURRENT main agent model (and its provider) onto this job so later `hermes model` changes never touch it. Ignored when --model is given.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --provider	Inference provider paired with --model (e.g. 'openrouter', 'nous').	hermes_cli/main.py:1603
+cli-flags	hermes cron create --reasoning-effort	Pin this job's reasoning (thinking) effort: none, minimal, low, medium, high, xhigh, max, or ultra. Overrides agent.reasoning_effort and agent.reasoning_overrides for this job; unsupported levels are clamped by the provider at request time. Omit to follow config.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --repeat	Optional repeat count	hermes_cli/main.py:1603
+cli-flags	hermes cron create --script	Path to a script under ~/.hermes/scripts/. Default mode: script stdout is injected into the agent's prompt each run. With --no-agent: the script IS the job and its stdout is delivered verbatim. .sh/.bash files run via bash, everything else via Python.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --skill	Attach a skill. Repeat to add multiple skills.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --timezone	IANA zone for this job's schedule (e.g. Asia/Hong_Kong), so the cron expression is read as THAT zone's wall clock whatever the profile's timezone is. Omit to inherit the profile timezone.	hermes_cli/main.py:1603
+cli-flags	hermes cron create --workdir	Absolute path for the job to run from. Injects AGENTS.md / CLAUDE.md / .cursorrules from that directory and uses it as the cwd for terminal/file/code_exec tools. Omit to preserve old behaviour (no project context files).	hermes_cli/main.py:1603
+cli-flags	hermes cron create --wrap-response	Wrap this job's output in the cron header/footer ('Cronjob Response: ...' / 'To stop or manage this job...'), overriding the global cron.wrap_response.	hermes_cli/main.py:1603
+cli-flags	hermes cron create <prompt>	Optional self-contained prompt or task instruction	hermes_cli/main.py:1603
+cli-flags	hermes cron create <schedule>	Schedule like '30m', 'every 2h', or '0 9 * * *'	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --add-skill	Append a skill without replacing the existing list. Repeatable.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --agent	Disable no-agent mode on this job (reverts to LLM-driven execution).	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --catch-up	Runs missed while the machine was off: 'on' runs once on return, 'off' skips them (each is booked as a 'missed' row in `hermes cron runs`). Default: cron.catch_up_missed for recurring jobs; one-shots skip.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --clear-skills	Remove all attached skills from the job	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --continuity	Turn on run-to-run continuity: each run sees the job's own previous output (dedupe, continue where it left off).	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --deliver	New delivery target	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --failure-deliver	Override target for failure notices (same grammar as --deliver; 'local' suppresses; '' clears the override)	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --grace-minutes	Catch-up window override in minutes (0-1440). 0 = never catch up. Pass empty string to restore the computed window.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --inherit-wrap-response	Remove this job's override so it follows the global cron.wrap_response again.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --interpreter	Absolute or ~ path to a Python for a .py script / monitor script. Pass empty string to clear (back to Hermes' Python).	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --model	Pin this job to a specific inference model (user-owned; the agent's cronjob tool cannot set this). Pass empty string to clear the pin and follow cron.model, then the main agent model.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --monitor-script	Set/replace the monitor source script (see `hermes cron create --monitor-script`). Pass empty string to clear.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --monitor-url	Set/replace the monitor source URL. Pass empty string to clear.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --name	New job name	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --no-agent	Enable no-agent mode on this job (requires --script or an existing script on the job).	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --no-continuity	Turn off run-to-run continuity (other context_from job refs are preserved).	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --no-wrap-response	Deliver this job's output raw, without the cron header/footer.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --pin	Lock the CURRENT main agent model (and its provider) onto this job.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --prompt	New prompt/task instruction	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --provider	Inference provider paired with --model. Pass empty string to clear.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --reasoning-effort	Pin this job's reasoning (thinking) effort: none, minimal, low, medium, high, xhigh, max, or ultra. Pass empty string to clear the pin and follow config resolution.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --remove-skill	Remove a specific attached skill. Repeatable.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --repeat	New repeat count	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --schedule	New schedule	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --script	Path to a script under ~/.hermes/scripts/. Pass empty string to clear. With --no-agent the script IS the job; otherwise its stdout is injected into the agent's prompt each run.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --skill	Replace the job's skills with this set. Repeat to attach multiple skills.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --timezone	IANA zone for this job's schedule. Pass empty string to clear the pin (back to the profile timezone); next_run_at is recomputed in the new zone.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --unpin	Release the job's model pin so it follows the main agent model again.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --workdir	Absolute path for the job to run from (injects AGENTS.md etc. and sets terminal cwd). Pass empty string to clear.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit --wrap-response	Wrap this job's output in the cron header/footer ('Cronjob Response: ...' / 'To stop or manage this job...'), overriding the global cron.wrap_response.	hermes_cli/main.py:1603
+cli-flags	hermes cron edit <job_id>	Job ID to edit	hermes_cli/main.py:1603
+cli-flags	hermes cron incidents --state	Filter incidents by lifecycle state	hermes_cli/main.py:1603
+cli-flags	hermes cron incidents <incident_action>	Action (default: list)	hermes_cli/main.py:1603
+cli-flags	hermes cron incidents <incident_id>	Incident ID to acknowledge (ack)	hermes_cli/main.py:1603
+cli-flags	hermes cron list --all	Include disabled and completed jobs	hermes_cli/main.py:1603
+cli-flags	hermes cron notepad <job_id>	Job ID the notepad belongs to	hermes_cli/main.py:1603
+cli-flags	hermes cron notepad <key>	Notepad key (get/set/delete)	hermes_cli/main.py:1603
+cli-flags	hermes cron notepad <notepad_action>	Action (default: list)	hermes_cli/main.py:1603
+cli-flags	hermes cron notepad <value>	Value to store (set)	hermes_cli/main.py:1603
+cli-flags	hermes cron pause <job_id>	Job ID to pause	hermes_cli/main.py:1603
+cli-flags	hermes cron remove <job_id>	Job ID to remove	hermes_cli/main.py:1603
+cli-flags	hermes cron resume --at	Re-arm at an ISO-8601 time	hermes_cli/main.py:1603
+cli-flags	hermes cron resume --run-now	Re-arm to run now	hermes_cli/main.py:1603
+cli-flags	hermes cron resume <job_id>	Job ID to resume	hermes_cli/main.py:1603
+cli-flags	hermes cron run --accept-hooks	Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).	hermes_cli/main.py:1603
+cli-flags	hermes cron run <job_id>	Job ID to trigger	hermes_cli/main.py:1603
+cli-flags	hermes cron runs --limit	Rows to show (1-500)	hermes_cli/main.py:1603
+cli-flags	hermes cron runs <job_id>	Optional job ID filter	hermes_cli/main.py:1603
+cli-flags	hermes cron tick --accept-hooks	Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).	hermes_cli/main.py:1603
+cli-flags	hermes curator adopt --all-unmanaged	Adopt every curation-eligible skill that has no provenance marker	hermes_cli/curator.py:293
+cli-flags	hermes curator adopt --dry-run	List what would be adopted without writing anything	hermes_cli/curator.py:293
+cli-flags	hermes curator adopt --yes	Skip the confirmation prompt for --all-unmanaged	hermes_cli/curator.py:293
+cli-flags	hermes curator adopt <skill>	Skill name(s) to adopt. Omit when using --all-unmanaged.	hermes_cli/curator.py:293
+cli-flags	hermes curator archive <skill>	Skill name	hermes_cli/curator.py:349
+cli-flags	hermes curator backup --reason	Free-text label stored in manifest.json (default: 'manual')	hermes_cli/curator.py:406
+cli-flags	hermes curator ledger --compact	Rewrite the ledger dropping unchanged paths from every entry (ids and rollback preserved)	hermes_cli/curator.py:422
+cli-flags	hermes curator ledger --limit	Max entries to show (default: 20)	hermes_cli/curator.py:422
+cli-flags	hermes curator ledger --skill	Only show entries for this skill	hermes_cli/curator.py:422
+cli-flags	hermes curator lock <skill>	Skill name	hermes_cli/curator.py:271
+cli-flags	hermes curator pin <skill>	Skill name	hermes_cli/curator.py:240
+cli-flags	hermes curator prune --days	Archive skills idle for at least N days (default: curator.archive_after_days, 30)	hermes_cli/curator.py:368
+cli-flags	hermes curator prune --dry-run	Show what would be archived without doing it	hermes_cli/curator.py:368
+cli-flags	hermes curator prune --yes	Skip the confirmation prompt	hermes_cli/curator.py:368
+cli-flags	hermes curator purge --days	Override curator.archive_ttl_days for this invocation	hermes_cli/curator.py:454
+cli-flags	hermes curator purge --dry-run	Show what would be purged without deleting	hermes_cli/curator.py:454
+cli-flags	hermes curator purge --yes	Skip the confirmation prompt	hermes_cli/curator.py:454
+cli-flags	hermes curator restore <skill>	Skill name	hermes_cli/curator.py:344
+cli-flags	hermes curator rollback --id	Snapshot id to restore (see `--list`); default: newest	hermes_cli/curator.py:547
+cli-flags	hermes curator rollback --list	List available snapshots and exit without restoring	hermes_cli/curator.py:547
+cli-flags	hermes curator rollback --yes	Skip confirmation prompt	hermes_cli/curator.py:547
+cli-flags	hermes curator rollback <entry_id>	Ledger entry id for single-mutation rollback (from `hermes curator ledger`). Omit for whole-tree snapshot rollback.	hermes_cli/curator.py:547
+cli-flags	hermes curator run --background	Start the LLM review pass in a background thread and return immediately	hermes_cli/curator.py:148
+cli-flags	hermes curator run --consolidate	Force the LLM umbrella-building consolidation pass on for this run, overriding the config default (off). Without this flag the run is prune-only unless `curator.consolidate: true` is set.	hermes_cli/curator.py:148
+cli-flags	hermes curator run --dry-run	Report only — no state changes, no archives, no consolidation (use this to preview what curator would do)	hermes_cli/curator.py:148
+cli-flags	hermes curator run --sync	Wait for the LLM review pass to finish (default for manual runs)	hermes_cli/curator.py:148
+cli-flags	hermes curator unlock <skill>	Skill name	hermes_cli/curator.py:272
+cli-flags	hermes curator unpin <skill>	Skill name	hermes_cli/curator.py:241
+cli-flags	hermes curator usage --json	Emit the full report as JSON instead of a table	hermes_cli/curator.py:609
+cli-flags	hermes curator usage --provenance	Only show skills of this origin	hermes_cli/curator.py:609
+cli-flags	hermes curator usage --sort	Sort order: activity (most-used first, default), recent (most-recently-active first), or name (alphabetical)	hermes_cli/curator.py:609
+cli-flags	hermes dashboard --external-supervisor	--external-supervisor	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --host	Host (default 127.0.0.1)	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --insecure	DEPRECATED / NO-OP. Formerly bypassed auth on a non-loopback bind. As of the June 2026 hardening it no longer disables authentication — a public bind always requires an auth provider (password or OAuth). Bind 127.0.0.1 + tunnel to keep it local.	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --isolated	When launched from a named profile, run a dedicated server scoped to that profile instead of routing to the machine-level server. Default behavior is unified: profile launches attach to (or start) ONE machine-level server and preselect the profile.	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --no-open	Don't open browser automatically	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --open-profile	--open-profile	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --port	Port (default 9119, 0 for auto-assign by OS)	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --skip-build	Skip the web UI build step and serve the existing dist directly. Useful for non-interactive contexts (Windows Scheduled Tasks, CI) where pnpm may not be available. Pre-build with: pnpm --dir web run build	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --status	List running Hermes web server processes and exit	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --stop	Stop all running Hermes web server processes and exit	hermes_cli/main.py:2379
+cli-flags	hermes dashboard --tui	--tui	hermes_cli/main.py:2379
+cli-flags	hermes dashboard password --password-stdin	Read the password from the first line of standard input (for scripts and UIs)	hermes_cli/subcommands/dashboard.py:98
+cli-flags	hermes dashboard password --username	Username to sign in with (default: the configured one, else 'admin')	hermes_cli/subcommands/dashboard.py:98
+cli-flags	hermes dashboard register --name	Human-readable label for the dashboard (default: an auto-generated name)	hermes_cli/main.py:1603
+cli-flags	hermes dashboard register --portal-url	Override the Nous Portal base URL for registration (default: the portal you logged into). The access token must be valid at this portal. Also settable via HERMES_DASHBOARD_PORTAL_URL. Mainly for testing against a staging/preview portal.	hermes_cli/main.py:1603
+cli-flags	hermes dashboard register --redirect-uri	Optional public HTTPS OAuth redirect URI for the dashboard, e.g. https://hermes.example.com/auth/callback. Omit for localhost-only use.	hermes_cli/main.py:1603
+cli-flags	hermes debug delete <urls>	One or more paste URLs to delete (e.g. https://paste.rs/abc123)	hermes_cli/main.py:1603
+cli-flags	hermes debug share --expire	dpaste.com fallback retention in days (minimum 1; default: 1). paste.rs pastes are always deleted after 6 hours, but if the upload falls back to dpaste.com the pastes live for this many days and cannot be deleted.	hermes_cli/main.py:1603
+cli-flags	hermes debug share --lines	Log lines per file: scanned for the public summary's error counts, included verbatim (redacted) with --nous / --local (default: 200)	hermes_cli/main.py:1603
+cli-flags	hermes debug share --local	Print the report locally instead of uploading	hermes_cli/main.py:1603
+cli-flags	hermes debug share --no-redact	Disable secret redaction of the logs sent with --nous or printed with --local (default: redact). The public paste never carries log text, so this flag cannot put logs there.	hermes_cli/main.py:1603
+cli-flags	hermes debug share --nous	Upload the debug bundle to Nous-internal storage (AWS S3) instead of a public paste service. The bundle is private — viewable only by Nous staff (and allowlisted Discord mods) via a Google-login-gated viewer — and auto-deletes after 14 days. Still force-redacts secrets unless --no-redact is also passed.	hermes_cli/main.py:1603
+cli-flags	hermes debug share --yes	Skip the confirmation prompt and upload immediately. Required in non-interactive contexts (scripts/CI); without it, and with no TTY on stdin, the command refuses rather than upload silently.	hermes_cli/main.py:1603
+cli-flags	hermes desktop --build-only	Build the desktop app but do not launch it (used by the installer's --update flow)	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --close-preview	Close the preview pane and exit its fullscreen (out-of-band escape hatch when the pane captured all input)	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --cwd	Initial project directory for Desktop chat sessions (sets HERMES_DESKTOP_CWD)	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --fake-boot	Enable deterministic desktop boot delays for validating startup UI	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --force-build	Force a full rebuild even if the content stamp matches	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --hermes-root	Override the Hermes source root used by Desktop (sets HERMES_DESKTOP_HERMES_ROOT)	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --identity	Certificate name to create/use for --setup-tcc-identity (default: Hermes Local Signing)	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --ignore-existing	Skip the installed Hermes runtime (~/.hermes/hermes-agent) so no local backend starts and Desktop offers connect or install instead. --hermes-root and the bundled runtime still win; a runtime installed during this launch is used.	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --install-apparmor-profile	Linux only: install an AppArmor profile (sudo) that lets the packaged app use Chromium's user-namespace sandbox on hosts with kernel.apparmor_restrict_unprivileged_userns=1 (Ubuntu 23.10+), then exit. Survives rebuilds of the same checkout.	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --local	Show the local-models UI in the desktop app (models pane, quickstart, picker rows)	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --setup-tcc-identity	macOS only: create/import a self-signed code-signing certificate in the login keychain and point desktop.macos_signing_identity at it, then re-sign the packaged app. Makes macOS TCC grants (Full Disk Access, Accessibility, Files and Folders, microphone) survive rebuilds with a certificate-anchored identity. Idempotent — safe to re-run after updates.	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --skip-build	Skip pnpm install/package and launch the existing unpacked app from apps/desktop/release	hermes_cli/main_desktop.py:1697
+cli-flags	hermes desktop --source	Launch via `electron .` against apps/desktop/dist instead of the packaged app	hermes_cli/main_desktop.py:1697
+cli-flags	hermes doctor --ack	Acknowledge a security advisory by ID and exit. After ack, the advisory will no longer trigger startup banners. Run `hermes doctor` first to see active advisories and their IDs.	hermes_cli/main.py:1603
+cli-flags	hermes doctor --fix	Attempt to fix issues automatically	hermes_cli/main.py:1603
+cli-flags	hermes doctor --live	Opt-in: run one bounded, read-only real-call health probe per configured tool backend (Firecrawl/FAL/browser/MCP/TTS/STT) after the static checks. Makes real network calls.	hermes_cli/main.py:1603
+cli-flags	hermes dump --show-keys	Show redacted API key prefixes (first/last 4 chars) instead of just set/not set	hermes_cli/main.py:1603
+cli-flags	hermes egress install --force	Verify and repair the managed copy	hermes_cli/proxy_cli.py:74
+cli-flags	hermes egress setup --from-bitwarden	Treat secrets as managed by Bitwarden — discover provider keys from secrets.bitwarden config instead of the current env. Fails loudly if BW is unreachable rather than silently falling back.	hermes_cli/proxy_cli.py:87
+cli-flags	hermes egress setup --no-bitwarden	Explicitly switch credential_source back to env on re-setup (only meaningful when the previous setup used --from-bitwarden).	hermes_cli/proxy_cli.py:87
+cli-flags	hermes egress setup --no-restart	Do not restart a running daemon after setup; you'll need to run `hermes egress restart` yourself for changes to take effect.	hermes_cli/proxy_cli.py:87
+cli-flags	hermes egress setup --restart	If a daemon is already running, restart it automatically after writing the new config/tokens (non-interactive default on a tty is to ask).	hermes_cli/proxy_cli.py:87
+cli-flags	hermes egress setup --rotate-tokens	Mint fresh proxy tokens for every provider (default is to preserve tokens for providers that already had one — avoids 401-ing already-running sandboxes on re-setup).	hermes_cli/proxy_cli.py:87
+cli-flags	hermes egress setup --tunnel-port	Override the tunnel port (default 9090)	hermes_cli/proxy_cli.py:87
+cli-flags	hermes egress status --show-tokens	Print the proxy tokens (default: redacted prefix only). Beware: tokens may persist in your shell history.	hermes_cli/proxy_cli.py:487
+cli-flags	hermes fallback check --json	Print the results as JSON	hermes_cli/fallback_cmd.py:248
+cli-flags	hermes fallback check --live	Also send one minimal inference request per entry (on that entry's own provider/model)	hermes_cli/fallback_cmd.py:248
+cli-flags	hermes gateway --accept-hooks	Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).	hermes_cli/main.py:1575
+cli-flags	hermes gateway attach --json	Emit one JSON result (default)	hermes_cli/gateway_runtime_cli.py:52
+cli-flags	hermes gateway attach --recover	Discover first; start (or replace an older Hermes's) gateway only when it is not ready	hermes_cli/gateway_runtime_cli.py:52
+cli-flags	hermes gateway attach --start	Start the gateway when none serves this profile	hermes_cli/gateway_runtime_cli.py:52
+cli-flags	hermes gateway attach --timeout	Start deadline in seconds for --start/--recover (default: 60)	hermes_cli/gateway_runtime_cli.py:52
+cli-flags	hermes gateway enroll --connector-url	The connector base/relay URL, e.g. wss://connector.example.com/relay or https://connector.example.com. Also settable via GATEWAY_RELAY_URL / gateway.relay_url in config.yaml.	hermes_cli/main.py:1603
+cli-flags	hermes gateway enroll --gateway-id	A stable id for this gateway instance (kill-switch granularity). Defaults to gw-<hostname>.	hermes_cli/main.py:1603
+cli-flags	hermes gateway enroll --token	The single-use enrollment token from the connector (delivered with your gateway config). Also settable via GATEWAY_RELAY_ENROLL_TOKEN.	hermes_cli/main.py:1603
+cli-flags	hermes gateway enroll --wake-url	Phase 5 §5.2 wake URL: a reachable URL the connector pokes (payload-free GET) to wake this gateway when buffered work arrives while it's idle/suspended, so it reconnects and drains. Persisted as GATEWAY_RELAY_WAKE_URL in ~/.hermes/.env and forwarded at provision. Optional — without it the gateway still drains whenever it next reconnects on its own.	hermes_cli/main.py:1603
+cli-flags	hermes gateway ensure --json	Emit one credential-free JSON result (default)	hermes_cli/gateway_runtime_cli.py:38
+cli-flags	hermes gateway ensure --timeout	Total startup deadline in seconds (default: 60)	hermes_cli/gateway_runtime_cli.py:38
+cli-flags	hermes gateway install --decline	Record that you do not want the gateway service; installs nothing	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --elevated-handoff	--elevated-handoff	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --force	Force reinstall, and install even when the default multiplexer already serves this profile	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --force-unit-path	Repoint a service definition that pins another HERMES_HOME at this one	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --if-missing	Do nothing when a gateway service is already installed	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --no-start-now	Do not start the gateway service after installing	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --no-start-on-login	Do not enable the service to start on login/boot	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --run-as-user	User account the Linux system service should run as	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --start-now	Start the gateway service immediately after installing	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --start-on-login	Enable the service to start automatically on login/boot	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway install --system	Install as a Linux system-level service (starts at boot)	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway migrate --address	With --backends --apply: the old backend on this address (several found: the others still block)	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --apply	With --backends: move this home from the old dashboard/serve backend to the gateway's Webapp on the same address (with --dry-run: print the plan and blockers only)	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --backends	Report serve/dashboard background services and their ownership; changes no service (normal Hermes startup bookkeeping still runs)	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --detach	With --backends --apply or --restore: run outside this process group / systemd cgroup and return at once (follow it with --status)	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --detached-ack	--detached-ack	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --detached-run	--detached-run	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --dry-run	Print the plan and blockers without changing anything	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --expect	With --backends --apply: change nothing (exit 8) unless the backend found now is the one whose expect_token the --dry-run --json plan printed	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --force-interrupt	With --backends --apply: proceed although a turn is running on the old backend (it is interrupted) or a gateway of this home runs outside its service (it is stopped)	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --json	With --backends: machine-readable output (the report, the plan, a run's result, --status)	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --keep-webapp-address	With --backends --apply: retire the old backend but keep the Webapp on its current address	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --multiplex	Converge onto the one host gateway (default)	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --restore	With --backends: undo a finished backend migration from its manifest	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --status	With --backends: state of the last or ongoing backend migration	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate --yes	Apply without confirmation	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate-legacy --dry-run	List what would be removed without doing it	hermes_cli/main.py:1575
+cli-flags	hermes gateway migrate-legacy --yes	Skip the confirmation prompt	hermes_cli/main.py:1575
+cli-flags	hermes gateway restart --all	Kill ALL gateway processes across all profiles before restarting	hermes_cli/main.py:1575
+cli-flags	hermes gateway restart --detach	Without an installed service, start the replacement in the background (as `gateway ensure` does) instead of in this terminal; used by apps that run the restart as a short-lived client	hermes_cli/main.py:1575
+cli-flags	hermes gateway restart --force	Start a separate gateway for this profile even when the default multiplexer already serves it (not recommended: two pollers on one bot token, port conflicts)	hermes_cli/main.py:1575
+cli-flags	hermes gateway restart --platform	--platform	hermes_cli/main.py:1575
+cli-flags	hermes gateway restart --system	Target the Linux system-level gateway service	hermes_cli/main.py:1575
+cli-flags	hermes gateway restart --yes	restart without asking even while sessions are live (turns, cron jobs, background delegations): they are interrupted. Without it the command names the live work and asks y/N (refuses when there is no terminal). --interrupt is the same flag	hermes_cli/main.py:1575
+cli-flags	hermes gateway run --accept-hooks	Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).	hermes_cli/main.py:1575
+cli-flags	hermes gateway run --external-supervisor	Declare that an external process manager owns this foreground gateway. In-chat restarts and updates exit back to that manager instead of spawning a detached replacement. Use this when a launchd/systemd wrapper strips its native environment markers.	hermes_cli/main.py:1575
+cli-flags	hermes gateway run --force	Start a foreground gateway even when a systemd/launchd/s6 service already supervises this profile. Without --force, the command refuses because a second dispatcher escapes the service and can corrupt shared gateway state.	hermes_cli/main.py:1575
+cli-flags	hermes gateway run --idle-exit	--idle-exit	hermes_cli/main.py:1575
+cli-flags	hermes gateway run --no-supervise	Inside the s6-overlay Docker image, normally `gateway run` is automatically redirected to the supervised s6 service (so the gateway gets auto-restart on crash, plus a supervised dashboard if HERMES_DASHBOARD is set). Pass --no-supervise to opt out and get the historical pre-s6 foreground behavior: the gateway is the container's main process and the container exits with the gateway's exit code. No effect outside an s6 container.	hermes_cli/main.py:1575
+cli-flags	hermes gateway run --quiet	Suppress all stderr log output	hermes_cli/main.py:1575
+cli-flags	hermes gateway run --replace	Replace any existing gateway instance (useful for systemd)	hermes_cli/main.py:1575
+cli-flags	hermes gateway run --sessions-only	--sessions-only	hermes_cli/main.py:1575
+cli-flags	hermes gateway run --verbose	Increase stderr log verbosity (-v=INFO, -vv=DEBUG)	hermes_cli/main.py:1575
+cli-flags	hermes gateway service-status --json	Emit one JSON result (default)	hermes_cli/gateway_runtime_cli.py:93
+cli-flags	hermes gateway start --all	Kill ALL stale gateway processes across all profiles before starting	hermes_cli/main.py:1575
+cli-flags	hermes gateway start --force	Start a separate gateway for this profile even when the default multiplexer already serves it (not recommended: two pollers on one bot token, port conflicts)	hermes_cli/main.py:1575
+cli-flags	hermes gateway start --platform	--platform	hermes_cli/main.py:1575
+cli-flags	hermes gateway start --system	Target the Linux system-level gateway service	hermes_cli/main.py:1575
+cli-flags	hermes gateway status --deep	Deep status check	hermes_cli/main.py:1575
+cli-flags	hermes gateway status --full	Show full, untruncated service/log output where supported	hermes_cli/main.py:1575
+cli-flags	hermes gateway status --platform	--platform	hermes_cli/main.py:1575
+cli-flags	hermes gateway status --system	Target the Linux system-level gateway service	hermes_cli/main.py:1575
+cli-flags	hermes gateway stop --all	Stop ALL gateway processes across all profiles	hermes_cli/main.py:1575
+cli-flags	hermes gateway stop --system	Target the Linux system-level gateway service	hermes_cli/main.py:1575
+cli-flags	hermes gateway stop --yes	stop without asking even while sessions are live (turns, cron jobs, background delegations): they are interrupted. Without it the command names the live work and asks y/N (refuses when there is no terminal). --interrupt is the same flag	hermes_cli/main.py:1575
+cli-flags	hermes gateway tickets --json	Emit JSON lines (default)	hermes_cli/gateway_runtime_tickets.py:122
+cli-flags	hermes gateway tickets --probe	Print the protocol version and the ticket purposes; start nothing	hermes_cli/gateway_runtime_tickets.py:122
+cli-flags	hermes gateway tickets --serve	Answer ticket requests on stdin until it closes	hermes_cli/gateway_runtime_tickets.py:122
+cli-flags	hermes gateway uninstall --decline	After uninstalling, record that you do not want the gateway service	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway uninstall --keep-running	Only turn off start at login; leave a running gateway running	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes gateway uninstall --system	Target the Linux system-level gateway service	hermes_cli/gateway_setup_service.py:69
+cli-flags	hermes hooks revoke <command>	The exact command string to revoke (as declared in config.yaml)	hermes_cli/main.py:1603
+cli-flags	hermes hooks test --for-tool	Only fire hooks whose matcher matches this tool name (used for pre_tool_call / post_tool_call)	hermes_cli/main.py:1603
+cli-flags	hermes hooks test --payload-file	Path to a JSON file whose contents are merged into the synthetic payload before execution	hermes_cli/main.py:1603
+cli-flags	hermes hooks test <event>	Hook event name (e.g. pre_tool_call, pre_llm_call, subagent_stop)	hermes_cli/main.py:1603
+cli-flags	hermes import --force	Overwrite existing files without confirmation	hermes_cli/main.py:1603
+cli-flags	hermes import --keep-host	Replace this agent with the backup but keep what its host set up: its Nous Portal sign-in, model/provider, tool-gateway, dashboard and scheduler settings, and NOUS_*/HERMES_* keys. A full backup of this agent is written first (the undo point). For Hermes Cloud agents	hermes_cli/main.py:1603
+cli-flags	hermes import --messaging-off	With --keep-host: every messaging bot the backup runs (Telegram, Discord, ...) arrives switched off, token and settings kept, so the computer it came from keeps answering. Turn each on on the Messaging page. The Desktop transfer passes it; an undo does not	hermes_cli/main.py:1603
+cli-flags	hermes import --routines-paused	With --keep-host: every scheduled job the backup brings arrives paused, so the computer it came from stays the only one running it. Resume each on the Routines page (or hermes cron resume). The Desktop transfer passes it; an undo does not	hermes_cli/main.py:1603
+cli-flags	hermes import <zipfile>	Path to the backup zip file	hermes_cli/main.py:1603
+cli-flags	hermes insights --days	Number of days to analyze (default: 30)	hermes_cli/main_agent_cmds.py:120
+cli-flags	hermes insights --source	Filter by platform (cli, telegram, discord, etc.)	hermes_cli/main_agent_cmds.py:120
+cli-flags	hermes journey --force-color	--force-color	hermes_cli/journey.py:209
+cli-flags	hermes journey --fps	Animation frames per second for --play (default 12).	hermes_cli/journey.py:209
+cli-flags	hermes journey --height	Override render height in rows.	hermes_cli/journey.py:209
+cli-flags	hermes journey --json	Print the raw graph payload as JSON and exit.	hermes_cli/journey.py:209
+cli-flags	hermes journey --no-color	Disable color output.	hermes_cli/journey.py:209
+cli-flags	hermes journey --play	Animate the build-up over time (Ctrl-C to stop).	hermes_cli/journey.py:209
+cli-flags	hermes journey --reveal	Render the timeline built up to this point (0=oldest, 1=now).	hermes_cli/journey.py:209
+cli-flags	hermes journey --width	Override render width in columns.	hermes_cli/journey.py:209
+cli-flags	hermes journey delete --yes	Skip the confirmation prompt.	hermes_cli/journey.py:287
+cli-flags	hermes journey delete <node>	Node id (skill name, or a memory id exactly as `journey list` prints it).	hermes_cli/journey.py:287
+cli-flags	hermes journey edit <node>	Node id (skill name, or a memory id exactly as `journey list` prints it).	hermes_cli/journey.py:306
+cli-flags	hermes journey list --force-color	--force-color	hermes_cli/journey.py:261
+cli-flags	hermes journey list --no-color	--no-color	hermes_cli/journey.py:261
+cli-flags	hermes kanban --board	Board slug to operate on. Defaults to the current board (set via `hermes kanban boards switch <slug>` or the HERMES_KANBAN_BOARD env var). Use `hermes kanban boards list` to see all boards.	hermes_cli/main.py:1603
+cli-flags	hermes kanban archive --rm	Permanently delete already-archived task ids from the board	hermes_cli/main.py:1603
+cli-flags	hermes kanban archive <task_ids>	Task ids to archive (default mode)	hermes_cli/main.py:1603
+cli-flags	hermes kanban assign <profile>	Profile name (or 'none' to unassign)	hermes_cli/main.py:1603
+cli-flags	hermes kanban assign <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban assignees --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban attach --author	uploaded_by label (default: $HERMES_PROFILE or 'user')	hermes_cli/main.py:1603
+cli-flags	hermes kanban attach --content-type	MIME type (default: guessed from the file extension)	hermes_cli/main.py:1603
+cli-flags	hermes kanban attach --name	Stored filename (default: the source file's basename)	hermes_cli/main.py:1603
+cli-flags	hermes kanban attach <path>	Path to the local file to attach	hermes_cli/main.py:1603
+cli-flags	hermes kanban attach <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban attach-rm <attachment_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban attachments --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban attachments <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban block --ids	Additional task ids to block with the same reason (bulk mode)	hermes_cli/main.py:1603
+cli-flags	hermes kanban block --kind	Typed block reason. 'dependency' waits in todo (auto-promoted when parents finish, no human); 'needs_input'/'capability' go to blocked for a human; 'transient' marks a maybe-flaky failure. Repeated same-kind re-blocks after unblock route the task to triage to break unblock loops. Omit for a generic block.	hermes_cli/main.py:1603
+cli-flags	hermes kanban block <reason>	Reason (also appended as a comment)	hermes_cli/main.py:1603
+cli-flags	hermes kanban block <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban boards create --color	Optional hex color (e.g. '#8b5cf6') for the dashboard	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards create --default-workdir	Default workspace path for tasks created on this board	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards create --description	Optional description	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards create --icon	Optional emoji or single-character icon for the dashboard	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards create --name	Human-readable display name (defaults to Title Case of slug)	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards create --switch	Switch to the new board after creating it	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards create <slug>	Board slug (kebab-case, e.g. atm10-server)	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards export --include-logs	Include per-task worker logs	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards export --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards export --no-attachments	Skip attachment files, keeping the archive small	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards export --output	Archive path (default: ./<slug>.tar.gz)	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards export <slug>	Board to export (default: the current board)	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards import --as	Slug for the imported board (default: from the archive)	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards import --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards import --switch	Switch to the imported board afterwards	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards import <archive>	Path to the .tar.gz archive	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards list --all	Include archived boards too	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards list --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards rename <name>	New display name	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards rename <slug>		hermes_cli/main.py:1603
+cli-flags	hermes kanban boards rm --delete	Hard-delete the board directory instead of archiving it. Default is to move it to boards/_archived/ so it's recoverable.	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards rm <slug>		hermes_cli/main.py:1603
+cli-flags	hermes kanban boards set-default-workdir <path>	Absolute path to use as default workdir. Omit to clear.	hermes_cli/main.py:1603
+cli-flags	hermes kanban boards set-default-workdir <slug>		hermes_cli/main.py:1603
+cli-flags	hermes kanban boards switch <slug>		hermes_cli/main.py:1603
+cli-flags	hermes kanban claim --ttl	Claim TTL in seconds (default: 900)	hermes_cli/main.py:1603
+cli-flags	hermes kanban claim <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban comment --author	Author name (default: $HERMES_PROFILE or 'user')	hermes_cli/main.py:1603
+cli-flags	hermes kanban comment --max-len	Trim the stored comment body to this many characters	hermes_cli/main.py:1603
+cli-flags	hermes kanban comment <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban comment <text>	Comment body	hermes_cli/main.py:1603
+cli-flags	hermes kanban complete --force	Override the live-claim guard: complete a running, claimed task even without owning its run (closes the worker's run).	hermes_cli/main.py:1603
+cli-flags	hermes kanban complete --metadata	"JSON dict of structured facts (e.g. '{""changed_files"": [...], ""tests_run"": 12}'). Stored on the closing run."	hermes_cli/main.py:1603
+cli-flags	hermes kanban complete --result	Result summary	hermes_cli/main.py:1603
+cli-flags	hermes kanban complete --summary	Structured handoff summary for downstream tasks. Falls back to --result if omitted.	hermes_cli/main.py:1603
+cli-flags	hermes kanban complete <task_ids>	One or more task ids (only --result applies to all of them)	hermes_cli/main.py:1603
+cli-flags	hermes kanban context <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban create --assignee	Profile name to assign	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --body	Optional opening post	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --body-file	Read the opening post from a file ('-' = stdin), so bodies with embedded newlines or flag-like lines survive shell quoting. Mutually exclusive with --body.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --branch	Branch name for worktree tasks, e.g. wt/t6-wire	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --completion-contract	local-only (default), OWNER/REPO for publication, or exact GitHub PR URL; required CI gates done.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --created-by	Author name recorded on the task (default: user)	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --goal	Run the worker in a goal loop: after each turn a judge checks the response against the card title/body and, if not done, the worker keeps going in the same session until the judge agrees it's complete (or the turn budget runs out, which blocks the card for review). Best for open-ended cards one shot rarely finishes.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --goal-max-turns	Turn budget for --goal workers (default 20). Ignored without --goal.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --idempotency-key	Dedup key. If a non-archived task with this key exists, its id is returned instead of creating a duplicate.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --initial-status	Initial card status. Use 'blocked' for cards that require immediate human ops (R3 gate) to skip the brief running-to-blocked transition.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --json	Emit JSON output	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --max-retries	Per-task override for the consecutive-failure circuit breaker. Trip on the Nth failure — e.g. --max-retries 1 blocks on the first failure (no retries), --max-retries 3 allows two retries. Omit to use the dispatcher's kanban.failure_limit config (default 2).	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --max-runtime	Per-task runtime cap. Accepts seconds (300) or durations (90s, 30m, 2h, 1d). When exceeded, the dispatcher SIGTERMs (then SIGKILLs) the worker and re-queues the task.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --model	Pin the worker to this model (passed as -m <model>) without changing the profile's configured model. Combine with --provider when the model belongs to a different backend than the profile's default.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --parent	Parent task id (repeatable)	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --priority	Priority tiebreaker	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --project	Link to a project (id or slug). Anchors the task's worktree under the project's primary repo with a deterministic branch. See `hermes project list`.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --provider	Provider the --model belongs to (passed as --provider <name> to the worker). Requires --model.	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --skill	Skill to force-load into the worker (repeatable). The kanban lifecycle is already injected automatically. Example: --skill translation --skill github-code-review	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --tenant	Tenant namespace	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --triage	Park in triage — a specifier will flesh out the spec and promote to todo	hermes_cli/main.py:1603
+cli-flags	hermes kanban create --workspace	scratch | worktree | worktree:<path> | dir:<path> (default: scratch; an explicit 'scratch' also opts out of a project-scoped board's project)	hermes_cli/main.py:1603
+cli-flags	hermes kanban create <title>	Task title	hermes_cli/main.py:1603
+cli-flags	hermes kanban daemon --failure-limit	--failure-limit	hermes_cli/main.py:1603
+cli-flags	hermes kanban daemon --force	--force	hermes_cli/main.py:1603
+cli-flags	hermes kanban daemon --interval	Seconds between dispatch ticks (default: 60)	hermes_cli/main.py:1603
+cli-flags	hermes kanban daemon --max	Cap number of spawns per tick	hermes_cli/main.py:1603
+cli-flags	hermes kanban daemon --pidfile	Write the daemon's PID to this file on start	hermes_cli/main.py:1603
+cli-flags	hermes kanban daemon --verbose	Log each tick's outcome to stdout	hermes_cli/main.py:1603
+cli-flags	hermes kanban decompose --all	Decompose every task currently in the triage column	hermes_cli/main.py:1603
+cli-flags	hermes kanban decompose --author	Author name recorded on the audit comment (default: $HERMES_PROFILE or 'decomposer')	hermes_cli/main.py:1603
+cli-flags	hermes kanban decompose --json	Emit one JSON object per task on stdout	hermes_cli/main.py:1603
+cli-flags	hermes kanban decompose --tenant	When used with --all, restrict the sweep to this tenant	hermes_cli/main.py:1603
+cli-flags	hermes kanban decompose <task_id>	Task id to decompose (required unless --all is given)	hermes_cli/main.py:1603
+cli-flags	hermes kanban diagnostics --json	Emit JSON (structured) instead of the default human table	hermes_cli/main.py:1603
+cli-flags	hermes kanban diagnostics --severity	Only show diagnostics at or above this severity	hermes_cli/main.py:1603
+cli-flags	hermes kanban diagnostics --task	Only show diagnostics for one task id	hermes_cli/main.py:1603
+cli-flags	hermes kanban dispatch --dry-run	Don't actually spawn processes; just print what would happen	hermes_cli/main.py:1603
+cli-flags	hermes kanban dispatch --failure-limit	Auto-block a task after this many consecutive non-success attempts (spawn_failed, timed_out, or crashed; default: 2)	hermes_cli/main.py:1603
+cli-flags	hermes kanban dispatch --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban dispatch --max	Cap number of spawns this pass	hermes_cli/main.py:1603
+cli-flags	hermes kanban edit --body	Replace the task body	hermes_cli/main.py:1603
+cli-flags	hermes kanban edit --metadata	JSON dict of structured facts to store on the latest completed run.	hermes_cli/main.py:1603
+cli-flags	hermes kanban edit --priority	Replace the task priority	hermes_cli/main.py:1603
+cli-flags	hermes kanban edit --result	Backfilled task result text for a done task	hermes_cli/main.py:1603
+cli-flags	hermes kanban edit --summary	Structured handoff summary. Falls back to --result if omitted.	hermes_cli/main.py:1603
+cli-flags	hermes kanban edit --title	Replace the task title	hermes_cli/main.py:1603
+cli-flags	hermes kanban edit <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban gc --event-retention-days	Delete task_events older than N days for terminal tasks (default: 30; 0 disables)	hermes_cli/main.py:1603
+cli-flags	hermes kanban gc --log-retention-days	Delete worker log files older than N days (default: 30; 0 disables)	hermes_cli/main.py:1603
+cli-flags	hermes kanban heartbeat --note	Optional short note attached to the heartbeat event	hermes_cli/main.py:1603
+cli-flags	hermes kanban heartbeat <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban link <child_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban link <parent_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban list --archived	Include archived tasks	hermes_cli/main.py:1603
+cli-flags	hermes kanban list --assignee	--assignee	hermes_cli/main.py:1603
+cli-flags	hermes kanban list --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban list --mine	Filter by $HERMES_PROFILE as assignee	hermes_cli/main.py:1603
+cli-flags	hermes kanban list --session	Filter by originating chat/agent session id (set on tasks created from inside an ACP loop)	hermes_cli/main.py:1603
+cli-flags	hermes kanban list --sort	Sort order for listed tasks (default: priority)	hermes_cli/main.py:1603
+cli-flags	hermes kanban list --status	--status	hermes_cli/main.py:1603
+cli-flags	hermes kanban list --step-key	Restrict to tasks with this current_step_key	hermes_cli/main.py:1603
+cli-flags	hermes kanban list --tenant	--tenant	hermes_cli/main.py:1603
+cli-flags	hermes kanban list --workflow-template-id	Restrict to tasks with this workflow_template_id	hermes_cli/main.py:1603
+cli-flags	hermes kanban log --tail	Only print the last N bytes	hermes_cli/main.py:1603
+cli-flags	hermes kanban log <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-list --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-list <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --chat-id	--chat-id	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --chat-type	Originating source chat_type, recorded so the active-wake delivery modes resolve the operator's real session. Omit to leave an existing sub unchanged (new subs default to 'dm').	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --delivery-mode	How the kanban-notifier reacts to terminal events for this subscription: 'notify' (passive message only; default), 'notify+wake' (message AND wake the destination gateway agent so it reads the full board context and replies in its own voice), or 'wake' (wake the agent only, no passive message). Omit to leave an existing subscription's mode unchanged (new subs default to 'notify').	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --guild-id	Discord guild ID, used for multiplex profile routing.	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --notifier-profile	Profile gateway that owns/delivers this subscription (default: active profile)	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --parent-chat-id	Parent channel ID for a thread or forum post, used for multiplex profile routing.	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --platform	--platform	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --thread-id	--thread-id	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --user-id	--user-id	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe --user-id-alt	--user-id-alt	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-subscribe <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-unsubscribe --chat-id	--chat-id	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-unsubscribe --platform	--platform	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-unsubscribe --thread-id	--thread-id	hermes_cli/main.py:1603
+cli-flags	hermes kanban notify-unsubscribe <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban promote --dry-run	Validate the promotion without mutating state	hermes_cli/main.py:1603
+cli-flags	hermes kanban promote --ids	Additional task ids to promote with the same reason (bulk mode)	hermes_cli/main.py:1603
+cli-flags	hermes kanban promote --json	Emit machine-readable JSON result	hermes_cli/main.py:1603
+cli-flags	hermes kanban promote <reason>	Audit-trail reason (recorded on the task_events row)	hermes_cli/main.py:1603
+cli-flags	hermes kanban promote <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban reassign --reason	Human-readable reason (recorded on the reclaimed event)	hermes_cli/main.py:1603
+cli-flags	hermes kanban reassign --reclaim	Release any active claim before reassigning (required if task is running)	hermes_cli/main.py:1603
+cli-flags	hermes kanban reassign <profile>	New profile name (or 'none' to unassign)	hermes_cli/main.py:1603
+cli-flags	hermes kanban reassign <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban reclaim --reason	Human-readable reason (recorded on the reclaimed event)	hermes_cli/main.py:1603
+cli-flags	hermes kanban reclaim <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban reopen-review --reason	Optional reason/note — recorded as a comment before reopening. Quote multi-word reasons.	hermes_cli/main.py:1603
+cli-flags	hermes kanban reopen-review <task_ids>		hermes_cli/main.py:1603
+cli-flags	hermes kanban repair --json	Emit the repair report as JSON	hermes_cli/main.py:1603
+cli-flags	hermes kanban request-changes <reason>	Concrete changes required before re-review	hermes_cli/main.py:1603
+cli-flags	hermes kanban request-changes <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban request-review --force	Override the live-claim guard: move a running, claimed task to review even without owning its run (clears the worker's claim).	hermes_cli/main.py:1603
+cli-flags	hermes kanban request-review --metadata	JSON object with structured reviewer handoff facts.	hermes_cli/main.py:1603
+cli-flags	hermes kanban request-review --reviewer	Optional reviewer profile; reassigns the task before review dispatch.	hermes_cli/main.py:1603
+cli-flags	hermes kanban request-review --summary	What was implemented and how it was verified — shown to the reviewer.	hermes_cli/main.py:1603
+cli-flags	hermes kanban request-review <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban runs --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban runs --state-name	With --state-type: keep runs whose column equals this value	hermes_cli/main.py:1603
+cli-flags	hermes kanban runs --state-type	With --state-name: filter runs by task_runs column	hermes_cli/main.py:1603
+cli-flags	hermes kanban runs <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban schedule --ids	Additional task ids to schedule with the same reason (bulk mode)	hermes_cli/main.py:1603
+cli-flags	hermes kanban schedule --until	Wake deadline (ISO8601, e.g. 2026-10-14T09:30+03:00); the dispatcher auto-promotes the task when it passes. No offset = the configured Hermes timezone.	hermes_cli/main.py:1603
+cli-flags	hermes kanban schedule <reason>	Reason/timing note (also appended as a comment)	hermes_cli/main.py:1603
+cli-flags	hermes kanban schedule <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban set-model --provider	Provider the model belongs to (worker is spawned with --provider <name>). Cleared together with the model.	hermes_cli/main.py:1603
+cli-flags	hermes kanban set-model <model>	Model to pin the worker to (or 'none' to clear the override)	hermes_cli/main.py:1603
+cli-flags	hermes kanban set-model <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban show --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban show --state-name	With --state-type: keep runs whose column equals this value	hermes_cli/main.py:1603
+cli-flags	hermes kanban show --state-type	With --state-name: filter listed runs by task_runs column	hermes_cli/main.py:1603
+cli-flags	hermes kanban show <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban specify --all	Specify every task currently in the triage column	hermes_cli/main.py:1603
+cli-flags	hermes kanban specify --author	Author name recorded on the audit comment (default: $HERMES_PROFILE or 'specifier')	hermes_cli/main.py:1603
+cli-flags	hermes kanban specify --json	Emit one JSON object per task on stdout	hermes_cli/main.py:1603
+cli-flags	hermes kanban specify --tenant	When used with --all, restrict the sweep to this tenant	hermes_cli/main.py:1603
+cli-flags	hermes kanban specify <task_id>	Task id to specify (required unless --all is given)	hermes_cli/main.py:1603
+cli-flags	hermes kanban stats --json	--json	hermes_cli/main.py:1603
+cli-flags	hermes kanban swarm --created-by	Creator/anchor profile	hermes_cli/main.py:1603
+cli-flags	hermes kanban swarm --idempotency-key	Dedup key for the root card	hermes_cli/main.py:1603
+cli-flags	hermes kanban swarm --json	Emit JSON output	hermes_cli/main.py:1603
+cli-flags	hermes kanban swarm --priority	Priority tiebreaker	hermes_cli/main.py:1603
+cli-flags	hermes kanban swarm --synthesizer	Synthesizer/writer profile	hermes_cli/main.py:1603
+cli-flags	hermes kanban swarm --tenant	Tenant namespace	hermes_cli/main.py:1603
+cli-flags	hermes kanban swarm --verifier	Verifier profile	hermes_cli/main.py:1603
+cli-flags	hermes kanban swarm --worker	Parallel worker card (repeatable)	hermes_cli/main.py:1603
+cli-flags	hermes kanban swarm <goal>	Swarm goal / final outcome	hermes_cli/main.py:1603
+cli-flags	hermes kanban tail --interval	--interval	hermes_cli/main.py:1603
+cli-flags	hermes kanban tail <task_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban unblock --reason	Optional reason/note — recorded as a comment before unblocking. Quote multi-word reasons.	hermes_cli/main.py:1603
+cli-flags	hermes kanban unblock <task_ids>		hermes_cli/main.py:1603
+cli-flags	hermes kanban unlink <child_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban unlink <parent_id>		hermes_cli/main.py:1603
+cli-flags	hermes kanban watch --assignee	Only show events for tasks assigned to this profile	hermes_cli/main.py:1603
+cli-flags	hermes kanban watch --interval	Poll interval in seconds (default: 0.5)	hermes_cli/main.py:1603
+cli-flags	hermes kanban watch --kinds	Comma-separated event kinds to include (e.g. 'completed,blocked,gave_up,crashed,timed_out')	hermes_cli/main.py:1603
+cli-flags	hermes kanban watch --tenant	Only show events from tasks in this tenant	hermes_cli/main.py:1603
+cli-flags	hermes login --ca-bundle	Path to CA bundle PEM file for TLS verification	hermes_cli/main.py:1603
+cli-flags	hermes login --client-id	OAuth client id to use (default: hermes-cli)	hermes_cli/main.py:1603
+cli-flags	hermes login --inference-url	Inference API base URL (default: production inference API)	hermes_cli/main.py:1603
+cli-flags	hermes login --insecure	Disable TLS verification (testing only)	hermes_cli/main.py:1603
+cli-flags	hermes login --no-browser	Do not attempt to open the browser automatically	hermes_cli/main.py:1603
+cli-flags	hermes login --portal-url	Portal base URL (default: production portal)	hermes_cli/main.py:1603
+cli-flags	hermes login --provider	(deprecated) Provider name; ignored — see `hermes model`	hermes_cli/main.py:1603
+cli-flags	hermes login --scope	OAuth scope to request	hermes_cli/main.py:1603
+cli-flags	hermes login --timeout	HTTP request timeout in seconds (default: 15)	hermes_cli/main.py:1603
+cli-flags	hermes logout --provider	Provider to log out from (default: active provider)	hermes_cli/main.py:1603
+cli-flags	hermes logs --component	Filter by component: gateway, agent, tools, cli, cron, gui	hermes_cli/main.py:2445
+cli-flags	hermes logs --follow	Follow the log in real time (like tail -f)	hermes_cli/main.py:2445
+cli-flags	hermes logs --level	Minimum log level to show (DEBUG, INFO, WARNING, ERROR)	hermes_cli/main.py:2445
+cli-flags	hermes logs --lines	Number of lines to show (default: 50)	hermes_cli/main.py:2445
+cli-flags	hermes logs --session	Filter lines containing this session ID substring	hermes_cli/main.py:2445
+cli-flags	hermes logs --since	Show lines since TIME ago (e.g. 1h, 30m, 2d)	hermes_cli/main.py:2445
+cli-flags	hermes logs <log_name>	Log to view: agent (default), errors, gateway, gui, desktop, update, handoff, or 'list' to show available files	hermes_cli/main.py:2445
+cli-flags	hermes lsp install <server>	Server id (e.g. pyright, gopls)	agent/lsp/cli.py:48
+cli-flags	hermes lsp install-all --include-manual	Even attempt servers marked manual-install (best effort)	agent/lsp/cli.py:48
+cli-flags	hermes lsp list --installed-only	Only show servers whose binary is currently available	agent/lsp/cli.py:48
+cli-flags	hermes lsp status --json	Emit machine-readable JSON	agent/lsp/cli.py:48
+cli-flags	hermes lsp which <server>	Server id	agent/lsp/cli.py:48
+cli-flags	hermes mcp add --args	Arguments for stdio command	hermes_cli/main.py:1603
+cli-flags	hermes mcp add --auth	Auth method	hermes_cli/main.py:1603
+cli-flags	hermes mcp add --command	Stdio command (e.g. npx)	hermes_cli/main.py:1603
+cli-flags	hermes mcp add --env	Environment variables for stdio servers (KEY=VALUE)	hermes_cli/main.py:1603
+cli-flags	hermes mcp add --preset	Known MCP preset name	hermes_cli/main.py:1603
+cli-flags	hermes mcp add --url	HTTP/SSE endpoint URL	hermes_cli/main.py:1603
+cli-flags	hermes mcp add <name>	Server name (used as config key)	hermes_cli/main.py:1603
+cli-flags	hermes mcp add <target>	Endpoint URL or `-- <cmd> [args...]`	hermes_cli/main.py:1603
+cli-flags	hermes mcp configure <name>	Server name to configure	hermes_cli/main.py:1603
+cli-flags	hermes mcp disable <name>	Server name to disable	hermes_cli/main.py:1603
+cli-flags	hermes mcp enable <name>	Server name to enable	hermes_cli/main.py:1603
+cli-flags	hermes mcp get --json	Output machine-readable JSON	hermes_cli/main.py:1603
+cli-flags	hermes mcp get --probe	Connect live and list tools	hermes_cli/main.py:1603
+cli-flags	hermes mcp get <name>	Server name to inspect	hermes_cli/main.py:1603
+cli-flags	hermes mcp list --json	Output machine-readable JSON	hermes_cli/main.py:1603
+cli-flags	hermes mcp login --all	Authenticate every OAuth server in config	hermes_cli/main.py:1603
+cli-flags	hermes mcp login --flow	OAuth flow: browser PKCE or RFC 8628 device code	hermes_cli/main.py:1603
+cli-flags	hermes mcp login <name>	Server name to authenticate (omit with --all)	hermes_cli/main.py:1603
+cli-flags	hermes mcp logout --all	Clear stored tokens for every server	hermes_cli/main.py:1603
+cli-flags	hermes mcp logout <name>	Server name to sign out (omit with --all)	hermes_cli/main.py:1603
+cli-flags	hermes mcp remove <name>	Server name to remove	hermes_cli/main.py:1603
+cli-flags	hermes mcp test <name>	Server name to test	hermes_cli/main.py:1603
+cli-flags	hermes memory reset --target	Which store to reset: 'all' (default), 'memory', or 'user'	hermes_cli/main_agent_cmds.py:60
+cli-flags	hermes memory reset --yes	Skip confirmation prompt	hermes_cli/main_agent_cmds.py:60
+cli-flags	hermes memory setup <provider>	Provider to configure directly (e.g. honcho), skipping the picker	hermes_cli/main_agent_cmds.py:60
+cli-flags	hermes migrate claude-code --dry-run	Preview only	hermes_cli/migrate.py:35
+cli-flags	hermes migrate claude-code --overwrite	Replace existing items on name conflicts	hermes_cli/migrate.py:35
+cli-flags	hermes migrate claude-code --source	Where the agent's setup (or, for Grok Bot, its export file) is	hermes_cli/migrate.py:35
+cli-flags	hermes migrate claude-code --yes	Skip the confirmation prompt	hermes_cli/migrate.py:35
+cli-flags	hermes migrate codex --dry-run	Preview only	hermes_cli/migrate.py:35
+cli-flags	hermes migrate codex --overwrite	Replace existing items on name conflicts	hermes_cli/migrate.py:35
+cli-flags	hermes migrate codex --source	Where the agent's setup (or, for Grok Bot, its export file) is	hermes_cli/migrate.py:35
+cli-flags	hermes migrate codex --yes	Skip the confirmation prompt	hermes_cli/migrate.py:35
+cli-flags	hermes migrate cursor --dry-run	Preview only	hermes_cli/migrate.py:35
+cli-flags	hermes migrate cursor --overwrite	Replace existing items on name conflicts	hermes_cli/migrate.py:35
+cli-flags	hermes migrate cursor --source	Where the agent's setup (or, for Grok Bot, its export file) is	hermes_cli/migrate.py:35
+cli-flags	hermes migrate cursor --yes	Skip the confirmation prompt	hermes_cli/migrate.py:35
+cli-flags	hermes migrate grok-bot --activate-routines	Create the imported cron jobs running instead of paused	hermes_cli/migrate.py:35
+cli-flags	hermes migrate grok-bot --bot	Only this Bot or agent, by name (repeatable)	hermes_cli/migrate.py:35
+cli-flags	hermes migrate grok-bot --dry-run	Preview only	hermes_cli/migrate.py:35
+cli-flags	hermes migrate grok-bot --overwrite	Replace existing items on name conflicts	hermes_cli/migrate.py:35
+cli-flags	hermes migrate grok-bot --source	Where the agent's setup (or, for Grok Bot, its export file) is	hermes_cli/migrate.py:35
+cli-flags	hermes migrate grok-bot --yes	Skip the confirmation prompt	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openbot --activate-routines	Create the imported cron jobs running instead of paused	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openbot --bot	Only this Bot or agent, by name (repeatable)	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openbot --dry-run	Preview only	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openbot --overwrite	Replace existing items on name conflicts	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openbot --source	Where the agent's setup (or, for Grok Bot, its export file) is	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openbot --yes	Skip the confirmation prompt	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openclaw --dry-run	Preview only	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openclaw --migrate-secrets	Also import OpenClaw's allowlisted API keys and bot tokens	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openclaw --overwrite	Replace existing items on name conflicts	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openclaw --source	Where the agent's setup (or, for Grok Bot, its export file) is	hermes_cli/migrate.py:35
+cli-flags	hermes migrate openclaw --yes	Skip the confirmation prompt	hermes_cli/migrate.py:35
+cli-flags	hermes migrate relay --all-profiles	Migrate the default home and every named profile (what `hermes update` does)	hermes_cli/subcommands/migrate.py:74
+cli-flags	hermes migrate relay --no-validate	Skip activating the generated file through Relay's validator before writing it	hermes_cli/subcommands/migrate.py:74
+cli-flags	hermes migrate xai --apply	Rewrite config.yaml in-place (default: dry-run, no writes)	hermes_cli/migrate.py:53
+cli-flags	hermes migrate xai --no-backup	Skip the timestamped backup of config.yaml when applying	hermes_cli/migrate.py:53
+cli-flags	hermes moa configure <name>	Preset name to create or update	hermes_cli/moa_cmd.py:184
+cli-flags	hermes moa delete <name>	Preset name to delete	hermes_cli/moa_cmd.py:184
+cli-flags	hermes model --ca-bundle	Path to CA bundle PEM file for Nous TLS verification	hermes_cli/main.py:1638
+cli-flags	hermes model --client-id	OAuth client id to use for Nous login (default: hermes-cli)	hermes_cli/main.py:1638
+cli-flags	hermes model --inference-url	Inference API base URL for Nous login (default: production inference API)	hermes_cli/main.py:1638
+cli-flags	hermes model --insecure	Disable TLS verification for Nous login (testing only)	hermes_cli/main.py:1638
+cli-flags	hermes model --no-browser	Do not attempt to open the browser automatically during Nous login	hermes_cli/main.py:1638
+cli-flags	hermes model --portal-url	Portal base URL for Nous login (default: production portal)	hermes_cli/main.py:1638
+cli-flags	hermes model --refresh	Wipe the model picker disk cache and re-fetch every provider's live /v1/models list.	hermes_cli/main.py:1638
+cli-flags	hermes model --scope	OAuth scope to request for Nous login	hermes_cli/main.py:1638
+cli-flags	hermes model --timeout	HTTP request timeout in seconds for Nous login (default: 15)	hermes_cli/main.py:1638
+cli-flags	hermes pairing approve <code>	Request ID from 'pairing list', or the code the bot DM'd the user	hermes_cli/main.py:1603
+cli-flags	hermes pairing approve <platform>	Platform name (telegram, discord, slack, whatsapp)	hermes_cli/main.py:1603
+cli-flags	hermes pairing revoke <platform>	Platform name	hermes_cli/main.py:1603
+cli-flags	hermes pairing revoke <user_id>	User ID to revoke	hermes_cli/main.py:1603
+cli-flags	hermes pause --reason	Optional reason stored in the sentinel and shown to users	hermes_cli/subcommands/pause.py:14
+cli-flags	hermes peer add --key	The peer's API_SERVER_KEY (stored in ~/.hermes/.env)	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer add --note	Optional description	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer add --url	Peer gateway base URL, e.g. http://spark.lan:8377	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer add <name>	Peer name (lowercase slug, e.g. spark, homelab)	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer dm --json	Emit a JSON result	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer dm <message>	Message text (or stdin)	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer dm <target>	<peer> or <peer>/<agent> (named profile on a multiplexed peer)	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer remove <name>	Peer name	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer run --idempotency-key	Stable retry key (generated when omitted)	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer run --json	Emit a JSON result	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer run <message>	Message text (or stdin)	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer run <target>	<peer> or <peer>/<agent> (named profile on a multiplexed peer)	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer status --json	Emit a JSON result	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer status <run_id>	Run ID returned by 'hermes peer run'	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer status <target>	<peer> or <peer>/<agent> (named profile on a multiplexed peer)	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer stop --json	Emit a JSON result	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer stop <run_id>	Run ID returned by 'hermes peer run'	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes peer stop <target>	<peer> or <peer>/<agent> (named profile on a multiplexed peer)	hermes_cli/subcommands/peer.py:461
+cli-flags	hermes pets install --force	Re-download even if present	hermes_cli/pets.py:55
+cli-flags	hermes pets install --select	Make it the active pet	hermes_cli/pets.py:55
+cli-flags	hermes pets install <slug>	Pet slug (e.g. boba)	hermes_cli/pets.py:55
+cli-flags	hermes pets list --installed	Only show installed pets	hermes_cli/pets.py:15
+cli-flags	hermes pets list --limit	Max rows (0 = all)	hermes_cli/pets.py:15
+cli-flags	hermes pets list <query>	Filter by slug/name substring	hermes_cli/pets.py:15
+cli-flags	hermes pets remove <slug>	Pet slug	hermes_cli/pets.py:76
+cli-flags	hermes pets scale <factor>	Scale factor, e.g. 0.5 (clamped 0.1–3.0)	hermes_cli/pets.py:116
+cli-flags	hermes pets select <slug>	Pet slug (omit for picker)	hermes_cli/pets.py:87
+cli-flags	hermes pets show --cycle	Cycle through all states	hermes_cli/pets.py:126
+cli-flags	hermes pets show --mode	Override render mode (kitty/iterm/sixel/unicode/auto)	hermes_cli/pets.py:126
+cli-flags	hermes pets show --once	Play once instead of looping	hermes_cli/pets.py:126
+cli-flags	hermes pets show --scale	Override scale (0 = config)	hermes_cli/pets.py:126
+cli-flags	hermes pets show --state	Single state: idle/run/review/failed/wave/jump	hermes_cli/pets.py:126
+cli-flags	hermes pets show <slug>	Pet slug (default: active)	hermes_cli/pets.py:126
+cli-flags	hermes plugins adopt <name>	Self-cloned plugin directory name	hermes_cli/main.py:1603
+cli-flags	hermes plugins auto-update <state>	Omit to show the current setting	hermes_cli/main.py:1603
+cli-flags	hermes plugins capabilities <name>	Plugin id to inspect (omit to list all plugins with capabilities)	hermes_cli/main.py:1603
+cli-flags	hermes plugins check-updates --json	Print machine-readable JSON (the receipt-section shape)	hermes_cli/main.py:1603
+cli-flags	hermes plugins config <name>	Plugin name or key to configure	hermes_cli/main.py:1603
+cli-flags	hermes plugins disable <name>	Plugin name to disable	hermes_cli/main.py:1603
+cli-flags	hermes plugins doctor --ci	Exit non-zero when validation reports an error	hermes_cli/main.py:1603
+cli-flags	hermes plugins doctor <target>	Plugin path or installed plugin id (default: current directory)	hermes_cli/main.py:1603
+cli-flags	hermes plugins enable --allow-tool-override	Grant this plugin permission to replace built-in tools (e.g. shell_exec, write_file). Skips the confirmation prompt.	hermes_cli/main.py:1603
+cli-flags	hermes plugins enable --no-allow-tool-override	Enable without granting built-in tool override (skip prompt).	hermes_cli/main.py:1603
+cli-flags	hermes plugins enable <name>	Plugin name to enable	hermes_cli/main.py:1603
+cli-flags	hermes plugins idle-tasks --pause	Stop running TASK until resumed	hermes_cli/main.py:1603
+cli-flags	hermes plugins idle-tasks --resume	Resume a paused TASK	hermes_cli/main.py:1603
+cli-flags	hermes plugins idle-tasks <name>	Plugin id (required with --pause/--resume)	hermes_cli/main.py:1603
+cli-flags	hermes plugins install --allow-removed	DANGEROUS: bypass the catalog removed-plugin blocklist check	hermes_cli/main.py:1603
+cli-flags	hermes plugins install --enable	Auto-enable the plugin after install (skip confirmation prompt)	hermes_cli/main.py:1603
+cli-flags	hermes plugins install --force	Reinstall over an existing plugin (from the same source, your untracked files are kept)	hermes_cli/main.py:1603
+cli-flags	hermes plugins install --no-deps	Download without dependency consent and leave disabled; cannot replace an active plugin	hermes_cli/main.py:1603
+cli-flags	hermes plugins install --no-enable	Install disabled (skip confirmation prompt); enable later with `hermes plugins enable <name>`	hermes_cli/main.py:1603
+cli-flags	hermes plugins install --ref	Install exactly one immutable 40-character Git commit SHA	hermes_cli/main.py:1603
+cli-flags	hermes plugins install --yes-deps	Answer the Python dependency consent question yourself, so non-interactive installs (SSH automation, CI, Docker entrypoints) finish in one run instead of being refused	hermes_cli/main.py:1603
+cli-flags	hermes plugins install <identifier>	Bare plugin catalog entry name (see `hermes plugins search`), Git URL, or owner/repo shorthand (e.g. anpicasso/hermes-plugin-chrome-profiles)	hermes_cli/main.py:1603
+cli-flags	hermes plugins list --enabled	Show only enabled plugins	hermes_cli/main.py:1603
+cli-flags	hermes plugins list --json	Print machine-readable JSON	hermes_cli/main.py:1603
+cli-flags	hermes plugins list --no-bundled	Hide bundled plugins	hermes_cli/main.py:1603
+cli-flags	hermes plugins list --plain	Print compact plain-text output instead of a Rich table	hermes_cli/main.py:1603
+cli-flags	hermes plugins list --user	Show only user-installed plugins (including git plugins)	hermes_cli/main.py:1603
+cli-flags	hermes plugins pack export --enabled-only	Only include plugins currently in plugins.enabled	hermes_cli/main.py:1603
+cli-flags	hermes plugins pack export --name	Pack name to embed in the exported YAML	hermes_cli/main.py:1603
+cli-flags	hermes plugins pack install --force	Reinstall plugins that already exist	hermes_cli/main.py:1603
+cli-flags	hermes plugins pack install <source>	Path to a hermes-pack.yaml file, or an https:// URL	hermes_cli/main.py:1603
+cli-flags	hermes plugins pack show <source>	Path to a hermes-pack.yaml file, or an https:// URL	hermes_cli/main.py:1603
+cli-flags	hermes plugins remove <name>	Plugin directory name to remove	hermes_cli/main.py:1603
+cli-flags	hermes plugins search --json	Print machine-readable JSON	hermes_cli/main.py:1603
+cli-flags	hermes plugins search <term>	Query matched against entry names, descriptions and declared tools (omit to list the whole catalog)	hermes_cli/main.py:1603
+cli-flags	hermes plugins show <name>	Plugin name or key to show	hermes_cli/main.py:1603
+cli-flags	hermes plugins trust-update-url <name>	Plugin name	hermes_cli/main.py:1603
+cli-flags	hermes plugins update --force	Apply the update even when the security scan returns a caution verdict (a dangerous verdict still blocks). Without it, a terminal asks first	hermes_cli/main.py:1603
+cli-flags	hermes plugins update --yes	With no name: update everything listed without the confirmation question (required without a terminal)	hermes_cli/main.py:1603
+cli-flags	hermes plugins update <name>	Plugin name to update (default: list every plugin with an update and offer them all)	hermes_cli/main.py:1603
+cli-flags	hermes plugins validate --catalog-entry	The plugin-catalog entry being admitted: its maintainer-reviewed scanner findings (reviewed_scan_findings) apply when the directory is checked out at the entry's sha	hermes_cli/main.py:1603
+cli-flags	hermes plugins validate --install-deps	Install the plugin's declared Python dependencies (pyproject/python_dependencies) into this venv before the capability probe, exactly as `plugins install` would — the catalog CI gate	hermes_cli/main.py:1603
+cli-flags	hermes plugins validate --json	Print machine-readable JSON (for CI)	hermes_cli/main.py:1603
+cli-flags	hermes plugins validate <path>	Path to the plugin directory	hermes_cli/main.py:1603
+cli-flags	hermes profile alias --name	Custom alias name (default: profile name)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile alias --remove	Remove the wrapper script	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile alias <profile_name>	Profile name	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --clone	Copy config.yaml, .env, SOUL.md, and skills from active profile (messaging bot tokens/allowlists are left behind; see --clone-channels)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --clone-all	Full copy of active profile (all state, excluding per-profile history and messaging channels)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --clone-channels	Also copy the source's messaging channels (bot tokens, allowlists, platform sections). Two profiles holding one bot token collide; refused when the source is served by a live multiplexed gateway.	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --clone-from	Source profile to clone from; implies --clone unless --clone-all is set	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --description	One- or two-sentence description of what this profile is good at. Used by the kanban decomposer to route tasks based on role instead of profile name alone. Skip and add later via `hermes profile describe`.	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --isolated-auth	"Copy the logins (auth.json) once instead of sharing the default profile's, like unticking ""Share keys & accounts"" on the Desktop bot page. Single-use OAuth logins are left out of the copy and read from the default profile, unless the copy's saved logins kept another credential for that provider (an API key, or for Nous an agent key). From a named profile its logins are always copied this way."	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --no-alias	Skip wrapper script creation	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --no-credentials	Copy no API keys, logins or model from the launch profile (run `<name> setup` afterwards; not with --clone*, which copies the source's keys). The default profile's logins stay readable for any provider the new profile has not signed in to.	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --no-skills	Create an empty profile with no bundled skills (opts out of `hermes update` skill sync)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create --sync-imports	With --clone/--clone-from: also carry over the `hermes import-agent` sync manifest so the new profile stays registered against the same Claude Code / Codex trees (`hermes -p <name> import-agent --sync`). Never syncs config from the source profile.	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile create <profile_name>	Profile name (lowercase, alphanumeric)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile delete --yes	Skip confirmation prompt	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile delete <profile_name>	Profile to delete	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile describe --all	With --auto, run on every profile missing a description	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile describe --auto	Auto-generate description via the auxiliary LLM (uses auxiliary.profile_describer)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile describe --overwrite	With --auto, replace user-authored descriptions too (default: only fill in missing or previously-auto descriptions)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile describe --text	Set description to this exact text (overwrites any existing description)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile describe <profile_name>	Profile to describe (omit + use --all --auto to sweep)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile export --output	Output file (default: a managed profile-exports/<name>-<timestamp>.tar.gz under the default Hermes home)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile export <profile_name>	Profile to export	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile import --name	Profile name (default: inferred from archive)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile import <archive>	Path to .tar.gz archive	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile info <profile_name>	Profile to inspect	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile install --alias	Create a shell wrapper alias for the installed profile	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile install --force	Overwrite an existing profile of the same name (user data preserved)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile install --name	Override profile name (default: read from manifest)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile install --yes	Skip manifest preview confirmation	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile install <source>	Distribution source (git URL or local directory)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile migrate-identity <new_name>	Profile name after the rename	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile migrate-identity <old_name>	Profile name before the rename	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile purge-identity <profile_name>	Deleted profile name	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile rename <new_name>	New profile name (for 'default': a display name — the canonical id stays 'default')	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile rename <old_name>	Current profile name	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile show <profile_name>	Profile to show	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile update --force-config	Also overwrite config.yaml (normally preserved to keep user overrides)	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile update --yes	Skip confirmation	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile update <profile_name>	Profile to update	hermes_cli/profile_cmd.py:637
+cli-flags	hermes profile use <profile_name>	Profile name (or 'default')	hermes_cli/profile_cmd.py:637
+cli-flags	hermes project add-folder --label	--label	hermes_cli/main.py:1603
+cli-flags	hermes project add-folder --primary	Mark as primary repo	hermes_cli/main.py:1603
+cli-flags	hermes project add-folder <path>	Folder path	hermes_cli/main.py:1603
+cli-flags	hermes project add-folder <project>	Project id or slug	hermes_cli/main.py:1603
+cli-flags	hermes project archive <project>	Project id or slug	hermes_cli/main.py:1603
+cli-flags	hermes project bind-board <board>	Board slug (omit to unbind)	hermes_cli/main.py:1603
+cli-flags	hermes project bind-board <project>	Project id or slug	hermes_cli/main.py:1603
+cli-flags	hermes project create --board	Bind a kanban board	hermes_cli/main.py:1603
+cli-flags	hermes project create --color	--color	hermes_cli/main.py:1603
+cli-flags	hermes project create --description	--description	hermes_cli/main.py:1603
+cli-flags	hermes project create --icon	--icon	hermes_cli/main.py:1603
+cli-flags	hermes project create --primary	Primary repo path	hermes_cli/main.py:1603
+cli-flags	hermes project create --slug	Explicit slug override	hermes_cli/main.py:1603
+cli-flags	hermes project create --use	Set as the active project	hermes_cli/main.py:1603
+cli-flags	hermes project create <folders>	Folder paths to include (first = primary)	hermes_cli/main.py:1603
+cli-flags	hermes project create <name>	Human name, e.g. 'Hermes Agent'	hermes_cli/main.py:1603
+cli-flags	hermes project list --all	Include archived projects	hermes_cli/main.py:1603
+cli-flags	hermes project remove-folder <path>	Folder path	hermes_cli/main.py:1603
+cli-flags	hermes project remove-folder <project>	Project id or slug	hermes_cli/main.py:1603
+cli-flags	hermes project rename <name>	New name	hermes_cli/main.py:1603
+cli-flags	hermes project rename <project>	Project id or slug	hermes_cli/main.py:1603
+cli-flags	hermes project restore <project>	Project id or slug	hermes_cli/main.py:1603
+cli-flags	hermes project set-primary <path>	Folder path (must already be in project)	hermes_cli/main.py:1603
+cli-flags	hermes project set-primary <project>	Project id or slug	hermes_cli/main.py:1603
+cli-flags	hermes project show <project>	Project id or slug	hermes_cli/main.py:1603
+cli-flags	hermes project use <project>	Project id or slug (omit to clear)	hermes_cli/main.py:1603
+cli-flags	hermes prompt-size --json	Emit the breakdown as JSON	hermes_cli/main.py:1603
+cli-flags	hermes prompt-size --platform	Platform to simulate (cli, telegram, discord, ...). Default: cli	hermes_cli/main.py:1603
+cli-flags	hermes proxy start --host	Bind address (default: 127.0.0.1). Use 0.0.0.0 to expose on LAN.	hermes_cli/main.py:1585
+cli-flags	hermes proxy start --port	Bind port (default: 8645)	hermes_cli/main.py:1585
+cli-flags	hermes proxy start --provider	Upstream provider: nous or xai (default: nous). See `hermes proxy providers`.	hermes_cli/main.py:1585
+cli-flags	hermes secrets bitwarden install --force	Verify and repair the managed copy	hermes_cli/secrets_cli.py:403
+cli-flags	hermes secrets bitwarden setup --access-token	Provide the access token non-interactively (will be stored in .env)	hermes_cli/secrets_cli.py:158
+cli-flags	hermes secrets bitwarden setup --project-id	Pre-select a project UUID instead of prompting	hermes_cli/secrets_cli.py:158
+cli-flags	hermes secrets bitwarden setup --server-url	Bitwarden region / self-hosted endpoint. Examples: https://vault.bitwarden.com (US, default), https://vault.bitwarden.eu (EU), or your self-hosted URL. Skips the interactive region prompt.	hermes_cli/secrets_cli.py:158
+cli-flags	hermes secrets bitwarden sync --apply	Actually export the secrets into the current shell's env (default: dry-run)	hermes_cli/secrets_cli.py:338
+cli-flags	hermes secrets bitwarden token --access-token	Provide the new token non-interactively (default: masked prompt)	hermes_cli/secrets_cli.py:285
+cli-flags	hermes secrets bitwarden token --no-verify	Store without probing Bitwarden first (not recommended)	hermes_cli/secrets_cli.py:285
+cli-flags	hermes secrets onepassword remove <env_var>	Environment variable name to unmap	hermes_cli/onepassword_secrets_cli.py:241
+cli-flags	hermes secrets onepassword set <env_var>	Environment variable name, e.g. OPENAI_API_KEY	hermes_cli/onepassword_secrets_cli.py:217
+cli-flags	hermes secrets onepassword set <reference>	1Password reference, e.g. op://Private/OpenAI/api key	hermes_cli/onepassword_secrets_cli.py:217
+cli-flags	hermes secrets onepassword setup --account	1Password account shorthand or sign-in address (op --account)	hermes_cli/onepassword_secrets_cli.py:88
+cli-flags	hermes secrets onepassword setup --binary-path	Absolute path to the op binary (skips PATH lookup)	hermes_cli/onepassword_secrets_cli.py:88
+cli-flags	hermes secrets onepassword setup --token	Service-account token to store in .env non-interactively	hermes_cli/onepassword_secrets_cli.py:88
+cli-flags	hermes secrets onepassword setup --token-env	Env var holding a service-account token (default OP_SERVICE_ACCOUNT_TOKEN)	hermes_cli/onepassword_secrets_cli.py:88
+cli-flags	hermes secrets onepassword sync --apply	Actually export resolved values into the current shell (default: dry-run)	hermes_cli/onepassword_secrets_cli.py:299
+cli-flags	hermes secrets onepassword token --no-verify	Store without probing 1Password first (not recommended)	hermes_cli/onepassword_secrets_cli.py:255
+cli-flags	hermes secrets onepassword token --token	Provide the new token non-interactively (default: masked prompt)	hermes_cli/onepassword_secrets_cli.py:255
+cli-flags	hermes security audit --fail-on	Exit non-zero when any finding meets this severity (default: critical)	hermes_cli/main.py:1932
+cli-flags	hermes security audit --json	Emit machine-readable JSON instead of human-readable text	hermes_cli/main.py:1932
+cli-flags	hermes security audit --skip-mcp	Skip scanning pinned MCP servers in config.yaml	hermes_cli/main.py:1932
+cli-flags	hermes security audit --skip-plugins	Skip scanning plugin requirements files	hermes_cli/main.py:1932
+cli-flags	hermes security audit --skip-venv	Skip scanning the Hermes Python venv	hermes_cli/main.py:1932
+cli-flags	hermes send --file	Read message body from PATH (text only). Use '-' to force stdin. To send an image/document as an attachment, use MEDIA:<path> in the message text instead.	hermes_cli/send_cmd.py:196
+cli-flags	hermes send --json	Emit raw JSON result instead of human-readable output.	hermes_cli/send_cmd.py:196
+cli-flags	hermes send --list	List available targets. Optional positional filter: `hermes send --list telegram`.	hermes_cli/send_cmd.py:196
+cli-flags	hermes send --mention	WhatsApp only: add a native participant mention. Repeat for multiple recipients; bare phone numbers are normalized to JIDs. Include each matching @<number> near the start of the message text.	hermes_cli/send_cmd.py:196
+cli-flags	hermes send --quiet	Suppress stdout on success (exit code only).	hermes_cli/send_cmd.py:196
+cli-flags	hermes send --subject	Prepend a subject/header line before the message body.	hermes_cli/send_cmd.py:196
+cli-flags	hermes send --to	Delivery target. Format: 'platform' (home channel), 'platform:chat_id', 'platform:chat_id:thread_id', or 'platform:#channel-name'. Examples: telegram, telegram:-1001234567890:17585, discord:#ops, slack:C0123ABCD, signal:+15551234567.	hermes_cli/send_cmd.py:196
+cli-flags	hermes send <message>	Message text. If omitted, read from --file or stdin.	hermes_cli/send_cmd.py:196
+cli-flags	hermes serve --host	Host (default 127.0.0.1)	hermes_cli/main.py:2379
+cli-flags	hermes serve --insecure	DEPRECATED / NO-OP. Formerly bypassed auth on a non-loopback bind. As of the June 2026 hardening it no longer disables authentication — a public bind always requires an auth provider (password or OAuth). Bind 127.0.0.1 + tunnel to keep it local.	hermes_cli/main.py:2379
+cli-flags	hermes serve --isolated	When launched from a named profile, run a dedicated server scoped to that profile instead of routing to the machine-level server. Default behavior is unified: profile launches attach to (or start) ONE machine-level server and preselect the profile.	hermes_cli/main.py:2379
+cli-flags	hermes serve --no-open	--no-open	hermes_cli/main.py:2379
+cli-flags	hermes serve --open-profile	--open-profile	hermes_cli/main.py:2379
+cli-flags	hermes serve --port	Port (default 9119, 0 for auto-assign by OS)	hermes_cli/main.py:2379
+cli-flags	hermes serve --skip-build	Skip the web UI build step and serve the existing dist directly. Useful for non-interactive contexts (Windows Scheduled Tasks, CI) where pnpm may not be available. Pre-build with: pnpm --dir web run build	hermes_cli/main.py:2379
+cli-flags	hermes serve --ssh-owner-nonce	Identify a Desktop-owned SSH backend process	hermes_cli/main.py:2379
+cli-flags	hermes serve --ssh-session-token-file	Read a one-shot Desktop SSH session token from PATH	hermes_cli/main.py:2379
+cli-flags	hermes serve --status	List running Hermes web server processes and exit	hermes_cli/main.py:2379
+cli-flags	hermes serve --stop	Stop all running Hermes web server processes and exit	hermes_cli/main.py:2379
+cli-flags	hermes sessions adopt --dry-run	Only count what would be adopted	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --after	Only match sessions started at/after TIME (duration ago like '5h', or ISO timestamp)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --before	Only match sessions started before TIME (duration ago like '5h', or ISO timestamp like '2026-07-05 14:30')	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --branch	Only match sessions whose git branch contains this substring	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --chat-id	Only match sessions from this chat/channel ID	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --chat-type	Only match sessions with this chat type (e.g. dm, group)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --cwd	Only match sessions whose working directory is under this path	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --dry-run	List matching sessions without changing anything	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --end-reason	Only match sessions with this end reason	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --include-open	Also archive never-ended sessions, e.g. Desktop chats	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --max-cost	Only match sessions costing <= N USD (actual or estimated)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --max-messages	Only match sessions with <= N messages	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --max-tokens	Only match sessions with <= N total tokens (input+output)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --max-tool-calls	Only match sessions with <= N tool calls	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --min-cost	Only match sessions costing >= N USD (actual or estimated)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --min-messages	Only match sessions with >= N messages	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --min-tokens	Only match sessions with >= N total tokens (input+output)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --min-tool-calls	Only match sessions with >= N tool calls	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --model	Only match sessions whose model name contains this substring (e.g. 'sonnet', 'gpt-5', 'hermes')	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --newer-than	Only match sessions active within the last AGE (e.g. '5h', '2d') or after an ISO timestamp	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --older-than	Only archive sessions older than AGE (duration like '5h'/'2d', bare number of days, or ISO timestamp)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --provider	Only match sessions billed through this provider (e.g. openrouter, anthropic, nous)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --source	Only match sessions from this source	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --title	Only match sessions whose title contains this substring	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --user	Only match sessions from this user ID	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions archive --yes	Skip confirmation	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions browse --all	Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions browse --limit	Max sessions to load (default: 500)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions browse --source	Filter by source (cli, telegram, discord, etc.)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions clean-markers --dry-run	Report the affected row count without writing	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions clean-markers --no-backup	Skip the timestamped state.db backup taken before writing (not recommended)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions delete --yes	Skip confirmation	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions delete <session_id>	Session ID to delete	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions discard --admission	Discard only this unknown admission (repeatable; default: every unknown admission)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions discard --yes	Do not ask for confirmation (required when stdin is not a TTY)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions discard <session>	Session ID or title	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --after	Only match sessions started at/after TIME (duration ago like '5h', or ISO timestamp)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --before	Only match sessions started before TIME (duration ago like '5h', or ISO timestamp like '2026-07-05 14:30')	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --branch	Only match sessions whose git branch contains this substring	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --chat-id	Only match sessions from this chat/channel ID	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --chat-type	Only match sessions with this chat type (e.g. dm, group)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --cwd	Only match sessions whose working directory is under this path	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --delete-after-verified	md/qmd only: after verified single-session export, delete that session (needs --yes)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --dry-run	List matching sessions without changing anything	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --end-reason	Only match sessions with this end reason	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --force	md/qmd only: overwrite an existing export file	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --format	Export format (default: jsonl). 'trace' emits Claude Code JSONL for the Hugging Face Agent Trace Viewer	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --lineage	md/qmd only: export one row or its compression lineage	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --max-cost	Only match sessions costing <= N USD (actual or estimated)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --max-messages	Only match sessions with <= N messages	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --max-tokens	Only match sessions with <= N total tokens (input+output)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --max-tool-calls	Only match sessions with <= N tool calls	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --min-cost	Only match sessions costing >= N USD (actual or estimated)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --min-messages	Only match sessions with >= N messages	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --min-tokens	Only match sessions with >= N total tokens (input+output)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --min-tool-calls	Only match sessions with >= N tool calls	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --model	Only match sessions whose model name contains this substring (e.g. 'sonnet', 'gpt-5', 'hermes')	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --newer-than	Only match sessions active within the last AGE (e.g. '5h', '2d') or after an ISO timestamp	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --no-redact	trace only: skip the forced secret redaction; only use after manual review	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --older-than	Only export sessions older than AGE (duration like '5h'/'2d', bare number of days, or an ISO timestamp). Filtered exports include pinned and archived sessions, so they back up everything a matching prune could delete	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --only	Export only a filtered view (user-prompts: one prompt record per line for jsonl, headed sections for md)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --provider	Only match sessions billed through this provider (e.g. openrouter, anthropic, nous)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --public	trace --upload only: create/update a public dataset instead of private	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --redact	Redact secrets (API keys, tokens, credentials) from exported content	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --session-id	Session ID or unique prefix to export	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --source	Only match sessions from this source	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --title	Only match sessions whose title contains this substring	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --upload	trace only: upload to your Hugging Face traces dataset instead of writing a local file (needs HF_TOKEN)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --user	Only match sessions from this user ID	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export --yes	Skip confirmation	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions export <output>	Where to write. jsonl/html/trace: a file path, or a directory (existing, or ending in /) to write a default-named file into; - for stdout (jsonl/trace only; jsonl requires OUTPUT). md/qmd: a directory, one file per session (default: <hermes home>/session-exports)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions import --from	Which tool to import from (default: pick across both)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions import <path>	Path to a specific session JSONL file (skips the picker)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions list --all	Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions list --limit	Max sessions to show	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions list --source	Filter by source (cli, telegram, discord, etc.)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions list --workspace	Only sessions in one workspace: a git repo root or project dir (matched by path substring or basename).	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions optimize --force	Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions optimize-storage --force	Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped; the rebuild then paces itself so that process stays responsive (much slower)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions optimize-storage --no-vacuum	Skip the final VACUUM (index is rebuilt but freed pages aren't returned to the OS until a later VACUUM)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions optimize-storage --yes	Skip the disk-space confirmation prompt	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions pin <session_ids>	Session ID(s) or unique prefix(es) to pin	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions pinned --json	Emit machine-readable JSON (for backup/restore scripting)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --after	Only match sessions started at/after TIME (duration ago like '5h', or ISO timestamp)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --before	Only match sessions started before TIME (duration ago like '5h', or ISO timestamp like '2026-07-05 14:30')	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --branch	Only match sessions whose git branch contains this substring	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --chat-id	Only match sessions from this chat/channel ID	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --chat-type	Only match sessions with this chat type (e.g. dm, group)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --cwd	Only match sessions whose working directory is under this path	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --dry-run	List matching sessions without changing anything	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --end-reason	Only match sessions with this end reason	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --force	With no gateway running: run even while another Hermes process (Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped. With the gateway running, prune always goes through it	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --include-archived	Also delete archived sessions (excluded by default)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --include-pinned	Also delete pinned sessions (excluded by default — pin is a keep flag)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --max-cost	Only match sessions costing <= N USD (actual or estimated)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --max-messages	Only match sessions with <= N messages	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --max-tokens	Only match sessions with <= N total tokens (input+output)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --max-tool-calls	Only match sessions with <= N tool calls	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --min-cost	Only match sessions costing >= N USD (actual or estimated)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --min-messages	Only match sessions with >= N messages	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --min-tokens	Only match sessions with >= N total tokens (input+output)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --min-tool-calls	Only match sessions with >= N tool calls	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --model	Only match sessions whose model name contains this substring (e.g. 'sonnet', 'gpt-5', 'hermes')	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --never-active	Instead of ended sessions, delete keyed gateway rows that were opened and never used (no messages, tokens, tool calls or title) and are older than AGE (default 30 days). Ordinary prune can never reach these — it only ever selects ended sessions	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --newer-than	Only match sessions active within the last AGE (e.g. '5h', '2d') or after an ISO timestamp	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --older-than	Delete sessions older than AGE — days if bare number, or a duration like '5h'/'2d'/'1w', or an ISO timestamp (bare prune with no filters defaults to 90 days; any filter matches all ages)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --provider	Only match sessions billed through this provider (e.g. openrouter, anthropic, nous)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --source	Only match sessions from this source	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --title	Only match sessions whose title contains this substring	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --user	Only match sessions from this user ID	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions prune --yes	Skip confirmation	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions recover --allow-partial	Best-effort salvage across damaged row ranges; the output remains separate and every skipped range is recorded	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions recover --chunk-size	Rows committed per recovery batch (default: 1000)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions recover --inspect-only	Only report canonical table readability; do not create an output database	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions recover --output	New recovery database path (required unless --inspect-only)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions recover --report	JSON report path (defaults to <output>.recovery.json)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions recover --source	Source state.db or preserved backup to inspect/recover	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions recover --work-dir	Existing directory for the disposable source copy (defaults beside the output)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions refresh-prompts --json	Machine-readable output	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions refresh-prompts --session	Refresh only this session (id or unique prefix)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions rename <session_id>	Session ID to rename	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions rename <title>	New title for the session	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair --check-only	Only report whether the database opens cleanly; do not modify it	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair --no-backup	Skip the timestamped backup copy (not recommended)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair-profiles --apply	Perform the repairs (default: report only)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair-profiles --json	Machine-readable report	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair-profiles --legacy-main	What to do with agent:main rows found inside a named profile's store: 'rekey' them to that profile (a standalone gateway's own history, e.g. after multiplexing was switched on), 'move' them to the default store (a default chat that leaked in), or 'report' (default) — the rows themselves cannot tell the two cases apart	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair-profiles --yes	Skip the confirmation prompt	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair-prompts --apply	Clear the verified prompts (default: report only)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair-prompts --json	Machine-readable output; with --apply, apply without an interactive confirmation	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair-prompts <session_id>	Destructive override: clear this session even when its stored prompt is healthy	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair-routing --apply	Perform the adoptions (default: report only)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions repair-routing --max-gap-seconds	Window between a keyed predecessor's last activity and an orphan's start for them to count as the same conversation (default: 900)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions retitle-skills --apply	Write the new titles (default: dry run)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions retitle-skills --limit	Maximum sessions to examine (default: 200)	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions set-journal-mode --db	Convert another Hermes SQLite store (e.g. kanban.db) instead of the profile's state.db	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions set-journal-mode --force	Proceed when the holder scan itself fails (cannot prove the store is quiet) after stopping every Hermes process yourself; a process the scan does find is still refused	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions set-journal-mode <mode>	Target journal mode	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes sessions unpin <session_ids>	Session ID(s) or unique prefix(es) to unpin	hermes_cli/subcommands/sessions.py:358
+cli-flags	hermes setup --non-interactive	Non-interactive mode (use defaults/env vars)	hermes_cli/main.py:1603
+cli-flags	hermes setup --portal	One-shot Nous Portal setup: log in via OAuth, pick a Nous model, set Nous as the inference provider, and opt into the Tool Gateway. Skips the rest of the wizard.	hermes_cli/main.py:1603
+cli-flags	hermes setup --quick	On existing installs: only prompt for items that are missing or unset, instead of running the full reconfigure wizard.	hermes_cli/main.py:1603
+cli-flags	hermes setup --reconfigure	(Default on existing installs.) Re-run the full wizard, showing current values as defaults. Kept for backwards compatibility — a bare 'hermes setup' now does this.	hermes_cli/main.py:1603
+cli-flags	hermes setup --reset	Reset configuration to defaults	hermes_cli/main.py:1603
+cli-flags	hermes setup <section>	Run a specific setup section instead of the full wizard	hermes_cli/main.py:1603
+cli-flags	hermes skills audit --deep	Run AST-level analysis on Python files (opt-in diagnostic)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills audit <name>	Specific skill to audit (default: all)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills browse --page	Page number (default: 1)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills browse --size	Results per page (default: 20)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills browse --source	Filter by source or provider (e.g. nvidia, openai) (default: all)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills check <name>	Specific skill to check (default: all)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills diff <name>	Skill name to diff (e.g. google-workspace)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills inspect <identifier>	Skill identifier	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills install --category	Category folder to install into	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills install --force	Install despite blocked scan verdict	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills install --name	Override the skill name (useful when installing from a URL whose SKILL.md has no `name:` frontmatter)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills install --yes	Skip confirmation prompt (needed in TUI mode)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills install <identifier>	Skill identifier (e.g. openai/skills/skill-creator) or a direct HTTP(S) URL to a SKILL.md file	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills list --enabled-only	Hide disabled skills. Use with -p <profile> to see exactly which skills will load for that profile.	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills list --source	--source	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills list-modified --json	Output the list as JSON	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills opt-in --sync	Re-seed bundled skills immediately instead of waiting for update	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills opt-out --remove	Also delete already-present unmodified bundled skills	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills opt-out --yes	Skip confirmation prompt when using --remove	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills publish --repo	Target GitHub repo (e.g. openai/skills)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills publish --to	Target registry	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills publish <skill_path>	Path to skill directory	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills repair-official --restore	Restore from official optional source, backing up existing matching copies	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills repair-official --yes	Skip confirmation prompt when using --restore	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills repair-official <name>	Official optional skill folder/frontmatter name, or 'all'	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills reset --restore	Also delete the current copy and re-copy the bundled version	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills reset --yes	Skip confirmation prompt when using --restore	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills reset <name>	Skill name to reset (e.g. google-workspace)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills search --json	Output JSON instead of a table (full identifiers, scripting-friendly)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills search --limit	Max results	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills search --source	Filter by source or provider (e.g. nvidia, openai)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills search <query>	Search query	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills snapshot export <output>	Output JSON file path (use - for stdout)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills snapshot import --force	Force install despite caution verdict	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills snapshot import <input>	Input JSON file path	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills tap add <repo>	GitHub repo (e.g. owner/repo)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills tap remove <name>	Tap name to remove	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills trust <path>	Project root to trust (default: enclosing git checkout of cwd)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills uninstall --yes	Skip confirmation prompt	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills uninstall <name>	Skill name to remove	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills untrust <path>	Project root to untrust (default: enclosing git checkout of cwd)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills update --force	Overwrite skills you have edited locally (they are skipped by default)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skills update <name>	Specific skill to update (default: all outdated skills)	hermes_cli/main_agent_cmds.py:181
+cli-flags	hermes skin set --skin	Target a specific skin instead of the active one	hermes_cli/main.py:1603
+cli-flags	hermes skin set <key>	Color key (e.g. ui_tool, ui_accent, background)	hermes_cli/main.py:1603
+cli-flags	hermes skin set <value>	Hex color (#rrggbb)	hermes_cli/main.py:1603
+cli-flags	hermes skin use <name>	Skin name	hermes_cli/main.py:1603
+cli-flags	hermes slack manifest --agent-view	Emit Slack's Agent messaging experience (agent_view, app_home_opened + message.im) instead of the legacy assistant_view experience. This changes Slack's app messaging surface and cannot be reversed in Slack after applying the manifest.	hermes_cli/main_platform_setup.py:313
+cli-flags	hermes slack manifest --description	Bot description shown in Slack's app directory.	hermes_cli/main_platform_setup.py:313
+cli-flags	hermes slack manifest --long-description	Set Slack's long app description (175-4,000 characters).	hermes_cli/main_platform_setup.py:313
+cli-flags	hermes slack manifest --long-description-file	Read Slack's long app description from a UTF-8 text file (175-4,000 characters).	hermes_cli/main_platform_setup.py:313
+cli-flags	hermes slack manifest --name	"Bot display name (default: ""Hermes"")"	hermes_cli/main_platform_setup.py:313
+cli-flags	hermes slack manifest --no-assistant	Omit Slack AI Assistant mode (assistant_view, assistant:write scope, assistant_thread_* events). DMs then render as a flat chat where bare slash commands (/help, /new) work inline instead of Slack's Assistant thread pane.	hermes_cli/main_platform_setup.py:313
+cli-flags	hermes slack manifest --slashes-only	Emit only the features.slash_commands array (for merging into an existing manifest manually).	hermes_cli/main_platform_setup.py:313
+cli-flags	hermes slack manifest --write	Write manifest to a file instead of stdout. With no PATH writes to $HERMES_HOME/slack-manifest.json.	hermes_cli/main_platform_setup.py:313
+cli-flags	hermes status --deep	Run deep checks (implies --full; may take longer)	hermes_cli/main.py:1603
+cli-flags	hermes status --full	Show every section (keys redacted) instead of the one-screen summary	hermes_cli/main.py:1603
+cli-flags	hermes tools --summary	Print a summary of enabled tools per platform and exit	hermes_cli/main_agent_cmds.py:105
+cli-flags	hermes tools disable --platform	Platform to apply to (default: cli)	hermes_cli/main_agent_cmds.py:105
+cli-flags	hermes tools disable <names>	Toolset name (e.g. web) or MCP tool in server:tool form	hermes_cli/main_agent_cmds.py:105
+cli-flags	hermes tools enable --platform	Platform to apply to (default: cli)	hermes_cli/main_agent_cmds.py:105
+cli-flags	hermes tools enable <names>	Toolset name or MCP tool in server:tool form	hermes_cli/main_agent_cmds.py:105
+cli-flags	hermes tools list --platform	Platform to show (default: cli)	hermes_cli/main_agent_cmds.py:105
+cli-flags	hermes tools post-setup <post_setup_key>	Post-setup hook key (e.g. chromium, cua_driver, kittentts)	hermes_cli/main_agent_cmds.py:105
+cli-flags	hermes uninstall --bundle-commit	--bundle-commit	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --bundle-commit-date	--bundle-commit-date	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --bundle-version	--bundle-version	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --data	Remove only the active Hermes home's user data, leaving installed code intact — the one mode that works on Nix / bundled-app / Docker installs	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --desktop-userdata	--desktop-userdata	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --dry-run	Print what uninstall would remove without changing anything	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --force-stop	With --migrate-from-source: stop source gateway even while turns are active	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --full	Full uninstall - remove everything including configs and data	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --gui	Uninstall only the desktop Chat GUI, leaving the agent intact	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --gui-summary	Print a JSON summary of installed GUI/agent artifacts and exit (used by the desktop app to gate uninstall options)	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --inspect-source-migration	--inspect-source-migration	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --json	Emit machine-readable JSON output (used with --migrate-from-source)	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --keep-checkout	With --migrate-from-source: stop source gateway and remove shims/services, keep repo directory	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --migrate-from-source	Bundle-safe cleanup of a managed source install at PATH (keeps all user data)	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --no-reregister-service	--no-reregister-service	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --running-app-path	--running-app-path	hermes_cli/main.py:1981
+cli-flags	hermes uninstall --yes	Skip confirmation prompts	hermes_cli/main.py:1981
+cli-flags	hermes update --backup	Force a FULL pre-update backup (quick state snapshot + HERMES_HOME zip) for this run, regardless of updates.pre_update_backup	hermes_cli/main.py:2097
+cli-flags	hermes update --branch	Update against this branch instead of the default (main). If the local checkout is on a different branch, hermes will switch to the requested branch first (auto-stashing any uncommitted changes).	hermes_cli/main.py:2097
+cli-flags	hermes update --channel	Track CHANNEL for this run only (transient override; --set-channel persists). 'stable' and 'canary' select published releases, 'main' the branch tip. Source installs only.	hermes_cli/main.py:2097
+cli-flags	hermes update --check	Check whether an update is available without installing anything	hermes_cli/main.py:2097
+cli-flags	hermes update --force	Linux/macOS: stop every gateway this update owns NOW instead of waiting for in-flight work to finish: running turns are interrupted, background subagents and tool/background processes are stopped (anything still alive after ~12s is killed), then the update runs and the gateways restart on the new code. Choose it when starting the update; it cannot interrupt another update that is already waiting. Windows: proceed when another hermes.exe is detected (the Windows pause keeps its drain). Does NOT bypass the Windows venv-process guard (see --force-venv).	hermes_cli/main.py:2097
+cli-flags	hermes update --force-venv	Windows: mutate the venv even while other processes are running from its interpreter (desktop backend, gateway, terminals). Those processes keep native .pyd files locked, so the dependency sync will likely fail partway and strand the install half-updated. Use only if you know the detected holders are false positives.	hermes_cli/main.py:2097
+cli-flags	hermes update --gateway	Gateway mode: use file-based IPC for prompts instead of stdin (used internally by /update)	hermes_cli/main.py:2097
+cli-flags	hermes update --install-id	Print this install's id and path (the id keys its per-install channel record in config.yaml) and exit.	hermes_cli/main.py:2097
+cli-flags	hermes update --keep-stash	Do NOT re-apply local changes after the update. Uncommitted changes are still stashed so the update can proceed, but they stay parked in git stash instead of being restored onto the updated code. Used by the desktop updater so local source edits never silently ride along across updates.	hermes_cli/main.py:2097
+cli-flags	hermes update --list-venv-holders	Print the processes the Windows venv-holder guard would refuse on as a JSON list [{pid, exe, argv, kind}] and exit: 0 when the venv is free, 3 when holders are present. Read-only; kind is gateway / backend (Desktop serve) / hermes:<subcommand> / python, so a scheduled update can stop exactly those PIDs instead of looping. Always [] off Windows.	hermes_cli/main.py:2097
+cli-flags	hermes update --no-backup	Skip ALL pre-update backups for this run (both the quick state snapshot and the full zip; overrides updates.pre_update_backup)	hermes_cli/main.py:2097
+cli-flags	hermes update --no-gateway-restart	Update code and dependencies but defer the fleet restart. Use for updates running inside a gateway cgroup, then restart gateways separately.	hermes_cli/main.py:2097
+cli-flags	hermes update --plan	Show the update plan and exit without changing anything: install kind (git/docker/nix), every running Hermes service across all profiles with its supervisor and running code version, and how each will be restarted. Read-only; safe on a live fleet.	hermes_cli/main.py:2097
+cli-flags	hermes update --set-channel	Persist the update channel for THIS install (recorded per install in config.yaml under update.installs). Names are resolved from the release archive, not a built-in list. Official source checkouts default to 'stable' (the latest published vX.Y.Z release, exact commit); 'main' follows the source branch. Package channels are baked into their identities.	hermes_cli/main.py:2097
+cli-flags	hermes update --switch-branch	With updates.parked_branch_strategy: update_in_place configured, override it for this run: switch to the update target and update THERE instead of merging the target into the checked-out branch. The branch is left exactly as it was — no merge commit is written into its history. Use on long-lived feature branches where an update-driven merge commit would pollute the branch. No effect under the default strategy (switch), which already switches. Still refuses to touch a dirty tree.	hermes_cli/main.py:2097
+cli-flags	hermes update --yes	Run without blocking on prompts: accepts the config-migration and stash-restore prompts, skips the fork-upstream prompt without adding a remote. API-key entry is skipped; run 'hermes config migrate' separately for those.	hermes_cli/main.py:2097
+cli-flags	hermes usage --json	Print one JSON document instead of the human-readable block	hermes_cli/subcommands/usage.py:52
+cli-flags	hermes usage --provider	Provider to query (default: the configured model provider)	hermes_cli/subcommands/usage.py:52
+cli-flags	hermes vault add --kind	Item kind (interactive prompt when omitted)	hermes_cli/vault.py:285
+cli-flags	hermes vault key migrate --to	Destination for the key	hermes_cli/vault.py:285
+cli-flags	hermes vault rm <handle>	Item handle (see `hermes vault list`)	hermes_cli/vault.py:285
+cli-flags	hermes vault sources --disable	Stop using a detected manager: onepassword | bitwarden	hermes_cli/vault.py:285
+cli-flags	hermes vault sources --enable	Undo --disable	hermes_cli/vault.py:285
+cli-flags	hermes verify --detect-only	Only detect and print the recipe as JSON; run nothing	hermes_cli/main.py:1925
+cli-flags	hermes verify --json	Emit a machine-readable JSON result	hermes_cli/main.py:1925
+cli-flags	hermes verify --phase	Run only the given phase(s); repeatable	hermes_cli/main.py:1925
+cli-flags	hermes verify --port	Override the port used for the readiness poll	hermes_cli/main.py:1925
+cli-flags	hermes verify --ready-timeout	Readiness poll timeout in seconds (default: 60)	hermes_cli/main.py:1925
+cli-flags	hermes verify --save	Save the recipe as .hermes/environment.json in the project	hermes_cli/main.py:1925
+cli-flags	hermes verify --skip-start	Run command phases but skip starting the app / readiness poll	hermes_cli/main.py:1925
+cli-flags	hermes verify --timeout	Per-phase timeout in seconds (default: 600)	hermes_cli/main.py:1925
+cli-flags	hermes verify <path>	Project root to verify (default: current directory)	hermes_cli/main.py:1925
+cli-flags	hermes webapp --build-only	Build the Webapp bundle and stop	hermes_cli/main.py:1603
+cli-flags	hermes webapp --force-build	Rebuild the Webapp bundle even when its build receipt is current	hermes_cli/main.py:1603
+cli-flags	hermes webapp --host	Address the gateway serves the Webapp on, saved as webapp.host (default 127.0.0.1; an address beyond this machine needs sign-in)	hermes_cli/main.py:1603
+cli-flags	hermes webapp --no-open	Print the one-use link instead of opening a browser	hermes_cli/main.py:1603
+cli-flags	hermes webapp --port	Port the gateway serves the Webapp on, saved as webapp.port (default 9120)	hermes_cli/main.py:1603
+cli-flags	hermes webapp --sign-out	Sign out every Webapp tab (each needs a new link from hermes webapp)	hermes_cli/main.py:1603
+cli-flags	hermes webapp --skip-build	Use the existing Webapp bundle as is	hermes_cli/main.py:1603
+cli-flags	hermes webapp --status	Show whether the gateway is serving the Webapp	hermes_cli/main.py:1603
+cli-flags	hermes webapp password --password-stdin	Read the password from the first line of standard input (for scripts and UIs)	hermes_cli/subcommands/webapp.py:14
+cli-flags	hermes webapp password --username	Username to sign in with (default: the configured one, else 'admin')	hermes_cli/subcommands/webapp.py:14
+cli-flags	hermes webapp register --lan	Register for LAN/Tailscale access (http://<ip>:<port>/auth/callback), set webapp.enabled: true and webapp.host (0.0.0.0 or existing specific IP), and clear webapp.public_url	hermes_cli/subcommands/webapp.py:8
+cli-flags	hermes webapp register --name	Human-readable label for the Webapp client (default: auto-generated webapp_<adj>_<noun>)	hermes_cli/subcommands/webapp.py:8
+cli-flags	hermes webapp register --portal-url	Override the Nous Portal base URL (default: the portal you logged into or HERMES_DASHBOARD_PORTAL_URL)	hermes_cli/subcommands/webapp.py:8
+cli-flags	hermes webapp register --public-url	Register <URL>/auth/callback and save webapp.enabled: true and webapp.public_url in config.yaml	hermes_cli/subcommands/webapp.py:8
+cli-flags	hermes webapp register --redirect-uri	Register an explicit OAuth callback URI (http(s)://.../auth/callback)	hermes_cli/subcommands/webapp.py:8
+cli-flags	hermes webhook remove <name>	Subscription name to remove	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --cron-job	Fire an existing cron job (by ID or name) when this route receives an event, instead of starting a fresh agent run. The rendered --prompt template is passed to the job as transient per-run context; the job's own prompt, skills, and delivery settings apply. Mutually exclusive with --deliver-only.	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --deliver	Delivery target name: log, telegram, discord, slack, etc. Pass the chat ID with --deliver-chat-id.	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --deliver-chat-id	Target chat ID for cross-platform delivery	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --deliver-only	Skip the agent — deliver the rendered prompt directly as the message. Zero LLM cost. Requires --deliver to be a real target (not 'log').	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --description	What this subscription does	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --events	Comma-separated event types to accept	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --mirror-to-session	Also write each delivered message into the target chat's session, so replying to it in that chat has context. Only for sources whose content you trust in your conversation.	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --prompt	Prompt template with {dot.notation} payload refs	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --route-profile	Bind the route to a multiplexed profile: only POSTs to /p/PROFILE/webhooks/<name> are accepted and the agent runs as that profile (default: default; kept on update). Changing an existing route's profile rotates its HMAC secret unless a different --secret is supplied. Distinct from the global -p/--profile, which picks the gateway whose subscriptions file is written.	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --script	Filter/transform script under ~/.hermes/scripts/. The route payload is passed as JSON on stdin; empty stdout, [SILENT], or a nonzero exit code ignores the webhook.	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --secret	HMAC secret (auto-generated if omitted)	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --signature	Signature scheme this route accepts; every other header family is rejected. generic (default for new routes) = X-Webhook-Signature-V2 + X-Webhook-Timestamp or Standard Webhooks/Svix; github = X-Hub-Signature-256; gitlab = X-Gitlab-Token or a GitLab signing token; linear = Linear-Signature. Kept on update when omitted.	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe --skills	Comma-separated skill names to load	hermes_cli/main.py:1603
+cli-flags	hermes webhook subscribe <name>	Route name (used in URL: /webhooks/<name>)	hermes_cli/main.py:1603
+cli-flags	hermes webhook test --payload	JSON payload to send (default: test payload)	hermes_cli/main.py:1603
+cli-flags	hermes webhook test <name>	Subscription name to test	hermes_cli/main.py:1603
+cli-flags	hermes whatsapp --passkey-browser	Local Chrome/Edge executable for interactive passkey verification	hermes_cli/main_platform_setup.py:189
+cli-flags	hermes worktree list --json	Machine-readable audit output (trees, external trees, branches)	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree list --older-than	Treat reapable trees younger than DAYS as keep	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree list --repo	Repo root (default: current repo)	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree prune --branches-only	Only delete merged local branches; leave worktrees alone	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree prune --dry-run	Show the plan without changing anything	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree prune --json	Machine-readable result (actions taken/planned, preserved trees)	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree prune --older-than	Only reap trees idle for at least DAYS days (safety gates still apply)	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree prune --repo	Repo root (default: current repo)	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree prune --trees-only	Only remove worktrees; leave local branches alone	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree restore --path	Restore here instead of the original path	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree restore --repo	Repo root (default: current repo)	hermes_cli/subcommands/worktree.py:51
+cli-flags	hermes worktree restore <name>	Archive name or tree name (see `hermes worktree list`)	hermes_cli/subcommands/worktree.py:51

@@ -41,14 +41,14 @@ def world(tmp_path: Path) -> Iterator[Callable[..., tuple[StandIn, Path, Path]]]
     closers.append(standin.close)
 
     def start(steps: list[dict[str, Any]], *, name: str = "home", allow: str = "TELEGRAM_ALLOWED_USERS=111",
-              token: str = TOKEN) -> tuple[StandIn, Path, Path]:
+              token: str = TOKEN, config: str = "") -> tuple[StandIn, Path, Path]:
         home, log = tmp_path / name, tmp_path / f"{name}-requests.jsonl"
         home.mkdir()
         server = fake_provider.serve(steps, log)
         closers.append(lambda: (server.shutdown(), server.server_close()))
         (home / "config.yaml").write_text(
             f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
-            f"telegram:\n  base_url: {standin.url}\n")
+            f"telegram:\n  base_url: {standin.url}\n{config}")
         (home / ".env").write_text(f"OPENAI_API_KEY=sk-fake\nTELEGRAM_BOT_TOKEN={token}\n{allow}\n"
                                    "TELEGRAM_HOME_CHANNEL=999\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "TELEGRAM_"))}
@@ -173,3 +173,62 @@ def test_with_an_allowlist_a_stranger_hears_nothing(world) -> None:
     standin.wait(lambda: standin.sent())
     time.sleep(0.5)
     assert [(m["chat_id"], m["text"]) for m in standin.sent()] == [("111", "for the owner")]
+
+
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                    "1f15c4890000000d49444154789c63f8cfc0f01f0005010201a0f6a9e70000000049454e44ae426082")
+
+
+def _model_calls(log: Path) -> list[dict[str, Any]]:
+    if not log.exists():
+        return []
+    return [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]
+
+
+def _calls_reach(log: Path, count: int, timeout: float = 20) -> None:
+    deadline = time.monotonic() + timeout
+    while len(_model_calls(log)) < count:
+        assert time.monotonic() < deadline, "the model was never asked"
+        time.sleep(0.02)
+
+
+def test_a_photo_sent_while_a_turn_runs_interrupts_it_and_reaches_the_model_as_a_picture(world) -> None:
+    """Interrupt mode with a photo (`main` redirects only plain text, `gateway/run_busy.py:871`): the
+    running turn stops, its cut answer is never sent, and the photo's turn asks the model with the
+    picture as an image part and the caption as text."""
+    standin, home, log = world([{"text": "slow answer", "delay": 4}, {"text": "a red dot"}],
+                               config="agent:\n  image_input_mode: native\n")
+    _connected(home)
+    standin.user_says("first")
+    _calls_reach(log, 1)
+    photo = standin.user_says("what about this?", photo=PNG)
+    standin.wait(lambda: any(m["text"] == "a red dot" for m in standin.sent()))
+    time.sleep(4.5)
+    sent = standin.sent()
+    assert "slow answer" not in [m["text"] for m in sent]
+    answer = next(m for m in sent if m["text"] == "a red dot")
+    assert answer["reply_parameters"]["message_id"] == photo
+    user = [m for m in _model_calls(log)[-1]["messages"] if m["role"] == "user"][-1]["content"]
+    assert isinstance(user, list), user
+    kinds = [part["type"] for part in user]
+    assert user[kinds.index("image_url")]["image_url"]["url"].startswith("data:image/png")
+    assert any(part["type"] == "text" and "what about this?" in part["text"] for part in user)
+
+
+def test_a_text_sent_while_a_turn_runs_redirects_it_and_the_answer_quotes_it(world) -> None:
+    """`main`'s interrupt mode for plain text: the running turn takes the new message as a correction
+    ("↪ Redirected current run..."), and its answer replies to the new message (#115001)."""
+    standin, home, log = world([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}])
+    _connected(home)
+    standin.user_says("first")
+    _calls_reach(log, 1)
+    second = standin.user_says("actually, this")
+    standin.wait(lambda: any(m["text"] == "fresh answer" for m in standin.sent()))
+    time.sleep(4.5)
+    texts = [m["text"] for m in standin.sent()]
+    assert "↪ Redirected current run. I&#x27;ll adjust using your correction." in texts or \
+        "↪ Redirected current run. I'll adjust using your correction." in texts, texts
+    assert "slow answer" not in texts
+    answer = next(m for m in standin.sent() if m["text"] == "fresh answer")
+    assert answer["reply_parameters"]["message_id"] == second
+    assert len(_model_calls(log)) == 2

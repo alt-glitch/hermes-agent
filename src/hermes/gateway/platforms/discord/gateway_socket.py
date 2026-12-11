@@ -22,6 +22,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Fatal
 
 log = logging.getLogger("hermes.gateway.platforms.discord")
@@ -58,7 +59,7 @@ class Session:
 
 
 class Socket:
-    def __init__(self, token: str, intents: int, *, proxy: str | None = None, members: bool = False) -> None:
+    def __init__(self, token: Secret, intents: int, *, proxy: str | None = None, members: bool = False) -> None:
         self.token = token
         self.intents = intents
         self.proxy = proxy
@@ -184,11 +185,12 @@ class Socket:
         return ConnectionError(f"Discord closed the connection ({code}{': ' + reason if reason else ''})")
 
     def _identify(self) -> dict[str, Any]:
-        return {"op": IDENTIFY, "d": {"token": self.token, "intents": self.intents,
+        return {"op": IDENTIFY, "d": {"token": self.token.reveal(), "intents": self.intents,
                                       "properties": {"os": sys.platform, "browser": "hermes", "device": "hermes"}}}
 
     def _resume(self) -> dict[str, Any]:
-        return {"op": RESUME, "d": {"token": self.token, "session_id": self.session.id, "seq": self.session.seq}}
+        return {"op": RESUME, "d": {"token": self.token.reveal(), "session_id": self.session.id,
+                                    "seq": self.session.seq}}
 
     async def _send(self, payload: dict[str, Any]) -> None:
         from websockets.exceptions import ConnectionClosed

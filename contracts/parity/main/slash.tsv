@@ -1,0 +1,247 @@
+surface	id	label	where
+slash	/agents@cli	Show active agents and running tasks	hermes_cli/commands.py:142
+slash	/agents@desktop	Show active agents and running tasks	hermes_cli/commands.py:142
+slash	/agents@gateway	Show active agents and running tasks	hermes_cli/commands.py:142
+slash	/approvals@cli	Show or set the persistent dangerous-command approval mode	hermes_cli/commands.py:213
+slash	/approvals@desktop	Show or set the persistent dangerous-command approval mode	hermes_cli/commands.py:213
+slash	/approvals@gateway	Show or set the persistent dangerous-command approval mode	hermes_cli/commands.py:213
+slash	/approve@desktop	Approve a pending dangerous command	hermes_cli/commands.py:134
+slash	/approve@gateway	Approve a pending dangerous command	hermes_cli/commands.py:134
+slash	/autoprune@cli	Turn automatic pruning of old sessions on or off	hermes_cli/commands.py:234
+slash	/autoprune@desktop	Turn automatic pruning of old sessions on or off	hermes_cli/commands.py:234
+slash	/autoprune@gateway	Turn automatic pruning of old sessions on or off	hermes_cli/commands.py:234
+slash	/backup@cli	State snapshots and shareable profile archives (snapshot, export, import)	hermes_cli/commands.py:122
+slash	/backup@desktop	State snapshots and shareable profile archives (snapshot, export, import)	hermes_cli/commands.py:122
+slash	/bg@cli	Run a prompt in a separate background session	hermes_cli/commands.py:138
+slash	/bg@desktop	Run a prompt in a separate background session	hermes_cli/commands.py:138
+slash	/bg@gateway	Run a prompt in a separate background session	hermes_cli/commands.py:138
+slash	/billing@cli	Your Nous balance and plan; `topup` adds credits, `upgrade` changes your plan	hermes_cli/commands.py:313
+slash	/billing@desktop	Your Nous balance and plan; `topup` adds credits, `upgrade` changes your plan	hermes_cli/commands.py:313
+slash	/billing@gateway	Your Nous balance and plan; `topup` adds credits, `upgrade` changes your plan	hermes_cli/commands.py:313
+slash	/blueprint@cli	Set up an automation from a blueprint template	hermes_cli/commands.py:277
+slash	/blueprint@desktop	Set up an automation from a blueprint template	hermes_cli/commands.py:277
+slash	/blueprint@gateway	Set up an automation from a blueprint template	hermes_cli/commands.py:277
+slash	/bp@cli	alias of /blueprint	hermes_cli/commands.py:277
+slash	/bp@desktop	alias of /blueprint	hermes_cli/commands.py:277
+slash	/bp@gateway	alias of /blueprint	hermes_cli/commands.py:277
+slash	/branch@cli	Branch the current session (new thread on Discord/Telegram/Slack/Matrix; --here stays here)	hermes_cli/commands.py:113
+slash	/branch@desktop	Branch the current session (new thread on Discord/Telegram/Slack/Matrix; --here stays here)	hermes_cli/commands.py:113
+slash	/branch@gateway	Branch the current session (new thread on Discord/Telegram/Slack/Matrix; --here stays here)	hermes_cli/commands.py:113
+slash	/browser@cli	Connect browser tools to your live Chromium-family browser via CDP	hermes_cli/commands.py:294
+slash	/browser@desktop	Connect browser tools to your live Chromium-family browser via CDP	hermes_cli/commands.py:294
+slash	/btw@cli	Ask a side question about the current conversation without interrupting it	hermes_cli/commands.py:140
+slash	/btw@desktop	Ask a side question about the current conversation without interrupting it	hermes_cli/commands.py:140
+slash	/btw@gateway	Ask a side question about the current conversation without interrupting it	hermes_cli/commands.py:140
+slash	/bundles@cli	List skill bundles (aliases /<name> for multiple skills)	hermes_cli/commands.py:261
+slash	/bundles@desktop	List skill bundles (aliases /<name> for multiple skills)	hermes_cli/commands.py:261
+slash	/bundles@gateway	List skill bundles (aliases /<name> for multiple skills)	hermes_cli/commands.py:261
+slash	/busy@cli	Control how messages behave while Hermes is working	hermes_cli/commands.py:230
+slash	/busy@gateway	Control how messages behave while Hermes is working	hermes_cli/commands.py:230
+slash	/clear@cli	Clear screen and start a new session	hermes_cli/commands.py:95
+slash	/compact@cli	alias of /compress	hermes_cli/commands.py:118
+slash	/compact@desktop	alias of /compress	hermes_cli/commands.py:118
+slash	/compact@gateway	alias of /compress	hermes_cli/commands.py:118
+slash	/compose@cli	alias of /prompt	hermes_cli/commands.py:104
+slash	/compress@cli	Compress conversation context (add 'here [N]' to keep recent N turns; --preview shows what would happen)	hermes_cli/commands.py:118
+slash	/compress@desktop	Compress conversation context (add 'here [N]' to keep recent N turns; --preview shows what would happen)	hermes_cli/commands.py:118
+slash	/compress@gateway	Compress conversation context (add 'here [N]' to keep recent N turns; --preview shows what would happen)	hermes_cli/commands.py:118
+slash	/config@cli	Show current configuration	hermes_cli/commands.py:182
+slash	/config@desktop	Show current configuration	hermes_cli/commands.py:182
+slash	/context@cli	Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput	hermes_cli/commands.py:171
+slash	/context@desktop	Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput	hermes_cli/commands.py:171
+slash	/context@gateway	Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput	hermes_cli/commands.py:171
+slash	/copy@cli	Copy the last assistant response to clipboard	hermes_cli/commands.py:320
+slash	/cron@cli	Manage scheduled tasks	hermes_cli/commands.py:270
+slash	/ctx@cli	alias of /context	hermes_cli/commands.py:171
+slash	/ctx@desktop	alias of /context	hermes_cli/commands.py:171
+slash	/ctx@gateway	alias of /context	hermes_cli/commands.py:171
+slash	/curator@cli	Background skill maintenance (status, run, pin, archive, list-archived)	hermes_cli/commands.py:279
+slash	/curator@gateway	Background skill maintenance (status, run, pin, archive, list-archived)	hermes_cli/commands.py:279
+slash	/debug@cli	Debug report (versions, config keys, error counts; no log text): shows the privacy notice; /debug upload shares links	hermes_cli/commands.py:330
+slash	/debug@desktop	Debug report (versions, config keys, error counts; no log text): shows the privacy notice; /debug upload shares links	hermes_cli/commands.py:330
+slash	/debug@gateway	Debug report (versions, config keys, error counts; no log text): shows the privacy notice; /debug upload shares links	hermes_cli/commands.py:330
+slash	/deny@desktop	Deny a pending dangerous command (optionally with a reason)	hermes_cli/commands.py:136
+slash	/deny@gateway	Deny a pending dangerous command (optionally with a reason)	hermes_cli/commands.py:136
+slash	/diff@cli	Show git changes in the working directory	hermes_cli/commands.py:197
+slash	/diff@desktop	Show git changes in the working directory	hermes_cli/commands.py:197
+slash	/diff@gateway	Show git changes in the working directory	hermes_cli/commands.py:197
+slash	/discard@cli	Drop a turn lost when Hermes restarted so this chat's queue runs again	hermes_cli/commands.py:130
+slash	/discard@gateway	Drop a turn lost when Hermes restarted so this chat's queue runs again	hermes_cli/commands.py:130
+slash	/exit@cli	alias of /quit	hermes_cli/commands.py:335
+slash	/fast@cli	Fast mode — OpenAI Priority Processing / Anthropic Fast Mode (normal/fast/auto/cold/ultrafast)	hermes_cli/commands.py:219
+slash	/fast@gateway	Fast mode — OpenAI Priority Processing / Anthropic Fast Mode (normal/fast/auto/cold/ultrafast)	hermes_cli/commands.py:219
+slash	/footer@cli	Toggle gateway runtime-metadata footer on final replies	hermes_cli/commands.py:205
+slash	/footer@gateway	Toggle gateway runtime-metadata footer on final replies	hermes_cli/commands.py:205
+slash	/fork@cli	alias of /branch	hermes_cli/commands.py:113
+slash	/fork@desktop	alias of /branch	hermes_cli/commands.py:113
+slash	/fork@gateway	alias of /branch	hermes_cli/commands.py:113
+slash	/goal@cli	Set a standing goal Hermes works on across turns until achieved	hermes_cli/commands.py:153
+slash	/goal@desktop	Set a standing goal Hermes works on across turns until achieved	hermes_cli/commands.py:153
+slash	/goal@gateway	Set a standing goal Hermes works on across turns until achieved	hermes_cli/commands.py:153
+slash	/handoff@cli	Hand off this session to a messaging platform (Telegram, Discord, etc.)	hermes_cli/commands.py:111
+slash	/handoff@desktop	Hand off this session to a messaging platform (Telegram, Discord, etc.)	hermes_cli/commands.py:111
+slash	/help@cli	Show available commands (/help skills lists skill commands, /help <text> filters)	hermes_cli/commands.py:302
+slash	/help@desktop	Show available commands (/help skills lists skill commands, /help <text> filters)	hermes_cli/commands.py:302
+slash	/help@gateway	Show available commands (/help skills lists skill commands, /help <text> filters)	hermes_cli/commands.py:302
+slash	/history@cli	Show conversation history	hermes_cli/commands.py:99
+slash	/history@desktop	Show conversation history	hermes_cli/commands.py:99
+slash	/image@cli	Attach a local image file for your next prompt	hermes_cli/commands.py:324
+slash	/init@cli	Generate or update AGENTS.md project instructions from a repo scan	hermes_cli/commands.py:268
+slash	/init@desktop	Generate or update AGENTS.md project instructions from a repo scan	hermes_cli/commands.py:268
+slash	/init@gateway	Generate or update AGENTS.md project instructions from a repo scan	hermes_cli/commands.py:268
+slash	/insights@cli	Show usage insights and analytics	hermes_cli/commands.py:315
+slash	/insights@gateway	Show usage insights and analytics	hermes_cli/commands.py:315
+slash	/journey@cli	Open the learning journey timeline	hermes_cli/commands.py:144
+slash	/journey@desktop	Open the learning journey timeline	hermes_cli/commands.py:144
+slash	/kanban@cli	Multi-profile collaboration board (tasks, links, comments)	hermes_cli/commands.py:283
+slash	/kanban@gateway	Multi-profile collaboration board (tasks, links, comments)	hermes_cli/commands.py:283
+slash	/learn@cli	Learn a reusable skill from anything you describe (dirs, URLs, this chat, notes)	hermes_cli/commands.py:266
+slash	/learn@desktop	Learn a reusable skill from anything you describe (dirs, URLs, this chat, notes)	hermes_cli/commands.py:266
+slash	/learn@gateway	Learn a reusable skill from anything you describe (dirs, URLs, this chat, notes)	hermes_cli/commands.py:266
+slash	/learning@cli	alias of /journey	hermes_cli/commands.py:144
+slash	/learning@desktop	alias of /journey	hermes_cli/commands.py:144
+slash	/login@cli	Sign in with a Nous account (keeps your connectors)	hermes_cli/commands.py:311
+slash	/login@gateway	Sign in with a Nous account (keeps your connectors)	hermes_cli/commands.py:311
+slash	/loop@cli	Re-run a prompt on a recurring interval in this session	hermes_cli/commands.py:161
+slash	/loop@desktop	Re-run a prompt on a recurring interval in this session	hermes_cli/commands.py:161
+slash	/loop@gateway	Re-run a prompt on a recurring interval in this session	hermes_cli/commands.py:161
+slash	/mcp@cli	Manage MCP servers and tools interactively	hermes_cli/commands.py:242
+slash	/memory-graph@cli	alias of /journey	hermes_cli/commands.py:144
+slash	/memory-graph@desktop	alias of /journey	hermes_cli/commands.py:144
+slash	/memory@cli	Review pending memory writes / toggle the approval gate	hermes_cli/commands.py:258
+slash	/memory@desktop	Review pending memory writes / toggle the approval gate	hermes_cli/commands.py:258
+slash	/memory@gateway	Review pending memory writes / toggle the approval gate	hermes_cli/commands.py:258
+slash	/moa@cli	Run one prompt through the default Mixture of Agents preset, then restore your model	hermes_cli/commands.py:167
+slash	/moa@desktop	Run one prompt through the default Mixture of Agents preset, then restore your model	hermes_cli/commands.py:167
+slash	/moa@gateway	Run one prompt through the default Mixture of Agents preset, then restore your model	hermes_cli/commands.py:167
+slash	/model@cli	Switch model (session-scoped; --global to persist)	hermes_cli/commands.py:184
+slash	/model@desktop	Switch model (session-scoped; --global to persist)	hermes_cli/commands.py:184
+slash	/model@gateway	Switch model (session-scoped; --global to persist)	hermes_cli/commands.py:184
+slash	/mute@gateway	Silence this chat (no replies) until you send /mute again	hermes_cli/commands.py:208
+slash	/new@cli	Start a new session (fresh session ID + history)	hermes_cli/commands.py:90
+slash	/new@desktop	Start a new session (fresh session ID + history)	hermes_cli/commands.py:90
+slash	/new@gateway	Start a new session (fresh session ID + history)	hermes_cli/commands.py:90
+slash	/palette@cli	Open the fuzzy command palette (also Ctrl+P)	hermes_cli/commands.py:305
+slash	/palette@desktop	Open the fuzzy command palette (also Ctrl+P)	hermes_cli/commands.py:305
+slash	/paste@cli	Attach clipboard image from your clipboard	hermes_cli/commands.py:322
+slash	/pause@cli	Pause new work globally (emergency stop); '/pause off' resumes	hermes_cli/commands.py:132
+slash	/pause@desktop	Pause new work globally (emergency stop); '/pause off' resumes	hermes_cli/commands.py:132
+slash	/pause@gateway	Pause new work globally (emergency stop); '/pause off' resumes	hermes_cli/commands.py:132
+slash	/personality@cli	Set a predefined personality	hermes_cli/commands.py:188
+slash	/personality@desktop	Set a predefined personality	hermes_cli/commands.py:188
+slash	/personality@gateway	Set a predefined personality	hermes_cli/commands.py:188
+slash	/pet@cli	Toggle or adopt a petdex mascot (/pet, /pet list, /pet <slug>)	hermes_cli/commands.py:263
+slash	/pet@desktop	Toggle or adopt a petdex mascot (/pet, /pet list, /pet <slug>)	hermes_cli/commands.py:263
+slash	/plan@cli	Write a markdown implementation plan to .hermes/plans/ without executing anything	hermes_cli/commands.py:165
+slash	/plan@desktop	Write a markdown implementation plan to .hermes/plans/ without executing anything	hermes_cli/commands.py:165
+slash	/plan@gateway	Write a markdown implementation plan to .hermes/plans/ without executing anything	hermes_cli/commands.py:165
+slash	/platforms@cli	Show messaging platform status; pause or resume a failing platform's reconnects	hermes_cli/commands.py:317
+slash	/platforms@gateway	Show messaging platform status; pause or resume a failing platform's reconnects	hermes_cli/commands.py:317
+slash	/plugins@cli	List installed plugins and their status	hermes_cli/commands.py:297
+slash	/profile@cli	Show active profile name and home directory	hermes_cli/commands.py:174
+slash	/profile@desktop	Show active profile name and home directory	hermes_cli/commands.py:174
+slash	/profile@gateway	Show active profile name and home directory	hermes_cli/commands.py:174
+slash	/prompt@cli	Compose your next prompt in $EDITOR (markdown), then send it	hermes_cli/commands.py:104
+slash	/q@cli	alias of /queue	hermes_cli/commands.py:147
+slash	/q@desktop	alias of /queue	hermes_cli/commands.py:147
+slash	/q@gateway	alias of /queue	hermes_cli/commands.py:147
+slash	/queue@cli	Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts	hermes_cli/commands.py:147
+slash	/queue@desktop	Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts	hermes_cli/commands.py:147
+slash	/queue@gateway	Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts	hermes_cli/commands.py:147
+slash	/quit@cli	Exit the CLI (use --delete to also remove session history)	hermes_cli/commands.py:335
+slash	/reasoning@cli	Manage reasoning effort and display	hermes_cli/commands.py:216
+slash	/reasoning@desktop	Manage reasoning effort and display	hermes_cli/commands.py:216
+slash	/reasoning@gateway	Manage reasoning effort and display	hermes_cli/commands.py:216
+slash	/redraw@cli	Force a full UI repaint (recovers from terminal drift)	hermes_cli/commands.py:97
+slash	/refine@cli	Review this conversation now and save lessons to memory/skills	hermes_cli/commands.py:157
+slash	/refine@desktop	Review this conversation now and save lessons to memory/skills	hermes_cli/commands.py:157
+slash	/refine@gateway	Review this conversation now and save lessons to memory/skills	hermes_cli/commands.py:157
+slash	/reload@cli	Reload .env (terminal), MCP servers (mcp) or the skills list (skills)	hermes_cli/commands.py:292
+slash	/reload@gateway	Reload .env (terminal), MCP servers (mcp) or the skills list (skills)	hermes_cli/commands.py:292
+slash	/reset@cli	alias of /new	hermes_cli/commands.py:90
+slash	/reset@desktop	alias of /new	hermes_cli/commands.py:90
+slash	/reset@gateway	alias of /new	hermes_cli/commands.py:90
+slash	/restart@gateway	Gracefully restart the gateway after draining active runs	hermes_cli/commands.py:307
+slash	/resume@cli	Browse previous sessions or resume one	hermes_cli/commands.py:178
+slash	/resume@desktop	Browse previous sessions or resume one	hermes_cli/commands.py:178
+slash	/resume@gateway	Browse previous sessions or resume one	hermes_cli/commands.py:178
+slash	/retry@cli	Retry the last message (resend to agent)	hermes_cli/commands.py:103
+slash	/retry@desktop	Retry the last message (resend to agent)	hermes_cli/commands.py:103
+slash	/retry@gateway	Retry the last message (resend to agent)	hermes_cli/commands.py:103
+slash	/review@cli	Spawn an independent subagent to review the work just discussed (PR, code, docs)	hermes_cli/commands.py:159
+slash	/review@desktop	Spawn an independent subagent to review the work just discussed (PR, code, docs)	hermes_cli/commands.py:159
+slash	/review@gateway	Spawn an independent subagent to review the work just discussed (PR, code, docs)	hermes_cli/commands.py:159
+slash	/rewind@cli	Rewind to an earlier prompt to edit & resend it, or fork from there (Esc Esc)	hermes_cli/commands.py:108
+slash	/rollback@cli	List or restore filesystem checkpoints (restores keep your hand-edits; --all overrides)	hermes_cli/commands.py:120
+slash	/rollback@desktop	List or restore filesystem checkpoints (restores keep your hand-edits; --all overrides)	hermes_cli/commands.py:120
+slash	/rollback@gateway	List or restore filesystem checkpoints (restores keep your hand-edits; --all overrides)	hermes_cli/commands.py:120
+slash	/s@cli	alias of /steer	hermes_cli/commands.py:151
+slash	/s@desktop	alias of /steer	hermes_cli/commands.py:151
+slash	/s@gateway	alias of /steer	hermes_cli/commands.py:151
+slash	/save@cli	Export the current conversation (bare /save shows usage)	hermes_cli/commands.py:101
+slash	/save@desktop	Export the current conversation (bare /save shows usage)	hermes_cli/commands.py:101
+slash	/save@gateway	Export the current conversation (bare /save shows usage)	hermes_cli/commands.py:101
+slash	/sb@cli	alias of /statusbar	hermes_cli/commands.py:190
+slash	/sethome@gateway	Set this chat as the home channel	hermes_cli/commands.py:176
+slash	/skills@cli	Search, install, inspect, or manage skills	hermes_cli/commands.py:246
+slash	/skills@desktop	Search, install, inspect, or manage skills	hermes_cli/commands.py:246
+slash	/skills@gateway	Search, install, inspect, or manage skills	hermes_cli/commands.py:246
+slash	/skin@cli	Show or change the display skin/theme	hermes_cli/commands.py:223
+slash	/skin@desktop	Show or change the display skin/theme	hermes_cli/commands.py:223
+slash	/start@gateway	Acknowledge platform start pings without a reply	hermes_cli/commands.py:88
+slash	/status@cli	Show session, model, token, and context info	hermes_cli/commands.py:169
+slash	/status@desktop	Show session, model, token, and context info	hermes_cli/commands.py:169
+slash	/status@gateway	Show session, model, token, and context info	hermes_cli/commands.py:169
+slash	/statusbar@cli	Toggle the context/model status bar	hermes_cli/commands.py:190
+slash	/steer@cli	Inject a message after the next tool call without interrupting	hermes_cli/commands.py:151
+slash	/steer@desktop	Inject a message after the next tool call without interrupting	hermes_cli/commands.py:151
+slash	/steer@gateway	Inject a message after the next tool call without interrupting	hermes_cli/commands.py:151
+slash	/stop@cli	Interrupt the running turn and stop this session's background subagents and processes	hermes_cli/commands.py:127
+slash	/stop@desktop	Interrupt the running turn and stop this session's background subagents and processes	hermes_cli/commands.py:127
+slash	/stop@gateway	Interrupt the running turn and stop this session's background subagents and processes	hermes_cli/commands.py:127
+slash	/suggest@cli	alias of /suggestions	hermes_cli/commands.py:274
+slash	/suggest@desktop	alias of /suggestions	hermes_cli/commands.py:274
+slash	/suggest@gateway	alias of /suggestions	hermes_cli/commands.py:274
+slash	/suggestions@cli	Review suggested automations (accept/dismiss)	hermes_cli/commands.py:274
+slash	/suggestions@desktop	Review suggested automations (accept/dismiss)	hermes_cli/commands.py:274
+slash	/suggestions@gateway	Review suggested automations (accept/dismiss)	hermes_cli/commands.py:274
+slash	/tasks@cli	alias of /agents	hermes_cli/commands.py:142
+slash	/tasks@desktop	alias of /agents	hermes_cli/commands.py:142
+slash	/tasks@gateway	alias of /agents	hermes_cli/commands.py:142
+slash	/timestamps@cli	Toggle [HH:MM] timestamps on messages and /history	hermes_cli/commands.py:194
+slash	/timestamps@desktop	Toggle [HH:MM] timestamps on messages and /history	hermes_cli/commands.py:194
+slash	/title@cli	Set a title for the current session	hermes_cli/commands.py:110
+slash	/title@desktop	Set a title for the current session	hermes_cli/commands.py:110
+slash	/title@gateway	Set a title for the current session	hermes_cli/commands.py:110
+slash	/tools@cli	Manage tools: /tools [list|disable|enable] [name...]	hermes_cli/commands.py:239
+slash	/toolsets@cli	List available toolsets	hermes_cli/commands.py:244
+slash	/topic@gateway	Enable or inspect Telegram DM topic sessions	hermes_cli/commands.py:93
+slash	/ts@cli	alias of /timestamps	hermes_cli/commands.py:194
+slash	/ts@desktop	alias of /timestamps	hermes_cli/commands.py:194
+slash	/undo@cli	Back up N user turns and re-prompt (default 1)	hermes_cli/commands.py:106
+slash	/undo@desktop	Back up N user turns and re-prompt (default 1)	hermes_cli/commands.py:106
+slash	/undo@gateway	Back up N user turns and re-prompt (default 1)	hermes_cli/commands.py:106
+slash	/update@cli	Update Hermes Agent to the latest version	hermes_cli/commands.py:326
+slash	/update@gateway	Update Hermes Agent to the latest version	hermes_cli/commands.py:326
+slash	/usage@cli	Show token usage and rate limits; `reset` redeems a banked Codex limit reset	hermes_cli/commands.py:309
+slash	/usage@desktop	Show token usage and rate limits; `reset` redeems a banked Codex limit reset	hermes_cli/commands.py:309
+slash	/usage@gateway	Show token usage and rate limits; `reset` redeems a banked Codex limit reset	hermes_cli/commands.py:309
+slash	/v@cli	alias of /version	hermes_cli/commands.py:328
+slash	/v@desktop	alias of /version	hermes_cli/commands.py:328
+slash	/v@gateway	alias of /version	hermes_cli/commands.py:328
+slash	/verbose@cli	Cycle tool progress display: off -> new -> all -> verbose	hermes_cli/commands.py:200
+slash	/verbose@gateway	Cycle tool progress display: off -> new -> all -> verbose	hermes_cli/commands.py:200
+slash	/version@cli	Show Hermes Agent version	hermes_cli/commands.py:328
+slash	/version@desktop	Show Hermes Agent version	hermes_cli/commands.py:328
+slash	/version@gateway	Show Hermes Agent version	hermes_cli/commands.py:328
+slash	/voice@cli	Toggle voice mode	hermes_cli/commands.py:225
+slash	/voice@gateway	Toggle voice mode	hermes_cli/commands.py:225
+slash	/wake@cli	Toggle the 'Hey Hermes' wake word listener	hermes_cli/commands.py:228
+slash	/wake@desktop	Toggle the 'Hey Hermes' wake word listener	hermes_cli/commands.py:228
+slash	/whoami@cli	Show your slash command access (admin / user)	hermes_cli/commands.py:173
+slash	/whoami@desktop	Show your slash command access (admin / user)	hermes_cli/commands.py:173
+slash	/whoami@gateway	Show your slash command access (admin / user)	hermes_cli/commands.py:173
+slash	/worktree@cli	Show, list, create, or prune isolated git worktrees	hermes_cli/commands.py:115
+slash	/yolo@cli	Toggle YOLO mode (skip all dangerous command approvals)	hermes_cli/commands.py:211
+slash	/yolo@desktop	Toggle YOLO mode (skip all dangerous command approvals)	hermes_cli/commands.py:211
+slash	/yolo@gateway	Toggle YOLO mode (skip all dangerous command approvals)	hermes_cli/commands.py:211

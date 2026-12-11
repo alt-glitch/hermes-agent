@@ -49,10 +49,12 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     OutFile,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
     Settle,
+    ids,
 )
 
 if TYPE_CHECKING:
@@ -84,7 +86,7 @@ class Policy:
     files_folder: str = ""
 
 
-def _mapping(value: Any) -> dict[str, Any]:
+def _mapping(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
@@ -145,7 +147,8 @@ def _where(info: dict[str, Any], direction: dict[str, Any], policy: Policy) -> t
     if info.get("type") == "direct":
         contact = _mapping(info.get("contact"))
         contact_id, name = str(contact.get("contactId", "")), _name(contact, "profile")
-        return ChatRef("simplex", contact_id, ChatType.DM, name=name or None), Sender(contact_id or None, name or None)
+        return (ChatRef("simplex", ids.chat_id(contact_id), ChatType.DM, name=name or None),
+                Sender(ids.user_id(contact_id) if contact_id else None, name or None))
     if info.get("type") != "group":
         return None
     group = _mapping(info.get("groupInfo"))
@@ -153,9 +156,9 @@ def _where(info: dict[str, Any], direction: dict[str, Any], policy: Policy) -> t
     if not policy.groups or ("*" not in policy.groups and group_id not in policy.groups):
         return None
     member = _mapping(direction.get("groupMember"))
-    member_id, chat_id = str(member.get("memberId", "")), f"group:{group_id}"
-    chat = ChatRef("simplex", chat_id, ChatType.GROUP, name=_name(group, "groupProfile") or chat_id)
-    return chat, Sender(member_id or None, _name(member, "memberProfile") or None)
+    member_id, chat = str(member.get("memberId", "")), f"group:{group_id}"
+    return (ChatRef("simplex", ids.chat_id(chat), ChatType.GROUP, name=_name(group, "groupProfile") or chat),
+            Sender(ids.user_id(member_id) if member_id else None, _name(member, "memberProfile") or None))
 
 
 def translate(item: dict[str, Any], policy: Policy) -> Inbound | None:
@@ -177,7 +180,8 @@ def translate(item: dict[str, Any], policy: Policy) -> Inbound | None:
     item_id = meta.get("itemId")
     message_id = (str(item_id) if item_id is not None else
                   "h" + hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()[:24])
-    return Inbound(chat=where[0], sender=where[1], message_id=message_id, text=text, at=_when(meta),
+    return Inbound(chat=where[0], sender=where[1], message_id=ids.platform_message_id(message_id), text=text,
+                   at=_when(meta),
                    media=_media(item, policy, message.get("duration")))
 
 
@@ -370,16 +374,16 @@ class SimplexAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("SimpleX shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("SimpleX messages are not edited here")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:

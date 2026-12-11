@@ -146,7 +146,10 @@ def last_user(body: dict[str, Any]) -> str:
 
 
 def test_an_answer_comes_back_once_even_when_the_platform_redelivers(gateway) -> None:
-    chat, log = gateway([{"text": "hello from the model"}, {"text": "second"}])
+    # queued without an ack: "again" may land while the first turn is still storing its answer (a loaded
+    # machine), which is not what this test is about
+    chat, log = gateway([{"text": "hello from the model"}, {"text": "second"}],
+                        "display:\n  busy_input_mode: queue\n  busy_ack_enabled: false\n")
     first = chat.send("hi")
     reply = chat.until(lambda f: f["op"] == "send")
     assert reply["text"] == "hello from the model" and reply["reply_to"] == first
@@ -306,7 +309,8 @@ def test_a_chat_photo_reaches_the_model_as_a_picture(gateway, tmp_path: Path) ->
     image part of the user's message (`Session.run_turn(images=)`), the caption as its text."""
     import base64
 
-    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJ"
+                           "RU5ErkJggg==")
     chat, log = gateway([{"text": "a red dot"}], "agent:\n  image_input_mode: native\n")
     photo = {"kind": "image", "name": "dot.png", "mime": "image/png", "data": base64.b64encode(png).decode()}
     chat.send("what is this?", files=[photo])
@@ -396,3 +400,37 @@ def test_help_is_mains_command_list_from_the_shared_registry(gateway) -> None:
         chat.until(lambda f, first=first: f["op"] == "send" and f["text"].startswith(first))
         chat.drain(0.5)
         assert "\n".join(chat.said()[before:]) == expected
+
+
+def test_what_the_background_review_saved_is_said_in_the_chat_after_the_answer(gateway, tmp_path: Path) -> None:
+    """`main` shows the background review's "💾 Self-improvement review: ..." line in the chat after
+    the turn's reply (`gateway/run_turn_runner.py` `_make_bg_review_callbacks`); here the rpc server's
+    `notice` event reaches the chat through the session's feed, after the answer."""
+    save = {"tool_calls": [{"name": "memory", "arguments": {"target": "user", "operations": [
+        {"action": "add", "content": "Likes green tea."}]}}]}
+    chat, _log = gateway([{"text": "Noted."}, save, {"text": "Saved."}],
+                         "memory:\n  nudge_interval: 1\nskills:\n  creation_nudge_interval: 0\n")
+    chat.send("I like green tea.")
+    review = chat.until(lambda f: f["op"] == "send" and f["text"].startswith("💾 Self-improvement review: "), 60)
+    said = chat.said()
+    assert said.index("Noted.") < said.index(review["text"]) and review.get("reply_to") is None
+    assert "Likes green tea." in (tmp_path / "home" / "memories" / "USER.md").read_text()
+
+
+def test_a_non_admin_runs_only_the_commands_the_platform_allows(gateway) -> None:
+    """`main`'s slash gating (`allow_admin_from`, `user_allowed_commands` in the platform's block):
+    a non-admin is refused other commands in `main`'s words, keeps `/status` (listed) and plain chat;
+    an admin runs everything (`tests/differential/test_gateway_slash_access_vs_main.py` holds the rule)."""
+    chat, log = gateway([{"text": "plain chat still works"}],
+                        "  allow_admin_from: [boss]\n  user_allowed_commands: [status]\n")
+    chat.send("/busy")
+    refused = chat.until(lambda f: f["op"] == "send" and f["text"].startswith("⛔"))
+    assert refused["text"] == "⛔ /busy is admin-only here. You can run: /status. Use /whoami for the full list."
+    chat.send("/status")
+    chat.until(lambda f: f["op"] == "send" and "Session" in f["text"] and not f["text"].startswith("⛔"))
+    chat.send("/busy", user="boss")
+    chat.until(lambda f: f["op"] == "send" and "busy" in f["text"].lower() and not f["text"].startswith("⛔"))
+    chat.send("hello")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "plain chat still works")
+    assert sum(f["text"].startswith("⛔") for f in chat.frames if f["op"] == "send") == 1
+    assert len(model_calls(log)) == 1
