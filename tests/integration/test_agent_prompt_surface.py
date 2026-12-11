@@ -109,8 +109,5 @@ def test_surface_tools_equal_main(tmp_path: Path, surface: str, platform: str, f
             assert schema == _want(surface, name), name
 
 
-@pytest.mark.xfail(strict=True, reason="image_generate's description is rendered from the image model's "
-                   "capabilities in main ('Generate or edit images (with reference images) ...'); the media "
-                   "tools are not rebuilt yet, so the catalog line tool_search lists for it differs")
 def test_tool_search_catalog_equals_main(tmp_path: Path) -> None:
     assert surface_tools(tmp_path, "cli", "claude")["tool_search"] == _want("cli.claude", "tool_search")

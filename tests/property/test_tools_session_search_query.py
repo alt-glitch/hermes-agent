@@ -66,6 +66,7 @@ def _has_word(text: str) -> bool:
 
 @settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(query=queries)
+@example(query="\x00迁移")
 @example(query="--force")
 @example(query="rm -rf")
 @example(query=".env")
@@ -77,7 +78,8 @@ def _has_word(text: str) -> bool:
 @example(query="TODO: fix")
 @example(query="abc\ud800def")
 def test_any_query_answers_and_finds_the_message_holding_it(template: Path, query: str) -> None:
-    document = query.encode("utf-8", "replace").decode("utf-8")  # what SQLite can store of it
+    # What SQLite can store and FTS5 can index of it: FTS5 ends a token stream at a NUL.
+    document = query.encode("utf-8", "replace").decode("utf-8").replace("\x00", "")
     result = _search(template, document, query)
     assert result.get("success") is True, result
     units = re.findall(r'[^\s"]+', document)
