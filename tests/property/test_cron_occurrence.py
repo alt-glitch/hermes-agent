@@ -37,11 +37,11 @@ from hermes.core import proc
 from hermes.core.clock import Instant
 from hermes.core.home import Home
 from hermes.cron import jobs as jobfile
-from hermes.cron._executions import SqliteLedger
 from hermes.cron.ledger import Owner, Status
 from hermes.cron.record import decode_all
 from hermes.cron.schedule import Once, occurrences
 from hermes.cron.scheduler import Fire, Outcome, Plan, Scheduler, Settings
+from hermes.store.cron import open_executions
 
 ZONE = ZoneInfo("America/New_York")
 START = Instant(datetime(2026, 3, 7, 12, 0, tzinfo=UTC).timestamp())   # a day before spring-forward
@@ -99,7 +99,7 @@ class Occurrences(RuleBasedStateMachine):
         owner = Owner(f"proc-{k}", 1000 + k, 1)
         self.alive.add(owner.process_id)
         self.schedulers[k] = Scheduler(
-            jobfile.Store(self.home, lambda: self.now.at(ZONE)), SqliteLedger.at(self.dir / "cron"), owner, ZONE,
+            jobfile.Store(self.home, lambda: self.now.at(ZONE)), open_executions(self.dir), owner, ZONE,
             Settings(beat_every=3600.0), alive=self._alive, clock=lambda: self.now)
         self.queued[k] = []
         return k
