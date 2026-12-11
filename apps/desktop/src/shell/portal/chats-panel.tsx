@@ -15,6 +15,7 @@ import { useOpenSession, useRowLive } from '../../sessions/open'
 import type { Resource, ResourceState } from '../../core/latest'
 import type { Translator } from '../../i18n/load'
 import { SessionMenu } from '../../menus/session-menu'
+import { useCommands } from '../../commands/commands'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './chats-panel.css'
@@ -217,6 +218,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const homeName = agentName(home)
   const pinned = usePinned(profiles.map(profile => profile.name))
   const [announcement, setAnnouncement] = useState<string | null>(null)
+  const { newChat } = useCommands()
   return (
     <Announce value={setAnnouncement}>
       <section className="portal-chats-panel">
@@ -233,7 +235,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
           <button
             aria-label={t.t('sidebar.nav.new-session')}
             className="portal-new-chat-main"
-            onClick={() => services.navigate({ kind: 'new-chat' })}
+            onClick={newChat}
             type="button"
           >
             <Codicon name="comment" />

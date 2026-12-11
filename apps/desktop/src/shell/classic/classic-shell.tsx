@@ -30,6 +30,7 @@ import { Codicon } from '../../ui/icon'
 import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
+import { Commands, useCommands } from '../../commands/commands'
 import './classic-shell.css'
 
 /** The neutral personality's intro lines (product copy, English). */
@@ -224,11 +225,18 @@ const StatusBar = () => {
   )
 }
 
-export const ClassicShell = () => {
+export const ClassicShell = () => (
+  <Commands>
+    <ClassicFrame />
+  </Commands>
+)
+
+const ClassicFrame = () => {
   const { t, bridge, route: location } = useServices()
   const route = useStore(location)
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
   const tabTitle = useTabTitle()
+  const draft = useStore(useCommands().draft)
   return (
     <div className="classic-shell" data-shell="classic">
       {overlay === null && <Titlebar />}
@@ -264,6 +272,7 @@ export const ClassicShell = () => {
           <div className="classic-stage">
             <NewChat
               composer={composer}
+              key={draft}
               landing={
                 <>
                   <Intro />
