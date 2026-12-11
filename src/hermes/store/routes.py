@@ -18,20 +18,17 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.store.db import Database
+from hermes.store.records import ChatColumns
 
 
 @dataclass(frozen=True, slots=True)
 class Peer:
-    """The chat a gateway session belongs to, as its `sessions` row records it."""
+    """Who spoke in which chat, as a gateway session's `sessions` row records it: the platform (the row's
+    `created_source` when it has none), the sender, and the chat (the same columns a new row is given)."""
 
     source: str
-    session_key: str
-    chat_id: str | None
-    chat_type: str | None
-    thread_id: str | None
     user_id: str | None
-    display_name: str | None
-    origin_json: str
+    chat: ChatColumns
 
 
 class Routes:
@@ -111,12 +108,15 @@ class Routes:
         return self.sessions.read(query)
 
     def stamp(self, session_id: str, peer: Peer) -> bool:
+        chat = peer.chat
+        origin = None if chat.origin is None else json.dumps(dict(chat.origin))
+
         def change(conn: sqlite3.Connection) -> bool:
             cursor = conn.execute(
                 "UPDATE sessions SET session_key = ?, chat_id = ?, chat_type = ?, thread_id = ?, user_id = ?,"
                 " display_name = ?, origin_json = ?, created_source = COALESCE(created_source, ?) WHERE id = ?",
-                (peer.session_key, peer.chat_id, peer.chat_type, peer.thread_id, peer.user_id, peer.display_name,
-                 peer.origin_json, peer.source, session_id))
+                (chat.session_key, chat.chat_id, chat.chat_type, chat.thread_id, peer.user_id, chat.display_name,
+                 origin, peer.source, session_id))
             return cursor.rowcount == 1
 
         return self.sessions.write(change)

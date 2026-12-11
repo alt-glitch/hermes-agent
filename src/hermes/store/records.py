@@ -86,7 +86,7 @@ class StoredSession:
     system_prompt: str
     tool_surface: str                  # the pinned tools[] document
     messages: tuple[MessageRecord, ...]
-    started_at: float | None = None
+    started_at: float                  # unix seconds (`sessions.started_at` is NOT NULL)
 
 
 @dataclass(frozen=True, slots=True)

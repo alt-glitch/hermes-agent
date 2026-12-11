@@ -17,12 +17,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core import ids
+from hermes.core.ids import DelegationId
 from hermes.store.db import Database
 
 
 @dataclass(frozen=True, slots=True)
 class Completion:
-    delegation_id: str
+    delegation_id: DelegationId
     origin_session: str
     result: Mapping[str, Any]
     completed_at: float
@@ -30,7 +32,7 @@ class Completion:
 
 @dataclass(frozen=True, slots=True)
 class Running:
-    delegation_id: str
+    delegation_id: DelegationId
     origin_session: str
     owner_pid: int | None
     owner_started_at: int | None
@@ -87,7 +89,8 @@ class DelegationLedger:
         def query(conn: sqlite3.Connection) -> list[Running]:
             rows = conn.execute("SELECT delegation_id, origin_session, owner_pid, owner_started_at, dispatched_at,"
                                 " task_json, result_json FROM async_delegations WHERE state = 'running'")
-            return [Running(i, origin, pid, started, at, json.loads(task or "{}"), json.loads(result or "{}"))
+            return [Running(ids.delegation_id(i), origin, pid, started, at, json.loads(task or "{}"),
+                            json.loads(result or "{}"))
                     for i, origin, pid, started, at, task, result in rows]
 
         return self.db.read(query)
@@ -136,21 +139,21 @@ class DelegationLedger:
             origin, result, completed = conn.execute(
                 "SELECT origin_session, result_json, completed_at FROM async_delegations WHERE delegation_id = ?",
                 (delegation_id,)).fetchone()
-            return Completion(delegation_id, origin, json.loads(result or "{}"), completed or now)
+            return Completion(ids.delegation_id(delegation_id), origin, json.loads(result or "{}"), completed or now)
 
         return self.db.write(change)
 
     def offer(self, origin_session: str) -> list[Completion]:
         """Completed results not yet delivered, oldest first, with their results; claims nothing."""
         def query(conn: sqlite3.Connection) -> list[Completion]:
-            return [Completion(i, origin, json.loads(result or "{}"), completed or 0.0)
+            return [Completion(ids.delegation_id(i), origin, json.loads(result or "{}"), completed or 0.0)
                     for i, origin, result, completed in conn.execute(
                         "SELECT delegation_id, origin_session, result_json, completed_at FROM async_delegations"
                         " WHERE origin_session = ? AND state <> 'running' AND delivery_state = 'pending'"
                         " ORDER BY completed_at, delegation_id", (origin_session,))]
         return self.db.read(query)
 
-    def hold(self, delegation_id: str, claim: str, *, stale: Callable[[str], bool]) -> bool:
+    def hold(self, delegation_id: DelegationId, claim: str, *, stale: Callable[[str], bool]) -> bool:
         """Take the right to deliver one pending result (`main`'s `delivery_claim`): free, or held by
         a claimant *stale* says is gone. The holder stores the result's row, then `settle`s."""
         now = time.time()
@@ -166,7 +169,7 @@ class DelegationLedger:
                 " AND delivery_claim IS ?", (claim, now, now, delegation_id, row[0])).rowcount == 1
         return self.db.write(change)
 
-    def settle(self, delegation_id: str) -> bool:
+    def settle(self, delegation_id: DelegationId) -> bool:
         """The held result's row is stored: delivered, for good."""
         now = time.time()
         return self.db.write(lambda conn: conn.execute(
@@ -174,7 +177,7 @@ class DelegationLedger:
             " delivery_claim = NULL WHERE delegation_id = ? AND delivery_state = 'pending'",
             (now, now, delegation_id)).rowcount == 1)
 
-    def release(self, delegation_id: str, claim: str) -> None:
+    def release(self, delegation_id: DelegationId, claim: str) -> None:
         """Nothing was stored: the result is pending again for the next claimant."""
         self.db.write(lambda conn: conn.execute(
             "UPDATE async_delegations SET delivery_claim = NULL, delivery_claimed_at = NULL WHERE delegation_id = ?"

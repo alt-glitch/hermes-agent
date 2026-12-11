@@ -36,6 +36,9 @@ JobId = NewType("JobId", str)
 """A cron job."""
 TaskId = NewType("TaskId", str)
 """A kanban task."""
+DelegationId = NewType("DelegationId", str)
+"""A background delegation: `async_delegations.delegation_id` in `state.db` (`deleg_<hex>`, or the
+`delegate_task` call's own id)."""
 
 MAX_ID_CHARS: Final = 256
 
@@ -111,6 +114,11 @@ def model_id(text: object) -> ModelId:
 def job_id(text: object) -> JobId:
     """A cron job id: `main` mints 12 hex digits; users and older builds wrote names like `job-1`."""
     return JobId(_checked("job id", text, _NAME))
+
+
+def delegation_id(text: object) -> DelegationId:
+    """A background delegation's id (`deleg_` and 8 hex digits when minted, or the tool call's id)."""
+    return DelegationId(_checked("delegation id", text, _OPAQUE))
 
 
 def task_id(text: object) -> TaskId:

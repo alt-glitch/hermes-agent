@@ -31,12 +31,14 @@ import json
 import logging
 import secrets
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from hermes.gateway.keys import Address, KeyPolicy, address, stored_addresses
 from hermes.gateway.types import ChatRef, PlatformMessageId, Sender
+from hermes.store.records import ChatColumns
 from hermes.store.routes import Peer, Routes
 
 log = logging.getLogger("hermes.gateway")
@@ -175,10 +177,7 @@ class Router:
         if not self.routes.move(self.scope, legacy, key, moved, datetime.datetime.now().timestamp()):
             return None
         log.info("slack: route %r adopted as %r (keys now carry the workspace)", legacy, key)
-        peer = Peer(source=chat.platform, session_key=key, chat_id=chat.chat_id or None,
-                    chat_type=chat.chat_type.value, thread_id=chat.thread_id, user_id=sender.id,
-                    display_name=chat.name, origin_json=json.dumps(moved["origin"]))
-        self.routes.stamp(str(stored["session_id"]), peer)
+        self.routes.stamp(str(stored["session_id"]), _peer(key, chat, sender, moved["origin"]))
         self._write_mirror()
         return moved
 
@@ -231,9 +230,13 @@ class Router:
         source = origin(chat, sender, message_id, self.profile)
         with self._lock:
             self._fresh.discard(session)
-        self.routes.stamp(session, Peer(source=chat.platform, session_key=key, chat_id=chat.chat_id or None,
-                                        chat_type=chat.chat_type.value, thread_id=chat.thread_id, user_id=sender.id,
-                                        display_name=chat.name, origin_json=json.dumps(source)))
+        self.routes.stamp(session, _peer(key, chat, sender, source))
+
+
+def _peer(key: str, chat: ChatRef, sender: Sender, source: Mapping[str, object]) -> Peer:
+    return Peer(source=chat.platform, user_id=sender.id,
+                chat=ChatColumns(session_key=key, chat_id=chat.chat_id or None, chat_type=chat.chat_type.value,
+                                 thread_id=chat.thread_id, display_name=chat.name, origin=source))
 
 
 def _same(stored: object, here: Address, label: str, profile: str) -> bool:

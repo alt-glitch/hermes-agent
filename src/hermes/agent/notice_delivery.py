@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from hermes.agent.conversation.parts import UserMessage
 from hermes.agent.notices import Notice
-from hermes.core import proc
+from hermes.core import ids, proc
 from hermes.store.delegations import DelegationLedger
 
 STALE_AFTER = 600.0   # a hold this old is taken over even when its claimant's liveness cannot be told
@@ -56,7 +56,7 @@ def deliver[T](ledger: DelegationLedger, notice: Notice, claimant: Claimant, *,
             in_transcript: Callable[[Notice], bool], run: Callable[[Notice], T]) -> T | None:
     """Run *notice* as a turn (*run* stores its row first) unless someone else holds it or it is
     already in the conversation. None when nothing ran."""
-    ref = notice.ref
+    ref = None if notice.ref is None else ids.delegation_id(notice.ref)
     if ref is None or not ledger.hold(ref, claimant.token, stale=Claimant.stale):
         return None
     if in_transcript(notice):

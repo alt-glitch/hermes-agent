@@ -62,13 +62,27 @@ class Ledger:
 
 
 @dataclass(frozen=True, slots=True)
+class Kept:
+    """The copy of the file taken before the first change."""
+
+    path: Path
+
+
+@dataclass(frozen=True, slots=True)
+class NoRoom:
+    """A copy was due but the disk had no room for it; the upgrade went on without one."""
+
+
+type Copy = Kept | NoRoom | None   # None: no copy was asked for (no backup folder, or nothing to change)
+
+
+@dataclass(frozen=True, slots=True)
 class UpgradeReport:
     path: Path
     applied: tuple[str, ...]         # step names, in the order they ran
-    backup: Path | None              # the copy taken before the first change
+    copy: Copy
     from_version: int | None
     to_version: int | None
-    no_room: bool = False            # a copy was due but the disk had no room for it
 
     @property
     def changed(self) -> bool:
@@ -77,9 +91,13 @@ class UpgradeReport:
     def summary(self) -> str:
         """One line for the user."""
         versions = f"schema {self.from_version} -> {self.to_version}, " if self.from_version != self.to_version else ""
-        saved = f"; the file as it was is saved at {self.backup}" if self.backup else ""
-        if self.no_room:
-            saved = "; no copy was kept: the disk has no room for one"
+        match self.copy:
+            case Kept(path):
+                saved = f"; the file as it was is saved at {path}"
+            case NoRoom():
+                saved = "; no copy was kept: the disk has no room for one"
+            case None:
+                saved = ""
         return f"Upgraded {self.path.name} ({versions}{len(self.applied)} steps){saved}"
 
 
@@ -169,8 +187,8 @@ def _upgrade_locked(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir
                     break
     finally:
         conn.execute(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}")
-    no_room = backup_dir is not None and copy is None
-    return UpgradeReport(path, tuple(applied), copy, start, plan.version(conn), no_room)
+    kept: Copy = None if backup_dir is None else Kept(copy) if copy is not None else NoRoom()
+    return UpgradeReport(path, tuple(applied), kept, start, plan.version(conn))
 
 
 def _run_step(conn: sqlite3.Connection, plan: Plan, step: Step, start: int | None, copy: Path | None) -> bool:

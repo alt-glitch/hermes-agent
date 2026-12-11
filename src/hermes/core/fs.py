@@ -72,9 +72,9 @@ class CorruptFile(ValueError):
 class LockTimeout(TimeoutError):
     """Another holder kept the lock past the timeout."""
 
-    def __init__(self, path: str, timeout: float) -> None:
-        super().__init__(f"Timed out after {timeout:g}s waiting for lock {path}")
-        self.path = path
+    def __init__(self, path: str | os.PathLike[str], timeout: float) -> None:
+        super().__init__(f"Timed out after {timeout:g}s waiting for lock {os.fspath(path)}")
+        self.path = os.fspath(path)
 
 
 # --- decoding ------------------------------------------------------------------------------
@@ -148,9 +148,9 @@ def read_state(path: str | os.PathLike[str], parse: Callable[[Any], T]) -> T | _
 # --- publishing ----------------------------------------------------------------------------
 
 
-def _publish_target(path: str) -> str:
+def _publish_target(path: str | os.PathLike[str]) -> str:
     """Where a write to *path* lands: a symlink's real file (the link survives), else *path*."""
-    return os.path.realpath(path) if os.path.islink(path) else path
+    return os.path.realpath(path) if os.path.islink(path) else os.fspath(path)
 
 
 def _umask_mode() -> int:
@@ -197,7 +197,7 @@ def atomic_write(path: str | os.PathLike[str], data: bytes | str, *, mode: int |
     its mode and a new one gets the umask default. A root caller keeps the old file's owner.
     The parent directory must exist. Returns the path that was replaced."""
     payload = data.encode(encoding) if isinstance(data, str) else data
-    target = _publish_target(os.fspath(path))
+    target = _publish_target(path)
     directory = os.path.dirname(target) or "."
     try:
         old = os.stat(target)
