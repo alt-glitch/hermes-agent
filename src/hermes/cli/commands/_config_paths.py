@@ -154,6 +154,7 @@ class Writes:
     sets: list[tuple[Path, Any]] = field(default_factory=list)
     deletes: list[Path] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    after: list[str] = field(default_factory=list)  # printed after the "✓ Set" line
     final: Path = ()
     value: Any = None
 
@@ -170,10 +171,10 @@ def plan_set(
     segs = _guard_section(segs, value, user, force, say)
     value = _guard_container(segs, value, user, force)
     if segs[0].lower() == "model" and len(segs) == 2 and segs[1].lower() == "provider":
-        _guard_route(user.get("model"), value)
+        _guard_route(user, ("model",), user.get("model"), value, writes)
     if len(segs) == 3 and segs[0].lower() == "auxiliary" and segs[2].lower() == "provider":
         block = nested(user, segs[:2])
-        _guard_route(block if block is not MISSING else None, value)
+        _guard_route(user, tuple(segs[:2]), block if block is not MISSING else None, value, writes)
     path = resolve(user, segs)
     if legacy is not None:
         shadow = locate(user, split_key(legacy))
@@ -268,16 +269,82 @@ def _guard_container(segs: list[str], value: Any, user: dict[str, Any], force: b
     )
 
 
-def _guard_route(block: Any, value: Any) -> None:
-    """Switching a block's provider drops the outgoing provider's endpoint keys; which ones belong to
-    it is the provider table's call, which this build does not have yet."""
+_AUX_KEYS = ("api_key", "key_env", "api_key_env")
+
+
+def _guard_route(user: dict[str, Any], prefix: Path, block: Any, value: Any, writes: Writes) -> None:
+    """Re-pointing a block at another provider drops the route the previous one left (`base_url`,
+    `api_mode`): the runtime sends the new provider's credential wherever `base_url` says (main
+    #113719, #40862; #141832 for `auxiliary.<task>`, whose old key pointers go too). A base_url the
+    new provider owns is kept; one of unknown ownership (a proxy, a LAN host) is kept with a warning."""
     if not isinstance(block, dict):
         return
-    old = str(block.get("provider") or "").strip().lower()
-    if old != str(value).strip().lower() and any(k in block for k in ("base_url", "api_mode", "api_key", "key_env")):
-        from hermes.cli.context import NotBuilt
+    raw_old = str(block.get("provider") or "").strip()
+    new = str(value or "").strip()
+    if raw_old.lower() == new.lower():
+        return
+    base_url = str(block.get("base_url") or "").strip()
+    owned = _owns_route(new, base_url, user) if base_url else False
+    route = {k: block[k] for k in ("base_url", "api_mode") if block.get(k) not in (None, "")}
+    popped = route if owned is False else {}
+    dropped: list[str] = []
+    if prefix[0] == "auxiliary" and owned is not None and not (base_url and owned):
+        fields = _AUX_KEYS[1:] if not popped and raw_old.lower() in ("", "auto") else _AUX_KEYS
+        dropped = [k for k in fields if block.get(k) not in (None, "")]
+    for key in (*popped, *dropped):
+        writes.deletes.append((*prefix, key))
+    where, old = ".".join(prefix), raw_old or "the previous provider"
+    if popped or dropped:
+        cleared = [f"{where}.{k} ({_safe(v)})" for k, v in popped.items()] + [f"{where}.{k}" for k in dropped]
+        writes.after.append(f"  Cleared {', '.join(cleared)} — that route belonged to {old}, not {new}. {new}'s "
+                            "endpoint resolves automatically; "
+                            f"set {where}.base_url again if you meant a custom endpoint.")
+    elif owned is None:
+        writes.after.append(f"⚠ {where}.base_url ({_safe(base_url)}) was set under {old} and still applies to {new} — "
+                            f"requests go there. If it is not {new}'s endpoint: `hermes config unset {where}.base_url` "
+                            f"(and {where}.api_mode).")
 
-        raise NotBuilt("hermes config set <block>.provider (over a block with its own endpoint)")
+
+def _owns_route(provider: str, base_url: str, user: dict[str, Any]) -> bool | None:
+    """Whether *base_url* is *provider*'s own endpoint (main's `provider_owns_route`): True for bare
+    custom/local (the URL is the route), a user entry's endpoint, or the provider table's host; False
+    when the host is another known provider's; None for an unknown host."""
+    from urllib.parse import urlsplit
+
+    from hermes.model import providers
+
+    def host(url: str) -> str:
+        try:
+            return (urlsplit(url if "://" in url else f"//{url}").hostname or "").lower()
+        except ValueError:
+            return ""
+
+    where, name = host(base_url), provider.lower()
+    if not where:
+        return None
+    if name in ("custom", "local"):
+        return True
+    own = user.get("providers") if isinstance(user.get("providers"), dict) else {}
+    entry = own.get(name) if isinstance(own.get(name), dict) else None
+    if entry is None and isinstance(user.get("custom_providers"), list):
+        entry = next((e for e in user["custom_providers"] if isinstance(e, dict)
+                      and str(e.get("name") or "").strip().lower() == name), None)
+    if entry is not None and (entry.get("base_url") or entry.get("api_url")):
+        return host(str(entry.get("base_url") or entry.get("api_url"))) == where
+    rows = {row.id: row for row in providers()}
+    row = rows.get(name)
+    if row is not None and row.base_url and host(row.base_url) == where:
+        return True
+    if row is None and entry is None:
+        return True
+    inferred = next((pid for pid, r in rows.items() if r.base_url and host(r.base_url) == where), None)
+    return None if inferred is None else inferred == name
+
+
+def _safe(value: Any) -> str:
+    from hermes.core.redact import Mode, Redactor
+
+    return str(Redactor().redact(str(value), Mode(force=True, urls=True)))
 
 
 @cache

@@ -184,3 +184,26 @@ def test_a_turn_on_a_provider_from_an_old_plugin_says_why(tmp_path: Path) -> Non
     assert done.returncode == 1
     assert done.stderr == ("hermes: provider 'old-provider' is not served by this build (a plugin written for the "
                            "previous plugin API: not loaded; see `hermes plugins list`)\n")
+
+
+def test_config_set_provider_over_a_block_with_its_own_endpoint(tmp_path: Path) -> None:
+    """5 of 14 real profiles keep a `base_url` in `model:`; `config set model.provider` refused on them.
+    As main (#113719, #40862): a route another known provider owns is cleared with a notice, one of
+    unknown ownership is kept with a warning, and bare custom keeps its URL."""
+    def switch(config: str, provider: str) -> tuple[str, str]:
+        root = tmp_path / provider
+        write(root / "config.yaml", config)
+        done = hermes(tmp_path, "config", "set", "model.provider", provider, home=root)
+        assert done.returncode == 0, done.stderr
+        return done.stdout, (root / "config.yaml").read_text()
+
+    out, text = switch("model:\n  provider: openrouter\n  base_url: https://openrouter.ai/api/v1\n  default: m\n",
+                       "nous")
+    assert "base_url" not in text and "  Cleared model.base_url (https://openrouter.ai/api/v1) — that route " \
+        "belonged to openrouter, not nous." in out
+    out, text = switch("model:\n  provider: openrouter\n  base_url: http://10.0.0.5:8000/v1\n  default: m\n",
+                       "anthropic")
+    assert "base_url: http://10.0.0.5:8000/v1" in text and out.splitlines()[-1].startswith(
+        "⚠ model.base_url (http://10.0.0.5:8000/v1) was set under openrouter and still applies to anthropic")
+    out, text = switch("model:\n  provider: nous\n  base_url: http://10.0.0.5:8000/v1\n  default: m\n", "custom")
+    assert "base_url: http://10.0.0.5:8000/v1" in text and len(out.splitlines()) == 1
