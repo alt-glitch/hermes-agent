@@ -30,17 +30,43 @@ from typing import Any, Final
 from urllib.parse import urlparse
 
 from hermes.core.config.migration_table import (
-    AGENT_BROWSER_ENV_KEYS, API_MODE_ALIASES, BROWSER_BACKEND_OFF_NOTE, BROWSER_BACKEND_REASONS,
-    BUILTIN_PERSONALITIES, CAMEL_ALIASES, CLEAR_LEGACY_MODEL_ENV, CODEX_PROVIDER_NAMES, CURATOR_LOGS, DROP,
-    LEGACY_RELAY_PLUGINS, LOCAL_WHISPER_MODELS, MCP_TRUE_WORDS, MISSING, MOA_CODEX_REPLACEMENT,
-    NEUTRAL_PERSONALITIES, PRESENT, RETIRED_MOA_CODEX_MODEL, ROWS, SET, SOUL_PROTOCOL, SUPPORT_FLOOR,
-    TEMPLATE_CACHE_TTL_LINE, TOP_LEVEL_KEY, VERCEL_RUNTIME_ENV, ClearEnv, Effect, MakeDir, RemoveEnvIfEquals, Row,
-    StripSoulProtocol, Word,
+    AGENT_BROWSER_ENV_KEYS,
+    API_MODE_ALIASES,
+    BROWSER_BACKEND_OFF_NOTE,
+    BROWSER_BACKEND_REASONS,
+    BUILTIN_PERSONALITIES,
+    CAMEL_ALIASES,
+    CLEAR_LEGACY_MODEL_ENV,
+    CODEX_PROVIDER_NAMES,
+    CURATOR_LOGS,
+    DROP,
+    LEGACY_RELAY_PLUGINS,
+    LOCAL_WHISPER_MODELS,
+    MCP_TRUE_WORDS,
+    MISSING,
+    MOA_CODEX_REPLACEMENT,
+    NEUTRAL_PERSONALITIES,
+    PRESENT,
+    RETIRED_MOA_CODEX_MODEL,
+    ROWS,
+    SET,
+    SOUL_PROTOCOL,
+    SUPPORT_FLOOR,
+    TEMPLATE_CACHE_TTL_LINE,
+    TOP_LEVEL_KEY,
+    VERCEL_RUNTIME_ENV,
+    ClearEnv,
+    Effect,
+    MakeDir,
+    RemoveEnvIfEquals,
+    Row,
+    StripSoulProtocol,
+    Word,
 )
 
 __all__ = [
     "CONFIG_VERSION", "LADDER", "SUPPORT_FLOOR", "ClearEnv", "Context", "Effect", "MakeDir", "Migrated",
-    "RemoveEnvIfEquals", "Step", "StripSoulProtocol", "migrate",
+    "RemoveEnvIfEquals", "Step", "StripSoulProtocol", "agent_browser_pending", "migrate",
 ]
 
 CONFIG_VERSION: Final = 57
@@ -124,7 +150,7 @@ def _same(a: object, b: object) -> bool:
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(_same(v, b[k]) for k, v in a.items())
     if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(map(_same, a, b))
+        return len(a) == len(b) and all(map(_same, a, b, strict=True))
     return a == b
 
 
@@ -455,7 +481,8 @@ def _v23_curator(doc: Doc, ctx: Context, log: _Log) -> None:
     for label, path in (("curator", ("curator",)), ("auxiliary.curator", ("auxiliary", "curator"))):
         have = _get(doc, *path)
         defaults = _get(ctx.defaults, *path)
-        missing = [k for k in (defaults if isinstance(defaults, dict) else ()) if not (isinstance(have, dict) and k in have)]
+        missing = [k for k in (defaults if isinstance(defaults, dict) else ())
+                   if not (isinstance(have, dict) and k in have)]
         if missing:
             log.added.append(f"{label} ({len(missing)} default key(s))")
             log.say(f"  ✓ {'Curator' if label == 'curator' else label} settings now available "
@@ -561,7 +588,8 @@ def _v38_relay_plugin(doc: Doc, ctx: Context, log: _Log) -> None:
     plugins = _own(doc, "plugins")
     plugins["enabled"] = [v for v in plugins["enabled"] if v not in removed]
     message = (f"Removed legacy Relay plugin from plugins.enabled: {', '.join(removed)}. Configure a standard user "
-               "or system Relay plugins.toml, or use HERMES_NEMO_RELAY_PLUGINS_TOML for an explicit user-file override.")
+               "or system Relay plugins.toml, or use HERMES_NEMO_RELAY_PLUGINS_TOML for an explicit user-file "
+               "override.")
     log.warnings.append(message)
     log.say(f"  ⚠ {message}")
 
@@ -571,7 +599,8 @@ def _v39_bfl_toolset(doc: Doc, ctx: Context, log: _Log) -> None:
     changed = False
     for section in ("platform_toolsets", "known_builtin_toolsets"):
         mapping = doc.get(section)
-        hits = [p for p, ts in mapping.items() if isinstance(ts, list) and "bfl" in ts] if isinstance(mapping, dict) else []
+        hits = ([p for p, ts in mapping.items() if isinstance(ts, list) and "bfl" in ts]
+                if isinstance(mapping, dict) else [])
         if hits:
             mapping = _own(doc, section)
             for platform in hits:
@@ -702,6 +731,19 @@ def _record_core_use(doc: Doc, ctx: Context, version: int) -> bool:
     return bool(new)
 
 
+def agent_browser_pending(raw: Mapping[str, Any], ctx: Context) -> bool:
+    """Whether the home's AGENT_BROWSER_* settings would still move into ``raw``'s ``browser`` section
+    (the v52 move). An unstamped or missing config.yaml never reaches v52 by its stamp, and nothing
+    reads those settings any more, so such a home is migrated anyway (main's c225308275)."""
+    browser = raw.get("browser") if isinstance(raw.get("browser"), dict) else {}
+    assert isinstance(browser, dict)
+    for name, key in AGENT_BROWSER_ENV_KEYS:
+        value = (ctx.agent_browser_env.get(name) or "").strip()
+        if value and not _browser_decided(key, browser.get(key)) and _browser_value(key, value, ctx) is not None:
+            return True
+    return False
+
+
 def _capitalized(note: str) -> str:
     return f"{note[0].upper()}{note[1:]}."
 
@@ -788,7 +830,7 @@ def _v54_cache_ttl(doc: Doc, ctx: Context, log: _Log) -> None:
         return
     lines = _prompt_caching_child_lines(ctx.config_text) if ctx.config_text is not None else []
     if not any(TEMPLATE_CACHE_TTL_LINE.fullmatch(line) for line in lines):
-        log.say('  ℹ prompt_caching.cache_ttl: "5m" pins every session to the 5m cache tier; the default is now '
+        log.say('  ℹ prompt_caching.cache_ttl: "5m" pins every session to the 5m cache tier; the default is now '  # noqa: RUF001
                 '"auto" (1h for sessions you type into). Remove the line to follow it.')
         return
     del _own(doc, "prompt_caching")["cache_ttl"]
@@ -924,6 +966,34 @@ LADDER: Final = (
 _MCP_CHECK: Final = Step(0, "disable_suspicious_mcp_servers", _disable_suspicious_mcp_servers)
 
 
+def _without_default_sections(tree: Mapping[str, Any], defaults: object) -> Doc:
+    """``tree`` less every mapping that holds nothing but what the schema holds there: an empty section
+    whose default is empty, and a section left empty by that. A leaf is never touched: the steps
+    already keep the defaults out (``_drop_written_defaults``) and a value the file had is the user's."""
+    out: Doc = {}
+    for key, value in tree.items():
+        default = defaults.get(key, MISSING) if isinstance(defaults, Mapping) else MISSING
+        if not isinstance(value, dict):
+            out[key] = value
+        elif not value:
+            if not (isinstance(default, dict) and not default):
+                out[key] = value
+        elif kept := _without_default_sections(value, default):
+            out[key] = kept
+    return out
+
+
+def _as_written(doc: Doc, ctx: Context) -> Doc:
+    """The document a pass writes: the load/save canon (root ``max_turns`` and model keys, as every
+    reader sees them) and no schema-default sections, which would read as the user's pins
+    (main's migration write: 98488c4be4). Unlike main, a scalar ``agent:`` is not replaced by ``{}``."""
+    from hermes.core.config.layers import canonical_model, relocate_max_turns
+
+    if isinstance(doc.get("agent", {}), dict):  # a malformed agent section stays the user's to fix
+        doc = relocate_max_turns(doc)
+    return _without_default_sections(canonical_model(doc), ctx.defaults)
+
+
 def _run(step: Step, before: Doc, ctx: Context, log: _Log, applied: list[str]) -> Doc:
     queued = len(log.effects)
     doc = dict(before)
@@ -984,8 +1054,11 @@ def migrate(raw: Mapping[str, Any], ctx: Context, *, target: int = CONFIG_VERSIO
     to_version = current if stamped else None
     if refusal is None and current < target and (stamped or target == CONFIG_VERSION):
         doc["_config_version"] = to_version = target
+    changed = not _same(doc, dict(raw))
+    if changed:
+        doc = _as_written(doc, ctx)
     return Migrated(
         doc=copy.deepcopy(doc), from_version=current if stamped else None, to_version=to_version,
         applied=tuple(applied), notices=tuple(log.notices), added=tuple(log.added), warnings=tuple(log.warnings),
         startup_notices=tuple(log.startup), effects=tuple(log.effects), refusal=refusal,
-        changed=not _same(doc, dict(raw)))
+        changed=changed)

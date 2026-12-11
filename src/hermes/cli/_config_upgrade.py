@@ -40,7 +40,8 @@ def on_start(home: Home, environ: Mapping[str, str]) -> None:
         return
     shown = _shown(home.path / "config.yaml", environ)
     copy = f"; the previous file is kept as {done.backups[0].name}" if done.backups else ""
-    line = f"Upgraded {shown} from version {done.from_version} to {done.to_version}{copy}."
+    since = "" if done.from_version is None else f" from version {done.from_version}"
+    line = f"Upgraded {shown}{since} to version {done.to_version}{copy}."
     sys.stderr.write(line + "\n")
     for notice in (*done.startup_notices, *done.warnings):
         sys.stderr.write(notice.strip() + "\n")
