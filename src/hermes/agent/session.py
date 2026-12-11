@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
-from hermes.agent import compacting, context_usage, failures, notice_delivery, usage_anchor
+from hermes.agent import compacting, context_usage, failures, notice_delivery, process_words, usage_anchor
 from hermes.agent import images as _images
 from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
@@ -805,7 +805,8 @@ def _process_notice(event: ProcessEvent) -> Notice:
     ref = notice_ref(event.session_id)
     match event.kind:
         case "completion":
-            return Notice(Kind.PROCESS, event.text, ref=ref)
+            words = process_words.finished(event.process) if event.process is not None else None
+            return Notice(Kind.PROCESS, words if words is not None else event.text, ref=ref)
         case "watch_match":
             return Notice(Kind.WATCH, event.text, ref=ref)
         case "watch_disabled":
