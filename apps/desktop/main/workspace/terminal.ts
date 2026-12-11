@@ -63,6 +63,8 @@ export interface TerminalsDeps {
   readonly children: ChildRegistry
   readonly launch: LaunchHost
   readonly home: string
+  /** The default project directory, where a terminal asked for no folder starts. */
+  readonly projectDir?: () => string | null
   readonly shell: () => ShellSpec
   readonly env: () => Record<string, string>
   readonly output: (windowId: number, payload: TerminalOutput) => void
@@ -182,7 +184,8 @@ export class Terminals {
     return terminal !== undefined && terminal.windowId === windowId ? terminal : null
   }
 
-  async #cwd(requested: string | undefined): Promise<string> {
+  async #cwd(asked: string | undefined): Promise<string> {
+    const requested = asked ?? this.#deps.projectDir?.() ?? undefined
     if (requested === undefined) return this.#deps.home
     try {
       const cwd = await canonical(requested, this.#deps.home)

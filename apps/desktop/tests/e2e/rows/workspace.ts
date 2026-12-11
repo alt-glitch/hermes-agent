@@ -7,7 +7,7 @@
 
 import { expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { until } from '../harness.ts'
 import type { Driver } from '../harness.ts'
@@ -79,10 +79,16 @@ export const workspaceRows = (d: () => Driver): Rows => {
     'fs.readDataUrl': async () => {
       const read = await d().invoke<Result<{ dataUrl: string }>>('fs.readDataUrl', {
         path: join(p().root, 'README.md'),
-        purpose: 'attach',
       })
       expect(read.value.dataUrl).toStartWith('data:text/markdown;base64,')
       expect(await d().refused('fs.readDataUrl', { path: p().root, purpose: 'steal' })).toContain('purpose')
+      // The cap is Settings > Chat's (1 MB here): a larger file is refused as too large.
+      writeFileSync(join(p().root, 'big.bin'), Buffer.alloc(1024 * 1024 + 1))
+      await d().invoke('settings.set', { dataUrlReadMaxMb: 1 })
+      const big = await d().invoke<Result<unknown>>('fs.readDataUrl', { path: join(p().root, 'big.bin') })
+      expect(big.error.kind).toBe('too-large')
+      await d().invoke('settings.set', { dataUrlReadMaxMb: 16 })
+      rmSync(join(p().root, 'big.bin'))
     },
     'fs.writeText': async () => {
       const wrote = await d().invoke<Result<string>>('fs.writeText', {
@@ -149,6 +155,15 @@ export const workspaceRows = (d: () => Driver): Rows => {
       })
       expect(missing.cwd).not.toBe(join(d().app.dir, 'gone'))
       await d().send('terminal.dispose', { id: missing.id })
+      // No folder asked: the default project directory from Settings (`project-dir.json`).
+      await d().invoke('settings.set', { projectDir: p().root })
+      const project = await d().invoke<{ id: string; cwd: string }>('terminal.start', { cols: 80, rows: 24 })
+      expect(project.cwd).toBe(p().root)
+      expect(JSON.parse(readFileSync(join(d().app.userData, 'project-dir.json'), 'utf8'))).toEqual({
+        dir: p().root,
+      })
+      await d().send('terminal.dispose', { id: project.id })
+      await d().invoke('settings.set', { projectDir: null })
     },
     'terminal.attach': async () => {
       await d().send('terminal.attach', { id: terminal.id })

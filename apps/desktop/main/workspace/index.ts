@@ -38,6 +38,10 @@ export interface WorkspaceDeps {
   /** The environment every child gets (its PATH widened once the login shell answers). */
   readonly env: NodeJS.ProcessEnv
   readonly home: string
+  /** Settings > Chat's data-URL cap in MB, read on each call. */
+  readonly dataUrlMaxMb: () => number
+  /** Settings > Sessions' default project directory: where a terminal with no folder starts. */
+  readonly projectDir: () => string | null
   readonly platform: NodeJS.Platform
   /** Where `dist/` is: the app's root in a tree run, `app.asar` packaged. */
   readonly appRoot: string
@@ -97,7 +101,7 @@ const tool = (env: NodeJS.ProcessEnv, name: string): string =>
 
 export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
   const { children, home, platform } = deps
-  const files = new FileOps({ home, trash: path => shell.trashItem(path) })
+  const files = new FileOps({ home, dataUrlMaxMb: deps.dataUrlMaxMb, trash: path => shell.trashItem(path) })
   const watches = new Watches({
     home,
     options: { ...WATCH_DEFAULTS, platform },
@@ -111,6 +115,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
       join(deps.appRoot, 'dist', 'native', 'node-pty'),
     ),
     home,
+    projectDir: deps.projectDir,
     shell: () => resolveShell(deps.env, platform),
     env: () => terminalEnv(deps.env, platform, deps.version),
     output: (windowId, payload) => deps.pushTo(windowId, 'terminal.output', payload),
@@ -124,7 +129,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'fs.list': ({ path }) => files.list(path),
     'fs.gitRoot': ({ path }) => files.gitRoot(path),
     'fs.readText': ({ path }) => files.readText(path),
-    'fs.readDataUrl': ({ path, purpose }) => files.readDataUrl(path, purpose),
+    'fs.readDataUrl': ({ path }) => files.readDataUrl(path),
     'fs.writeText': ({ path, text }) => files.writeText(path, text),
     'fs.rename': ({ path, name }) => files.rename(path, name),
     'fs.trash': ({ path }) => files.trash(path),

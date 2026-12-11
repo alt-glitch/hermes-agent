@@ -43,6 +43,7 @@ symlinkSync(outside, join(root, 'escape'))
 const trashed: string[] = []
 const files = new FileOps({
   home: dir,
+  dataUrlMaxMb: () => 16,
   // Electron's shell.trashItem stands outside this test; record and move the entry aside.
   trash: async path => {
     trashed.push(path)
@@ -92,7 +93,7 @@ describe('file channels', () => {
       false,
     ])
     expect(value(await files.readText(join(root, 'blob.bin'))).binary).toBe(true)
-    const readme = value(await files.readDataUrl(join(root, 'README.md'), 'preview'))
+    const readme = value(await files.readDataUrl(join(root, 'README.md')))
     expect(readme).toMatchObject({ name: 'README.md', mime: 'text/markdown', size: 5 })
     expect(readme.dataUrl).toBe(`data:text/markdown;base64,${Buffer.from('# hi\n').toString('base64')}`)
     expect(value(await files.readText(join(root, 'escape', 'secret.txt'))).text).toBe('secret')

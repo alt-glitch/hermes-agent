@@ -217,6 +217,8 @@ describe('the app', () => {
         zoomLevel: 0,
         backgroundPrestage: true,
         disableF12: false,
+        projectDir: null,
+        dataUrlReadMaxMb: 16,
       } as never)
     },
     'settings.set': async () => {

@@ -199,6 +199,8 @@ export async function start(
     log,
     env: childEnv,
     home: homedir(),
+    dataUrlMaxMb: () => settings.get().dataUrlReadMaxMb,
+    projectDir: () => settings.get().projectDir,
     platform,
     appRoot,
     version: app.getVersion(),

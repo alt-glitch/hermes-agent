@@ -173,6 +173,10 @@ export interface DesktopSettings {
   readonly backgroundPrestage: boolean
   /** F12 no longer opens DevTools (Ctrl+Shift+I / Alt+Cmd+I still do); the page gets the key. */
   readonly disableF12: boolean
+  /** Settings > Sessions "Default project directory": where new terminals start; null for none. */
+  readonly projectDir: string | null
+  /** Settings > Chat: the largest file read as a data URL (attachments, previews), in MB (1-4096). */
+  readonly dataUrlReadMaxMb: number
 }
 
 export type UpdateStatus =

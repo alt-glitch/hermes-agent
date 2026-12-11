@@ -147,6 +147,8 @@ export const coreChannels = {
       zoomLevel: s.optional(s.number({ min: -9, max: 9 })),
       backgroundPrestage: s.optional(s.boolean),
       disableF12: s.optional(s.boolean),
+      projectDir: s.optional(s.nullable(path)),
+      dataUrlReadMaxMb: s.optional(s.number({ int: true, min: 1, max: 4096 })),
     }),
     out<DesktopSettings>(),
   ),

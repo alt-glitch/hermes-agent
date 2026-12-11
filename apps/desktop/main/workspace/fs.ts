@@ -11,7 +11,6 @@ import type { DataUrlFile, DirEntry, FsError, FsErrorKind, FsResult, TextPreview
 import { entryPath, lexical, resolvePath } from './paths.ts'
 
 const TEXT_MAX_BYTES = 512 * 1024
-const DATA_URL_MAX_BYTES = { preview: 16 * 1024 * 1024, attach: 64 * 1024 * 1024 } as const
 
 // Folders a project tree never shows, with or without a .gitignore saying so.
 const HIDDEN = new Set([
@@ -96,6 +95,8 @@ class Refusal extends Error {
 
 export interface FileOpsDeps {
   readonly home: string
+  /** The largest file read as a data URL, in MB (Settings > Chat; `main`'s default 16). */
+  readonly dataUrlMaxMb: () => number
   /** Electron's `shell.trashItem`. */
   readonly trash: (path: string) => Promise<void>
 }
@@ -165,13 +166,13 @@ export class FileOps {
     })
   }
 
-  readDataUrl(input: string, purpose: 'preview' | 'attach'): Promise<FsResult<DataUrlFile>> {
+  readDataUrl(input: string): Promise<FsResult<DataUrlFile>> {
     return attempt(async () => {
       const { path, shown } = await resolvePath(input, this.#deps.home)
       const info = await stat(path)
       if (!info.isFile()) throw new Refusal('not-a-file', 'That is not a file.')
-      const max = DATA_URL_MAX_BYTES[purpose]
-      if (info.size > max) throw new Refusal('too-large', `That file is larger than ${max >> 20} MB.`)
+      const mb = this.#deps.dataUrlMaxMb()
+      if (info.size > mb * 1024 * 1024) throw new Refusal('too-large', `That file is larger than ${mb} MB.`)
       const bytes = await readFile(path)
       const mime = mimeOf(path)
       return {

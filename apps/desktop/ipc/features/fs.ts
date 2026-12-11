@@ -60,11 +60,8 @@ export const fsChannels = {
   /** The nearest folder at or above `path` holding `.git`, or null. */
   'fs.gitRoot': invoke(s.object({ path }), out<string | null>()),
   'fs.readText': invoke(s.object({ path }), out<FsResult<TextPreview>>()),
-  /** `preview` allows 16 MB, `attach` 64 MB. */
-  'fs.readDataUrl': invoke(
-    s.object({ path, purpose: s.literal('preview', 'attach') }),
-    out<FsResult<DataUrlFile>>(),
-  ),
+  /** Up to the size Settings > Chat allows (`settings.dataUrlReadMaxMb`, 16 MB by default, as `main`). */
+  'fs.readDataUrl': invoke(s.object({ path }), out<FsResult<DataUrlFile>>()),
   /** Writes UTF-8 text into an existing folder; a symlink keeps its link. Resolves with the path. */
   'fs.writeText': invoke(s.object({ path, text: s.string({ max: 1_000_000 }) }), out<FsResult<string>>()),
   /** Renames in place (same folder); refuses to replace. Resolves with the new path. */
