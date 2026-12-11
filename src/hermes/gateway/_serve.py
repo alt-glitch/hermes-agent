@@ -118,7 +118,19 @@ def api_port(tree: Mapping[str, Any]) -> int:
 
 def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
     """Hold the profile's gateway lock, or the pid of the live gateway that holds it."""
+    from hermes.gateway.ondemand import legacy_holder
+
     path = home.path / "gateway.lock"
+    older = legacy_holder(home)   # a gateway `main` started on this home (its own lock, not ours)
+    if older is not None:
+        if not replace:
+            return older
+        send_signal_pid(older, signal.SIGTERM)
+        deadline = time.monotonic() + wait
+        while legacy_holder(home) is not None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if legacy_holder(home) is not None:
+            return older
     lease = acquire(path, timeout=10)
     if isinstance(lease, Lease):
         return lease
@@ -136,6 +148,11 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
         if isinstance(lease, Lease):
             return lease
     return holder.pid
+
+
+def send_signal_pid(pid: int, signum: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, signum)
 
 
 def identity(home: Home) -> dict[str, Any]:

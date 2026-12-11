@@ -43,9 +43,15 @@ def run(ctx: Invocation) -> int:
 
 
 def running(home: Home) -> ProcessId | None:
-    """The live gateway of *home*, judged by its lock (never by a pid file alone)."""
-    from hermes.core.proc import Lease, acquire
+    """The live gateway of *home*, judged by its lock (never by a pid file alone): one `main` started
+    first, by `main`'s lock, looked at before ours (taking ours rewrites `gateway.lock`, which would
+    hide `main`'s lock from every later look)."""
+    from hermes.core.proc import Lease, ProcessId, acquire
+    from hermes.gateway.ondemand import legacy_holder
 
+    older = legacy_holder(home)
+    if older is not None:
+        return ProcessId.read(older)
     held = acquire(home.path / "gateway.lock", timeout=5)
     if isinstance(held, Lease):
         held.release()
@@ -59,7 +65,10 @@ def _observed(home: Home) -> ProcessId | None:
     could make a gateway starting at that moment believe another one holds it). A process this
     namespace cannot judge counts when the kernel lock on the lease file is held."""
     from hermes.core import fs, proc
+    from hermes.gateway.ondemand import legacy_holder
 
+    if (older := legacy_holder(home)) is not None:   # a gateway `main` started
+        return proc.ProcessId.read(older)
     record = fs.read_state(home.path / "gateway.lock", proc.LeaseRecord.parse)
     if not isinstance(record, proc.LeaseRecord):
         return None
@@ -444,12 +453,21 @@ def restart(ctx: Invocation) -> int:
         print("✓ Service restarted" if result.returncode == 0 else
               f"✗ Could not restart the gateway service: {result.stderr.strip()}")
         return 0 if result.returncode == 0 else 1
+    from hermes.gateway.ondemand import StartOutcome, legacy_holder, restart_running
+
+    if getattr(ctx.args, "detach", False):   # in the background; a gateway `main` started is replaced too
+        done = restart_running(ctx.home, ctx.environ)
+        if done.outcome is StartOutcome.NOT_RUNNING:
+            from hermes.rpc.commands import gateway_ensure
+
+            return gateway_ensure(ctx)
+        print("\n".join(done.lines))
+        return 0 if done.running else 1
     if running(ctx.home) is not None:
         stop(ctx)
-    if getattr(ctx.args, "detach", False):
-        from hermes.rpc.commands import gateway_ensure
-
-        return gateway_ensure(ctx)
+    if legacy_holder(ctx.home) is not None:
+        args = ctx.args
+        args.replace = True   # `main`'s gateway, which `stop` cannot see: the run below replaces it
     print("Starting gateway...")
     return run(ctx)
 
