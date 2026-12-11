@@ -99,17 +99,25 @@ def main_python(env: dict[str, str], code: str, payload: object) -> Any:
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
-# Creates a gateway-owned room the way `groups.create` stores it (main's store API, no driver needed).
+# Creates a gateway-owned room the way `groups.create` stores it (`CanonicalHostedRoomService.insert_room`: the
+# owner claim and the room in one write, fenced by the epoch the gateway last wrote; no driver needed).
 _CREATE_ROOM = r"""
-import json, sys
+import json, os, sqlite3, sys
 from persistence_assembly import open_persistence, profile_scope
-from gateway import hosted_rooms
-from persistence.gateway.hosted_rooms import HostedPlacement
+from gateway.hosted_rooms import local_authority_gateway_id
+from gateway.owner_identity import host_owner_subject
+from gateway.session_persistence import owner_rule
+from persistence.gateway.hosted_rooms import HostedOwnerClaim
 args = json.load(sys.stdin)
+db = sqlite3.connect(os.path.join(os.environ["HERMES_HOME"], "state.db"))
+epoch = db.execute("SELECT epoch FROM runtime_epoch WHERE singleton=1").fetchone()[0]
+db.close()
 with open_persistence(profile_scope()) as store:
-    room = hosted_rooms.create_room(store, placement="profile", room_id=args["room"], name="Capture room",
+    room = store.hosted_rooms.create_room(placement="profile", room_id=args["room"], name="Capture room",
         members=[{"member_id": "host", "profile": "default", "handle": "hermes"},
-                 {"member_id": "work", "profile": "work", "handle": "work"}])
+                 {"member_id": "work", "profile": "work", "handle": "work"}],
+        authority_gateway_id=local_authority_gateway_id(),
+        owner=HostedOwnerClaim(epoch=epoch, actor=host_owner_subject(), rule=owner_rule()))
 print(json.dumps(room, default=str))
 """
 
@@ -176,29 +184,48 @@ def run(out: Path, delivers: list[str], replies: list[str], settle: Callable[[di
     home, sandbox = out / "home", out / "sandbox"
     server = fake_provider.serve([{"text": r} for r in replies], out / "provider.jsonl")
     try:
-        write_home(home, server.server_address[1], delivers)
         env = env_for(home, sandbox)
         if any(d.startswith("room:") for d in delivers):
+            # The owner claim is fenced by the gateway's epoch: start it once with no jobs to write one.
+            write_home(home, server.server_address[1], [])
+            _gateway(out, env, lambda: _epoch_written(home), timeout)
             main_python(env, _CREATE_ROOM, {"room": ROOM_ID})
-        log = (out / "gateway.stdout").open("ab")
-        proc = subprocess.Popen([str(main_bin() / "hermes"), "gateway", "run"], env=env, cwd=MAIN, stdout=log,
-                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
-        try:
-            wait(lambda: proc.poll() is None and settle(dump(home)) or proc.poll() is not None, timeout,
-                 "main's runs to settle")
-            time.sleep(2)
-        finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        write_home(home, server.server_address[1], delivers)
+        _gateway(out, env, lambda: settle(dump(home)), timeout)
         result = dump(home)
         (out / "dump.json").write_text(json.dumps(result, indent=2, default=str))
         return result
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _epoch_written(home: Path) -> bool:
+    try:
+        conn = sqlite3.connect(f"file:{home / 'state.db'}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return False
+    try:
+        return _has(conn, "runtime_epoch") and conn.execute("SELECT 1 FROM runtime_epoch").fetchone() is not None
+    finally:
+        conn.close()
+
+
+def _gateway(out: Path, env: dict[str, str], settled: Callable[[], bool], timeout: float) -> None:
+    """`main`'s `hermes gateway run` until *settled*, then stopped."""
+    log = (out / "gateway.stdout").open("ab")
+    proc = subprocess.Popen([str(main_bin() / "hermes"), "gateway", "run"], env=env, cwd=MAIN, stdout=log,
+                            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    try:
+        wait(lambda: proc.poll() is None and settled() or proc.poll() is not None, timeout,
+             "main's gateway to settle")
+        time.sleep(2)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
 
 
 def _all_ran(data: dict[str, Any]) -> bool:
