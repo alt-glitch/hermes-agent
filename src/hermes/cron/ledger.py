@@ -121,10 +121,10 @@ def instant_text(at: Instant) -> str:
 
 class Ledger(Protocol):
     def claim(self, job_id: str, scheduled: Instant | None, source: str, owner: Owner, now: Instant,
-              lapsed: Lapsed) -> Claimed | Taken:
+              lapsed: Lapsed, limit: int | None = None) -> Claimed | Taken:
         """Take the occurrence: insert a `claimed` row unless a row exists for it or for a later
-        occurrence of the job; a `claimed` row whose holder *lapsed* is reclaimed under a new id.
-        One transaction."""
+        occurrence of the job, or the job already has *limit* runs (`runs`); a `claimed` row whose
+        holder *lapsed* is reclaimed under a new id. One transaction."""
         ...
 
     def start(self, execution_id: str, now: Instant) -> bool: ...
@@ -153,6 +153,7 @@ class Ledger(Protocol):
     def get(self, execution_id: str) -> Execution | None: ...
     def close(self) -> None: ...
     def history(self, job_id: str | None = None, limit: int = 20) -> list[Execution]: ...
-    def scheduled_runs(self, job_id: str, since: Instant | None) -> int:
-        """Scheduled occurrences of the job that ran to an end (completed or failed) since *since*."""
+    def runs(self, job_id: str) -> int:
+        """Scheduled occurrences of the job that ran or may have (claimed, running, completed,
+        failed, unknown): what `repeat: N` counts."""
         ...

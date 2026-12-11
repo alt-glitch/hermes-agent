@@ -57,6 +57,8 @@ _COLUMNS = ("id, job_id, source, process_id, pid, process_started_at, status, cl
             "finished_at, error, delivery_outcome, scheduled_instant, progress_at")
 _ADDED = (("delivery_outcome", "TEXT"), ("scheduled_instant", "TEXT"), ("progress_at", "TEXT"))
 MAX_ERROR = 2000
+# a scheduled occurrence that ran, or may have: what `repeat: N` counts
+_RAN = ("claimed", "running", "completed", "failed", "unknown")
 
 
 def _text(at: Instant) -> str:
@@ -132,16 +134,18 @@ class SqliteLedger:
     # --- the operations -------------------------------------------------------------------------
 
     def claim(self, job_id: str, scheduled: Instant | None, source: str, owner: Owner, now: Instant,
-              lapsed: Lapsed) -> Claimed | Taken:
+              lapsed: Lapsed, limit: int | None = None) -> Claimed | Taken:
         new_id = uuid.uuid4().hex
         stamp = _text(now)
         when = None if scheduled is None else instant_text(scheduled)
         with self._write() as c:
             if scheduled is not None:
-                found = c.execute(f"SELECT {_COLUMNS} FROM executions WHERE job_id=? AND scheduled_instant=? "
-                                  "ORDER BY claimed_at DESC LIMIT 1", (job_id, when)).fetchone()
-                if found is not None:
-                    held = _row(found)
+                booked = [(at, row_id, status) for row_id, raw, status in c.execute(
+                    "SELECT id, scheduled_instant, status FROM executions WHERE job_id=? "
+                    "AND scheduled_instant IS NOT NULL", (job_id,)) if (at := _when(raw)) is not None]
+                same = [row_id for at, row_id, _ in booked if at == scheduled]
+                if same:
+                    held = self._get(c, same[-1])
                     if held.status is not Status.CLAIMED or not lapsed(held, now):
                         return Taken(held)
                     c.execute("UPDATE executions SET id=?, source=?, process_id=?, pid=?, process_started_at=?, "
@@ -149,12 +153,12 @@ class SqliteLedger:
                               (new_id, source, owner.process_id, owner.pid, owner.started, stamp, stamp, held.id))
                     return Claimed(self._get(c, new_id))
                 # The booked occurrences of a job only move forward: one at or after this one means
-                # this claim comes from a plan another process has overtaken.
-                ahead = [(at, row_id) for row_id, raw in c.execute(
-                    "SELECT id, scheduled_instant FROM executions WHERE job_id=? AND scheduled_instant IS NOT NULL",
-                    (job_id,)) if (at := _when(raw)) is not None and at >= scheduled]
-                if ahead:
-                    return Taken(self._get(c, max(ahead)[1]))
+                # this claim comes from a plan another process has overtaken. And `repeat: N` is a
+                # ceiling on runs, a run whose outcome is unknown included.
+                ahead = [(at, row_id) for at, row_id, _ in booked if at >= scheduled]
+                ran = sum(1 for _, _, status in booked if status in _RAN)
+                if ahead or (limit is not None and ran >= limit):
+                    return Taken(self._get(c, max(ahead or [(at, i) for at, i, _ in booked])[1]))
             c.execute("INSERT INTO executions (id, job_id, source, process_id, pid, process_started_at, status, "
                       "claimed_at, scheduled_instant, progress_at) VALUES (?, ?, ?, ?, ?, ?, 'claimed', ?, ?, ?)",
                       (new_id, job_id, source, owner.process_id, owner.pid, owner.started, stamp, when, stamp))
@@ -236,8 +240,8 @@ class SqliteLedger:
             f"SELECT {_COLUMNS} FROM executions {where} ORDER BY claimed_at DESC, id DESC LIMIT ?",
             (*args, max(1, limit)))])
 
-    def scheduled_runs(self, job_id: str, since: Instant | None) -> int:
-        rows = self._read(lambda c: c.execute(
-            "SELECT claimed_at FROM executions WHERE job_id=? AND scheduled_instant IS NOT NULL "
-            "AND status IN ('completed','failed') AND source != ?", (job_id, Source.MANUAL.value)).fetchall())
-        return sum(1 for (raw,) in rows if since is None or ((w := _when(raw)) is not None and w >= since))
+    def runs(self, job_id: str) -> int:
+        marks = ",".join("?" * len(_RAN))
+        return self._read(lambda c: c.execute(
+            f"SELECT COUNT(*) FROM executions WHERE job_id=? AND scheduled_instant IS NOT NULL AND status IN ({marks})",
+            (job_id, *_RAN)).fetchone()[0])
