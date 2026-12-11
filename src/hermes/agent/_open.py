@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from hermes.agent.titles import Source
     from hermes.plugins import Plugins
     from hermes.tools import ToolHooks, ToolSpec
-    from hermes.tools.types import Guardian
+    from hermes.tools.types import Guardian, Sampler
 
 log = logging.getLogger(__name__)
 
@@ -216,6 +216,29 @@ def guardian(setup: Setup) -> Guardian:
     return review
 
 
+def sampler(setup: Setup) -> Sampler:
+    """An MCP server's sampling request (`sampling/createMessage`, text only) answered by the `mcp` side
+    route, as `main`'s `SamplingHandler` calls `call_llm(task="mcp")`: the server's system prompt first
+    (Unicode tag characters removed), its messages, its token cap, the model it may name over the
+    route's. Returns the reply's text and the model that answered. Raises on failure (the server is told)."""
+
+    def sample(system: str, messages: list[tuple[str, str]], max_tokens: int, model: str | None) -> tuple[str, str]:
+        from hermes.core.text import strip_unicode_tags
+
+        section = config_section(setup.config, "auxiliary", "mcp")
+        aux = auxiliary_request(setup.config.data, "mcp", _route_request(setup.config, setup.options))
+        route = resolve(replace(aux, model=model) if model else aux, setup.environ,
+                        auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
+        rows = ([{"role": "system", "content": strip_unicode_tags(system)}] if system else []) + \
+            [{"role": role, "content": text} for role, text in messages]
+        request = ChatRequest(tuple(rows), (), max_tokens=max_tokens,
+                              timeout=parse_float(section.get("timeout"), SIDE_TIMEOUT, lo=1.0))
+        reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
+        return reply.text, route.model
+
+    return sample
+
+
 def config_section(config: Config, *path: str) -> Mapping[str, Any]:
     value = config.get(path)
     return value if isinstance(value, Mapping) else {}
@@ -336,7 +359,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
                        state=state, packages=setup.packages, oneshot=options.oneshot,
-                       hooks=_tool_hooks(setup), guardian=guardian(setup),
+                       hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)
 
 

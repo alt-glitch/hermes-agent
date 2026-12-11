@@ -53,3 +53,20 @@ def test_closing_the_conversation_stops_its_background_commands(tmp_path: Path) 
         while _alive(pid) and time.monotonic() < deadline:
             time.sleep(0.1)
         assert not _alive(pid), "the background command outlived its conversation"
+
+
+def test_an_mcp_servers_sampling_request_goes_to_the_mcp_side_model(tmp_path: Path) -> None:
+    """`ToolContext.sampler`: `main`'s `SamplingHandler` request (`tools/mcp/elicitation.py`): the server's
+    system prompt first with Unicode tag characters removed, its messages, the model it names."""
+    with provider(tmp_path, {"": []}, "auxiliary:\n  mcp:\n    timeout: 12\n") as (home, environ, work, log), \
+            Session.open(home, environ=environ, cwd=work, options=CHAT) as session:
+        sampler = session._tools.sampler
+        assert sampler is not None
+        text, model = sampler("Be brief.\U000e0041", [("user", "Sum 2 and 2."), ("assistant", "4"), ("user", "Why?")],
+                              64, "named-model")
+    (body,) = [json.loads(line)["body"] for line in log.read_text().splitlines() if line]
+    assert body["messages"] == [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Sum 2 and 2."},
+                                {"role": "assistant", "content": "4"}, {"role": "user", "content": "Why?"}]
+    # the cap goes only where the side route forwards it (`hermes.model` output_cap, as `main`): not to this endpoint
+    assert body["model"] == "named-model" and "tools" not in body
+    assert (text, model) == ("Fake title", "named-model")
