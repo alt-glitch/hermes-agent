@@ -121,7 +121,7 @@ def test_events_land_where_main_puts_them() -> None:
     rng = random.Random(4)
     me = _nostr.public_key(ME_KEY)
     sent: list[str] = []
-    cases = []
+    cases: list[dict[str, Any]] = []
     for index in range(1200):
         channel = rng.choice([CHANNEL, CHANNEL, DM])
         cases.append({"config": rng.choice(CONFIGS), "me": me, "channels": {CHANNEL: "group", DM: "dm"},
