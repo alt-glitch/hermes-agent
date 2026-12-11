@@ -1,0 +1,100 @@
+{
+  "name": "reply-code-dark-portal",
+  "description": "A stored reply with fenced code in seven languages and one unknown, dark theme, portal shell.",
+  "seed": "base",
+  "seedPatch": {
+    "sessions": [
+      {
+        "id": "s-code",
+        "title": "Plugin starter",
+        "createdAt": "2026-12-01T10:00:00Z",
+        "updatedAt": "2026-12-01T11:30:00Z",
+        "messages": [
+          {
+            "role": "user",
+            "at": "2026-12-01T11:29:00Z",
+            "parts": [
+              {
+                "kind": "text",
+                "text": "Show me how to write a plugin, and the config bits around it."
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "at": "2026-12-01T11:30:00Z",
+            "parts": [
+              {
+                "kind": "text",
+                "text": "A plugin is a directory with a `plugin.yaml` and an `__init__.py` whose `register(ctx)` adds tools and hooks. The minimal one from the plugin guide registers a tool and a hook, and an approval transport:\n\n```python\n\"\"\"Minimal Hermes plugin — registers a tool and a hook.\"\"\"\n\nimport json\n\n\ndef register(ctx):\n    # --- Tool: hello_world ---\n    schema = {\n        \"name\": \"hello_world\",\n        \"description\": \"Returns a friendly greeting for the given name.\",\n        \"parameters\": {\n            \"type\": \"object\",\n            \"properties\": {\n                \"name\": {\n                    \"type\": \"string\",\n                    \"description\": \"Name to greet\",\n                }\n            },\n            \"required\": [\"name\"],\n        },\n    }\n\n    def handle_hello(params, **kwargs):\n        del kwargs\n        name = params.get(\"name\", \"World\")\n        return json.dumps({\"success\": True, \"greeting\": f\"Hello, {name}!\"})\n\n    ctx.register_tool(\n        name=\"hello_world\",\n        toolset=\"hello_world\",\n        schema=schema,\n        handler=handle_hello,\n    )\n\n    # --- Hook: log every tool call ---\n    def on_tool_call(tool_name, args, result, **kwargs):\n        print(f\"[hello-world] tool called: {tool_name}\")\n\n    ctx.register_hook(\"post_tool_call\", on_tool_call)\n\n\ndef present(request):\n    # Deliver request.command and request.description to your UI, wait for\n    # its authenticated human response, then return a request-bound decision.\n    choice = send_to_my_ui_and_wait(request)  # once/session/always/deny\n    return request.respond(choice)\n\n\ndef register_transport(ctx):\n    ctx.register_approval_transport(\"my-ui\", present)\n```\n\nA desktop plugin is TypeScript: it exports an object the app calls `register` on.\n\n```typescript\ninterface HermesPlugin {\n  /** Stable slug — becomes the `plugin:<id>` source and the id namespace. */\n  id: string\n  /** Human name for Settings / about UI. Defaults to `id`. */\n  name?: string\n  /** Registers on load when the user hasn't chosen (default true). */\n  defaultEnabled?: boolean\n  /** Called once at load; wire contributions through `ctx`. */\n  register: (ctx: PluginContext) => void\n}\n\nexport default {\n  id: 'hello',\n  name: 'Hello',\n  register(ctx) {\n    ctx.onEvent('message.complete', event => ctx.pet.say(`Done: ${event.session_id}`))\n  },\n} satisfies HermesPlugin\n```\n\nIf your tool talks to a rate-limited service, keep the limiter on the service side; a Rust helper might look like this:\n\n```rust\nuse std::time::{Duration, Instant};\n\n/// Refills `capacity` tokens every `period`; one request spends one token.\npub struct TokenBucket {\n    capacity: u32,\n    tokens: u32,\n    period: Duration,\n    last: Instant,\n}\n\nimpl TokenBucket {\n    pub fn try_take(&mut self) -> bool {\n        if self.last.elapsed() >= self.period {\n            self.tokens = self.capacity;\n            self.last = Instant::now();\n        }\n        match self.tokens.checked_sub(1) {\n            Some(left) => { self.tokens = left; true }\n            None => false,\n        }\n    }\n}\n```\n\nFrom the shell, resume a session and set the model:\n\n```bash\n# Resume the most recent CLI session\nhermes --continue\n\n# Resume a specific session by ID, or by title\nhermes --resume 20250305_091523_a1b2c3d4\nhermes --resume \"refactoring auth\"\n\nhermes config set model anthropic/claude-opus-4\nhermes config set OPENROUTER_API_KEY sk-or-...  # Saves to .env\n```\n\nThe web app's sign-in realm is plain JSON:\n\n```json\n{\n  \"realm\": \"hermes\",\n  \"enabled\": true,\n  \"clients\": [\n    {\n      \"clientId\": \"hermes-webapp\",\n      \"publicClient\": true,\n      \"redirectUris\": [\"http://localhost:9120/auth/callback\"],\n      \"webOrigins\": [\"http://localhost:9120\"],\n      \"attributes\": { \"pkce.code.challenge.method\": \"S256\" }\n    }\n  ]\n}\n```\n\nAnd this is the change to `config.yaml` that raises the compression threshold:\n\n```diff\n--- a/config.yaml\n+++ b/config.yaml\n@@ -1,6 +1,7 @@\n compression:\n   enabled: true\n-  threshold: 0.50\n+  threshold: 0.65\n+  threshold_tokens: 120000\n   target_ratio: 0.20\n   protect_last_n: 20\n   in_place: true\n```\n\nThe agent's trace for that turn, in the log format the gateway writes:\n\n```hermes-trace\n12:00:01.204 turn.start   session=s-code model=claude-opus-4\n12:00:01.388 tool.start   read_file {\"path\": \"plugins/hello/__init__.py\"}\n12:00:01.412 tool.done    read_file ok 24ms 1.2KB\n12:00:02.950 turn.done    tokens_in=4812 tokens_out=611\n```\n\nRestart the gateway after editing `config.yaml`; plugins load on the next session."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "dark"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Plugin starter",
+        "exact": true
+      }
+    },
+    {
+      "do": "wait",
+      "until": "highlight",
+      "count": 1
+    },
+    {
+      "do": "capture",
+      "name": "end",
+      "description": "The reply's end: JSON, a diff and an unknown language, highlighted."
+    },
+    {
+      "do": "scroll",
+      "target": {
+        "text": "The web app's sign-in realm"
+      },
+      "deltaY": -450
+    },
+    {
+      "do": "wait",
+      "until": "highlight",
+      "count": 3
+    },
+    {
+      "do": "capture",
+      "name": "middle",
+      "description": "Scrolled up: the Rust, Bash and JSON blocks."
+    },
+    {
+      "do": "scroll",
+      "target": {
+        "text": "From the shell"
+      },
+      "deltaY": -20000
+    },
+    {
+      "do": "wait",
+      "until": "highlight",
+      "count": 4
+    },
+    {
+      "do": "capture",
+      "name": "top",
+      "description": "The reply's start: the long Python block."
+    }
+  ]
+}
