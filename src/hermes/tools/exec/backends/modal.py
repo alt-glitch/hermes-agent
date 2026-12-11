@@ -20,7 +20,17 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec.backends._base import (
+    BackendError,
+    Capabilities,
+    FileJob,
+    blocking,
+    fetch_through,
+    put_through,
+    run_recorded,
+    scratch_dir,
+    sdk,
+)
 from hermes.tools.exec.policy import BACKENDS, modal_route
 
 if TYPE_CHECKING:
@@ -29,23 +39,24 @@ if TYPE_CHECKING:
 
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
 _FINAL = frozenset({"completed", "failed", "cancelled", "timeout"})
+_STDIN_CHUNK = 1024 * 1024
 
 
 class ModalDirect:
     name = "modal"
     caps = CAPS
-    scratch = "/tmp"
     home = "/root"
 
     def __init__(self, sandbox: Any, *, snapshots: Callable[[str], None] | None) -> None:
-        self._sandbox, self._snapshots = sandbox, snapshots
+        self._sandbox, self._snapshots, self.scratch = sandbox, snapshots, scratch_dir()
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
         def call() -> tuple[bytes, int]:
-            proc = self._sandbox.exec("bash", "-c", _shell.merged(script, timeout), timeout=int(timeout) + 10)
-            if stdin is not None:
-                proc.stdin.write(stdin)
+            proc = self._sandbox.exec("bash", "-c", _shell.both(wrapped), timeout=int(timeout) + 10)
+            if stdin is not None:           # in drained pieces: the legacy server path holds 2 MB at most
+                for at in range(0, len(stdin), _STDIN_CHUNK):
+                    proc.stdin.write(stdin[at:at + _STDIN_CHUNK])
+                    proc.stdin.drain()
                 proc.stdin.write_eof()
                 proc.stdin.drain()
             out = proc.stdout.read()
@@ -53,13 +64,23 @@ class ModalDirect:
             return (out.encode() if isinstance(out, str) else out), int(proc.returncode)
         return blocking(call, timeout + 15, stop)
 
+    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+            stdin: bytes | None = None) -> _spawn.Finished:
+        return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
+
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: str) -> None:
+        put_through(self, data, path)
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         try:
             if self._snapshots is not None:
-                self._snapshots(self._sandbox.snapshot_filesystem().object_id)
+                self._snapshots(self._sandbox.snapshot_filesystem(ttl=None).object_id)   # Hermes owns its lifetime
         finally:
             self._sandbox.terminate()
 
@@ -67,16 +88,21 @@ class ModalDirect:
 class ModalManaged:
     name = "modal"
     caps = CAPS
-    scratch = "/tmp"
     home = "/root"
 
     def __init__(self, origin: str, token: str, sandbox: str, persistent: bool) -> None:
         self._origin, self._token, self._sandbox, self._persistent = origin, token, sandbox, persistent
+        self.scratch = scratch_dir()
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:
+        return run_recorded(lambda wrapped, limit, halt, feed: self._client(wrapped, cwd, limit, halt, feed),
+                            self.scratch, script, timeout, stop, stdin)
+
+    def _client(self, wrapped: str, cwd: str, timeout: float, stop: Callable[[], bool],
+                stdin: bytes | None) -> _spawn.Finished:
         exec_id = str(uuid.uuid4())
-        body: dict[str, Any] = {"execId": exec_id, "command": "bash -c " + shlex.quote(_shell.merged(script, timeout)),
+        body: dict[str, Any] = {"execId": exec_id, "command": "bash -c " + shlex.quote(_shell.both(wrapped)),
                                 "cwd": cwd, "timeoutMs": int(timeout * 1000)}
         if stdin is not None:
             body["stdinData"] = stdin.decode("utf-8", "replace")
@@ -90,10 +116,17 @@ class ModalManaged:
             time.sleep(0.25)
             state = _request(self._origin, self._token, "GET", f"/v1/sandboxes/{self._sandbox}/execs/{exec_id}",
                              None, 10)
-        return _spawn.Finished(str(state.get("output") or "").encode(), b"", int(state.get("returncode", 1)))
+        code = int(state.get("returncode", 1))
+        return _spawn.Finished(str(state.get("output") or "").encode(), b"", code, timed_out=code == 124)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: str) -> None:
+        put_through(self, data, path)
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         _request(self._origin, self._token, "POST", f"/v1/sandboxes/{self._sandbox}/terminate",

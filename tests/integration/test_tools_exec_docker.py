@@ -133,28 +133,5 @@ def test_mounting_the_work_directory_is_host_access(tmp_path: Path) -> None:
         ctx.state.close()
 
 
-CANARIES = {"OPENROUTER_API_KEY": "canary-or-docker-11", "ANTHROPIC_AUTH_TOKEN": "canary-ant-docker-12",
-            "GITHUB_TOKEN": "canary-gh-docker-13", "SUDO_PASSWORD": "canary-sudo-docker-14"}
-
-
-def test_no_credential_reaches_the_container_or_a_file(tmp_path: Path) -> None:
-    """TS12 on docker: the session's credentials are in neither the container's environment (foreground and
-    background), nor the docker client's argv as seen by `docker inspect`, nor any file under the test tree."""
-    ctx = _context(tmp_path, "  container_persistent: false\n  docker_network: false\n")
-    ctx = ToolContext(home=ctx.home, cwd=ctx.cwd, environ={**ctx.environ, **CANARIES}, config=ctx.config,
-                      session_id=ctx.session_id, platform=ctx.platform, state=ctx.state)
-    try:
-        fg = run(ctx, command="export KEEP=1; env")["output"]
-        again = run(ctx, command="echo $KEEP; env")["output"]
-        sid = run(ctx, command="env", background=True)["session_id"]
-        bg = json.loads(process_manage({"action": "wait", "session_id": sid, "timeout": 30}, ctx))["output"]
-        ours = subprocess.run(["docker", "ps", "-q", "--filter", "label=hermes-agent=1"], capture_output=True,
-                              text=True, check=True).stdout.split()
-        inspected = subprocess.run(["docker", "inspect", *ours], capture_output=True, text=True, check=True).stdout
-        assert '"Env"' in inspected and again.startswith("1") and "PATH=" in fg and "PATH=" in bg
-        for text in (fg, again, bg, inspected):
-            assert not [n for n, v in CANARIES.items() if v in text or f"{n}=" in text], text[:600]
-        files = [p for p in tmp_path.rglob("*") if p.is_file() and not p.is_symlink()]
-        assert not [p for p in files if any(v in p.read_bytes().decode("utf-8", "replace") for v in CANARIES.values())]
-    finally:
-        ctx.state.close()
+# TS12 (no credential reaches the shell or a file) is pinned for every backend in
+# `test_tools_exec_conformance.py::test_no_credential_reaches_a_shell_or_a_file`.

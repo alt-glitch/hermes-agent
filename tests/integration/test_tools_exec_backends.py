@@ -160,7 +160,7 @@ def test_singularity_command_lines(tmp_path: Path) -> None:
     bindir.mkdir()
     (bindir / "apptainer").write_text(
         f'#!/bin/bash\nprintf "%s\\n" "$*" >> {log}\n'
-        'if [ "$1" = exec ]; then shift 2; exec "$@"; fi\n')
+        'if [ "$1" = exec ]; then shift 3; exec "$@"; fi\n')
     (bindir / "apptainer").chmod(0o755)
     environ = {**BASE, "PATH": f"{bindir}:{os.environ['PATH']}"}
     ctx = _tool(tmp_path, "terminal:\n  backend: singularity\n  singularity_image: docker://debian:trixie-slim\n"
@@ -172,5 +172,5 @@ def test_singularity_command_lines(tmp_path: Path) -> None:
     calls = log.read_text().splitlines()
     assert calls[0].startswith("instance start --containall --no-home --writable-tmpfs --memory 5120M --cpus 1.0 "
                                "docker://debian:trixie-slim hermes_")
-    assert calls[1].startswith("exec instance://hermes_") and calls[-1].startswith("instance stop hermes_")
+    assert calls[1].startswith("exec --cleanenv instance://hermes_") and calls[-1].startswith("instance stop hermes_")
     assert isolated(ctx.config, environ)

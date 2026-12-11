@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from hermes.tools.exec import _shell
 from hermes.tools.exec._spawn import Finished
 
 
@@ -33,6 +34,10 @@ class BackendDegraded(BackendError):
 
 class BackendMissing(BackendError):
     """A package the backend needs is not installed and cannot be installed now."""
+
+
+class FileFetchError(BackendError):
+    """A file asked for is missing, not a regular file, unreadable, too large, or arrived corrupted."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,12 +87,41 @@ class Backend(Protocol):
 
     def start(self, script: str, *, cwd: str, pty: bool) -> Job: ...
 
+    def put(self, data: bytes, path: str) -> None:
+        """Write *data* to the absolute *path* inside the environment, byte for byte (parents made)."""
+        ...
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        """The bytes of the regular file at the absolute *path* inside the environment. Raises
+        `FileFetchError` when it is missing, not a file, unreadable or longer than *max_bytes*."""
+        ...
+
     def close(self) -> None:
         """Tear down what this backend started (a kept container is left running)."""
         ...
 
 
 _POLL_TIMEOUT = 30.0
+
+
+def scratch_dir() -> str:
+    """A directory of one environment's own inside a remote backend (snapshots, job files, run
+    records): `Environment` makes it when the backend is created and removes it on close."""
+    return f"/tmp/hermes-{uuid.uuid4().hex[:12]}"
+
+
+Exec = Callable[[str, float, Callable[[], bool], bytes | None], Finished]
+
+
+def run_recorded(call: Exec, scratch: str, script: str, timeout: float, stop: Callable[[], bool],
+                 stdin: bytes | None) -> Finished:
+    """Run *script* through a client (`call(wrapped, timeout, stop, stdin)`) whose death does not
+    reach the far side, and when it was interrupted or timed out end it there over a second call."""
+    pidfile = f"{scratch}/run-{uuid.uuid4().hex[:12]}.pid"
+    done = call(_shell.recorded(script, timeout, pidfile), timeout, stop, stdin)
+    if done.interrupted or done.timed_out:
+        call(_shell.stop_recorded(pidfile), _POLL_TIMEOUT, lambda: False, None)
+    return done
 
 
 class FileJob:
@@ -117,10 +151,13 @@ class FileJob:
     def read(self) -> bytes | None:
         if self._eof:
             return None
-        sep = b"\0HERMES-EXIT:"
-        done = self._backend.run(f"tail -c +{self._offset + 1} {self._log} 2>/dev/null; printf '\\0HERMES-EXIT:'; "
-                                 f"cat {self._exitf} 2>/dev/null", cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
-        out, found, status = done.output.rpartition(sep)
+        # The exit status is read before the log: once it exists the log is whole, so no output
+        # written between the two reads is lost.
+        sep = b"\0HERMES-LOG:"
+        done = self._backend.run(f"cat {self._exitf} 2>/dev/null; printf '\\0HERMES-LOG:'; "
+                                 f"tail -c +{self._offset + 1} {self._log} 2>/dev/null", cwd="/",
+                                 timeout=_POLL_TIMEOUT, stop=lambda: False)
+        status, found, out = done.output.partition(sep)
         if not found:
             self._misses += 1
             if self._misses >= 3:
@@ -199,3 +236,41 @@ def blocking(call: Callable[[], tuple[bytes, int]], timeout: float, stop: Callab
         raise BackendError(str(box["error"]))
     output, code = box["value"]
     return Finished(output, b"", code, timed_out=code == 124)
+
+
+_FILE_TIMEOUT = 300.0
+
+
+def put_through(backend: Backend, data: bytes, path: str) -> None:
+    """`Backend.put` over the command channel: base64 on standard input, written beside the target
+    and renamed over it."""
+    import base64
+
+    q, part = shlex.quote(path), shlex.quote(f"{path}.hermes-{uuid.uuid4().hex[:8]}")
+    script = f'mkdir -p -- "$(dirname -- {q})" && base64 -d > {part} && mv -f -- {part} {q}'
+    done = backend.run(script, cwd="/", timeout=_FILE_TIMEOUT, stop=lambda: False, stdin=base64.b64encode(data))
+    if done.returncode != 0:
+        backend.run(f"rm -f -- {part}", cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
+        raise BackendError(f"could not write {path!r}: {done.output.decode('utf-8', 'replace').strip()[-300:]}")
+
+
+def fetch_through(backend: Backend, path: str, max_bytes: int) -> bytes:
+    """`Backend.fetch` over the command channel: base64 between two markers, read at most one byte
+    past *max_bytes* inside the environment (so /dev/zero cannot flood the host), as `main` does."""
+    import base64
+    import binascii
+
+    q, mark = shlex.quote(path), f"__HERMES_FETCH_{uuid.uuid4().hex[:12]}__"
+    done = backend.run(f"[ -f {q} ] && [ -r {q} ] || exit 3; echo {mark}; head -c {max_bytes + 1} < {q} | base64; "
+                       f"echo {mark}", cwd="/", timeout=_FILE_TIMEOUT, stop=lambda: False)
+    text = done.output.decode("ascii", "replace")
+    first, last = text.find(mark), text.rfind(mark)
+    if done.returncode != 0 or first == -1 or last <= first:
+        raise FileFetchError(f"could not read {path!r} in the sandbox (missing, not a regular file, or unreadable)")
+    try:
+        data = base64.b64decode("".join(text[first + len(mark):last].split()), validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise FileFetchError(f"transfer of {path!r} was corrupted in transit: {exc}") from exc
+    if len(data) > max_bytes:
+        raise FileFetchError(f"{path!r} exceeds the {max_bytes // (1024 * 1024)} MB delivery limit")
+    return data

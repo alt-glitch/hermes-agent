@@ -1,0 +1,25 @@
+{
+  "vendor": "modal",
+  "route": "managed (Nous tool gateway over HTTP)",
+  "main": "770108ef16 terminal_backends/managed_modal.py (last changed ea4f672368)",
+  "note": "Requests main's ManagedModalEnvironment sends; every request carries Authorization: Bearer <TOOL_GATEWAY_USER_TOKEN>, the create also x-idempotency-key. Replayed through standins.Gateway.",
+  "operations": {
+    "create": [
+      ["POST /v1/sandboxes", {"keys": ["cpu", "cwd", "diskMiB", "idleTimeoutMs", "image", "logicalKey", "memoryMiB", "persistentFilesystem", "timeoutMs"], "idempotency": true}]
+    ],
+    "run": [
+      ["POST /v1/sandboxes/{id}/execs", {"keys": ["command", "cwd", "execId", "timeoutMs"]}],
+      ["GET /v1/sandboxes/{id}/execs/{id}", {}]
+    ],
+    "run_with_stdin": [
+      ["POST /v1/sandboxes/{id}/execs", {"keys": ["command", "cwd", "execId", "stdinData", "timeoutMs"]}],
+      ["GET /v1/sandboxes/{id}/execs/{id}", {}]
+    ],
+    "interrupt": [
+      ["POST /v1/sandboxes/{id}/execs/{id}/cancel", {}]
+    ],
+    "close": [
+      ["POST /v1/sandboxes/{id}/terminate", {"keys": ["snapshotBeforeTerminate"]}]
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "vendor": "daytona",
+  "sdk": "daytona==0.225.0",
+  "main": "770108ef16 terminal_backends/daytona.py (last changed 2274a5404a)",
+  "note": "What main's DaytonaEnvironment calls on the SDK. Replayed through standins.daytona_module.",
+  "operations": {
+    "create": [
+      ["daytona.Daytona", {}],
+      ["daytona.Daytona.create", {"name": "hermes-<task>", "labels": {"hermes_task_id": "<task>"}, "auto_stop_interval": 0}],
+      ["daytona.Sandbox.process.exec", {}]
+    ],
+    "create_persistent": [
+      ["daytona.Daytona", {}],
+      ["daytona.Daytona.get", {"name": "hermes-default"}],
+      ["daytona.Daytona.list", {"labels": {"hermes_task_id": "default"}, "limit": 1}],
+      ["daytona.Daytona.create", {"name": "hermes-default"}],
+      ["daytona.Sandbox.process.exec", {}]
+    ],
+    "run": [
+      ["daytona.Sandbox.refresh_data", {}],
+      ["daytona.Sandbox.process.exec", {}]
+    ],
+    "run_with_stdin": [
+      ["daytona.Sandbox.refresh_data", {}],
+      ["daytona.Sandbox.fs.upload_file", {}],
+      ["daytona.Sandbox.fs.set_file_permissions", {"mode": "600"}],
+      ["daytona.Sandbox.process.exec", {}]
+    ],
+    "put": [
+      ["daytona.Sandbox.process.exec", {}],
+      ["daytona.Sandbox.fs.upload_file", {}]
+    ],
+    "interrupt": [
+      ["daytona.Sandbox.stop", {}]
+    ],
+    "close": [
+      ["daytona.Daytona.delete", {}]
+    ],
+    "close_persistent": [
+      ["daytona.Sandbox.stop", {}]
+    ]
+  }
+}

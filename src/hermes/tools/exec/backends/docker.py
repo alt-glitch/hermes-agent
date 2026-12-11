@@ -14,8 +14,17 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import BackendDegraded, BackendError, Capabilities, FileJob
+from hermes.tools.exec import _spawn
+from hermes.tools.exec.backends._base import (
+    BackendDegraded,
+    BackendError,
+    Capabilities,
+    FileJob,
+    fetch_through,
+    put_through,
+    run_recorded,
+    scratch_dir,
+)
 from hermes.tools.exec.policy import docker_binary, docker_host_access
 
 if TYPE_CHECKING:
@@ -28,20 +37,22 @@ _INSTALL_HINT = "Install Docker (or fix PATH) and retry, or run `hermes setup te
 
 class Docker:
     name = "docker"
-    scratch = "/tmp"
 
     def __init__(self, binary: str, container: str, *, client_env: Mapping[str, str], forward: tuple[str, ...],
                  keep: bool, isolated: bool, home: str = "/root") -> None:
         self._docker, self.container, self._env, self._forward, self._keep = binary, container, dict(client_env), \
             forward, keep
         self.caps = Capabilities(isolated=isolated, host_files=False, pty=False, stdin=False)
-        self.home = home
+        self.home, self.scratch = home, scratch_dir()
 
-    def _exec(self, script: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
+    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
         forwarded = [a for name in self._forward if name in self._env for a in ("-e", name)]
         argv = [self._docker, "exec", *(["-i"] if stdin is not None else []), *forwarded, self.container,
-                "bash", "-c", _shell.under_deadline(script, timeout)]
+                "bash", "-c", wrapped]
         return _spawn.run(argv, cwd="/", env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
+
+    def _exec(self, script: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
+        return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:
@@ -57,6 +68,12 @@ class Docker:
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
+
+    def put(self, data: bytes, path: str) -> None:
+        put_through(self, data, path)
+
+    def fetch(self, path: str, max_bytes: int) -> bytes:
+        return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
         if not self._keep:
