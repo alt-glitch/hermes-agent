@@ -1,6 +1,76 @@
 """`hermes sessions`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S, T
+from typing import Annotated
+
+from hermes.cli.spec import A, Args, C, S, T
+
+
+class SessionsList(Args):
+    source: Annotated[str | None, A('--source', help='Filter by source (cli, telegram, discord, etc.)')]
+    all: Annotated[bool, A('--all', action='store_true', help='Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages')]
+    limit: Annotated[int, A('--limit', default=20, type=int, help='Max sessions to show')]
+    workspace: Annotated[str | None, A('--workspace', help='Only sessions in one workspace: a git repo root or project dir (matched by path substring or basename).', metavar='NEEDLE')]
+
+
+class SessionsExport(Args):
+    output: Annotated[str | None, A('output', nargs='?', help='Where to write. jsonl/html/trace: a file path, or a directory (existing, or ending in /) to write a default-named file into; - for stdout (jsonl/trace only; jsonl requires OUTPUT). md/qmd: a directory, one file per session (default: <hermes home>/session-exports)', metavar='OUTPUT')]
+    format: Annotated[str, A('--format', default='jsonl', choices=['jsonl', 'md', 'qmd', 'html', 'trace'], help="Export format (default: jsonl). 'trace' emits Claude Code JSONL for the Hugging Face Agent Trace Viewer")]
+    upload: Annotated[bool, A('--upload', action='store_true', help='trace only: upload to your Hugging Face traces dataset instead of writing a local file (needs HF_TOKEN)')]
+    public: Annotated[bool, A('--public', action='store_true', help='trace --upload only: create/update a public dataset instead of private')]
+    no_redact: Annotated[bool, A('--no-redact', action='store_true', help='trace only: skip the forced secret redaction; only use after manual review')]
+    only: Annotated[str | None, A('--only', choices=['user-prompts'], help='Export only a filtered view (user-prompts: one prompt record per line for jsonl, headed sections for md)')]
+    session_id: Annotated[str | None, A('--session-id', help='Session ID or unique prefix to export')]
+    older_than: Annotated[str | None, A('--older-than', help="Only export sessions older than AGE (duration like '5h'/'2d', bare number of days, or an ISO timestamp). Filtered exports include pinned and archived sessions, so they back up everything a matching prune could delete", metavar='AGE')]
+    newer_than: Annotated[str | None, A('--newer-than', help="Only match sessions active within the last AGE (e.g. '5h', '2d') or after an ISO timestamp", metavar='AGE')]
+    before: Annotated[str | None, A('--before', help="Only match sessions started before TIME (duration ago like '5h', or ISO timestamp like '2026-07-05 14:30')", metavar='TIME')]
+    after: Annotated[str | None, A('--after', help="Only match sessions started at/after TIME (duration ago like '5h', or ISO timestamp)", metavar='TIME')]
+    source: Annotated[str | None, A('--source', help='Only match sessions from this source')]
+    title: Annotated[str | None, A('--title', help='Only match sessions whose title contains this substring')]
+    end_reason: Annotated[str | None, A('--end-reason', help='Only match sessions with this end reason')]
+    cwd: Annotated[str | None, A('--cwd', help='Only match sessions whose working directory is under this path')]
+    min_messages: Annotated[int | None, A('--min-messages', type=int, help='Only match sessions with >= N messages')]
+    max_messages: Annotated[int | None, A('--max-messages', type=int, help='Only match sessions with <= N messages')]
+    model: Annotated[str | None, A('--model', help="Only match sessions whose model name contains this substring (e.g. 'sonnet', 'gpt-5', 'hermes')")]
+    provider: Annotated[str | None, A('--provider', help='Only match sessions billed through this provider (e.g. openrouter, anthropic, nous)')]
+    user: Annotated[str | None, A('--user', help='Only match sessions from this user ID')]
+    chat_id: Annotated[str | None, A('--chat-id', help='Only match sessions from this chat/channel ID')]
+    chat_type: Annotated[str | None, A('--chat-type', help='Only match sessions with this chat type (e.g. dm, group)')]
+    branch: Annotated[str | None, A('--branch', help='Only match sessions whose git branch contains this substring')]
+    min_tokens: Annotated[int | None, A('--min-tokens', type=int, help='Only match sessions with >= N total tokens (input+output)')]
+    max_tokens: Annotated[int | None, A('--max-tokens', type=int, help='Only match sessions with <= N total tokens (input+output)')]
+    min_cost: Annotated[float | None, A('--min-cost', type=float, help='Only match sessions costing >= N USD (actual or estimated)')]
+    max_cost: Annotated[float | None, A('--max-cost', type=float, help='Only match sessions costing <= N USD (actual or estimated)')]
+    min_tool_calls: Annotated[int | None, A('--min-tool-calls', type=int, help='Only match sessions with >= N tool calls')]
+    max_tool_calls: Annotated[int | None, A('--max-tool-calls', type=int, help='Only match sessions with <= N tool calls')]
+    dry_run: Annotated[bool, A('--dry-run', action='store_true', help='List matching sessions without changing anything')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip confirmation')]
+    redact: Annotated[bool, A('--redact', action='store_true', help='Redact secrets (API keys, tokens, credentials) from exported content')]
+    lineage: Annotated[str, A('--lineage', default='single', choices=['single', 'logical'], help='md/qmd only: export one row or its compression lineage')]
+    delete_after_verified: Annotated[bool, A('--delete-after-verified', action='store_true', help='md/qmd only: after verified single-session export, delete that session (needs --yes)')]
+    force: Annotated[bool, A('--force', action='store_true', help='md/qmd only: overwrite an existing export file')]
+
+
+class SessionsDelete(Args):
+    session_id: Annotated[str, A('session_id', help='Session ID to delete')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip confirmation')]
+
+
+class SessionsRename(Args):
+    session_id: Annotated[str, A('session_id', help='Session ID to rename')]
+    title: Annotated[list[str], A('title', nargs='+', help='New title for the session')]
+
+
+class SessionsPin(Args):
+    session_ids: Annotated[list[str], A('session_ids', nargs='+', help='Session ID(s) or unique prefix(es) to pin')]
+
+
+class SessionsUnpin(Args):
+    session_ids: Annotated[list[str], A('session_ids', nargs='+', help='Session ID(s) or unique prefix(es) to unpin')]
+
+
+class SessionsPinned(Args):
+    json: Annotated[bool, A('--json', action='store_true', help='Emit machine-readable JSON (for backup/restore scripting)')]
+
 
 NODES = (
     C(('sessions',),
@@ -15,60 +85,16 @@ NODES = (
       config_free=True,
       handler='hermes.cli.commands.sessions:list_sessions',
       help='List recent sessions',
-      arguments=(
-        A('--source', help='Filter by source (cli, telegram, discord, etc.)'),
-        A('--all', action='store_true', help='Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages'),
-        A('--limit', default=20, type=int, help='Max sessions to show'),
-        A('--workspace', help='Only sessions in one workspace: a git repo root or project dir (matched by path substring or basename).', metavar='NEEDLE'),
-    )),
+      arguments=SessionsList),
     C(('sessions', 'export'),
       config_free=True,
       handler='hermes.cli.commands.sessions:export',
       help='Export sessions to JSONL, Markdown, or QMD',
-      arguments=(
-        A('output', nargs='?', help='Where to write. jsonl/html/trace: a file path, or a directory (existing, or ending in /) to write a default-named file into; - for stdout (jsonl/trace only; jsonl requires OUTPUT). md/qmd: a directory, one file per session (default: <hermes home>/session-exports)', metavar='OUTPUT'),
-        A('--format', default='jsonl', choices=['jsonl', 'md', 'qmd', 'html', 'trace'], help="Export format (default: jsonl). 'trace' emits Claude Code JSONL for the Hugging Face Agent Trace Viewer"),
-        A('--upload', action='store_true', help='trace only: upload to your Hugging Face traces dataset instead of writing a local file (needs HF_TOKEN)'),
-        A('--public', action='store_true', help='trace --upload only: create/update a public dataset instead of private'),
-        A('--no-redact', action='store_true', help='trace only: skip the forced secret redaction; only use after manual review'),
-        A('--only', choices=['user-prompts'], help='Export only a filtered view (user-prompts: one prompt record per line for jsonl, headed sections for md)'),
-        A('--session-id', help='Session ID or unique prefix to export'),
-        A('--older-than', help="Only export sessions older than AGE (duration like '5h'/'2d', bare number of days, or an ISO timestamp). Filtered exports include pinned and archived sessions, so they back up everything a matching prune could delete", metavar='AGE'),
-        A('--newer-than', help="Only match sessions active within the last AGE (e.g. '5h', '2d') or after an ISO timestamp", metavar='AGE'),
-        A('--before', help="Only match sessions started before TIME (duration ago like '5h', or ISO timestamp like '2026-07-05 14:30')", metavar='TIME'),
-        A('--after', help="Only match sessions started at/after TIME (duration ago like '5h', or ISO timestamp)", metavar='TIME'),
-        A('--source', help='Only match sessions from this source'),
-        A('--title', help='Only match sessions whose title contains this substring'),
-        A('--end-reason', help='Only match sessions with this end reason'),
-        A('--cwd', help='Only match sessions whose working directory is under this path'),
-        A('--min-messages', type=int, help='Only match sessions with >= N messages'),
-        A('--max-messages', type=int, help='Only match sessions with <= N messages'),
-        A('--model', help="Only match sessions whose model name contains this substring (e.g. 'sonnet', 'gpt-5', 'hermes')"),
-        A('--provider', help='Only match sessions billed through this provider (e.g. openrouter, anthropic, nous)'),
-        A('--user', help='Only match sessions from this user ID'),
-        A('--chat-id', help='Only match sessions from this chat/channel ID'),
-        A('--chat-type', help='Only match sessions with this chat type (e.g. dm, group)'),
-        A('--branch', help='Only match sessions whose git branch contains this substring'),
-        A('--min-tokens', type=int, help='Only match sessions with >= N total tokens (input+output)'),
-        A('--max-tokens', type=int, help='Only match sessions with <= N total tokens (input+output)'),
-        A('--min-cost', type=float, help='Only match sessions costing >= N USD (actual or estimated)'),
-        A('--max-cost', type=float, help='Only match sessions costing <= N USD (actual or estimated)'),
-        A('--min-tool-calls', type=int, help='Only match sessions with >= N tool calls'),
-        A('--max-tool-calls', type=int, help='Only match sessions with <= N tool calls'),
-        A('--dry-run', action='store_true', help='List matching sessions without changing anything'),
-        A('--yes', '-y', action='store_true', help='Skip confirmation'),
-        A('--redact', action='store_true', help='Redact secrets (API keys, tokens, credentials) from exported content'),
-        A('--lineage', default='single', choices=['single', 'logical'], help='md/qmd only: export one row or its compression lineage'),
-        A('--delete-after-verified', action='store_true', help='md/qmd only: after verified single-session export, delete that session (needs --yes)'),
-        A('--force', action='store_true', help='md/qmd only: overwrite an existing export file'),
-    )),
+      arguments=SessionsExport),
     C(('sessions', 'delete'),
       handler='hermes.cli.commands.sessions:delete',
       help='Delete a specific session',
-      arguments=(
-        A('session_id', help='Session ID to delete'),
-        A('--yes', '-y', action='store_true', help='Skip confirmation'),
-    )),
+      arguments=SessionsDelete),
     C(('sessions', 'prune'),
       help='Delete old sessions (filterable by time window, source, title, ...)',
       arguments=(
@@ -215,10 +241,7 @@ NODES = (
     C(('sessions', 'rename'),
       handler='hermes.cli.commands.sessions:rename',
       help="Set or change a session's title",
-      arguments=(
-        A('session_id', help='Session ID to rename'),
-        A('title', nargs='+', help='New title for the session'),
-    )),
+      arguments=SessionsRename),
     C(('sessions', 'discard'),
       help='Acknowledge turns lost in a gateway crash (unknown admissions) so the session runs again',
       description="After a gateway crash mid-turn, the lost turn is fenced 'unknown' and blocks the session: `hermes chat --resume <id> -q` exits 3 until it is acknowledged. This is the non-interactive form of `/discard <admission>`. The lost input is not replayed.",
@@ -237,22 +260,16 @@ NODES = (
       handler='hermes.cli.commands.sessions:pin',
       help='Pin session(s) — durable keep flag, exempt from auto-archive',
       description="Set the durable 'keep' flag on one or more sessions. Pinned sessions are exempt from the sessions.auto_archive stale sweep and always appear in listings. The same flag drives the Desktop sidebar's Pinned section — pin from either surface, both see it.",
-      arguments=(
-        A('session_ids', nargs='+', help='Session ID(s) or unique prefix(es) to pin'),
-    )),
+      arguments=SessionsPin),
     C(('sessions', 'unpin'),
       handler='hermes.cli.commands.sessions:unpin',
       help='Remove the pin (durable keep flag) from session(s)',
-      arguments=(
-        A('session_ids', nargs='+', help='Session ID(s) or unique prefix(es) to unpin'),
-    )),
+      arguments=SessionsUnpin),
     C(('sessions', 'pinned'),
       config_free=True,
       handler='hermes.cli.commands.sessions:pinned',
       help='List pinned sessions',
-      arguments=(
-        A('--json', action='store_true', help='Emit machine-readable JSON (for backup/restore scripting)'),
-    )),
+      arguments=SessionsPinned),
     C(('sessions', 'retitle-skills'),
       help="Re-title sessions whose auto-title came from a /skill's own text",
       description='Sessions opened with a /skill were auto-titled from the expanded message, which embeds the whole skill body — so the title describes the SKILL, not the request. This regenerates those titles from what the user actually typed. Lists what it would change unless --apply is passed.',

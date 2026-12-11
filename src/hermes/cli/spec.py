@@ -79,6 +79,19 @@ class Args:
             setattr(value, name, getattr(namespace, name, None))
         return value
 
+    @classmethod
+    def defaults(cls) -> Self:
+        """The value argparse gives when no argument is typed (another path that runs this one's handler
+        without its arguments, as bare `hermes sessions` runs the list)."""
+        value = cls.__new__(cls)
+        for name, declared in zip(_fields(cls), cls.declarations(), strict=True):
+            options = declared.options
+            action = options.get("action")
+            default = options.get("default", action == "store_false" if action in ("store_true", "store_false")
+                                  else None)
+            setattr(value, name, default)
+        return value
+
     def __repr__(self) -> str:
         return f"{type(self).__name__}({', '.join(f'{n}={getattr(self, n)!r}' for n in _fields(type(self)))})"
 

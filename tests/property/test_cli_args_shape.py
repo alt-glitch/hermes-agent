@@ -46,6 +46,8 @@ def _admits(kind: object, value: object) -> bool:
         return isinstance(value, bool)
     if kind is int:
         return isinstance(value, int) and not isinstance(value, bool)
+    if kind is float:
+        return isinstance(value, float)
     return isinstance(kind, type) and isinstance(value, kind)
 
 
@@ -66,7 +68,8 @@ def _needs(declared: Arg | Sub) -> list[object]:
         return [True, False]
     if action == "count":
         return [0, 3] if "default" in o else [None, 3]
-    sample: object = 7 if given is int or (isinstance(given, Type) and given.name in ("int", "positive_int")) else "v"
+    sample: object = 7 if given is int or (isinstance(given, Type) and given.name in ("int", "positive_int")) else (
+        1.5 if given is float else "v")
     if nargs in ("*", "+") or action == "append":
         values: list[object] = [[sample]]
         if nargs == "*" and positional:
@@ -102,7 +105,7 @@ def _argv(spec: CommandSpec, draw: st.DrawFn) -> list[str]:
         positional = not declared.flags[0].startswith("-")
         plain = st.from_regex(r"[a-z][a-z0-9]{0,6}", fullmatch=True)
         word = st.sampled_from([str(c) for c in typing.cast(list, o["choices"])]) if "choices" in o else (
-            st.integers(0, 999).map(str) if o.get("type") is int else plain)
+            st.integers(0, 999).map(str) if o.get("type") in (int, float) else plain)
         if positional:
             if o.get("nargs") in ("?", "*") and draw(st.booleans()):
                 continue
