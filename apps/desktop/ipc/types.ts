@@ -10,6 +10,12 @@ import type { Translucency, TranslucencySupport } from './features/appearance.ts
 export type ProfileId = string & { readonly __brand: 'ProfileId' }
 export const PROFILE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
+/** The one guard that makes a `ProfileId`. */
+export const isProfileId = (value: string): value is ProfileId => PROFILE_ID_PATTERN.test(value)
+
+/** `value` as a profile id, or null when it does not follow the grammar. */
+export const parseProfileId = (value: string): ProfileId | null => (isProfileId(value) ? value : null)
+
 export type Platform = 'darwin' | 'linux' | 'win32'
 
 /** Facts the renderer needs before its first paint, handed over with the window, never fetched. */

@@ -138,10 +138,8 @@ test('hand-off: hermes update checks, then takes over in a process that outlives
       String(desktop.pid),
       '--relaunch',
       '/opt/Hermes/hermes',
-      '--relaunch-arg',
-      '--profile',
-      '--relaunch-arg',
-      'work',
+      '--relaunch-arg=--profile',
+      '--relaunch-arg=work',
     ])
     await Bun.sleep(200)
     expect(existsSync(join(dir, 'handoff-done'))).toBe(false)

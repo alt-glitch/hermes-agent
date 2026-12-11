@@ -4,8 +4,8 @@
  * frame of one of our windows showing our own page, and the parameters must parse.
  */
 
-import { channels, wireName } from '@hermes/desktop-ipc'
-import type { Caller, ChannelName, Handlers, PayloadOf, PushName } from '@hermes/desktop-ipc'
+import { channels, isChannelName, wireName } from '@hermes/desktop-ipc'
+import type { Caller, Handlers, PayloadOf, PushName } from '@hermes/desktop-ipc'
 import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron'
 import type { Logger } from './log.ts'
 
@@ -14,7 +14,8 @@ export type TrustSender = (event: IpcMainEvent | IpcMainInvokeEvent) => Caller |
 
 export class UntrustedSender extends Error {}
 
-type AnyHandler = (params: unknown, caller: Caller) => unknown
+/** Any one handler: it takes the parameters its own channel's schema produced. */
+type AnyHandler = (params: never, caller: Caller) => unknown
 
 /** Registers every invoke and send channel; returns the function that removes them again. */
 export function registerHandlers(
@@ -24,24 +25,28 @@ export function registerHandlers(
   log: Logger,
 ): () => void {
   const registered: { name: string; kind: 'invoke' | 'send' }[] = []
-  for (const [channel, definition] of Object.entries(channels)) {
+  const table: { readonly [channel: string]: AnyHandler | undefined } = handlers
+  for (const channel of Object.keys(channels)) {
+    if (!isChannelName(channel)) continue
+    const definition = channels[channel]
     if (definition.kind === 'push') continue
-    const handler = (handlers as unknown as Record<string, AnyHandler | undefined>)[channel]
+    const handler = table[channel]
     if (handler === undefined) throw new Error(`no handler for IPC channel ${channel}`)
-    const name = wireName(channel as ChannelName)
-    const accept = (event: IpcMainEvent | IpcMainInvokeEvent, raw: unknown): [unknown, Caller] => {
+    const name = wireName(channel)
+    const call = (event: IpcMainEvent | IpcMainInvokeEvent, raw: unknown): unknown => {
       const caller = trust(event)
       if (caller === null) throw new UntrustedSender(`${channel}: sender is not a Hermes window`)
       const parsed = definition.params.parse(raw)
       if (!parsed.ok) throw new TypeError(`${channel}: ${parsed.error}`)
-      return [parsed.value, caller]
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: `Handlers` is derived from `channels`, so the handler of `channel` takes exactly what this channel's schema just parsed; TypeScript cannot correlate the two lookups by one key.
+      return handler(parsed.value as never, caller)
     }
     if (definition.kind === 'invoke') {
-      ipcMain.handle(name, (event, raw: unknown) => handler(...accept(event, raw)))
+      ipcMain.handle(name, (event, raw: unknown) => call(event, raw))
     } else {
       ipcMain.on(name, (event, raw: unknown) => {
         try {
-          handler(...accept(event, raw))
+          call(event, raw)
         } catch (error) {
           log.warn('ipc', `refused ${channel}`, { error: String(error) })
         }

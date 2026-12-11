@@ -54,6 +54,7 @@ class Reason(enum.Enum):
     long_context_tier = "long_context_tier"
     oauth_long_context_beta_forbidden = "oauth_long_context_beta_forbidden"
     llama_cpp_grammar_pattern = "llama_cpp_grammar_pattern"
+    plugin_unavailable = "plugin_unavailable"  # a plugin provider's code could not be loaded or keeps hanging
     unknown = "unknown"
 
 
@@ -82,7 +83,8 @@ REASON_LADDERS: Mapping[Reason, tuple[Action, ...]] = MappingProxyType({
                      R.multimodal_tool_content_unsupported, R.invalid_encrypted_content, R.reasoning_mandatory,
                      R.thinking_signature, R.oauth_long_context_beta_forbidden, R.llama_cpp_grammar_pattern), _REPAIR),
     **dict.fromkeys((R.upstream_blocked, R.region_blocked, R.model_not_found, R.provider_policy_blocked,
-                     R.content_policy_blocked, R.guardrail_blocked, R.ssl_cert_verification, R.auth_permanent),
+                     R.content_policy_blocked, R.guardrail_blocked, R.ssl_cert_verification, R.auth_permanent,
+                     R.plugin_unavailable),
                     _ELSEWHERE),
     **dict.fromkeys((R.data_policy_denied, R.reasoning_configuration), (A.ABORT,)),
 })
@@ -98,6 +100,9 @@ class Classified:
     status: int | None = None
     message: str = ""
     retry_after: float | None = None
+    # False when the provider says the next provider must not be tried (a subscription's plan limit: the
+    # next one in the chain may bill per token). Set by a plugin transport (`ProviderError(fallback=False)`).
+    fallback: bool = True
 
     @property
     def action(self) -> Action:

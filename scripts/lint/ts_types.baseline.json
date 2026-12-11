@@ -1,0 +1,62 @@
+{
+  "wire": {
+    "casts": 0,
+    "asUnknownAs": 0,
+    "record": 1,
+    "jsonParse": 0,
+    "any": 0,
+    "nonNull": 0,
+    "tsIgnore": 0,
+    "lintDisable": 0,
+    "consoleLog": 0,
+    "filesOver800": 0
+  },
+  "ipc": {
+    "casts": 1,
+    "asUnknownAs": 0,
+    "record": 2,
+    "jsonParse": 0,
+    "any": 0,
+    "nonNull": 0,
+    "tsIgnore": 0,
+    "lintDisable": 2,
+    "consoleLog": 0,
+    "filesOver800": 0
+  },
+  "desktop-main": {
+    "casts": 78,
+    "asUnknownAs": 1,
+    "record": 47,
+    "jsonParse": 17,
+    "any": 0,
+    "nonNull": 0,
+    "tsIgnore": 0,
+    "lintDisable": 20,
+    "consoleLog": 0,
+    "filesOver800": 0
+  },
+  "tui": {
+    "casts": 0,
+    "asUnknownAs": 0,
+    "record": 0,
+    "jsonParse": 0,
+    "any": 0,
+    "nonNull": 0,
+    "tsIgnore": 0,
+    "lintDisable": 4,
+    "consoleLog": 0,
+    "filesOver800": 1
+  },
+  "renderer": {
+    "casts": 76,
+    "asUnknownAs": 4,
+    "record": 11,
+    "jsonParse": 9,
+    "any": 0,
+    "nonNull": 0,
+    "tsIgnore": 0,
+    "lintDisable": 12,
+    "consoleLog": 0,
+    "filesOver800": 0
+  }
+}

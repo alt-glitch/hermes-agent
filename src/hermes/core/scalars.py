@@ -10,6 +10,8 @@ import math
 import re
 from typing import Final
 
+from hermes.core.units import Seconds
+
 TRUE_WORDS: Final = frozenset({"1", "true", "yes", "on", "y", "enable", "enabled"})
 FALSE_WORDS: Final = frozenset({"0", "false", "no", "off", "n", "disable", "disabled"})
 
@@ -79,7 +81,7 @@ def parse_float(value: object, default: float, *, lo: float | None = None, hi: f
     return number
 
 
-def parse_duration(text: object, *, unit: str = "s") -> float:
+def parse_duration(text: object, *, unit: str = "s") -> Seconds:
     """Seconds from `"90"`, `"30s"`, `"5 min"`, `"1h30m"`, `"1.5h"`, `"2 days"`. A bare number is in
     *unit*. Raises `ValueError` for anything else, and for a total of zero, a negative value, or
     more than `MAX_DURATION_SECONDS` (callers that allow zero catch it explicitly)."""
@@ -100,4 +102,4 @@ def parse_duration(text: object, *, unit: str = "s") -> float:
             position += 1
     if not source or not 0 < total <= MAX_DURATION_SECONDS:
         raise ValueError(f"duration out of range: {text!r}")
-    return total
+    return Seconds(total)
