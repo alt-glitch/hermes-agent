@@ -1,0 +1,125 @@
+/**
+ * The new terminal UI (`dist/hermes-terminal.js`, OpenTUI, under Node with `--experimental-ffi`) in a
+ * pseudo-terminal against the real backend (`python -m hermes.rpc --stdio`) with
+ * `tests/e2e/fake_provider.py` as the model. What is asserted is what a user sees on the screen.
+ */
+import { afterEach, describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
+import { launchFor } from '../../judge/targets'
+import { Pty } from '../../judge/terminal'
+import { makeWorld, REPO, type World } from '../../judge/world'
+
+const NEW = [
+  'node',
+  '--experimental-ffi',
+  '--no-warnings',
+  join(REPO, 'apps', 'tui', 'dist', 'hermes-terminal.js'),
+]
+const worlds: World[] = []
+const ptys: Pty[] = []
+
+afterEach(async () => {
+  for (const pty of ptys.splice(0)) await pty.stop()
+  for (const world of worlds.splice(0)) await world.close()
+})
+
+async function start(
+  name: string,
+  model: unknown[],
+  env: Record<string, string> = {},
+  size: [number, number] = [100, 30],
+) {
+  const world = await makeWorld(`term-${name}`, model, '')
+  worlds.push(world)
+  const launch = launchFor('new', world, [], size, env)
+  const pty = new Pty({ ...launch, argv: NEW })
+  ptys.push(pty)
+  return { world, pty }
+}
+
+async function text(pty: Pty): Promise<string> {
+  return (await pty.screen()).text.join('\n')
+}
+
+async function waitFor(pty: Pty, wanted: string | RegExp, timeout = 20_000): Promise<string> {
+  const deadline = Date.now() + timeout
+  for (;;) {
+    const t = await text(pty)
+    if (typeof wanted === 'string' ? t.includes(wanted) : wanted.test(t)) return t
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${String(wanted)}:\n${t}`)
+    await Bun.sleep(50)
+  }
+}
+
+async function type(pty: Pty, s: string): Promise<void> {
+  for (const ch of s) {
+    pty.write(ch)
+    await Bun.sleep(5)
+  }
+}
+
+describe('the new terminal UI against the real backend', () => {
+  test('a tool turn: the prompt once, one line for the call, the reply once', async () => {
+    const { pty } = await start('tool', [
+      { tool_calls: [{ name: 'terminal', arguments: { command: 'echo hello-from-tool' } }] },
+      { text: 'The tool printed **hello-from-tool**.' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'Run echo for me\r')
+    const t = await waitFor(pty, 'The tool printed hello-from-tool.')
+    expect(t.split('❯ Run echo for me').length - 1).toBe(1)
+    expect(t).toContain('terminal $ echo hello-from-tool')
+    expect(t).toContain('⎿ ')
+    expect(t.split('The tool printed').length - 1).toBe(1)
+  }, 60_000)
+
+  test('a clarifying question answered with a number', async () => {
+    const { pty } = await start('clarify', [
+      {
+        tool_calls: [
+          {
+            name: 'clarify',
+            arguments: { questions: [{ question: 'Which colour?', choices: ['red', 'blue'] }] },
+          },
+        ],
+      },
+      { text: 'Blue it is.' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'ask me\r')
+    await waitFor(pty, 'Which colour?')
+    pty.write('2')
+    await waitFor(pty, 'Blue it is.')
+  }, 60_000)
+
+  test('Esc Esc interrupts a running turn', async () => {
+    const { pty } = await start('interrupt', [
+      { text: 'one two three four five six seven eight nine ten '.repeat(40), chunk_delay: 0.05 },
+      { text: 'after the stop' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'talk\r')
+    await waitFor(pty, 'esc to interrupt')
+    pty.write('\x1b')
+    await Bun.sleep(80)
+    pty.write('\x1b')
+    await waitFor(pty, /stopped|✗|◼/)
+  }, 60_000)
+
+  test('the line fallback never draws a frame', async () => {
+    const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
+    worlds.push(world)
+    const env = launchFor('new', world, [], [80, 24]).env
+    const proc = Bun.spawn(NEW, {
+      env: { ...env, TERM: 'dumb' },
+      cwd: world.work,
+      stdin: new Blob(['hello\n']),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const out = await new Response(proc.stdout).text()
+    await proc.exited
+    expect(out).toContain('plain answer')
+    expect(out).not.toContain('\x1b')
+  }, 60_000)
+})

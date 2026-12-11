@@ -136,6 +136,20 @@ export function toolPreview(name: string, args: string): string {
   return strings.length > 0 ? strings.join(' · ') : name
 }
 
+/** What a tool's result says to a reader: a JSON envelope's output (and error, exit code) as text. */
+export function resultText(content: string): string {
+  const value = content.startsWith('{') ? parseJson(content) : undefined
+  if (!isJsonObject(value)) return content
+  const out = value['output'] ?? value['content'] ?? value['result']
+  const error = value['error']
+  const code = value['exit_code']
+  const parts: string[] = []
+  if (typeof out === 'string' && out !== '') parts.push(out)
+  if (typeof error === 'string' && error !== '') parts.push(`error: ${error}`)
+  if (typeof code === 'number' && code !== 0) parts.push(`exit ${code}`)
+  return parts.length > 0 ? parts.join('\n') : content
+}
+
 function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] {
   const t = o.theme
   const live = input.tool(call.call)
@@ -159,7 +173,7 @@ function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] 
     { text: tail, style: { fg: t.muted } },
   ]
   const out: Line[] = [head]
-  const body = result?.content ?? live?.progress ?? ''
+  const body = result === undefined ? (live?.progress ?? '') : resultText(result.content)
   if (body === '') return out
   const lines = sanitize(body).split('\n')
   const whole = o.expanded.has(call.call)

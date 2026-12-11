@@ -261,8 +261,11 @@ export function screen(input: ScreenInput): Screen {
     .slice(0, 8)
     .map((c, i) => [
       sp(i === input.completion ? '▸ ' : '  ', { fg: t.accent }),
-      sp(padEnd(c.name, 18), i === input.completion ? { fg: t.accent, bold: true } : { fg: t.text }),
-      sp(truncate(c.description, width - 22), { fg: t.muted }),
+      sp(
+        padEnd(truncate(c.name, 26), 28),
+        i === input.completion ? { fg: t.accent, bold: true } : { fg: t.text },
+      ),
+      sp(truncate(c.description, width - 32), { fg: t.muted }),
     ])
   const header: Line[] =
     input.look.status === 'header' ? [statusLine(input), [sp('─'.repeat(width), { fg: t.border })]] : []
