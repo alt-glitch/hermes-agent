@@ -244,7 +244,10 @@ export class FakeBackend {
   }
 
   private rowsOf(session: SeedSession): Message[] {
-    return [...session.messages.flatMap((_, i) => storedRows(session, i)), ...(this.added.get(session.id) ?? [])]
+    return [
+      ...session.messages.flatMap((_, i) => storedRows(session, i)),
+      ...(this.added.get(session.id) ?? []),
+    ]
   }
 
   /**

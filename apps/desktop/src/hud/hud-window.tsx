@@ -47,7 +47,10 @@ const useHudRoute = (role: Role): Route => {
   )
   const session = here.kind === 'session' ? here.session : null
   // Main holds the session for this window, so leaving HUD mode can hand it to the main window.
-  useEffect(() => bridge.send('hud.session', session === null ? {} : { sessionId: session }), [bridge, session])
+  useEffect(
+    () => bridge.send('hud.session', session === null ? {} : { sessionId: session }),
+    [bridge, session],
+  )
   return here
 }
 

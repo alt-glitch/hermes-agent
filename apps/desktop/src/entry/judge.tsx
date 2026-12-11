@@ -33,7 +33,8 @@ if (judge !== undefined && root !== null) {
   if (opened !== undefined) {
     const session = decodeURIComponent(opened)
     const real = backend.resolve(session)
-    if (real !== session) window.location.hash = window.location.hash.replace(opened, encodeURIComponent(real))
+    if (real !== session)
+      window.location.hash = window.location.hash.replace(opened, encodeURIComponent(real))
   }
   const home = judge.scenario.seed.profiles[0]?.name ?? 'default'
   judge.push = event => backend.push(event)

@@ -14,14 +14,22 @@
  */
 
 import type { WindowRole } from '@hermes/desktop-ipc'
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react'
 
 import { useServices } from '../app/services'
 
 type Role = Extract<WindowRole, { kind: 'hud' }>
 
 /** Controls inside the bar take their own clicks; the rest of the bar is the handle. */
-const INTERACTIVE = 'button, a[href], input, textarea, select, [contenteditable], [role="textbox"], [role="menu"]'
+const INTERACTIVE =
+  'button, a[href], input, textarea, select, [contenteditable], [role="textbox"], [role="menu"]'
 
 export const useBarDrag = (role: Role): { onPointerDown?: (event: ReactPointerEvent) => void } => {
   const { bridge } = useServices()
