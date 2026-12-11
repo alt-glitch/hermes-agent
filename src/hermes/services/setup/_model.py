@@ -207,6 +207,12 @@ def _once(ctx: Ctx, files: Files) -> Flow[bool | None]:
             yield from effort(ctx, files)
         files.finish()
         return picked
+    if chosen == "stepfun":
+        picked = yield from _stepfun(ctx, files, facts(chosen), now)
+        if picked:
+            yield from effort(ctx, files)
+        files.finish()
+        return picked
     if chosen == "kimi-coding":
         picked = yield from _kimi(ctx, files, facts(chosen), now)
         if picked:
@@ -377,6 +383,40 @@ def _kimi(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[bo
         return False
     files.apply(SetRoute(provider_id(known.slug), model_id(picked), base, None))
     ctx.say(f"Default model set to: {picked} (via {'Kimi Coding' if coding else 'Moonshot'})")
+    return True
+
+
+_STEPFUN = {"international": ("International", "https://api.stepfun.ai/step_plan/v1"),
+            "china": ("China", "https://api.stepfun.com/step_plan/v1")}
+
+
+def _stepfun(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[bool]:
+    """StepFun Step Plan: the key, then the region (its endpoint), then a model (`main`'s StepFun flow)."""
+    existing = next((v for k in known.keys if (v := now.value(k))), "")
+    if (yield from _key(ctx, files, known, existing)):
+        return False
+    present = now.value(known.base_url_env) or (now.base_url if now.provider == known.slug else "")
+    active = "china" if "api.stepfun.com" in (present or known.base_url).lower() else "international"
+    order = [active, *(r for r in _STEPFUN if r != active)]
+    labels = [f"{_STEPFUN[r][0]} ({_STEPFUN[r][1]})" + ("  ← currently active" if r == active else "") for r in order]
+    answer = yield from ask(Choice("Select provider:", (*labels, "Cancel"), 0), "model.stepfun.region")
+    if not isinstance(answer, Picked) or answer.index == len(order):
+        ctx.say("No change.")
+        return False
+    ctx.say()
+    base = _STEPFUN[order[answer.index]][1]
+    files.apply(SetEnv(env_name(known.base_url_env), base))
+    from hermes.model import models
+
+    ids = list(models(known.slug))
+    if ids:
+        ctx.say(f"  Found {len(ids)} model(s) from {known.name} API")
+    picked = yield from _model_menu(ctx, ids, now.model)
+    if not picked:
+        ctx.say("No change.")
+        return False
+    files.apply(SetRoute(provider_id(known.slug), model_id(picked), base, None))
+    ctx.say(f"Default model set to: {picked} (via {known.name})")
     return True
 
 

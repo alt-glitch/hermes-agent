@@ -287,6 +287,19 @@ SCENARIOS: tuple[Scenario, ...] = (
         ),
     ),
     Scenario(
+        "model-stepfun-china",
+        "hermes model: StepFun, a key, the China region (the second row), the first model offline",
+        ("model",),
+        (
+            *_menu("Select provider", *["down"] * 18, "enter"),
+            *_line("STEPFUN_API_KEY", "sk-step-test0123456789"),
+            ("idle", 2500),
+            ("keys", ["down", "enter"]),
+            *_menu("Select default model", "enter"),
+            *_menu("Select reasoning effort", "enter"),
+        ),
+    ),
+    Scenario(
         "model-custom-local",
         "hermes model: a custom endpoint on localhost without /v1 that does not answer, no key, a typed model",
         ("model",),
