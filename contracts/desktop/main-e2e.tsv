@@ -4,6 +4,15 @@ batch-clarify.spec.ts	renders exactly one card and completes via per-question lo
 chat.spec.ts	offers stop, steer, and queue actions while busy	fail	6.3	770108ef16
 chat.spec.ts	screenshot of chat with messages	pass	0.8	770108ef16
 chat.spec.ts	send a message and receive a response	pass	5.4	770108ef16
+core/boot-lifecycle.spec.ts	boot handshake, supervised respawn, and zero orphans on quit	pass	41.7	770108ef16
+core/boot-lifecycle.spec.ts	relaunching the same home: one gateway across every boot, transcript intact	pass	43.0	770108ef16
+core/interactive-prompts.spec.ts	clarify and approval prompts round-trip exactly once	pass	23.5	770108ef16
+core/switch-back-race.spec.ts	switch back while away session completes: complete-before-hydrate	pass	20.9	770108ef16
+core/switch-back-race.spec.ts	switch back while away session completes: complete-before-hydrate (tool turn)	pass	21.1	770108ef16
+core/switch-back-race.spec.ts	switch back while away session completes: hydrate-before-complete	pass	21.5	770108ef16
+core/switch-back-race.spec.ts	switch back while away session completes: hydrate-before-complete (tool turn)	pass	19.7	770108ef16
+core/transcript-image-frame.spec.ts	cold image replies stay inside their reserved frames	pass	19.4	770108ef16
+core/transcript-integrity.spec.ts	transcript oracle holds across every transition	pass	51.8	770108ef16
 correction-session-switch.spec.ts	keeps a live correction in place and does not duplicate its original prompt after switching sessions	fail	69.6	770108ef16
 correction-session-switch.spec.ts	keeps an inference-time correction visible through a warm session switch	pass	35.9	770108ef16
 group-approval-click-submits.spec.ts	clicking an approval choice in a group room submits it (#91706)	fail	57.2	770108ef16
