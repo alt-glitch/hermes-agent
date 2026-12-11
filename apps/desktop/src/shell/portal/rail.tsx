@@ -59,7 +59,9 @@ const page = (name: Area): Route =>
   name === 'chat' || name === 'extension' ? { kind: 'new-chat' } : { kind: 'page', page: name, query: {} }
 
 export const Rail = ({ notifications }: { readonly notifications: number }) => {
-  const { t, route, navigate, chatsOpen } = useServices()
+  const { t, route, navigate, chatsOpen, bridge } = useServices()
+  // A chat's own window has no Inbox: the inbox belongs to the app's main window (main's rail).
+  const ownWindow = bridge.boot.window.kind === 'session'
   const area = useStore(route, areaOf)
   const chatsShown = useStore(chatsOpen)
 
@@ -95,7 +97,16 @@ export const Rail = ({ notifications }: { readonly notifications: number }) => {
       route: page('artifacts'),
     },
     { area: 'cron', label: t.t('cron.title'), icon: <Codicon name="clock" />, route: page('cron') },
-    { area: 'inbox', label: t.t('sidebar.nav.inbox'), icon: <Codicon name="inbox" />, route: page('inbox') },
+    ...(ownWindow
+      ? []
+      : [
+          {
+            area: 'inbox',
+            label: t.t('sidebar.nav.inbox'),
+            icon: <Codicon name="inbox" />,
+            route: page('inbox'),
+          } as const,
+        ]),
   ]
 
   return (

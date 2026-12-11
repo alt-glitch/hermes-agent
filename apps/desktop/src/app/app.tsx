@@ -11,11 +11,11 @@ import { QuickEntry } from '../windows/quick-entry'
 import { WakeCue } from '../windows/wake'
 
 const MainWindow = () => {
-  const { look } = useServices()
+  const { look, bridge } = useServices()
   const shell = useStore(look, value => value.shell)
   return (
     <>
-      <QuickEntryRelay />
+      {bridge.boot.window.kind === 'main' && <QuickEntryRelay />}
       {shell === 'portal' ? <PortalShell /> : <ClassicShell />}
     </>
   )
