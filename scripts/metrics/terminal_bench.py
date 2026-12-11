@@ -444,7 +444,6 @@ def scroll(term: Pty, target: Target, plan: Plan) -> Json:
 
 def stream(term: Pty, target: Target, plan: Plan, log: Path) -> Json:
     term.type(target.send.format(text="Write the long answer now.").removesuffix("\r"))
-    pids = tree(term.pid)
     ui = ui_pid(term.pid, target.ui_comm)
     seen = log.stat().st_size if log.exists() else 0
     sent = time.perf_counter()
@@ -452,6 +451,8 @@ def stream(term: Pty, target: Target, plan: Plan, log: Path) -> Json:
     while (not log.exists() or log.stat().st_size == seen) and time.perf_counter() < sent + 60:
         term.pump(0.005)
     asked = time.perf_counter()
+    if asked >= sent + 60:
+        return {"error": "the model was not asked within 60 s of Enter"}
     pids = tree(term.pid)
     cpu0, ui0, bytes0 = cpu_s(pids), cpu_s([ui]), term.total
     end = asked + plan.stream_s + 1.0
