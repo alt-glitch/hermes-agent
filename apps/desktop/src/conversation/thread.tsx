@@ -23,6 +23,7 @@ import { project, workDuration, type Block, type Item, type PromptBlock, type Re
 import { toolTitle } from './tool-title'
 import { ReviewNote, reviewOf } from './review-note'
 import './thread.css'
+import { AgentOrb } from '../ui/agent-orb'
 
 /** Seconds since `from` (ms), ticking once a second while shown. */
 const useElapsed = (from: number | null): number => {
@@ -388,7 +389,7 @@ const useTimings = (live: LiveSession, rows: readonly Row[]): Timings => {
 export const AgentChip = ({ name, profile }: { readonly name: string; readonly profile: string }) => (
   <div className="thread-agent">
     <button className="thread-agent-chip" type="button">
-      <span aria-hidden className="thread-agent-avatar" data-agent={profile} />
+      <AgentOrb className="thread-agent-avatar" profile={profile} />
       <span className="thread-agent-name">{name}</span>
     </button>
   </div>

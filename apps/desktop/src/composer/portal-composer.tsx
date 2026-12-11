@@ -12,6 +12,7 @@ import { effortShort, modelParts, providerName } from '../model/labels'
 import { agentName } from '../shell/portal/chats-panel'
 import { EffortMenu, ModelMenu, useEffort } from '../menus/model-menu'
 import { Codicon } from '../ui/icon'
+import { PixelIcon } from '../ui/pixel-icon'
 import type { ComposerProps } from '../conversation/chat-view'
 import { AttachMenu, AttachmentStrip, dropHandlers, useAttachments } from './attachments'
 import type { BusyAction } from './busy'
@@ -203,7 +204,7 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
             disabled
             type="button"
           >
-            <Codicon name="pulse" />
+            <PixelIcon height={14} name="audio-waveform" width={14} />
           </button>
         )}
       </div>

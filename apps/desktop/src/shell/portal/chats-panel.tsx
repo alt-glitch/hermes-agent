@@ -21,6 +21,7 @@ import { AgentMenu } from '../../menus/agent-menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './chats-panel.css'
+import { AgentOrb } from '../../ui/agent-orb'
 
 const MACHINE = 'settings.gateway.webappHostTitle'
 
@@ -142,7 +143,7 @@ const AgentGroup = ({
     <div aria-label={`${name} · ${machine}`} className="portal-agent-group" role="group">
       <div className="portal-agent-card">
         <button aria-label={name} className="portal-agent-card-main" type="button">
-          <span aria-hidden className="portal-agent-avatar" data-agent={profile} />
+          <AgentOrb className="portal-agent-avatar" profile={profile} />
           <span className="portal-agent-card-text">
             <span className="portal-agent-card-name">{name}</span>
             <span className="portal-agent-card-count">
