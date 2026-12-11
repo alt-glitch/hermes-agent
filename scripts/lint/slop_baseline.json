@@ -42,7 +42,7 @@
   "type_checking_false": 7
  },
  "hermes.core": {
-  "background": 1,
+  "background": 0,
   "broad_except": 3,
   "environ": 0,
   "late_import": 60,

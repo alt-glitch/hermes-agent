@@ -306,7 +306,8 @@ class Sessions:
             if patch.pinned:
                 set_flags(self.state, session, hidden=False)
         if patch.unread is not None:
-            set_flags(self.state, session, unread=patch.unread, read_at=None if patch.unread else epoch_seconds(time.time()))
+            read_at = None if patch.unread else epoch_seconds(time.time())
+            set_flags(self.state, session, unread=patch.unread, read_at=read_at)
         if patch.end_reason:
             store.end(session, patch.end_reason, time.time())
         return None

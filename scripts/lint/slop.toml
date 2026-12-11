@@ -24,13 +24,18 @@ allow = [
 
 [broad_except]
 # Functions that must hear every failure and turn it into a typed result (a thread's run loop, a request's
-# outermost handler). None declared yet: the baseline carries today's.
-allow = []
+# outermost handler). The baseline carries today's others.
+allow = [
+    "hermes.core.background:Background._run_thread",   # a job's outermost frame: every end becomes `Raised`
+    "hermes.core.background:Background.call.work",     # the error is handed to the caller and raised there
+    "hermes.core.background:Background._finish",       # an `on_end` listener's failure must not hide the end
+]
 
 [background]
-# The owner type every thread and task goes through (it starts, stops, and hears the death of each). None exists
-# yet (plans/audit.md: a `Background` owner in the kernel); when it lands, list its module here.
-allow = []
+# The owner type every thread and task goes through (it starts, stops, and hears the death of each).
+allow = [
+    "hermes.core.background",                        # Background: the one owner (plans/core.md, R4 item 3a)
+]
 
 [environ]
 # The kernel reads the process environment; everything above it takes the environment as an argument.

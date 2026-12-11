@@ -334,7 +334,8 @@ CDP_TARGET = "0a1b2c3d-4e5f-4789-abcd-ef0123456789"
 
 
 @pytest.mark.parametrize("text", [
-    f"https://cdp.example.com/{CDP_TOKEN}/json/version", f"Cannot connect to host https://cdp.example.com/{CDP_TOKEN} ssl",
+    f"https://cdp.example.com/{CDP_TOKEN}/json/version",
+    f"Cannot connect to host https://cdp.example.com/{CDP_TOKEN} ssl",
     f"(https://cdp.example.com/{CDP_TOKEN}).", f"HTTPS://CDP.EXAMPLE.COM/{CDP_TOKEN}",
     f"https://cdp.example.com/{CDP_TOKEN}?session=1", f"https://cdp.example.com//{CDP_TOKEN}",
     f"HTTPSConnectionPool(host='cdp.example.com', port=443): Max retries exceeded with url: /{CDP_TOKEN}/json/version",

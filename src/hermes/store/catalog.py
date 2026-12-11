@@ -212,7 +212,8 @@ _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.too
 def _session_row(row: Sequence[Any]) -> SessionRow:
     (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
      ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars, _) = row
-    return SessionRow(SessionId(ident), SessionId(tip), title, title_source, source, model, provider, started, active, count, _preview(first),
+    return SessionRow(SessionId(ident), SessionId(tip), title, title_source, source, model, provider, started, active,
+                      count, _preview(first),
                       bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
                       cache_read, reasoning, calls, cost, prompt_chars or None)
 

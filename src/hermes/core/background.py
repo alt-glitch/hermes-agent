@@ -128,6 +128,10 @@ class Job:
     def done(self) -> bool:
         return self._done.is_set()
 
+    def here(self) -> bool:
+        """The caller runs on this job's own thread."""
+        return self._thread is threading.current_thread()
+
     def wait(self, timeout: float | None = None) -> Ended | None:
         """Block until the job ends (a thread, or a task on another thread's loop); its outcome, or
         None when *timeout* passed first."""
@@ -161,12 +165,12 @@ class Report:
         return f"Report({self.name!r}, {self.ended!r})"
 
 
-def _join(jobs: list[Job], deadline: float) -> None:
-    """Wait for each job until the shared monotonic *deadline*; a thread never waits for itself."""
-    here = threading.current_thread()
+def _join(jobs: list[Job], deadline: float | None) -> None:
+    """Wait for each job until the shared monotonic *deadline* (None: as long as it takes); a
+    thread never waits for itself."""
     for job in jobs:
-        if job._thread is not here:
-            job.wait(max(0.0, deadline - time.monotonic()))
+        if not job.here():
+            job.wait(None if deadline is None else max(0.0, deadline - time.monotonic()))
 
 
 class Background:
@@ -276,13 +280,13 @@ class Background:
             except Exception:  # a listener's own failure must not hide the job's end
                 logger.exception("%s: on_end listener failed for %r", self.name, job.name)
 
-    def close(self, timeout: float = CLOSE_TIMEOUT) -> tuple[Report, ...]:
-        """Refuse new jobs, stop and cancel every job, join them against one deadline. Each job's
-        `Ended` in start order; a second close returns the first report."""
+    def close(self, timeout: float | None = CLOSE_TIMEOUT) -> tuple[Report, ...]:
+        """Refuse new jobs, stop and cancel every job, join them against one deadline (None: wait as
+        long as it takes). Each job's `Ended` in start order; a second close returns the first report."""
         jobs = self._begin_close()
         if jobs is None:
             return self._report or ()
-        _join(jobs, time.monotonic() + timeout)
+        _join(jobs, None if timeout is None else time.monotonic() + timeout)
         return self._settle(jobs, timeout)
 
     async def aclose(self, timeout: float = CLOSE_TIMEOUT) -> tuple[Report, ...]:
@@ -309,11 +313,12 @@ class Background:
             job.cancel()
         return jobs
 
-    def _settle(self, jobs: list[Job], timeout: float) -> tuple[Report, ...]:
-        report = tuple(Report(job.name, job.outcome() or StillRunning(Seconds(timeout))) for job in jobs)
+    def _settle(self, jobs: list[Job], timeout: float | None) -> tuple[Report, ...]:
+        waited = Seconds(timeout or 0.0)
+        report = tuple(Report(job.name, job.outcome() or StillRunning(waited)) for job in jobs)
         late = [line.name for line in report if isinstance(line.ended, StillRunning)]
         if late:
-            logger.warning("%s: still running after %.1fs: %s", self.name, timeout, ", ".join(late))
+            logger.warning("%s: still running after %.1fs: %s", self.name, waited, ", ".join(late))
         self._report = report
         return report
 

@@ -19,6 +19,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NewType
 
+from hermes.core.units import epoch_seconds
+
 if TYPE_CHECKING:
     from hermes.rpc.host import App
     from hermes.store.db import Database
@@ -62,7 +64,6 @@ def find(db: Database) -> str | None:
 def ensure(db: Database) -> str:
     """The Bot Chat's session id, its empty row created first when the profile has none."""
     from hermes.core.ids import new_local_session_id
-    from hermes.core.units import epoch_seconds
     from hermes.store.catalog import TitleTaken
     from hermes.store.session_rows import Reservation, reserve
     from hermes.store.sessions import BOT_CHAT_TITLE

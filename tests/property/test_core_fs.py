@@ -261,16 +261,12 @@ def test_a_write_through_a_symlink_to_another_disk_is_atomic(tmp_path):
     shm = Path("/dev/shm")
     if not shm.is_dir() or os.stat(shm).st_dev == os.stat(tmp_path).st_dev:
         pytest.skip("no second file system to link into")
-    other = Path(tempfile.mkdtemp(dir=shm, prefix="hermes-fs-"))
-    try:
+    with tempfile.TemporaryDirectory(dir=shm, prefix="hermes-fs-") as name:
+        other = Path(name)
         link, target = _link_into(tmp_path, other)
         fs.atomic_write(link, "new: 2\n")
         assert link.is_symlink() and target.read_text(encoding="utf-8") == "new: 2\n"
         assert sorted(p.name for p in other.iterdir()) == ["config.yaml"]
-    finally:
-        for p in other.iterdir():
-            p.unlink()
-        other.rmdir()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
@@ -304,7 +300,8 @@ def test_a_lone_surrogate_round_trips_through_write_json(tmp_path, value):
     """`os.fsdecode` of a non-UTF-8 cwd or argv gives a lone surrogate; the JSON writer stores it
     escaped and the reader gives back the same string (main 4157494d2f: the write raised
     UnicodeEncodeError, which callers guarding OSError never saw, and the file was not written)."""
-    path = Path(tempfile.mkdtemp(dir=tmp_path)) / "crumb.json"
-    fs.write_json(path, value)
-    assert fs.read_json(path) == value
-    assert [p.name for p in path.parent.iterdir()] == ["crumb.json"]
+    with tempfile.TemporaryDirectory(dir=tmp_path) as name:
+        path = Path(name) / "crumb.json"
+        fs.write_json(path, value)
+        assert fs.read_json(path) == value
+        assert [p.name for p in path.parent.iterdir()] == ["crumb.json"]

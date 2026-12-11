@@ -715,9 +715,10 @@ def has_identity(home: str | os.PathLike[str]) -> bool:
 
 def account_home(environ: Mapping[str, str]) -> Path:
     """The account's home directory, what `~` means: `HOME` from *environ* (`USERPROFILE`, then
-    `HOMEDRIVE`+`HOMEPATH` on Windows; an empty one names nothing), else the password database's
-    entry for this user, else the root. One answer for every package above the kernel, read from the environment it was handed,
-    never from the process's own (`Path.home()` reads `os.environ`)."""
+    `HOMEDRIVE`+`HOMEPATH` on Windows; an empty one names nothing), else the password
+    database's entry for this user, else the root. One answer for every package above the kernel,
+    read from the environment it was handed, never from the process's own (`Path.home()` reads
+    `os.environ`)."""
     return Path(paths.user_home(environ) or paths.user_home({}) or "/")
 
 

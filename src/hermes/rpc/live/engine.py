@@ -224,7 +224,8 @@ class AgentEngine:
         row = self.catalog.get(key)
         with self._lock:
             cached = self._open.get(key)
-        if row is None or (row.message_count == 0 and is_reserved(self.catalog.db, ids.session_id(key))):  # a client's empty row
+        reserved = row is not None and row.message_count == 0 and is_reserved(self.catalog.db, ids.session_id(key))
+        if row is None or reserved:  # a missing row, or a client's empty one
             if cached is not None and cached.last == 0 and cached.create == create:
                 return self._remember(key, cached), True  # opened ahead by `session.info`
             if cached is not None:  # deleted since, or asked for with other settings: forget it

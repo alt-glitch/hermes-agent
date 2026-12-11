@@ -27,8 +27,8 @@ from hermes.core.background import (
     Closed,
     Raised,
     Returned,
-    Stop,
     StillRunning,
+    Stop,
 )
 
 TAG: contextvars.ContextVar[str] = contextvars.ContextVar("test_background_tag", default="unset")
