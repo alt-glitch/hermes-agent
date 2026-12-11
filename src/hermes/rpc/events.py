@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from hermes.rpc._codec import Json
 from hermes.rpc.types import (
     Epoch,
     LiveState,
@@ -202,10 +203,21 @@ class ConfigChanged:
     keys: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginEvent:
+    """An event a plugin sent to the clients showing this session (`plugin.emit`); `event` is one its
+    manifest declares, `payload` is the plugin's own JSON. Clients that do not know the plugin ignore it."""
+
+    kind: Literal["plugin.event"] = "plugin.event"
+    plugin: str
+    event: str
+    payload: Json
+
+
 type Event = (
     Reset | TurnStarted | MessageStarted | TextDelta | ReasoningDelta | ToolStarted | ToolProgress
     | ToolFinished | MessageCommitted | TurnPhaseChanged | TurnStopping | PromptOpened | PromptClosed | TurnFinished
-    | QueueChanged | SessionUpdated | Notice | SessionsChanged | ConfigChanged
+    | QueueChanged | SessionUpdated | Notice | SessionsChanged | ConfigChanged | PluginEvent
 )
 
 TURN_EVENTS = (TurnStarted, MessageStarted, TextDelta, ReasoningDelta, ToolStarted, ToolProgress, ToolFinished,

@@ -1,0 +1,75 @@
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "The pull request's web URL, e.g. https://github.com/owner/repo/pull/123. Preferred; the host, repository and number are read from it."
+    },
+    "repository": {
+      "type": "string",
+      "description": "owner/repo; with number, when url is omitted."
+    },
+    "number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The PR number; with repository, when url is omitted."
+    },
+    "host": {
+      "type": "string",
+      "description": "The GitHub host for repository + number: github.com (the default) or a GitHub Enterprise host the user listed."
+    },
+    "head_sha": {
+      "type": "string",
+      "description": "The PR's head commit you read (gh pr view --json headRefOid); the tab says when the branch has moved past it."
+    },
+    "summary": {
+      "type": "string",
+      "description": "What the PR does and where to look first, in Markdown. A few sentences."
+    },
+    "stops": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "The tour, in reading order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "One line."
+          },
+          "notes": {
+            "type": "string",
+            "description": "What changed here and why it matters, in Markdown."
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string"
+            },
+            "description": "Repository paths this stop is about, each optionally path:line."
+          },
+          "questions": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "Questions for the reviewer to consider."
+          }
+        },
+        "required": [
+          "title",
+          "notes"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "summary",
+    "stops"
+  ],
+  "additionalProperties": false
+}

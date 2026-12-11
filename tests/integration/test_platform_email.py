@@ -43,7 +43,7 @@ def world(tmp_path: Path) -> Iterator[Start]:
     closers: list[Callable[[], None]] = []
 
     def start(steps: list[dict[str, Any]], *, before: tuple[bytes, ...] = (), refuse_smtp: bool = False,
-              allow: str = "EMAIL_ALLOWED_USERS=alice@example.com") -> tuple[StandIn, Path, Path]:
+              allow: str = "EMAIL_ALLOWED_USERS=alice@example.com", extra_yaml: str = "") -> tuple[StandIn, Path, Path]:
         standin = StandIn()
         standin.state.refuse_smtp = refuse_smtp
         closers.append(standin.close)
@@ -56,14 +56,13 @@ def world(tmp_path: Path) -> Iterator[Start]:
         (home / "config.yaml").write_text(
             "model:\n  provider: custom\n  default: fake-model\n"
             f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
-            # The home channel in YAML: `EMAIL_HOME_ADDRESS` is not read yet (plans/platforms.md, needs from gateway).
-            "platforms:\n  email:\n    home_channel: alice@example.com\n"
+            f"platforms:\n  email:\n{extra_yaml}"
             "    extra:\n      imap_security: plain\n      smtp_security: plain\n")
         (home / ".env").write_text(
             f"OPENAI_API_KEY=sk-fake\nEMAIL_ADDRESS={standin.state.address}\n"
             f"EMAIL_PASSWORD={standin.state.password}\nEMAIL_IMAP_HOST=127.0.0.1\n"
             f"EMAIL_IMAP_PORT={standin.imap_port}\nEMAIL_SMTP_HOST=127.0.0.1\nEMAIL_SMTP_PORT={standin.smtp_port}\n"
-            f"EMAIL_POLL_INTERVAL=1\nEMAIL_AUTHSERV_ID=mx.test\n{allow}\n")
+            f"EMAIL_POLL_INTERVAL=1\nEMAIL_AUTHSERV_ID=mx.test\nEMAIL_HOME_ADDRESS=alice@example.com\n{allow}\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "EMAIL_"))}
         env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
         procs.append(subprocess.Popen([HERMES, "gateway", "run", "-v"], env=env, cwd=home,
@@ -150,6 +149,28 @@ def test_mail_the_gateway_must_not_answer(world: Start) -> None:
     assert all(standin.seen().values())   # every one of them is marked read
     content = (home / "logs" / "gateway.log").read_text()
     assert "unauthenticated From alice@example.com" in content
+
+
+def test_strangers_are_ignored_unless_the_platform_opts_in(world: Start) -> None:
+    """`main`'s email adapter ignores a sender it does not authorize unless `platforms.email.
+    unauthorized_dm_behavior` says pair or decline (A:784-820); allowlist entries are compared in
+    ASCII lower case (A:796-803)."""
+    standin, home, log = world([{"text": "for alice"}], allow="EMAIL_ALLOWED_USERS=Alice@Example.COM")
+    _log_says(home, "email connected as")
+    standin.deliver(mail(sender="Bob <bob@example.com>", message_id="<s1@example.com>"))
+    standin.deliver(mail(sender="Alice <alice@example.com>", body="hi", message_id="<s2@example.com>"))
+    standin.wait(lambda: standin.sent())
+    time.sleep(2.5)
+    assert [m["In-Reply-To"] for m in standin.sent()] == ["<s2@example.com>"]   # nothing to bob, no pairing code
+    assert _user_texts(log) and _user_texts(log)[-1].endswith("hi")
+
+
+def test_a_stranger_gets_a_pairing_code_when_email_opts_in(world: Start) -> None:
+    standin, home, _log = world([{"text": "never"}], allow="", extra_yaml="    unauthorized_dm_behavior: pair\n")
+    _log_says(home, "email connected as")
+    standin.deliver(mail(sender="Bob <bob@example.com>", message_id="<p1@example.com>"))
+    standin.wait(lambda: standin.sent())
+    assert standin.sent()[0]["To"] == "bob@example.com" and "pairing" in _text(standin.sent()[0]).lower()
 
 
 def test_attachments_in_and_out(world: Start, tmp_path: Path) -> None:

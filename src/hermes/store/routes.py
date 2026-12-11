@@ -3,8 +3,9 @@
 `gateway_routing(scope, session_key, entry_json, updated_at)` is the table `main` kept its routes
 in (`scope` is the absolute `<home>/sessions` path of the profile whose chats they are), so an
 upgraded gateway keeps every chat in its conversation. `entry_json` is `main`'s SessionEntry
-document; readers need only its `session_id`, writers keep the rest of `main`'s fields so a route
-written here still opens in `main`.
+document; readers need its `session_id` and its `origin` (the chat that made the route, which
+tells two chats with one key apart, `hermes.gateway._routing`), writers keep the rest of `main`'s
+fields so a route written here still opens in `main`.
 
 `stamp` fills the peer columns of a gateway session's `sessions` row (`main` re-stamped them each
 turn), which `hermes sessions list` and the desktop show.
@@ -76,6 +77,24 @@ class Routes:
             "INSERT INTO gateway_routing (scope, session_key, entry_json, updated_at) VALUES (?, ?, ?, ?)"
             " ON CONFLICT (scope, session_key) DO UPDATE SET entry_json = excluded.entry_json,"
             " updated_at = excluded.updated_at", (scope, key, text, at)))
+
+    def move(self, scope: str, old: str, new: str, entry: Mapping[str, Any], at: float) -> bool:
+        """Re-key the route under *old* as *new* with *entry*, in one transaction; False when *old*
+        is gone or *new* is taken (another writer won)."""
+        text = json.dumps(dict(entry))
+
+        def change(conn: sqlite3.Connection) -> bool:
+            if conn.execute("SELECT 1 FROM gateway_routing WHERE scope = ? AND session_key = ?",
+                            (scope, new)).fetchone():
+                return False
+            gone = conn.execute("DELETE FROM gateway_routing WHERE scope = ? AND session_key = ?", (scope, old))
+            if gone.rowcount != 1:
+                return False
+            conn.execute("INSERT INTO gateway_routing (scope, session_key, entry_json, updated_at) VALUES (?, ?, ?, ?)",
+                         (scope, new, text, at))
+            return True
+
+        return self.db.write(change)
 
     def is_open(self, session_id: str) -> bool | None:
         """Whether the session exists and has not ended (None: it does not exist)."""

@@ -65,6 +65,8 @@ def dispatch(line: str, host: Host, handlers: Handlers = HANDLERS) -> Reply:
     if command is None:
         if (replacement := table.replacement(word)) is not None:
             return Reply.say(host.strings("commands.retired", old=normalize(word), new=replacement))
+        if (answered := _plugin_command(word, args, host)) is not None:
+            return answered
         found = _unregistered(word, host)
         if isinstance(found, Reply):
             return found
@@ -113,6 +115,22 @@ def confirm_choice(confirm: Confirm, raw: str) -> str | None:
 _CONFIRM_WORDS = {"1": "once", "once": "once", "approve": "once", "yes": "once", "y": "once", "ok": "once",
                   "2": "always", "always": "always", "remember": "always",
                   "3": "cancel", "cancel": "cancel", "nevermind": "cancel", "no": "cancel", "n": "cancel"}
+
+
+def _plugin_command(word: str, args: str, host: Host) -> Reply | None:
+    """An enabled plugin's `/command` (`hermes.plugins`); None when no plugin owns *word*. A profile with no
+    plugin folder costs one listdir."""
+    from hermes.plugins import has_any
+
+    if not has_any(host.home):
+        return None
+    from hermes.plugins._bind_slash import run
+    from hermes.plugins._shared import shared
+
+    builtin = frozenset(name for command in registry().commands for name in command.names)
+    text = run(shared(host.home, host.environ, host.cwd), word.lower(), args, session_id=host.session_id or "",
+               platform=str(host.surface), builtin=builtin)
+    return None if text is None else Reply.say(text)
 
 
 def _unregistered(word: str, host: Host) -> SlashCommand | Reply:

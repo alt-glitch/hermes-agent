@@ -149,6 +149,8 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     default); unknown, a 10K-token listing budget applies."""
     table = registry.load()
     names = registry.select(ctx, table)
+    plugin = {spec.name: spec for spec in ctx.plugin_specs if spec.name not in table}
+    table = MappingProxyType({**table, **plugin}) if plugin else table
     specs = _available([table[name] for name in sorted(names) if name in table], ctx)
     offer = ctx.mcp.offer(ctx, frozenset(table) | registry.OTHER_BUILTIN_NAMES) if ctx.mcp is not None else None
     extra = list(offer.specs) if offer is not None else []

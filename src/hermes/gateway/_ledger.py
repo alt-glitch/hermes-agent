@@ -142,6 +142,12 @@ class Ledger:
                                       " ORDER BY admitted_at").fetchall()
         return [(platform, request, session, decode_inbound(body)) for platform, request, session, body in rows]
 
+    def source(self, request: str) -> str | None:
+        """The platform message id *request* came from."""
+        with self._lock:
+            row = self._conn.execute("SELECT message FROM inbound WHERE request = ?", (request,)).fetchone()
+        return row[0] if row else None
+
     def target(self, request: str) -> ReplyTarget | None:
         """Where the reply to *request* goes, if a platform message became it."""
         with self._lock:

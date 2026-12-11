@@ -52,6 +52,7 @@ from hermes.gateway.types import (
     ChatType,
     Identity,
     Inbound,
+    Length,
     MediaKind,
     MediaRef,
     Outbound,
@@ -91,7 +92,8 @@ class MatrixAdapter:
         files = frozenset({MediaKind.IMAGE, MediaKind.VIDEO, MediaKind.AUDIO, MediaKind.VOICE, MediaKind.DOCUMENT})
         settle = Settle(fast=options.batch, fast_len=1 << 30, short=options.batch, short_len=1 << 30,
                         long=options.batch, split=options.batch_split, split_len=max(100, options.max_len - 100))
-        self.caps = AdapterCaps(max_len=options.max_len, edit=True, delete=True, typing=True, typing_every=10.0,
+        self.caps = AdapterCaps(max_len=options.max_len, length=Length.UTF8, edit=True, delete=True, typing=True,
+                                typing_every=10.0,
                                 reactions=options.reactions, threads=True, buttons=True, files=files, resolves=True,
                                 settle=settle if options.batch > 0 else None, command_prefix="!")
         self.me = ""

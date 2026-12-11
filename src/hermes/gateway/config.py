@@ -2,17 +2,21 @@
 
 A platform is configured by a block under any of the spellings users have (`<name>:`,
 `platforms.<name>`, `gateway.<name>`, `gateway.platforms.<name>`; later ones win key by key) or by
-one of its `PlatformSpec.env` variables in the profile's `.env`/environment. Keys of a block that
-are not typed fields are the adapter's own (`extra`), as `main` promotes them.
+one of its `PlatformSpec.env` variables in the profile's `.env`/environment. Keys of a block the
+user wrote that are not typed fields are the adapter's own (`extra`), as `main` promotes them; a
+default the profile only inherits from the config table is not, so the user's variable wins over it.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway._burst import Busy
+
+if TYPE_CHECKING:
+    from hermes.gateway.adapter import Listener
 
 type ReplyMode = Literal["off", "first", "all"]
 _TYPED = frozenset({"enabled", "token", "api_key", "home_channel", "reply_to_mode", "extra",
@@ -45,6 +49,7 @@ class PlatformSettings:
     typing_text: str | None = None
     extra: Mapping[str, Any] = field(default_factory=dict)
     secrets: Mapping[str, str] = field(default_factory=dict)
+    listener: Listener | None = None   # run 3: where an HTTP-receiving adapter is served (None: its own port)
 
     def env(self, name: str, default: str | None = None) -> str | None:
         value = self.secrets.get(name)
@@ -65,24 +70,36 @@ def _block(tree: Mapping[str, Any], name: str) -> dict[str, Any] | None:
 
 
 def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets: Mapping[str, str], name: str,
-                      env_names: tuple[str, ...], env_prefix: str) -> PlatformSettings | None:
+                      env_names: tuple[str, ...], env_prefix: str, *, home_env: str | None = None,
+                      home_default: str | None = None) -> PlatformSettings | None:
     """The settings of platform *name*, or None when nothing configures it. Only the user's own
     file (*user*) or a variable configures a platform; the defaults every profile has (a
-    `telegram:` block of display options) do not."""
+    `telegram:` block of display options) do not.
+
+    The home channel is `main`'s: the variable *home_env* (default `<PREFIX>_HOME_CHANNEL`) with
+    its `_THREAD_ID` and `_NAME` siblings wins over `home_channel` in config.yaml, and with neither
+    the value of *home_default* (IRC's channel, ntfy's topic) is the home. A chat id is never split:
+    `group:<id>` and `!room:server` are ids."""
     if _block(user, name) is None and not any(secrets.get(variable) for variable in env_names):
         return None
     block = _block(tree, name) or {}
     if not parse_bool(block.get("enabled"), default=True):
         return None
-    extra = {key: value for key, value in block.items() if key not in _TYPED}
+    if not parse_bool(secrets.get(f"{env_prefix}_ENABLED"), default=True):   # `WHATSAPP_ENABLED=false`, as `main`
+        return None
+    # Only what the user wrote: a default a profile merely inherits (`slack.require_mention: true`)
+    # must not beat the variable the user set (`SLACK_REQUIRE_MENTION=false`), as on `main`, where an
+    # explicit variable wins; the adapter's own default equals the table's.
+    own = _block(user, name) or {}
+    extra = {key: value for key, value in block.items() if key not in _TYPED and key in own}
     if isinstance(block.get("extra"), Mapping):
         extra.update(block["extra"])
     return PlatformSettings(
         name=name,
         token=_text(block.get("token")) or (secrets.get(env_names[0]) if env_names else None) or None,
         api_key=_text(block.get("api_key")),
-        home_channel=_home(block.get("home_channel"), secrets.get(f"{env_prefix}_HOME_CHANNEL")),
-        reply_to_mode=_reply_mode(block.get("reply_to_mode")),
+        home_channel=_home(block.get("home_channel"), secrets, home_env or f"{env_prefix}_HOME_CHANNEL", home_default),
+        reply_to_mode=_reply_mode(secrets.get(f"{env_prefix}_REPLY_TO_MODE") or block.get("reply_to_mode")),
         restart_notice=parse_bool(block.get("gateway_restart_notification"), default=True),
         typing=parse_bool(block.get("typing_indicator"), default=True),
         typing_text=_text(block.get("typing_status_text")),
@@ -107,15 +124,16 @@ def _reply_mode(value: Any) -> ReplyMode:
     return text if text in ("off", "first", "all") else "first"  # type: ignore[return-value]
 
 
-def _home(value: Any, env_value: str | None) -> HomeChannel | None:
+def _home(value: Any, secrets: Mapping[str, str], variable: str, default: str | None) -> HomeChannel | None:
+    if chat := _text(secrets.get(variable)):
+        return HomeChannel(chat_id=chat, thread_id=_text(secrets.get(f"{variable}_THREAD_ID")),
+                           name=_text(secrets.get(f"{variable}_NAME")) or "Home")
     if isinstance(value, Mapping) and _text(value.get("chat_id")):
         return HomeChannel(chat_id=str(value["chat_id"]).strip(), thread_id=_text(value.get("thread_id")),
                            name=_text(value.get("name")))
-    raw = _text(value) or _text(env_value)
-    if raw is None:
-        return None
-    chat, _, thread = raw.partition(":")
-    return HomeChannel(chat_id=chat, thread_id=thread or None)
+    if chat := _text(value) or (_text(secrets.get(default)) if default else None):
+        return HomeChannel(chat_id=chat, name="Home")
+    return None
 
 
 type BusyMode = Literal["interrupt", "queue", "steer"]

@@ -1,0 +1,6 @@
+# The plugin keeps its own model-facing prompt text byte for byte (long lines in the prompt constants).
+extend = "../../pyproject.toml"
+
+[lint.per-file-ignores]
+"gateway/render_hints.py" = ["E501"]
+"gateway/pull_requests.py" = ["E501"]

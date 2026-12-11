@@ -102,10 +102,13 @@ class App:
 
 
 def start(home: Home, *, engine: Engine | None = None, observer: Observer | None = None,
-          platform_of: Callable[[str], str | None] | None = None) -> App:
+          platform_of: Callable[[str], str | None] | None = None, recover: bool = True) -> App:
     """Build the server for *home*. *engine* replaces the agent (tests); *observer* is told every
     event typed, from before the first recovered turn starts, and *platform_of* names the platform
-    a session's source runs as (an in-process host: the messaging gateway)."""
+    a session's source runs as (an in-process host: the messaging gateway). *recover* False: the
+    host calls `services.live.recover()` itself, after resending the inputs it kept (the gateway's
+    ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
+    a session's inputs run in arrival order whichever of the two stores kept them."""
     from hermes.rpc._busy import SessionLeases
     from hermes.rpc._live import Live
     from hermes.rpc.handlers import table
@@ -128,7 +131,9 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                 leases=SessionLeases(home.path), describe=describe)
     services = Services(home=home, epoch=epoch, streams=streams, state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version())
-    live.recover()
+    live.orphans()
+    if recover:
+        live.recover()
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
     dispatcher = Dispatcher(handlers, services, lambda connection, params: _hello(services, connection, params),
