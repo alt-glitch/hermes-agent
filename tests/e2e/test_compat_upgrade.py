@@ -32,7 +32,7 @@ def test_an_older_config_is_upgraded_once_with_a_copy_and_one_line(tmp_path: Pat
     first = hermes(home, "config", "path")
     assert first.returncode == 0, first.stderr
     notices = [line for line in first.stderr.splitlines() if line.strip()]
-    assert len(notices) == 1 and "from version 56 to 57" in notices[0], first.stderr
+    assert len(notices) == 1 and "from version 56 to version 57" in notices[0], first.stderr
     text = (home / "config.yaml").read_text()
     assert "_config_version: 57" in text and "max_iterations" not in text
     assert "# my settings" in text and "# pinned" in text  # the user's comments stay
