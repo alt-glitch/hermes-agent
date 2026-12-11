@@ -29,6 +29,7 @@ class Result:
     ok: bool
     text: str
     error: str | None = None
+    notice: str | None = None    # a failure before any model: `main`'s notice for it, delivered as is
 
 
 Turn = Callable[[Job, str, Mapping[str, str], threading.Event], Result]
@@ -94,6 +95,19 @@ def _lf(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def header(job: Job, now: Instant, mode: str) -> str:
+    """The head of a document for a run that is not an agent turn (`no_agent`, monitor)."""
+    stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
+    return f"# Cron Job: {job.name}\n\n**Job ID:** {job.id}\n**Run Time:** {stamp}\n**Mode:** {mode}\n"
+
+
+def gate_document(job: Job, now: Instant) -> str:
+    """The pre-run script said `wakeAgent: false`: the model was not called."""
+    stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
+    return (f"# Cron Job: {job.name}\n\n**Job ID:** {job.id}\n**Run Time:** {stamp}\n\n"
+            "Script gate returned `wakeAgent=false` — agent skipped.\n")
+
+
 def write_document(output_dir: Path, text: str, now: Instant, job: Job, keep: int) -> Path:
     """Atomically, owner-only; the newest *keep* documents stay (`cron.output_retention`, 0 keeps all)."""
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -119,6 +133,8 @@ def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_def
         if not result.text.strip() or delivery.silent(result.text):
             return Delivered(Delivery.SUPPRESSED, tuple(skipped))
         text = delivery.wrap(job, result.text, wrap_default)
+    elif result.notice:
+        text = result.notice
     else:
         text = (f"⚠️ Cron '{job.name}' failed: {(result.error or 'unknown error')[:180]}. See the full run with "
                 f"`hermes cron runs {job.id}`; run it again with `hermes cron run {job.id}`, edit it with "

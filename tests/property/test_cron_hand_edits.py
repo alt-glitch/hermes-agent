@@ -105,7 +105,11 @@ class Courier:
         return Sent(True)
 
 
+CALLED: list[str] = []   # the jobs the model was called for, in this example
+
+
 def _turn(job, message, environ, lost) -> turns.Result:
+    CALLED.append(job.id)
     return turns.Result(True, f"report for {job.id}")
 
 
@@ -158,6 +162,7 @@ def _check(field: str, value: object) -> None:
         (directory / "cron").mkdir()
         (directory / "cron" / "jobs.json").write_text(json.dumps({"jobs": [healthy[0], victim, healthy[1]]}))
         loaded = decode_all(json.loads((directory / "cron" / "jobs.json").read_text())["jobs"], ZONE)
+        CALLED.clear()
         sched, _ = _pass(directory)
         try:
             rows = sched.ledger.history(None, 100)
@@ -174,6 +179,8 @@ def _check(field: str, value: object) -> None:
             assert job is not None, f"{field}={value!r}: the edited job vanished without a report"
             ran = any(r.job_id == job.id for r in rows)
             assert ran or not job.runnable or field in STATE or field == "*", f"{field}={value!r}: it did not run"
+            if job.no_agent:
+                assert job.id not in CALLED, "the model was called for a no_agent job"
             if _misfit(field, value):
                 named = {p.field for p in job.problems}
                 assert field in named or field.partition(".")[0] in named, (field, value, job.problems)

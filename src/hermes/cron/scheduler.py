@@ -93,6 +93,7 @@ class Outcome:
     status: Status            # COMPLETED or FAILED
     error: str | None = None
     text: str = ""            # the answer to deliver
+    notice: str | None = None  # a failure before any model: the notice to deliver instead of the generic one
 
 
 Runner = Callable[[Job, Execution, threading.Event], Outcome]

@@ -109,6 +109,7 @@ class Job:
     prompt: str = ""
     skills: tuple[str, ...] = ()
     script: str | None = None
+    interpreter: str | None = None          # the job's own Python for `.py` scripts
     no_agent: bool = False
     monitor: Monitor | None = None
     context_from: tuple[str, ...] = ()
@@ -381,7 +382,7 @@ def _decode(raw: JsonObject, profile_zone: tzinfo) -> Job:
         next_run_at=_instant(f, "next_run_at", next_run, zone), repeat=_repeat(f, isinstance(schedule, Once)),
         catch_up=f.flag("catch_up"), grace_minutes=f.count("grace_minutes", high=1440),
         display=f.text("schedule_display") or schedule.display, prompt=f.text("prompt") or "",
-        skills=skills or (), script=script, no_agent=no_agent, monitor=monitor,
+        skills=skills or (), script=script, interpreter=f.text("interpreter"), no_agent=no_agent, monitor=monitor,
         context_from=f.names("context_from") or (), deliver=_deliver(f, "deliver"),
         failure_deliver=_deliver(f, "failure_deliver"), origin=_origin(f), pin=pin,
         toolsets=f.names("enabled_toolsets"), workdir=f.text("workdir"), wrap_response=f.flag("wrap_response"),
