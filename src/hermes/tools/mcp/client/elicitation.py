@@ -19,7 +19,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.text import strip_unicode_tags
-from hermes.tools.mcp.client.session import RpcError
+from hermes.tools.mcp.client.attempt import RpcError
 from hermes.tools.mcp.config import Sampling
 from hermes.tools.questions.types import Clarify, ClarifyQuestion, ClarifyReply, NoReply, Outcome
 

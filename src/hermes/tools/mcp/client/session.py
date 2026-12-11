@@ -15,106 +15,60 @@ TS13: the stdio child carries `HERMES_EXEC_TAG`. The SDK ends the child's proces
 leader outlives its stdin; after it is done, every process still carrying the tag is ended here, so
 a grandchild of a server that exits on EOF does not survive it.
 
-The SDK is imported inside functions only: nothing here runs before the first server connects.
+The SDK is imported at the top: this module loads through `attempt.sdk()`, when a server first connects.
 """
 
 import concurrent.futures
 import contextlib
-import errno
 import logging
 import os
+import signal
 import time
 import uuid
 from collections.abc import AsyncGenerator, Callable, Mapping
-from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, field
-from pathlib import Path
+from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any
 
+import anyio
+import httpx2
+from mcp import ClientSession, StdioServerParameters, stdio_client, types
+from mcp.client.sse import sse_client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.exceptions import MCPError
+from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
+from pydantic import ValidationError
+
+from hermes.core import tls
+from hermes.core.proc import ProcessId
 from hermes.model import Cancel, Cancelled
+from hermes.tools.exec.spawn import TAG_VAR, _members, _signal
+from hermes.tools.mcp.client import oauth
+from hermes.tools.mcp.client.attempt import (
+    MAX_PAGES,
+    MIN_READ_TIMEOUT,
+    STDERR_CAP,
+    Closed,
+    Discovered,
+    MissingCommand,
+    Opener,
+    Plan,
+    Refused,
+    RpcError,
+)
 from hermes.tools.mcp.client.runtime import Runtime
+from hermes.tools.mcp.client.tokens import SignInNeeded, Tokens
 from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
 
 if TYPE_CHECKING:
     from types import TracebackType
 
-    import anyio
-    from mcp import ClientSession
-
 logger = logging.getLogger(__name__)
 
-MAX_PAGES = 50
-MIN_READ_TIMEOUT = 300.0
-STDERR_CAP = 2 * 1024 * 1024
 _SETTLE_S = 1.0               # how long a failed call waits to learn why its transport ended
-_FALLBACK_TO_SSE = frozenset({400, 405, 406, 411})
-
-
-class Closed(Exception):
-    """The transport ended. `in_flight`: the request had been sent, so it may have run."""
-
-    def __init__(self, detail: str, *, in_flight: bool = False) -> None:
-        super().__init__(detail)
-        self.in_flight = in_flight
-
-
-class Refused(Exception):
-    """An HTTP status other than success. 401/403: the credentials; 404 on a session: the server
-    forgot it (a restart). The request did not run."""
-
-    def __init__(self, status: int, detail: str = "") -> None:
-        super().__init__(f"HTTP {status}: {detail}" if detail else f"HTTP {status}")
-        self.status = status
-
-
-class RpcError(Exception):
-    """The server answered with a JSON-RPC error."""
-
-    def __init__(self, code: int, message: str) -> None:
-        super().__init__(message)
-        self.code, self.message = code, message
-
-
-class MissingCommand(OSError):
-    """The stdio command is not on the child's PATH."""
-
-
-@dataclass(frozen=True, slots=True)
-class Discovered:
-    """What one successful connect learned."""
-
-    tools: tuple[Mapping[str, Any], ...]
-    capabilities: Mapping[str, Any]
-    instructions: str = ""
-    server_info: Mapping[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True, slots=True)
-class Plan:
-    """One connect attempt: what to open and who hears from the server."""
-
-    config: ServerConfig
-    argv: tuple[str, ...] = ()                 # stdio: the resolved command and its arguments
-    env: Mapping[str, str] = field(default_factory=dict)
-    cwd: str = "/"
-    stderr_log: Path | None = None
-    sse: bool = False                          # the legacy HTTP+SSE pair instead of Streamable HTTP
-    auth: Any = None                           # an httpx2 `Auth` (the OAuth provider), or None
-    elicit: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None     # blocking; None: not offered
-    sample: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None     # blocking; None: not offered
-    changed: Callable[[], None] = lambda: None                                 # tools/list_changed
-    ended: Callable[["Live", BaseException], None] = lambda _l, _e: None      # a live session ended
-
-
-Opener = Callable[[Plan, "Live"], AbstractAsyncContextManager[tuple[Any, Any]]]
-"""Opens the transport for one attempt and yields the SDK's stream pair (`open_transport`, or a test's
-in-process server)."""
 
 
 def _version() -> str:
-    from importlib.metadata import PackageNotFoundError, version
-
     try:
         return version("hermes-agent")
     except PackageNotFoundError:
@@ -169,9 +123,6 @@ class Live:
         return error
 
     def _explain(self, exc: BaseException, began: float, timeout: float) -> BaseException:
-        from mcp.shared.exceptions import MCPError
-        from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
-
         if isinstance(exc, MCPError) and exc.code == REQUEST_TIMEOUT:
             return TimeoutError(_timed_out(began, timeout))
         if isinstance(exc, MCPError) and exc.code == CONNECTION_CLOSED:
@@ -219,9 +170,6 @@ def connect(plan: Plan, runtime: Runtime, opener: Opener | None = None, *, wait:
 
 
 async def _serve(live: Live, opener: Opener, ready: concurrent.futures.Future[None]) -> None:
-    import anyio
-    from mcp import ClientSession
-
     live._done = anyio.Event()
     plan, cause, told = live.plan, None, False
     try:
@@ -269,8 +217,6 @@ class _Watched:
         return getattr(self._inner, "last_context", None)
 
     async def receive(self) -> Any:
-        import anyio
-
         try:
             return await self._inner.receive()
         except (anyio.EndOfStream, anyio.ClosedResourceError):
@@ -281,8 +227,6 @@ class _Watched:
         return self
 
     async def __anext__(self) -> Any:
-        import anyio
-
         try:
             return await self.receive()
         except anyio.EndOfStream:
@@ -317,8 +261,6 @@ async def _negotiate(session: "ClientSession", live: Live) -> None:
 
 
 async def _discover(session: "ClientSession") -> Discovered:
-    from mcp import types
-
     caps = session.server_capabilities
     capabilities = caps.model_dump(by_alias=True, mode="json", exclude_unset=True) if caps is not None else {}
     tools: list[Mapping[str, Any]] = []
@@ -337,9 +279,6 @@ async def _discover(session: "ClientSession") -> Discovered:
 
 def _callbacks(live: Live) -> dict[str, Any]:
     """The `ClientSession` keywords: each capability is offered only when its callback is given."""
-    import anyio
-    from mcp import types
-
     plan = live.plan
     out: dict[str, Any] = {"client_info": types.Implementation(name="hermes-agent", version=_version())}
 
@@ -375,8 +314,6 @@ def _callbacks(live: Live) -> dict[str, Any]:
 
 async def _send(session: "ClientSession", method: str, params: Mapping[str, Any] | None, timeout: float,
                 progress: Callable[[str], None] | None, live: Live) -> Any:
-    from mcp import types
-
     if live._done is not None and live._done.is_set():
         # The transport ended before this request left (the loop saw the end first): it cannot have run.
         raise Closed(f"MCP server '{live.plan.config.name}' is not connected", in_flight=False)
@@ -420,8 +357,6 @@ async def _send(session: "ClientSession", method: str, params: Mapping[str, Any]
 
 def _leaf(exc: BaseException) -> BaseException:
     """The exception that ended a task group: the first that is not a cancellation."""
-    import anyio
-
     if isinstance(exc, BaseExceptionGroup):
         leaves = [_leaf(e) for e in exc.exceptions]
         cancelled = anyio.get_cancelled_exc_class()
@@ -435,13 +370,6 @@ _SYNTHESIZED = {"Server returned an error response", "Session terminated", "Not 
 def explain(exc: BaseException, live: Live | None = None) -> BaseException:
     """*exc* (from the SDK, httpx2 or an opener) as `Closed`, `Refused`, `RpcError`, `TimeoutError` or
     itself."""
-    import httpx2
-    from mcp.shared.exceptions import MCPError
-    from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
-    from pydantic import ValidationError
-
-    from hermes.tools.mcp.client.oauth import SignInNeeded
-
     exc = _leaf(exc)
     if isinstance(exc, (Closed, Refused, RpcError, TimeoutError, MissingCommand, Cancelled)):
         return exc
@@ -482,11 +410,6 @@ async def open_transport(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, An
 
 @contextlib.asynccontextmanager
 async def _stdio(plan: Plan) -> AsyncGenerator[tuple[Any, Any]]:
-    import anyio
-    from mcp import StdioServerParameters, stdio_client
-
-    from hermes.tools.exec.spawn import TAG_VAR
-
     tag = uuid.uuid4().hex
     params = StdioServerParameters(command=plan.argv[0], args=list(plan.argv[1:]), env={**plan.env, TAG_VAR: tag},
                                    cwd=plan.cwd, encoding_error_handler="replace")
@@ -524,9 +447,6 @@ def _stderr_log(plan: Plan) -> Any:
 
 def _leader(tag: str) -> Any:
     """Our child that carries *tag*: the stdio server the SDK just started (Linux; None elsewhere)."""
-    from hermes.core.proc import ProcessId
-    from hermes.tools.exec.spawn import TAG_VAR
-
     needle = f"\0{TAG_VAR}={tag}\0".encode()
     try:
         tasks = os.listdir(f"/proc/{os.getpid()}/task")
@@ -550,10 +470,6 @@ def _leader(tag: str) -> Any:
 
 def _reap(leader: Any, tag: str, grace: float = 1.0) -> None:
     """End every process of the server's tree the SDK's close left behind (TS13)."""
-    import signal
-
-    from hermes.tools.exec.spawn import _members, _signal
-
     if leader is None:
         return
     signalled: set[Any] = set()
@@ -576,10 +492,6 @@ def _reap(leader: Any, tag: str, grace: float = 1.0) -> None:
 
 @contextlib.asynccontextmanager
 async def _http(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
-    import httpx2
-    from mcp.client.sse import sse_client
-    from mcp.client.streamable_http import streamable_http_client
-
     cfg = plan.config
     url = cfg.url or ""
     timeout = httpx2.Timeout(min(cfg.connect_timeout, 60.0), read=max(MIN_READ_TIMEOUT, cfg.timeout))
@@ -592,12 +504,13 @@ async def _http(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
         return httpx2.AsyncClient(headers={"User-Agent": "hermes-agent", **dict(cfg.headers), **(headers or {})},
                                   timeout=timeout, auth=auth, verify=_tls(cfg), event_hooks={"response": [record]})
 
+    auth = oauth.provider(plan.auth, cfg.oauth_options) if isinstance(plan.auth, Tokens) else plan.auth
     if plan.sse:
         async with sse_client(url, timeout=min(cfg.connect_timeout, 60.0), sse_read_timeout=timeout.read or 300.0,
-                              httpx_client_factory=client, auth=plan.auth) as streams:
+                              httpx_client_factory=client, auth=auth) as streams:
             yield streams
         return
-    async with client(auth=plan.auth) as http, streamable_http_client(url, http_client=http) as streams:
+    async with client(auth=auth) as http, streamable_http_client(url, http_client=http) as streams:
         yield streams
 
 
@@ -605,8 +518,6 @@ def _tls(cfg: ServerConfig) -> Any:
     """`ssl_verify` as `main` reads it for an MCP server: False turns checks off, a path is that server's CA."""
     if not (cfg.url or "").startswith("https"):
         return True
-    from hermes.core import tls
-
     verify = cfg.ssl_verify
     if verify is False:
         tls.insecure_warning(f"MCP server {cfg.url}")
@@ -614,10 +525,3 @@ def _tls(cfg: ServerConfig) -> Any:
                        client_cert=cfg.client_cert)
 
 
-def falls_back_to_sse(exc: BaseException) -> bool:
-    """Streamable HTTP refused in a way a legacy SSE server refuses it."""
-    return isinstance(exc, Refused) and exc.status in _FALLBACK_TO_SSE
-
-
-def missing(command: str) -> MissingCommand:
-    return MissingCommand(errno.ENOENT, f"missing executable '{command}' (not found on PATH)")

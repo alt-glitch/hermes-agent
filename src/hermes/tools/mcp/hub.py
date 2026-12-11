@@ -28,14 +28,18 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.fs import update_json
 from hermes.core.json import JsonMapping
+from hermes.tools import toolsets
 from hermes.tools.mcp import calls, schema
+from hermes.tools.mcp.client.attempt import Opener
 from hermes.tools.mcp.client.connection import Connection, Discovered, Hooks
 from hermes.tools.mcp.client.elicitation import Sampler, elicit
 from hermes.tools.mcp.client.lifecycle import Park, State
 from hermes.tools.mcp.client.runtime import Runtime
-from hermes.tools.mcp.client.session import Opener
+from hermes.tools.mcp.client.tokens import Tokens
 from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
+from hermes.tools.registry.types import ToolSpec
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -68,8 +72,6 @@ def selection(ctx: SurfaceContext, settings: Settings) -> Pick:
     """Which servers a session gets: those its toolset selection names (bare or `mcp-<name>`; the
     platform's configured toolsets already carry every enabled server unless the saved list names some
     or says `no_mcp`), every server under `all`, minus the ones a disabled list names."""
-    from hermes.tools import toolsets
-
     chosen = toolsets.selection(toolsets.Table.load(), ctx.config.data, ctx.platform, toolsets.Facts(),
                                 enabled=ctx.enabled_toolsets, disabled=ctx.disabled_toolsets, oneshot=ctx.oneshot)
     known = set(settings.servers)
@@ -171,9 +173,7 @@ class Hub:
         never a browser."""
         if not cfg.oauth:
             return None
-        from hermes.tools.mcp.client import oauth
-
-        return oauth.provider(oauth.Tokens(self.home.path, cfg.name, cfg.url or ""), cfg.oauth_options)
+        return Tokens(self.home.path, cfg.name, cfg.url or "")
 
     def learn(self, values: Mapping[str, str]) -> None:
         """Credentials saved to `.env` while running: later connects may reference them."""
@@ -281,8 +281,6 @@ class Hub:
         return specs
 
     def _build(self, cfg: ServerConfig, discovered: Discovered) -> tuple[ToolSpec, ...]:
-        from hermes.tools.registry.types import ToolSpec
-
         native = [schema.convert(cfg.name, t) for t in discovered.tools if cfg.tools.allows(str(t.get("name")))]
         utility = schema.utility_schemas(cfg.name, discovered.capabilities, resources=cfg.tools.resources,
                                           prompts=cfg.tools.prompts)
@@ -332,8 +330,6 @@ class Hub:
         return Discovered(tools, {("resources" if "resource" in k else "prompts"): {} for k in keys if k})
 
     def _write_cache(self, cfg: ServerConfig, discovered: Discovered) -> None:
-        from hermes.core.fs import update_json
-
         tools = [{"name": t.get("name"), "description": t.get("description") or "",
                   "inputSchema": t.get("inputSchema") or {},
                   **({"annotations": {"readOnlyHint": True}} if (t.get("annotations") or {}).get("readOnlyHint") is True

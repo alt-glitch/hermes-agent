@@ -16,26 +16,28 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.platform import Search, which
 from hermes.model import Cancel
-from hermes.tools.mcp.client.lifecycle import Event, Lifecycle, Park, State
-from hermes.tools.mcp.client.runtime import Runtime
-from hermes.tools.mcp.client.session import (
+from hermes.tools.mcp.client.attempt import (
     Closed,
     Discovered,
-    Live,
     MissingCommand,
     Opener,
     Plan,
     Refused,
     RpcError,
-    connect,
     falls_back_to_sse,
     missing,
+    sdk,
 )
+from hermes.tools.mcp.client.environment import stdio_env
+from hermes.tools.mcp.client.lifecycle import Event, Lifecycle, Park, State
+from hermes.tools.mcp.client.runtime import Runtime
 from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
 
 if TYPE_CHECKING:
+    from hermes.tools.mcp.client.session import Live
     from hermes.tools.registry.types import ToolContext
 
 logger = logging.getLogger(__name__)
@@ -365,13 +367,11 @@ class Connection:
                                   "changed": self._list_changed, "ended": self._on_closed}
         if cfg.transport is not Kind.STDIO:
             return Plan(cfg, sse=self._sse, auth=self.hooks.auth(cfg), **common)
-        from hermes.tools.mcp.client.environment import stdio_env
 
         env = stdio_env(self.environ, cfg.env)
         cwd = cfg.cwd or self.cwd
         if self._transports is not None:
             return Plan(cfg, env=env, cwd=cwd, **common)
-        from hermes.core.platform import Search, which
 
         command = cfg.command or ""
         resolved = which(command, Search.for_child(env), cwd=cwd)
@@ -381,7 +381,7 @@ class Connection:
 
     def _handshake(self, plan: Plan) -> Live:
         wait = max(1.0, self.config.connect_timeout) * 2
-        return connect(plan, self._runtime, self._transports, wait=wait)
+        return sdk().connect(plan, self._runtime, self._transports, wait=wait)
 
     def _list_changed(self) -> None:
         threading.Thread(target=self._relist, daemon=True, name=f"mcp-relist-{self.name}").start()

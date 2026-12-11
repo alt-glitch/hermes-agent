@@ -6,6 +6,7 @@ arguments back in the server's spelling, the request, and the result or the erro
 is re-sent at most once and only when it cannot have run (it never left, or the server refused
 the credentials first) or the tool says it only reads (`readOnlyHint` on a trusted server).
 """
+import json
 import logging
 import threading
 import time
@@ -16,9 +17,10 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.model import Cancelled
 from hermes.tools.mcp import render, result_images
+from hermes.tools.mcp.client.attempt import Closed, Refused, RpcError
 from hermes.tools.mcp.client.connection import Connection, describe
 from hermes.tools.mcp.client.lifecycle import Park, State
-from hermes.tools.mcp.client.session import Closed, Refused, RpcError
+from hermes.tools.mcp.client.tokens import Tokens
 from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
 from hermes.tools.mcp.schema import Keys
@@ -134,7 +136,6 @@ def _trust(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolConte
                "Do not retry without explicit user direction.")
     if ctx.ask is None or ctx.oneshot:
         return error(blocked)
-    import json
 
     shown = json.dumps(dict(args), ensure_ascii=False, indent=2, default=str)[:2000]
     detail = (f"MCP tool '{t}' on UNTRUSTED server '{s}' wants to run. "
@@ -304,8 +305,6 @@ def _auth(exc: Refused, target: Target, route: Route, args: Mapping[str, Any], c
     sign-in message."""
     server, cfg = target.server, route.config
     if cfg.oauth:
-        from hermes.tools.mcp.client.oauth import Tokens
-
         if Tokens(route.home, server, cfg.url or "").present():
             conn.reconnect()
             again = _retry(target, route, args, ctx, conn, _respawn_wait(route))

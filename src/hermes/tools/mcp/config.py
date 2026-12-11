@@ -21,6 +21,8 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
+from hermes.tools.mcp.screening import problems
+
 SAFE_MODE_VAR = "HERMES_SAFE_MODE"
 DEFAULT_TOOL_TIMEOUT = 300.0
 DEFAULT_CONNECT_TIMEOUT = 60.0
@@ -391,8 +393,6 @@ def _tool_call_timeout(tree: Mapping[str, Any]) -> float:
 
 def parse(tree: Mapping[str, Any], ctx: Context, *, profile: str = "default") -> Settings:
     """The MCP settings of one effective config tree. Safe mode turns every server off."""
-    from hermes.tools.mcp.screening import problems
-
     general, budget = section(tree, "mcp"), section(tree, "tool_budget")
     settings = Settings(
         discovery_timeout=_seconds(tree, "mcp_discovery_timeout", 1.5),
