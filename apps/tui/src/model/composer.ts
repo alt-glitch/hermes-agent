@@ -183,8 +183,8 @@ export class Draft {
       }
     }
     const last = this.units.findLastIndex(isChip)
-    if (last < 0) return false
-    const unit = this.units[last] as Chip
+    const unit = this.units[last]
+    if (!isChip(unit)) return false
     const expanded = graphemes(unit.text)
     this.units.splice(last, 1, ...expanded)
     if (this.at > last) this.at += expanded.length - 1

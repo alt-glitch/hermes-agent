@@ -21,6 +21,7 @@ const prompt = (n: number): Prompt => ({
   title: 'dangerous command',
   detail: `rm ${n}`,
   choices: ['once', 'deny'],
+  expires_at: null,
 })
 
 type Step = { readonly s: 'open' | 'close' | 'replay' | 'reset'; readonly n: number }

@@ -286,8 +286,43 @@ def attachments_add_path(call: Call[Services], params: m.AttachPath) -> Attachme
 # Voice.
 
 
+# `main`'s desktop upload route (`hermes_cli/web_routers/audio.py`): the same checks, limit and suffixes.
+_AUDIO_SUFFIX = {"audio/aac": ".aac", "audio/flac": ".flac", "audio/m4a": ".m4a", "audio/mp3": ".mp3",
+                 "audio/mp4": ".mp4", "audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/wav": ".wav",
+                 "audio/wave": ".wav", "audio/webm": ".webm", "audio/x-m4a": ".m4a", "audio/x-wav": ".wav",
+                 "video/webm": ".webm"}
+_MAX_RECORDING = 25 * 1024 * 1024
+
+
 def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcription:
-    raise Fail("unsupported", "speech to text is not available in this build of Hermes yet")
+    """A recording to text through the profile's `stt.*` settings as they are now (the gateway's voice
+    notes take the same path). Silence is an empty text, not an error: a voice loop listens again."""
+    mime = params.mime.split(";", 1)[0].strip().lower()
+    if not (mime.startswith("audio/") or mime == "video/webm"):
+        raise Fail("invalid_params", "the recording must be audio", path="$.mime")
+    try:
+        audio = base64.b64decode(params.audio, validate=True)
+    except (binascii.Error, ValueError):
+        raise Fail("invalid_params", "audio is not base64", path="$.audio") from None
+    if not audio:
+        raise Fail("invalid_params", "the recording is empty", path="$.audio")
+    if len(audio) > _MAX_RECORDING:
+        raise Fail("invalid_params", f"a recording is at most {_MAX_RECORDING // 2**20} MiB", path="$.audio")
+    from hermes.tools.media.stt import HomeSpeech, transcribe
+
+    home = call.services.home
+    folder = home.mkdir("cache", "voice")
+    path = folder / f"rec-{os.urandom(8).hex()}{_AUDIO_SUFFIX.get(mime, '.webm')}"
+    try:
+        path.write_bytes(audio)
+        heard = transcribe(path, HomeSpeech.of(home, _config.environ(home)))
+    finally:
+        path.unlink(missing_ok=True)
+    if heard.success:
+        return m.Transcription(text=heard.transcript.strip())
+    if heard.no_speech:
+        return m.Transcription(text="")
+    raise Fail("internal", heard.error or "transcription failed")
 
 
 def voice_speak(call: Call[Services], params: m.Speak) -> m.Speech:

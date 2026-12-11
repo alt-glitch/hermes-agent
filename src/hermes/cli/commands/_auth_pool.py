@@ -116,7 +116,16 @@ def unknown_provider(auth: Auth, provider: str) -> Exit:
 
 
 def is_known_pool(auth: Auth, provider: str) -> bool:
-    return known.is_known(provider) or provider == "openrouter" or provider.startswith(known.CUSTOM_PREFIX)
+    return (known.is_known(provider) or provider == "openrouter" or provider.startswith(known.CUSTOM_PREFIX)
+            or plugin_pool(auth, provider))
+
+
+def plugin_pool(auth: Auth, provider: str) -> bool:
+    """Whether an enabled plugin of the profile declares *provider* (its pool is managed like any other)."""
+    from hermes.core.home import Home
+    from hermes.plugins import signin
+
+    return bool(provider) and signin.provider(Home.at(auth.home), auth.sources.environ, provider) is not None
 
 
 # The pool as the commands show it -------------------------------------------------------------

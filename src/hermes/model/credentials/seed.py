@@ -22,7 +22,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core.fs import MISSING, Corrupt, read_json
 from hermes.model.credentials.lending import SINGLE_USE
@@ -36,6 +36,9 @@ from hermes.model.credentials.store import (
     pool_shape,
     tidy_pool,
 )
+
+if TYPE_CHECKING:
+    from hermes.model.credentials.keychain import Keychain
 
 STATUS_KEYS = (
     "last_status",
@@ -160,7 +163,7 @@ class Sources:
     config: Mapping[str, Any] = field(default_factory=dict)
     home: Path | None = None
     user_home: Path | None = None
-    keychain: Any = None               # `keychain.Keychain` on macOS (Claude Code keeps its login there)
+    keychain: Keychain | None = None   # on macOS (Claude Code keeps its login there)
 
     def env(self, name: str) -> str:
         return (self.environ.get(name) or "").strip()

@@ -62,6 +62,8 @@ from types import MappingProxyType
 from typing import Final
 from urllib.parse import quote, urlsplit
 
+from hermes.core import ids
+
 _DEFAULT_PORTS: Final = {"http": 80, "https": 443, "ws": 80, "wss": 443}
 _UNRESERVED: Final = frozenset(string.ascii_letters + string.digits + "-._~")
 _PATH_SAFE: Final = "/:@!$&'()*+,;=%"  # quote() keeps letters, digits and "_.-~" on its own
@@ -283,9 +285,18 @@ ALIASES: Final = AliasTable({}).with_aliases(
     {spelling: canonical for canonical, aliases in _GROUPS.items() for spelling in (canonical, *aliases)})
 
 
+def provider_id(text: str | int, table: AliasTable = ALIASES) -> ids.ProviderId:
+    """The canonical provider id (`hermes.core.ids.ProviderId`) for any spelling: an alias, any
+    case, surrounding whitespace, a YAML integer. An unknown name passes through folded. Raises
+    ValueError on an empty name or a value that is not text or an integer."""
+    name = _fold(text)
+    return ids.ProviderId(table.entries.get(name, name))
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderId:
-    """A canonical provider id. `parse` is the only constructor."""
+    """Superseded by `provider_id()` and the `hermes.core.ids.ProviderId` brand (a `str`, no
+    unwrapping); kept until its last callers (`hermes.model`) move, then removed."""
 
     name: str
 

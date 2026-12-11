@@ -10,7 +10,7 @@
  *   that two store instances race for POSTs the refresh token once, and a refresh interrupted
  *   after its POST asks for a new sign-in instead of sending the spent token again
  *   (formal/oauth_refresh AtMostOnePost, NoSpentPairServed).
- * - SSH with the stand-in client: the host's ensure runs, the forward answers, a changed host key
+ * - SSH with the stand-in client: the host's `gateway attach --start` runs, the forward answers, a changed host key
  *   is reported as such, and draining the child registry leaves no ssh process.
  */
 
@@ -480,7 +480,7 @@ describe('SSH with the stand-in client', () => {
     remoteProfile: null,
   }
 
-  test('ensure on the host, a forward that answers, and nothing left after the drain', async () => {
+  test('attach on the host, a forward that answers, and nothing left after the drain', async () => {
     const { dir } = scratch()
     const standin = join(dir, 'standin')
     const env = { ...process.env, PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}`, STANDIN_DIR: standin }
@@ -515,7 +515,8 @@ describe('SSH with the stand-in client', () => {
           '--',
           'hermes',
           'gateway',
-          'ensure',
+          'attach',
+          '--start',
           '--json',
         ]),
       )

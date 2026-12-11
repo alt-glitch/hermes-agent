@@ -19,8 +19,6 @@ import { join } from 'node:path'
 import fc from 'fast-check'
 import { ChildRegistry, nodeSpawner } from '../../main/children.ts'
 import { Git } from '../../main/workspace/git/run.ts'
-import { grantsCodec, Workspaces } from '../../main/workspace/grants.ts'
-import { JsonFile } from '../../main/json-file.ts'
 import { Terminals } from '../../main/workspace/terminal.ts'
 import {
   alive,
@@ -65,15 +63,9 @@ const command: fc.Arbitrary<Command> = fc.oneof(
 
 async function scenario(commands: readonly Command[]): Promise<void> {
   const children = new ChildRegistry(nodeSpawner, { graceMs: 500 })
-  const grants = new Workspaces({
-    saved: new JsonFile(join(dir, 'grants.json'), grantsCodec),
-    projectDirFile: join(dir, 'none.json'),
-    home: dir,
-  })
   const terminals = new Terminals({
     children,
     launch: nodeHost(),
-    grants,
     home: dir,
     // The job in the background ignores SIGHUP, as `nohup` would.
     shell: () => ({ file: '/bin/sh', args: ['-c', "trap '' HUP; sleep 600 & sleep 600"], name: 'sh' }),

@@ -1,7 +1,7 @@
 """Calling a model.
 
 - `providers.toml` + `_catalog`: the provider table, parsed once into frozen `Provider` rows.
-- `resolve`: `resolve(RouteRequest, environ) -> Route`, the one resolver (main model, side tasks,
+- `routing`: `resolve(RouteRequest, environ) -> Route`, the one resolver (main model, side tasks,
   fallback, subagents).
 - `_reasoning`: `Reasoning`, its parsing and clamping, and each chat-completions reasoning dialect.
 - `_cache`: prompt-cache marker placement per layout.
@@ -14,7 +14,7 @@
 - `errors` + `errors.toml`: why a call failed (`Reason`) and the recovery ladder (`Action`s), one table.
 - `fallback`: fallback chains and side-task routes read from config into `RouteRequest`s.
 - `metadata` + `models.toml`: context windows as data.
-- `inventory` + `catalog.toml`: the read-only view status, doctor and the pickers show (`inventory`).
+- `views` + `catalog.toml`: the read-only view status, doctor and the pickers show (`inventory`).
 - `credentials.signin`: sign-in as functions every client calls (`sign_in` on a terminal, `begin_sign_in` ->
   `SignInAttempt` polled, answered and cancelled from any thread), and a plugin provider's own sign-in.
 - `metadata` + `models.toml`: context windows as data; `context_probe`: one cached catalog request per
@@ -30,7 +30,7 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes.model._catalog import Provider, providers
+    from hermes.model._catalog import Catalog, Provider, Transport, catalog, providers
     from hermes.model._reasoning import Reasoning, parse_reasoning
     from hermes.model.cache_tier import (
         CacheTier,
@@ -58,15 +58,6 @@ if TYPE_CHECKING:
     from hermes.model.credentials.signin import providers as sign_in_providers
     from hermes.model.errors import CALLER_STEPS, Action, Classified, ModelError, Reason, classify
     from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
-    from hermes.model.inventory import (
-        CredentialState,
-        Inventory,
-        ProviderView,
-        borrowed,
-        inventory,
-        models,
-        turn_request,
-    )
     from hermes.model.metadata import context_window
     from hermes.model.recovery import (
         Caller,
@@ -81,7 +72,7 @@ if TYPE_CHECKING:
         Rotated,
         Waiting,
     )
-    from hermes.model.resolve import RouteError, RouteProblem, RouteRequest, resolve
+    from hermes.model.routing import RouteError, RouteProblem, RouteRequest, resolve
     from hermes.model.types import (
         ApiMode,
         AssistantTurn,
@@ -97,6 +88,15 @@ if TYPE_CHECKING:
         Timeouts,
         ToolCall,
         Usage,
+    )
+    from hermes.model.views import (
+        CredentialState,
+        Inventory,
+        ProviderView,
+        borrowed,
+        inventory,
+        models,
+        turn_request,
     )
     from hermes.model.vision import supports_vision
     from hermes.model.wire import Repaired, build_request, repair
@@ -130,18 +130,21 @@ _WHERE = {
     "ChatRequest": "hermes.model.types",
     "Classified": "hermes.model.errors",
     "Credential": "hermes.model.credentials",
-    "CredentialState": "hermes.model.inventory",
+    "CredentialState": "hermes.model.views",
     "Delta": "hermes.model.types",
     "Dropped": "hermes.model.recovery",
     "FellBack": "hermes.model.recovery",
     "Finish": "hermes.model.types",
     "HttpRequest": "hermes.model.types",
-    "Inventory": "hermes.model.inventory",
+    "Inventory": "hermes.model.views",
     "KeepAlive": "hermes.model.cache_tier",
     "ModelError": "hermes.model.errors",
     "Notice": "hermes.model.recovery",
     "Provider": "hermes.model._catalog",
-    "ProviderView": "hermes.model.inventory",
+    "Catalog": "hermes.model._catalog",
+    "Transport": "hermes.model._catalog",
+    "catalog": "hermes.model._catalog",
+    "ProviderView": "hermes.model.views",
     "Purpose": "hermes.model.types",
     "Reason": "hermes.model.errors",
     "Reasoning": "hermes.model._reasoning",
@@ -154,9 +157,9 @@ _WHERE = {
     "RetryPolicy": "hermes.model.recovery",
     "Rotated": "hermes.model.recovery",
     "Route": "hermes.model.types",
-    "RouteError": "hermes.model.resolve",
-    "RouteProblem": "hermes.model.resolve",
-    "RouteRequest": "hermes.model.resolve",
+    "RouteError": "hermes.model.routing",
+    "RouteProblem": "hermes.model.routing",
+    "RouteRequest": "hermes.model.routing",
     "Secret": "hermes.model.types",
     "TextDelta": "hermes.model.types",
     "Timeouts": "hermes.model.types",
@@ -164,7 +167,7 @@ _WHERE = {
     "Usage": "hermes.model.types",
     "Waiting": "hermes.model.recovery",
     "auxiliary_request": "hermes.model.fallback",
-    "borrowed": "hermes.model.inventory",
+    "borrowed": "hermes.model.views",
     "build_request": "hermes.model.wire",
     "cached_windows": "hermes.model.context_probe",
     "canonical_arguments": "hermes.model.wire.chat",
@@ -173,23 +176,23 @@ _WHERE = {
     "context_window": "hermes.model.metadata",
     "dropped_entries": "hermes.model.fallback",
     "fallback_chain": "hermes.model.fallback",
-    "inventory": "hermes.model.inventory",
+    "inventory": "hermes.model.views",
     "keepalive_delay": "hermes.model.cache_tier",
     "keepalive_request": "hermes.model.cache_tier",
     "marker_ttl": "hermes.model.cache_tier",
-    "models": "hermes.model.inventory",
+    "models": "hermes.model.views",
     "next_tier": "hermes.model.cache_tier",
     "parse_reasoning": "hermes.model._reasoning",
     "probe_context": "hermes.model.context_probe",
     "providers": "hermes.model._catalog",
     "remember_window": "hermes.model.context_probe",
     "repair": "hermes.model.wire",
-    "resolve": "hermes.model.resolve",
+    "resolve": "hermes.model.routing",
     "scoped_chain": "hermes.model.fallback",
     "start_tier": "hermes.model.cache_tier",
     "supports_vision": "hermes.model.vision",
     "touched": "hermes.model.cache_tier",
-    "turn_request": "hermes.model.inventory",
+    "turn_request": "hermes.model.views",
 }
 
 __all__ = [
@@ -203,6 +206,7 @@ __all__ = [
     "Caller",
     "Cancel",
     "Cancelled",
+    "Catalog",
     "ChatRequest",
     "Classified",
     "Credential",
@@ -247,6 +251,7 @@ __all__ = [
     "TextDelta",
     "Timeouts",
     "ToolCall",
+    "Transport",
     "Usage",
     "Waiting",
     "auxiliary_request",
@@ -255,6 +260,7 @@ __all__ = [
     "build_request",
     "cached_windows",
     "canonical_arguments",
+    "catalog",
     "classify",
     "complete",
     "context_window",

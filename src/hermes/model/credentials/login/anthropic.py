@@ -286,7 +286,7 @@ def _keychain_guard(places: Places, refresh_token: str) -> str:
         held = isinstance(record, Mapping) and record.get("refreshToken") == refresh_token
         return f"Claude Code's Keychain item could not be read ({error}); refreshing would strand it." if held else ""
     record = item.payload.get("claudeAiOauth") if item else None
-    if not (isinstance(record, Mapping) and record.get("refreshToken") == refresh_token):
+    if item is None or not (isinstance(record, Mapping) and record.get("refreshToken") == refresh_token):
         return ""
     long = len(command_line(item.account, item.payload).encode("utf-8")) + 512 > 4096
     return "Claude Code's Keychain item is too large to update in place; refreshing would strand it." if long else ""

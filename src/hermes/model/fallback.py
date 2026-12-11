@@ -15,7 +15,7 @@ from hermes.core.endpoint import ProviderId
 from hermes.core.scalars import parse_bool
 from hermes.model._catalog import catalog
 from hermes.model._reasoning import parse_reasoning
-from hermes.model.resolve import RouteRequest
+from hermes.model.routing import RouteRequest
 from hermes.model.types import Purpose
 
 KEYS = ("fallback_providers", "fallback_model")

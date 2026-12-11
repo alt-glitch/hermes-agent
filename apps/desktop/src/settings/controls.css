@@ -1,0 +1,2105 @@
+/* Settings rows and controls. One set of elements; each shell sizes and colours them its own way
+   (portal: 14px text, grey rounded cards, #0000f2 accent; classic: 13px/12px text, a fixed 352px
+   control column, #0053fd accent). */
+
+.s-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 12px 0;
+}
+
+.s-row-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.s-row-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.s-row-control:empty {
+  display: none;
+}
+
+.s-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.s-inline .s-number {
+  width: 80px;
+}
+
+:root[data-shell='portal'] .s-row {
+  font-size: 14px;
+  line-height: 19.6px;
+}
+
+:root[data-shell='portal'] .s-row + .s-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+:root[data-shell='portal'] .s-row-desc {
+  margin-top: 2px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+:root[data-shell='classic'] .s-row {
+  grid-template-columns: minmax(0, 1fr) 352px;
+  gap: 12px;
+}
+
+:root[data-shell='classic'] .s-row-title {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-row-desc {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-foreground);
+}
+
+/* Switch */
+
+.s-switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-foreground) 16%, transparent);
+}
+
+.s-switch[data-state='checked'] {
+  background: var(--color-primary);
+}
+
+.s-switch[data-disabled] {
+  opacity: 0.5;
+}
+
+.s-switch-thumb {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin-inline-start: 1px;
+  border-radius: 999px;
+  background: var(--background);
+}
+
+.s-switch[data-state='checked'] .s-switch-thumb {
+  margin-inline-start: 16px;
+}
+
+:root[data-shell='classic'] .s-switch {
+  border-color: color-mix(in srgb, var(--color-foreground) 18%, transparent);
+  background: var(--ui-chat-surface-background);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 8%, transparent);
+}
+
+:root[data-shell='classic'] .s-switch[data-state='unchecked'] .s-switch-thumb {
+  margin-inline-start: 0;
+}
+
+:root[data-shell='classic'] .s-switch[data-state='checked'] {
+  border-color: transparent;
+  background: var(--color-primary);
+}
+
+:root[data-shell='classic'] .s-switch-thumb {
+  background: var(--color-foreground);
+}
+
+:root[data-shell='classic'] .s-switch[data-state='checked'] .s-switch-thumb {
+  background: var(--ui-chat-surface-background);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ui-chat-surface-background) 50%, transparent);
+}
+
+/* Choice (select trigger) */
+
+.s-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 7%, transparent);
+  border-radius: 2.5px;
+  background: transparent;
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.1);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.s-choice[data-variant='search'] {
+  width: 176px;
+  justify-content: space-between;
+  color: var(--color-muted-foreground);
+}
+
+.s-choice-value {
+  overflow: hidden;
+}
+
+.s-choice-icon {
+  display: flex;
+  font-size: 16px;
+  opacity: 0.6;
+}
+
+.s-choice-icon .codicon {
+  font-size: 16px;
+}
+
+:root[data-shell='portal'] .s-choice[data-variant='default'] {
+  height: 36px;
+  gap: 10px;
+  padding: 6px 12px 6px 16px;
+  border-color: color-mix(in srgb, var(--color-foreground) 28%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+:root[data-shell='portal'] .s-choice[data-variant='search'] {
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.s-choice-menu {
+  z-index: 50;
+  min-width: var(--radix-select-trigger-width);
+  max-height: 320px;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 12%, transparent);
+  border-radius: 6px;
+  background: var(--background);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  font-size: 13px;
+}
+
+.s-choice-item {
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: default;
+  outline: none;
+}
+
+.s-choice-item[data-highlighted] {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
+/* Text and number boxes */
+
+.s-input {
+  width: 176px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 7%, transparent);
+  border-radius: 2.5px;
+  background: transparent;
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.1);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  color: inherit;
+}
+
+.s-input::placeholder {
+  color: var(--color-muted-foreground);
+}
+
+.s-number {
+  appearance: textfield;
+}
+
+.s-number::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.s-combo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.s-combo-toggle {
+  width: 24px;
+  height: 24px;
+}
+
+/* Portal: the options toggle sits inside the field's end. */
+:root[data-shell='portal'] .s-combo {
+  position: relative;
+}
+
+:root[data-shell='portal'] .s-combo .s-input {
+  padding-inline-end: 28px;
+}
+
+:root[data-shell='portal'] .s-combo-toggle {
+  position: absolute;
+  inset-inline-end: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 36px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+/* Values, pills, buttons */
+
+.s-value {
+  color: color-mix(in srgb, var(--color-foreground) 74%, transparent);
+}
+
+.s-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 10.4px;
+  font-weight: 500;
+  line-height: 15.6px;
+  white-space: nowrap;
+}
+
+.s-pill[data-tone='good'] {
+  color: oklch(0.596 0.145 163.225);
+  background: oklab(0.696 -0.162114 0.0511766 / 0.1);
+}
+
+.s-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 16%, transparent);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.s-segments {
+  display: flex;
+  gap: 2px;
+}
+
+.s-segment {
+  padding: 4px 10px;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+}
+
+.s-segment[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
+/* Applies to */
+
+.s-scope {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.s-scope-label {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.s-scope-chips {
+  display: flex;
+  gap: 6px;
+}
+
+.s-scope-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  border: 1px solid transparent;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.s-avatar {
+  display: flex;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--portal-raw-pure-white, #fff);
+}
+
+.s-avatar > span {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+:root[data-shell='portal'] .s-scope-label {
+  font-weight: 600;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+:root[data-shell='portal'] .s-scope-chip {
+  padding: 0 12px;
+  border-radius: 3px;
+  border-color: color-mix(in srgb, var(--color-foreground) 26%, transparent);
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+  font-size: 14px;
+  line-height: 19.6px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+:root[data-shell='portal'] .s-scope-chip[aria-pressed='true'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--color-primary);
+  color: var(--color-foreground);
+}
+
+:root[data-shell='classic'] .s-scope-label {
+  font-weight: 500;
+  color: var(--ui-text-secondary);
+}
+
+:root[data-shell='classic'] .s-scope-chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border-color: var(--ui-stroke-tertiary);
+  background: var(--ui-bg-quinary);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted-foreground);
+}
+
+:root[data-shell='classic'] .s-scope-chip[aria-pressed='true'] {
+  border-color: var(--ui-stroke-secondary);
+  background: var(--ui-bg-tertiary);
+  color: var(--color-foreground);
+}
+
+/* Sections, cards, link rows, buttons (blocks.tsx) */
+
+.s-stack {
+  display: grid;
+  gap: 24px;
+}
+
+.s-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.s-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.s-section-head h3 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-section-aside {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 19.6px;
+}
+
+.s-section-head p {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 16.8px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.s-muted {
+  color: color-mix(in srgb, var(--color-foreground) 63%, transparent);
+}
+
+.s-card {
+  margin: 0 -24px;
+  padding: 8px 24px;
+  border-radius: 15px;
+  background: var(--portal-settings-card, rgb(0 0 0 / 0.05));
+  overflow: clip;
+}
+
+:root[data-shell='portal'] .s-card > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.s-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 0;
+}
+
+.s-link-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  font: inherit;
+  text-align: start;
+  color: inherit;
+}
+
+.s-link-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.s-link-label {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+.s-link-desc,
+.s-link-value {
+  font-size: 12px;
+  line-height: 16.8px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.s-empty {
+  padding: 20px 16px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+.s-add-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 21px;
+  color: inherit;
+}
+
+.s-add-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted-foreground);
+}
+
+.s-note {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-foreground);
+}
+
+:root[data-shell='portal'] .s-button {
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 26%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root[data-shell='portal'] .s-button[data-tone='primary'] {
+  background: var(--color-primary);
+  box-shadow: none;
+}
+
+.s-button[data-tone='primary'] {
+  border-color: transparent;
+  background: var(--color-primary);
+  color: var(--background);
+}
+
+:root[data-shell='classic'] .s-button[data-tone='primary'] {
+  color: var(--dt-primary-foreground);
+}
+
+.s-fallbacks {
+  display: grid;
+  gap: 8px;
+}
+
+/* The classic Model page (model-settings.tsx): the main model block, then the context override
+   and the fallback chain as two more rows. */
+
+.s-model-classic {
+  display: grid;
+  gap: 24px;
+}
+
+.s-model-classic .s-model-applies {
+  margin: 0 0 12px;
+}
+
+.s-model-classic .s-apply-row {
+  padding: 4px 0 0;
+}
+
+.s-model-defaults {
+  display: grid;
+  gap: 4px;
+  margin-top: 24px;
+}
+
+.s-model-defaults > .s-note {
+  margin: 0 0 4px;
+}
+
+:root[data-shell='classic'] .s-fallbacks {
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.s-fallback-list {
+  display: grid;
+  gap: 6px;
+}
+
+.s-fallback-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.s-fallback-row .s-choice {
+  flex: 1;
+  min-width: 0;
+}
+
+.s-fallback-steps {
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-shell='classic'] .s-add-link {
+  display: inline-flex;
+  height: 24px;
+  padding: 4px 0;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='classic'] .s-choice[data-width='wide'] {
+  width: 288px;
+}
+
+:root[data-shell='classic'] .s-choice[data-width='min'] {
+  min-width: 112px;
+}
+
+:root[data-shell='classic'] .s-button[data-size='sm'] {
+  height: 24px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 2.5px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+/* Key rows (Tools & Keys) */
+
+.s-key-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 12px 0;
+}
+
+.s-key-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.s-key-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-foreground) 16%, transparent);
+}
+
+.s-key-dot[data-set='true'] {
+  background: oklch(0.596 0.145 163.225);
+}
+
+.s-key-label {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.s-key-more {
+  flex: none;
+  opacity: 0;
+}
+
+.s-key-input {
+  width: 280px;
+  height: 36px;
+  font-size: 14px;
+}
+
+.s-key-input[data-secret='true'] {
+  -webkit-text-security: disc;
+}
+
+:root[data-shell='portal'] .s-card > .s-key-row + .s-key-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+/* Portal key rows (credential-key-ui): a name cell as tall as the field, a 288px field column with
+   the box 8px in from its end. */
+:root[data-shell='portal'] .s-key-row {
+  grid-template-columns: minmax(0, 1fr) 288px;
+  align-items: start;
+  gap: 6px 12px;
+}
+
+:root[data-shell='portal'] .s-key-name {
+  min-height: 32px;
+}
+
+:root[data-shell='portal'] .s-key-dot {
+  background: color-mix(in srgb, var(--color-foreground) 14%, transparent);
+}
+
+:root[data-shell='portal'] .s-key-field {
+  padding-inline-end: 8px;
+}
+
+:root[data-shell='portal'] .s-key-input {
+  display: block;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 32%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 2%, transparent);
+  line-height: 19.6px;
+}
+
+.s-key-list {
+  display: grid;
+  gap: 8px;
+}
+
+:root[data-shell='classic'] .s-key-row {
+  grid-template-columns: minmax(0, 1fr) 352px;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 6px;
+}
+
+:root[data-shell='classic'] .s-key-label {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-key-dot {
+  background: var(--ui-stroke-secondary);
+}
+
+:root[data-shell='classic'] .s-key-field {
+  display: grid;
+  grid-template-columns: 344px 0;
+  gap: 8px;
+}
+
+:root[data-shell='classic'] .s-key-input {
+  width: 344px;
+  height: 32px;
+  font-size: 12px;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Short pages (simple.tsx) */
+
+.s-block {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.s-block-copy {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+
+.s-block-title {
+  font-weight: 600;
+}
+
+.s-signin {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  justify-items: start;
+}
+
+.s-notice {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  padding: 16px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
+}
+
+:root[data-shell='portal'] .s-notice {
+  display: block;
+  margin: 0 -24px;
+  padding: 16px 24px;
+  border-radius: 15px;
+}
+
+:root[data-shell='portal'] .s-notice > .s-block-title {
+  display: block;
+  font-weight: 600;
+}
+
+:root[data-shell='portal'] .s-notice-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-notice .s-button {
+  display: inline-flex;
+  height: 24px;
+  margin-top: 12px;
+  padding: 4px 10px;
+  border: 0;
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 26%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.s-value {
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.s-summary {
+  display: flex;
+  gap: 32px;
+}
+
+.s-summary-item {
+  display: grid;
+}
+
+.s-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.s-empty-text {
+  padding: 12px 0;
+  color: var(--color-muted-foreground);
+}
+
+.s-empty-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.s-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.s-about h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.s-about-card {
+  display: grid;
+  gap: 4px;
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+  border-radius: 6px;
+}
+
+.s-about-head,
+.s-about-actions,
+.s-archive-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.s-hidden-icon {
+  opacity: 0;
+}
+
+.s-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+}
+
+.s-archive {
+  display: grid;
+  gap: 8px;
+}
+
+.s-archive-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.s-archive-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.s-icon {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted-foreground);
+}
+
+/* Key bindings */
+
+.s-keybinds-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+
+.s-text-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 11.52px;
+  color: var(--color-muted-foreground);
+}
+
+.s-keybinds-list {
+  margin-top: 16px;
+  padding: 6px 8px;
+}
+
+.s-bind-group-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 10px 4px;
+  font-size: 10.24px;
+  line-height: 10.24px;
+  font-weight: 600;
+  letter-spacing: 1.2288px;
+  text-transform: uppercase;
+  color: color-mix(in oklab, var(--color-muted-foreground) 70%, transparent);
+}
+
+.s-bind-group-head .codicon {
+  font-size: 11px;
+  opacity: 0;
+}
+
+.s-bind-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 10px;
+}
+
+.s-bind-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.12px;
+  line-height: 19.68px;
+  color: color-mix(in srgb, var(--color-foreground) 90%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.s-bind-keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: inherit;
+}
+
+.s-chord {
+  display: flex;
+  gap: 4px;
+}
+
+.s-chord kbd {
+  min-width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 12%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 16.5px;
+  color: var(--color-muted-foreground);
+}
+
+.s-chord-or {
+  padding: 0 2px;
+  font-size: 11.2px;
+  line-height: 16.8px;
+  color: var(--color-muted-foreground);
+}
+
+/* Choice cards (approval mode) */
+
+.s-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  border: 0;
+}
+
+.s-choice-card {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 16%, transparent);
+  border-radius: 6px;
+}
+
+.s-choice-card input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.s-choice-card:has(input:checked) {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+
+.s-choice-title {
+  font-weight: 600;
+}
+
+.s-choice-desc {
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+/* Providers and machines */
+
+.s-provider-card,
+.s-provider-more,
+.s-mode-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 12%, transparent);
+  border-radius: 8px;
+  font: inherit;
+  text-align: start;
+  color: inherit;
+}
+
+.s-provider-more {
+  display: flex;
+  justify-content: space-between;
+}
+
+.s-mode-cards {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.s-mode-card[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+
+.s-mode-card p,
+.s-mode-desc,
+.s-provider-card p {
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+/* Portal Accounts card (providers-settings): the recommended sign-in on a brand tint, then the
+   action that lists every other provider. */
+
+:root[data-shell='portal'] .s-provider-featured {
+  margin-top: -8px;
+  padding-bottom: 4px;
+}
+
+:root[data-shell='portal'] .s-provider-card {
+  width: calc(100% + 48px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 -24px;
+  padding: 10px 24px;
+  border: 0;
+  border-radius: 0;
+  background: color-mix(in oklab, var(--color-primary) 6%, transparent);
+}
+
+.s-provider-copy {
+  display: block;
+  min-width: 0;
+}
+
+/* Classic Accounts: the same recommended card standing alone, rounded, under a tight head. */
+
+.s-accounts {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.s-accounts .s-section-head {
+  align-items: flex-start;
+  gap: 0 12px;
+}
+
+.s-accounts .s-section-head > .s-block-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-weight: 500;
+}
+
+.s-accounts .s-section-head > .s-block-title svg {
+  color: var(--color-muted-foreground);
+}
+
+.s-accounts .s-section-aside .s-text-button {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
+}
+
+.s-accounts .s-section-head > p {
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='classic'] .s-provider-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--color-primary) 6%, transparent);
+}
+
+:root[data-shell='classic'] .s-provider-card p {
+  margin-top: 4px;
+  line-height: 20px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='classic'] .s-provider-tag {
+  color: var(--dt-primary-foreground, #fff);
+}
+
+:root[data-shell='classic'] .s-provider-more {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 2.5px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-provider-card .s-block-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.s-provider-logo {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 4px;
+}
+
+.s-provider-name {
+  font-weight: 600;
+}
+
+.s-provider-tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  background: var(--color-primary);
+  font-size: 10.24px;
+  font-weight: 600;
+  line-height: 15.36px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--portal-text-on-brand, var(--background));
+}
+
+.s-dither {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: repeating-conic-gradient(currentColor 0% 25%, transparent 0% 50%) 0 0 / 2px 2px;
+}
+
+:root[data-shell='portal'] .s-provider-card p {
+  margin-top: 4px;
+  line-height: 20px;
+}
+
+.s-provider-go {
+  flex: none;
+  color: var(--color-primary);
+}
+
+:root[data-shell='portal'] .s-provider-actions {
+  padding: 8px 0;
+}
+
+:root[data-shell='portal'] .s-provider-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+/* Usage */
+
+.s-toolbar-start {
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+/* Main's usage panel (command-center UsagePanel): three figures, the daily chart, top models and
+   skills. The same panel sits in the portal's Usage card and the classic Command Center. */
+
+.s-usage {
+  display: grid;
+  gap: 20px;
+  padding-bottom: 8px;
+}
+
+.s-usage-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 8px 0;
+}
+
+.s-usage-label {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 15px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ui-text-tertiary);
+}
+
+.s-usage-label[data-tight] {
+  letter-spacing: 0.08em;
+}
+
+:root[data-shell='portal'] .s-usage-label {
+  font-weight: 600;
+}
+
+.s-usage-value {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -0.025em;
+}
+
+.s-usage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.s-usage-legend {
+  display: flex;
+  gap: 12px;
+  font-size: 10.4px;
+  line-height: 15.6px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-usage-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-transform: capitalize;
+}
+
+.s-usage-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: color-mix(in oklab, var(--color-primary) 60%, transparent);
+}
+
+[data-kind='output'] > .s-usage-swatch {
+  background: color-mix(in oklab, var(--color-emerald-500) 70%, transparent);
+}
+
+.s-usage-empty {
+  height: 96px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-usage-tops {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 32px;
+  padding-top: 4px;
+}
+
+.s-usage-tops .s-usage-label {
+  margin-bottom: 6px;
+}
+
+.s-usage-note {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-usage-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 24px 12px;
+}
+
+.s-usage-body {
+  padding-top: 16px;
+}
+
+.s-usage-billing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-primary);
+}
+
+.s-periods {
+  gap: 2px;
+}
+
+.s-periods .s-segment {
+  font-weight: 600;
+}
+
+:root[data-shell='portal'] .s-periods {
+  padding: 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 2%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 32%, transparent);
+}
+
+:root[data-shell='portal'] .s-periods .s-segment {
+  height: 30px;
+  padding: 2px 12px;
+  border-radius: 2px;
+  font-size: 14px;
+  line-height: 19.6px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+:root[data-shell='portal'] .s-periods .s-segment[aria-pressed='true'] {
+  color: var(--color-foreground);
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--color-primary);
+}
+
+:root[data-shell='classic'] .s-periods {
+  padding: 2px;
+  border-radius: 5px;
+  background: var(--ui-bg-secondary);
+}
+
+:root[data-shell='classic'] .s-periods .s-segment {
+  height: 20px;
+  padding: 2px 10px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16.5px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='classic'] .s-periods .s-segment[aria-pressed='true'] {
+  color: var(--color-foreground);
+  background: var(--ui-chat-surface-background);
+}
+
+.s-subhead {
+  padding: 12px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+:root[data-shell='portal'] .s-subhead {
+  margin-bottom: 6px;
+  padding: 16px 0 0;
+  font-size: 10px;
+  line-height: 15px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-card > .s-subhead,
+:root[data-shell='portal'] .s-card > .s-subhead + *,
+:root[data-shell='portal'] .s-card > .s-op + .s-op {
+  border-top: 0;
+}
+
+.s-status-line {
+  padding: 12px 0;
+}
+
+/* A short lead line above a page's rows, and what follows them. */
+
+.s-note.s-lead {
+  margin: 0 0 8px;
+}
+
+.s-after-rows {
+  margin: 24px 0 12px;
+}
+
+:root[data-shell='portal'] .s-section-aside .s-text-button {
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
+}
+
+/* Portal Machines (gateway-settings): four mode tiles, each with its art across the top fading out
+   by the title; the chosen one ringed in the brand colour. Dark lays the art over the tile with
+   lighten; light paints the brand colour through the art's luminance. */
+
+:root[data-shell='portal'] .s-mode-cards {
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 20px;
+  margin: 0 -24px;
+}
+
+:root[data-shell='portal'] .s-mode-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 200px;
+  overflow: hidden;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--portal-radius-tile);
+  background: var(--portal-settings-card);
+  color: var(--ui-text-primary);
+}
+
+:root[data-shell='portal'] .s-mode-card[aria-pressed='true'] {
+  background: var(--portal-settings-card);
+}
+
+:root[data-shell='portal'] .s-mode-card::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+
+:root[data-shell='portal'] .s-mode-card[aria-pressed='true']::after {
+  box-shadow:
+    inset 0 0 0 2px var(--portal-surface-brand),
+    inset 0 0 0 4px var(--portal-choice-rim);
+}
+
+.s-mode-card[data-mode='cloud'] {
+  --mode-art: url('../assets/gateway-mode-cloud.avif');
+}
+
+.s-mode-card[data-mode='remote'] {
+  --mode-art: url('../assets/gateway-mode-remote.avif');
+}
+
+.s-mode-card[data-mode='ssh'] {
+  --mode-art: url('../assets/gateway-mode-ssh.avif');
+}
+
+.s-mode-card[data-mode='local'] {
+  --mode-art: url('../assets/gateway-mode-local.avif');
+}
+
+.s-mode-art {
+  position: relative;
+  z-index: -1;
+  flex: none;
+  height: 64px;
+}
+
+.s-mode-art::before {
+  position: absolute;
+  top: -17.18px;
+  left: -18.36px;
+  width: calc(100% + 36.72px);
+  aspect-ratio: 279 / 194;
+  background: var(--mode-art) 0 0 / 100% 100% no-repeat;
+  mix-blend-mode: lighten;
+  content: '';
+}
+
+:root:not([data-theme='dark']) .s-mode-art::before {
+  background: var(--portal-surface-brand);
+  mask: var(--mode-art) 0 0 / 100% 100% no-repeat luminance;
+  mix-blend-mode: normal;
+}
+
+:root[data-shell='portal'] .s-mode-card .s-block-title {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 19.6px;
+}
+
+.s-mode-help {
+  display: grid;
+  margin-top: 4px;
+  margin-inline-start: auto;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-mode-card .s-mode-desc {
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-mode-save {
+  gap: 16px;
+}
+
+:root[data-shell='portal'] .s-mode-save .s-button[data-tone='ghost'] {
+  height: 24px;
+  padding: 4px 0;
+  border: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  text-decoration-color: var(--ui-stroke-secondary);
+  text-underline-offset: 4px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-mode-save .s-button[data-size='sm'] {
+  height: 24px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+/* Classic Machines (gateway-settings): four equal tiles in a row, the chosen one in the accent. */
+
+:root[data-shell='classic'] .s-mode-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+:root[data-shell='classic'] .s-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 12px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 2.4px;
+  background: var(--ui-bg-quinary);
+}
+
+:root[data-shell='classic'] .s-mode-card[data-pressed='true'] {
+  border-color: var(--color-primary);
+  background: color-mix(in oklab, var(--color-primary) 6%, transparent);
+}
+
+.s-mode-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:root[data-shell='classic'] .s-mode-head .s-block-title {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-mode-head .s-mode-help {
+  margin-top: 0;
+  margin-inline-start: 0;
+}
+
+.s-mode-go {
+  margin-inline-start: auto;
+}
+
+:root[data-shell='classic'] .s-mode-card p {
+  flex: 1;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-mode-classic {
+  display: grid;
+  gap: 8px;
+}
+
+.s-mode-title {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--ui-text-secondary);
+}
+
+:root[data-shell='classic'] .s-mode-save {
+  gap: 16px;
+}
+
+/* A text button (main's textStrong): underlined, no box. */
+:root[data-shell='classic'] .s-button[data-tone='ghost'] {
+  height: 24px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 2.5px;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
+}
+
+/* A card that opens to more rows (main's SettingsDisclosure). */
+
+.s-disclosure {
+  margin: 0 -24px;
+  border-radius: 15px;
+  background: var(--portal-settings-card);
+}
+
+.s-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.s-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.s-disclosure-copy {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.s-disclosure-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+.s-disclosure-desc {
+  font-size: 12px;
+  line-height: 16.8px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-disclosure-count {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-disclosure-chevron {
+  flex: none;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-disclosure[open] .s-disclosure-chevron {
+  transform: rotate(180deg);
+}
+
+.s-disclosure-body {
+  padding: 0 24px 8px;
+}
+
+.s-disclosure-body > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+/* Approval mode (portal-safety-fields): one card of three choices, each an icon tile, its name and
+   line, and a radio at the end; the chosen one on the brand tint. */
+
+.s-modes {
+  display: grid;
+  margin: 0 -24px;
+  padding: 8px 24px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--portal-settings-card);
+  overflow: clip;
+}
+
+.s-mode {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 2px 20px;
+  margin: 0 -24px;
+  padding: 12px 24px;
+  cursor: pointer;
+}
+
+.s-mode + .s-mode {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.s-mode:has(input:checked) {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
+.s-mode input {
+  grid-area: 1 / 3 / 3 / 4;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-foreground) 2%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 32%, transparent);
+}
+
+.s-mode input:checked {
+  background: var(--color-primary);
+  box-shadow:
+    inset 0 0 0 4px var(--color-primary),
+    inset 0 0 0 8px var(--portal-text-on-brand, #fff);
+}
+
+.s-mode-icon {
+  grid-area: 1 / 1 / 3 / 2;
+  display: flex;
+  padding: 8px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--color-foreground) 26%, transparent);
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-mode:has(input:checked) .s-mode-icon {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--color-primary);
+  color: var(--color-foreground);
+}
+
+.s-mode-name {
+  grid-column: 2;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19.6px;
+}
+
+.s-mode-line {
+  grid-column: 2;
+  font-size: 14px;
+  line-height: 19.6px;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-shell='portal'] .s-input {
+  width: 196px;
+  height: 36px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 32%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-foreground) 2%, transparent);
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.1);
+  font-size: 14px;
+  line-height: 19.6px;
+}
+
+:root[data-shell='portal'] .s-key-input[type='text'] {
+  width: 280px;
+}
+
+/* System (portal): the machine's status card and the troubleshooting rows (global-settings). */
+
+.s-sys {
+  padding: 16px 0;
+}
+
+:root[data-shell='portal'] .s-card > .s-sys + *,
+:root[data-shell='portal'] .s-card > * + .s-sys {
+  border-top: 0;
+}
+
+.s-sys-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.s-sys-name {
+  font-weight: 600;
+}
+
+.s-sys .s-facts {
+  display: block;
+  margin: 0 0 12px;
+}
+
+.s-sys .s-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.s-sys .s-facts > div + div {
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.s-sys .s-facts dt {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-sys .s-facts dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--portal-status-online);
+}
+
+.s-fact-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.s-sys-line {
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-sys-meta {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-sys-activity {
+  margin: 12px 0;
+}
+
+.s-sys-activity .s-sys-meta {
+  margin: 0;
+}
+
+.s-sys-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+}
+
+.s-sys-links {
+  padding: 12px 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+.s-sys-link {
+  width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 24px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: start;
+  color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
+}
+
+.s-op {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.s-op-title {
+  font-weight: 600;
+}
+
+.s-op-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-op-run {
+  flex: none;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
+}
+
+/* Backup & Transfer (backup-settings): two sections, each a titled head with its icon. */
+
+.s-backup {
+  margin-bottom: 24px;
+}
+
+.s-backup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-top: 8px;
+  font-weight: 600;
+}
+
+.s-backup-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.s-backup-help {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+.s-backup-help[data-lead] {
+  margin-bottom: 12px;
+}
+
+.s-backup-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.s-backup-signin-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* Classic buttons (main's Button in the classic theme): a tinted fill, no rim. */
+:root[data-shell='classic'] .s-button {
+  height: 28px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 2.5px;
+  background: var(--ui-bg-quaternary);
+  font-weight: 500;
+  line-height: 16px;
+}
+
+:root[data-shell='classic'] .s-button[data-tone='primary'] {
+  background: var(--color-primary);
+}
+
+:root[data-shell='classic'] .s-button[data-tone='ghost'] {
+  background: transparent;
+}
+
+:root[data-shell='classic'] .s-backup-head {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-backup-signin-title {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-backup-row .s-backup-help {
+  flex: 1;
+}
+
+:root[data-shell='classic'] .s-note.s-lead:has(+ .s-backup) {
+  margin: 0 0 16px;
+  padding-top: 8px;
+}
+
+:root[data-shell='classic'] .s-keybinds-head .s-note {
+  margin-top: 2px;
+  font-size: 11.52px;
+  line-height: 17.28px;
+}
+
+:root[data-shell='classic'] .s-keybinds-head .s-text-button {
+  line-height: 17.28px;
+}
+
+:root[data-shell='classic'] .s-chord kbd {
+  padding: 0;
+  border-color: color-mix(in srgb, var(--ui-stroke-tertiary) 110%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ui-bg-input) 99%, transparent);
+}

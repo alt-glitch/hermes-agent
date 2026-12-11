@@ -18,6 +18,13 @@ reads no environment and starts no thread.
 - `text`: `strip_ansi` and the display sanitizers, `split_message` (fence-aware, never over limit).
 - `redact`: `Redactor`, `Redacted` and `cap` (truncation takes only redacted text).
 - `i18n`: the user-facing strings in the user's language (`Strings`, `locales/<lang>.yaml`).
+- `ids`: the branded ids (`SessionId`, `MessageId`, `ToolCallId`, `ProviderId`, `ModelId`, `JobId`, `TaskId`, ...),
+  each made by one checking function.
+- `units`: numbers with a unit (`Seconds`, `Millis`, `EpochSeconds`, `EpochMillis`, `ByteCount`).
+- `secret`: `Secret`, a credential that cannot be printed, logged or pickled by accident.
+- `json`: `JsonValue`/`JsonObject` and the functions that parse and narrow them.
+- `layout`: `HomePath` and every named path of a home.
+- `environ`: typed environment variables (`EnvVar[T]`, `read`).
 
 Import the module you need (`from hermes.core import home`); this package imports nothing.
 The table of each module's public API is `src/hermes/core/README.md`.

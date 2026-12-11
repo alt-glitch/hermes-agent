@@ -1,0 +1,5 @@
+# The provider's own modules are kept as close to the upstream plugin as the port allows, so its authors can
+# read the port as a diff; only the files written for API 1.1 follow Hermes' style.
+extend = "../../pyproject.toml"
+extend-exclude = ["admission.py", "concurrency.py", "directsdk.py", "directsdk_setup.py", "extra_usage.py", "inert_mcp.py",
+                  "model_catalog.py", "process_tree.py"]

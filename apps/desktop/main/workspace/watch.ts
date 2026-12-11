@@ -20,8 +20,7 @@ import type { FSWatcher } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 import type { FsResult, WatchChange } from '@hermes/desktop-ipc'
-import { Outside } from './grants.ts'
-import type { Workspaces } from './grants.ts'
+import { resolvePath } from './paths.ts'
 
 export interface CoalesceOptions {
   readonly quietMs: number
@@ -96,7 +95,7 @@ async function fingerprint(target: string): Promise<string | null> {
 }
 
 export interface WatchesDeps {
-  readonly grants: Workspaces
+  readonly home: string
   readonly options: WatchOptions
   readonly push: (windowId: number, change: WatchChange) => void
   readonly onStorm?: (path: string) => void
@@ -115,13 +114,7 @@ export class Watches {
   }
 
   async start(windowId: number, input: string): Promise<FsResult<string>> {
-    let inside
-    try {
-      inside = await this.#deps.grants.inside(input)
-    } catch (error) {
-      if (error instanceof Outside) return { ok: false, error: { kind: 'outside', message: error.message } }
-      throw error
-    }
+    const inside = await resolvePath(input, this.#deps.home)
     const info = await stat(inside.path).catch(() => null)
     if (info === null)
       return { ok: false, error: { kind: 'missing', message: 'That file or folder is gone.' } }

@@ -1,0 +1,52 @@
+- button "Show chats"
+- tablist:
+  - tab "Release checklist" [selected]:
+    - text: Release checklist
+    - button "Close"
+- button "Show right sidebar"
+- button "View"
+- button "Hermes"
+- button "Edit message": What is left before we can ship 2.4?
+- button "Pin prompts" [pressed]
+- time: 11:38 AM
+- button "Restore checkpoint"
+- button "Worked for 20s"
+- paragraph: "Two items are open:"
+- list:
+  - listitem: Sign the installers.
+  - listitem: Update the docs for the new settings page.
+- paragraph: The changelog is done.
+- time: 11:38 AM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh"
+- button "Edit message": Here is the current installer screen.
+- button "Pin prompts" [pressed]
+- time: 11:39 AM
+- button "Restore checkpoint"
+- button "Open image":
+  - img "/home/user/project/shots/installer.png"
+- button "Download image"
+- paragraph: Thanks. The screen still shows the old logo, so the docs screenshot needs a refresh too.
+- time: 11:40 AM
+- button "Branch in new chat"
+- button "Copy"
+- button "Read aloud"
+- button "Refresh"
+- region "Approval needed"
+- navigation "Conversation timeline":
+  - button "What is left before we can ship 2.4?"
+  - button "Here is the current installer screen."
+- button "Add files or links"
+- textbox "Message Hermes"
+- 'button "Model · Anthropic Account: claude-sonnet-5"': Sonnet 5
+- button "Dictate"
+- button "More options"
+- button "Talk to Hermes"
+- status
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- region "Notifications"

@@ -3,6 +3,7 @@
 import type { Bridge } from '@hermes/desktop-ipc'
 import { dialWebSocket } from '@hermes/wire'
 
+import { BackendUnavailable } from '../boot/driver'
 import { browserKeyValue } from '../core/kv'
 import { hashLocation, mount } from './root'
 
@@ -21,7 +22,7 @@ if (root !== null) {
         'backend.connect',
         profile === null ? {} : { profile: profile as never },
       )
-      if (!result.ok) throw new Error(result.failure.message)
+      if (!result.ok) throw new BackendUnavailable(result.failure)
       const { connection } = result
       return {
         profile: connection.profile,

@@ -33,7 +33,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import urlencode
 
 from hermes.core.fs import MISSING, Corrupt, FileLock, read_json, write_secret
@@ -47,6 +47,9 @@ from hermes.model.credentials.store import (
     iso_now,
     pool_rows,
 )
+
+if TYPE_CHECKING:
+    from hermes.model.credentials.keychain import Keychain
 
 INTENT = "refresh_intent"
 AUTH_ERROR = "last_auth_error"
@@ -177,7 +180,7 @@ class Places:
     home: Path
     user_home: Path
     environ: Mapping[str, str] = field(default_factory=dict)
-    keychain: Any = None               # `keychain.Keychain` on macOS, where other programs keep logins
+    keychain: Keychain | None = None   # on macOS, where other programs keep logins
 
 
 @dataclass(frozen=True, slots=True)
@@ -458,7 +461,7 @@ def default_places(store: AuthStore) -> Places:
     return Places(store.path.parent, Path(os.environ.get("HOME") or Path.home()), dict(os.environ), system_keychain())
 
 
-def system_keychain() -> Any:
+def system_keychain() -> Keychain | None:
     """The login Keychain on macOS (through `security`), else None."""
     import sys
 

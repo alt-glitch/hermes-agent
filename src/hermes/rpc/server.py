@@ -26,7 +26,7 @@ from hermes.rpc.types import Epoch, SessionId
 
 log = logging.getLogger("hermes.rpc")
 
-POOL_SIZES = {Lane.READ: 8, Lane.WRITE: 8, Lane.CONTROL: 4}
+POOL_SIZES = {Lane.READ: 8, Lane.WRITE: 8, Lane.CONTROL: 4, Lane.PLUGIN: 2}
 
 
 class Fail(Exception):

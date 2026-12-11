@@ -4,8 +4,8 @@
  * quit while a terminal (with a job that ignores hangups) and a git push (held by a slow
  * pre-push hook) are both live, which must leave no process behind.
  *
- * The app starts with one granted folder (`workspace-grants.json`, as an earlier "open folder"
- * left it), `/bin/sh` as its terminal shell, and its own XDG data folder so the trash is ours.
+ * The app starts with `/bin/sh` as its terminal shell and its own XDG data folder so the trash
+ * is ours. No folder is granted beforehand: any folder opens, as in `main`.
  */
 
 import { afterEach, describe, expect, test } from 'bun:test'
@@ -44,8 +44,6 @@ async function launch(): Promise<Launched> {
   const dir = mkdtempSync(join(TMP, 'e2e-'))
   const root = join(dir, 'work', 'project')
   makeRepository(root)
-  mkdirSync(join(dir, 'user-data'), { recursive: true })
-  writeFileSync(join(dir, 'user-data', 'workspace-grants.json'), JSON.stringify({ roots: [root] }))
   mkdirSync(join(dir, 'xdg'), { recursive: true })
   app = await App.launch({ dir, env: { HERMES_DESKTOP_SHELL: '/bin/sh', XDG_DATA_HOME: join(dir, 'xdg') } })
   return { d: new Driver(app, await app.firstPage()), root }

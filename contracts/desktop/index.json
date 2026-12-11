@@ -1392,6 +1392,250 @@
     "window": "main"
   },
   {
+    "capture": "quick-ready",
+    "description": "Quick Entry, its target list published by the main window.",
+    "locale": "en",
+    "noisy": false,
+    "page": "quick",
+    "route": "/",
+    "scenario": "relay-classic",
+    "shell": "classic",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 168,
+      "width": 640
+    },
+    "window": "quick"
+  },
+  {
+    "capture": "main-took-prompt",
+    "description": "The main window took the Quick Entry prompt: a new chat with it sent.",
+    "locale": "en",
+    "noisy": false,
+    "page": "main",
+    "route": "/s-new-1?profile=default",
+    "scenario": "relay-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "main-replied",
+    "description": "The reply to the Quick Entry prompt, in the main window.",
+    "locale": "en",
+    "noisy": false,
+    "page": "main",
+    "route": "/s-new-1?profile=default",
+    "scenario": "relay-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "hud-on-chat",
+    "description": "The HUD opened on that chat.",
+    "locale": "en",
+    "noisy": false,
+    "page": "hud",
+    "route": "/s-new-1",
+    "scenario": "relay-classic",
+    "shell": "classic",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 320,
+      "width": 620
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "hud-busy",
+    "description": "The HUD while the main window's second prompt streams.",
+    "locale": "en",
+    "noisy": false,
+    "page": "hud",
+    "route": "/s-new-1",
+    "scenario": "relay-classic",
+    "shell": "classic",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 320,
+      "width": 620
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "main-busy",
+    "description": "The main window while its second prompt streams.",
+    "locale": "en",
+    "noisy": false,
+    "page": "main",
+    "route": "/s-new-1?profile=default",
+    "scenario": "relay-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "popout",
+    "description": "The session pop-out the row's New window asked for, at its real size.",
+    "locale": "en",
+    "noisy": false,
+    "page": "popout",
+    "route": "/s-new-1",
+    "scenario": "relay-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 620,
+      "width": 420
+    },
+    "window": "secondary"
+  },
+  {
+    "capture": "quick-ready",
+    "description": "Quick Entry, its target list published by the main window.",
+    "locale": "en",
+    "noisy": false,
+    "page": "quick",
+    "route": "/",
+    "scenario": "relay-portal",
+    "shell": "portal",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 168,
+      "width": 640
+    },
+    "window": "quick"
+  },
+  {
+    "capture": "main-took-prompt",
+    "description": "The main window took the Quick Entry prompt: a new chat with it sent.",
+    "locale": "en",
+    "noisy": false,
+    "page": "main",
+    "route": "/s-new-1?profile=default",
+    "scenario": "relay-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "main-replied",
+    "description": "The reply to the Quick Entry prompt, in the main window.",
+    "locale": "en",
+    "noisy": false,
+    "page": "main",
+    "route": "/s-new-1?profile=default",
+    "scenario": "relay-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "hud-on-chat",
+    "description": "The HUD opened on that chat.",
+    "locale": "en",
+    "noisy": false,
+    "page": "hud",
+    "route": "/s-new-1",
+    "scenario": "relay-portal",
+    "shell": "portal",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 320,
+      "width": 620
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "hud-busy",
+    "description": "The HUD while the main window's second prompt streams.",
+    "locale": "en",
+    "noisy": false,
+    "page": "hud",
+    "route": "/s-new-1",
+    "scenario": "relay-portal",
+    "shell": "portal",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 320,
+      "width": 620
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "main-busy",
+    "description": "The main window while its second prompt streams.",
+    "locale": "en",
+    "noisy": false,
+    "page": "main",
+    "route": "/s-new-1?profile=default",
+    "scenario": "relay-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "popout",
+    "description": "The session pop-out the row's New window asked for, at its real size.",
+    "locale": "en",
+    "noisy": false,
+    "page": "popout",
+    "route": "/s-release",
+    "scenario": "relay-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 620,
+      "width": 420
+    },
+    "window": "secondary"
+  },
+  {
     "capture": "chat",
     "description": "Chat route, no chat open.",
     "locale": "en",
@@ -2640,6 +2884,134 @@
     "window": "main"
   },
   {
+    "capture": "chat",
+    "description": "Chat route, no chat open, dark.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "theme-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session",
+    "description": "A chat open (Release checklist), dark.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "theme-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings",
+    "description": "Settings home, dark.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings?page=main",
+    "scenario": "theme-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "command-palette",
+    "description": "Command palette (Ctrl+K), dark.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "theme-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "chat",
+    "description": "Chat route, no chat open, dark.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "theme-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "session",
+    "description": "A chat open (Release checklist), dark.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/s-release",
+    "scenario": "theme-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "settings",
+    "description": "Settings home, dark.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/settings",
+    "scenario": "theme-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
+    "capture": "command-palette",
+    "description": "Command palette (Ctrl+K), dark.",
+    "locale": "en",
+    "noisy": false,
+    "route": "/",
+    "scenario": "theme-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 800,
+      "width": 1280
+    },
+    "window": "main"
+  },
+  {
     "capture": "browser",
     "description": "The popped-out in-app Browser window.",
     "locale": "en",
@@ -2830,5 +3202,429 @@
       "width": 1280
     },
     "window": "wake"
+  },
+  {
+    "capture": "quick",
+    "description": "The Quick Entry at its real size, 640x168, transparent, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "quick",
+    "route": "/",
+    "scenario": "windows-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 168,
+      "width": 640
+    },
+    "window": "quick"
+  },
+  {
+    "capture": "hud",
+    "description": "The HUD at its real size, 620x320, transparent, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "hud",
+    "route": "/",
+    "scenario": "windows-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 320,
+      "width": 620
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "wake",
+    "description": "The wake cue at its real size, 176x52, transparent, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "wake",
+    "route": "/",
+    "scenario": "windows-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 52,
+      "width": 176
+    },
+    "window": "wake"
+  },
+  {
+    "capture": "overlay",
+    "description": "The pet overlay (empty: no pet hatched) at its real size, 220x220, transparent, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "overlay",
+    "route": "/",
+    "scenario": "windows-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 220,
+      "width": 220
+    },
+    "window": "overlay"
+  },
+  {
+    "capture": "browser",
+    "description": "The browser pop-out at its real size, 960x720, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "browser",
+    "route": "/",
+    "scenario": "windows-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 720,
+      "width": 960
+    },
+    "window": "browser"
+  },
+  {
+    "capture": "secondary",
+    "description": "The session pop-out on Release checklist at its real size, 420x620, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "secondary",
+    "route": "/s-release",
+    "scenario": "windows-dark-classic",
+    "shell": "classic",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 620,
+      "width": 420
+    },
+    "window": "secondary"
+  },
+  {
+    "capture": "quick",
+    "description": "The Quick Entry at its real size, 640x168, transparent, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "quick",
+    "route": "/",
+    "scenario": "windows-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 168,
+      "width": 640
+    },
+    "window": "quick"
+  },
+  {
+    "capture": "hud",
+    "description": "The HUD at its real size, 620x320, transparent, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "hud",
+    "route": "/",
+    "scenario": "windows-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 320,
+      "width": 620
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "wake",
+    "description": "The wake cue at its real size, 176x52, transparent, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "wake",
+    "route": "/",
+    "scenario": "windows-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 52,
+      "width": 176
+    },
+    "window": "wake"
+  },
+  {
+    "capture": "overlay",
+    "description": "The pet overlay (empty: no pet hatched) at its real size, 220x220, transparent, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "overlay",
+    "route": "/",
+    "scenario": "windows-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 220,
+      "width": 220
+    },
+    "window": "overlay"
+  },
+  {
+    "capture": "browser",
+    "description": "The browser pop-out at its real size, 960x720, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "browser",
+    "route": "/",
+    "scenario": "windows-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 720,
+      "width": 960
+    },
+    "window": "browser"
+  },
+  {
+    "capture": "secondary",
+    "description": "The session pop-out on Release checklist at its real size, 420x620, beside the main window (dark).",
+    "locale": "en",
+    "noisy": false,
+    "page": "secondary",
+    "route": "/s-release",
+    "scenario": "windows-dark-portal",
+    "shell": "portal",
+    "theme": "dark",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 620,
+      "width": 420
+    },
+    "window": "secondary"
+  },
+  {
+    "capture": "quick",
+    "description": "The Quick Entry at its real size, 640x168, transparent, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "quick",
+    "route": "/",
+    "scenario": "windows-light-classic",
+    "shell": "classic",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 168,
+      "width": 640
+    },
+    "window": "quick"
+  },
+  {
+    "capture": "hud",
+    "description": "The HUD at its real size, 620x320, transparent, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "hud",
+    "route": "/",
+    "scenario": "windows-light-classic",
+    "shell": "classic",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 320,
+      "width": 620
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "wake",
+    "description": "The wake cue at its real size, 176x52, transparent, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "wake",
+    "route": "/",
+    "scenario": "windows-light-classic",
+    "shell": "classic",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 52,
+      "width": 176
+    },
+    "window": "wake"
+  },
+  {
+    "capture": "overlay",
+    "description": "The pet overlay (empty: no pet hatched) at its real size, 220x220, transparent, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "overlay",
+    "route": "/",
+    "scenario": "windows-light-classic",
+    "shell": "classic",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 220,
+      "width": 220
+    },
+    "window": "overlay"
+  },
+  {
+    "capture": "browser",
+    "description": "The browser pop-out at its real size, 960x720, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "browser",
+    "route": "/",
+    "scenario": "windows-light-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 720,
+      "width": 960
+    },
+    "window": "browser"
+  },
+  {
+    "capture": "secondary",
+    "description": "The session pop-out on Release checklist at its real size, 420x620, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "secondary",
+    "route": "/s-release",
+    "scenario": "windows-light-classic",
+    "shell": "classic",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 620,
+      "width": 420
+    },
+    "window": "secondary"
+  },
+  {
+    "capture": "quick",
+    "description": "The Quick Entry at its real size, 640x168, transparent, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "quick",
+    "route": "/",
+    "scenario": "windows-light-portal",
+    "shell": "portal",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 168,
+      "width": 640
+    },
+    "window": "quick"
+  },
+  {
+    "capture": "hud",
+    "description": "The HUD at its real size, 620x320, transparent, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "hud",
+    "route": "/",
+    "scenario": "windows-light-portal",
+    "shell": "portal",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 320,
+      "width": 620
+    },
+    "window": "hud"
+  },
+  {
+    "capture": "wake",
+    "description": "The wake cue at its real size, 176x52, transparent, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "wake",
+    "route": "/",
+    "scenario": "windows-light-portal",
+    "shell": "portal",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 52,
+      "width": 176
+    },
+    "window": "wake"
+  },
+  {
+    "capture": "overlay",
+    "description": "The pet overlay (empty: no pet hatched) at its real size, 220x220, transparent, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "overlay",
+    "route": "/",
+    "scenario": "windows-light-portal",
+    "shell": "portal",
+    "theme": "light",
+    "transparent": true,
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 220,
+      "width": 220
+    },
+    "window": "overlay"
+  },
+  {
+    "capture": "browser",
+    "description": "The browser pop-out at its real size, 960x720, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "browser",
+    "route": "/",
+    "scenario": "windows-light-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 720,
+      "width": 960
+    },
+    "window": "browser"
+  },
+  {
+    "capture": "secondary",
+    "description": "The session pop-out on Release checklist at its real size, 420x620, beside the main window (light).",
+    "locale": "en",
+    "noisy": false,
+    "page": "secondary",
+    "route": "/s-release",
+    "scenario": "windows-light-portal",
+    "shell": "portal",
+    "theme": "light",
+    "viewport": {
+      "deviceScaleFactor": 1,
+      "height": 620,
+      "width": 420
+    },
+    "window": "secondary"
   }
 ]

@@ -1,0 +1,110 @@
+{
+  "name": "windows-light-portal",
+  "description": "Every auxiliary window kind at the size and transparency main's Electron process gives it, opened beside the main window (light theme, portal shell). Sizes: scenario.ts WINDOW_FRAMES.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "open",
+      "page": "quick",
+      "window": "quick",
+      "path": "/",
+      "viewport": {
+        "width": 640,
+        "height": 168
+      },
+      "transparent": true
+    },
+    {
+      "do": "capture",
+      "name": "quick",
+      "description": "The Quick Entry at its real size, 640x168, transparent, beside the main window (light)."
+    },
+    {
+      "do": "open",
+      "page": "hud",
+      "window": "hud",
+      "path": "/",
+      "viewport": {
+        "width": 620,
+        "height": 320
+      },
+      "transparent": true
+    },
+    {
+      "do": "capture",
+      "name": "hud",
+      "description": "The HUD at its real size, 620x320, transparent, beside the main window (light)."
+    },
+    {
+      "do": "open",
+      "page": "wake",
+      "window": "wake",
+      "path": "/",
+      "viewport": {
+        "width": 176,
+        "height": 52
+      },
+      "transparent": true
+    },
+    {
+      "do": "capture",
+      "name": "wake",
+      "description": "The wake cue at its real size, 176x52, transparent, beside the main window (light)."
+    },
+    {
+      "do": "open",
+      "page": "overlay",
+      "window": "overlay",
+      "path": "/",
+      "viewport": {
+        "width": 220,
+        "height": 220
+      },
+      "transparent": true
+    },
+    {
+      "do": "capture",
+      "name": "overlay",
+      "description": "The pet overlay (empty: no pet hatched) at its real size, 220x220, transparent, beside the main window (light)."
+    },
+    {
+      "do": "open",
+      "page": "browser",
+      "window": "browser",
+      "path": "/",
+      "viewport": {
+        "width": 960,
+        "height": 720
+      }
+    },
+    {
+      "do": "capture",
+      "name": "browser",
+      "description": "The browser pop-out at its real size, 960x720, beside the main window (light)."
+    },
+    {
+      "do": "open",
+      "page": "secondary",
+      "window": "secondary",
+      "path": "/s-release",
+      "viewport": {
+        "width": 420,
+        "height": 620
+      }
+    },
+    {
+      "do": "capture",
+      "name": "secondary",
+      "description": "The session pop-out on Release checklist at its real size, 420x620, beside the main window (light)."
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 export * from './contract'
-export { newRequestId, newSessionId, RpcError, WireClient, type EventHandler, type Transport } from './client'
+export { RpcError, WireClient, type EventHandler, type Transport } from './client'
+export { assertShape, decode, ShapeError } from './decode'
+export { isId, newRequestId, newSessionId, parseId } from './ids'
 export { dialWebSocket, lineTransport, SUBPROTOCOL, tokenProtocol, webSocketTransport } from './transport'
-export { check, parse, ShapeError } from './validate'
+export { field, isJson, isJsonArray, isJsonObject, parseJson, type JsonObject } from './json'

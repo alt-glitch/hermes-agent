@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from hermes.model import client, wire
+from hermes.model._catalog import Catalog
 from hermes.model.cancel import Cancel
 from hermes.model.credentials import (
     AuthStore,
@@ -52,7 +53,7 @@ from hermes.model.credentials import (
     urllib_post,
 )
 from hermes.model.errors import Classified, ModelError, Reason
-from hermes.model.resolve import RouteError, RouteRequest, resolve
+from hermes.model.routing import RouteError, RouteRequest, resolve
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, Finish, Route, Secret, TextDelta
 
 R = Reason
@@ -299,8 +300,9 @@ class Caller:
                  config: Mapping[str, Any] | None = None, send: Send = client.complete,
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
                  rng: random.Random | None = None, post: Post = urllib_post,
-                 wait: Callable[[Cancel, float], bool] = Cancel.wait) -> None:
+                 wait: Callable[[Cancel, float], bool] = Cancel.wait, table: Catalog | None = None) -> None:
         self.primary = self.route = primary
+        self.table = table  # the provider table fallbacks resolve against (plugins' providers included)
         self.environ, self.store, self.chain, self.policy = environ, store, chain, policy or RetryPolicy()
         self.config = config or {}
         self.send, self.clock, self.wall, self.post, self.wait = send, clock, wall, post, wait
@@ -603,7 +605,7 @@ class Caller:
                         ) -> float | None:
         """Leave the route before spending the backoff budget: a rate limit or spent credit the pool
         cannot absorb, a transport failure on its second attempt, a refused login (once per call)."""
-        if self._index >= len(self.chain):
+        if self._index >= len(self.chain) or not found.fallback:
             return None
         eager = found.reason in RATE_LIMIT_REASONS or (found.reason in TRANSPORT_REASONS and attempt.retries >= 2)
         if eager and (found.reason is R.upstream_rate_limit or not self._pool_may_recover()):
@@ -618,6 +620,8 @@ class Caller:
         return held is not None and any(r.id != held[1].id for r in held[0].available(self.route.endpoint))
 
     def _fall_back(self, found: Classified, attempt: _Attempt, notify: Callable[[Notice], None]) -> bool:
+        if not found.fallback:
+            return False
         cooldown = self._arm_cooldown(found)
         snapshot = self.store.read() if self.store is not None else None
         while self._index < len(self.chain):
@@ -627,7 +631,7 @@ class Caller:
             if key in self._unavailable:
                 continue
             try:
-                route = resolve(entry, self.environ, auth=snapshot)
+                route = resolve(entry, self.environ, auth=snapshot, table=self.table)
             except RouteError:
                 self._unavailable.add(key)
                 continue
