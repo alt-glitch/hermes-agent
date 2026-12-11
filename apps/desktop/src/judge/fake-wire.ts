@@ -180,15 +180,27 @@ export class FakeBackend {
     return flat
   }
 
+  /** The keys config.yaml would set itself: the seed's and every write not yet removed. */
+  private configExplicit(): string[] {
+    const keys = new Set(Object.keys(this.seed.config))
+    for (const [key, value] of Object.entries(this.configWrites())) {
+      if (value === null) keys.delete(key)
+      else keys.add(key)
+    }
+    return [...keys]
+  }
+
   private configGet(keys: Json | undefined): unknown {
     const flat = this.configFlat()
-    if (Array.isArray(keys) && keys.length > 0)
+    const revision = `r${Object.keys(this.configWrites()).length}`
+    if (Array.isArray(keys) && keys.length > 0) {
+      const asked = new Set(keys.flatMap(key => (typeof key === 'string' ? [key] : [])))
       return {
-        values: Object.fromEntries(
-          keys.flatMap(key => (typeof key === 'string' && flat.has(key) ? [[key, flat.get(key)]] : [])),
-        ),
-        revision: `r${Object.keys(this.configWrites()).length}`,
+        values: Object.fromEntries([...asked].flatMap(key => (flat.has(key) ? [[key, flat.get(key)]] : []))),
+        explicit: this.configExplicit().filter(key => asked.has(key)),
+        revision,
       }
+    }
     const nested: Record<string, Json> = {}
     for (const [key, value] of flat) {
       const steps = key.split('.')
@@ -200,7 +212,7 @@ export class FakeBackend {
       }
       node[steps.at(-1) ?? key] = value
     }
-    return { values: nested, revision: `r${Object.keys(this.configWrites()).length}` }
+    return { values: nested, explicit: this.configExplicit(), revision }
   }
 
   private configSet(changes: Json | undefined): unknown {
@@ -313,6 +325,8 @@ export class FakeBackend {
             path: `/home/user/.hermes/profiles/${p.name}`,
             active: i === 0,
             model: null,
+            display_name: p.displayName ?? null,
+            description: p.description ?? null,
           })),
           serving: profile,
         }
