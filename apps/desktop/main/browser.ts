@@ -4,13 +4,17 @@
  * Electron builds a guest's web preferences from the `<webview>` element's attributes, so the
  * page decides them unless main does. On every attach main accepts only our own app page as the
  * host, a web or file source and a preview partition, then wipes the preferences and assigns one
- * fixed set. A guest's links, permissions and fullscreen exit are policed here, and the mouse
- * back/forward buttons and the macOS swipe are claimed here, so the app page's own history never
- * moves, and pushed to the window they happened in.
+ * fixed set. A guest's links and fullscreen exit are policed here, and the mouse back/forward
+ * buttons and the macOS swipe are claimed here, so the app page's own history never moves, and
+ * pushed to the window they happened in.
+ *
+ * A guest's permission requests (camera, microphone, location, external apps) keep Electron's
+ * default, which grants them, as `main` does: narrowing them would take away what a previewed page
+ * can do today, so that is the operator's call (plans/desktop-main-browser.md).
  */
 
-import { app, BrowserWindow, session, webContents } from 'electron'
-import type { MouseInputEvent, NativeImage, Session, WebContents, WebPreferences } from 'electron'
+import { app, BrowserWindow, webContents } from 'electron'
+import type { MouseInputEvent, NativeImage, WebContents, WebPreferences } from 'electron'
 import { BROWSER_PARTITION, PROFILE_ID_PATTERN } from '@hermes/desktop-ipc'
 import type { BrowserDirection, browserChannels, HandlersOf } from '@hermes/desktop-ipc'
 import { GUEST_OPEN } from '../preload/guest-channel.ts'
@@ -36,10 +40,6 @@ export type Admission =
   | { readonly ok: false; readonly reason: string }
 
 const SOURCES = new Set(['http:', 'https:', 'file:'])
-// What a page needs to play a video fullscreen and fill a copy button. The rest (camera,
-// microphone, location, notifications) would be granted silently by Electron's default.
-const PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write'])
-const MAIL = /^mailto:/i
 
 /** Whether `partition` is one `browserPartition` names: the default jar or a profile's. */
 export function isBrowserPartition(partition: string): boolean {
@@ -98,26 +98,12 @@ function claimHistoryButtons(event: { preventDefault(): void }, mouse: MouseInpu
 export function browserFeatures(deps: BrowserDeps): BrowserFeature {
   const { windows, log } = deps
   const guests = new WeakSet<WebContents>()
-  const policed = new WeakSet<Session>()
 
   /** The host may be only an app window showing our own page. */
   const mayHost = (contents: WebContents): boolean => {
     const window = contents.getType() === 'window' ? BrowserWindow.fromWebContents(contents) : null
     const role = window === null ? null : windows.roleOf(window.id)
     return role !== null && KINDS[role.kind].surface === 'app' && windows.isAppUrl(contents.getURL())
-  }
-
-  const police = (jar: Session): void => {
-    if (policed.has(jar)) return
-    policed.add(jar)
-    jar.setPermissionRequestHandler((_contents, permission, callback, details) =>
-      callback(
-        PERMISSIONS.has(permission) ||
-          // A mail link asks the OS for the mail app; nothing else may leave the page.
-          (permission === 'openExternal' && 'externalURL' in details && MAIL.test(details.externalURL ?? '')),
-      ),
-    )
-    jar.setPermissionCheckHandler((_contents, permission) => PERMISSIONS.has(permission))
   }
 
   const wireGuest = (guest: WebContents): void => {
@@ -152,7 +138,6 @@ export function browserFeatures(deps: BrowserDeps): BrowserFeature {
         return
       }
       harden(preferences, admission.partition, deps.guestPreload)
-      police(session.fromPartition(admission.partition))
     })
     contents.on('did-attach-webview', (_event, guest) => wireGuest(guest))
   })
