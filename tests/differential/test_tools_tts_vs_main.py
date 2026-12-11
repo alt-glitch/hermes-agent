@@ -281,7 +281,9 @@ def _facts(result: dict[str, Any], out: Path) -> dict[str, Any] | None:
         return None
     probe = subprocess.run([str(shutil.which("ffprobe")), "-v", "error", "-show_entries",
                             "format=format_name,duration:stream=codec_name,channels,sample_rate", "-of", "json",
-                            str(path)], capture_output=True, text=True, check=True)
+                            str(path)], capture_output=True, text=True, check=False)
+    if probe.returncode != 0:   # a command provider may write anything (the `command` case writes the text)
+        return {"not audio": path.read_bytes().hex()}
     found = json.loads(probe.stdout)
     stream = found["streams"][0]
     return {"format": found["format"]["format_name"], "codec": stream["codec_name"], "channels": stream["channels"],
