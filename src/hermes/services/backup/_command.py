@@ -10,11 +10,14 @@ from collections.abc import Mapping
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.core import fs, paths, proc
 from hermes.core.home import Home, ProfileStore
-from hermes.services.backup import _archive, _keephost, _restore, _rules, _snapshot, _sqlite
+from hermes.services.backup import _archive, _restore, _rules, _snapshot, _sqlite
+
+if TYPE_CHECKING:
+    from hermes.services.backup import _keephost
 
 
 class Invocation(Protocol):
@@ -279,6 +282,8 @@ def _hold_homes(home: Path, members: list[_restore.Member], held: ExitStack) -> 
 
 def _keep_host(home: Path, members: list[_restore.Member], staged: dict[str, Path], args: Any,
                source: Path) -> _keephost.KeepHost | None:
+    from hermes.services.backup import _keephost
+
     try:
         policy = _keephost.KeepHost(home, members, messaging_off=bool(getattr(args, "messaging_off", False)),
                                     routines_paused=bool(getattr(args, "routines_paused", False)),
@@ -318,7 +323,7 @@ def _publish_all(ctx: Invocation, zf: zipfile.ZipFile, members: list[_restore.Me
                 _restore.publish(member, staged[member.name], base, zf, outcome, new_mode)
             else:
                 with policy.lock(member):
-                    policy.transform(member, staged[member.name], _keephost.archive_env(names, zf.read, member))
+                    policy.transform(member, staged[member.name], policy.archive_env(names, zf.read, member))
                     _restore.publish(member, staged[member.name], base, zf, outcome, new_mode)
         except (OSError, ValueError) as error:
             outcome.errors.append(f"  {member.shown}: {error}")

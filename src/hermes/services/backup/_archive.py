@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from hermes.core import fs
-from hermes.services.backup import _routines, _rules, _sqlite
+from hermes.services.backup import _rules, _sqlite
 
 PREFIX = "hermes-backup-"
 INCOMPLETE = ".incomplete.zip"
@@ -141,6 +141,8 @@ def _add_entry(zf: zipfile.ZipFile, entry: Entry, stage: Path, report: Report, r
             image.unlink(missing_ok=True)
         return
     if routines_paused and _routine_store(entry.arcname):
+        from hermes.services.backup import _routines
+
         raw, names = _routines.pause_all(path.read_bytes(), datetime.now().astimezone())
         _add(zf, _member(path, entry.arcname, len(raw)), raw)
         report.paused += len(names)
@@ -180,6 +182,14 @@ def write(root: Path, out: Path, entries: list[Entry], *, routines_paused: bool 
         partial.unlink(missing_ok=True)
         shutil.rmtree(stage, ignore_errors=True)
     report.seconds = time.monotonic() - started
+    return report
+
+
+def archive(root: Path, out: Path, *, routines_paused: bool = False) -> Report:
+    """A full backup of *root* at *out* (for callers other than `hermes backup`: a pre-update backup)."""
+    entries, excluded = walk(root, out)
+    report = write(root, out, entries, routines_paused=routines_paused)
+    report.excluded_dirs = excluded
     return report
 
 

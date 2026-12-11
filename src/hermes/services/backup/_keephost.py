@@ -25,6 +25,7 @@ from __future__ import annotations
 import copy
 import json
 import secrets
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -301,6 +302,14 @@ class KeepHost:
             if merged != archive:
                 staged.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
 
+    @staticmethod
+    def archive_env(names: set[str], read: Callable[[str], bytes], member: Member) -> str:
+        """The `.env` beside a config member in the archive ("" when it carries none)."""
+        if not member.parts or member.parts[-1] != "config.yaml":
+            return ""
+        env_name = member.name[: -len("config.yaml")] + ".env"
+        return read(env_name).decode("utf-8-sig", "replace") if env_name in names else ""
+
     def _bots_off(self, doc: yaml.Document, parts: tuple[str, ...], env_text: str) -> None:
         if self.messaging_off and (off := bots_off(doc, env_text)):
             self.switched["root" if parts[0] != "profiles" else f"profile {parts[1]}"] = off
@@ -461,8 +470,4 @@ def had_profiles(members: list[Member], staged: dict[str, Path]) -> set[str] | N
     return {str(n) for n in names} if isinstance(names, list) else None
 
 
-def archive_env(names: set[str], read: Any, member: Member) -> str:
-    """The `.env` beside a config member in the archive ("" when it carries none)."""
-    env_name = member.name[: -len("config.yaml")] + ".env"
-    return read(env_name).decode("utf-8-sig", "replace") if env_name in names else ""
 
