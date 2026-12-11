@@ -208,7 +208,8 @@ def test_one_bot_token_in_two_profiles_serves_it_once(root, tmp_path: Path) -> N
         with (home / ".env").open("a") as env:
             env.write("TELEGRAM_BOT_TOKEN=123:shared\nTELEGRAM_BASE_URL=http://127.0.0.1:9\n")
     start()
-    log = (path / "logs" / "gateway.log").read_text() + (path / "logs" / "errors.log").read_text()
+    work = path / "profiles" / "work" / "logs"   # the refusal is work's record: it is in work's logs
+    log = _read(work / "gateway.log") + _read(work / "errors.log")
     assert ("Profile 'default' and 'work' both configure telegram with the same credential — refusing to start the "
             "duplicate") in log
     assert _state(path)["platforms"]["work:telegram"]["state"] == "fatal"

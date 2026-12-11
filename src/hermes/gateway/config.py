@@ -2,8 +2,9 @@
 
 A platform is configured by a block under any of the spellings users have (`<name>:`,
 `platforms.<name>`, `gateway.<name>`, `gateway.platforms.<name>`; later ones win key by key) or by
-one of its `PlatformSpec.env` variables in the profile's `.env`/environment. Keys of a block that
-are not typed fields are the adapter's own (`extra`), as `main` promotes them.
+one of its `PlatformSpec.env` variables in the profile's `.env`/environment. Keys of a block the
+user wrote that are not typed fields are the adapter's own (`extra`), as `main` promotes them; a
+default the profile only inherits from the config table is not, so the user's variable wins over it.
 """
 from __future__ import annotations
 
@@ -86,7 +87,11 @@ def platform_settings(tree: Mapping[str, Any], user: Mapping[str, Any], secrets:
         return None
     if not parse_bool(secrets.get(f"{env_prefix}_ENABLED"), default=True):   # `WHATSAPP_ENABLED=false`, as `main`
         return None
-    extra = {key: value for key, value in block.items() if key not in _TYPED}
+    # Only what the user wrote: a default a profile merely inherits (`slack.require_mention: true`)
+    # must not beat the variable the user set (`SLACK_REQUIRE_MENTION=false`), as on `main`, where an
+    # explicit variable wins; the adapter's own default equals the table's.
+    own = _block(user, name) or {}
+    extra = {key: value for key, value in block.items() if key not in _TYPED and key in own}
     if isinstance(block.get("extra"), Mapping):
         extra.update(block["extra"])
     return PlatformSettings(

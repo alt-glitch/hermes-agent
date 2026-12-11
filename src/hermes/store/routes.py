@@ -77,6 +77,24 @@ class Routes:
             " ON CONFLICT (scope, session_key) DO UPDATE SET entry_json = excluded.entry_json,"
             " updated_at = excluded.updated_at", (scope, key, text, at)))
 
+    def move(self, scope: str, old: str, new: str, entry: Mapping[str, Any], at: float) -> bool:
+        """Re-key the route under *old* as *new* with *entry*, in one transaction; False when *old*
+        is gone or *new* is taken (another writer won)."""
+        text = json.dumps(dict(entry))
+
+        def change(conn: sqlite3.Connection) -> bool:
+            if conn.execute("SELECT 1 FROM gateway_routing WHERE scope = ? AND session_key = ?",
+                            (scope, new)).fetchone():
+                return False
+            gone = conn.execute("DELETE FROM gateway_routing WHERE scope = ? AND session_key = ?", (scope, old))
+            if gone.rowcount != 1:
+                return False
+            conn.execute("INSERT INTO gateway_routing (scope, session_key, entry_json, updated_at) VALUES (?, ?, ?, ?)",
+                         (scope, new, text, at))
+            return True
+
+        return self.db.write(change)
+
     def is_open(self, session_id: str) -> bool | None:
         """Whether the session exists and has not ended (None: it does not exist)."""
         row = self.sessions.read(lambda conn: conn.execute("SELECT ended_at FROM sessions WHERE id = ?",

@@ -78,7 +78,7 @@ def test_a_named_profiles_number_is_served_on_the_one_listener(root, tmp_path: P
     home, default, work, sms, api = root
     log_says(home, "Press Ctrl+C to stop", timeout=40)
     log_says(home, "API server listening")
-    log_says(home, "served on the gateway's listener under /p/work/")
+    log_says(home / "profiles" / "work", "served on the gateway's listener under /p/work/")   # work's own log
     shared = f"http://127.0.0.1:{api}/p/work/webhooks/twilio"
     assert text(shared, default.token, "wrong account", to="+15559990001",
                 signed_url=PUBLIC + "/p/work/webhooks/twilio") == 403

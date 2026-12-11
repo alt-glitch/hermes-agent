@@ -105,3 +105,24 @@ def test_routes_main_stored_keep_their_label(chat_list, policy, rng) -> None:
             owner = owners[session_key(chat, sender, policy, "default")]
             same = identity(*owner, policy) == identity(chat, sender, policy)
             assert (route.session == stored[session_key(chat, sender, policy, "default")]) == same
+
+
+def test_a_slack_route_from_before_keys_carried_the_workspace_is_adopted_once() -> None:
+    """`main`'s `_adopt_legacy_slack_entry`: a route keyed without the team moves to the scoped key
+    when its origin names the same team (or none, for a DM); a team-less channel route is not
+    taken, and a second workspace cannot take a route the first already moved."""
+    policy = KeyPolicy()
+    with router(policy) as routes:
+        dm = ChatRef("slack", "D1", ChatType.DM)
+        legacy_dm, session_dm = store_as_main(routes, dm, Sender("U1"))       # team-less: `main` before scoping
+        channel = ChatRef("slack", "C1", ChatType.GROUP, thread_id="17.1")
+        legacy_ch, session_ch = store_as_main(routes, channel, Sender("U1"))
+        first = routes.route(ChatRef("slack", "D1", ChatType.DM, scope_id="T1"), Sender("U1"), "2")
+        assert (first.key, first.session, first.created) == ("agent:main:slack:dm:T1:D1", session_dm, False)
+        assert routes.routes.get(routes.scope, legacy_dm) is None              # moved, not copied
+        other = routes.route(ChatRef("slack", "D1", ChatType.DM, scope_id="T2"), Sender("U1"), "3")
+        assert other.created and other.session != session_dm
+        scoped = routes.route(ChatRef("slack", "C1", ChatType.GROUP, thread_id="17.1", scope_id="T1"), Sender("U1"),
+                              "4")
+        assert scoped.created and scoped.session != session_ch                 # a team-less channel stays put
+        assert routes.routes.get(routes.scope, legacy_ch) is not None

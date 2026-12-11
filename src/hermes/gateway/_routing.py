@@ -26,6 +26,7 @@ stamped once it exists (`stamp`).
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import logging
@@ -148,11 +149,40 @@ class Router:
             known = self._current.get(key)
             if known is not None:
                 return Route(key, known, known in self._fresh)
-            stored = self.routes.get(self.scope, key)
+            stored = self.routes.get(self.scope, key) or self._adopt_legacy_slack(key, chat, sender, message_id)
             if stored is not None and self.routes.is_open(stored["session_id"]) is not False:
                 self._current[key] = stored["session_id"]
                 return Route(key, stored["session_id"], False)
             return self._make(key, chat, sender, message_id, fresh_reset=False)
+
+    def _adopt_legacy_slack(self, key: str, chat: ChatRef, sender: Sender, message_id: str | None
+                            ) -> dict[str, Any] | None:
+        """`main`'s one-time move of a Slack route keyed before keys carried the workspace
+        (`gateway/session_recovery.py` `_adopt_legacy_slack_entry`): the route under the key without
+        the team is moved to this chat's key when its origin names the same team, or names none and
+        the chat is a DM (a channel id can repeat across workspaces, so a team-less channel is
+        refused). Moved, not copied, so a second workspace cannot attach to the same conversation."""
+        if chat.platform != "slack" or not chat.scope_id:
+            return None
+        legacy = address(dataclasses.replace(chat, scope_id=None), sender, self.policy).label(self.profile)
+        stored = self.routes.get(self.scope, legacy)
+        if stored is None or legacy == key:
+            return None
+        team = (stored.get("origin") or {}).get("scope_id") if isinstance(stored.get("origin"), dict) else None
+        if not (team == chat.scope_id if team is not None else chat.is_dm):
+            return None
+        moved = {**stored, "session_key": key, "platform": chat.platform, "chat_type": chat.chat_type.value,
+                 "origin": origin(chat, sender, message_id, self.profile)}
+        if not self.routes.move(self.scope, legacy, key, moved, datetime.datetime.now().timestamp()):
+            return None
+        log.info("slack: route %r adopted as %r (keys now carry the workspace)", legacy, key)
+        source = moved["origin"]
+        self.routes.stamp(moved["session_id"], Peer(source=chat.platform, session_key=key, chat_id=chat.chat_id or None,
+                                                    chat_type=chat.chat_type.value, thread_id=chat.thread_id,
+                                                    user_id=sender.id, display_name=chat.name,
+                                                    origin_json=json.dumps(source)))
+        self._write_mirror()
+        return moved
 
     def reset(self, chat: ChatRef, sender: Sender, message_id: str | None, at: float) -> tuple[str | None, Route]:
         """`/new`: the chat's next message starts a new conversation; the old one is ended."""
