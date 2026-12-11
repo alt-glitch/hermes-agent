@@ -5,6 +5,10 @@
  *
  * - list=virtual: `@tanstack/react-virtual` (main's transcript list), measured rows, pinned to the end.
  * - list=legend: `@legendapp/list` (t3code's transcript list), recycled rows, `maintainScrollAtEnd`.
+ * - list=window: main's transcript as it really runs (`thread/list.tsx`, `lib/render-weight.ts`): no
+ *   virtualization; the tail of the conversation whose render weight (one unit per 512 characters,
+ *   at least one per message) fits main's DOM budget of 600 units, at least 30 messages, is mounted
+ *   whole, and "Show earlier" pages more in. Pinned to the end like the others.
  * - md=streamdown: `streamdown` (its block split, memo and tail repair) with `@streamdown/math`
  *   (KaTeX, single-dollar inline math as main sets it), as main's transcript runs it.
  * - md=chunks: t3code's block split, each block parsed by unified (remark gfm + math, rehype katex)
@@ -46,7 +50,7 @@ interface Data {
 }
 
 const query = new URLSearchParams(location.search)
-const listKind = query.get('list') === 'legend' ? 'legend' : 'virtual'
+const listKind = query.get('list') === 'legend' ? 'legend' : query.get('list') === 'window' ? 'window' : 'virtual'
 const mdKind = query.get('md') === 'chunks' ? 'chunks' : 'streamdown'
 
 // ---- Markdown: t3code's chunks ---------------------------------------------------------------
@@ -232,7 +236,52 @@ function LegendTranscript({ messages, liveId }: ListProps) {
   )
 }
 
-const List = listKind === 'legend' ? LegendTranscript : VirtualList
+/** Main's constants (`lib/render-weight.ts`, `thread/list.tsx`, `app/chat/transcript-window.ts`). */
+const RENDER_WEIGHT_CHARS = 512
+const RENDER_BUDGET = 600
+const MIN_MESSAGES = 30
+
+/** Where main's DOM budget cuts: the first index of the mounted tail. */
+function tailStart(messages: readonly Message[]): number {
+  let weight = 0
+  let start = messages.length
+  while (start > 0) {
+    const next = Math.max(1, Math.ceil((messages[start - 1]?.text.length ?? 0) / RENDER_WEIGHT_CHARS))
+    if (weight + next > RENDER_BUDGET && messages.length - start >= MIN_MESSAGES) break
+    weight += next
+    start -= 1
+  }
+  return start
+}
+
+function WindowList({ messages, liveId }: ListProps) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const [extra, setExtra] = useState(0)
+  const start = Math.max(0, tailStart(messages) - extra)
+  const pinned = useRef(true)
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (el !== null && pinned.current) el.scrollTop = el.scrollHeight
+  })
+  bench.scroller = () => scroller.current
+  bench.pin = on => {
+    pinned.current = on
+  }
+  return (
+    <div ref={scroller} className="h-full overflow-y-auto" data-scroller="">
+      {start > 0 && (
+        <button className="mx-auto block py-2 text-xs" onClick={() => setExtra(n => n + 30)} type="button">
+          Show earlier
+        </button>
+      )}
+      {messages.slice(start).map((message, offset) => (
+        <Row key={message.id} last={start + offset === messages.length - 1} live={message.id === liveId} message={message} />
+      ))}
+    </div>
+  )
+}
+
+const List = listKind === 'legend' ? LegendTranscript : listKind === 'window' ? WindowList : VirtualList
 
 // ---- The app and the bench hooks -------------------------------------------------------------
 

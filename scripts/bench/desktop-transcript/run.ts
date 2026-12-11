@@ -17,7 +17,7 @@ import { chromium } from 'playwright-core'
 
 const RUNS = Number(process.argv[2] ?? '5')
 const OUT = process.argv[3] ?? 'results/latest.json'
-const VARIANTS = ['virtual+streamdown', 'legend+streamdown', 'virtual+chunks', 'legend+chunks']
+const VARIANTS = (process.env['BENCH_VARIANTS'] ?? 'window+streamdown,virtual+streamdown,legend+streamdown,virtual+chunks,legend+chunks').split(',')
 const CHROMIUM =
   process.env.JUDGE_CHROMIUM ??
   '/home/dev/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell'

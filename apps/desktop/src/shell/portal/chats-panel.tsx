@@ -26,6 +26,8 @@ import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './chats-panel.css'
 import { AgentOrb } from '../../ui/agent-orb'
+import { BackendStatusPanel } from '../../menus/backend-menu'
+import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover'
 
 const MACHINE = 'settings.gateway.webappHostTitle'
 
@@ -362,12 +364,26 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               >
                 {machine}
               </button>
-              <button
-                aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
-                className="portal-machine-details"
-                disabled
-                type="button"
-              />
+              <Popover modal={false}>
+                <PopoverTrigger asChild>
+                  <button
+                    aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
+                    className="portal-machine-details"
+                    type="button"
+                  />
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
+                  className="backend-menu p-0"
+                  collisionPadding={12}
+                  side="right"
+                  sideOffset={12}
+                  variant="menu"
+                >
+                  <BackendStatusPanel />
+                </PopoverContent>
+              </Popover>
               <span aria-live="polite" className="portal-machine-state">
                 {t.t('connectors.connected')}
               </span>
