@@ -92,7 +92,8 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         config = Config(effective({}, lookup=environ.get), {})
     else:
         config = ConfigStore(home.path).load(lookup=environ.get)
-    route = _route(config, options, environ, AuthStore.at(home.path).read())
+    route = (options.child.route if options.child is not None and options.child.route is not None
+             else _route(config, options, environ, AuthStore.at(home.path).read()))
     memory = None
     if options.memory is not None and options.child is None and options.memory.is_available():
         memory = Memory(options.memory, "")
@@ -226,7 +227,7 @@ def caller(setup: Setup, limits: Limits) -> Caller:
     """The conversation's way to the model: its route, the fallback chain (a child's own scoped
     chain is the delegation's business), the credential store, and the retry budget."""
     config = setup.config.data
-    chain = () if setup.options.child else fallback_chain(config, setup.environ)
+    chain = setup.options.child.fallback if setup.options.child else fallback_chain(config, setup.environ)
     policy = RetryPolicy.from_config(config)
     policy = RetryPolicy(max(limits.max_retries, 1), policy.recovery_cycles)
     return Caller(setup.route, setup.environ, store=AuthStore.at(setup.home.path), chain=chain, policy=policy,

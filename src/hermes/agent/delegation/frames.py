@@ -106,8 +106,9 @@ def unknown(row: Running) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     if recorded:
         done = {r.get("task_index") for r in recorded}
+        indexes = task.get("task_indexes") or range(len(goals))  # a group's unit owns only its tasks
         results = sorted([*recorded, *({"task_index": i, "status": "unknown", "summary": None, "error": message}
-                                       for i in range(len(goals)) if i not in done)], key=lambda r: r["task_index"])
+                                       for i in indexes if i not in done)], key=lambda r: r["task_index"])
         message = text("frame", "unknown_partial").format(done=len(recorded), n=len(results))
     transcripts = {str(k): v for k, v in (task.get("task_transcripts") or {}).items() if v}
     tails = {k: tail for k, path in transcripts.items() if (tail := _tail(path))}

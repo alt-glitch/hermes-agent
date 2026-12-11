@@ -30,7 +30,8 @@ def available() -> bool:
 def run(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, list[dict]], config: str = "",
         prepare: Callable[[Path], None] | None = None) -> tuple[str, list[dict]]:
     """*side* is "main" or "ours"; *prepare* fills the working directory first. *steps* as a mapping
-    gives each conversation its own script (`routed_provider`: delegated children)."""
+    gives each conversation its own script (`routed_provider`: delegated children). `$PORT` in
+    *config* is the scripted provider's port (a second endpoint on the same server)."""
     _code, out, bodies = invoke(side, root, prompt, steps, config, prepare)
     return out, bodies
 
@@ -53,7 +54,8 @@ def invoke(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, lis
     port = server.server_address[1]
     try:
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
-                                          f"  base_url: http://127.0.0.1:{port}/v1\n" + config)
+                                          f"  base_url: http://127.0.0.1:{port}/v1\n"
+                                          + config.replace("$PORT", str(port)))
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), TZ="UTC",
                    NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1")
