@@ -40,6 +40,7 @@ home path reads `<HOME>`. `exit: -1` would mean the program was still asking whe
 | `reset` | configured home, `--reset`: "Configuration reset to defaults.", the backup path, then the reconfigure wizard (the key still counts), Esc |
 | `portal-offline` | `--portal` offline: the sign-in fails and `main` still prints "Portal setup complete." |
 | `section-model-esc`, `section-model-openrouter` | `hermes setup model`: the section banner and the `hermes model` flow |
+| `model-kimi-coding`, `model-kimi-moonshot` | `hermes model`, Kimi / Moonshot: a `sk-kimi-` key picks the Coding Plan endpoint, another key Moonshot's; the first model, medium |
 | `model-custom-local`, `model-custom-key` | `hermes model`, "Custom endpoint": a localhost URL without `/v1` (the hint, Enter adds it), no key, nothing answers, a typed model; and a remote URL with a key (to `.env` under the endpoint's variable), Chat Completions, `128k`, a display name |
 | `section-terminal-*` | `hermes setup terminal`: Local, the highlighted "Keep current", Docker (no egress firewall), SSH (host, port 2222, no test), keep on a configured home |
 | `section-agent`, `-invalid`, `-defaults` | `hermes setup agent`: iterations, tool progress, compression threshold; values that do not parse; Enter at each |

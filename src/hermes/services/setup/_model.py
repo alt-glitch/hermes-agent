@@ -207,6 +207,12 @@ def _once(ctx: Ctx, files: Files) -> Flow[bool | None]:
             yield from effort(ctx, files)
         files.finish()
         return picked
+    if chosen == "kimi-coding":
+        picked = yield from _kimi(ctx, files, facts(chosen), now)
+        if picked:
+            yield from effort(ctx, files)
+        files.finish()
+        return picked
     if chosen == "aux-config" or facts(chosen).flow not in ("api_key", "openrouter"):
         return (yield from _elsewhere(ctx, files, chosen))
     picked = yield from _api_key_flow(ctx, files, facts(chosen), now)
@@ -342,6 +348,35 @@ def _api_key_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) ->
         return False
     files.apply(SetRoute(provider_id(known.slug), model_id(picked), base, known.api_mode))
     ctx.say(f"Default model set to: {picked} (via {known.name})")
+    return True
+
+
+_KIMI_CODING = "https://api.kimi.com/coding"
+
+
+def _kimi(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[bool]:
+    """Kimi / Moonshot: the key decides the endpoint (`sk-kimi-` keys are the Coding Plan's), no URL is
+    asked, and a manual base URL override is cleared so the runtime detects it (`main`'s Kimi flow)."""
+    existing = next((v for k in known.keys if (v := now.value(k))), "")
+    if (yield from _key(ctx, files, known, existing)):
+        return False
+    after = current.read(files.store, ctx.environ)
+    key = next((v for k in known.keys if (v := after.value(k))), "")
+    coding = key.startswith("sk-kimi-")
+    base = _KIMI_CODING if coding else known.base_url
+    ctx.say(f"  Detected Kimi Coding Plan key → {base}" if coding else f"  Using Moonshot endpoint → {base}")
+    if known.base_url_env and after.env.get(known.base_url_env):
+        files.apply(SetEnv(env_name(known.base_url_env), ""))
+    ctx.say()
+    from hermes.model import models
+
+    ids = list(models("kimi-coding")) if coding else list(picker()["menus"]["moonshot"])
+    picked = yield from _model_menu(ctx, ids, now.model)
+    if not picked:
+        ctx.say("No change.")
+        return False
+    files.apply(SetRoute(provider_id(known.slug), model_id(picked), base, None))
+    ctx.say(f"Default model set to: {picked} (via {'Kimi Coding' if coding else 'Moonshot'})")
     return True
 
 

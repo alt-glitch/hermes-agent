@@ -263,6 +263,30 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario("section-model-esc", "setup model, Esc", ("setup", "model"), _menu("Select provider", "esc")),
     Scenario("section-model-openrouter", "setup model on a new home: OpenRouter", ("setup", "model"), OPENROUTER),
     Scenario(
+        "model-kimi-coding",
+        "hermes model: Kimi, a Coding Plan key (sk-kimi-...) picks the Coding endpoint, first model, medium",
+        ("model",),
+        (
+            *_menu("Select provider", *["down"] * 17, "enter"),
+            *_menu("Select Kimi / Moonshot provider", "enter"),
+            *_line("KIMI_API_KEY", "sk-kimi-test0123456789"),
+            *_menu("Select default model", "enter"),
+            *_menu("Select reasoning effort", "enter"),
+        ),
+    ),
+    Scenario(
+        "model-kimi-moonshot",
+        "hermes model: Kimi, another key picks the Moonshot endpoint",
+        ("model",),
+        (
+            *_menu("Select provider", *["down"] * 17, "enter"),
+            *_menu("Select Kimi / Moonshot provider", "enter"),
+            *_line("KIMI_API_KEY", "sk-moon-test0123456789"),
+            *_menu("Select default model", "enter"),
+            *_menu("Select reasoning effort", "enter"),
+        ),
+    ),
+    Scenario(
         "model-custom-local",
         "hermes model: a custom endpoint on localhost without /v1 that does not answer, no key, a typed model",
         ("model",),
