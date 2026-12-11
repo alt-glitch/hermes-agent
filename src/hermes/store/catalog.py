@@ -251,8 +251,8 @@ def _message_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
 # conversation, the first row is what the user saw. Rows a rewind took back have no live or
 # archived row left; compaction summaries are the model's view and never shown.
 _SHOWN = (f"SELECT MIN(f.id) FROM messages f WHERE f.session_id IN ({_LINEAGE}) AND f.message_uid IN ("
-          f"SELECT s.message_uid FROM messages s WHERE s.session_id IN ({_LINEAGE}) AND (s.active = 1 OR s.compacted = 1)"
-          " AND s._compressed_summary = 0) GROUP BY f.message_uid"
+          f"SELECT s.message_uid FROM messages s WHERE s.session_id IN ({_LINEAGE})"
+          " AND (s.active = 1 OR s.compacted = 1) AND s._compressed_summary = 0) GROUP BY f.message_uid"
           f" UNION ALL SELECT n.id FROM messages n WHERE n.session_id IN ({_LINEAGE}) AND n.message_uid IS NULL"
           " AND (n.active = 1 OR n.compacted = 1) AND n._compressed_summary = 0")
 

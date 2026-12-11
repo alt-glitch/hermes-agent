@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from tests.e2e import test_rpc_conversation as conversation
 
 world, stdio = conversation.world, conversation.stdio  # the conversation tests' fixtures, shared
