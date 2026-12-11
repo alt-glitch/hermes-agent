@@ -35,24 +35,75 @@ import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
 import { BackendMenu } from '../../menus/backend-menu'
+import { field, parseJson } from '@hermes/wire'
+
 import { Commands, useCommands } from '../../commands/commands'
 import { ToastStack } from '../../notify/toast-stack'
 import './classic-shell.css'
 
 /** The neutral personality's intro lines (product copy, English). */
 const NEUTRAL_INTROS: readonly string[] = introCopy.split('\n').flatMap(line => {
-  if (line.trim() === '') return []
-  const record = JSON.parse(line) as { personality?: unknown; body?: unknown }
-  return record.personality === 'none' && typeof record.body === 'string' ? [record.body.trim()] : []
+  const record = line.trim() === '' ? undefined : parseJson(line)
+  const body = field(record, 'body')
+  return field(record, 'personality') === 'none' && typeof body === 'string' ? [body.trim()] : []
 })
 
-const Wing = () => (
-  <div aria-label="Hermes Agent" className="brand-wing" role="img">
-    <span />
-    <span />
-    <span />
-  </div>
-)
+/** How far the fringes lean toward the pointer, as a share of the wing's width (main `wing.tsx`). */
+const PULL = 0.006
+
+/**
+ * Main's wing: its green fringe leans toward the pointer and its red one away, so the split widens
+ * as the pointer moves; it settles back when the pointer leaves, and holds still under reduced motion.
+ */
+const Wing = () => {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const wing = ref.current
+    if (wing === null) return undefined
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    let frame = 0
+    const rest = (): void => {
+      cancelAnimationFrame(frame)
+      delete wing.dataset['pulled']
+      wing.style.removeProperty('--wing-pull-x')
+      wing.style.removeProperty('--wing-pull-y')
+    }
+    const move = ({ clientX, clientY }: PointerEvent): void => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const box = wing.getBoundingClientRect()
+        const reach = box.width * PULL
+        const lean = (offset: number, span: number): string =>
+          `${(Math.max(-1, Math.min(1, offset / (span / 2))) * reach).toFixed(2)}px`
+        wing.dataset['pulled'] = ''
+        wing.style.setProperty('--wing-pull-x', lean(clientX - box.left - box.width / 2, window.innerWidth))
+        wing.style.setProperty('--wing-pull-y', lean(clientY - box.top - box.height / 2, window.innerHeight))
+      })
+    }
+    const follow = (): void => {
+      if (reduced?.matches === true) {
+        window.removeEventListener('pointermove', move)
+        rest()
+      } else window.addEventListener('pointermove', move, { passive: true })
+    }
+    follow()
+    reduced?.addEventListener('change', follow)
+    document.documentElement.addEventListener('pointerleave', rest)
+    return () => {
+      reduced?.removeEventListener('change', follow)
+      window.removeEventListener('pointermove', move)
+      document.documentElement.removeEventListener('pointerleave', rest)
+      rest()
+    }
+  }, [])
+  return (
+    <div aria-label="Hermes Agent" className="brand-wing" ref={ref} role="img">
+      <span />
+      <span />
+      <span />
+    </div>
+  )
+}
 
 const Intro = () => {
   const { draw } = useServices()
