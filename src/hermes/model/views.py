@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model._catalog import Provider, catalog
+from hermes.model._catalog import Catalog, Provider, catalog
 from hermes.model.credentials import (
     SPECS,
     AuthSnapshot,
@@ -102,17 +102,19 @@ def models(provider: str) -> tuple[str, ...]:
 
 
 def inventory(home: str | Path, config: Mapping[str, Any], environ: Mapping[str, str], *,
-              request: RouteRequest | None = None, now: float | None = None) -> Inventory:
+              request: RouteRequest | None = None, now: float | None = None, table: Catalog | None = None
+              ) -> Inventory:
     """The view for *home* under the merged *config*. *request*: the turn's own request when the
-    caller has overrides (`--model`, `--provider`); else the `model` section's."""
+    caller has overrides (`--model`, `--provider`); else the `model` section's. *table*: the provider
+    table a session of the profile resolves against (its plugins' providers added), else the shipped one."""
     snapshot = AuthStore.at(home).read()
     now = time.time() if now is None else now
     route, problem = None, ""
     try:
-        route = resolve(request or turn_request(config), environ, auth=snapshot)
+        route = resolve(request or turn_request(config), environ, auth=snapshot, table=table)
     except RouteError as error:
         problem = str(error)
-    views = tuple(_view(row, snapshot, environ, now) for row in catalog().providers.values())
+    views = tuple(_view(row, snapshot, environ, now) for row in (table or catalog()).providers.values())
     return Inventory(route, problem, views)
 
 
