@@ -110,3 +110,14 @@ def test_r3_a_picture_row_of_this_build_replays_from_its_parts() -> None:
     assert wire.sent(back, lambda image: "data:image/png;base64,BB") == [
         {"type": "text", "text": "look\n\n[Image attached at: /k/a.png]"},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,BB"}}]
+
+
+@settings(max_examples=100, deadline=None)
+@given(WORDS, st.lists(st.sampled_from(["/k/a.png", "/k/b.png"]), min_size=1, max_size=3))
+def test_r1_a_desktop_row_is_never_replayed(words: str, paths: list[str]) -> None:
+    """`main`'s desktop form names pictures by `@image:` reference, not hint lines: nothing pairs its
+    markers, so it is resent as stored, never cut into pictures."""
+    content = "\n".join([*([words] if words else []), *(f"@image:{p}" for p in paths), *("[screenshot]" for _ in paths)])
+    message = rows.decode(record(content))
+    gives_back(message, content, None)
+    assert wire.sent(message, lambda image: "data:image/png;base64,AA") == content
