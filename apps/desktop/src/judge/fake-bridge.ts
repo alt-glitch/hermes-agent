@@ -86,6 +86,8 @@ const DESKTOP_DEFAULTS = {
   zoomLevel: 0,
   backgroundPrestage: true,
   disableF12: false,
+  projectDir: null,
+  dataUrlReadMaxMb: 16,
 } as const
 
 /* oxlint-disable no-underscore-dangle -- `__judgeRelay` and `__judgeDeliver` are the names the judge's runner gives */
@@ -175,7 +177,7 @@ export const fakeBridge = (settings: Settings, defaultProfile: string): Bridge =
       values = next
       revision += 1
       if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(PREFS_KEY, JSON.stringify(values))
-      return { snapshot: snapshot(), conflicts: [], changed: true }
+      return { snapshot: snapshot(), changed: true }
     },
     // Main hands the prompt to the main window by correlation id and resolves with its ack.
     // Alone (no main window page) the prompt counts as accepted.
