@@ -7,7 +7,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -43,6 +43,7 @@ from hermes.model import (
     RouteRequest,
     Usage,
     auxiliary_request,
+    catalog,
     complete,
     fallback_chain,
     parse_reasoning,
@@ -86,7 +87,7 @@ class Setup:
     memory: Memory | None = None       # the external memory provider, where it may join (`hermes.agent.memory`)
     plugins: Plugins | None = None     # the profile's plugins (`hermes.plugins`); None when it has none
     memory_notice: str = ""            # the configured provider is unavailable: what the user is told
-    providers: Catalog | None = None   # the provider table with the plugins' providers; None: the shipped one
+    providers: Catalog = field(default_factory=catalog)  # the provider table, with the plugins' providers
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,14 +132,15 @@ def _explained(home: Home, error: RouteError) -> RouteError:
     return RouteError(error.problem, f"{error} ({note})", provider=error.provider) if note else error
 
 
-def _providers(plugins: Plugins | None) -> Catalog | None:
-    """The provider table with the plugins' providers, when a plugin declares one (manifests only)."""
+def _providers(plugins: Plugins | None) -> Catalog:
+    """The provider table with the plugins' providers, when a plugin declares one (manifests only); the
+    shipped one otherwise."""
     if plugins is None or not any(entry.manifest is not None and entry.manifest.providers
                                   for entry in plugins.enabled):
-        return None
-    from hermes.plugins.providers import catalog
+        return catalog()
+    from hermes.plugins.providers import catalog as with_plugins
 
-    table, clashes = catalog(plugins)
+    table, clashes = with_plugins(plugins)
     for clash in clashes:
         log.warning("a plugin's model provider %r is not offered: a provider of that id already exists", clash)
     return table
@@ -327,8 +329,6 @@ def plugin_skills(setup: Setup) -> tuple[PluginSkill, ...]:
 
 
 def _plugin_providers(setup: Setup) -> frozenset[str]:
-    if setup.providers is None:
-        return frozenset()
     return frozenset(pid for pid, row in setup.providers.providers.items() if row.transport is not None)
 
 
