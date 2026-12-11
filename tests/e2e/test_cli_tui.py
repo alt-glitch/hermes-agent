@@ -45,7 +45,9 @@ class World:
         self.server = _fake().serve(steps, root / "requests.jsonl")
         port = self.server.server_address[1]
         (self.home / "config.yaml").write_text(
-            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n")
+            f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n"
+            # the metrics-sharing offer already answered, so the classic REPL starts at its prompt
+            "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n")
         (self.home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
         # TMPDIR: the active-session file is made here, so the test can see it come and go.
@@ -147,3 +149,14 @@ def test_display_interface_tui_chooses_the_ui_and_cli_overrides_it(world: World)
     with Terminal.spawn([str(NEW), "--cli"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
         term.wait_text(PROMPT, timeout=60)
         assert ALT_SCREEN not in bytes(term.raw)
+
+
+@needs_ui
+def test_a_closed_terminal_leaves_no_active_session_file(world: World) -> None:
+    with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text("ready", timeout=60)
+        assert world.leftovers()
+        launcher = term.proc
+    # leaving the block hung up the terminal (SIGHUP to its process group)
+    launcher.wait(10)
+    assert world.leftovers() == []

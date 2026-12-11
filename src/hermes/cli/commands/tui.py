@@ -279,11 +279,12 @@ def _node(environ: Mapping[str, str], env: Mapping[str, str]) -> str | None:
 
 def _run(command: list[str], env: dict[str, str]) -> int:
     """Run the UI in this terminal until it exits; its exit code (128+N when a signal ended it).
-    Ctrl+C reaches the UI as a key, and a SIGINT sent to the whole group must not end the launcher
-    before the epilogue."""
+    Ctrl+C reaches the UI as a key, and a SIGINT or a hangup sent to the whole foreground group
+    reaches the UI too: the launcher outlives it to print the epilogue and remove its file."""
     import signal
 
-    previous = signal.signal(signal.SIGINT, _ignore)
+    caught = [s for s in (signal.SIGINT, getattr(signal, "SIGHUP", None)) if s is not None]
+    previous = {sig: signal.signal(sig, _ignore) for sig in caught}
     try:
         if hasattr(os, "posix_spawn"):
             pid = os.posix_spawn(command[0], command, env)
@@ -293,7 +294,8 @@ def _run(command: list[str], env: dict[str, str]) -> int:
 
         return subprocess.call(command, env=env)
     finally:
-        signal.signal(signal.SIGINT, previous)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 def _ignore(_signum: int, _frame: object) -> None:
