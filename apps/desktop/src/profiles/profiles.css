@@ -79,21 +79,6 @@
   min-height: 192px;
 }
 
-.profile-soul-text {
-  display: block;
-  width: 100%;
-  height: 138px;
-  padding: 8px 18px;
-  border: 1px solid var(--ui-stroke-secondary);
-  border-radius: 2px;
-  background: transparent;
-  resize: none;
-  font-family: var(--font-mono);
-  font-size: 11.2px;
-  line-height: 20px;
-  color: var(--color-foreground);
-}
-
 .profile-soul-actions {
   display: flex;
   justify-content: flex-end;

@@ -599,7 +599,7 @@ export class FakeBackend {
         return { items: completePath(Object.keys(this.seed.files ?? {}), cwd, prefix) }
       }
       case 'memory.get':
-        return { memory: '', user: '' }
+        return { memory: '', user: '', soul: '' }
       case 'secrets.list':
         return { secrets: [] }
       case 'secrets.set':

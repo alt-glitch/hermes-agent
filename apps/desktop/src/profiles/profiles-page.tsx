@@ -4,8 +4,8 @@
  * directory (every agent as a card, Create agent). Both work on `profiles.*` and re-read the list
  * the whole window shares after every write, so the sidebar's profile rail follows.
  *
- * Waiting on the wire (drawn disabled): SOUL.md read and write (rpc), the default profile's display
- * name (rpc), profile import (rpc), Bot Mode's agent sections (not built).
+ * Waiting on the wire (drawn disabled): the default profile's display name (rpc), profile import
+ * (rpc), Bot Mode's agent sections (not built).
  */
 
 import type { Profile } from '@hermes/wire'
@@ -39,6 +39,7 @@ import { CreateProfileDialog, RenameProfileDialog } from './profile-dialogs'
 import { DEFAULT_PROFILE, displayPath, profileColor, profileLabel } from './label'
 import './profiles.css'
 import { AgentOrb } from '../ui/agent-orb'
+import { CodeEditor } from '../ui/code-editor'
 
 /** The page's writes: each re-reads the profile list and reports in main's words. */
 const useProfileActions = () => {
@@ -325,25 +326,86 @@ const ProfileDetail = ({
           ]}
         />
       </header>
-      <SoulSection />
+      <SoulSection key={profile.name} profile={profile.name} />
     </PanelDetail>
   )
 }
 
-/** SOUL.md: the wire cannot read or write it yet, so the editor is empty and its save waits. */
-const SoulSection = () => {
-  const { t } = useServices()
+/**
+ * SOUL.md, the profile's persona (main's `SoulEditor`): read through `memory.get` from that
+ * profile's backend, edited in the code editor, saved with the button or Mod+S through
+ * `memory.set`. The save waits for an edit; a failed read or save says why under the editor.
+ */
+const SoulSection = ({ profile }: { readonly profile: string }) => {
+  const { t, backends, look, toasts } = useServices()
+  const dark = useStore(look, value => value.theme === 'dark')
+  const soul = usePageRead(async () => (await backends.client(profile)).call('memory.get'))
+  const [saved, setSaved] = useState<string | null>(null)
+  const [content, setContent] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const loaded = soul.state.value?.soul ?? null
+  const original = saved ?? loaded
+  const text = content ?? original
+  const dirty = text !== null && text !== original
+  const save = async (): Promise<void> => {
+    if (text === null || !dirty || saving) return
+    setSaving(true)
+    setError(null)
+    try {
+      const memory = await (
+        await backends.client(profile)
+      ).call('memory.set', { target: 'soul', content: text })
+      setSaved(memory.soul)
+      setContent(null)
+      toasts.show({ kind: 'success', title: t.t('profiles.soulSaved'), message: profile })
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : t.t('profiles.failedSaveSoul'))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const readError = soul.state.status === 'failed' ? t.t('profiles.failedLoadSoul') : null
   return (
     <section className="profile-soul">
       <div className="profile-soul-head">
         <PanelSectionLabel>SOUL.md</PanelSectionLabel>
         <p>{t.t('profiles.soulDesc')}</p>
+        {dirty && <span className="profile-muted">{t.t('profiles.unsavedChanges')}</span>}
       </div>
       <div className="profile-soul-editor">
-        <textarea autoFocus className="profile-soul-text" readOnly spellCheck={false} />
+        {original === null ? (
+          <p className="profile-muted" role="status">
+            {readError ?? t.t('profiles.loadingSoul')}
+          </p>
+        ) : (
+          <CodeEditor
+            dark={dark}
+            disabled={saving}
+            filePath="SOUL.md"
+            framed
+            initialValue={original}
+            onChange={setContent}
+            onSave={() => void save()}
+          />
+        )}
       </div>
+      {error !== null && (
+        <p
+          className="flex items-start gap-2 rounded bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          role="alert"
+        >
+          {error}
+        </p>
+      )}
       <div className="profile-soul-actions">
-        <button className="panel-action" data-primary disabled type="button">
+        <button
+          className="panel-action"
+          data-primary
+          disabled={!dirty || saving}
+          onClick={() => void save()}
+          type="button"
+        >
           <svg aria-hidden={false} fill="none" height="14" role="img" viewBox="0 0 24 24" width="14">
             <path
               d="M5 3h11l3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V3z M8 3v5h7V3 M8 21v-7h8v7"
@@ -351,7 +413,7 @@ const SoulSection = () => {
               strokeWidth="2"
             />
           </svg>
-          {t.t('profiles.saveSoul')}
+          {saving ? t.t('profiles.saving') : t.t('profiles.saveSoul')}
         </button>
       </div>
     </section>

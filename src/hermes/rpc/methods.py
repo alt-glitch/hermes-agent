@@ -553,11 +553,13 @@ class Memory:
     """The agent's notes (MEMORY.md)."""
     user: str
     """What the agent knows about the user (USER.md)."""
+    soul: str
+    """The agent's persona and standing instructions (SOUL.md in the profile's home); empty when absent."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SetMemory:
-    target: Literal["memory", "user"]
+    target: Literal["memory", "user", "soul"]
     content: str
 
 
@@ -567,8 +569,8 @@ SKILLS_ENABLE = Method("skills.enable", EnableSkill, Skill, "Turn a skill on or 
 TOOLS_LIST = Method("tools.list", Empty, Toolsets, "Toolsets and whether each is enabled.")
 TOOLS_ENABLE = Method("tools.enable", EnableToolset, Toolset, "Turn a toolset on or off for new sessions.", Lane.WRITE,
                       (ev.ConfigChanged,))
-MEMORY_GET = Method("memory.get", Empty, Memory, "The agent's memory files.")
-MEMORY_SET = Method("memory.set", SetMemory, Memory, "Replace one memory file.", Lane.WRITE)
+MEMORY_GET = Method("memory.get", Empty, Memory, "The agent's memory files and its SOUL.md.")
+MEMORY_SET = Method("memory.set", SetMemory, Memory, "Replace one memory file, or SOUL.md.", Lane.WRITE)
 
 
 # Cron, kanban, gateway.

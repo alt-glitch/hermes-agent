@@ -1,0 +1,8 @@
+/* The classic shell is a grid: the right sidebar is a fourth column after the workspace. */
+.classic-shell:has(> .right-sidebar) {
+  grid-template-columns: 260px 1px 1fr 380px;
+}
+
+.classic-shell[data-sidebar='hidden']:has(> .right-sidebar) {
+  grid-template-columns: 0 0 1fr 380px;
+}

@@ -13,6 +13,7 @@ import { agentName } from './chats-panel'
 import { Codicon } from '../../ui/icon'
 import { useCommands } from '../../commands/commands'
 import { ViewMenu } from '../../panes/view-menu'
+import { RightSidebarToggle } from '../../panes/right-sidebar'
 import { hasPageView, PageHost } from '../../app/pages'
 import { OVERLAY_PAGES } from '../../app/routes'
 import './stage.css'
@@ -59,15 +60,7 @@ export const Stage = () => {
           >
             <Codicon name="layout-sidebar-left-off" />
           </button>
-          {/* The right sidebar (files, terminal, git, preview) is not built yet: drawn disabled. */}
-          <button
-            aria-label={t.t('titlebar.showRightSidebar')}
-            className="portal-titlebar-button"
-            disabled
-            type="button"
-          >
-            <Codicon name="layout-sidebar-right" />
-          </button>
+          <RightSidebarToggle className="portal-titlebar-button" />
           <ViewMenu className="portal-titlebar-button" />
         </div>
       </div>

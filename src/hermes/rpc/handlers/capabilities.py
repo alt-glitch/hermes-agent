@@ -44,7 +44,10 @@ _KNOWN_BUILTIN = (
     "delegation", "discord", "discord_admin", "file", "image_gen", "kanban", "memory", "session_search", "skills",
     "stt", "terminal", "todo", "tts", "video", "video_gen", "vision", "web", "x_search")
 _PLATFORM = "cli"
-_MEMORY_FILES = {"memory": "MEMORY.md", "user": "USER.md"}
+# Each memory.set target's file: the notes under `memories/`, SOUL.md at the home's top, where the
+# prompt's identity slot reads it.
+_MEMORY_FILES: dict[str, tuple[str, ...]] = {
+    "memory": ("memories", "MEMORY.md"), "user": ("memories", "USER.md"), "soul": ("SOUL.md",)}
 
 
 def register(handlers: Handlers[Services]) -> None:
@@ -201,7 +204,8 @@ def memory_get(call: Call[Services], params: m.Empty) -> m.Memory:
 
 def memory_set(call: Call[Services], params: m.SetMemory) -> m.Memory:
     home = call.services.home
-    path = home.mkdir("memories") / _MEMORY_FILES[params.target]
+    *folder, name = _MEMORY_FILES[params.target]
+    path = (home.mkdir(*folder) if folder else home.path) / name
     try:
         with fs.FileLock.beside(path):
             fs.atomic_write(path, params.content)
@@ -211,13 +215,13 @@ def memory_set(call: Call[Services], params: m.SetMemory) -> m.Memory:
 
 
 def _memory(home: Home) -> m.Memory:
-    def text(name: str) -> str:
+    def text(target: str) -> str:
         try:
-            return fs.read_text_tolerant(home.path / "memories" / name)
+            return fs.read_text_tolerant(home.path.joinpath(*_MEMORY_FILES[target]))
         except FileNotFoundError:
             return ""
 
-    return m.Memory(memory=text(_MEMORY_FILES["memory"]), user=text(_MEMORY_FILES["user"]))
+    return m.Memory(memory=text("memory"), user=text("user"), soul=text("soul"))
 
 
 # Files and attachments.
