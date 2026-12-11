@@ -6,11 +6,13 @@
 user-defined `type: command` providers (`tts.providers.<name>`, `stt.providers.<name>`) as `tts:command` and
 `stt:command`, present when their module is. Ids are the `tts.provider` / `stt.provider` values.
 The rewrite: `BUILTINS` of `hermes.tools.media.{tts,stt}.settings`; `tts:command` / `stt:command` when the
-package exposes its command provider. It has no streaming table (no `stt-streaming:*` rows yet).
+package exposes its command provider; the keys of `WIRES` in `hermes.tools.media.stt.streaming` as
+`stt-streaming:<name>`.
 Plugin-registered providers (`register_tts_provider`) belong to the plugin surfaces, not here.
 Proofs: `tests/differential/test_tools_{tts,stt}*_vs_main.py`, for every provider a case config selects
-(`tts:\\n  provider: X`; a config with `providers:` is the command provider), minus the providers its
-docstring's "Not reachable" paragraph names.
+(`tts:\\n  provider: X`; a config with `providers:` is the command provider; an `stt` config with
+`streaming: true` is the live provider `stt-streaming:X`), minus the providers its docstring's
+"Not reachable" paragraph names.
 """
 
 import ast
@@ -28,7 +30,9 @@ _KIND = {"tts": "text-to-speech", "stt": "speech-to-text", "stt-streaming": "liv
 def _literal_names(path: Path, name: str) -> list[tuple[str, int]]:
     """The string elements (and their lines) of the set/tuple literal assigned to `name` in `path`."""
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(
+            node, ast.AnnAssign) else []
+        if node.value is not None and any(isinstance(t, ast.Name) and t.id == name for t in targets):
             return [(c.value, c.lineno) for c in ast.walk(node.value)
                     if isinstance(c, ast.Constant) and isinstance(c.value, str)]
     raise LookupError(f"{name} not found in {path}")
@@ -65,6 +69,8 @@ def rewrite_rows(repo: Path) -> list[Row]:
         command = getattr(importlib.import_module(command_module), "command_provider", None)
         if command is not None:
             rows.extend(_command_row(repo, kind, Path(importlib.import_module(command.__module__).__file__ or "")))
+    live = importlib.import_module("hermes.tools.media.stt.streaming")
+    rows.extend(_table_rows(repo, "stt-streaming", Path(live.__file__ or ""), "WIRES", frozenset(live.WIRES)))
     return rows
 
 
@@ -85,7 +91,9 @@ def proofs(repo: Path, rows: Sequence[Row]) -> Proofs:
             if not match:
                 continue
             kind, name = match.groups()
-            row = f"{kind}:command" if "providers:" in node.value else f"{kind}:{name}"
+            live = kind == "stt" and re.search(r"^  streaming: true$", node.value, re.MULTILINE)
+            row = f"{kind}:command" if "providers:" in node.value else f"stt-streaming:{name}" if live else (
+                f"{kind}:{name}")
             if row in ids and not re.search(rf"\b{re.escape(name)}\b", skip):
                 test_id = test.relative_to(repo).as_posix()
                 if test_id not in by_id.setdefault(row, []):
