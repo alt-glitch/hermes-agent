@@ -53,6 +53,42 @@ def running(home: Home) -> ProcessId | None:
     return held.record.owner if held.record is not None else None
 
 
+def _observed(home: Home) -> ProcessId | None:
+    """`running` for a display: the lease record's owner when that very process runs now, without
+    taking the lease or creating a file (taking it, even for an instant, would write the record and
+    could make a gateway starting at that moment believe another one holds it). A process this
+    namespace cannot judge counts when the kernel lock on the lease file is held."""
+    from hermes.core import fs, proc
+
+    record = fs.read_state(home.path / "gateway.lock", proc.LeaseRecord.parse)
+    if not isinstance(record, proc.LeaseRecord):
+        return None
+    verdict = proc.verdict(record.owner)
+    if verdict is proc.Verdict.SAME:
+        return record.owner
+    return record.owner if verdict is proc.Verdict.UNKNOWN and _lease_held(home) else None
+
+
+def _lease_held(home: Home) -> bool:
+    import os
+
+    try:
+        fd = os.open(str(home.path / "gateway.lock") + ".lease", os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return False
+
+
 def _hosted(home: Home) -> Any:
     """The root's gateway when it serves this named profile (None for the default profile)."""
     if home.profile.is_default:
@@ -118,19 +154,85 @@ def status(ctx: Invocation) -> int:
                              + _ingress(home, ctx.environ, list(host.served), only=home.profile.name)
                              + (f"\nOther profiles:\n{others}" if others else ""))
             return 0
-    owner = running(ctx.home)
+    owner = _observed(ctx.home)
     if owner is None:
-        sys.stdout.write("✗ Gateway is not running\n\nTo start:\n"
+        sys.stdout.write("✗ Gateway is not running\n" + _health(home) + "\nTo start:\n"
                          "  hermes gateway run      # Run in foreground\n"
                          "  tmux new -s hermes 'hermes gateway run'         # persistent via tmux\n"
                          "  nohup hermes gateway run > ~/.hermes/logs/gateway.log 2>&1 &  # background\n")
         return 0
-    sys.stdout.write(f"✓ Gateway is running (PID: {owner.pid})\n  (Running manually, not as a system service)\n")
+    sys.stdout.write(f"✓ Gateway is running (PID: {owner.pid})\n  (Running manually, not as a system service)\n"
+                     + _health(home))
     if home.profile.is_default:
         host = _fleet.serving(home)
         if host is not None:
             sys.stdout.write(_ingress(home, ctx.environ, list(host.served)))
     return 0
+
+
+_STALE_AFTER = 120  # seconds without a re-stamp before a live-claiming record is old (main's TTL)
+
+
+def _health(home: Home) -> str:
+    """main's "Recent gateway health" from the last `gateway_state.json` any gateway of this home wrote:
+    platforms that failed for good, a record that still claims a live gateway whose process is gone (an
+    ungraceful exit), a wedged heartbeat, and why the last start or stop ended. Read only."""
+    from hermes.core.fs import read_json
+
+    state = read_json(home.path / "gateway_state.json")
+    if not isinstance(state, dict) or not state:
+        return ""
+    phase, reason = state.get("gateway_state"), state.get("exit_reason")
+    platforms = state.get("platforms") if isinstance(state.get("platforms"), dict) else {}
+    lines = [f"⚠ {name}: {info.get('error_message') or 'unknown error'}" for name, info in platforms.items()
+             if isinstance(info, dict) and info.get("state") == "fatal"]
+    age = _age(state.get("updated_at"))
+    if phase in ("running", "degraded", "starting", "draining") and (age is None or age > _STALE_AFTER):
+        if not _record_live(state):
+            lines.append(f"⚠ Stale gateway_state.json: recorded state '{phase}' but the recorded process is gone "
+                         "(likely an ungraceful shutdown)")
+            return _health_block(lines)
+        if phase != "draining" and age is not None:
+            lines.append(f"⚠ Gateway heartbeat stale: housekeeping has not refreshed gateway_state.json for {age} s "
+                         f"(event loop or housekeeping wedged; pid {state.get('pid')} alive) — restart the gateway")
+    if phase == "startup_failed" and reason:
+        lines.append(f"⚠ Last startup issue: {reason}")
+    elif phase == "stopped" and reason:
+        lines.append(f"⚠ Last shutdown reason: {reason}")
+    elif phase == "draining":
+        action = "restart" if state.get("restart_requested") else "shutdown"
+        active = state.get("active_agents")
+        lines.append(f"⏳ Gateway draining for {action} ({active if isinstance(active, int) and active > 0 else 0} "
+                     "active agent(s))")
+    return _health_block(lines)
+
+
+def _health_block(lines: list[str]) -> str:
+    return "".join(["\nRecent gateway health:\n", *(f"  {line}\n" for line in lines)]) if lines else ""
+
+
+def _age(stamp: object) -> int | None:
+    import datetime
+
+    try:
+        when = datetime.datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.UTC)
+    return max(0, int((datetime.datetime.now(datetime.UTC) - when).total_seconds()))
+
+
+def _record_live(state: dict[str, Any]) -> bool:
+    """The record's pid runs now and started when the record says (a reused pid is not it)."""
+    from hermes.core.proc import ProcessId
+
+    try:
+        live = ProcessId.read(int(state["pid"]))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+    start = state.get("start_time")
+    return live is not None and (start is None or live.start_ticks is None or start == live.start_ticks)
 
 
 def stop(ctx: Invocation) -> int:

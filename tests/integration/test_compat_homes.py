@@ -149,3 +149,25 @@ def test_tools_list_and_config_check_with_saved_toolsets_and_old_plugins(tmp_pat
         "⚠ platform plugin 'platforms/matrix' is disabled while its required credentials are configured. "
         "Run `hermes plugins enable platforms/matrix` if you want it active."]
     assert files(tmp_path) == before
+
+
+def test_gateway_status_reports_a_stale_state_file_left_by_a_crashed_gateway(tmp_path: Path) -> None:
+    """A real home's `gateway_state.json` still says running for a process that is long gone (the machine
+    rebooted, the gateway was killed), with a platform that had failed for good. `gateway status` says
+    so under "Recent gateway health", as main does, and leaves the file alone."""
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    write(tmp_path / "h" / "config.yaml", "model: m\n")
+    write(tmp_path / "h" / "gateway_state.json", json.dumps({
+        "pid": gone.pid, "kind": "hermes-gateway", "start_time": 1, "gateway_state": "running",
+        "updated_at": "2026-01-02T03:04:05+00:00",
+        "platforms": {"matrix": {"state": "fatal", "error_message": "invented failure"},
+                      "telegram": {"state": "connected"}}}))
+    before = files(tmp_path)
+    done = hermes(tmp_path, "gateway", "status")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith(
+        "✗ Gateway is not running\n\nRecent gateway health:\n  ⚠ matrix: invented failure\n"
+        "  ⚠ Stale gateway_state.json: recorded state 'running' but the recorded process is gone "
+        "(likely an ungraceful shutdown)\n\nTo start:\n")
+    assert files(tmp_path) == before
