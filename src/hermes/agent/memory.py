@@ -155,6 +155,14 @@ def fenced(recalled: str) -> str:
     return render(Notice(Kind.MEMORY, f"{RECALL_NOTE}\n\n{_deduplicated(clean)}"))
 
 
+def without_recall(text: str) -> str:
+    """*text* (a side model's answer) without any recalled memory it echoed, in any form a recall was
+    ever fenced in (the notice, `main`'s `<memory-context>` and its note, a stray tag)."""
+    for pattern in (_RECALLED, _FENCED, _NOTE, _FENCE_TAG):
+        text = pattern.sub("", text)
+    return text
+
+
 def unfenced(text: str) -> str:
     """*text* without the recalled context fenced onto it: the words the user typed."""
     return _RECALLED.sub("", _FENCED.sub("", text)).rstrip()

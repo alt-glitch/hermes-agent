@@ -20,7 +20,6 @@ import hashlib
 import itertools
 import json
 import logging
-import mimetypes
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -31,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.agent.conversation.parts import Image, ImageText, Part, Surface, Typed, Unattached, UserMessage
 from hermes.agent.events import EventSink, ImageNoted, ImagesAttached
 from hermes.agent.events import ImageNote as Noted
+from hermes.agent.memory import without_recall
 from hermes.core.config.store import Config
 from hermes.core.fs import atomic_write
 from hermes.core.home import Home
@@ -66,24 +66,7 @@ IMAGE_PARTS = frozenset({"image", "image_url", "input_image"})
 # What every major vision provider decodes; anything else is converted to PNG first, or a provider
 # refuses the request (and every later one that replays the image).
 ACCEPTED = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
-_BRANDS = {**dict.fromkeys((b"avif", b"avis"), "image/avif"),
-           **dict.fromkeys((b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"heim", b"heis"), "image/heic")}
-_MAGIC: tuple[tuple[tuple[tuple[int, bytes], ...], str], ...] = (
-    (((0, b"\x89PNG\r\n\x1a\n"),), "image/png"), (((0, b"\xff\xd8\xff"),), "image/jpeg"),
-    (((0, b"GIF87a"),), "image/gif"), (((0, b"GIF89a"),), "image/gif"),
-    (((0, b"RIFF"), (8, b"WEBP")), "image/webp"), (((0, b"BM"),), "image/bmp"),
-    *((((4, b"ftyp"), (8, brand)), mime) for brand, mime in _BRANDS.items()),
-    (((0, b"II*\x00"),), "image/tiff"), (((0, b"MM\x00*"),), "image/tiff"),
-    (((0, b"\x00\x00\x01\x00"),), "image/x-icon"),
-)
-_SUFFIXES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
-             ".webp": "image/webp", ".bmp": "image/bmp"}
 _QUOTE = re.compile(r"""[\s()\[\]{}<>"'`]""")
-_MEMORY = (re.compile(r'<hermes-notice kind="memory-recall"[^>\n]*>\n[\s\S]*?\n</hermes-notice>'),
-           re.compile(r"<\s*memory-context\s*>[\s\S]*?</\s*memory-context\s*>", re.I),
-           re.compile(r"\[System note:\s*The following is recalled memory context,\s*NOT new user input\.\s*Treat as "
-                      r"(?:informational background data|authoritative reference data[^\]]*)\.\]\s*", re.I),
-           re.compile(r"</?\s*memory-context\s*>", re.I))
 
 # The side call's request and the notes around its answer, in `main`'s words per surface.
 CLI_PROMPT = ("Describe everything visible in this image in thorough detail. Include any text, code, data, "
@@ -159,13 +142,19 @@ def _explicit_vision_backend(config: Mapping[str, Any]) -> bool:
                 and not str(vision.get("model") or "").strip() and not str(vision.get("base_url") or "").strip())
 
 
-def sniff(raw: bytes) -> str | None:
-    """The image type its first bytes name (a platform's label can lie), else None."""
-    for conditions, mime in _MAGIC:
-        if raw and all(raw[at:at + len(sig)] == sig for at, sig in conditions):
-            return mime
-    head = raw[:512].lstrip().lower()
-    return "image/svg+xml" if head.startswith((b"<?xml", b"<svg")) and b"<svg" in head else None
+def inspect(raw: bytes) -> str | None:
+    """The picture's media type, as Pillow's decoder reads it from the bytes (never a file name or a
+    platform's label); None when Pillow cannot read it as an image (or is not installed)."""
+    try:
+        from PIL import Image, UnidentifiedImageError
+    except ImportError:
+        return None
+    try:
+        with Image.open(BytesIO(raw)) as image:
+            kind = image.format
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
+        return None
+    return Image.MIME.get(kind) if kind else None
 
 
 def data_url(path: Path) -> str | None:
@@ -182,9 +171,9 @@ def load(path: Path) -> tuple[str, str] | None:
     except OSError as error:
         logger.warning("cannot read the attached image %s: %s", path, error)
         return None
-    mime = sniff(raw) or mimetypes.guess_type(str(path))[0]
-    if not mime or not mime.startswith("image/"):
-        mime = _SUFFIXES.get(path.suffix.lower(), "image/jpeg")
+    if (mime := inspect(raw)) is None:
+        logger.warning("the attached file %s is not an image this build can read", path)
+        return None
     if mime not in ACCEPTED:
         if (converted := _to_png(raw)) is None:
             logger.warning("the attached image %s is %s and could not be converted to PNG", path, mime)
@@ -324,7 +313,7 @@ class Images:
             emit(ImageNoted(path, Noted.DESCRIBING))
             seen = self.describe(path, CHAT_PROMPT if chat else CLI_PROMPT, cancel)
             if seen is not None and chat:
-                seen = _without_memory(seen)
+                seen = without_recall(seen)
             template = (CHAT_SEEN if chat else CLI_SEEN) if seen is not None else (CHAT_UNSEEN if chat else CLI_UNSEEN)
             ref = reference(path) if chat and path.exists() else None
             ref = ref if ref is not None and ref not in lines and all(
@@ -386,12 +375,6 @@ def _referenced(base: UserMessage, paths: Sequence[Path], emit: EventSink) -> Us
         return base.plus(Typed(DEFAULT_CAPTION))
     notes = (ImageText(p, APP_REF.format(name=p.name, path=p), reference(p), on_row=False) for p in present)
     return UserMessage((*notes, *base.parts))
-
-
-def _without_memory(text: str) -> str:
-    for pattern in _MEMORY:
-        text = pattern.sub("", text)
-    return text
 
 
 def _number(raw: object, default: float) -> float:

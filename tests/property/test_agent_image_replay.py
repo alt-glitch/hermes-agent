@@ -19,6 +19,7 @@ window without batches).
 
 import copy
 import hashlib
+import io
 import itertools
 import tempfile
 from pathlib import Path
@@ -26,12 +27,18 @@ from typing import Any
 
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
+from PIL import Image as PILImage
 
 from hermes.agent import Transcript
 from hermes.agent.images import durable, frontier, native_parts, replay, retain
 from hermes.core.home import Home
 
-PNG = b"\x89PNG\r\n\x1a\n"
+
+def png(colour: tuple[int, int, int]) -> bytes:
+    """A real one-pixel PNG (the media type is read from the bytes by Pillow)."""
+    out = io.BytesIO()
+    PILImage.new("RGB", (1, 1), colour).save(out, format="PNG")
+    return out.getvalue()
 # A picture: its colour (bytes), and what happened to the kept file since: kept, swept, changed.
 PICTURE = st.tuples(st.integers(0, 6), st.sampled_from(["kept", "kept", "kept", "swept", "changed"]))
 ROW = st.tuples(st.sampled_from(["", "look", "and this?\nline two"]), st.lists(PICTURE, max_size=3),
@@ -48,7 +55,7 @@ def build(home: Home, conversation: list[tuple[str, list[tuple[int, str]], bool]
         for colour, _fate in pictures:
             source = home.path / "in" / f"{n}-{len(sources)}.png"
             source.parent.mkdir(parents=True, exist_ok=True)
-            source.write_bytes(PNG + bytes([colour, n, len(sources)]))
+            source.write_bytes(png((colour, n, len(sources))))
             sources.append(retain(home, source) or source)
         parts, _attached, _skipped = native_parts(text, sources)
         rows.append({"role": "user", "content": [dict(p) for p in parts] if live and sources else
