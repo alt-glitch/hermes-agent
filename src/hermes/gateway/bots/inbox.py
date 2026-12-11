@@ -3,8 +3,6 @@
 id, job name, when, a preview of the result) and is unread until someone opens it. Filing twice
 changes nothing, so a repeated delivery of one run files it once.
 """
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:

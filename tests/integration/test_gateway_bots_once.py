@@ -6,8 +6,6 @@ The cron scheduler itself never sends one execution twice; this is the property 
 Chat safe when anything does (a retry, a second host), as `main`'s delivery receipts did. A deliberately
 broken `delivery_id` (one that is not a pure function of its inputs) fails it: `_refs/tmp/gateway-bots/broken/`.
 """
-from __future__ import annotations
-
 import importlib.util
 import threading
 from pathlib import Path

@@ -5,8 +5,6 @@ A target names a profile (the job's own unless the token names another). The gat
 profile only when it serves it (`Peers`): a profile it does not serve is a failed delivery that says
 so, never "delivered", since nothing here can reach another process's registry.
 """
-from __future__ import annotations
-
 import asyncio
 import functools
 import logging

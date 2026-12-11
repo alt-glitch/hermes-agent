@@ -6,8 +6,6 @@ A room lives in the `state.db` of the profile hosting it. A post goes only into 
 installation's gateway owns (its owner key is in that store and its authority is this install's
 id); the room's driver, which wakes the members a post @mentions, is not here.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import re

@@ -12,8 +12,6 @@ request id that is a pure function of what is delivered (`delivery_id`). The reg
 before the turn runs and answers a second send of it as a duplicate, so a retried delivery, or one
 repeated after a restart, never puts the message in twice.
 """
-from __future__ import annotations
-
 import contextlib
 import hashlib
 import json

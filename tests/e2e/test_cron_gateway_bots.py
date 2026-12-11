@@ -8,8 +8,6 @@ What a user observes, as with `main` (captured by `tests/differential/main_bots.
 - each lands once: a restarted gateway does not deliver any of them again;
 - a profile the gateway does not serve, or one that does not exist, is a failed delivery saying why.
 """
-from __future__ import annotations
-
 import hashlib
 import importlib.util
 import json

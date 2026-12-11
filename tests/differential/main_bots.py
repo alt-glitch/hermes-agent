@@ -10,8 +10,6 @@ checkout in its own environment (`baseline.env`, as `b.sh` uses it), its model `
 Used by `test_gateway_bots_vs_main.py` (skipped unless `HERMES_BASELINE` is set) and by hand to capture `main`'s
 behavior before building (`_refs/tmp/gateway-bots/capture/`).
 """
-from __future__ import annotations
-
 import json
 import os
 import shutil
@@ -89,6 +87,37 @@ def env_for(home: Path, sandbox: Path) -> dict[str, str]:
                 "PATH": f"{sandbox / 'bin'}:{env['PATH']}", "TZ": "UTC", "NO_COLOR": "1",
                 "HERMES_NO_UPDATE_CHECK": "1", "PYTHONUNBUFFERED": "1"})
     return env
+
+
+def rewrite_env(home: Path, sandbox: Path) -> dict[str, str]:
+    """The same sandbox for this tree's `hermes`: its own interpreter's environment, not `main`'s."""
+    env = env_for(home, sandbox)
+    for key in baseline_env():
+        env.pop(key, None)
+        if key in os.environ and key not in ("PYTHONPATH", "VIRTUAL_ENV", "HERMES_HOME"):
+            env[key] = os.environ[key]
+    env.update({"HERMES_HOME": str(home), "PATH": f"{sandbox / 'bin'}:{os.environ['PATH']}"})
+    env.pop("BENCH_HOME", None)
+    return env
+
+
+def rewrite_room(home: Path) -> None:
+    """The room `_CREATE_ROOM` makes, written into the rewrite's store as rows (the same on-disk format): the
+    room, its owner key, and the install id that is its authority."""
+    from hermes.store.sessions import open_state
+
+    open_state(home).close()
+    install = "0123456789abcdef0123456789abcdef"
+    (home / "install_id").write_text(install + "\n")
+    members = [{"handle": "hermes", "member_id": "host", "profile": "default"},
+               {"handle": "work", "member_id": "work", "profile": "work"}]
+    with sqlite3.connect(home / "state.db") as db:
+        db.execute("INSERT INTO hosted_rooms (room_id, name, members_json, authority_gateway_id, authority_epoch,"
+                   " next_seq, event_bytes, revision, created_at, updated_at) VALUES (?, 'Capture room', ?, ?, 1, 1,"
+                   " 0, 1, 1.0, 1.0)", (ROOM_ID, json.dumps(members, sort_keys=True, separators=(",", ":")),
+                                         f"install:{install}"))
+        db.execute("INSERT INTO state_meta (key, value) VALUES (?, 'uid:1000')",
+                   (f"gateway.hosted.owner.v1:{ROOM_ID}",))
 
 
 def main_python(env: dict[str, str], code: str, payload: object) -> Any:
@@ -178,20 +207,27 @@ def wait(check: Callable[[], bool], timeout: float, what: str) -> None:
 
 
 def run(out: Path, delivers: list[str], replies: list[str], settle: Callable[[dict[str, Any]], bool],
-        timeout: float = 240) -> dict[str, Any]:
+        timeout: float = 240, *, rewrite: bool = False) -> dict[str, Any]:
+    """`main`'s gateway over a fresh home with these jobs, or with *rewrite* this tree's (`hermes` beside
+    the running interpreter), until *settle*; then what it stored."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     home, sandbox = out / "home", out / "sandbox"
     server = fake_provider.serve([{"text": r} for r in replies], out / "provider.jsonl")
     try:
-        env = env_for(home, sandbox)
-        if any(d.startswith("room:") for d in delivers):
+        env = rewrite_env(home, sandbox) if rewrite else env_for(home, sandbox)
+        command = [str(Path(sys.executable).parent / "hermes") if rewrite else str(main_bin() / "hermes"),
+                   "gateway", "run"]
+        if any(d.startswith("room:") for d in delivers) and rewrite:
+            write_home(home, server.server_address[1], [])
+            rewrite_room(home)
+        elif any(d.startswith("room:") for d in delivers):
             # The owner claim is fenced by the gateway's epoch: start it once with no jobs to write one.
             write_home(home, server.server_address[1], [])
-            _gateway(out, env, lambda: _epoch_written(home), timeout)
+            _gateway(out, env, command, lambda: _epoch_written(home), timeout)
             main_python(env, _CREATE_ROOM, {"room": ROOM_ID})
         write_home(home, server.server_address[1], delivers)
-        _gateway(out, env, lambda: settle(dump(home)), timeout)
+        _gateway(out, env, command, lambda: settle(dump(home)), timeout)
         result = dump(home)
         (out / "dump.json").write_text(json.dumps(result, indent=2, default=str))
         return result
@@ -211,13 +247,13 @@ def _epoch_written(home: Path) -> bool:
         conn.close()
 
 
-def _gateway(out: Path, env: dict[str, str], settled: Callable[[], bool], timeout: float) -> None:
-    """`main`'s `hermes gateway run` until *settled*, then stopped."""
+def _gateway(out: Path, env: dict[str, str], command: list[str], settled: Callable[[], bool], timeout: float) -> None:
+    """`hermes gateway run` until *settled*, then stopped."""
     log = (out / "gateway.stdout").open("ab")
-    proc = subprocess.Popen([str(main_bin() / "hermes"), "gateway", "run"], env=env, cwd=MAIN, stdout=log,
+    proc = subprocess.Popen(command, env=env, cwd=env["HOME"], stdout=log,
                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
     try:
-        wait(lambda: proc.poll() is None and settled() or proc.poll() is not None, timeout,
+        wait(lambda: (proc.poll() is None and settled()) or proc.poll() is not None, timeout,
              "main's gateway to settle")
         time.sleep(2)
     finally:
@@ -236,4 +272,5 @@ if __name__ == "__main__":
     target = Path(sys.argv[1])
     wanted = sys.argv[3].split(",") if len(sys.argv) > 3 and sys.argv[2] == "--jobs" else ["bot-chat"]
     wanted = [f"room:{ROOM_ID}" if w == "room" else w for w in wanted]
-    print(json.dumps(run(target, wanted, ["Report: all quiet."] * 8, _all_ran), indent=2, default=str)[:4000])
+    done = run(target, wanted, ["Report: all quiet."] * 8, _all_ran, rewrite="--rewrite" in sys.argv)
+    print(json.dumps(done, indent=2, default=str)[:4000])
