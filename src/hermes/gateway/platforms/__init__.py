@@ -46,6 +46,14 @@ SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="matrix", label="Matrix", factory="hermes.gateway.platforms.matrix:create",
                  env_prefix="MATRIX", env=("MATRIX_ACCESS_TOKEN", "MATRIX_PASSWORD"), tier="medium",
                  home_env="MATRIX_HOME_ROOM", allowlist_silences_pairing=True),
+    PlatformSpec(name="teams", label="Microsoft Teams", factory="hermes.gateway.platforms.teams:create",
+                 env_prefix="TEAMS", env=("TEAMS_CLIENT_ID",), extra="teams", tier=""),
+    PlatformSpec(name="webhook", label="Webhook", factory="hermes.gateway.platforms.webhook:create",
+                 env_prefix="WEBHOOK", env=("WEBHOOK_ENABLED",), tier="minimal"),
+    PlatformSpec(name="msgraph_webhook", label="Microsoft Graph Webhook",
+                 factory="hermes.gateway.platforms.msgraph_webhook:create", env_prefix="MSGRAPH_WEBHOOK",
+                 env=("MSGRAPH_WEBHOOK_ENABLED", "MSGRAPH_WEBHOOK_CLIENT_STATE", "MSGRAPH_WEBHOOK_PORT",
+                      "MSGRAPH_WEBHOOK_ACCEPTED_RESOURCES", "MSGRAPH_WEBHOOK_ALLOWED_SOURCE_CIDRS"), tier=""),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
