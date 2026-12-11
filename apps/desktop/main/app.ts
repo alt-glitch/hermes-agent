@@ -361,7 +361,12 @@ export async function start(
           workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
         },
         {
-          ...runtimeHandlers(installer, () => void backends.get(backends.primary).retry()),
+          ...runtimeHandlers(
+            installer,
+            () => void backends.get(backends.primary).retry(),
+            () => locate()?.source === 'bundle',
+            log,
+          ),
           ...preferencesHandlers(preferences, snapshot => windows.broadcast('prefs.changed', snapshot)),
           ...editing.handlers(),
           ...powerHandlers(() => power),

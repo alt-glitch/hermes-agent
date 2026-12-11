@@ -157,12 +157,15 @@ export const workspaceRows = (d: () => Driver): Rows => {
       await d().send('terminal.dispose', { id: missing.id })
       // No folder asked: the default project directory from Settings (`project-dir.json`).
       await d().invoke('settings.set', { projectDir: p().root })
-      const project = await d().invoke<{ id: string; cwd: string }>('terminal.start', { cols: 80, rows: 24 })
-      expect(project.cwd).toBe(p().root)
+      const inProject = await d().invoke<{ id: string; cwd: string }>('terminal.start', {
+        cols: 80,
+        rows: 24,
+      })
+      expect(inProject.cwd).toBe(p().root)
       expect(JSON.parse(readFileSync(join(d().app.userData, 'project-dir.json'), 'utf8'))).toEqual({
         dir: p().root,
       })
-      await d().send('terminal.dispose', { id: project.id })
+      await d().send('terminal.dispose', { id: inProject.id })
       await d().invoke('settings.set', { projectDir: null })
     },
     'terminal.attach': async () => {

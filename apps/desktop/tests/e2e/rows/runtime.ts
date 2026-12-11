@@ -14,6 +14,9 @@ export const runtimeRows = (d: () => Driver): Rows => ({
   'runtime.install': async () => {
     // Covered by first-run.test.ts.
   },
+  'runtime.repair': async () => {
+    // Covered by first-run.test.ts.
+  },
   'runtime.changed': async () => {
     // Covered by first-run.test.ts.
   },
