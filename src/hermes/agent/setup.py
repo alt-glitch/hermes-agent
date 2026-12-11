@@ -120,6 +120,24 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
                  plugins, memory_notice=notice, providers=table)
 
 
+def resumed(setup: Setup, model: str | None, provider: str | None) -> Setup:
+    """*setup* for a resumed conversation: on the model and provider it ran on (`main` continues a
+    session on its own model, cdd0a26031), unless the caller named one; the configured route when the
+    stored one no longer resolves (logged)."""
+    options = setup.options
+    if options.model or options.provider or options.child is not None or not model \
+            or (model, provider or setup.route.provider) == (setup.route.model, setup.route.provider):
+        return setup
+    kept = replace(options, model=model, provider=provider)
+    try:
+        route = _route(setup.config, kept, setup.environ, AuthStore.at(setup.home.path).read(), setup.providers)
+    except RouteError as error:
+        log.warning("the session's own route (%s on %s) no longer resolves (%s); continuing on the configured one",
+                    model, provider, error)
+        return setup
+    return replace(setup, route=route, options=kept)
+
+
 def _explained(home: Home, error: RouteError) -> RouteError:
     """*error* naming the unloaded previous-API plugin its provider comes from, when one does: every surface
     (one-shot, REPL, gateway, desktop and terminal UI) shows the route error, so the reason reaches them all."""

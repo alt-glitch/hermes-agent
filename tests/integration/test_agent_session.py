@@ -431,3 +431,19 @@ def test_rewind_takes_back_what_there_is_or_through_a_message(tmp_path: Path) ->
                               (session.id,)).fetchall()
     assert bodies(log)[-1]["messages"][1:] == [{"role": "user", "content": "fresh"}]
     assert live == [("user", "fresh"), ("assistant", "again")]
+
+
+def test_a_resumed_session_keeps_the_model_it_ran_on(tmp_path: Path) -> None:
+    """`main` continues a session on its own model (cdd0a26031): the config's default changed since
+    does not move a resumed conversation; a model the caller names still wins."""
+    with provider(tmp_path, [{"text": "one"}, {"text": "two"}, {"text": "three"}]) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work", session_id="kept-model") as session:
+            session.run_turn("first")
+        config = home.path / "config.yaml"
+        config.write_text(config.read_text().replace("default: fake-model", "default: other-model"))
+        with Session.resume(home, "kept-model", environ=environ) as resumed:
+            resumed.run_turn("second")
+        with Session.resume(home, "kept-model", environ=environ,
+                            options=SessionOptions(model="named-model")) as named:
+            named.run_turn("third")
+    assert [body["model"] for body in bodies(log) if "tools" in body] == ["fake-model", "fake-model", "named-model"]

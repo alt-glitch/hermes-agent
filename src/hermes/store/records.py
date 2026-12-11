@@ -87,6 +87,7 @@ class StoredSession:
     tool_surface: str                  # the pinned tools[] document
     messages: tuple[MessageRecord, ...]
     started_at: float | None = None
+    provider: str | None = None        # `sessions.billing_provider`: the provider the conversation ran on
 
 
 @dataclass(frozen=True, slots=True)

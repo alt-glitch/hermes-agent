@@ -255,6 +255,7 @@ class Session:
         if stored is None:
             setup.store.db.close()
             raise SessionNotFound(sid)
+        setup = _open.resumed(setup, stored.model, stored.provider)
         if cwd is None:
             cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
         fresh = _open.surface(setup)
