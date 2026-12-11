@@ -42,9 +42,11 @@ def test_the_gateway_line_follows_a_real_gateway(tmp_path: Path) -> None:
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
         deadline = time.monotonic() + 30
-        while _status(env) != "  Gateway:      ✓ running":
+        # Up, and done writing its own state file (it may record that after the lock status reads).
+        while _status(env) != "  Gateway:      ✓ running" or not (home / "gateway_state.json").exists():
             assert gateway.poll() is None and time.monotonic() < deadline, "the gateway never came up"
             time.sleep(0.2)
+        time.sleep(0.5)
         before = _files(home)
         assert _status(env) == "  Gateway:      ✓ running"
         assert _files(home) == before, "status touched the gateway's lock files"
