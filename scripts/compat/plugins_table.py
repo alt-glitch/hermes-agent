@@ -177,11 +177,13 @@ def platforms_named(config: dict[str, Any]) -> set[str]:
 
 def rewrite_state(path: Path) -> str:
     """What this build does with the directory today."""
-    from hermes.plugins._discover import Origin, read
+    from hermes.plugins._discover import Origin, port_of, read
 
     found = read(path, Origin.USER)
     if found is None:
         return "not a plugin"
+    if found.previous_api and port_of(path.name) is not None:
+        return "loads (shipped port)"
     if found.previous_api:
         return "not loaded (previous API)"
     if found.problems:
@@ -245,7 +247,7 @@ def survey(fixtures: Path, official: set[str]) -> dict[str, Any]:
                 uses = profile_uses(plugin, primary, others, toolsets, platforms, memory, is_on)
                 for use in uses:
                     row["uses"][use] += 1
-                if state != "loads" and uses:
+                if not state.startswith("loads") and uses:
                     feature_loss[",".join(sorted(uses))] += 1
             data = profile / "plugin-data"
             for folder in data.glob("*") if data.is_dir() else []:
@@ -259,7 +261,7 @@ def survey(fixtures: Path, official: set[str]) -> dict[str, Any]:
                 (not primary)
                 or builtin_serves(primary)
                 or any(
-                    primary in p.providers and rewrite_state(profile / "plugins" / d) == "loads"
+                    primary in p.providers and rewrite_state(profile / "plugins" / d).startswith("loads")
                     for d, p in installed.items()
                 )
             )
