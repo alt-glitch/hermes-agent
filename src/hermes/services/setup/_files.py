@@ -43,11 +43,11 @@ class Files:
         self.store = ConfigStore(home)
         self.created = False
 
-    def apply(self, *changes: Change, tail: bool = True) -> None:
+    def apply(self, *changes: Change, whole: bool = True) -> None:
         """Write *changes* in order: the `config.yaml` ones of one call in one locked update (one save, as
-        `main` saves once after setting several keys), each `.env` one as it comes. `tail=False`: a write
-        that creates the file without `main`'s commented tail (its one-key writers, as the shared-metrics
-        answer, do not add it; its whole-config save does)."""
+        `main` saves once after setting several keys), each `.env` one as it comes. `whole=False`: `main`'s
+        one-key writer (the shared-metrics answer): no `_config_version` stamp and no commented tail on create
+        (`main`'s whole-config save adds both)."""
         edits: list[Callable[[Document], None]] = []
         stamp = routed = False
         for change in changes:
@@ -76,11 +76,11 @@ class Files:
                 case _:
                     assert_never(change)
         if edits or stamp:
-            self._config(edits, stamp=stamp, tail=tail)
+            self._config(edits, stamp=stamp, whole=whole)
         if routed:
             self._deactivate()
 
-    def _config(self, edits: list[Callable[[Document], None]], *, stamp: bool, tail: bool) -> None:
+    def _config(self, edits: list[Callable[[Document], None]], *, stamp: bool, whole: bool) -> None:
         """One locked update. A file this creates gets `_config_version` after the batch's keys (`main`
         writes a new file in its defaults' order, the version last)."""
         fresh = not self.store.config_path.exists()
@@ -90,11 +90,11 @@ class Files:
         def edit(doc: Document) -> None:
             for one in edits:
                 one(doc)
-            if stamp and "_config_version" not in doc.data:  # main stamps every file it saves
+            if stamp and whole and "_config_version" not in doc.data:  # main stamps every file it saves
                 doc.set(("_config_version",), CONFIG_VERSION)
 
         self.store.update(edit)
-        self.created = self.created or (tail and fresh and self.store.config_path.exists())
+        self.created = self.created or (whole and fresh and self.store.config_path.exists())
 
     def _route(self, route: SetRoute) -> Callable[[Document], None]:
         """`main`'s order: default, provider, base_url, api_mode (dropped when the runtime should detect it)."""

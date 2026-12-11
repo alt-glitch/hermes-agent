@@ -34,6 +34,7 @@ from hermes.services.setup.steps import (
     Picked,
     SignedIn,
     SignIn,
+    SignInFailed,
     Text,
     Typed,
     env_name,
@@ -238,7 +239,11 @@ def _elsewhere(ctx: Ctx, files: Files, slug: str) -> Flow[bool | None]:
     if command and _sign_in_built(slug):
         answer = yield from ask(SignIn(provider_id(slug), known.label, command), f"model.signin.{slug}")
         if isinstance(answer, SignedIn):
-            return (yield from _after_sign_in(ctx, files, known))
+            return (yield from after_sign_in(ctx, files, known))
+        if isinstance(answer, SignInFailed):
+            for line in answer.lines:
+                ctx.say(line)
+        ctx.say()
         return None
     what = {"custom": "A custom endpoint", "aux-config": "Auxiliary model settings"}.get(slug, known.label)
     ctx.say(f"Setting up {what} is not in this build of Hermes yet.")
@@ -253,7 +258,7 @@ def _plugin_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> 
     """A plugin's provider: its key (when it takes one) or its sign-in, then one of the models it
     declares. A sign-in is `hermes auth add <id>`'s (the plugin runs it); until it is stored here,
     say so and open the provider menu again."""
-    if known.flow == "plugin_signin" and not _signed_in(files, known.slug):
+    if known.flow == "plugin_signin" and not signed_in(files, known.slug):
         ctx.say(f"{known.label} signs in through its plugin.")
         ctx.say(f"Sign in with `hermes auth add {known.slug}`, then choose its model with `hermes model`.")
         yield from ask(Note(), f"model.elsewhere.{known.slug}")
@@ -274,7 +279,7 @@ def _plugin_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> 
     return True
 
 
-def _signed_in(files: Files, slug: str) -> bool:
+def signed_in(files: Files, slug: str) -> bool:
     from hermes.model import AuthStore
 
     snapshot = AuthStore.at(files.home).read()
@@ -282,12 +287,14 @@ def _signed_in(files: Files, slug: str) -> bool:
 
 
 def _sign_in_built(slug: str) -> bool:
-    """Whether the model layer's sign-in (plan model.md R3.3) is in this build for *slug*."""
-    del slug  # every sign-in names its command until the model layer's flow is merged
-    return False
+    """Whether the model layer has a sign-in for *slug* (plans/model.md "Sign in", settled)."""
+    from hermes.model import sign_in_providers
+
+    return slug in sign_in_providers()
 
 
-def _after_sign_in(ctx: Ctx, files: Files, known: Facts) -> Flow[bool]:
+def after_sign_in(ctx: Ctx, files: Files, known: Facts) -> Flow[bool]:
+    """After a sign-in: one of the provider's models, its route, the effort."""
     from hermes.model import models
 
     now = current.read(files.store, ctx.environ)

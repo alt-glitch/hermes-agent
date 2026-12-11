@@ -542,7 +542,12 @@ def render(scenario: Scenario, run: Run, home: Path) -> str:
 # scenario name -> why the rewrite differs from main there (REASONS.md row when a user can notice it)
 _SUMMARY = ("the Tool Availability Summary's rows follow this build's own tool checks: keyless web search "
             "is available here, image and video generation through OpenRouter are not (REASONS.md, setup)")
-KNOWN: dict[str, str] = {"first-blank-finish": _SUMMARY, "first-blank-walk": _SUMMARY}
+KNOWN: dict[str, str] = {
+    "first-blank-finish": _SUMMARY,
+    "first-blank-walk": _SUMMARY,
+    # main's Nous flow swallows the failed sign-in, so `--portal` then says "Portal setup complete." (REASONS.md)
+    "portal-offline": "a sign-in that did not complete is not followed by 'Portal setup complete.'",
+}
 # scenario name -> the part of `main`'s walk that another package builds and this build does not have yet;
 # the rewrite says so and goes on (the integration test drives those steps), so the record cannot match
 _GATEWAY = "messaging platform setup is the gateway lead's (`hermes gateway setup`); not in this build"
@@ -556,8 +561,6 @@ ELSEWHERE_STEPS: dict[str, str] = {
     "existing-quick": _TOOLS,
     "section-tools-esc": _TOOLS,
     "section-tts-esc": "the text-to-speech provider menu is the tools lead's; not in this build",
-    "first-portal-offline": _SIGNIN,
-    "portal-offline": _SIGNIN,
     "first-free-offline": _FREE,
     "first-free-offline-esc": _FREE,
 }

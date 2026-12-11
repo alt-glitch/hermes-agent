@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING, Protocol
 
 from hermes.services.setup import terminal
 from hermes.services.setup.flow import Ctx, Wizard
-from hermes.services.setup.steps import Line
+from hermes.services.setup.steps import Answer, Line, SignedIn, SignIn, SignInFailed
 from hermes.services.setup.wizard import CANCELLED, Request, model_only
 from hermes.services.setup.wizard import setup as setup_flow
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from hermes.core.home import Home
@@ -79,9 +79,39 @@ def setup(ctx: Invocation) -> int:
     interactive = _interactive() and not getattr(args, "non_interactive", False)
     wizard = start(ctx.home.path, ctx.environ, request_of(args), interactive=interactive,
                    reset=bool(getattr(args, "reset", False)))
-    return terminal.run(wizard).code
+    return terminal.run(wizard, terminal_sign_in(ctx.home.path, ctx.environ)).code
 
 
 def model(ctx: Invocation) -> int:
     """`hermes model`."""
-    return terminal.run(start(ctx.home.path, ctx.environ, Request.MODEL)).code
+    wizard = start(ctx.home.path, ctx.environ, Request.MODEL)
+    return terminal.run(wizard, terminal_sign_in(ctx.home.path, ctx.environ)).code
+
+
+def terminal_sign_in(home: Path, environ: Mapping[str, str]) -> Callable[[SignIn], Answer]:
+    """The model layer's sign-in run on this terminal (`hermes.model.sign_in`: it prints `main`'s lines and
+    stores the login as `main` does); a failure comes back in `main`'s words, naming the step's command."""
+
+    def run(ask: SignIn) -> Answer:
+        import getpass
+        from pathlib import Path
+
+        from hermes.model import AuthStore, SignInOptions, SignInSources, sign_in
+        from hermes.model.credentials.login import Console
+        from hermes.model.credentials.signin import failure_of
+
+        provider = str(ask.provider)
+        console = Console(say=lambda line: print(line, flush=True), ask=input, secret=getpass.getpass,
+                          environ=dict(environ))
+        sources = SignInSources(environ, home=home, user_home=Path(environ.get("HOME") or Path.home()))
+        try:
+            sign_in(provider, AuthStore.at(home), sources, console, SignInOptions())
+        except (KeyboardInterrupt, EOFError):
+            return SignInFailed(ask.provider, ("", "Login cancelled."))
+        except Exception as error:  # every failure a sign-in can meet is worded by failure_of
+            words = failure_of(error, provider, home.name).message
+            words = words.replace(f"`hermes auth add {provider}`", f"`{ask.command}`")
+            return SignInFailed(ask.provider, tuple(words.splitlines()))
+        return SignedIn(ask.provider)
+
+    return run

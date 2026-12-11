@@ -16,6 +16,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from hermes.core.endpoint import provider_id
 from hermes.services.setup import _model, current
 from hermes.services.setup._files import Files
 from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
@@ -27,6 +28,9 @@ from hermes.services.setup.steps import (
     Note,
     Outcome,
     Picked,
+    SignedIn,
+    SignIn,
+    SignInFailed,
     Skip,
     Text,
     Tone,
@@ -229,17 +233,27 @@ def _power(ctx: Ctx, files: Files, key: str) -> Flow[bool]:
         ctx.info("One subscription, 300+ models, plus the Tool Gateway:",
                  "  web search, image generation, TTS, browser automation.",
                  "Sign up: https://portal.nousresearch.com/manage-subscription", None)
-        return (yield from _nous_sign_in(ctx))
+        yield from nous(ctx, files)
+        return True  # main goes on to the defaults and the primer whether or not the sign-in completed
     yield from model_section(ctx, files)
     return True
 
 
-def _nous_sign_in(ctx: Ctx) -> Flow[bool]:
-    """The Nous Portal sign-in. Not in this build yet: say so, name the command, and go back."""
-    ctx.warning("Signing in to Nous Portal is not in this build of Hermes yet.")
-    ctx.info("Sign in with `hermes auth add nous`, then choose a model with `hermes model`.", None)
-    yield from ask(Note(), "portal.elsewhere")
-    return False
+def nous(ctx: Ctx, files: Files) -> Flow[bool]:
+    """`main`'s Nous Portal step: sign in unless signed in already, then a Nous model. False when the
+    sign-in did not complete (its words and the retry command are said)."""
+    if not _model.signed_in(files, "nous"):
+        ctx.say("Not logged into Nous Portal. Starting login...")
+        ctx.say()
+        answer = yield from ask(SignIn(provider_id("nous"), "Nous Portal", "hermes portal"), "signin.nous")
+        if not isinstance(answer, SignedIn):
+            if isinstance(answer, SignInFailed):
+                ctx.say()
+                for line in answer.lines:
+                    ctx.say(line)
+            ctx.say("Sign-in did not complete; run `hermes portal` to try again.")
+            return False
+    return (yield from _model.after_sign_in(ctx, files, _model.facts("nous")))
 
 
 def recommended_defaults(ctx: Ctx, files: Files) -> None:
@@ -517,7 +531,7 @@ _OFFER = "\n".join((
 def _save_sharing(files: Files, share: bool) -> None:
     files.apply(SetValue(("telemetry", "shared_metrics", "enabled"), share, always=True),
                 SetValue(("telemetry", "shared_metrics", "send"), share, always=True),
-                SetValue(("telemetry", "shared_metrics", "offer_version"), 2, always=True), tail=False)
+                SetValue(("telemetry", "shared_metrics", "offer_version"), 2, always=True), whole=False)
 
 
 def telemetry_section(ctx: Ctx, files: Files) -> Flow[None]:
@@ -699,9 +713,10 @@ def portal(ctx: Ctx, files: Files) -> Flow[None]:
              "    web search, image generation, TTS, browser automation",
              "    — all routed through your Nous Portal sub.", None,
              "  Sign up: https://portal.nousresearch.com/manage-subscription", None)
-    signed = yield from _nous_sign_in(ctx)
-    if not signed:
-        return
+    if (yield from nous(ctx, files)):
+        ctx.say()
+        ctx.success("Portal setup complete.")
+        ctx.info("  Run `hermes portal info` to inspect routing.", "  Run `hermes` to start chatting.")
     yield from offer_sharing(ctx, files)
 
 

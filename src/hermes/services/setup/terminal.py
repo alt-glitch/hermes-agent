@@ -54,11 +54,16 @@ _COLORS = {
 }
 
 
-def run(wizard: Wizard, *, write: Callable[[str], object] = sys.stdout.write) -> Done:
-    """Drive *wizard* to its end on this terminal."""
+def run(wizard: Wizard, sign_in: Callable[[SignIn], Answer] | None = None, *,
+        write: Callable[[str], object] = sys.stdout.write) -> Done:
+    """Drive *wizard* to its end on this terminal; *sign_in* runs a `SignIn` step on it (it prints the
+    sign-in's own lines and answers `SignedIn` or `SignInFailed`)."""
     step = wizard.now
     while isinstance(step, Step):
         show(step.said, write)
+        if isinstance(step.ask, SignIn) and sign_in is not None:
+            step = wizard.answer(sign_in(step.ask))
+            continue
         step = wizard.answer(answer(step))
     show(step.said, write)
     return step
@@ -171,6 +176,5 @@ def _drain_sequence(fd: int) -> None:
 
 
 def _sign_in(ask: SignIn) -> Answer:
-    """Signing in is the model layer's (plan model.md R3.3); until its flow lands in this build, the step
-    fails with words that name the command, and the flow goes back to its menu."""
-    return SignInFailed(ask.provider, (f"Signing in to {ask.label} is not in this build of Hermes yet.",))
+    """A driver given no sign-in runner: the step fails with words that name the command."""
+    return SignInFailed(ask.provider, (f"Sign in with `{ask.command}`.",))
