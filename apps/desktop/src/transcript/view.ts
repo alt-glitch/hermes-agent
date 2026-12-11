@@ -1,137 +1,250 @@
 /**
- * Views derived from a transcript. Nothing here is stored: the transcript is the one copy,
- * and every list the UI draws (the thread, the sidebar preview, the open cards) is a
- * function of it.
+ * Views derived from a transcript. Nothing here is stored: the transcript is the one copy, and
+ * every list the UI draws is a function of it, so two paths that delivered the same facts draw
+ * the same screen.
  */
 
 import type {
-  JsonValue,
-  MessageKey,
   Message,
-  Part,
-  RequestEntry,
-  StoredRow,
+  MessageId,
+  Prompt,
+  QueuedInput,
+  Session,
+  ToolCallId,
+  ToolResultPart,
+} from '@hermes/wire'
+
+import { messageOf, nextPage, placedIds, requestOf } from './order'
+import type {
+  AssistantRow,
+  AttachmentView,
+  Extra,
+  Paging,
+  PendingPrompt,
+  Placed,
+  Row,
+  RowKey,
+  Status,
+  ToolView,
   Transcript,
-  TurnMessage,
+  UserRow,
 } from './types'
 
-export type ViewMessage =
-  | {
-      readonly kind: 'prompt'
-      readonly key: MessageKey
-      readonly text: string
-      readonly attachments: Extract<Part, { kind: 'attachment' }>['attachment'][]
-      readonly pending: boolean
-    }
-  | {
-      readonly kind: 'turn'
-      readonly key: MessageKey
-      readonly parts: readonly Part[]
-      readonly streaming: boolean
-    }
-  | {
-      readonly kind: 'notice'
-      readonly key: MessageKey
-      readonly tone: 'info' | 'error'
-      readonly text: string
-    }
+const textOf = (message: Message, kind: 'text' | 'reasoning'): string =>
+  message.parts.map(part => (part.kind === kind ? part.text : '')).join('')
 
-/** The parts of a turn: live parts while it streams, else its stored rows in row order. */
-export const turnParts = (turn: TurnMessage): Part[] => {
-  if (turn.phase === 'live') {
-    return [...turn.live.entries()]
-      .toSorted(([a], [b]) => a - b)
-      .map(([, part]) => (part.kind === 'tool' ? part : { kind: part.kind, text: part.body.text }))
-      .filter(part => part.kind === 'tool' || part.text.length > 0)
-  }
-  return partsFromRows([...turn.rows.values()])
-}
+const userFromMessage = (message: Message): UserRow => ({
+  kind: 'user',
+  key: message.id,
+  text: textOf(message, 'text'),
+  attachments: message.parts.flatMap(part =>
+    part.kind === 'attachment' ? [{ id: part.attachment, name: part.name, mime: part.mime }] : [],
+  ),
+  pending: false,
+})
 
-/** Rows to parts. A tool row answers the latest unanswered call with its id within the turn. */
-export const partsFromRows = (rows: readonly StoredRow[]): Part[] => {
-  const parts: Part[] = []
-  for (const row of rows.toSorted((a, b) => a.rowId - b.rowId)) {
-    if (row.role !== 'tool') {
-      parts.push(...row.parts)
-      continue
-    }
-    let answered = false
-    for (let i = parts.length - 1; i >= 0 && !answered; i--) {
-      const part = parts[i]
-      if (part?.kind !== 'tool' || part.callId !== row.answers || part.result !== null) continue
-      parts[i] = { ...part, status: 'done', result: resultOf(row) }
-      answered = true
-    }
-  }
-  return parts
-}
+const userFromPending = (prompt: PendingPrompt): UserRow => ({
+  kind: 'user',
+  key: prompt.request,
+  text: prompt.text,
+  attachments: prompt.attachments.map((a): AttachmentView => ({ id: a.id, name: a.name, mime: a.mime })),
+  pending: true,
+})
 
-const resultOf = (row: StoredRow): JsonValue => {
-  const texts = row.parts.flatMap(part => (part.kind === 'text' ? [part.text] : []))
-  return texts.join('')
-}
-
-const sortKey = (message: Message): readonly [number, number] =>
-  message.kind === 'notice' ? [Infinity, message.arrival] : [message.rowId ?? Infinity, message.arrival]
-
-/** The thread in display order: stored rows by row id, then live and local ones by arrival. */
-export const orderedMessages = (t: Transcript): Message[] => {
-  const notices = new Map<MessageKey, Message[]>()
-  const loose: Message[] = []
-  const main: Message[] = []
-  for (const message of t.messages.values()) {
-    if (message.kind !== 'notice') {
-      main.push(message)
-      continue
-    }
-    if (message.anchor === null) {
-      loose.push(message)
-      continue
-    }
-    if (!t.messages.has(message.anchor)) continue
-    notices.set(message.anchor, [...(notices.get(message.anchor) ?? []), message])
-  }
-  const all = [...main, ...loose].toSorted((a, b) => {
-    const [ra, aa] = sortKey(a)
-    const [rb, ab] = sortKey(b)
-    return ra === rb ? aa - ab : ra - rb
-  })
-  const out: Message[] = []
-  for (const message of all) {
-    out.push(message)
-    const attached = notices.get(message.key)
-    if (attached !== undefined) out.push(...attached.toSorted((a, b) => sortKey(a)[1] - sortKey(b)[1]))
-  }
-  return out
-}
-
-/** The thread as drawn. A finished turn that produced nothing draws nothing. */
-export const viewMessages = (t: Transcript): ViewMessage[] =>
-  orderedMessages(t).flatMap((message): ViewMessage[] => {
-    switch (message.kind) {
-      case 'prompt':
-        return [
-          {
-            kind: 'prompt',
-            key: message.key,
-            text: message.text,
-            attachments: [...message.attachments],
-            pending: message.state === 'pending',
-          },
-        ]
-      case 'turn': {
-        const parts = turnParts(message)
-        const streaming = message.phase === 'live'
-        return parts.length === 0 && !streaming ? [] : [{ kind: 'turn', key: message.key, parts, streaming }]
+/** Each tool result row answers the newest call with its id before it, within one run. */
+const toolResults = (t: Transcript): ReadonlyMap<string, ToolResultPart> => {
+  const results = new Map<string, ToolResultPart>()
+  for (const run of t.runs) {
+    const latest = new Map<ToolCallId, string>()
+    for (const id of run.ids) {
+      for (const part of t.stored.get(id)?.parts ?? []) {
+        if (part.kind === 'tool_call') latest.set(part.call, `${id}/${part.call}`)
+        const key = part.kind === 'tool_result' ? latest.get(part.call) : undefined
+        if (part.kind === 'tool_result' && key !== undefined && !results.has(key)) results.set(key, part)
       }
-      case 'notice':
-        return [{ kind: 'notice', key: message.key, tone: message.tone, text: message.text }]
+    }
+  }
+  return results
+}
+
+/** Messages of the running turn: its tool calls without a result are still running. */
+const liveMessages = (t: Transcript): ReadonlySet<MessageId> => {
+  const turn = t.turn
+  if (turn === null) return new Set()
+  const ids = new Set<MessageId>(turn.tools.map(tool => tool.message))
+  for (const [id, of] of t.turnOf) if (of === turn.id) ids.add(id)
+  for (const run of t.runs) {
+    const from = run.ids.indexOf(messageOf(turn.request))
+    if (from >= 0) for (const id of run.ids.slice(from)) ids.add(id)
+  }
+  return ids
+}
+
+interface Context {
+  readonly t: Transcript
+  readonly placed: ReadonlySet<MessageId>
+  readonly results: ReadonlyMap<string, ToolResultPart>
+  readonly live: ReadonlySet<MessageId>
+}
+
+const toolsOf = (c: Context, message: MessageId, stored: Message | undefined): ToolView[] => {
+  const liveTools = c.t.turn?.tools.filter(tool => tool.message === message) ?? []
+  const calls = (stored?.parts ?? []).flatMap(part =>
+    part.kind === 'tool_call' ? [{ call: part.call, name: part.name, arguments: part.arguments }] : [],
+  )
+  for (const tool of liveTools) if (!calls.some(call => call.call === tool.call)) calls.push(tool)
+  return calls.map(call => {
+    const key = `${message}/${call.call}`
+    const result = c.results.get(key)
+    const live = liveTools.findLast(tool => tool.call === call.call)
+    const status =
+      result !== undefined
+        ? result.is_error
+          ? 'error'
+          : 'done'
+        : (live?.status ?? (c.live.has(message) ? 'running' : 'cancelled'))
+    return {
+      key,
+      call: call.call,
+      name: call.name,
+      arguments: call.arguments,
+      status,
+      progress: status === 'running' ? (live?.progress ?? '') : '',
+      result: result?.content ?? null,
     }
   })
+}
 
-/** Cards to show: one per open request, never one that was answered or withdrawn (T12). */
-export const openRequests = (t: Transcript): RequestEntry[] =>
-  [...t.requests.values()].filter(entry => entry.state === 'open' || entry.state === 'answering')
+const assistantFromMessage = (c: Context, message: Message): AssistantRow => ({
+  kind: 'assistant',
+  key: message.id,
+  reasoning: textOf(message, 'reasoning'),
+  text: textOf(message, 'text'),
+  tools: toolsOf(c, message.id, message),
+  state: 'stored',
+})
 
-/** Busy is the backend's run status, nothing else (T8). */
-export const isBusy = (t: Transcript): boolean => t.status.running
+const storedRow = (c: Context, id: MessageId): Row | null => {
+  const message = c.t.stored.get(id)
+  if (message === undefined) {
+    // Placed by a reset but not read yet: what this client already drew for it, if anything.
+    const extra = c.t.extras.get(id)
+    if (extra !== undefined) return extraRow(c, extra.row)
+    const pending = c.t.pending.get(requestOf(id))
+    return pending === undefined ? null : userFromPending(pending)
+  }
+  if (message.role === 'user') return userFromMessage(message)
+  if (message.role === 'assistant') return assistantFromMessage(c, message)
+  return null
+}
+
+const extraRow = (c: Context, row: Extra): Row => {
+  switch (row.kind) {
+    case 'streaming':
+    case 'unsaved': {
+      // Stored but not yet placed (a page that touched no run): its stored body, in this place.
+      const stored = c.t.stored.get(row.key)
+      if (stored !== undefined) return assistantFromMessage(c, stored)
+      return {
+        kind: 'assistant',
+        key: row.key,
+        reasoning: row.kind === 'streaming' ? row.reasoning.text : row.reasoning,
+        text: row.kind === 'streaming' ? row.text.text : row.text,
+        tools: toolsOf(c, row.key, undefined),
+        state: row.kind,
+      }
+    }
+    case 'turn-end':
+      return { kind: 'turn-end', key: row.key, turn: row.turn, outcome: row.outcome, error: row.error }
+    case 'notice':
+      return { kind: 'notice', key: row.key, origin: row.origin, level: row.level, text: row.text }
+  }
+}
+
+/** Extras by the row they follow, in creation order. An extra whose message is placed shows there. */
+export const childrenOf = (
+  t: Transcript,
+  placed: ReadonlySet<MessageId>,
+): ReadonlyMap<RowKey | null, readonly Placed[]> => {
+  const children = new Map<RowKey | null, Placed[]>()
+  for (const entry of t.extras.values()) {
+    if (placed.has(entry.row.key as MessageId)) continue
+    const list = children.get(entry.after) ?? []
+    list.push(entry)
+    children.set(entry.after, list)
+  }
+  for (const list of children.values()) list.sort((a, b) => a.order - b.order)
+  return children
+}
+
+interface Walked {
+  readonly rows: readonly Row[]
+  /** Every placed message (shown or not yet read) and extra, in order: the possible anchors. */
+  readonly anchors: readonly RowKey[]
+}
+
+const pendingTail = (t: Transcript, placed: ReadonlySet<MessageId>): UserRow[] =>
+  [...t.pending.values()]
+    .filter(
+      p =>
+        !placed.has(messageOf(p.request)) &&
+        !t.queue.some(q => q.request === p.request) &&
+        t.turn?.request !== p.request,
+    )
+    .toSorted((a, b) => a.order - b.order)
+    .map(userFromPending)
+
+const walk = (t: Transcript): Walked => {
+  const placed = placedIds(t.runs)
+  const c: Context = { t, placed, results: toolResults(t), live: liveMessages(t) }
+  const children = childrenOf(t, placed)
+  const rows: Row[] = []
+  const anchors: RowKey[] = []
+  const visit = (key: RowKey | null): void => {
+    for (const entry of children.get(key) ?? []) {
+      rows.push(extraRow(c, entry.row))
+      anchors.push(entry.row.key)
+      visit(entry.row.key)
+    }
+  }
+  if (t.runs[0]?.start === true) visit(null)
+  t.runs.forEach((run, r) => {
+    const first = run.ids[0]
+    if (r > 0 && first !== undefined) rows.push({ kind: 'gap', key: `gap:${first}`, before: first })
+    for (const id of run.ids) {
+      const row = storedRow(c, id)
+      if (row !== null) rows.push(row)
+      anchors.push(id)
+      visit(id)
+    }
+  })
+  rows.push(...pendingTail(t, placed))
+  return { rows, anchors }
+}
+
+/** The thread in display order: user and assistant messages, turn ends, notices, gaps. */
+export const thread = (t: Transcript): readonly Row[] => walk(t).rows
+
+/** Placed messages (read or not) and extras in display order: the rows others can follow. */
+export const anchors = (t: Transcript): readonly RowKey[] => walk(t).anchors
+
+/** Open questions as cards: the backend's open set, never one already settled (T12). */
+export const prompts = (t: Transcript): readonly Prompt[] => t.prompts
+
+export const status = (t: Transcript): Status => ({
+  running: t.turn !== null,
+  turn: t.turn?.id ?? null,
+  request: t.turn?.request ?? null,
+  phase: t.turn?.phase ?? null,
+  stopping: t.turn?.stopping ?? false,
+  startedAt: t.turn?.startedAt ?? null,
+})
+
+export const queue = (t: Transcript): readonly QueuedInput[] => t.queue
+
+export const paging = (t: Transcript): Paging => ({
+  older: t.runs[0]?.start !== true,
+  next: nextPage(t.runs, id => t.stored.has(id)),
+})
+
+export const header = (t: Transcript): Session | null => t.header
