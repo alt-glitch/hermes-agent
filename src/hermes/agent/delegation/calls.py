@@ -125,7 +125,8 @@ class Delegations:
     def route(self) -> ChildRoute:
         """Where this call's children talk to (`routing`). Raises `Unroutable`."""
         family = self.family
-        return child_route(section(family.config), family.route, family.config.data, family.environ, family.home)
+        return child_route(section(family.config), family.route, family.config.data, family.environ, family.home,
+                           family.providers)
 
     def _charge(self, n: int) -> str | None:
         """A one-shot run's total children are capped (`delegation.oneshot_max_children`, 0 = no cap)."""

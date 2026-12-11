@@ -176,7 +176,7 @@ class Session:
         child = setup.options.child
         self._delegations = Delegations(
             Family(setup.home, setup.environ, setup.config, setup.route, setup.options, cwd, session_id,
-                   child.depth if child else 0, setup.packages, self._fired, setup.memory), setup.store.db,
+                   child.depth if child else 0, setup.packages, self._fired, setup.memory, setup.providers), setup.store.db,
             self._completion_ready)
         self._tools = replace(self._tools, delegate=self._delegations.handle)
         self._snapshots = None if child else Snapshots.of(
