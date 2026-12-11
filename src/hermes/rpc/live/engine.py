@@ -136,11 +136,8 @@ class AgentEngine:
             opened, created = self._session(job.session, job.create)
             if created:
                 _previous_api_notice(self.home, host)
-            relay = _Relay(self.catalog, job, host, opened.session, created)
-
-            def stop() -> None:
-                opened.session.interrupt(job.cancel.reason or "interrupted")
-
+            stop = _Stop(job, opened.session)
+            relay = _Relay(self.catalog, job, host, opened.session, created, stop)
             # `Session.redirect` is asked of the agent lead (plans/agent.md, "Asked by gateway"); a
             # session without it is interrupted and the message runs next, as before.
             redirect = getattr(opened.session, "redirect", None)
@@ -325,6 +322,22 @@ def _previous_api_notice(home: Home, host: Host) -> None:
         host.notice("warning", note)
 
 
+class _Stop:
+    """Hands the job's stop to the agent's turn. `Session.interrupt` reaches only a turn whose cancel
+    `run_turn` has made; a stop acknowledged earlier (while the session opened, or inside `run_turn`
+    before that) would be lost, and the turn would ask the model and store its answer. So it is
+    called on the job's cancel and again at each of the turn's events until it lands: the first of
+    them (the user row stored) comes after the turn's cancel exists and before the model is asked."""
+
+    def __init__(self, job: Job, session: Session) -> None:
+        self.job, self.session = job, session
+        self.landed = False
+
+    def __call__(self) -> None:
+        if self.job.cancel.is_set and not self.landed:
+            self.landed = self.session.interrupt(self.job.cancel.reason or "interrupted")
+
+
 class _Relay:
     """One turn's agent events told to the host, in order (the session serializes its sink).
 
@@ -334,8 +347,10 @@ class _Relay:
     pushed steer.
     """
 
-    def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool) -> None:
+    def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool,
+                 stop: Callable[[], None]) -> None:
         self.catalog, self.job, self.host, self.session, self.created = catalog, job, host, session, created
+        self.stop = stop
         self.began = False
         self.streaming: MessageId | None = None      # the reply being requested and streamed
         self.callers: dict[str, MessageId] = {}       # tool call id -> the assistant message that made it
@@ -346,6 +361,7 @@ class _Relay:
         self.asked = time.monotonic()                 # when the current model request went out
 
     def __call__(self, event: Event) -> None:
+        self.stop()  # a stop acknowledged before the agent's turn began lands now (`_Stop`)
         match event:
             case MessageStarted(uid):
                 self.asked = time.monotonic()
