@@ -20,6 +20,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.background import Lost, Signalled, from_receipt
+from hermes.core.units import EpochSeconds
 from hermes.tools.exec.processes import recover
 
 
@@ -64,7 +65,8 @@ def test_a_dead_owners_processes_each_reach_one_end(rows: list[tuple[str, str, b
             receipt = results / f"{ident}.json"
             if settles or finished_before:
                 data = json.loads(receipt.read_text())
-                state = from_receipt(data["exit_code"], data["completion_reason"], data["termination_source"], 0.0)
+                state = from_receipt(data["exit_code"], data["completion_reason"], data["termination_source"],
+                                     EpochSeconds(0.0))
                 expected = Signalled if finished_before else Lost
                 assert isinstance(state, expected)
                 if isinstance(state, Lost):

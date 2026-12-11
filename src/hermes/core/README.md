@@ -30,7 +30,7 @@ readers of `hermes.store` it is counted by `scripts/lint/py_types.py` (`brand_ca
 
 | Type (module) | Made by | Prevents |
 |---|---|---|
-| `SessionId`, `MessageUid`, `TurnId` (`ids`) | `session_id(text)`, `message_uid(text)`, `turn_id(text)`; `new_session_id(now)`, `new_local_session_id()` | one id passed for another; an id holding `/`, `..`, whitespace or a control character reaching a file name or a log line |
+| `SessionId`, `MessageUid`, `TurnId` (`ids`) | `session_id(text)`, `message_uid(text)`, `turn_id(text)`; `new_session_id(now)`, `new_local_session_id()`; `stored_session_id(text)` (an id `main` or a client already stored: printable, any form; for lookups, never for minting or file names) | one id passed for another; an id holding `/`, `..`, whitespace or a control character reaching a file name or a log line |
 | `MessageId` (`ids`) | `message_id(n)` | a row id that is a bool, zero or negative |
 | `ToolCallId` (`ids`) | `tool_call_id(text)` | a call id confused with a session or message id; an empty id pairing every result |
 | `ProviderId`, `ModelId` (`ids`) | `endpoint.provider_id(text)` (folds aliases), `model_id(text)` | `"OpenRouter "` and `openrouter` as two providers; a provider name sent as a model |

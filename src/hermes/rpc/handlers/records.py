@@ -22,12 +22,22 @@ if TYPE_CHECKING:
     from hermes.store.catalog import SessionRow, StoredMessage
 
 
+def session_ref(text: str) -> SessionId:
+    """A session id the store gave (the file is the authority for its ids), as the wire names it."""
+    return SessionId(text)
+
+
+def message_ref(stored: str) -> MessageId:
+    """A stored message's uid, as the wire names the message."""
+    return MessageId(stored)
+
+
 def session_of(row: SessionRow) -> Session:
     return Session(
-        id=SessionId(row.id), title=row.title, source=row.source, model=row.model, provider=row.provider,
+        id=session_ref(row.id), title=row.title, source=row.source, model=row.model, provider=row.provider,
         started_at=row.started_at, last_active_at=row.last_active_at, message_count=row.message_count,
         preview=row.preview, pinned=row.pinned, archived=row.archived,
-        parent=SessionId(row.parent) if row.parent else None, cwd=row.cwd, ended=row.ended,
+        parent=session_ref(row.parent) if row.parent else None, cwd=row.cwd, ended=row.ended,
         system_prompt_chars=row.system_prompt_chars,
         usage=Usage(input_tokens=row.input_tokens, output_tokens=row.output_tokens,
                     cache_read_tokens=row.cache_read_tokens, reasoning_tokens=row.reasoning_tokens,
@@ -36,7 +46,7 @@ def session_of(row: SessionRow) -> Session:
 
 def message_of(row: StoredMessage) -> Message:
     role = row.role if row.role in ("user", "assistant", "tool", "system") else "system"
-    return Message(id=MessageId(row.uid), role=role, parts=parts_of(row), created_at=row.timestamp,
+    return Message(id=message_ref(row.uid), role=role, parts=parts_of(row), created_at=row.timestamp,
                    display_kind=row.display_kind)
 
 

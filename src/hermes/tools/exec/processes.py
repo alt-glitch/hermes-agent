@@ -19,7 +19,6 @@ import os
 import select
 import threading
 import time
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,10 +40,12 @@ from hermes.core.background import (
     completion_reason,
     ended,
     exit_code,
+    new_proc_id,
+    proc_id,
     termination_source,
 )
 from hermes.core.proc import ProcessId
-from hermes.core.units import EpochSeconds
+from hermes.core.units import EpochSeconds, epoch_seconds
 from hermes.tools.exec.backends.contract import Backend, BackendError, Job
 from hermes.tools.exec.completion import Completion, Notice
 
@@ -147,7 +148,7 @@ class Processes:
     def start(self, backend: Backend, script: str, launch: Launch) -> Proc:
         """Start *script* in the background. Raises `OSError` or `BackendError` when it cannot."""
         job = backend.start(script, cwd=launch.cwd, pty=launch.pty)
-        proc = Proc(ProcId(f"proc_{uuid.uuid4().hex[:12]}"), launch, job, self.owner, backend.name)
+        proc = Proc(new_proc_id(), launch, job, self.owner, backend.name)
         proc.completion.subscribe(lambda outcome: self._finished(proc, outcome))
         with self._lock:
             self._procs[proc.id] = proc
@@ -172,8 +173,8 @@ class Processes:
                       off=proc.watch_why if launch.watch and proc.watch_off else None)
         return Process(id=proc.id, command=self.redact_command(launch.command), cwd=launch.cwd, backend=proc.backend,
                        pty=launch.pty, started_by=StartedBy(session=proc.owner, turn=proc.turn),
-                       started_at=EpochSeconds(proc.started), notify=proc.notify, heartbeat_s=launch.heartbeat,
-                       persist=launch.persist, state=finished or Running(since=EpochSeconds(proc.started)),
+                       started_at=epoch_seconds(proc.started), notify=proc.notify, heartbeat_s=launch.heartbeat,
+                       persist=launch.persist, state=finished or Running(since=epoch_seconds(proc.started)),
                        output=Output(seen=seen, kept=len(held), tail=tail, tail_cut=cut, truncated=seen > len(held),
                                      receipt=receipt), watch=watch)
 
@@ -221,7 +222,7 @@ class Processes:
             try:
                 self._read(proc)
             except (BackendError, OSError):
-                self._publish(proc, Lost(cause="backend_gone", at=EpochSeconds(time.time())))
+                self._publish(proc, Lost(cause="backend_gone", at=_now()))
                 return proc.completion.get()
             code = proc.job.poll()
             if code is None or proc.killing:
@@ -229,7 +230,7 @@ class Processes:
             now = time.monotonic()
             proc.exited_seen = proc.exited_seen or now
             if proc.eof or now - proc.exited_seen > _LINGER_S:
-                self._publish(proc, ended(code, time.time()))
+                self._publish(proc, ended(code, _now()))
         return proc.completion.get()
 
     def _read(self, proc: Proc) -> None:
@@ -273,7 +274,7 @@ class Processes:
                 return [m.pid for m in _survivors(proc)] or ([proc.job.pid] if proc.job.pid else [])
             with contextlib.suppress(BackendError, OSError):
                 self._read(proc)
-            self._publish(proc, Signalled(signal=15, code=-15, stopped_by=stopped_by, at=EpochSeconds(time.time())))
+            self._publish(proc, Signalled(signal=15, code=-15, stopped_by=stopped_by, at=_now()))
         return None
 
     def close(self) -> None:
@@ -461,16 +462,19 @@ def recover(home: Path) -> list[ProcId]:
     unless a receipt already says how it ended. Entries of a live owner, and processes still running (a `persist`
     job, an orphan), are left for their owner or the next look. Returns the ids settled. Idempotent."""
     me = os.getpid()
-    settled: list[dict[str, Any]] = []
+    settled: list[dict[str, object]] = []
 
     def gone(pid: object) -> bool:
         return isinstance(pid, int) and 0 < pid < 2**31 and pid != me and ProcessId.read(pid) is None
 
-    def change(current: Any) -> list[Any]:
-        rows = current if isinstance(current, list) else []
-        kept: list[Any] = []
+    def change(current: object) -> list[object]:
+        rows: list[object] = current if isinstance(current, list) else []
+        kept: list[object] = []
         for row in rows:
-            (settled if _abandoned(row, gone) else kept).append(row)
+            if isinstance(row, dict) and _abandoned(row, gone):
+                settled.append(row)
+            else:
+                kept.append(row)
         return kept
     with contextlib.suppress(OSError, fs.CorruptFile, fs.LockTimeout):
         fs.update_json(home / "processes.json", change, default=list)
@@ -479,26 +483,28 @@ def recover(home: Path) -> list[ProcId]:
         target = directory / f"{row['session_id']}.json"
         if target.exists():
             continue
-        state = Lost(cause="owner_died", at=EpochSeconds(time.time()))
-        record = {key: row.get(key) for key in ("command", "cwd", "task_id", "owner_task_id", "session_key",
-                                                 "parent_session_id", "started_at")}
+        state = Lost(cause="owner_died", at=_now())
+        fields = ("command", "cwd", "task_id", "owner_task_id", "session_key", "parent_session_id", "started_at")
+        record: dict[str, object] = {key: row.get(key) for key in fields}
         record.update(id=row["session_id"], exit_code=exit_code(state), completion_reason=completion_reason(state),
                       termination_source=termination_source(state),
                       notify_on_complete=bool(row.get("notify_on_complete")), output="")
         with contextlib.suppress(OSError):
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             fs.write_secret(target, fs_json(record))
-    return [ProcId(str(row["session_id"])) for row in settled]
+    return [proc_id(str(row["session_id"])) for row in settled]
 
 
-def _abandoned(row: Any, gone: Callable[[object], bool]) -> bool:
+def _abandoned(row: dict[str, object], gone: Callable[[object], bool]) -> bool:
     """A `processes.json` entry whose owner is gone and whose process is gone, or ran in the owner's sandbox."""
-    if not isinstance(row, dict):
-        return False
     ident = row.get("session_id")
     if not (isinstance(ident, str) and ident.startswith("proc_") and gone(row.get("owner_pid"))):
         return False
     return row.get("pid_scope", "host") != "host" or gone(row.get("pid"))
+
+
+def _now() -> EpochSeconds:
+    return epoch_seconds(time.time())
 
 
 def fs_json(value: Any) -> str:

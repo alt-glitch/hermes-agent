@@ -20,6 +20,8 @@ There is no timed-out state: `main` puts no deadline on a background process, an
 declared. A start that fails is the tool call's error; no process exists for it.
 """
 
+import re
+import secrets
 from dataclasses import dataclass
 from typing import Final, Literal, NewType
 
@@ -27,6 +29,20 @@ from hermes.core.units import EpochSeconds
 
 ProcId = NewType("ProcId", str)
 """`proc_` and 12 hex digits: `main`'s form, kept because it is in `processes.json`, receipts and the model's text."""
+
+_PROC_ID: Final = re.compile(r"proc_[0-9a-f]{12}")
+
+
+def new_proc_id() -> ProcId:
+    return ProcId(f"proc_{secrets.token_hex(6)}")
+
+
+def proc_id(text: str) -> ProcId:
+    """A process id read from a file this build or `main` wrote; ValueError for anything else."""
+    if not _PROC_ID.fullmatch(text):
+        raise ValueError(f"not a process id: {text!r}")
+    return ProcId(text)
+
 
 type StopSource = Literal["model", "user", "session_close", "shutdown"]
 type LostCause = Literal["backend_gone", "owner_died"]
@@ -171,9 +187,8 @@ def termination_source(state: Finished) -> str:
             return ""
 
 
-def from_receipt(code: int, reason: str, source: str, at: float) -> Finished:
+def from_receipt(code: int, reason: str, source: str, when: EpochSeconds) -> Finished:
     """A finished state from a saved result (this build's or `main`'s receipt fields)."""
-    when = EpochSeconds(at)
     if reason == "lost":
         return Lost(cause="owner_died" if source == "owner_died" else "backend_gone", at=when)
     if reason == "killed":
@@ -184,9 +199,8 @@ def from_receipt(code: int, reason: str, source: str, at: float) -> Finished:
     return Exited(code=code, at=when)
 
 
-def ended(code: int, at: float) -> Exited | Signalled:
+def ended(code: int, when: EpochSeconds) -> Exited | Signalled:
     """What an exit status the backend reported means: a negative one is a signal (`Popen`'s convention)."""
-    when = EpochSeconds(at)
     return Signalled(signal=-code, code=code, stopped_by=None, at=when) if code < 0 else Exited(code=code, at=when)
 
 
