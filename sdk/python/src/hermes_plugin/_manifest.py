@@ -169,16 +169,25 @@ class Platform:
 
 @dataclass(frozen=True, slots=True)
 class ModelProvider:
-    """A model provider as data: an endpoint speaking one of Hermes' wires (`chat`, `anthropic`,
-    `responses`), keyed by `key_env`."""
+    """A model provider: an endpoint speaking one of Hermes' wires (`wire`, `base_url`, keyed by `key_env`),
+    or, from API 1.1, the plugin's own `transport(call) -> chunks` (`hermes_plugin.provider`). `aliases` maps
+    a name users type to the id sent; `env` names variables a transport may pass to programs it starts;
+    `sign_in` and `refresh` are its sign-in flow and token refresh (the credential is kept by Hermes)."""
 
     id: str
     label: str
-    wire: str
-    base_url: str
+    wire: str = ""
+    base_url: str = ""
     key_env: str = ""
     models: tuple[str, ...] = ()
     default_model: str = ""
+    transport: Ref | None = None
+    aliases: Mapping[str, str] = field(default_factory=dict)
+    aux_model: str = ""
+    context_window: int | None = None
+    env: tuple[str, ...] = ()
+    sign_in: Ref | None = None
+    refresh: Ref | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,9 +291,10 @@ class Manifest:
             found.append(("plugin.setup", self.setup))
         for kind, items in (("tool", self.tools), ("hook", self.hooks), ("prompt", self.prompts),
                             ("command", self.commands), ("cli", self.cli), ("platform", self.platforms),
-                            ("backend", self.backends), ("rpc", self.rpc), ("env", self.env)):
+                            ("provider", self.providers), ("backend", self.backends), ("rpc", self.rpc),
+                            ("env", self.env)):
             for i, item in enumerate(items):
-                for attr in ("handler", "factory", "available", "arguments"):
+                for attr in ("handler", "factory", "available", "arguments", "transport", "sign_in", "refresh"):
                     ref = getattr(item, attr, None)
                     if isinstance(ref, Ref):
                         found.append((f"{kind}[{i}].{attr}", ref))
@@ -611,15 +621,29 @@ class _Reader:
 
     def provider(self, t: _Table) -> ModelProvider | None:
         ident = t.text("id", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'")
-        wire = t.text("wire", required=True)
+        transport = t.ref("transport")
+        wire = t.text("wire", required=transport is None)
         if wire and wire not in TOOL_WIRES:
             self.problem(f"{t.where}.wire", f"{wire!r} is not one of {', '.join(TOOL_WIRES)}")
-        base_url = t.text("base_url", required=True)
+        if transport is not None and wire:
+            self.problem(t.where, "names both a wire and a transport: a provider is one or the other")
+        base_url = t.text("base_url", required=transport is None)
         if base_url and not base_url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
             self.problem(f"{t.where}.base_url", "must be https:// (or http:// on this machine)")
+        aliases: dict[str, str] = {}
+        for name, target in (t.table("aliases") or {}).items():
+            if isinstance(target, str) and target:
+                aliases[str(name)] = target
+            else:
+                self.problem(f"{t.where}.aliases.{name}", "must be the model id it stands for (a string)")
+        window = t.integer("context_window")
+        if window is not None and window < 1:
+            self.problem(f"{t.where}.context_window", "must be a positive number of tokens")
         return ModelProvider(ident, t.text("label", required=True), wire, base_url,
                              t.text("key_env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.texts("models"),
-                             t.text("default_model")) if ident else None
+                             t.text("default_model"), transport, aliases, t.text("aux_model"), window,
+                             t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.ref("sign_in"),
+                             t.ref("refresh")) if ident else None
 
     def backend(self, t: _Table) -> Backend | None:
         from hermes_plugin._backends import FAMILIES

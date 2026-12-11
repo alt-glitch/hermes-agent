@@ -33,6 +33,21 @@ _NOT_PLUGINS = frozenset({"node_modules", "__pycache__", "__MACOSX"})
 class Origin(enum.StrEnum):
     USER = "user"
     PROJECT = "project"
+    PORT = "port"  # a port shipped with Hermes, loaded for the user's previous-API plugin of the same id
+
+
+def ports_root() -> Path:
+    """The ports shipped with this Hermes (`<checkout>/plugins`): part of the release the user runs, so their
+    code is pinned by it like the rest of Hermes."""
+    return Path(__file__).resolve().parents[3] / PLUGINS_DIR
+
+
+def port_of(plugin_id: str) -> Path | None:
+    """The shipped port of *plugin_id*, when there is one."""
+    if not _candidate(plugin_id) or "/" in plugin_id or "\\" in plugin_id:
+        return None
+    folder = ports_root() / plugin_id
+    return folder if (folder / "plugin.toml").is_file() else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +98,7 @@ def unloaded(home: Home, plugin_id: str) -> str | None:
     folder = plugins_root(home) / plugin_id
     if (folder / "plugin.toml").is_file() or not any((folder / old).is_file() for old in PREVIOUS_MANIFESTS):
         return None
-    return UNLOADED_NOTE
+    return None if port_of(plugin_id) is not None else UNLOADED_NOTE
 
 
 def scan(home: Home, environ: Mapping[str, str], cwd: Path | None = None) -> tuple[Found, ...]:
@@ -114,9 +129,20 @@ def _scan_root(root: Path, origin: Origin) -> list[Found]:
     out = []
     for name in names:
         found = read(root / name, origin)
+        if found is not None and found.previous_api and origin is Origin.USER and (port := port_of(name)):
+            found = _port(name, port, found)
         if found is not None:
             out.append(found)
     return out
+
+
+def _port(name: str, port: Path, previous: Found) -> Found:
+    """The shipped port standing in for the user's previous-API plugin *name*: same id, so the same on/off
+    lists, settings and data folder; the user's directory is left as it is (`main` still finds it there)."""
+    found = read(port, Origin.PORT)
+    if found is None or found.manifest is None or found.problems or found.id != name:
+        return previous
+    return found
 
 
 def read(path: Path, origin: Origin) -> Found | None:

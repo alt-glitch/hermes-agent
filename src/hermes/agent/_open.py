@@ -33,6 +33,7 @@ from hermes.model import (
     AuthSnapshot,
     AuthStore,
     Caller,
+    Catalog,
     ChatRequest,
     RetryPolicy,
     Route,
@@ -77,6 +78,7 @@ class Setup:
     options: SessionOptions
     memory: Memory | None = None       # the external memory provider, where it may join (`hermes.agent.memory`)
     plugins: Plugins | None = None     # the profile's plugins (`hermes.plugins`); None when it has none
+    providers: Catalog | None = None   # the provider table with the plugins' providers; None: the shipped one
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,13 +101,28 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         config = Config(effective({}, lookup=environ.get), {})
     else:
         config = ConfigStore(home.path).load(lookup=environ.get)
+    plugins = _plugins(home, environ, options)
+    table = _providers(plugins)
     route = (options.child.route if options.child is not None and options.child.route is not None
-             else _route(config, options, environ, AuthStore.at(home.path).read()))
+             else _route(config, options, environ, AuthStore.at(home.path).read(), table))
     memory = None
     if options.memory is not None and options.child is None and options.memory.is_available():
         memory = Memory(options.memory, "")
     return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options, memory,
-                 _plugins(home, environ, options))
+                 plugins, table)
+
+
+def _providers(plugins: Plugins | None) -> Catalog | None:
+    """The provider table with the plugins' providers, when a plugin declares one (manifests only)."""
+    if plugins is None or not any(entry.manifest is not None and entry.manifest.providers
+                                  for entry in plugins.enabled):
+        return None
+    from hermes.plugins._bind_model import catalog
+
+    table, clashes = catalog(plugins)
+    for clash in clashes:
+        log.warning("a plugin's model provider %r is not offered: a provider of that id already exists", clash)
+    return table
 
 
 def _plugins(home: Home, environ: Mapping[str, str], options: SessionOptions) -> Plugins | None:
@@ -130,8 +147,9 @@ def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
     return {**base, **dotenv}
 
 
-def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], auth: AuthSnapshot) -> Route:
-    return resolve(_route_request(config, options), environ, auth=auth)
+def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], auth: AuthSnapshot,
+           table: Catalog | None = None) -> Route:
+    return resolve(_route_request(config, options), environ, auth=auth, table=table)
 
 
 def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, Source] | None:
@@ -146,7 +164,7 @@ def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, 
         return None
     main = _route_request(setup.config, setup.options)
     aux = replace(auxiliary_request(setup.config.data, "title_generation", main), reasoning=parse_reasoning("none"))
-    route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read())
+    route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
     language = str(section.get("language") or "").strip()
     timeout = parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0)
     request = ChatRequest(titles.messages(text, language), (), session_id=session_id, max_tokens=titles.MAX_TOKENS,
@@ -181,12 +199,18 @@ def surface(setup: Setup) -> ToolSurface:
         platform=child.surface_platform if child else options.platform, model=setup.route.model,
         provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
-        packages=setup.packages, plugin_specs=_plugin_specs(setup)))
+        packages=setup.packages, plugin_specs=_plugin_specs(setup), plugin_providers=_plugin_providers(setup)))
     if child is None:
         if setup.memory is not None and memory_exposed(built, options.toolsets, _disabled(setup.config)):
             return setup.memory.with_tools(built)
         return built
     return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
+
+
+def _plugin_providers(setup: Setup) -> frozenset[str]:
+    if setup.providers is None:
+        return frozenset()
+    return frozenset(pid for pid, row in setup.providers.providers.items() if row.transport is not None)
 
 
 def _plugin_specs(setup: Setup) -> tuple[ToolSpec, ...]:
@@ -295,7 +319,7 @@ def caller(setup: Setup, limits: Limits) -> Caller:
     policy = RetryPolicy.from_config(config)
     policy = RetryPolicy(max(limits.max_retries, 1), policy.recovery_cycles)
     return Caller(setup.route, setup.environ, store=AuthStore.at(setup.home.path), chain=chain, policy=policy,
-                  config=config)
+                  config=config, table=setup.providers)
 
 
 def _ratio(value: object) -> float | None:
