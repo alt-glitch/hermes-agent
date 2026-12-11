@@ -11,7 +11,6 @@ import { AgentChip } from '../../conversation/thread'
 import { useTabTitle } from '../../sessions/tab-title'
 import { agentName } from './chats-panel'
 import { Codicon } from '../../ui/icon'
-import { useCommands } from '../../commands/commands'
 import './stage.css'
 
 const composer: ComposerSlot = props => <PortalComposer {...props} />
@@ -21,7 +20,6 @@ export const Stage = () => {
   const chatsShown = useStore(chatsOpen)
   const route = useStore(location)
   const title = useTabTitle()
-  const draft = useStore(useCommands().draft)
   const agent = agentName(
     route.kind === 'session' ? (route.owner?.profile ?? backends.home()) : backends.home(),
   )
@@ -79,7 +77,7 @@ export const Stage = () => {
             aria-label={t.t('notifications.native.approvalTitle')}
             className="portal-approval-region"
           />
-          <NewChat composer={composer} key={draft} landing={null} />
+          <NewChat composer={composer} landing={null} />
         </div>
       )}
     </div>

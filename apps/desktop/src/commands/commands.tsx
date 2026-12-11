@@ -42,8 +42,6 @@ interface PaletteState {
 
 export interface CommandLayer {
   readonly palette: ReadStore<PaletteState>
-  /** Bumped by every New chat: the shells key the empty chat by it, so a new one starts clean. */
-  readonly draft: ReadStore<number>
   readonly context: CommandContext
   /** Run a command of `RUNS` by id; false when the table has none. */
   run(id: string): boolean
@@ -69,10 +67,10 @@ const whenRoute = (route: ReadStore<Route>, ready: (route: Route) => boolean, th
 
 export const createCommandLayer = (services: Services): CommandLayer => {
   const palette: Store<PaletteState> = createStore<PaletteState>({ open: false, page: 'root' })
-  const draft = createStore(0)
   const closePalette = () => palette.update(state => ({ ...state, open: false }))
+  // An empty chat already on screen stays as it is (main keeps its intro and placeholder); the
+  // keyboard goes to its composer either way.
   const newChat = () => {
-    draft.update(n => n + 1)
     if (services.route.get().kind !== 'new-chat') services.navigate({ kind: 'new-chat' })
     // After the route lands and the fresh composer has drawn.
     whenRoute(
@@ -100,7 +98,6 @@ export const createCommandLayer = (services: Services): CommandLayer => {
   }
   return {
     palette,
-    draft,
     context,
     run,
     runRow: row => {

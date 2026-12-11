@@ -132,7 +132,7 @@ const PaletteBody = ({ t, shell, platform, page, groups, chordOf, onRun, onBack 
             }}
             type="button"
           >
-            <IconChevronLeft aria-hidden size={14} />
+            <RowGlyph glyph={{ kind: 'glyph', icon: IconChevronLeft }} shell={shell} />
             <span>{t.t('commandCenter.back')}</span>
             <span className="palette-back-slash">/</span>
             <span className="palette-back-page">{t.t('commandCenter.nav.settings.title')}</span>
