@@ -35,6 +35,7 @@ import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
 import { BackendMenu } from '../../menus/backend-menu'
 import { Commands, useCommands } from '../../commands/commands'
+import { ToastStack } from '../../notify/toast-stack'
 import './classic-shell.css'
 
 /** The neutral personality's intro lines (product copy, English). */
@@ -370,8 +371,12 @@ const ClassicFrame = () => {
       <WindowControls bridge={bridge} t={t} />
       <SetupLayer />
       {overlay !== null && <PageHost route={overlay} />}
-      <section aria-label={t.t('notifications.region')} className="classic-toasts" />
-      <section aria-label={t.t('notifications.region')} className="classic-toasts" />
+      <section aria-label={t.t('notifications.region')} className="classic-toasts" data-where="top">
+        <ToastStack where="top" />
+      </section>
+      <section aria-label={t.t('notifications.region')} className="classic-toasts" data-where="corner">
+        <ToastStack where="corner" />
+      </section>
     </div>
   )
 }

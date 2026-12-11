@@ -9,9 +9,13 @@ import { WireClient, type Transport } from '@hermes/wire'
 
 import { shareTransport, type OwedCall } from './owed'
 
-/** Open a transport to the server of `profile` (null: the window's default profile). */
+/**
+ * Open a transport to the server of `profile` (null: the window's default profile). With
+ * `recycle`, the running server is replaced first ("Restart Hermes").
+ */
 export type Dial = (
   profile: string | null,
+  options?: { readonly recycle: boolean },
 ) => Promise<{ readonly profile: string; readonly transport: Transport }>
 
 export interface Backends {
@@ -20,6 +24,11 @@ export interface Backends {
   client(profile?: string | null): Promise<WireClient>
   /** Call a verb the contract does not list yet on the same connection (`owed.ts`). */
   owed(profile?: string | null): Promise<OwedCall>
+  /**
+   * Replace `profile`'s server and move its client onto the new connection; every followed
+   * stream resumes from its cursor (`WireClient.attach`).
+   */
+  restart(profile: string): Promise<void>
 }
 
 export const APP_CLIENT = 'desktop'
@@ -28,7 +37,8 @@ export const createBackends = async (dial: Dial, version: string): Promise<Backe
   interface Opened {
     readonly profile: string
     readonly client: WireClient
-    readonly owed: OwedCall
+    /** The owed-verb caller of the client's current connection. */
+    readonly owed: { current: OwedCall }
   }
   const servers = new Map<string, Promise<Opened>>()
   const open = async (profile: string | null): Promise<Opened> => {
@@ -36,7 +46,7 @@ export const createBackends = async (dial: Dial, version: string): Promise<Backe
     const shared = shareTransport(transport)
     const client = new WireClient({ client: APP_CLIENT, version })
     await client.attach(shared.transport)
-    return { profile: served, client, owed: shared.call }
+    return { profile: served, client, owed: { current: shared.call } }
   }
   const first = await open(null)
   const home = first.profile
@@ -54,6 +64,16 @@ export const createBackends = async (dial: Dial, version: string): Promise<Backe
   return {
     home: () => home,
     client: async profile => (await server(profile)).client,
-    owed: async profile => (await server(profile)).owed,
+    owed: async profile => {
+      const { owed } = await server(profile)
+      return (verb, params) => owed.current(verb, params)
+    },
+    restart: async profile => {
+      const opened = await server(profile)
+      const { transport } = await dial(profile, { recycle: true })
+      const shared = shareTransport(transport)
+      opened.owed.current = shared.call
+      await opened.client.attach(shared.transport)
+    },
   }
 }
