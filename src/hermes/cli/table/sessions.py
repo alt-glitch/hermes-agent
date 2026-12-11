@@ -72,6 +72,12 @@ class SessionsPinned(Args):
     json: Annotated[bool, A('--json', action='store_true', help='Emit machine-readable JSON (for backup/restore scripting)')]
 
 
+class SessionsBrowse(Args):
+    source: Annotated[str | None, A('--source', help='Filter by source (cli, telegram, discord, etc.)')]
+    limit: Annotated[int, A('--limit', default=500, type=int, help='Max sessions to load (default: 500)')]
+    all: Annotated[bool, A('--all', action='store_true', help='Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages')]
+
+
 NODES = (
     C(('sessions',),
       config_free=True,
@@ -279,12 +285,9 @@ NODES = (
     )),
     C(('sessions', 'browse'),
       config_free=True,
+      handler='hermes.cli.commands.sessions.browse:main',
       help='Interactive session picker — browse, search, and resume sessions',
-      arguments=(
-        A('--source', help='Filter by source (cli, telegram, discord, etc.)'),
-        A('--limit', default=500, type=int, help='Max sessions to load (default: 500)'),
-        A('--all', action='store_true', help='Show every source (cron, webhook, push, kanban, tool, one-shot) and sessions with no messages'),
-    )),
+      arguments=SessionsBrowse),
     C(('sessions', 'import'),
       help='Import a Claude Code or Codex CLI session into Hermes',
       description="Pull a conversation started in Claude Code (~/.claude/projects) or Codex CLI (~/.codex/sessions) into the Hermes session store so it can be resumed with 'hermes --resume <id>'. The foreign files are only read, never modified.",

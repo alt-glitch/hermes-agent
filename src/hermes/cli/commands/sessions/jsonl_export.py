@@ -13,15 +13,15 @@ import sys
 from collections import Counter
 from datetime import UTC, datetime
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from hermes.cli.context import NotBuilt
-
-if TYPE_CHECKING:
-    from hermes.cli.context import Context
-    from hermes.cli.table.sessions import SessionsExport
-    from hermes.store.session_dump import SessionDump, SessionMatch
-    from hermes.store.sessions import SessionReader
+from hermes.cli.commands.sessions import filters
+from hermes.cli.commands.sessions.access import dim, not_found
+from hermes.cli.context import Context, NotBuilt
+from hermes.cli.table.sessions import SessionsExport
+from hermes.core.config.store import ConfigStore
+from hermes.store.session_dump import SessionDump, SessionMatch
+from hermes.store.sessions import SessionReader
 
 # The `sessions` columns a backup carries, in table order (the lineage columns are derived).
 COLUMNS = (
@@ -158,19 +158,17 @@ def timings(messages: list[dict[str, Any]]) -> dict[str, Any]:
 
 # --- the command --------------------------------------------------------------------------------
 
-def refuse_unbuilt(args: Any) -> None:
+def refuse_unbuilt(args: SessionsExport) -> None:
     """The forms this build does not write yet, refused before anything is read or written."""
     if args.format != "jsonl":
         raise NotBuilt(f"hermes sessions export --format {args.format}")
-    if getattr(args, "only", None):
+    if args.only:
         raise NotBuilt("hermes sessions export --only")
-    if getattr(args, "redact", False):
+    if args.redact:
         raise NotBuilt("hermes sessions export --redact")
 
 
 def run(ctx: Context[SessionsExport], reader: SessionReader) -> int:
-    from hermes.cli.commands.sessions import filters as filters
-
     args = ctx.args
     match: SessionMatch | None = None
     if filters.any_given(args):
@@ -180,7 +178,7 @@ def run(ctx: Context[SessionsExport], reader: SessionReader) -> int:
             print(f"Error: {error}")
             return 1
     if args.session_id and not reader.resolve_id(args.session_id):
-        return _not_found(args.session_id)
+        return not_found(args.session_id)
     if not args.output:
         print("JSONL export requires an output path (use - for stdout).")
         return 1
@@ -195,15 +193,13 @@ def run(ctx: Context[SessionsExport], reader: SessionReader) -> int:
         if dump is not None:
             records.append(record(dump, stored_tools=not args.session_id and match is None))
     if args.session_id and not records:
-        return _not_found(args.session_id)
+        return not_found(args.session_id)
     return _write(args, records)
 
 
 def _choose(ctx: Context[SessionsExport], reader: SessionReader, match: SessionMatch | None) -> list[str] | int | None:
     """The ids to export, oldest-active first for a selection; None after a dry run; an exit code
     after saying why not."""
-    from hermes.cli.commands.sessions import filters as filters
-
     args = ctx.args
     ids: list[str] | None
     if args.session_id:
@@ -231,21 +227,17 @@ def _choose(ctx: Context[SessionsExport], reader: SessionReader, match: SessionM
 
 
 def _preview(found: list[tuple[str, object]], described: str, ctx: Context[SessionsExport]) -> None:
-    from hermes.cli.commands.sessions import _dim
-
     print(f"Would export {len(found)} session(s) ({described}).")
     for sid, source in found[:100]:
         print(f"  {sid}  {source or ''}")
     if len(found) > 100:
-        print(_dim(f"  … {len(found) - 100} more", ctx.environ))
+        print(dim(f"  … {len(found) - 100} more", ctx.environ))
 
 
 def max_messages(ctx: Context[SessionsExport]) -> int:
     """`sessions.max_export_messages` (0 turns the guard off); the default when unset or unreadable."""
     if ctx.ignores_user_config:
         return DEFAULT_MAX_MESSAGES
-    from hermes.core.config.store import ConfigStore
-
     try:
         value = ConfigStore(ctx.home.path).load(lookup=ctx.environ.get).get("sessions.max_export_messages")
         limit = DEFAULT_MAX_MESSAGES if value is None else int(value)
@@ -264,7 +256,7 @@ def render(records: list[dict[str, Any]]) -> str:
     return "".join(json.dumps(r, ensure_ascii=False, default=_blob) + "\n" for r in records)
 
 
-def _write(args: Any, records: list[dict[str, Any]]) -> int:
+def _write(args: SessionsExport, records: list[dict[str, Any]]) -> int:
     text = render(records)
     if args.output == "-":
         sys.stdout.write(text)
@@ -278,7 +270,8 @@ def _write(args: Any, records: list[dict[str, Any]]) -> int:
         with open(target, "w", encoding="utf-8") as out:
             out.write(text)
     except (OSError, ValueError) as error:
-        print(f"Error: could not write {target}: {getattr(error, 'strerror', None) or error}")
+        reason = error.strerror if isinstance(error, OSError) and error.strerror else error
+        print(f"Error: could not write {target}: {reason}")
         return 1
     print(f"Exported {len(records)} {'session' if args.session_id else 'sessions'} to {target}")
     return 0
@@ -289,8 +282,3 @@ def _blob(value: object) -> str:
     if isinstance(value, (bytes, bytearray)):
         return bytes(value).decode("utf-8", "replace")
     raise TypeError(f"{type(value).__name__} is not JSON serializable")
-
-
-def _not_found(session_id: str) -> int:
-    print(f"No session '{session_id}'. Run: hermes sessions list to find the id.")
-    return 1
