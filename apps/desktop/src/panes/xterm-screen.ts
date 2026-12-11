@@ -1,9 +1,9 @@
 /**
  * A terminal tab's screen on xterm.js, with main's addons: fit (the grid follows the pane),
- * unicode11 (emoji and CJK widths), web-links (URLs open in the browser), webgl (the renderer,
- * the DOM one standing in when WebGL is unavailable or its context is lost) and serialize (the
- * scrollback as text with its colors). Loaded on demand: `services.ts` imports this file
- * dynamically when the first terminal opens.
+ * unicode11 (emoji and CJK widths), web-links (URLs open in the browser) and webgl (the renderer,
+ * the DOM one standing in when WebGL is unavailable or its context is lost). Main's fifth,
+ * serialize, saves the scrollback for the next launch, which this pane does not do yet. Loaded on
+ * demand: `services.ts` imports this file dynamically when the first terminal opens.
  *
  * What the user gets, as main has it (`right-sidebar/terminal/`): its options (VS Code's palette,
  * a 4.5 minimum contrast, a blinking cursor, 1,000 lines of scrollback, the terminal font from
@@ -16,7 +16,6 @@
 import '@xterm/xterm/css/xterm.css'
 
 import { FitAddon } from '@xterm/addon-fit'
-import { SerializeAddon } from '@xterm/addon-serialize'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
@@ -141,7 +140,6 @@ export const createScreen = (options: ScreenOptions): PaneScreen => {
   })
   const fitter = new FitAddon()
   term.loadAddon(fitter)
-  term.loadAddon(new SerializeAddon())
   term.loadAddon(new Unicode11Addon())
   term.loadAddon(new WebLinksAddon(activate))
   term.unicode.activeVersion = '11'
