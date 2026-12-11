@@ -1,9 +1,10 @@
 """`hermes update`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, T
+from hermes.cli.spec import SUPPRESS, A, C, T
 
 NODES = (
     C(('update',),
+      handler='hermes.cli.commands.update:main',
       help='Update Hermes Agent to the latest version',
       description='Pull the latest changes from git and reinstall dependencies',
       arguments=(
@@ -23,5 +24,7 @@ NODES = (
         A('--install-id', action='store_true', help="Print this install's id and path (the id keys its per-install channel record in config.yaml) and exit."),
         A('--channel', type=T('hermes.cli.types:validate_name'), help="Track CHANNEL for this run only (transient override; --set-channel persists). 'stable' and 'canary' select published releases, 'main' the branch tip. Source installs only.", metavar='CHANNEL'),
         A('--no-gateway-restart', action='store_true', help='Update code and dependencies but defer the fleet restart. Use for updates running inside a gateway cgroup, then restart gateways separately.'),
+        # The desktop app's (plans/desktop-main.md): not in main's help, so hidden from it.
+        A('--json', action='store_true', help=SUPPRESS),
     )),
 )

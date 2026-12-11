@@ -1,0 +1,182 @@
+"""`hermes update` on a real git checkout with a local origin: every run ends on the new code answering or
+back on the old one, local edits survive, one update at a time.
+
+The checkout's `pm` is a stand-in (another package, outside this one): its `install` writes a launcher whose
+`config path` answers or fails as a `MODE` file in the commit says, so each commit decides how its own install
+goes, as a real tree's `pm install` does.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from hermes.core.fs import FileLock
+from hermes.services.update import EXIT_HELD, Run, Tree, check, update
+
+_PM = """
+import pathlib, sys
+def main(argv):
+    root = pathlib.Path(__file__).resolve().parents[2]
+    mode = (root / "MODE").read_text().strip()
+    if mode == "fail-install":
+        print("error: the environment could not be built")
+        return 1
+    launcher = root / ".hermes" / "bin" / "hermes"
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    code = 1 if mode == "fail-verify" else 0
+    launcher.write_text(f"#!/bin/sh\\n# pm._boot\\necho {mode}\\nexit {code}\\n")
+    launcher.chmod(0o755)
+    print("✓ venv")
+    return 0
+"""
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _commit(work: Path, mode: str, note: str) -> str:
+    (work / "MODE").write_text(mode + "\n")
+    (work / "NOTES").write_text((work / "NOTES").read_text() + note + "\n" if (work / "NOTES").exists() else note)
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", note)
+    _git(work, "push", "-q", "origin", "HEAD:main")
+    return _git(work, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def setup(tmp_path: Path) -> tuple[Path, Path, Tree]:
+    origin, work, user = tmp_path / "origin.git", tmp_path / "work", tmp_path / "home" / "hermes-agent"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    _git(tmp_path, "clone", "-q", str(origin), str(work))
+    (work / "src" / "pm").mkdir(parents=True)
+    (work / "src" / "pm" / "__init__.py").write_text("")
+    (work / "src" / "pm" / "cli.py").write_text(_PM)
+    (work / ".gitignore").write_text("/.hermes/\n__pycache__/\n")
+    (work / "tracked.txt").write_text("line one\n")
+    _commit(work, "ok", "first")
+    _git(tmp_path, "clone", "-q", str(origin), str(user))
+    tree = Tree(user)
+    assert tree.install(sys.executable, {"PATH": "/usr/bin:/bin"}, lambda _: None).ok
+    return work, tmp_path / "home", tree
+
+
+def _run(tree: Tree, home: Path, channel: str = "main") -> Run:
+    run = Run(
+        tree=tree,
+        home=home,
+        root=home,
+        channel="main",
+        branch="main",
+        origin="o",
+        official=False,
+        keep_stash=False,
+        restart_gateway=True,
+        python=sys.executable,
+        environ={"PATH": "/usr/bin:/bin"},
+        label=lambda: tree.short(),
+        argv=("update",),
+    )
+    return run._replace(channel=channel)
+
+
+def _update(tree: Tree, home: Path, channel: str = "main") -> tuple[int, str]:
+    lines: list[str] = []
+    code = update(_run(tree, home, channel), lines.append)
+    return code, "\n".join(lines)
+
+
+def test_moves_forward_and_installs(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    target = _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert tree.head() == target and "✓ Update complete!" in out
+    assert "→ Found 1 new commit(s)" in out
+    receipts = list((home / "logs" / "update_receipts").glob("update_*.json"))
+    assert len(receipts) == 1 and '"outcome": "success"' in receipts[0].read_text()
+    assert not (home / ".hermes-update-in-progress").exists()
+    again, out = _update(tree, home)
+    assert again == 0 and "Up to date with your fork" in out
+
+
+@pytest.mark.parametrize("mode", ["fail-install", "fail-verify"])
+def test_a_target_that_does_not_install_puts_the_old_code_back(setup: tuple[Path, Path, Tree], mode: str) -> None:
+    work, home, tree = setup
+    before = tree.head()
+    _commit(work, mode, "broken")
+    code, out = _update(tree, home)
+    assert code == 1, out
+    assert tree.head() == before
+    assert tree.answers({"PATH": "/usr/bin:/bin"}).ok  # the old launcher, reinstalled, answers
+    assert "is back on" in out
+
+
+def test_local_edits_ride_along_or_stay_in_the_stash(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    (tree.root / "tracked.txt").write_text("line one\nmy edit\n")
+    _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert (tree.root / "tracked.txt").read_text() == "line one\nmy edit\n"
+    (work / "tracked.txt").write_text("upstream rewrote it\n")
+    _commit(work, "ok", "third")
+    code, out = _update(tree, home)
+    assert code == 0, out
+    assert (tree.root / "tracked.txt").read_text() == "upstream rewrote it\n"
+    assert "saved in git stash" in out
+    assert "my edit" in _git(tree.root, "stash", "show", "-p")
+
+
+def test_one_update_at_a_time(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    _commit(work, "ok", "second")
+    with FileLock(tree.root / ".git" / "hermes-update.lock"):  # held here; the update runs in another process
+        held = _held_in_child(tree, home)
+    assert held == EXIT_HELD
+    assert _update(tree, home)[0] == 0  # free again
+
+
+def _held_in_child(tree: Tree, home: Path) -> int:
+    script = (
+        "import sys; from pathlib import Path; from hermes.services.update import Run, Tree, update\n"
+        f"t = Tree(Path({str(tree.root)!r}))\n"
+        f"r = Run(tree=t, home=Path({str(home)!r}), root=Path({str(home)!r}), channel='main', branch='main', "
+        "origin='o', official=False, keep_stash=False, restart_gateway=False, python=sys.executable, "
+        "environ={}, label=lambda: '', argv=())\n"
+        "sys.exit(update(r, print))\n"
+    )
+    return subprocess.run([sys.executable, "-c", script], capture_output=True, text=True).returncode
+
+
+def test_local_commits_are_never_rewritten(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    (tree.root / "mine.txt").write_text("x")
+    _git(tree.root, "add", "mine.txt")
+    _git(tree.root, "commit", "-qm", "mine")
+    mine = tree.head()
+    _commit(work, "ok", "second")
+    code, out = _update(tree, home)
+    assert code == 1 and tree.head() == mine
+    assert "cannot move forward" in out
+
+
+def test_check_and_stable_channel(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    released = _commit(work, "ok", "release")
+    _git(work, "tag", "v1.2.0")
+    _git(work, "tag", "v1.10.0", released)
+    _git(work, "push", "-q", "origin", "--tags")
+    _commit(work, "ok", "unreleased")
+    lines: list[str] = []
+    assert check(tree, "main", "main", "git.x", lines.append, as_json=False) == 0
+    assert "⚕ Update available: 2 commits behind origin/main." in lines
+    code, out = _update(tree, home, channel="stable")
+    assert code == 0, out
+    assert tree.head() == released  # v1.10.0 > v1.2.0, and never the unreleased tip
