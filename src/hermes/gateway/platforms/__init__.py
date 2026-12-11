@@ -45,6 +45,8 @@ SPECS: tuple[PlatformSpec, ...] = (
                  env=("LINE_CHANNEL_ACCESS_TOKEN", "LINE_CHANNEL_SECRET"), tier=""),
     PlatformSpec(name="simplex", label="SimpleX Chat", factory="hermes.gateway.platforms.simplex:create",
                  env_prefix="SIMPLEX", env=("SIMPLEX_WS_URL",), tier=""),
+    PlatformSpec(name="photon", label="iMessage via Photon", factory="hermes.gateway.platforms.photon:create",
+                 env_prefix="PHOTON", env=("PHOTON_PROJECT_ID", "PHOTON_PROJECT_SECRET"), tier="low"),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
