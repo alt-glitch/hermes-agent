@@ -17,6 +17,7 @@ import { AttachmentStrip, dropHandlers, useAttachments } from '../composer/attac
 import type { BusyAction } from '../composer/busy'
 import { QueuePanel } from '../composer/queue-panel'
 import { useSendRoute } from '../composer/use-send-route'
+import { useDictation, type Dictation } from '../composer/dictation'
 import type { ComposerProps } from '../conversation/chat-view'
 import { useStore } from '../core/react'
 import { MenuSurface } from '../menus/menu'
@@ -64,57 +65,44 @@ const usePlaceholder = (inConversation: boolean): string => {
   return pool[Math.floor(pick * pool.length)] ?? ''
 }
 
-/** Voice is not wired in this renderer yet: every voice entry point says so, as main does without speech-to-text. */
-const useVoiceUnavailable = (): (() => void) => {
-  const { t, toasts } = useServices()
-  return () =>
-    void toasts.show({
-      id: 'voice-unavailable',
-      kind: 'warning',
-      title: t.t('notifications.voice.unavailable'),
-      message: t.t('notifications.voice.configureSpeechToText'),
-    })
-}
-
 /** The classic bar's pill chevron (main's tabler glyph), an image to assistive tech as main draws it. */
 const ShownChevron = () => <IconChevronDown className="hud-chevron" size={10} />
 
-const VoiceMenu = ({ onUnavailable }: { readonly onUnavailable: () => void }) => {
+/**
+ * The folded voice menu (main's HUD bar): dictation records into the box on `voice.transcribe`;
+ * a voice conversation waits on `voice.speak` (tools lead), so it is drawn disabled.
+ */
+const VoiceMenu = ({ dictation }: { readonly dictation: Dictation }) => {
   const { t } = useServices()
+  const label =
+    dictation.status === 'recording'
+      ? t.t('composer.stopDictation')
+      : dictation.status === 'transcribing'
+        ? t.t('composer.transcribingDictation')
+        : t.t('composer.voiceDictation')
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger aria-label={t.t('composer.voiceControls')} className="hud-icon" type="button">
+      <DropdownMenu.Trigger
+        aria-label={t.t('composer.voiceControls')}
+        className="hud-icon"
+        data-dictation={dictation.status}
+        type="button"
+      >
         <Codicon name="mic" />
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="menu-panel" side="bottom" sideOffset={6}>
-        <DropdownMenu.Item className="menu-item" onSelect={onUnavailable}>
+        <DropdownMenu.Item className="menu-item" disabled>
           <AudioLines aria-hidden className="menu-icon" size={14} />
           <span className="menu-label">{t.t('composer.startVoice')}</span>
         </DropdownMenu.Item>
         <DropdownMenu.Separator className="menu-separator" />
-        <DropdownMenu.Item className="menu-item" onSelect={onUnavailable}>
+        <DropdownMenu.Item
+          className="menu-item"
+          disabled={dictation.status === 'transcribing'}
+          onSelect={dictation.toggle}
+        >
           <Codicon className="menu-icon" name="mic" />
-          <span className="menu-label">{t.t('composer.voiceDictation')}</span>
-        </DropdownMenu.Item>
-      </MenuSurface>
-    </DropdownMenu.Root>
-  )
-}
-
-const EngineMenu = ({ onUnavailable }: { readonly onUnavailable: () => void }) => {
-  const { t } = useServices()
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        aria-label={t.t('composer.voiceEngine')}
-        className="hud-icon hud-engine"
-        type="button"
-      >
-        <IconChevronDown size={12} />
-      </DropdownMenu.Trigger>
-      <MenuSurface align="end" className="menu-panel" side="bottom" sideOffset={6}>
-        <DropdownMenu.Item className="menu-item" onSelect={onUnavailable}>
-          <span className="menu-label">{t.t('composer.voiceEngineChained')}</span>
+          <span className="menu-label">{label}</span>
         </DropdownMenu.Item>
       </MenuSurface>
     </DropdownMenu.Root>
@@ -137,7 +125,6 @@ export const HudComposer = ({
   const effort = useEffort()
   const attachments = useAttachments(null)
   const placeholder = usePlaceholder(inConversation)
-  const voiceUnavailable = useVoiceUnavailable()
   const box = useRef<HTMLDivElement>(null)
   const [typed, setTyped] = useState('')
   // The HUD is summoned to type into: the box takes the keyboard as it opens.
@@ -167,21 +154,25 @@ export const HudComposer = ({
     })
   }
   const stopShown = busy && !payload
+  const edit = (words: string): void => {
+    if (box.current === null) return
+    box.current.textContent = words
+    setTyped(words)
+    box.current.focus()
+  }
+  const typedNow = (): string => (box.current?.innerText ?? '').trim()
+  const joined = (words: string): string => (typedNow() === '' ? words : `${typedNow()} ${words}`)
+  const dictation = useDictation({
+    text: words => edit(joined(words)),
+    send: words => {
+      edit(joined(words))
+      send(route.enter)
+    },
+  })
 
   return (
     <div className="hud-bar" data-hud-bar {...dropHandlers(attachments)}>
-      {live !== null && (
-        <QueuePanel
-          busy={busy}
-          live={live}
-          onEdit={words => {
-            if (box.current === null) return
-            box.current.textContent = words
-            setTyped(words)
-            box.current.focus()
-          }}
-        />
-      )}
+      {live !== null && <QueuePanel busy={busy} live={live} onEdit={edit} />}
       <div className="hud-bar-surface">
         <AttachmentStrip attachments={attachments} />
         <div className="hud-bar-row">
@@ -231,7 +222,7 @@ export const HudComposer = ({
               <span>{effortShort(effort)}</span>
               {portal ? <Codicon name="chevron-down" /> : <ShownChevron />}
             </EffortMenu>
-            <VoiceMenu onUnavailable={voiceUnavailable} />
+            <VoiceMenu dictation={dictation} />
             {stopShown ? (
               <button
                 aria-label={t.t('composer.stop')}
@@ -253,17 +244,25 @@ export const HudComposer = ({
                 <Codicon name={portal ? 'newline' : 'arrow-up'} />
               </button>
             ) : (
+              // Voice conversation waits on `voice.speak` (tools lead): drawn disabled, as the classic bar does.
               <span className="hud-voice-pair">
                 <button
                   aria-label={t.t('composer.startVoice')}
                   className="hud-primary"
-                  onClick={voiceUnavailable}
+                  disabled
                   type="button"
                 >
                   {/* An image to assistive tech, as main's classic bar draws it. */}
                   <IconWaveSine size={14} />
                 </button>
-                <EngineMenu onUnavailable={voiceUnavailable} />
+                <button
+                  aria-label={t.t('composer.voiceEngine')}
+                  className="hud-icon hud-engine"
+                  disabled
+                  type="button"
+                >
+                  <IconChevronDown size={12} />
+                </button>
               </span>
             )}
             <button

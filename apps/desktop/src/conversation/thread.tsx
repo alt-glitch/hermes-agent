@@ -6,6 +6,7 @@
  */
 
 import type { MessageId, Prompt } from '@hermes/wire'
+import { IconCopy, IconGitFork, IconRefresh, IconWaveSine } from '@tabler/icons-react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../app/services'
@@ -193,11 +194,24 @@ const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Ti
   }
 }
 
-/** One footer button; the classic shell's icons are images to assistive tech, as main's are. */
+/** Main's classic glyphs for the footer's codicons (tabler's, through main's `lib/icons.ts`). */
+const CLASSIC_GLYPHS = {
+  'git-branch': IconGitFork,
+  copy: IconCopy,
+  unmute: IconWaveSine,
+  refresh: IconRefresh,
+} as const
+
+const ClassicGlyph = ({ icon }: { readonly icon: keyof typeof CLASSIC_GLYPHS }) => {
+  const Glyph = CLASSIC_GLYPHS[icon]
+  return <Glyph className="response-action-glyph" size={14} />
+}
+
+/** One footer button; the classic shell's icons are images to assistive tech (unnamed), as main's are. */
 const action = (
   shell: 'portal' | 'classic',
   label: string,
-  icon: string,
+  icon: keyof typeof CLASSIC_GLYPHS,
   run: (() => void) | null,
   disabled: boolean,
 ) => (
@@ -208,11 +222,7 @@ const action = (
     onClick={run ?? undefined}
     type="button"
   >
-    {shell === 'classic' ? (
-      <span className={`codicon codicon-${icon}`} role="img" />
-    ) : (
-      <Codicon name={icon} />
-    )}
+    {shell === 'classic' ? <ClassicGlyph icon={icon} /> : <Codicon name={icon} />}
   </button>
 )
 
