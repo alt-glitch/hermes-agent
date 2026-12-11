@@ -27,16 +27,13 @@ from __future__ import annotations
 import json
 import sqlite3
 from functools import cache
-from pathlib import Path
 
 from hypothesis import HealthCheck, event, example, given, settings
 from hypothesis import strategies as st
+from tests.property.lineage_overlay import main_schema, sections
 
 from hermes.store import lineage
-from hermes.store.db import statements
 
-REPO = Path(__file__).resolve().parents[2]
-OVERLAY = Path(__file__).with_name("data") / "lineage_overlay.sql"
 IDS = [f"s{i}" for i in range(7)]
 SOURCES = ["cli", "telegram", "subagent", "tool", "cron", "local"]
 END_REASONS = [None, "compression", "compression", "compression", "session_reset", "branched", "user_exit"]
@@ -46,27 +43,11 @@ TIMES = [None, 100.0, 150.5, 220.0, 300.0, -5.0, 0.0, 4200000000.0, 9e12]
 type Op = tuple[object, ...]
 
 
-def _sections() -> dict[str, list[str]]:
-    found: dict[str, list[str]] = {}
-    current = ""
-    for chunk in OVERLAY.read_text(encoding="utf-8").split("-- section: ")[1:]:
-        current, _, body = chunk.partition("\n")
-        found[current.strip()] = list(statements(body))
-    return found
-
-
 @cache
 def overlay_file() -> bytes:
-    """`main`'s schema 35 (the golden file) carrying the overlay, as the earlier store left it."""
-    golden = (REPO / "contracts" / "db" / "state.db.sql").read_text(encoding="utf-8")
-    order = ("CREATE TABLE", "CREATE VIRTUAL TABLE", "CREATE VIEW", "CREATE INDEX", "CREATE UNIQUE INDEX",
-             "CREATE TRIGGER")
-    found = [s for s in statements(golden) if "(auto)" not in s and not s.startswith("CREATE TABLE '")]
+    """`main`'s schema 35 carrying the overlay, as a build before its removal created it."""
     conn = sqlite3.connect(":memory:", isolation_level=None)
-    for statement in sorted(found, key=lambda s: next(i for i, o in enumerate(order) if s.startswith(o + " "))):
-        conn.execute(statement)
-    overlay = _sections()
-    for statement in overlay["columns"] + overlay["objects"]:
+    for statement in main_schema() + sections()["columns"] + sections()["objects"]:
         conn.execute(statement)
     # The full-text indexes play no part in lineage, and the random writes here (a message before
     # its session, a session changing scope) would trip the external-content index's own checks.
@@ -81,7 +62,7 @@ def overlay_file() -> bytes:
 def backfill(conn: sqlite3.Connection) -> None:
     """The overlay's derivation from the rows alone, as an upgrade ran it."""
     conn.execute("UPDATE sessions SET lineage_root_id = NULL, lineage_activity_at = NULL")
-    for statement in _sections()["backfill"]:
+    for statement in sections()["backfill"]:
         conn.execute(statement)
 
 
