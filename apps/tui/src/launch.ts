@@ -50,6 +50,9 @@ const UI_ONLY = [
   'HERMES_TUI_RESUME_SESSION_ONLY',
 ]
 
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item: unknown) => typeof item === 'string')
+
 function parseResumeReport(env: NodeJS.ProcessEnv): ResumeReport | null {
   const token = env['OSC7577_TOKEN'] ?? ''
   const pid = (env['HERMES_TUI_OWNER_PID'] ?? '').trim()
@@ -60,8 +63,7 @@ function parseResumeReport(env: NodeJS.ProcessEnv): ResumeReport | null {
   } catch {
     return null
   }
-  if (!Array.isArray(prefix) || prefix.length === 0 || !prefix.every(p => typeof p === 'string' && p !== ''))
-    return null
+  if (!isStringList(prefix) || prefix.length === 0 || prefix.includes('')) return null
   return { token, ownerPid: Number(pid), prefix, sessionOnly: env['HERMES_TUI_RESUME_SESSION_ONLY'] === '1' }
 }
 
@@ -87,7 +89,7 @@ function parseBackend(raw: string | undefined, python: string): string[] {
   } catch {
     throw new LaunchError('HERMES_TUI_BACKEND is not a JSON list of strings')
   }
-  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(p => typeof p === 'string')) {
+  if (!isStringList(parsed) || parsed.length === 0) {
     throw new LaunchError('HERMES_TUI_BACKEND is not a JSON list of strings')
   }
   return parsed

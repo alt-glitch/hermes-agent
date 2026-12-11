@@ -22,6 +22,7 @@ region_blocked = "{label} doesn't serve requests from the region this one came f
 guardrail_blocked = "{label}'s prompt-injection guardrail rejected this request before it reached any model, so the key is fine — a scanner judged the request payload (tool output is scanned too, not just what you type), and retrying won't help. On OpenRouter: Workspaces → Guardrails → set Prompt injection detection to Redact or Flag, or allowlist the phrase under Settings → Privacy; the matched pattern names are in the error details."
 auth_api_key = "{label} rejected your API key, so the model can't be reached. Update it in Settings → Providers, or run `hermes setup` in a terminal."
 auth_oauth = "{label} rejected your sign-in, so the model can't be reached. Sign in again: `{relogin}`."
+plugin_unavailable = "{label} is a plugin provider whose code could not start, so the model can't be reached and retrying won't help. Run `hermes plugins doctor` to see why, or switch models with /model."
 content_policy_blocked = "{label}'s safety filter refused this request, so the model didn't answer. That message has been left out of this conversation, so you're not stuck — just ask something else and you can keep going. Rewording it, removing any sensitive attachments, or switching models with /model can also help. If a later message is refused too, start a new chat with /new (in a Bot Chat, Archive it from its tab menu)."
 
 # Retries (and fallback) used up on a transient failure: the lead, then what to do.

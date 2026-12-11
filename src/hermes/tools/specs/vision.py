@@ -23,6 +23,8 @@ def vision_available(ctx: SurfaceContext) -> bool:
     if isinstance(aux, dict) and str(aux.get("base_url") or "").strip():
         return True
     provider = ctx.provider.strip().lower()
+    if provider in ctx.plugin_providers:
+        return True
     if provider not in ("", "auto", "moa"):
         model = _host.section(ctx, "model")
         key = provider.upper().replace("-", "_") + "_API_KEY"

@@ -301,7 +301,8 @@ class Images:
                               timeout=_number(section.get("timeout"), 120.0))
         try:
             route = resolve(auxiliary_request(self._setup.config.data, "vision", self._main_request()),
-                            self._setup.environ, auth=AuthStore.at(self._setup.home.path).read())
+                            self._setup.environ, auth=AuthStore.at(self._setup.home.path).read(),
+                            table=self._setup.providers)
             for _attempt in range(2):
                 reply = complete(route, request, self._setup.environ, cancel=cancel,
                                  stream=route.api_mode is not ApiMode.CHAT)

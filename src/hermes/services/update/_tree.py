@@ -122,3 +122,47 @@ def clean_environment(environ: Mapping[str, str]) -> dict[str, str]:
 
 def current_python() -> str:
     return sys.executable
+
+
+def running_gateway_pid(home: Path) -> int | None:
+    """The pid of a gateway this home runs (`gateway_state.json` says running and the process exists)."""
+    import json
+
+    try:
+        state = json.loads((home / "gateway_state.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    pid = state.get("pid") if isinstance(state, dict) else None
+    if not isinstance(state, dict) or state.get("gateway_state") != "running" or not isinstance(pid, int):
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass  # alive under another user
+    return pid
+
+
+def restart_gateway(launcher: Path, home: Path, environ: Mapping[str, str]) -> Outcome | None:
+    """Restart the gateway `home` runs on the code `launcher` starts; None when none runs.
+
+    The call agreed with the gateway lead (`plans/gateway.md`, "From services ... round 2"): the new
+    tree's `hermes gateway restart` with that home, which also stops a gateway `main` started."""
+    if running_gateway_pid(home) is None:
+        return None
+    try:
+        done = subprocess.run(
+            [str(launcher), "gateway", "restart"],
+            env={**clean_environment(environ), "HERMES_HOME": str(home)},
+            capture_output=True,
+            text=True,
+            timeout=300,
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return Outcome(False, f"The gateway did not restart ({error}); run `hermes gateway restart`.")
+    if done.returncode != 0:
+        return Outcome(False, "The gateway did not restart; run `hermes gateway restart`.")
+    return Outcome(True, "Gateway restarted on the new version")
