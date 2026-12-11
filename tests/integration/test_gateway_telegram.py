@@ -232,3 +232,15 @@ def test_a_text_sent_while_a_turn_runs_redirects_it_and_the_answer_quotes_it(wor
     answer = next(m for m in standin.sent() if m["text"] == "fresh answer")
     assert answer["reply_parameters"]["message_id"] == second
     assert len(_model_calls(log)) == 2
+
+
+def test_a_topic_that_is_gone_is_answered_in_the_chat_itself(world) -> None:
+    """`main` 41d9d08078: Telegram answering "message thread not found" (the topic was closed or deleted) sends the
+    reply once more without the topic, so the user still gets it."""
+    standin, home, _log = world([{"text": "still answered"}])
+    _connected(home)
+    standin.refuse("sendMessage", 400, "Bad Request: message thread not found")
+    standin.user_says("anyone?", chat=-100333, chat_type="supergroup", thread=9, forum=True)
+    standin.wait(lambda: len(standin.messages) >= 1)
+    last = standin.sent()[-1]
+    assert "message_thread_id" not in last and last["text"] == "still answered" and last["chat_id"] == "-100333"
