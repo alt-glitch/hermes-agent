@@ -160,10 +160,13 @@ def _image_ref(part: dict[str, Any]) -> str | None:
 
 def text_sql(column: str) -> str:
     """SQL for the readable text of a stored `content` cell, as `decode_content` reads it: the cell itself, or the
-    text parts of a structured one joined by newlines (images left out, so no base64 leaves the file)."""
+    text parts of a structured one joined by newlines (images left out, so no base64 leaves the file). The prefix
+    is compared as bytes: SQLite's text functions stop at its NUL."""
     types = ", ".join(f"'{name}'" for name in sorted(_TEXT_PARTS))
-    body = f"substr({column}, {len(CONTENT_JSON_PREFIX) + 1})"
-    return (f"(CASE WHEN substr({column}, 1, {len(CONTENT_JSON_PREFIX)}) = char(0) || 'json:' AND json_valid({body})"
+    prefix = CONTENT_JSON_PREFIX.encode().hex()
+    body = f"CAST(substr(CAST({column} AS BLOB), {len(CONTENT_JSON_PREFIX) + 1}) AS TEXT)"
+    return (f"(CASE WHEN substr(CAST({column} AS BLOB), 1, {len(CONTENT_JSON_PREFIX)}) = x'{prefix}'"
+            f" AND json_valid({body})"
             f" THEN (SELECT group_concat(CASE WHEN j.type = 'text' THEN j.value ELSE json_extract(j.value, '$.text')"
             f" END, char(10)) FROM json_each({body}) j WHERE j.type = 'text' OR (j.type = 'object'"
             f" AND json_extract(j.value, '$.type') IN ({types}) AND json_type(j.value, '$.text') = 'text'))"
