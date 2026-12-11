@@ -25,9 +25,8 @@ import json
 import os
 import threading
 import uuid
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
@@ -78,7 +77,7 @@ class GatedEngine(AgentEngine):
         gate = self.gate
         assert gate is not None
         gate.at("claimed")
-        return super().run(job, _GatedHost(host, gate))
+        return super().run(job, cast(Host, _GatedHost(host, gate)))   # every other call passes through
 
     def _session(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
         opened, created = super()._session(key, create)
@@ -139,7 +138,10 @@ def run(tmp: Path, point: str, nth: int) -> tuple[TurnId | None, TurnId | None, 
     engine = GatedEngine(home=Home.at(home), catalog=catalog, environ=environ)
     gate = engine.gate = Gate(point, nth)
     live = Live(Streams(Epoch("e"), observer=observe), Admissions(state), engine, epoch=1)
-    exists: Callable[[SessionId], bool] = lambda session: catalog.get(session) is not None
+
+    def exists(session: SessionId) -> bool:
+        return catalog.get(session) is not None
+
     try:
         stopped = live.interrupt(key, None) if point == "before_claim" else None
         receipt = live.send(Send(session=key, request=RequestId(uuid.uuid4().hex), text="Tell me everything.",
@@ -187,8 +189,9 @@ def test_an_acknowledged_interrupt_ends_its_turn_interrupted(tmp_path_factory: A
     assert finished[0].outcome == "interrupted", f"acknowledged at {point}, the turn ended {finished[0].outcome}"
     late = [e for e in events[stopping[0]:] if isinstance(e, ev.TextDelta | ev.ReasoningDelta)]
     assert not late, f"acknowledged at {point}, {len(late)} deltas streamed after turn.stopping"
+    # Replies, not the boundary row `main` stores for a turn that ended unanswered.
     replies = [e for e in events if isinstance(e, ev.MessageCommitted) and e.message.role == "assistant"
-               and e.message.display_kind != "failed_turn"]   # the boundary row `main` stores for a turn that ended unanswered
+               and e.message.display_kind != "failed_turn"]
     if point in BEFORE_REQUEST:
         assert not requests, f"acknowledged at {point}, the model was still asked"
         assert not replies, f"acknowledged at {point}, a reply was still stored"
