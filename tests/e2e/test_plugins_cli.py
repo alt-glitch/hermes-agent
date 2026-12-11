@@ -116,3 +116,28 @@ def test_validate_and_doctor(tmp_path: Path) -> None:
     (good / "plugin.toml").write_text(MANIFEST.replace("api = 1", "api = 1\nrequires_hermes = '>=1'"))
     bad = run(home, "plugins", "validate", str(good))
     assert bad.returncode == 1 and "plugin.requires_hermes" in bad.stdout
+
+
+def test_a_plugin_slash_command_in_the_chat_repl(tmp_path: Path) -> None:
+    from tests.e2e.repl_pty import Terminal
+
+    home = tmp_path / "home"
+    home.mkdir()
+    source = tmp_path / "shouter"
+    source.mkdir()
+    (source / "plugin.toml").write_text('[plugin]\nid = "shouter"\nname = "Shouter"\nversion = "1"\napi = 1\n\n'
+                                        '[[command]]\nname = "shout"\ndescription = "Say it loud"\n'
+                                        'handler = "code:shout"\n')
+    (source / "code.py").write_text("def shout(call):\n    return call.args.upper() + '!' + ' via ' + call.platform\n")
+    assert run(home, "plugins", "install", str(source), "--enable").returncode == 0
+    (home / "config.yaml").write_text((home / "config.yaml").read_text() +
+                                      "model:\n  provider: custom\n  default: fake-model\n"
+                                      "  base_url: http://127.0.0.1:9/v1\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+    env.update(HERMES_HOME=str(home), NO_COLOR="1", OPENAI_API_KEY="sk-fake")
+    with Terminal.spawn([str(HERMES)], env=env, cwd=tmp_path, columns=100, lines=30) as term:
+        term.wait_text("❯", timeout=120, screen_only=True)
+        term.wait_idle(800, timeout=60)
+        term.type("/shout hello there", per_key=0.01)
+        term.press("enter")
+        term.wait_text("HELLO THERE! via cli", timeout=60)
