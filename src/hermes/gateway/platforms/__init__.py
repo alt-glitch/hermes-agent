@@ -53,6 +53,8 @@ SPECS: tuple[PlatformSpec, ...] = (
                  env=("A2A_PORT",), tier="",
                  display={"tool_progress": "off", "interim_assistant_messages": False,
                           "long_running_notifications": False, "busy_ack_detail": False}),
+    PlatformSpec(name="raft", label="Raft", factory="hermes.gateway.platforms.raft:create", env_prefix="RAFT",
+                 env=("RAFT_PROFILE",), tier=""),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
