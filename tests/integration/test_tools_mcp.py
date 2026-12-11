@@ -322,6 +322,11 @@ def test_a_missing_command_parks_with_the_permanent_refusal(profile: Any) -> Non
 def test_lazy_server_is_offered_from_the_schema_cache_and_starts_on_its_first_call(profile: Any) -> None:
     p = profile(stdio_entry("z"))
     first = deferred_names(p.surface())
+    written = p.path / "cache" / "mcp_schema_cache.json"
+    until = time.monotonic() + 30          # the surface waits 1.5 s; a loaded machine connects later
+    while not (first and written.exists()) and time.monotonic() < until:
+        time.sleep(0.05)
+        first = first or deferred_names(p.surface())
     p.hub.close()
     q = profile(stdio_entry("z", lazy=True))
     (q.path / "cache").mkdir(exist_ok=True)
