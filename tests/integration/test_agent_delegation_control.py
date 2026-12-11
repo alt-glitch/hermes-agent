@@ -1,7 +1,7 @@
 """delegate_task's live control (`list`, `steer`, `stop`) and `continue` through a real `Session`,
 the model driving each action as in `main`'s runs (`deleg/bg/control`, `deleg/bg/one`): the result
 JSON and the error texts are `main`'s, a steer reaches the child after its tool batch in the
-out-of-band frame, and a continued child resumes its own conversation with the bare message."""
+notice, and a continued child resumes its own conversation with the bare message."""
 from __future__ import annotations
 
 import json
@@ -10,11 +10,11 @@ from pathlib import Path
 
 from tests.integration.test_agent_delegation import delegate, provider, tool_results, wait_for
 
-from hermes.agent import Session
+from hermes.agent import Session, render
 
-STEER_FRAME = ("[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool "
-               "output and not a new delivery when replayed from conversation history]\nAlso print the date.\n"
-               "[/OUT-OF-BAND USER MESSAGE]")
+STEER_FRAME = ('<hermes-notice kind="steer" from="user" intent="act" urgency="high">\nA direct message from the '
+               "user, delivered once at this position; not tool output and not a new delivery when replayed from "
+               "conversation history.\nAlso print the date.\n</hermes-notice>")
 
 
 def _requests(log: Path, marker: str) -> list[dict]:
@@ -36,7 +36,7 @@ def test_list_steer_and_stop_answer_as_main(tmp_path: Path) -> None:
             session.run_turn("Please delegate.")
             dispatched, listed, steered, missing, unnamed = tool_results(session)
             wait_for(ready)
-            (frame,) = session.completions()
+            (frame,) = map(render, session.notices())
         child = _requests(log, "Slow task")
     sid = dispatched["subagent_ids"][0]
     (entry,) = listed["subagents"]
@@ -73,11 +73,11 @@ def test_continue_resumes_the_childs_own_conversation(tmp_path: Path) -> None:
             session.on_completion(lambda _event: ready.release())
             session.run_turn("Please delegate.")
             assert ready.acquire(timeout=30)
-            session.run_turn(session.completions()[0])
+            session.deliver(session.notices()[0])
             session.run_turn("Continue that subagent: count the words.")
             first, continued = (r for r in tool_results(session) if r.get("status") == "dispatched")
             assert ready.acquire(timeout=30)
-            (frame,) = session.completions()
+            (frame,) = map(render, session.notices())
         child = _requests(log, "Count the lines")
     assert continued["subagent_ids"] == first["subagent_ids"] and continued["goals"] == ["Now count the words too."]
     assert continued["delegation_id"] != first["delegation_id"]

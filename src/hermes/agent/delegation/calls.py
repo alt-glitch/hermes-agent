@@ -26,6 +26,7 @@ from hermes.agent.delegation.live import LiveLogs, TaskLog
 from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
 from hermes.agent.delegation.tasks import Refused, Task, parse
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
+from hermes.agent.notices import Notice
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel
@@ -345,11 +346,11 @@ class Delegations:
 
     # --- between turns ------------------------------------------------------------------------
 
-    def completions(self) -> list[str]:
-        """Claim every recorded result of this conversation (exactly once) as the user message text
-        `main` sends for it."""
-        return [frames.render(c.delegation_id, c.result, c.completed_at)
-                for c in self.ledger.claim_all(self.family.parent_id)]
+    def notices(self) -> list[Notice]:
+        """Every recorded result of this conversation not yet delivered, oldest first; claims nothing
+        (`Session.deliver` holds, stores and settles each one: exactly once)."""
+        return [frames.notice(c.delegation_id, c.result, c.completed_at)
+                for c in self.ledger.offer(self.family.parent_id)]
 
     def recover(self) -> list[str]:
         """Units whose owner process died before recording a result: recorded as `unknown`, with
