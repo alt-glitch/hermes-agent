@@ -15,7 +15,7 @@ named tuple is the cheapest immutable record Python has.
 
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Final, NamedTuple, Self
+from typing import Annotated, Final, NamedTuple, Self, get_args, get_origin
 
 SUPPRESS: Final = "==SUPPRESS=="  # equal to argparse.SUPPRESS; the builder swaps in argparse's object
 _EMPTY: Final[Mapping[str, object]] = MappingProxyType({})
@@ -57,8 +57,9 @@ class Args:
     """A command path's arguments as one typed value. Each field is `name: Annotated[T, A(...)]` (the
     subcommand slot: `Annotated[str | None, S(dest="name")]`), in the order argparse adds them: the class
     is the declaration, so help, parsing and the handler's type all come from it (uv's clap structs).
-    A field's name is argparse's `dest` for its argument. The handler gets `Context[ThisClass]` and reads
-    attributes; `parse` builds the value once from argparse's answer.
+    A field's name is argparse's `dest` for its argument. Arguments that share a dest (`--pin`/`--no-pin`) are one
+    field carrying each declaration in order: `Annotated[bool | None, A('--pin', ...), A('--no-pin', ...)]`. The
+    handler gets `Context[ThisClass]` and reads attributes; `parse` builds the value once from argparse's answer.
 
     Annotations are evaluated only when the path is chosen (`declarations`): a table module that
     declares a class per path pays for the classes, not for their fields, when it is imported."""
@@ -67,16 +68,16 @@ class Args:
     def declarations(cls) -> tuple[Arg | Sub, ...]:
         found = _DECLARED.get(cls)
         if found is None:
-            found = tuple(_declaration(cls, name, kind) for name, kind in _fields(cls).items())
+            found = tuple(d for name, kind in _fields(cls).items() for d in _declared(cls, name, kind))
             _DECLARED[cls] = found
         return found
 
     @classmethod
     def parse(cls, namespace: object) -> Self:
         """The typed value of argparse's answer (an option argparse left out reads as None)."""
-        value = cls.__new__(cls)
+        value, given = cls.__new__(cls), vars(namespace)
         for name in _fields(cls):
-            setattr(value, name, getattr(namespace, name, None))
+            setattr(value, name, given.get(name))
         return value
 
     @classmethod
@@ -84,16 +85,16 @@ class Args:
         """The value argparse gives when no argument is typed (another path that runs this one's handler
         without its arguments, as bare `hermes sessions` runs the list)."""
         value = cls.__new__(cls)
-        for name, declared in zip(_fields(cls), cls.declarations(), strict=True):
-            options = declared.options
+        for name, kind in _fields(cls).items():
+            options = _declared(cls, name, kind)[0].options
             action = options.get("action")
             default = options.get("default", action == "store_false" if action in ("store_true", "store_false")
                                   else None)
-            setattr(value, name, default)
+            setattr(value, name, None if default == SUPPRESS else default)
         return value
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}({', '.join(f'{n}={getattr(self, n)!r}' for n in _fields(type(self)))})"
+        return f"{type(self).__name__}({', '.join(f'{n}={v!r}' for n, v in vars(self).items())})"
 
 
 _DECLARED: dict[type[Args], tuple[Arg | Sub, ...]] = {}
@@ -105,13 +106,14 @@ def _fields(cls: type[Args]) -> dict[str, object]:
     return get_annotations(cls)
 
 
-def _declaration(cls: type[Args], name: str, kind: object) -> Arg | Sub:
-    metadata = getattr(kind, "__metadata__", ())
-    found = next((m for m in metadata if isinstance(m, (Arg, Sub))), None)
-    if found is None:
+def _declared(cls: type[Args], name: str, kind: object) -> tuple[Arg | Sub, ...]:
+    metadata = get_args(kind)[1:] if get_origin(kind) is Annotated else ()
+    found = tuple(m for m in metadata if isinstance(m, (Arg, Sub)))
+    if not found:
         raise TypeError(f"{cls.__name__}.{name}: not Annotated[T, A(...)] or Annotated[T, S(...)]")
-    if dest_of(found) != name:
-        raise TypeError(f"{cls.__name__}.{name}: argparse names this argument {dest_of(found)!r}")
+    for declared in found:
+        if dest_of(declared) != name:
+            raise TypeError(f"{cls.__name__}.{name}: argparse names an argument of it {dest_of(declared)!r}")
     return found
 
 
