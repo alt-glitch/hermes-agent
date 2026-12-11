@@ -24,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from hermes.core.ids import SessionId
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
 from hermes.gateway.delivery.progress import Lines, parse_arguments
@@ -97,7 +98,7 @@ def text_of(message: Message) -> str:
 
 
 class Feed:
-    def __init__(self, runtime: Runtime, session: str, streaming: Streaming) -> None:
+    def __init__(self, runtime: Runtime, session: SessionId, streaming: Streaming) -> None:
         self.runtime = runtime
         self.session = session
         self.streaming = streaming

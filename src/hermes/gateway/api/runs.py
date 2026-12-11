@@ -21,9 +21,10 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from hermes.core import ids
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
-from hermes.rpc.types import SessionId, TurnId
+from hermes.rpc.types import SessionId
 
 if TYPE_CHECKING:
     from hermes.gateway.api.openai import Api, Turn
@@ -41,6 +42,11 @@ class Run:
     events: list[dict[str, Any]] = field(default_factory=list)
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     turn: Turn | None = None
+
+    @property
+    def session(self) -> SessionId:
+        """A run is its own conversation, named by its id (as `main` names it)."""
+        return ids.stored_session_id(self.id)
     stopping: bool = False
 
     def emit(self, name: str, **data: Any) -> None:
@@ -79,7 +85,7 @@ class Runs:
         run = Run(id="run_" + uuid.uuid4().hex, request="", created=time.time())
         if key:
             self.api.runtime.ledger.settle_request(f"run:{key}", json.dumps({"run_id": run.id}))
-        run.turn = await self.api._start(run.id, text)
+        run.turn = await self.api._start(run.session, text)
         run.request = run.turn.request
         self.runs[run.id] = run
         asyncio.get_running_loop().create_task(self._follow(run), name=f"run-{run.id}")
@@ -167,7 +173,7 @@ class Runs:
             run.stopping = True
             turn = run.turn.turn if run.turn is not None else None
             live = self.api.runtime.app.services.live
-            await asyncio.to_thread(live.interrupt, SessionId(run.id), TurnId(turn) if turn else None)
+            await asyncio.to_thread(live.interrupt, run.session, turn)
         return _json(200, {"run_id": run.id, "status": "stopping" if not run.done else run.status,
                            "admission_id": run.request})
 

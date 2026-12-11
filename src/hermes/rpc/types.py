@@ -13,20 +13,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal, NewType
 
+from hermes.core.ids import SessionId as SessionId  # the kernel's brand is the wire's
+from hermes.core.ids import TurnId as TurnId
 from hermes.rpc.transport.codec import Json
 from hermes.store.queries import Cursor as Cursor  # the store's page position is the wire's
 from hermes.store.queries import Span
 
-SessionId = NewType("SessionId", str)
-"""A conversation. Stable for its life: the server resolves it to the stored row that holds the
-conversation's current tip, so a compression that continues it in a new row keeps this id."""
 MessageId = NewType("MessageId", str)
 """One transcript row, from its first streamed delta to its stored row."""
 RequestId = NewType("RequestId", str)
 """Minted by the client for each user action that changes state (Enter, branch, run command).
 The server stores it with the session; sending the same id again, at any delay, returns the first
 answer and never runs the action twice."""
-TurnId = NewType("TurnId", str)
 ToolCallId = NewType("ToolCallId", str)
 PromptId = NewType("PromptId", str)
 """A question the agent asked the user (approval, clarify, secret) and is waiting on."""

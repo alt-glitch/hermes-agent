@@ -21,9 +21,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core import ids
 from hermes.core.clock import Instant
+from hermes.gateway.api.client_ids import BadSessionId, client_session_id
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
-from hermes.rpc.types import SessionId, Usage
+from hermes.rpc.types import Usage
 
 if TYPE_CHECKING:
     from hermes.gateway.api.openai import Api, Turn
@@ -103,14 +104,17 @@ class Create:
     lock: Lock
 
 
+type Flag = Literal["pinned", "archived", "hidden", "unread"]
+FLAGS: tuple[Flag, ...] = ("pinned", "archived", "hidden", "unread")
+
+
 @dataclass(frozen=True, slots=True)
 class Patch:
+    """What a PATCH changes: only the flags it names are in `flags`."""
+
     title: str | _Unset | None = UNSET
     end_reason: str | None = None
-    pinned: bool | None = None
-    archived: bool | None = None
-    hidden: bool | None = None
-    unread: bool | None = None
+    flags: Mapping[Flag, bool] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,17 +306,18 @@ class Sessions:
                 store.rename(session, patch.title or None)
             except TitleRefused as refused:
                 return Refusal(400, str(refused), "invalid_title")
-        if patch.archived is not None:
-            self.catalog.update(session, archived=patch.archived)
-        if patch.hidden is not None and not patch.pinned:
-            set_flags(self.state, session, hidden=patch.hidden)
-        if patch.pinned is not None:  # a pin shows the row again: it wins over a hidden in the same request
-            store.set_pinned(session, patch.pinned)
-            if patch.pinned:
+        flags = patch.flags
+        if "archived" in flags:
+            self.catalog.update(session, archived=flags["archived"])
+        if "hidden" in flags and not flags.get("pinned"):
+            set_flags(self.state, session, hidden=flags["hidden"])
+        if "pinned" in flags:  # a pin shows the row again: it wins over a hidden in the same request
+            store.set_pinned(session, flags["pinned"])
+            if flags["pinned"]:
                 set_flags(self.state, session, hidden=False)
-        if patch.unread is not None:
-            set_flags(self.state, session, unread=patch.unread,
-                      read_at=None if patch.unread else Instant.now().epoch_seconds)
+        if "unread" in flags:
+            set_flags(self.state, session, unread=flags["unread"],
+                      read_at=None if flags["unread"] else Instant.now().epoch_seconds)
         if patch.end_reason:
             store.end(session, patch.end_reason, time.time())
         return None
@@ -321,7 +326,7 @@ class Sessions:
         row = self._row(session)
         if isinstance(row, Response):
             return row
-        if self.live.running(SessionId(session)) is not None:
+        if self.live.running(session) is not None:
             return _refuse(Refusal(409, f"A turn is running in session {session}; stop it first",
                                    "session_active_turn"))
         from hermes.store.session_rows import retire
@@ -502,7 +507,7 @@ class Sessions:
         return row if row is not None else _refuse(_missing(session))
 
     def _changed(self, session: ids.SessionId, change: Literal["created", "updated", "deleted"]) -> None:
-        self.streams.emit(None, ev.SessionsChanged(session=SessionId(session), change=change))
+        self.streams.emit(None, ev.SessionsChanged(session=session, change=change))
 
 
 # --- parsing: each body once, into its value ----------------------------------------------------------------
@@ -520,12 +525,10 @@ def _body(request: Request) -> dict[str, Any] | Refusal:
 
 def _create(body: Mapping[str, Any], virtual_model: str) -> Create | Refusal:
     raw = body.get("id") or body.get("session_id")
-    ident = str(raw).strip() if raw else f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}"
-    if not ident or _CONTROL.search(ident) or _unsafe(ident):
-        return Refusal(400, "Invalid session ID", "invalid_session_id")
-    if len(ident) > MAX_ID:
-        return Refusal(400, "Session ID too long", "invalid_session_id")
-    parsed = ids.stored_session_id(ident)  # `main`'s rule, checked above, is the API's rule
+    try:
+        parsed = client_session_id(str(raw) if raw else f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}")
+    except BadSessionId as refused:
+        return Refusal(400, str(refused), "invalid_session_id")
     prompt = body.get("system_prompt")
     if prompt is not None and not isinstance(prompt, str):
         return Refusal(400, "system_prompt must be a string", "invalid_system_prompt")
@@ -542,8 +545,8 @@ def _patch(body: Mapping[str, Any]) -> Patch | Refusal:
     unknown = sorted(set(body) - _PATCHABLE)
     if unknown:
         return Refusal(400, f"Unsupported session fields: {', '.join(unknown)}", "unsupported_session_field")
-    flags: dict[str, bool] = {}
-    for name in ("pinned", "archived", "hidden", "unread"):
+    flags: dict[Flag, bool] = {}
+    for name in FLAGS:
         if name in body:
             if not isinstance(body[name], bool):
                 return Refusal(400, f"'{name}' must be a boolean", "invalid_session_field")
@@ -552,14 +555,15 @@ def _patch(body: Mapping[str, Any]) -> Patch | Refusal:
     if "title" in body:
         title = "" if body["title"] is None else str(body["title"])
     reason = body.get("end_reason")
-    return Patch(title=title, end_reason=str(reason) if reason else None, **flags)
+    return Patch(title=title, end_reason=str(reason) if reason else None, flags=flags)
 
 
 def _fork(body: Mapping[str, Any]) -> Fork | Refusal:
-    ident = str(body.get("id") or body.get("session_id") or f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}").strip()
-    if not ident or _CONTROL.search(ident) or _unsafe(ident) or len(ident) > MAX_ID:
+    try:
+        parsed = client_session_id(str(body.get("id") or body.get("session_id")
+                                       or f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}"))
+    except BadSessionId:
         return Refusal(400, "Invalid session ID", "invalid_session_id")
-    parsed = ids.stored_session_id(ident)  # `main`'s rule, checked above, is the API's rule
     title = body.get("title")
     return Fork(parsed, None if title is None else str(title))
 
@@ -683,12 +687,6 @@ def _bounded(value: str | None, default: int, cap: int) -> int:
     except ValueError:
         return default
     return default if parsed < 0 else min(parsed, cap)
-
-
-def _unsafe(ident: str) -> bool:
-    """An id that could leave the sessions directory when it names a file (`main`'s `_is_path_unsafe`)."""
-    return ".." in ident or "/" in ident or "\\" in ident or (len(ident) >= 2 and ident[0].isalpha()
-                                                              and ident[1] == ":")
 
 
 def _missing(session: str) -> Refusal:

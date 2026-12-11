@@ -18,7 +18,14 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NewType
 
+from hermes.core import ids
 from hermes.core.clock import Instant
+from hermes.core.ids import SessionId, new_local_session_id
+from hermes.rpc.methods import NewSession, Send
+from hermes.rpc.types import RequestId
+from hermes.store.catalog import TitleTaken
+from hermes.store.session_rows import Reservation, reserve
+from hermes.store.sessions import BOT_CHAT_TITLE
 
 if TYPE_CHECKING:
     from hermes.rpc.host import App
@@ -48,25 +55,18 @@ def cron_message(job_name: str, output: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Admitted:
-    session: str
+    session: SessionId
     duplicate: bool   # this delivery was admitted before: nothing new was put in
 
 
-def find(db: Database) -> str | None:
+def find(db: Database) -> SessionId | None:
     """The id of the session holding the Bot Chat title, or None when the profile has none."""
-    from hermes.store.sessions import BOT_CHAT_TITLE
-
     row = db.read(lambda conn: conn.execute("SELECT id FROM sessions WHERE title = ?", (BOT_CHAT_TITLE,)).fetchone())
-    return str(row[0]) if row is not None else None
+    return ids.stored_session_id(row[0]) if row is not None else None
 
 
-def ensure(db: Database) -> str:
+def ensure(db: Database) -> SessionId:
     """The Bot Chat's session id, its empty row created first when the profile has none."""
-    from hermes.core.ids import new_local_session_id
-    from hermes.store.catalog import TitleTaken
-    from hermes.store.session_rows import Reservation, reserve
-    from hermes.store.sessions import BOT_CHAT_TITLE
-
     found = find(db)
     if found is not None:
         return found
@@ -82,12 +82,9 @@ def ensure(db: Database) -> str:
 def admit(app: App, request: DeliveryId, text: str, cwd: str) -> Admitted:
     """Admit *text* into the Bot Chat of *app*'s profile under *request*; its agent answers it as it
     answers any message. Raises the registry's refusals (`BusyElsewhere`, `Reused`, shutting down)."""
-    from hermes.rpc.methods import NewSession, Send
-    from hermes.rpc.types import RequestId, SessionId
-
     services = app.services
     session = ensure(services.state)
-    send = Send(session=SessionId(session), request=RequestId(request), text=text, mode="queue",
+    send = Send(session=session, request=RequestId(request), text=text, mode="queue",
                 create=NewSession(source=SOURCE, cwd=cwd), notice=True)
     receipt = services.live.send(send, lambda key: services.catalog.get(key) is not None)
     return Admitted(session, receipt.duplicate)

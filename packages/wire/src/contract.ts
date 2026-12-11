@@ -7,13 +7,11 @@ export const PROTOCOL = 1 as const;
 /** Any JSON value. */
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
-/**
- * A conversation. Stable for its life: the server resolves it to the stored row that holds the
- * conversation's current tip, so a compression that continues it in a new row keeps this id.
- */
+/** One conversation segment: a `sessions.id` in `state.db`. */
 export type SessionId = string & { readonly __brand: "SessionId" };
 /** The identity of one server process. Event sequence numbers count within an epoch. */
 export type Epoch = string & { readonly __brand: "Epoch" };
+/** One user turn of a conversation, as a client names it. */
 export type TurnId = string & { readonly __brand: "TurnId" };
 /**
  * Minted by the client for each user action that changes state (Enter, branch, run command).

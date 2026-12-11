@@ -23,6 +23,8 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from hermes.core import ids
+from hermes.gateway.api.client_ids import BadSessionId, client_session_id
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
@@ -89,7 +91,7 @@ class Turn:
 
     request: str
     queue: asyncio.Queue[ev.Event] = field(default_factory=asyncio.Queue)
-    turn: str | None = None
+    turn: TurnId | None = None
     messages: set[str] = field(default_factory=set)
     texts: list[str] = field(default_factory=list)
     tools: dict[str, str] = field(default_factory=dict)
@@ -214,8 +216,12 @@ class Api:
         text = _content(users[-1].get("content"))
         system = next((_content(m.get("content")) for m in messages if isinstance(m, dict)
                        and m.get("role") == "system"), "")
-        session = request.headers.get("x-hermes-session-id") or (
-            "api-" + hashlib.sha256((system + "\n" + _content(users[0].get("content"))).encode()).hexdigest()[:16])
+        named = request.headers.get("x-hermes-session-id", "").strip()
+        try:
+            session = client_session_id(named) if named else ids.stored_session_id(
+                "api-" + hashlib.sha256((system + "\n" + _content(users[0].get("content"))).encode()).hexdigest()[:16])
+        except BadSessionId as refused:
+            return _json(400, {"error": {"message": str(refused), "type": "invalid_request_error"}})
         key = request.headers.get("idempotency-key")
         if key:
             admitted = self.runtime.ledger.request(f"chat:{key}", hashlib.sha256(request.body).hexdigest())
@@ -251,7 +257,7 @@ class Api:
                                                            "finish_reason": finish}],
                 "usage": dict(usage)}
 
-    def _chat_stream(self, session: str, turn: Turn, ident: str) -> Stream:
+    def _chat_stream(self, session: SessionId, turn: Turn, ident: str) -> Stream:
         created, model = int(time.time()), self.settings.model
 
         def chunk(delta: dict[str, Any], finish: str | None = None, **extra: Any) -> bytes:
@@ -295,7 +301,7 @@ class Api:
         stored = self.runtime.ledger.response(str(previous)) if previous else None
         if previous and stored is None:
             return _not_found(str(previous))
-        session = stored[0] if stored else str(uuid.uuid4())
+        session = ids.stored_session_id(stored[0] if stored else str(uuid.uuid4()))
         turn = await self._start(session, text)
         response_id = "resp_" + uuid.uuid4().hex[:28]
         if body.get("stream"):
@@ -319,7 +325,7 @@ class Api:
             result["error"] = {"message": error, "code": "agent_error"}
         return result
 
-    def _responses_stream(self, session: str, turn: Turn, response_id: str, store: bool) -> Stream:
+    def _responses_stream(self, session: SessionId, turn: Turn, response_id: str, store: bool) -> Stream:
         created, item = int(time.time()), "msg_" + uuid.uuid4().hex[:24]
         seq = iter(range(1_000_000))
 
@@ -360,23 +366,23 @@ class Api:
 
     # --- turns -----------------------------------------------------------------------------------
 
-    async def start(self, session: str, text: str) -> Turn:
+    async def start(self, session: SessionId, text: str) -> Turn:
         return await self._start(session, text)
 
     def events(self, turn: Turn) -> AsyncIterator[ev.Event | None]:
         return self._events(turn)
 
-    def stop(self, session: str, turn: Turn) -> None:
+    def stop(self, session: SessionId, turn: Turn) -> None:
         """The client went away: the turn is interrupted, as a closed chat completion stream does."""
         if turn.turn is not None:
-            self.runtime.app.services.live.interrupt(SessionId(session), TurnId(turn.turn))
+            self.runtime.app.services.live.interrupt(session, turn.turn)
 
-    async def _start(self, session: str, text: str) -> Turn:
+    async def _start(self, session: SessionId, text: str) -> Turn:
         turn = Turn(request=uuid.uuid4().hex)
         self.active += 1
         unlisten = self.runtime.listen(session, turn.queue.put_nowait)
         live, catalog = self.runtime.app.services.live, self.runtime.app.services.catalog
-        send = Send(session=SessionId(session), request=RequestId(turn.request), text=text, mode="queue",
+        send = Send(session=session, request=RequestId(turn.request), text=text, mode="queue",
                     create=NewSession(source="api_server"))
         try:
             await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
@@ -427,12 +433,12 @@ class Api:
                 return event.outcome, event.error, _usage(event.usage)
         return "failed", "the turn ended without an answer", _usage(None)
 
-    def _sse(self, session: str, turn: Turn, frames: AsyncGenerator[bytes]) -> Stream:
+    def _sse(self, session: SessionId, turn: Turn, frames: AsyncGenerator[bytes]) -> Stream:
         live = self.runtime.app.services.live
 
         def closed() -> None:
             if turn.turn is not None:
-                live.interrupt(SessionId(session), TurnId(turn.turn))
+                live.interrupt(session, turn.turn)
 
         return Stream(200, (("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
                             ("X-Accel-Buffering", "no"), ("X-Hermes-Session-Id", session)), frames, closed)

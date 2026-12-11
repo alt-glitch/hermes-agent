@@ -101,14 +101,14 @@ class Forward:
     def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
         self.runtime: Runtime | None = None
-        self.early: list[tuple[str, ev.Event]] = []
+        self.early: list[tuple[SessionId, ev.Event]] = []
 
     def __call__(self, key: SessionId | None, seq: int, event: ev.Event) -> None:
         """Called under the stream's lock on the emitting thread: hand over, never block."""
         if key is not None:
-            self.loop.call_soon_threadsafe(self._push, str(key), event)
+            self.loop.call_soon_threadsafe(self._push, key, event)
 
-    def _push(self, session: str, event: ev.Event) -> None:
+    def _push(self, session: SessionId, event: ev.Event) -> None:
         if self.runtime is None:
             self.early.append((session, event))
         else:
@@ -157,14 +157,14 @@ class Runtime:
         if self.restart is not None:
             self.restart(chat)
 
-    def feed(self, session: str) -> Feed:
+    def feed(self, session: SessionId) -> Feed:
         feed = self.feeds.get(session)
         if feed is None:
             feed = self.feeds[session] = Feed(self, session, self.settings.streaming)
             feed.start()
         return feed
 
-    def listen(self, session: str, listener: Callable[[ev.Event], None]) -> Callable[[], None]:
+    def listen(self, session: SessionId, listener: Callable[[ev.Event], None]) -> Callable[[], None]:
         """Hear every event of *session*, in order, on the loop (the API server's requests)."""
         feed = self.feed(session)
         feed.listeners.append(listener)
@@ -204,7 +204,7 @@ class Runtime:
         served = self.served(platform)
         return served is not None and served.settings.typing
 
-    def turn_started(self, session: str, request: str) -> None:
+    def turn_started(self, session: SessionId, request: str) -> None:
         """A turn began: its input needs no resending, and a new conversation's row now exists, so
         stamp its peer columns."""
         self.ledger.started(request)
@@ -311,7 +311,7 @@ class Runtime:
         attachments = tuple(await asyncio.to_thread(self._attach, prepared.images))
         text = prepared.text
         settle = served.adapter.caps.settle
-        running = self.app.services.live.running(SessionId(route.session)) is not None
+        running = self.app.services.live.running(route.session) is not None
         busy = self.settings.busy_window if running and self.settings.busy_mode == "queue" else None
         if settle is None and busy is None:
             await self.bursts.release(route.session)
@@ -398,7 +398,7 @@ class Runtime:
                     await self.say(route.session, target, texts.NO_HOME.format(
                         platform=served.label or inbound.chat.platform, sethome_cmd=f"{prefix}sethome"))
             self.feed(route.session)
-            send = Send(session=SessionId(route.session), request=RequestId(requests[0]), text=text, mode=mode,
+            send = Send(session=route.session, request=RequestId(requests[0]), text=text, mode=mode,
                         create=NewSession(source=inbound.chat.platform),
                         attachments=tuple(AttachmentId(a) for a in attachments))
             live, catalog = app.services.live, app.services.catalog
@@ -414,7 +414,7 @@ class Runtime:
             self.feed(route.session).push(Retarget(str(receipt.turn), target))
         await self._ack(route.session, target, receipt.status, mode)
 
-    async def _ack(self, session: str, target: ReplyTarget, status: str, mode: BusyMode) -> None:
+    async def _ack(self, session: SessionId, target: ReplyTarget, status: str, mode: BusyMode) -> None:
         if not self.settings.busy_ack:
             return
         now = time.monotonic()
@@ -427,7 +427,7 @@ class Runtime:
         self.acked[session] = now
         await self.say(session, target, text)
 
-    async def say(self, session: str | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
+    async def say(self, session: SessionId | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
         """Write *text* to the chat; in the session's order when there is one."""
         if session is None:
             served = self.served(target.chat.platform)
@@ -441,7 +441,8 @@ class Runtime:
 
     # --- answers to questions the turn asked ------------------------------------------------------
 
-    async def _answer_prompt(self, session: str, target: ReplyTarget, text: str, *, prompt: str | None = None) -> bool:
+    async def _answer_prompt(self, session: SessionId, target: ReplyTarget, text: str, *,
+                             prompt: str | None = None) -> bool:
         feed = self.feeds.get(session)
         if feed is None or not feed.prompts:
             return False
@@ -461,12 +462,12 @@ class Runtime:
             answer = ClarifyAnswer(answers=answers)
         else:
             return False
-        await asyncio.to_thread(live.respond, SessionId(session), PromptId(prompt_id), answer)
+        await asyncio.to_thread(live.respond, session, PromptId(prompt_id), answer)
         return True
 
     # --- buttons -------------------------------------------------------------------------------
 
-    async def _press(self, served: Platform, inbound: Inbound, target: ReplyTarget, session: str, kind: str,
+    async def _press(self, served: Platform, inbound: Inbound, target: ReplyTarget, session: SessionId, kind: str,
                      choice: str, ident: str) -> None:
         """A button: `sc:` answers a `/new` confirmation, `ea:` an exec approval card."""
         if kind == "sc":
