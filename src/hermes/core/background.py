@@ -108,6 +108,10 @@ class Output:
     """Some of what it printed was dropped (`seen > kept`): the whole output is not available anywhere."""
     receipt: str | None = None
     """Where the finished result is saved (`logs/process-results/<id>.json`, `main`'s file), once finished."""
+    read: bool = False
+    """The model has taken the result itself (a wait to the end, a log read to the last line, a kill, an
+    acknowledged poll: `main`'s "consumed"): nobody needs to announce it again. Read when announcing (it can turn
+    true after the end's `process.changed` went out)."""
 
 
 TAIL_CHARS: Final = 2000

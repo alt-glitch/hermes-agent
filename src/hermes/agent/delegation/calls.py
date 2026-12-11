@@ -23,6 +23,7 @@ from hermes.agent.delegation.live import LiveLogs, TaskLog
 from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
 from hermes.agent.delegation.tasks import Refused, Task, parse
 from hermes.agent.delegation.texts import text
+from hermes.agent.delegation.tree import Tree, queued
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.agent.images import Mode, decide
 from hermes.agent.notices import Notice
@@ -32,6 +33,7 @@ from hermes.model import Cancel
 from hermes.store import Database
 from hermes.store.delegations import DelegationLedger
 from hermes.tools import ToolContext
+from hermes.tools.registry.types import ConversationState
 
 if TYPE_CHECKING:
     from hermes.agent.plugin_hooks import Fired
@@ -64,6 +66,7 @@ class Unit:
     cancel: Cancel = field(default_factory=Cancel)
     state: UnitState = UnitState.RUNNING
     thread: threading.Thread | None = None
+    tree: Tree | None = None           # the children as the value surfaces draw (`tree`)
 
 
 def partition(tasks: Sequence[Task], independent: bool) -> list[tuple[str | None, list[Task]]]:
@@ -120,7 +123,7 @@ class Delegations:
             return error(refusal)
         context = args.get("context")
         return self.spawn(tasks, ctx.cancel, context=str(context) if isinstance(context, str) and context else None,
-                          routed=routed)
+                          routed=routed, state=ctx.state)
 
     def route(self) -> ChildRoute:
         """Where this call's children talk to (`routing`). Raises `Unroutable`."""
@@ -145,7 +148,8 @@ class Delegations:
         return self.family.depth == 0 and not options.oneshot and options.detached_results
 
     def spawn(self, tasks: Sequence[Task], cancel: Cancel, *, context: str | None = None,
-              routed: ChildRoute | None = None, rebuild: Callable[[Task, TaskLog], Child] | None = None) -> str:
+              routed: ChildRoute | None = None, rebuild: Callable[[Task, TaskLog], Child] | None = None,
+              state: ConversationState | None = None) -> str:
         """Build every child on this thread, in task order, then join them or dispatch them."""
         started = time.monotonic()
         delegation_id = f"deleg_{secrets.token_hex(4)}"
@@ -166,6 +170,9 @@ class Delegations:
             child.native_images = bool(child.task.images) and self._sees_pictures(child)
         goals = tuple(t.goal for t in tasks)
         unit = Unit(delegation_id, tuple(tasks), children, logs, time.time(), goals, delegation_id, context=context)
+        unit.tree = Tree(delegation_id, self.family.parent_id, "background" if self.background() else "sync",
+                         [queued(c.task.index, c.task.goal, c.subagent_id, c.session.id, c.session.route.model)
+                          for c in children], state)
         if self.background():
             with self.lock:  # every unit of one call holds the call's one slot
                 at_capacity = (len({u.call_id for u in self.units.values()})
@@ -208,7 +215,7 @@ class Delegations:
 
         try:
             with cancel.on_cancel(stop_all):
-                results = self._collect(children, cancel, finished)
+                results = self._collect(children, cancel, finished, unit.tree)
         finally:
             with self.lock:
                 for child in children:
@@ -216,14 +223,15 @@ class Delegations:
         return self._combine(unit, results, started)
 
     def _collect(self, children: list[Child], cancel: Cancel,
-                 finished: Callable[[list[dict[str, Any]]], None] | None) -> list[dict[str, Any]]:
+                 finished: Callable[[list[dict[str, Any]]], None] | None,
+                 tree: Tree | None = None) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         if len(children) == 1:
-            results.append(_entry_of(children[0], self.family.hooks))
+            results.append(_entry_of(children[0], self.family.hooks, tree))
             return results
         pool = ThreadPoolExecutor(max_workers=knob(self.family.config, "max_concurrent_children", 10),
                                   thread_name_prefix="subagent")
-        futures: dict[Future[dict[str, Any]], Child] = {pool.submit(_entry_of, c, self.family.hooks): c
+        futures: dict[Future[dict[str, Any]], Child] = {pool.submit(_entry_of, c, self.family.hooks, tree): c
                                                         for c in children}
         pending = set(futures)
         while pending and not cancel.is_set:
@@ -237,6 +245,8 @@ class Delegations:
                 child.session.close()
             results.append(future.result() if future.done() and not future.cancelled() else entries.fabricated(
                 child.task.index, "interrupted", text("errors", "parent_interrupted")))
+            if tree is not None:
+                tree.finished(child.task.index, results[-1])
         pool.shutdown(wait=not pending)
         return results
 
@@ -295,7 +305,7 @@ class Delegations:
         by_index = {c.task.index: c for c in call.children}
         units = [Unit(call.id if len(groups) == 1 else f"{call.id}-{k + 1}", tuple(ts),
                       [by_index[t.index] for t in ts], call.logs, call.dispatched_at, call.goals, call.id, group,
-                      call.context)
+                      call.context, tree=call.tree)
                  for k, (group, ts) in enumerate(groups)]
         for unit in units:
             self._start(unit)
@@ -379,13 +389,17 @@ class Delegations:
                 unit.thread.join(_CLOSE_WAIT)
 
 
-def _entry_of(child: Child, hooks: Fired | None = None) -> dict[str, Any]:
+def _entry_of(child: Child, hooks: Fired | None = None, tree: Tree | None = None) -> dict[str, Any]:
     if hooks is not None:
         hooks.subagent_started(child.subagent_id, child.task.goal)
+    if tree is not None:
+        tree.started(child.task.index)
     try:
-        entry = child.run()
+        entry = child.run(tree.observe(child.task.index) if tree is not None else None)
     except Exception as failure:  # a child that raised still answers its task
         entry = entries.fabricated(child.task.index, "error", str(failure))
+    if tree is not None:
+        tree.finished(child.task.index, entry)
     if hooks is not None:
         status = entry.get("status")
         hooks.subagent_ended(child.subagent_id, status if status in ("completed", "interrupted") else "failed",

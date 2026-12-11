@@ -348,7 +348,9 @@ class Side:
         if runtime := os.environ.get("HERMES_RUNTIME_DIR"):
             env["HERMES_RUNTIME_DIR"] = runtime
         prefix = shlex.split(os.environ.get("HERMES_REPL_NEW", "")) or [str(NEW)]
-        return [*prefix, *args], env
+        # Bare `hermes` here opens the terminal UI (plans/terminal.md MP7a); this judges the classic prompt.
+        classic = ["--cli"] if not args or args[0].startswith("-") else []
+        return [*prefix, *classic, *args], env
 
     def requests(self) -> list[dict]:
         log = self.run / "requests.jsonl"

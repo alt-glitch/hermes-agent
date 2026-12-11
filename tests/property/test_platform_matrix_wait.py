@@ -1,4 +1,4 @@
-"""GD-12 (rate-limit wait parsing) for Matrix (`platforms/matrix/_api.Refusal`, `MatrixAdapter.send`).
+"""GD-12 (rate-limit wait parsing) for Matrix (`platforms/matrix/api.Refusal`, `MatrixAdapter.send`).
 
 Invariant: whatever a homeserver puts in `M_LIMIT_EXCEEDED`'s `retry_after_ms` (a number, a string,
 a float, a huge integer, junk) or in a 429's `Retry-After`, the refused send carries a wait that is
@@ -47,6 +47,9 @@ class _Limited(BaseHTTPRequestHandler):
         self.wfile.write(ANSWER["body"])
 
 
+LOOP = asyncio.new_event_loop()   # the adapter's aiohttp session lives in one loop, as in the gateway
+
+
 @pytest.fixture(scope="module")
 def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[MatrixAdapter]:
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Limited)
@@ -54,7 +57,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[MatrixAdapter]:
     api = Api(f"http://127.0.0.1:{httpd.server_address[1]}")
     api.auth(Secret("syt_x"))
     reader = Reader(Options(), Rooms(), Threads(tmp_path_factory.mktemp("m") / "matrix_threads.json"), me="@h:l")
-    yield MatrixAdapter(Options(), api, reader, store=tmp_path_factory.mktemp("store"), invites=lambda user: False)
+    adapter = MatrixAdapter(Options(), api, reader, store=tmp_path_factory.mktemp("store"), invites=lambda user: False)
+    yield adapter
+    LOOP.run_until_complete(adapter.close())
     httpd.shutdown()
     httpd.server_close()
 
@@ -83,7 +88,7 @@ def test_a_rate_limit_always_waits_a_finite_bounded_time(server: MatrixAdapter, 
                                                         status: int) -> None:
     ANSWER.update(status=status, body=_body(value), header=header)
     chat = ChatRef("matrix", "!r:l", ChatType.DM)
-    sent = asyncio.run(server.send(Outbound(ReplyTarget(chat), "hello")))
+    sent = LOOP.run_until_complete(server.send(Outbound(ReplyTarget(chat), "hello")))
     assert sent.outcome.value == "refused" and not sent.gone
     wait = sent.retry_after
     assert wait is not None   # M_LIMIT_EXCEEDED is a rate limit, whatever the status says
@@ -97,6 +102,6 @@ def test_a_rate_limit_always_waits_a_finite_bounded_time(server: MatrixAdapter, 
        status=st.sampled_from([400, 403, 404, 413, 500]))
 def test_other_refusals_carry_no_wait(server: MatrixAdapter, errcode: str, status: int) -> None:
     ANSWER.update(status=status, body=json.dumps({"errcode": errcode, "error": "no"}).encode(), header="7")
-    sent = asyncio.run(server.send(Outbound(ReplyTarget(ChatRef("matrix", "!r:l", ChatType.DM)), "hello")))
+    sent = LOOP.run_until_complete(server.send(Outbound(ReplyTarget(ChatRef("matrix", "!r:l", ChatType.DM)), "hello")))
     assert sent.outcome.value == "refused" and sent.retry_after is None
     assert sent.gone == (errcode in ("M_FORBIDDEN", "M_NOT_FOUND") or status in (403, 404))

@@ -136,7 +136,7 @@ def test_a_plugin_slash_command_in_the_chat_repl(tmp_path: Path) -> None:
                                       "    offer_version: 2\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
     env.update(HERMES_HOME=str(home), NO_COLOR="1", OPENAI_API_KEY="sk-fake")
-    with Terminal.spawn([str(HERMES)], env=env, cwd=tmp_path, columns=100, lines=30) as term:
+    with Terminal.spawn([str(HERMES), "--cli"], env=env, cwd=tmp_path, columns=100, lines=30) as term:
         term.wait_text(chr(0x276F), timeout=120, screen_only=True)  # the composer glyph
         term.wait_idle(800, timeout=60)
         term.type("/shout hello there", per_key=0.01)

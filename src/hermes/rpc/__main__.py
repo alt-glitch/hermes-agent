@@ -32,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr, format="%(asctime)s %(name)s %(message)s")
 
+    from hermes.core import tls
+
+    tls.install()  # the OS trust store under every context, before any client library is imported (as main)
     from hermes.core.home import resolve, set_process_home
 
     home = resolve(os.environ, args.profile)

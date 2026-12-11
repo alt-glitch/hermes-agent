@@ -8,7 +8,6 @@ and events to one handler; the supervisor builds on it.
 import itertools
 import json
 import logging
-import re
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -16,10 +15,10 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from hermes.core.redact import cdp_url
+
 logger = logging.getLogger(__name__)
 
-_TOKEN_PATH = re.compile(r"(/devtools/(?:browser|page)/)[^/?#\s'\"]+|([?&](?:token|apiKey|signature|key)=)[^&\s'\"]+",
-                         re.IGNORECASE)
 Event = Callable[[str, dict[str, Any], str | None], None]
 
 
@@ -28,8 +27,9 @@ class CdpError(RuntimeError):
 
 
 def redact_cdp_url(text: object) -> str:
-    """A CDP endpoint's path id and token parameters can authenticate a remote browser: never echo them."""
-    return _TOKEN_PATH.sub(lambda m: (m.group(1) or m.group(2)) + "***", str(text))
+    """A CDP endpoint's path token, credential parameters and password can drive a remote browser:
+    never echo them (the kernel's one rule, `hermes.core.redact.cdp_url`)."""
+    return cdp_url(text)
 
 
 def _proxy(url: str, environ: Mapping[str, str]) -> str | None:

@@ -38,3 +38,15 @@ match = ["hermes --tui", "hermes --cli", "hermes --native", "hermes --dev",
          "hermes chat --tui", "hermes chat --cli", "hermes chat --native", "hermes chat --dev"]
 line = 77
 quote = "the interactive CLI prompt and the TUI become one terminal UI"
+
+[[rule]]
+surface = "acp"
+match = ["*"]
+line = 96
+quote = "ACP is not required"
+
+[[rule]]
+surface = "optional-skills"
+match = ["*"]
+line = 97
+quote = "optional skills are not counted one by one"

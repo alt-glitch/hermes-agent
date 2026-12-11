@@ -21,6 +21,8 @@ from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.home import account_home
+
 if TYPE_CHECKING:
     from hermes.core.home import Home
 
@@ -48,7 +50,7 @@ def launchd_label(home: Home, environ: Mapping[str, str]) -> str:
 
 
 def launchd_path(home: Home, environ: Mapping[str, str]) -> Path:
-    agents = Path(environ.get("HOME") or Path.home()) / "Library" / "LaunchAgents"
+    agents = account_home(environ) / "Library" / "LaunchAgents"
     return agents / f"{launchd_label(home, environ)}.plist"
 
 

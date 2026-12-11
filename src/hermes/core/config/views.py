@@ -234,8 +234,8 @@ class DatabaseSection(Section):
         ("journal_size_limit", "journal_size_limit", None),
     )
     journal_mode: str
-    wal_autocheckpoint: JsonValue
-    journal_size_limit: JsonValue
+    wal_autocheckpoint: int | None
+    journal_size_limit: int | None
 
 
 class RuntimeSection(Section):
@@ -412,8 +412,8 @@ class AgentSection(Section):
         ("turn_liveness", "turn_liveness", AgentTurnLivenessSection),
     )
     max_turns: JsonValue
-    budget_warning_ratio: JsonValue
-    run_budget_seconds: JsonValue
+    budget_warning_ratio: float | None
+    run_budget_seconds: float | None
     gateway_timeout: int
     gateway_turn_lease_timeout: int
     agent_cache: AgentAgentCacheSection
@@ -910,7 +910,7 @@ class CompressionSection(Section):
     checkpoint_required: bool
     progress_notices: bool
     threshold: float
-    threshold_tokens: JsonValue
+    threshold_tokens: int | None
     target_ratio: float
     tail_mode: str
     protect_last_n: int
@@ -935,7 +935,7 @@ class CompressionSection(Section):
     codex_gpt55_autoraise_notice: bool
     codex_app_server_auto: str
     codex_responses_native: bool
-    codex_responses_compact_threshold: JsonValue
+    codex_responses_compact_threshold: int | None
     in_place: bool
     model_thresholds: JsonObject
     idle_compact_after_seconds: int
@@ -2443,7 +2443,7 @@ class VisionSection(Section):
         ("replay_recent_images", "replay_recent_images", None),
     )
     embed_target_bytes: int
-    max_calls_per_image: JsonValue
+    max_calls_per_image: int | None
     replay_recent_images: int
 
 
@@ -3358,7 +3358,7 @@ class CronSection(Section):
     wrap_response: bool
     delivery: CronDeliverySection
     mirror_delivery: bool
-    max_parallel_jobs: JsonValue
+    max_parallel_jobs: int | None
     output_retention: int
     script_timeout_seconds: int
     session_db_timeout_seconds: int
@@ -3421,8 +3421,8 @@ class KanbanSection(Section):
     worker_log_backup_count: int
     orchestrator_profile: str
     default_assignee: str
-    max_in_progress: JsonValue
-    max_in_progress_per_profile: JsonValue
+    max_in_progress: int | None
+    max_in_progress_per_profile: int | None
     dispatch_profiles: JsonValue
     auto_decompose: bool
     auto_decompose_per_tick: int
@@ -4593,7 +4593,7 @@ class ConfigRoot(Section):
     toolsets: tuple[JsonValue, ...]
     database: DatabaseSection
     runtime: RuntimeSection
-    max_concurrent_sessions: JsonValue
+    max_concurrent_sessions: int | None
     max_live_sessions: int | None
     session: SessionSection
     attachments: AttachmentsSection
@@ -4603,7 +4603,7 @@ class ConfigRoot(Section):
     browser: BrowserSection
     worktrees: WorktreesSection
     checkpoints: CheckpointsSection
-    context_file_max_chars: JsonValue
+    context_file_max_chars: int | None
     context_file_read_timeout: float
     file_read_max_chars: int
     mcp_discovery_timeout: float

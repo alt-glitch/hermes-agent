@@ -45,59 +45,17 @@ def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
 
 
 def running(home: Home) -> ProcessId | None:
-    """The live gateway of *home*, judged by its lock (never by a pid file alone): one `main` started
-    first, by `main`'s lock, looked at before ours (taking ours rewrites `gateway.lock`, which would
-    hide `main`'s lock from every later look)."""
-    from hermes.core.proc import Lease, ProcessId, acquire
-    from hermes.gateway.ondemand import legacy_holder
+    """The live gateway of *home*: the kernel's one answer (`hermes.core.liveness.gateway`: a lock
+    its live process holds, `main`'s or this build's; the look takes nothing and writes nothing)."""
+    from hermes.core.liveness import gateway
+    from hermes.core.proc import ProcessId
 
-    older = legacy_holder(home)
-    if older is not None:
-        return ProcessId.read(older)
-    held = acquire(home.path / "gateway.lock", timeout=5)
-    if isinstance(held, Lease):
-        held.release()
+    found = gateway(home.path)
+    if found is None:
         return None
-    return held.record.owner if held.record is not None else None
-
-
-def _observed(home: Home) -> ProcessId | None:
-    """`running` for a display: the lease record's owner when that very process runs now, without
-    taking the lease or creating a file (taking it, even for an instant, would write the record and
-    could make a gateway starting at that moment believe another one holds it). A process this
-    namespace cannot judge counts when the kernel lock on the lease file is held."""
-    from hermes.core import fs, proc
-    from hermes.gateway.ondemand import legacy_holder
-
-    if (older := legacy_holder(home)) is not None:   # a gateway `main` started
-        return proc.ProcessId.read(older)
-    record = fs.read_state(home.path / "gateway.lock", proc.LeaseRecord.parse)
-    if not isinstance(record, proc.LeaseRecord):
-        return None
-    verdict = proc.verdict(record.owner)
-    if verdict is proc.Verdict.SAME:
-        return record.owner
-    return record.owner if verdict is proc.Verdict.UNKNOWN and _lease_held(home) else None
-
-
-def _lease_held(home: Home) -> bool:
-    import os
-
-    try:
-        fd = os.open(str(home.path / "gateway.lock") + ".lease", os.O_RDONLY)
-    except OSError:
-        return False
-    try:
-        import fcntl
-
-        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    except OSError:
-        return False
-    finally:
-        os.close(fd)
-    return False
+    if found.owner is not None:
+        return found.owner
+    return ProcessId.read(found.pid) if found.pid is not None else None
 
 
 def _hosted(home: Home) -> Any:
@@ -166,7 +124,7 @@ def status(ctx: Invocation) -> int:
                              + _ingress(home, ctx.environ, list(host.served), only=home.profile.name)
                              + (f"\nOther profiles:\n{others}" if others else ""))
             return 0
-    owner = _observed(ctx.home)
+    owner = running(ctx.home)
     if owner is None:
         sys.stdout.write("✗ Gateway is not running\n" + _health(home) + "\nTo start:\n"
                          "  hermes gateway run      # Run in foreground\n"

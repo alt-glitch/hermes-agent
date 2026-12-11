@@ -18,6 +18,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.home import account_home
+
 if TYPE_CHECKING:
     from hermes.core.home import Home
 
@@ -35,7 +37,7 @@ def unit_name(home: Home, environ: Mapping[str, str]) -> str:
 
 
 def unit_path(home: Home, environ: Mapping[str, str]) -> Path:
-    config = environ.get("XDG_CONFIG_HOME") or str(Path(environ.get("HOME") or Path.home()) / ".config")
+    config = environ.get("XDG_CONFIG_HOME") or str(account_home(environ) / ".config")
     return Path(config) / "systemd" / "user" / f"{unit_name(home, environ)}.service"
 
 

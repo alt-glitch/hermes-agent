@@ -52,10 +52,7 @@ class Config:
         found = self._views.get(section)
         if isinstance(found, section):
             return found
-        tree: object = self.data
-        for key in section.PATH:
-            tree = tree.get(key) if isinstance(tree, Mapping) else None
-        parsed = section.parse(tree)
+        parsed = section.of(self.data)
         self._views[section] = parsed
         return parsed
 
@@ -238,6 +235,12 @@ class ConfigStore:
 
     def delete(self, path: tuple[str, ...]) -> Document:
         return self.update(lambda doc: doc.delete(path))
+
+    def save(self, read: Mapping[str, object], edited: Mapping[str, object]) -> Document:
+        """Write a whole tree the caller edited from what it ``read`` earlier, outside the lock:
+        only the caller's own changes land on the file as it is now, so a writer that saved in
+        between keeps its edits (CFG-LOST-UPDATE for whole-tree writers)."""
+        return self.update(lambda doc: doc.replace(layers.rebase(read, edited, doc.data)))
 
     def _route_secrets(self, doc: Document, before: Mapping[str, Any]) -> None:
         known = {value for _path, value in _secret_leaves(before)}  # already in the file: not a new write

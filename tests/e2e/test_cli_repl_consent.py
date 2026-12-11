@@ -37,7 +37,7 @@ def launch(root: Path, telemetry: str | None, keys: tuple[str, ...]) -> tuple[st
     env.update(HERMES_HOME=str(home), HOME=str(root), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
                HERMES_NO_UPDATE_CHECK="1")
     try:
-        with Terminal.spawn([str(NEW)], env=env, cwd=work, columns=100, lines=30) as term:
+        with Terminal.spawn([str(NEW), "--cli"], env=env, cwd=work, columns=100, lines=30) as term:
             if keys:
                 term.wait_text("No thanks", timeout=60)
                 term.wait_idle(300)

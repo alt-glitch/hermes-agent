@@ -35,6 +35,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from hermes.core.home import account_home
 from hermes.core.proc import Lease, acquire
 from hermes.core.secret import MASK, Secret
 from hermes.core.units import Seconds
@@ -125,7 +126,7 @@ class Link:
 def lock_dir(environ: Mapping[str, str]) -> Path:
     if environ.get("HERMES_GATEWAY_LOCK_DIR"):
         return Path(environ["HERMES_GATEWAY_LOCK_DIR"])
-    state = environ.get("XDG_STATE_HOME") or str(Path(environ.get("HOME") or Path.home()) / ".local" / "state")
+    state = environ.get("XDG_STATE_HOME") or str(account_home(environ) / ".local" / "state")
     return Path(state) / "hermes" / "gateway-locks"
 
 

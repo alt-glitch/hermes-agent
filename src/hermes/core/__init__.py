@@ -1,5 +1,5 @@
-"""Layer 0: the parsed types every layer shares. Stdlib only; importing a module does no I/O,
-reads no environment and starts no thread.
+"""Layer 0: the parsed types every layer shares. Stdlib only (but `tls`, on truststore, and `config.env`, on
+python-dotenv's parser); importing a module does no I/O, reads no environment and starts no thread.
 
 - `home`: `ProfileId`, `Home`, `ProfileStore`, `resolve()`, `bind()`/`current()`, the one `Binding`
   of scope, home, secrets and terminal policy (`push()`/`pop()`).
@@ -28,6 +28,12 @@ reads no environment and starts no thread.
 - `profiles`: a profile made from another (`clone`) without its messaging channels (`channels`).
 - `background`: a background process as a value (`Process`, its states, `Output`), declared for every surface;
   the tools' registry produces it.
+- `tls`: TLS trust from the machine's certificate store (truststore, as `main`); `context()` per endpoint.
+- `owner`: `Background`, the one owner of threads and asyncio tasks (start in the caller's context, hear each end,
+  stop and join at close).
+- `liveness`: whether a home's gateway runs, from the lock its live process holds.
+- `delegation`: a delegate_task call as a value (`Delegation`, its typed `Child`ren and their states), declared for
+  every surface; the agent's delegation produces it.
 
 Import the module you need (`from hermes.core import home`); this package imports nothing.
 The table of each module's public API is `src/hermes/core/README.md`.
@@ -37,6 +43,7 @@ __all__ = [
     "background",
     "clock",
     "config",
+    "delegation",
     "endpoint",
     "environ",
     "estop",
@@ -46,7 +53,9 @@ __all__ = [
     "ids",
     "json",
     "layout",
+    "liveness",
     "log",
+    "owner",
     "paths",
     "platform",
     "proc",
@@ -56,5 +65,6 @@ __all__ = [
     "scope",
     "secret",
     "text",
+    "tls",
     "units",
 ]

@@ -1,4 +1,4 @@
-"""Slack: Socket Mode in, the Web API out, with the standard library and `websockets`.
+"""Slack: Socket Mode in, the Web API out, through slack_sdk (as `main`; the `slack` extra).
 
 Configured by `SLACK_BOT_TOKEN` (`xoxb-`; several, comma-separated, for several workspaces, plus
 the workspaces in `<home>/slack_tokens.json`) and `SLACK_APP_TOKEN` (`xapp-`, Socket Mode). The
@@ -10,7 +10,7 @@ the workspaces in `<home>/slack_tokens.json`) and `SLACK_APP_TOKEN` (`xapp-`, So
 `markdown_blocks`, `reactions`, `typing_status_text`, `proxy_url`; `base_url` points the Web API
 elsewhere (a stand-in). Most have a `SLACK_*` variable (`options.py`).
 
-In: `apps.connections.open`, then a WebSocket (`socket_mode.py`). An event is acknowledged after the
+In: slack_sdk's Socket Mode client (`socket_mode.py`). An event is acknowledged after the
 gateway admitted it, so one lost in between is delivered again (with `retry_attempt`) and the
 ledger drops it by its `ts`. A slash command is acknowledged at once with `main`'s ephemeral
 "Running `/x`…" (Slack shows an error after 3 s and never redelivers one), and its reply replaces
@@ -43,7 +43,7 @@ from hermes.gateway.platforms.slack.api import GONE, REJECTED, Api, SlackError
 from hermes.gateway.platforms.slack.inbound import BUTTON_PREFIX, Memory, Reader, Workspace
 from hermes.gateway.platforms.slack.markup import to_mrkdwn
 from hermes.gateway.platforms.slack.options import Options
-from hermes.gateway.platforms.slack.socket_mode import Envelope, Refresh, Socket
+from hermes.gateway.platforms.slack.socket_mode import Envelope, Socket
 from hermes.gateway.types import (
     AdapterCaps,
     Buttons,
@@ -133,29 +133,23 @@ class SlackAdapter:
                          str(found.get("bot_id") or "") or None, str(found.get("user") or "") or None)
 
     async def listen(self, sink: Sink) -> None:
-        while not self._closed.is_set():
-            try:
-                opened = await self.api.call("apps.connections.open", self.app_token)
-            except SlackError as error:
-                if error.code in REJECTED:
-                    raise Fatal(f"Slack app token rejected ({error.code}): create an app-level token (xapp-...) "
-                                "with the connections:write scope and set SLACK_APP_TOKEN.") from None
-                raise
-            self._socket = socket = await Socket.open(str(opened["url"]), self.proxy)
+        # The SDK's connect retries a refused token forever, so the token is checked once first.
+        try:
+            await self.api.call("apps.connections.open", self.app_token)
+        except SlackError as error:
+            if error.code in REJECTED:
+                raise Fatal(f"Slack app token rejected ({error.code}): create an app-level token (xapp-...) "
+                            "with the connections:write scope and set SLACK_APP_TOKEN.") from None
+            raise
+        self._socket = socket = await Socket.open(self.app_token, self.api.client(self.app_token), self.proxy)
+        try:
             if self._closed.is_set():   # closed while the connection was opening
-                await socket.close()
                 return
-            try:
-                async for envelope in socket.envelopes():
-                    await self._envelope(socket, envelope, sink)
-            except Refresh as refresh:
-                log.debug("slack: Slack asked for a new connection (%s)", refresh)
-                continue
-            finally:
-                with contextlib.suppress(Exception):
-                    await socket.close()
-            if not self._closed.is_set():
-                raise ConnectionError("Slack closed the Socket Mode connection")
+            async for envelope in socket.envelopes():
+                await self._envelope(socket, envelope, sink)
+        finally:
+            with contextlib.suppress(Exception):
+                await socket.close()
 
     async def _envelope(self, socket: Socket, envelope: Envelope, sink: Sink) -> None:
         if envelope.kind == "slash_commands":
@@ -279,11 +273,11 @@ class SlackAdapter:
         url, channel, user = slash
         text = to_mrkdwn(markdown) or " "
         try:
-            reply = await self.api.web.request("POST", url, timeout=10.0, json_body={
-                "response_type": "ephemeral", "replace_original": True, "text": text})
-            if reply.ok:
+            status = await self.api.respond(url, {"response_type": "ephemeral", "replace_original": True,
+                                                  "text": text})
+            if 200 <= status < 300:
                 return SendResult.ok(None)
-            log.warning("slack: the command's response_url answered HTTP %s; trying chat.postEphemeral", reply.status)
+            log.warning("slack: the command's response_url answered HTTP %s; trying chat.postEphemeral", status)
         except (NotSent, Lost) as error:
             log.warning("slack: the command's response_url failed (%s); trying chat.postEphemeral", error)
         space = await self._space_for(channel)

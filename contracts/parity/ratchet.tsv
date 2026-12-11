@@ -1,9 +1,4 @@
 surface	id	by
-acp	authenticate	tests
-acp	session/fork	tests
-acp	session/list	tests
-acp	session/load	tests
-acp	session/resume	tests
 browser-backends	browserbase	tests
 browser-backends	firecrawl	tests
 browser-backends	local	tests

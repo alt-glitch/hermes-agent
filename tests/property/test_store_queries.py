@@ -24,7 +24,7 @@ from hypothesis import strategies as st
 
 from hermes.core.ids import SessionId
 from hermes.core.units import EpochSeconds
-from hermes.store import lineage
+from hermes.store import lineage, queries
 from hermes.store.queries import (
     Active,
     Archived,
@@ -212,10 +212,26 @@ def all_pages(conn: sqlite3.Connection, q: SessionQuery) -> list[QueryPage]:
 
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(histories(), filters_st, st.sampled_from(["activity", "started"]), st.integers(1, 4))
+@given(histories(), filters_st, st.sampled_from(["activity", "started"]), st.integers(1, 4), st.booleans())
 def test_listing_is_the_model_paged_in_order(chains: list[list[Segment]], filters: tuple[Filter, ...],
-                                             sort: str, limit: int) -> None:
+                                             sort: str, limit: int, indexed: bool) -> None:
+    """Also with `hermes_messages_timestamp` and a freshest-first read of two rows a chunk (the first page of a
+    large file: `queries._freshest_first`), which must answer exactly what the whole-table query does."""
     conn = build(chains)
+    if indexed:
+        conn.execute(f"CREATE INDEX {queries.TIMESTAMP_INDEX} ON messages(timestamp)")
+        conn.execute("UPDATE sessions SET last_activity_at = started_at + 3 WHERE rowid % 3 = 0")
+        conn.execute("UPDATE sessions SET last_activity_at = -5 WHERE rowid % 7 = 0")
+    chunk, start = queries.TOP_CHUNK, queries.TOP_FROM
+    queries.TOP_CHUNK, queries.TOP_FROM = 2, 0
+    try:
+        check_listing(conn, chains, filters, sort, limit)
+    finally:
+        queries.TOP_CHUNK, queries.TOP_FROM = chunk, start
+
+
+def check_listing(conn: sqlite3.Connection, chains: list[list[Segment]], filters: tuple[Filter, ...], sort: str,
+                  limit: int) -> None:
     q = SessionQuery(filters=filters, sort="activity" if sort == "activity" else "started", limit=limit)
     pages = all_pages(conn, q)
     got = [row.session.id for page in pages for row in page.rows]

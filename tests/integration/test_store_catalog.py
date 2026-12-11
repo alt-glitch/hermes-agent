@@ -9,8 +9,21 @@ from pathlib import Path
 
 import pytest
 
-from hermes.store.catalog import Catalog, PageKey, SessionExists, SessionRow, TitleTaken
+from hermes.store.catalog import Catalog, SessionExists, SessionRow, TitleTaken
 from hermes.store.db import Database
+from hermes.store.queries import (
+    Archived,
+    BadCursor,
+    Cursor,
+    MessageMatch,
+    SearchRole,
+    SessionQuery,
+    Sources,
+    Span,
+    Title,
+    pinned_first,
+    query,
+)
 from hermes.store.records import MessageRecord, SessionRecord, UsageDelta
 from hermes.store.sessions import SessionStore, open_state
 
@@ -46,15 +59,21 @@ def _compressed_lineage(db: Database) -> None:
     store.append("c2", MessageRecord("assistant", "second answer", 105.0), UsageDelta(1, 20, 7, 3, 0))
 
 
-def _all_pages(catalog: Catalog, limit: int, *, archived: bool) -> list[list[SessionRow]]:
+def _page(db: Database, limit: int, *, archived: bool = False, sources: tuple[str, ...] = (),
+          title: str | None = None, after: Cursor | None = None) -> tuple[list[SessionRow], Cursor | None]:
+    filters = (Archived(archived), *((Sources(sources),) if sources else ()), *((Title(title),) if title else ()))
+    q = SessionQuery(filters=filters, limit=limit, after=after)
+    return db.read(lambda conn: pinned_first(conn, q))
+
+
+def _all_pages(db: Database, limit: int, *, archived: bool) -> list[list[SessionRow]]:
     pages: list[list[SessionRow]] = []
-    key: PageKey | None = None
+    key: Cursor | None = None
     while True:
-        rows, key = catalog.page(limit=limit, after=key, archived=archived, sources=(), title=None)
+        rows, key = _page(db, limit, archived=archived, after=key)
         pages.append(rows)
         if key is None:
             return pages
-        key = PageKey.parse(key.to_text())  # the key crosses the wire as text
 
 
 def test_pages_list_every_live_conversation_once_pinned_first(db: Database) -> None:
@@ -70,7 +89,7 @@ def test_pages_list_every_live_conversation_once_pinned_first(db: Database) -> N
     _raw(db, "UPDATE sessions SET hidden = 1 WHERE id = 's003'")
     catalog.update("s010", title="Release Notes")
 
-    pages = _all_pages(catalog, 25, archived=False)
+    pages = _all_pages(db, 25, archived=False)
     listed = [row.id for page in pages for row in page]
     live = sorted((f"s{i:03}" for i in range(120)), key=lambda ident: (int(ident[1:]) // 3, ident), reverse=True)
     unpinned = [ident for ident in live if ident not in {"s003", "s005", "s050", "s100", "s007", "s060", "s119"}]
@@ -78,20 +97,18 @@ def test_pages_list_every_live_conversation_once_pinned_first(db: Database) -> N
     assert [len(page) for page in pages] == [27, 25, 25, 25, 13]
     assert all(not row.pinned for page in pages[1:] for row in page)
 
-    archived = [row.id for page in _all_pages(catalog, 2, archived=True) for row in page]
+    archived = [row.id for page in _all_pages(db, 2, archived=True) for row in page]
     assert archived == ["s050", "s119", "s060", "s007"]  # pinned leads the archive too
-    assert [row.id for row in catalog.page(limit=5, after=None, archived=False, sources=("subagent",),
-                                           title=None)[0]] == ["sub"]
-    titled = catalog.page(limit=5, after=None, archived=False, sources=(), title="release no")
-    assert [row.id for row in titled[0]] == ["s010"]
-    assert catalog.page(limit=5, after=None, archived=False, sources=(), title="100%")[0] == []
+    assert [row.id for row in _page(db, 5, sources=("subagent",))[0]] == ["sub"]
+    assert [row.id for row in _page(db, 5, title="release no")[0]] == ["s010"]
+    assert _page(db, 5, title="100%")[0] == []
 
 
 @pytest.mark.parametrize("text", ["", "garbage!", base64.urlsafe_b64encode(b'{"a": 1}').decode(),
                                   base64.urlsafe_b64encode(b'[true, 1.0, "x"]').decode()])
-def test_a_page_key_refuses_garbage(text: str) -> None:
-    with pytest.raises(ValueError):
-        PageKey.parse(text)
+def test_a_page_key_refuses_garbage(db: Database, text: str) -> None:
+    with pytest.raises(BadCursor):
+        _page(db, 5, after=Cursor(text))
 
 
 def test_a_conversation_ranks_by_its_newest_segment(db: Database) -> None:
@@ -99,12 +116,11 @@ def test_a_conversation_ranks_by_its_newest_segment(db: Database) -> None:
     own stamps aside; nothing in the file keeps that answer, the listing derives it."""
     _compressed_lineage(db)
     _create(db, "other", 104.5, "unrelated")
-    catalog = Catalog(db)
-    rows, _ = catalog.page(limit=1, after=None, archived=False, sources=(), title=None)
+    rows, _ = _page(db, 1)
     assert [row.id for row in rows] == ["c1"]
     SessionStore(db).append("other", MessageRecord("assistant", "later", 106.0), UsageDelta(1, 1, 1, 0, 0))
-    first, key = catalog.page(limit=1, after=None, archived=False, sources=(), title=None)
-    rest, _ = catalog.page(limit=1, after=key, archived=False, sources=(), title=None)
+    first, key = _page(db, 1)
+    rest, _ = _page(db, 1, after=key)
     assert [row.id for row in first + rest] == ["other", "c1"]
     assert rest[0].last_active_at == 105.0
 
@@ -112,7 +128,7 @@ def test_a_conversation_ranks_by_its_newest_segment(db: Database) -> None:
 def test_a_compressed_conversation_is_one_entry_under_its_root(db: Database) -> None:
     _compressed_lineage(db)
     catalog = Catalog(db)
-    rows, _ = catalog.page(limit=10, after=None, archived=False, sources=(), title=None)
+    rows, _ = _page(db, 10)
     assert [(row.id, row.tip) for row in rows] == [("c1", "c2")]
     row = rows[0]
     assert catalog.get("c2") == row
@@ -170,17 +186,28 @@ def test_search_finds_words_survives_query_syntax_and_falls_back_to_substrings(d
     _create(db, "hid", 300.0, "a hidden kaleidoscope")
     _raw(db, "UPDATE sessions SET hidden = 1 WHERE id = 'hid'")
 
-    hits = catalog.search("second QUESTION", limit=10, roles=("user", "assistant"))
-    assert [(hit.session.id, hit.role, hit.snippet) for hit in hits] == [
-        ("c1", "user", ">>>second<<< >>>question<<<")]
-    words = catalog.search("kaleidoscope", limit=10, roles=("user", "assistant"))
-    assert [(hit.session.id, hit.role) for hit in words] == [("k", "user")]
-    assert len(catalog.search("kaleidoscope", limit=10, roles=("user", "tool"))) == 2
+    def search(text: str, roles: tuple[SearchRole, ...] = ("user", "assistant")) -> list[tuple[str, str, str, int]]:
+        q = SessionQuery(text=text, roles=roles, filters=(Archived(None), Sources((), exclude=True)))
+        page = db.read(lambda conn: query(conn, q))
+        return [(row.session.id, row.match.role, "".join(_marked(row.match.snippet, row.match.ranges)), row.match.hits)
+                for row in page.rows if isinstance(row.match, MessageMatch)]
+
+    assert search("second QUESTION") == [("c1", "user", ">>>second<<< >>>question<<<", 1)]
+    assert [(ident, role) for ident, role, _, _ in search("kaleidoscope")] == [("k", "user")]
+    assert [hits for *_, hits in search("kaleidoscope", ("user", "tool"))] == [2]
     for text in ['foo"bar', "a OR", "NEAR(", "*", '"', "colours AND -x"]:
-        catalog.search(text, limit=10, roles=("user",))
-    substring = catalog.search("eidosc", limit=10, roles=("user", "assistant"))
-    assert [(hit.session.id, ">>>eidosc<<<" in hit.snippet) for hit in substring] == [("k", True)]
-    assert catalog.search("zz", limit=10, roles=("user",)) == []
+        search(text, ("user",))
+    assert [(ident, ">>>eidosc<<<" in snippet) for ident, _, snippet, _ in search("eidosc")] == [("k", True)]
+    assert search("zz", ("user",)) == []
+    del store, catalog
+
+
+def _marked(snippet: str, ranges: tuple[Span, ...]) -> list[str]:
+    out, at = [], 0
+    for span in ranges:
+        out += [snippet[at:span.start], ">>>", snippet[span.start:span.end], "<<<"]
+        at = span.end
+    return [*out, snippet[at:]]
 
 
 def test_update_renames_pins_and_retargets_the_tip(db: Database) -> None:
@@ -242,6 +269,38 @@ def test_branch_copies_through_a_message_and_retries_to_the_same_branch(db: Data
         catalog.branch("c1", new_id="unrelated", through=None, title=None, now=902.0)
     with pytest.raises(TitleTaken):
         catalog.branch("c1", new_id="b2", through=None, title="Fork", now=903.0)
-    ids = [row.id for row in catalog.page(limit=10, after=None, archived=False, sources=(), title=None)[0]]
+    ids = [row.id for row in _page(db, 10)[0]]
     assert ids == ["b1", "c1", "unrelated"]
 
+
+
+@pytest.mark.parametrize("segments", [2, 3, 5])
+def test_a_compressed_conversation_reads_as_one_from_any_of_its_segments(tmp_path: Path, segments: int) -> None:
+    """main 5e0384bcda: a long lineage's latest page always matches the whole-lineage read. Compression ends a
+    segment and carries the conversation on in a child row; the API's message reads (`session_rows`) give the
+    messages of every segment, oldest first, whichever segment's id is asked for, and the latest page is the
+    tail of that whole read, with the tip's id."""
+    import sqlite3
+
+    from hermes.core.ids import session_id
+    from hermes.store.session_rows import MessageQuery, read_messages
+
+    db = open_state(tmp_path)
+    conn = sqlite3.connect(tmp_path / "state.db")
+    ids = [f"seg{i}" for i in range(segments)]
+    for i, ident in enumerate(ids):
+        conn.execute("INSERT INTO sessions (id, source, started_at, parent_session_id, end_reason)"
+                     " VALUES (?, 'cli', ?, ?, ?)", (ident, 100.0 + i * 10, ids[i - 1] if i else None,
+                                                   "compression" if i < segments - 1 else None))
+        for j in range(3):
+            conn.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', ?, ?)",
+                         (ident, f"{ident}-m{j}", 100.0 + i * 10 + j))
+    conn.commit()
+    conn.close()
+    everything = [f"{ident}-m{j}" for ident in ids for j in range(3)]
+    for asked in ids:
+        page = read_messages(db, session_id(asked), MessageQuery(limit=500))
+        assert [m.content for m in page.rows] == everything and page.session_id == ids[-1]
+        latest = read_messages(db, session_id(asked), MessageQuery(limit=4, latest=True))
+        assert [m.content for m in latest.rows] == everything[-4:] and latest.more
+    db.close()

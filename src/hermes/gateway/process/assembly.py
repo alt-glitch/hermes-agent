@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.home import account_home
+
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.adapter import Adapter, JobTrigger, Listener
@@ -78,7 +80,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
                            down)
     own = home.profile.name
     scheduler.lanes = lanes(home, lambda name: runtime.app if name == own else peers(name) if peers else None,
-                            Path(environ.get("HOME") or Path.home()))
+                            account_home(environ))
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
     running = Running(runtime, scheduler, Api(runtime, settings) if settings is not None else None)
     if port is not None:

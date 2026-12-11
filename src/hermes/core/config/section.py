@@ -89,6 +89,16 @@ class Section:
         raise AttributeError(f"{type(self).__name__} is a read-only view of config.yaml")
 
     @classmethod
+    def of(cls, config: object) -> Self:
+        """This section read from a whole config tree (the effective `Mapping` a caller holds, or
+        the file's own): its `PATH` is walked, a missing or non-mapping step reads as absent. For a
+        `Config`, `Config.view(cls)` caches the same."""
+        tree = config
+        for key in cls.PATH:
+            tree = tree.get(key) if isinstance(tree, Mapping) else None
+        return cls.parse(tree)
+
+    @classmethod
     def parse(cls, tree: object) -> Self:
         """This section from its mapping in the effective tree (None or absent: every default)."""
         view = object.__new__(cls)

@@ -20,12 +20,12 @@ import itertools
 import json
 from typing import Any
 
+import httpx
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.model import ChatRequest, Reasoning, RouteRequest, build_request, resolve
+from hermes.model import ChatRequest, Reasoning, RouteRequest, build_request, client, resolve
 from hermes.model.wire.anthropic import Accumulator
-from hermes.model.wire.sse import Decoder
 
 IDS = st.sampled_from(["a", "a.b", "a_b", "call_1", "x|y", " c ", "toolu_01", "a b"])
 TEXT = st.sampled_from(["", " ", "\n", "hi", "list files", "done."])
@@ -225,11 +225,9 @@ def test_a_stream_split_anywhere_folds_to_the_same_turn(stream: tuple[list[dict[
                                                         cuts: list[int]) -> None:
     events, wire = stream
     raw = wire.encode()
-    decoder = Decoder()
-    decoded: list[dict[str, Any]] = []
-    for piece in [raw[a:b] for a, b in zip([0, *sorted(cuts)], [*sorted(cuts), len(raw)], strict=True)]:
-        decoded.extend(decoder.feed(piece))
-    decoded.extend(decoder.close())
+    pieces = [raw[a:b] for a, b in zip([0, *sorted(cuts)], [*sorted(cuts), len(raw)], strict=True)]
+    response = httpx.Response(200, headers={"content-type": "text/event-stream"}, content=iter(pieces))
+    decoded = list(client.events(response))
     assert decoded == events
     assert _fold(decoded) == _fold(events)
     turn = _fold(events)

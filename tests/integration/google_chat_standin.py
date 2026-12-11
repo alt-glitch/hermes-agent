@@ -1,13 +1,16 @@
 """A local stand-in for Google's side of a Google Chat app: OAuth, Cloud Pub/Sub and the Chat API.
 
-One HTTP server plays them as their public REST references and `main`'s adapter define them:
+One HTTP server plays OAuth and Chat as their public REST references and `main`'s adapter define
+them, and one gRPC server plays Pub/Sub's `google.pubsub.v1.Subscriber` service, as the client library
+speaks it (on gRPC's local credentials, so the bot's token still arrives and is checked):
 
 - OAuth 2.0 (`POST /token`): the service-account JWT bearer grant, its RS256 assertion verified with
-  the stand-in's key and its `iss`/`aud`/`scope` checked (a key it does not know is `invalid_grant`,
-  as Google answers a deleted key), and the refresh-token grant of users' tokens.
-- Pub/Sub: `GET /v1/projects/<p>/subscriptions/<s>`, `POST ...:pull` (held up to a second for a
-  message; each message leased with a fresh ack id) and `POST ...:acknowledge`. A leased message not
-  acknowledged within `deadline` seconds is delivered again, as Pub/Sub does.
+  the stand-in's key and its `iss`/`aud` (Google's token endpoint)/`scope` checked (a key it does not
+  know is `invalid_grant`, as Google answers a deleted key), and the refresh-token grant of users' tokens.
+- Pub/Sub (`pubsub_url`): `GetSubscription`, `StreamingPull` (each message leased with a fresh ack id,
+  no more outstanding than the stream's `max_outstanding_messages`), `Acknowledge` and
+  `ModifyAckDeadline` (0 is a nack: delivered again at once). A leased message not acknowledged or
+  extended within `deadline` seconds is delivered again, as Pub/Sub does.
 - Chat: `POST /v1/spaces/<s>/messages` (a new thread unless `thread.name` is given with
   `messageReplyOption`; `refuse` queues failures), `PATCH`/`DELETE /v1/spaces/<s>/messages/<m>`,
   `GET /v1/media/<resource>?alt=media` (the bot's token), and
@@ -22,6 +25,8 @@ One HTTP server plays them as their public REST references and `main`'s adapter 
 
 import base64
 import datetime
+import email.parser
+import email.policy
 import itertools
 import json
 import threading
@@ -29,14 +34,19 @@ import time
 import urllib.parse
 import uuid
 from collections import deque
+from collections.abc import Iterator
+from concurrent import futures
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+import grpc
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from google.protobuf import empty_pb2
+from google.pubsub_v1 import types as pubsub
 
 SUBSCRIPTION = "projects/hermes-test/subscriptions/chat-events"
 SA_EMAIL = "hermes-chat-bot@hermes-test.iam.gserviceaccount.com"
@@ -44,6 +54,9 @@ SCOPES = "https://www.googleapis.com/auth/chat.bot https://www.googleapis.com/au
 BOT_TOKEN = "ya29.bot-token"
 SIGNING_KID = "chat-signing-1"
 PUSHER = "service-123@gcp-sa-gsuiteaddons.iam.gserviceaccount.com"   # who Chat's push tokens name
+# The audience of a service account's assertion: Google's token endpoint whatever the key's `token_uri`
+# (google-auth's `_GOOGLE_OAUTH2_TOKEN_ENDPOINT`), as Google requires it.
+TOKEN_AUDIENCE = "https://oauth2.googleapis.com/token"
 
 
 @dataclass
@@ -51,7 +64,7 @@ class Leased:
     data: dict[str, Any]
     message_id: str
     attributes: dict[str, str]
-    published: str
+    published: datetime.datetime
     ack_id: str = ""
     until: float = 0.0
 
@@ -93,12 +106,30 @@ class StandIn:
         self.gate.set()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.grpc = grpc.server(futures.ThreadPoolExecutor(max_workers=16))
+        self.grpc.add_generic_rpc_handlers((grpc.method_handlers_generic_handler("google.pubsub.v1.Subscriber", {
+            "GetSubscription": grpc.unary_unary_rpc_method_handler(
+                self._get_subscription, pubsub.GetSubscriptionRequest.deserialize, pubsub.Subscription.serialize),
+            "StreamingPull": grpc.stream_stream_rpc_method_handler(
+                self._streaming_pull, pubsub.StreamingPullRequest.deserialize, pubsub.StreamingPullResponse.serialize),
+            "Acknowledge": grpc.unary_unary_rpc_method_handler(
+                self._acknowledge, pubsub.AcknowledgeRequest.deserialize, empty_pb2.Empty.SerializeToString),
+            "ModifyAckDeadline": grpc.unary_unary_rpc_method_handler(
+                self._modify_ack_deadline, pubsub.ModifyAckDeadlineRequest.deserialize,
+                empty_pb2.Empty.SerializeToString)}),))
+        self.grpc_port = self.grpc.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+        self.grpc.start()
 
     @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.server.server_address[1]}"
 
+    @property
+    def pubsub_url(self) -> str:
+        return f"http://127.0.0.1:{self.grpc_port}"
+
     def close(self) -> None:
+        self.grpc.stop(grace=None)
         self.server.shutdown()
         self.server.server_close()
 
@@ -123,7 +154,7 @@ class StandIn:
         ident = message_id or str(next(self.ids) + 9000)
         with self.lock:
             self.queue.append(Leased(event, ident, {"ce-type": ce_type} if ce_type else {},
-                                     time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())))
+                                     datetime.datetime.now(datetime.UTC)))
             self.lock.notify_all()
         return ident
 
@@ -160,32 +191,99 @@ class StandIn:
             body = json.loads(_unb64(claims))
         except (KeyError, ValueError, InvalidSignature):
             return 400, {"error": "invalid_grant", "error_description": "Invalid JWT Signature."}
-        if body.get("iss") != SA_EMAIL or body.get("aud") != f"{self.url}/token" or body.get("scope") != SCOPES:
+        if body.get("iss") != SA_EMAIL or body.get("aud") != TOKEN_AUDIENCE or body.get("scope") != SCOPES:
             return 400, {"error": "invalid_grant", "error_description": "Invalid JWT claims."}
         return 200, {"access_token": BOT_TOKEN, "expires_in": 3599, "token_type": "Bearer"}
 
-    def _pull(self, limit: int) -> dict[str, Any]:
+    # --- Pub/Sub over gRPC ----------------------------------------------------------------------------
+
+    def _bot(self, context: grpc.ServicerContext) -> None:
+        if dict(context.invocation_metadata()).get("authorization") != f"Bearer {BOT_TOKEN}":
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Request had invalid authentication credentials.")
+
+    def _get_subscription(self, request: pubsub.GetSubscriptionRequest,
+                          context: grpc.ServicerContext) -> pubsub.Subscription:
+        self._bot(context)
+        if request.subscription != SUBSCRIPTION or self.subscription_status == 404:
+            context.abort(grpc.StatusCode.NOT_FOUND, "Resource not found (resource=chat-events).")
+        if self.subscription_status == 403:
+            context.abort(grpc.StatusCode.PERMISSION_DENIED, "User not authorized to perform this action.")
+        return pubsub.Subscription(name=SUBSCRIPTION, topic="projects/hermes-test/topics/chat-events")
+
+    def _streaming_pull(self, requests: Iterator[pubsub.StreamingPullRequest],
+                        context: grpc.ServicerContext) -> Iterator[pubsub.StreamingPullResponse]:
+        self._bot(context)
+        first = next(requests)
+        if first.subscription != SUBSCRIPTION:
+            context.abort(grpc.StatusCode.NOT_FOUND, "Resource not found (resource=chat-events).")
+        limit = first.max_outstanding_messages or 1000
+        threading.Thread(target=self._drain, args=(requests,), daemon=True).start()
+        while context.is_active():
+            with self.lock:
+                self._expire()
+                out = []
+                while self.queue and len(self.leased) + len(out) < limit:
+                    held = self.queue.popleft()
+                    held.ack_id, held.until = uuid.uuid4().hex, time.monotonic() + self.deadline
+                    out.append(held)
+                for held in out:
+                    self.leased[held.ack_id] = held
+                if not out:
+                    self.lock.wait(0.1)
+            if out:
+                yield pubsub.StreamingPullResponse(received_messages=[pubsub.ReceivedMessage(
+                    ack_id=held.ack_id, message=pubsub.PubsubMessage(
+                        data=json.dumps(held.data).encode(), attributes=held.attributes,
+                        message_id=held.message_id, publish_time=held.published)) for held in out])
+
+    def _drain(self, requests: Iterator[pubsub.StreamingPullRequest]) -> None:
+        """The stream's later requests: heartbeats, and acks or deadline changes sent on the stream."""
+        try:
+            for request in requests:
+                self._settle(list(request.ack_ids))
+                self._extend(list(request.modify_deadline_ack_ids), list(request.modify_deadline_seconds))
+        except grpc.RpcError:
+            pass
+
+    def _acknowledge(self, request: pubsub.AcknowledgeRequest, context: grpc.ServicerContext) -> empty_pb2.Empty:
+        self._bot(context)
+        self._settle(list(request.ack_ids))
+        return empty_pb2.Empty()
+
+    def _modify_ack_deadline(self, request: pubsub.ModifyAckDeadlineRequest,
+                             context: grpc.ServicerContext) -> empty_pb2.Empty:
+        self._bot(context)
+        self._extend(list(request.ack_ids), [request.ack_deadline_seconds] * len(request.ack_ids))
+        return empty_pb2.Empty()
+
+    def _settle(self, acks: list[str]) -> None:
         with self.lock:
-            end = time.monotonic() + 1.0
-            while True:
-                now = time.monotonic()
-                for ack, held in list(self.leased.items()):
-                    if held.until <= now:
-                        del self.leased[ack]
-                        self.queue.appendleft(held)
-                if self.queue or now >= end:
-                    break
-                self.lock.wait(min(0.1, end - now))
-            out = []
-            while self.queue and len(out) < limit:
-                held = self.queue.popleft()
-                held.ack_id, held.until = uuid.uuid4().hex, time.monotonic() + self.deadline
-                self.leased[held.ack_id] = held
-                data = base64.b64encode(json.dumps(held.data).encode()).decode()
-                out.append({"ackId": held.ack_id, "message": {"data": data, "attributes": held.attributes,
-                                                              "messageId": held.message_id,
-                                                              "publishTime": held.published}})
-        return {"receivedMessages": out} if out else {}
+            for ack in acks:
+                if (held := self.leased.pop(ack, None)) is not None:
+                    self.acked.append(held.message_id)
+            self.lock.notify_all()
+
+    def _extend(self, acks: list[str], seconds: list[int]) -> None:
+        with self.lock:
+            for ack, wait in zip(acks, seconds, strict=True):
+                if (held := self.leased.get(ack)) is None:
+                    continue
+                if wait == 0:   # a nack: delivered again at once
+                    del self.leased[ack]
+                    self.queue.appendleft(held)
+                else:
+                    held.until = time.monotonic() + wait
+            self.lock.notify_all()
+
+    def _expire(self) -> None:
+        """Leases past their deadline go back to the front of the queue (the lock is held)."""
+        now = time.monotonic()
+        for ack, held in list(self.leased.items()):
+            if held.until <= now:
+                del self.leased[ack]
+                self.queue.appendleft(held)
+
+    # --- Chat over REST ------------------------------------------------------------------------------
 
     def _create(self, space: str, query: dict[str, str], body: dict[str, Any], token: str
                 ) -> tuple[int, dict[str, Any], str | None]:
@@ -215,10 +313,7 @@ class StandIn:
 
             def do_GET(self) -> None:
                 path, _query, _body, token = self.route()
-                if path == f"/v1/{SUBSCRIPTION}":
-                    status = standin.subscription_status if token == BOT_TOKEN else 401
-                    self.answer(status, {"name": SUBSCRIPTION} if status == 200 else {"error": {"code": status}})
-                elif path == "/oauth2/v1/certs":
+                if path == "/oauth2/v1/certs":
                     with standin.lock:
                         standin.cert_fetches += 1
                     self.answer(200, standin.published_certs)
@@ -231,14 +326,6 @@ class StandIn:
                 path, query, body, token = self.route()
                 if path == "/token":
                     self.answer(*standin._token({k: v[0] for k, v in urllib.parse.parse_qs(body.decode()).items()}))
-                elif path == f"/v1/{SUBSCRIPTION}:pull" and token == BOT_TOKEN:
-                    self.answer(200, standin._pull(int(json.loads(body).get("maxMessages") or 1)))
-                elif path == f"/v1/{SUBSCRIPTION}:acknowledge" and token == BOT_TOKEN:
-                    with standin.lock:
-                        for ack in json.loads(body).get("ackIds") or ():
-                            if (held := standin.leased.pop(ack, None)) is not None:
-                                standin.acked.append(held.message_id)
-                    self.answer(200, {})
                 elif path.startswith("/upload/v1/spaces/") and path.endswith("/attachments:upload"):
                     self.upload(path, body, token)
                 elif path.startswith("/v1/spaces/") and path.endswith("/messages"):
@@ -253,11 +340,11 @@ class StandIn:
                                                 "account."}})
                     return
                 kind = self.headers.get("Content-Type", "")
-                boundary = kind.split("boundary=", 1)[1].encode()
-                parts = [p for p in body.split(b"--" + boundary) if p.strip(b"-\r\n")]
-                head, _, data = parts[1].partition(b"\r\n\r\n")
+                message = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+                    f"Content-Type: {kind}\r\n\r\n".encode() + body)
+                _meta, part = message.iter_parts()
                 with standin.lock:
-                    standin.uploads.append((token, head.decode().split(":", 1)[1].strip(), data.removesuffix(b"\r\n")))
+                    standin.uploads.append((token, part.get_content_type(), part.get_payload(decode=True)))
                 self.answer(200, {"attachmentDataRef": {"resourceName": f"{path[11:-19]}/attachments/a1",
                                                         "attachmentUploadToken": "upload-1"}})
 

@@ -145,7 +145,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
             body["max_output_tokens"] = request.max_tokens
     _apply_contracts(body, route, backend, model)
     headers = [("Content-Type", "application/json"), ("Accept", "text/event-stream" if stream else "application/json"),
-               ("Authorization", f"Bearer {route.api_key.reveal()}"), *route.headers]
+               *route.bearer(), *route.headers]
     if backend.xai and request.session_id and not side_task:
         headers.append(("x-grok-conv-id", scope))
         body.setdefault("prompt_cache_key", key)  # xAI reads the key only beside a conversation id

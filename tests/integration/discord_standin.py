@@ -143,7 +143,8 @@ class StandIn:
         interaction_id = str(next(self.ids))
         payload: dict[str, Any] = {"id": interaction_id, "application_id": BOT["id"], "type": kind, "data": data,
                                    "channel_id": channel, "channel": dict(self.channels[channel]),
-                                   "token": f"tok-{interaction_id}", "version": 1}
+                                   "token": f"tok-{interaction_id}", "version": 1,
+                                   "attachment_size_limit": 10 * 1024 * 1024}
         if self.channels[channel].get("guild_id"):
             payload["guild_id"] = GUILD
             payload["member"] = {"user": user, "nick": None, "roles": []}
@@ -371,7 +372,11 @@ class StandIn:
         message = self._message(channel, content, body, files)
         with self.lock:
             self.messages.setdefault(channel, []).append(message)
-        self.dispatch("MESSAGE_CREATE", message)
+        event = message
+        if "message_reference" in message:   # what was sent is kept; Discord's event names the channel too
+            event = {**message, "message_reference": {"type": 0, **message["message_reference"], "channel_id": channel,
+                                                      **({"guild_id": GUILD} if "guild_id" in message else {})}}
+        self.dispatch("MESSAGE_CREATE", event)
         return 200, message, {}
 
     def _message(self, channel: str, content: str, body: dict[str, Any],
@@ -448,7 +453,8 @@ class StandIn:
                 status, answer, headers = standin._rest(self.command, self.path[len("/api/v10"):].split("?")[0],
                                                         body, files, self.headers.get("Authorization"))
                 data = b"" if answer is None else json.dumps(answer).encode()
-                self._answer(status, data, "application/json", headers)
+                # Discord's empty answers (204) carry no JSON content type; discord.py parses by that header.
+                self._answer(status, data, "application/json" if data else "text/plain", headers)
 
             do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = _any
 

@@ -182,35 +182,12 @@ def _token(record: Path, *, resumable: bool = True) -> dict[str, Any] | None:
 
 
 def legacy_holder(home: Home) -> int | None:
-    """The pid of a gateway `main` runs for *home*: `main` holds `gateway.lock` itself with `flock`
-    (this tree locks `gateway.lock.lease`), and names itself in `gateway.pid`."""
-    import fcntl
-    import json
+    """The pid of a gateway `main` runs for *home* (`main` holds `gateway.lock` itself and names
+    itself in `gateway.pid`): the kernel's one answer, `hermes.core.liveness.gateway`."""
+    from hermes.core.liveness import gateway
 
-    lock = home.path / "gateway.lock"
-    try:
-        fd = os.open(lock, os.O_RDONLY)
-    except OSError:
-        return None
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        held = True
-    except OSError:
-        return None
-    else:
-        held = False
-        fcntl.flock(fd, fcntl.LOCK_UN)
-    finally:
-        os.close(fd)
-    if not held:
-        return None
-    for name in ("gateway.pid", "gateway_state.json"):
-        with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
-            pid = json.loads((home.path / name).read_text(encoding="utf-8")).get("pid")
-            if isinstance(pid, int) and pid > 0:
-                return pid
-    return None
+    found = gateway(home.path)
+    return found.pid if found is not None and found.by_main else None
 
 
 def _stop(root: Home, pid: int, *, legacy: bool, wait: float) -> bool:

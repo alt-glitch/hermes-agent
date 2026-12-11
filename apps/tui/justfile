@@ -8,6 +8,13 @@ build:
 test: build
     bun --no-install test tests/property tests/integration
 
+# The terminal-requirements table against the built UI (dist/hermes-terminal.js) in every terminal
+# core and front this host has: xterm.js always; Ghostty's core with HERMES_TERMCTRL, WezTerm with
+# HERMES_WEZTERM, kitty with HERMES_KITTY (and Xvfb); each alone, under tmux when installed, under
+# Zellij with HERMES_ZELLIJ. HERMES_REQ_STACKS (comma-separated, e.g. xterm,ghostty+tmux) narrows.
+requirements: build
+    bun --no-install test tests/requirements
+
 # Capture main's screens into contracts/tui/ (needs main's TUI built from a copy; see the plan).
 capture *args:
     bun --no-install judge/run.ts capture {{ args }}

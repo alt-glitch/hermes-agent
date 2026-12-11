@@ -1,22 +1,24 @@
-"""Slack's Socket Mode: events arrive over a WebSocket the app opens, each acknowledged by id.
+"""Slack's Socket Mode through slack_sdk's aiohttp `SocketModeClient` (the client `main`'s slack-bolt app drives).
 
-`apps.connections.open` (with the app-level `xapp-` token) returns a one-time `wss://` URL. Slack
-then sends `hello`, envelopes (`{"envelope_id", "type": "events_api" | "slash_commands" |
-"interactive", "payload", "retry_attempt"}`), and a `disconnect` some seconds before it closes the
-connection for maintenance. Each envelope is acknowledged by sending back `{"envelope_id"}`, with a
-`payload` where Slack shows one (a slash command's immediate answer). An event left unacknowledged
-for 3 seconds is delivered again with a higher `retry_attempt`, carrying the same event.
+The SDK owns the protocol: `apps.connections.open` for a one-time `wss://` URL, `hello`, pings, the
+`disconnect` Slack sends before it closes a connection for maintenance, and reconnecting. Each envelope
+(`events_api`, `slash_commands`, `interactive`) is queued here as an `Envelope` and acknowledged by the
+adapter when it has admitted it (`ack`), with a `payload` where Slack shows one (a slash command's immediate
+answer): an event left unacknowledged for 3 seconds is delivered again with a higher `retry_attempt`.
 """
 
-import json
-import logging
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
-log = logging.getLogger("hermes.gateway.platforms.slack")
+from slack_sdk.socket_mode.aiohttp import SocketModeClient
+from slack_sdk.socket_mode.async_client import AsyncBaseSocketModeClient
+from slack_sdk.socket_mode.request import SocketModeRequest
+from slack_sdk.socket_mode.response import SocketModeResponse
+from slack_sdk.web.async_client import AsyncWebClient
 
-MAX_FRAME = 16 * 1024 * 1024
+from hermes.core.secret import Secret
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,53 +29,36 @@ class Envelope:
     retry: int = 0
 
 
-class Refresh(Exception):
-    """Slack asked us to reconnect (`disconnect`), as it does every few hours."""
-
-
 class Socket:
-    """One open Socket Mode connection."""
+    """One Socket Mode client, connected; its envelopes in arrival order until `close`."""
 
-    def __init__(self, connection: Any) -> None:
-        self.connection = connection
+    def __init__(self, client: SocketModeClient, queue: asyncio.Queue[Envelope | None]) -> None:
+        self.client = client
+        self._queue = queue
 
     @classmethod
-    async def open(cls, url: str, proxy: str | None) -> Socket:
-        from websockets.asyncio.client import connect
+    async def open(cls, app_token: Secret, web: AsyncWebClient, proxy: str | None) -> Socket:
+        """Connect with *app_token*; *web* is the `AsyncWebClient` that calls `apps.connections.open`."""
+        queue: asyncio.Queue[Envelope | None] = asyncio.Queue()
 
-        return cls(await connect(url, proxy=proxy, max_size=MAX_FRAME, open_timeout=20, ping_interval=20,
-                                 ping_timeout=20, user_agent_header="HermesAgent"))
+        async def listen(_client: AsyncBaseSocketModeClient, request: SocketModeRequest) -> None:
+            payload = request.payload if isinstance(request.payload, dict) else {}
+            queue.put_nowait(Envelope(str(request.envelope_id), str(request.type), payload,
+                                      int(request.retry_attempt or 0)))
+
+        client = SocketModeClient(app_token=app_token.reveal(), web_client=web, proxy=proxy, auto_reconnect_enabled=True)
+        client.socket_mode_request_listeners.append(listen)
+        await client.connect()
+        return cls(client, queue)
 
     async def envelopes(self) -> AsyncIterator[Envelope]:
-        """Envelopes until the connection closes (returns) or Slack asks for a new one (`Refresh`)."""
-        from websockets.exceptions import ConnectionClosed
-
-        try:
-            async for raw in self.connection:
-                try:
-                    frame = json.loads(raw)
-                except ValueError:
-                    log.debug("slack: a frame that is not JSON was ignored")
-                    continue
-                if not isinstance(frame, dict):
-                    continue
-                kind = str(frame.get("type") or "")
-                if kind == "hello":
-                    log.debug("slack: socket open (%s connections)", frame.get("num_connections"))
-                elif kind == "disconnect":
-                    raise Refresh(str(frame.get("reason") or "refresh_requested"))
-                elif frame.get("envelope_id"):
-                    payload = frame.get("payload")
-                    yield Envelope(str(frame["envelope_id"]), kind, payload if isinstance(payload, dict) else {},
-                                   int(frame.get("retry_attempt") or 0))
-        except ConnectionClosed:
-            return
+        """Envelopes until `close`; the SDK reconnects underneath."""
+        while (envelope := await self._queue.get()) is not None:
+            yield envelope
 
     async def ack(self, envelope_id: str, payload: dict[str, Any] | None = None) -> None:
-        frame: dict[str, Any] = {"envelope_id": envelope_id}
-        if payload:
-            frame["payload"] = payload
-        await self.connection.send(json.dumps(frame, ensure_ascii=False))
+        await self.client.send_socket_mode_response(SocketModeResponse(envelope_id=envelope_id, payload=payload))
 
     async def close(self) -> None:
-        await self.connection.close()
+        self._queue.put_nowait(None)
+        await self.client.close()

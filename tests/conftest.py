@@ -5,10 +5,14 @@
 """
 
 import shutil
+import ssl
 import sys
 import tempfile
 
 import pytest
+import truststore
+
+from hermes.core import tls
 
 _HOST = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
 
@@ -48,3 +52,13 @@ def _scratch_under_the_run(tmp_path_factory: pytest.TempPathFactory):
     finally:
         tempfile.tempdir = before
         shutil.rmtree(base, ignore_errors=True)
+@pytest.fixture(autouse=True, scope="module")
+def _stdlib_tls_between_files():
+    """A process injects truststore once, at its entry, before any client library is imported. A test file that
+    reaches `tls.install()` (a model call, a gateway) injects it mid-run instead; a library another file imported
+    earlier would then build its stdlib `SSLContext` under truststore's name and recurse. Each file starts on the
+    stdlib, as `main`'s test fixtures leave it (`pooled_state_reset`)."""
+    yield
+    if ssl.SSLContext.__module__ != "ssl":
+        truststore.extract_from_ssl()
+    tls.reset()

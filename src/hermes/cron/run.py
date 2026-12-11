@@ -12,11 +12,12 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from hermes.core import fs
 from hermes.core.clock import Instant
 from hermes.core.home import Home
+from hermes.core.owner import Background, Stop
 from hermes.cron import deliver as delivery
 from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery
@@ -70,9 +71,9 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
         where = Path(job.workdir) if job.workdir and Path(job.workdir).is_dir() else cwd
         if job.workdir and where == cwd:
             log.warning("Job '%s': configured workdir '%s' no longer exists — running without it", job.id, job.workdir)
-        with Session.open(home, environ=environ, cwd=where, options=options) as session:
-            watcher = threading.Thread(target=_interrupt_when, args=(lost, session), daemon=True)
-            watcher.start()
+        with Session.open(home, environ=environ, cwd=where, options=options) as session, \
+                Background("cron-run") as watch:  # the watcher ends with the run (it used to wait forever)
+            watch.thread("claim-watch", _interrupt_when, lost, session)
             result = session.run_turn(message.text, ahead=(message.notice,))
             ran = session.id
         if result.reason is EndReason.ANSWER:
@@ -101,10 +102,15 @@ def classify(end: str, api_calls: int, failure: Classified | None, error: str) -
     return Failure(Cause.PROVIDER, error, reason)
 
 
-def _interrupt_when(lost: threading.Event, session: Any) -> None:
+def _interrupt_when(stop: Stop, lost: threading.Event, session: Any) -> None:
     """A run whose claim was taken over stops: another process now owns the occurrence."""
-    if lost.wait():
-        session.interrupt("cron claim lost")
+    while not lost.wait(_WATCH_EVERY):
+        if stop.stopped:
+            return
+    session.interrupt("cron claim lost")
+
+
+_WATCH_EVERY: Final = 0.5  # seconds between looks at whether the run itself is over
 
 
 def document(job: Job, message: Message, result: Result, now: Instant) -> str:

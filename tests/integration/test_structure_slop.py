@@ -80,6 +80,10 @@ def env():
 
 def remember(key, value):
     _CACHE[key] = value
+
+
+def display(config, row):
+    return config.get("display"), config.model_config.get("display"), row.get("display"), config.get("x_unknown")
 """
 
 PLANTED_TEST = """\
@@ -121,6 +125,7 @@ def _config(**allow: tuple[str, ...]):
         allow.get("broad_except", ()),
         allow.get("background", ()),
         allow.get("environ", ()),
+        allow.get("config_reads", ()),
     )
 
 
@@ -138,6 +143,7 @@ def test_each_planted_kind_is_counted(tmp_path: Path) -> None:
             "broad_except": 1,  # swallow(); owned() re-raises
             "background": 2,  # the Thread and the bare create_task; the TaskGroup's task is owned
             "environ": 1,
+            "config_read": 1,  # config.get("display"): a schema section; a column, a row, an unknown key are not
             "module_state": 2,  # _CACHE = {} and _CACHE[key] = value
             "module_getattr": 1,
             "type_checking_false": 1,
@@ -162,6 +168,7 @@ def test_declared_exceptions_are_honoured(tmp_path: Path) -> None:
         broad_except=("hermes.x.mod:swallow",),
         background=("hermes.x.mod",),
         environ=("hermes.x.mod:env",),
+        config_reads=("hermes.x.mod:display",),
     )
     per_package, _ = slop.measure(_tree(tmp_path), config, with_ruff=False)
     counts = per_package["hermes.x"]
@@ -171,7 +178,8 @@ def test_declared_exceptions_are_honoured(tmp_path: Path) -> None:
         counts["broad_except"],
         counts["background"],
         counts["environ"],
-    ) == (0, 0, 0, 0, 0)
+        counts["config_read"],
+    ) == (0, 0, 0, 0, 0, 0)
 
 
 def test_ruff_findings_are_counted_per_package(tmp_path: Path) -> None:

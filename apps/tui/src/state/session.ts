@@ -1,0 +1,231 @@
+/**
+ * The open session as the wire tells it: the transcript (paged store), the live turn, open prompts,
+ * the server's queue, notices. `apply(event)` is the only way wire events change it; it does no I/O.
+ * Identity is carried by the wire (message ids, call ids, prompt ids): everything merges by id, so a
+ * replayed or duplicated event changes nothing (bug classes T1, T2, T12).
+ */
+
+import type {
+  Event,
+  Message,
+  MessageId,
+  Prompt,
+  PromptId,
+  QueuedInput,
+  Session,
+  SessionId,
+  ToolCallId,
+  TurnId,
+  TurnPhase,
+  Usage,
+} from '@hermes/wire'
+import type { ToolCall, ToolLive, ToolState } from '../transcript/layout'
+import { TranscriptStore } from '../transcript/store'
+
+export type Turn =
+  | {
+      readonly kind: 'idle'
+      readonly finished: {
+        readonly at: number
+        readonly outcome: string
+        readonly error: string | null
+      } | null
+    }
+  | {
+      readonly kind: 'running'
+      readonly id: TurnId
+      readonly phase: TurnPhase
+      readonly startedAt: number
+      readonly stopping: boolean
+    }
+
+interface Tool {
+  readonly name: string
+  readonly message: MessageId
+  readonly arguments: string
+  readonly startedAt: number | null
+  state: ToolState
+  progress: string
+  finishedAt: number | null
+}
+
+export interface NoticeRow {
+  readonly level: 'info' | 'warning' | 'error'
+  readonly text: string
+}
+
+export class SessionState {
+  readonly store = new TranscriptStore()
+  turn: Turn = { kind: 'idle', finished: null }
+  info: Session | null = null
+  prompts: Prompt[] = []
+  queue: readonly QueuedInput[] = []
+  notices: NoticeRow[] = []
+  usage: Usage | null = null
+  private readonly tools = new Map<ToolCallId, Tool>()
+  private readonly closed = new Set<PromptId>()
+
+  constructor(readonly id: SessionId) {}
+
+  tool(call: ToolCallId, now: number): ToolLive | undefined {
+    const t = this.tools.get(call)
+    if (t === undefined) return undefined
+    const end = t.finishedAt ?? now
+    return {
+      state: t.state,
+      progress: t.progress,
+      seconds: t.startedAt === null ? null : Math.max(0, end - t.startedAt),
+    }
+  }
+
+  /** Tool calls the live turn started for a message, in the order they started. */
+  callsOf(message: MessageId): ToolCall[] {
+    const out: ToolCall[] = []
+    for (const [call, t] of this.tools)
+      if (t.message === message) out.push({ call, name: t.name, arguments: t.arguments })
+    return out
+  }
+
+  /** The running tool calls, oldest first (the activity line names the newest). */
+  running(): { readonly call: ToolCallId; readonly name: string }[] {
+    const out: { call: ToolCallId; name: string }[] = []
+    for (const [call, t] of this.tools) if (t.state === 'running') out.push({ call, name: t.name })
+    return out
+  }
+
+  apply(event: Event, now: number): void {
+    switch (event.kind) {
+      case 'reset': {
+        const s = event.state
+        this.prompts = s === null ? [] : s.prompts.filter(p => !this.closed.has(p.id))
+        this.queue = s?.queue ?? []
+        const turn = s?.turn ?? null
+        if (turn === null) {
+          if (this.turn.kind === 'running') this.turn = { kind: 'idle', finished: null }
+        } else {
+          this.turn = {
+            kind: 'running',
+            id: turn.id,
+            phase: turn.phase,
+            startedAt: turn.started_at,
+            stopping: turn.stopping,
+          }
+          for (const m of turn.messages) {
+            this.store.write(m.id, 'text', 0, m.text)
+            this.store.write(m.id, 'reasoning', 0, m.reasoning)
+          }
+          for (const t of turn.tools)
+            this.tools.set(t.call, {
+              name: t.name,
+              message: t.message,
+              arguments: t.arguments,
+              startedAt: t.started_at,
+              state: t.status,
+              progress: t.progress,
+              finishedAt: null,
+            })
+        }
+        return
+      }
+      case 'turn.started':
+        this.turn = { kind: 'running', id: event.turn, phase: 'requesting', startedAt: now, stopping: false }
+        this.store.commit(event.message)
+        return
+      case 'message.started':
+        this.store.start(event.message)
+        return
+      case 'text.delta':
+        this.store.write(event.message, 'text', event.offset, event.text)
+        return
+      case 'reasoning.delta':
+        this.store.write(event.message, 'reasoning', event.offset, event.text)
+        return
+      case 'tool.started':
+        if (!this.tools.has(event.call))
+          this.tools.set(event.call, {
+            name: event.name,
+            message: event.message,
+            arguments: event.arguments,
+            startedAt: event.started_at ?? now,
+            state: 'running',
+            progress: '',
+            finishedAt: null,
+          })
+        this.store.revision++
+        return
+      case 'tool.progress': {
+        const t = this.tools.get(event.call)
+        if (t !== undefined) {
+          t.progress = event.text
+          this.store.revision++
+        }
+        return
+      }
+      case 'tool.finished': {
+        const t = this.tools.get(event.call)
+        if (t !== undefined) {
+          t.state = event.is_error ? 'error' : 'done'
+          t.finishedAt = now
+          this.store.revision++
+        }
+        return
+      }
+      case 'message.committed':
+        this.store.commit(event.message)
+        return
+      case 'turn.phase':
+        if (this.turn.kind === 'running') this.turn = { ...this.turn, phase: event.phase }
+        return
+      case 'turn.stopping':
+        if (this.turn.kind === 'running') this.turn = { ...this.turn, stopping: true }
+        return
+      case 'prompt.opened':
+        if (!this.closed.has(event.prompt.id) && !this.prompts.some(p => p.id === event.prompt.id))
+          this.prompts = [...this.prompts, event.prompt]
+        return
+      case 'prompt.closed':
+        this.closed.add(event.prompt)
+        this.prompts = this.prompts.filter(p => p.id !== event.prompt)
+        return
+      case 'turn.finished':
+        this.turn = { kind: 'idle', finished: { at: now, outcome: event.outcome, error: event.error } }
+        this.usage = event.usage
+        for (const [call, t] of this.tools)
+          if (t.state === 'running') this.tools.set(call, { ...t, state: 'error', finishedAt: now })
+        this.prompts = this.prompts.filter(p => p.turn !== event.turn)
+        if (event.error !== null) this.notices = [...this.notices, { level: 'error', text: event.error }]
+        this.store.revision++
+        return
+      case 'queue.changed':
+        this.queue = event.queue
+        return
+      case 'session.updated':
+        this.info = event.session
+        return
+      case 'notice':
+        this.notices = [...this.notices.slice(-20), { level: event.level, text: event.text }]
+        return
+      case 'history.rewound':
+        this.store.remove(event.removed)
+        return
+      case 'sessions.changed':
+      case 'config.changed':
+      case 'plugin.event':
+        return
+      default: {
+        const _exhaustive: never = event
+        return _exhaustive
+      }
+    }
+  }
+
+  /** A page of stored messages arrived (`sessions.messages`). */
+  page(messages: readonly Message[], more: boolean, older: boolean): void {
+    this.store.addPage(messages, more, older)
+  }
+
+  /** The newest message id held (for `before` when paging older). */
+  oldest(): MessageId | undefined {
+    return this.store.oldest
+  }
+}

@@ -65,6 +65,12 @@ class Route:
     credential: Credential | None = field(default=None, repr=False)  # where api_key came from (pool row, login)
     client_version: str = "0.0.0"
 
+    def bearer(self) -> tuple[tuple[str, str], ...]:
+        """The key as a Bearer header. A route with no key sends no header: an empty value is not a legal
+        header (h11 under httpx refuses `Bearer ` with nothing after it)."""
+        key = self.api_key.reveal() if self.api_key else ""
+        return (("Authorization", f"Bearer {key}"),) if key else ()
+
     def without_stream_usage(self) -> Route:
         return dataclasses.replace(self, stream_usage=False)
 

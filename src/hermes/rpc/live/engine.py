@@ -56,12 +56,14 @@ from hermes.agent import (
     ToolStarted,
     UsageReported,
     UserMessage,
+    local_chat,
     titles,
 )
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
+from hermes.core.delegation import Delegation
 from hermes.model import context_window
-from hermes.rpc.events import TurnOutcome
+from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import message_of
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
@@ -82,6 +84,7 @@ from hermes.rpc.types import (
     SessionId,
     SessionInfo,
     ToolCallId,
+    ToolEnd,
     ToolGroup,
     ToolLabel,
     TurnId,
@@ -121,9 +124,9 @@ class AgentEngine:
     notice: Callable[[SessionId, str], None] | None = None
     """Shows a line on a conversation's stream outside its turns: what a background review saved
     (`main`'s `review.summary`, "💾 Self-improvement review: ...")."""
-    process: Callable[[SessionId, Process], None] | None = None
-    """Told each background process value of an open conversation (start, end, watch match): its stream's
-    `process.changed`."""
+    background: Callable[[SessionId, Process | Delegation], None] | None = None
+    """Told each value of an open conversation's background work: a process (start, end, watch match: its stream's
+    `process.changed`) or a delegation (a child started, began a tool, ended: `delegation.changed`)."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -136,11 +139,8 @@ class AgentEngine:
             opened, created = self._session(job.session, job.create)
             if created:
                 _previous_api_notice(self.home, host)
-            relay = _Relay(self.catalog, job, host, opened.session, created)
-
-            def stop() -> None:
-                opened.session.interrupt(job.cancel.reason or "interrupted")
-
+            stop = _Stop(job, opened.session)
+            relay = _Relay(self.catalog, job, host, opened.session, created, stop)
             # `Session.redirect` is asked of the agent lead (plans/agent.md, "Asked by gateway"); a
             # session without it is interrupted and the message runs next, as before.
             redirect = getattr(opened.session, "redirect", None)
@@ -172,6 +172,11 @@ class AgentEngine:
         """The conversation's background processes this server runs; none when it is not open here."""
         opened = self._opened(key)
         return () if opened is None else process_values(opened.session.tool_state)
+
+    def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
+        """The conversation's delegations this server ran; none when it is not open here."""
+        opened = self._opened(key)
+        return () if opened is None else tuple(opened.session.tool_state.delegations.values())
 
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         """Stop one running process for a person (`stopped_by: user`); None when this server has no such process."""
@@ -279,6 +284,8 @@ class AgentEngine:
                               yolo=create.yolo, checkpoints=create.checkpoints, pass_session_id=create.pass_session_id,
                               accept_hooks=create.accept_hooks, ignore_rules=create.ignore_rules,
                               ignore_user_config=create.ignore_user_config)
+        if source == "cli":  # bare `hermes`'s terminal UI: filed as `main` files a chat at this terminal
+            options = local_chat(options, ids.session_id(key), filed_as="local")  # wire brand: product change 2
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
         session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
                                ask=_ask)
@@ -290,8 +297,9 @@ class AgentEngine:
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         if (notice := self.notice) is not None:  # again on reuse: the same listener replaces itself
             opened.session.on_review(lambda saved: notice(key, saved.summary()))
-        if (process := self.process) is not None:
-            opened.session.tool_state.observe_process = lambda value: process(key, value)
+        if (background := self.background) is not None:
+            opened.session.tool_state.observe_process = lambda value: background(key, value)
+            opened.session.tool_state.observe_delegation = lambda value: background(key, value)
         with self._lock:
             self._open[key] = opened
             self._open.move_to_end(key)
@@ -311,6 +319,16 @@ class AgentEngine:
             opened.session.close()
 
 
+_END: dict[Status, ToolEnd] = {
+    Status.OK: "succeeded", Status.ERROR: "failed", Status.INVALID: "refused", Status.UNKNOWN_TOOL: "refused",
+    Status.NOT_RUN: "not_run", Status.OUTCOME_UNKNOWN: "interrupted"}
+"""The tools' `Status` as the wire says how a call ended: the one place the two meet."""
+
+
+_WITHDRAWN: dict[str, WithdrawReason] = {"timed_out": "timed_out", "undelivered": "undelivered"}
+"""Why the asking tool stopped waiting (the tools' question `Outcome`), as `prompt.closed` says it."""
+
+
 def surface_of(source: str) -> str:
     """The surface a conversation's prompt is written for: the terminal UI and the desktop app have
     their own (`main` tells the model which one it is in); any other client gets the CLI's."""
@@ -325,6 +343,22 @@ def _previous_api_notice(home: Home, host: Host) -> None:
         host.notice("warning", note)
 
 
+class _Stop:
+    """Hands the job's stop to the agent's turn. `Session.interrupt` reaches only a turn whose cancel
+    `run_turn` has made; a stop acknowledged earlier (while the session opened, or inside `run_turn`
+    before that) would be lost, and the turn would ask the model and store its answer. So it is
+    called on the job's cancel and again at each of the turn's events until it lands: the first of
+    them (the user row stored) comes after the turn's cancel exists and before the model is asked."""
+
+    def __init__(self, job: Job, session: Session) -> None:
+        self.job, self.session = job, session
+        self.landed = False
+
+    def __call__(self) -> None:
+        if self.job.cancel.is_set and not self.landed:
+            self.landed = self.session.interrupt(self.job.cancel.reason or "interrupted")
+
+
 class _Relay:
     """One turn's agent events told to the host, in order (the session serializes its sink).
 
@@ -334,8 +368,10 @@ class _Relay:
     pushed steer.
     """
 
-    def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool) -> None:
+    def __init__(self, catalog: Catalog, job: Job, host: Host, session: Session, created: bool,
+                 stop: Callable[[], None]) -> None:
         self.catalog, self.job, self.host, self.session, self.created = catalog, job, host, session, created
+        self.stop = stop
         self.began = False
         self.streaming: MessageId | None = None      # the reply being requested and streamed
         self.callers: dict[str, MessageId] = {}       # tool call id -> the assistant message that made it
@@ -346,6 +382,7 @@ class _Relay:
         self.asked = time.monotonic()                 # when the current model request went out
 
     def __call__(self, event: Event) -> None:
+        self.stop()  # a stop acknowledged before the agent's turn began lands now (`_Stop`)
         match event:
             case MessageStarted(uid):
                 self.asked = time.monotonic()
@@ -367,14 +404,14 @@ class _Relay:
             case ToolFinished(call, status, _content):
                 result = self.results.get(call.id)
                 if result is not None:
-                    self.host.tool_finished(ToolCallId(call.id), status is not Status.OK, result)
+                    self.host.tool_finished(ToolCallId(call.id), _END[status], result)
                 self._push_steer()
             case QuestionOpened(question):
                 self._ask(question)
-            case QuestionClosed(question_id, _outcome):
+            case QuestionClosed(question_id, outcome):
                 prompt = self.prompts.pop(question_id, None)
                 if prompt is not None:
-                    self.host.close_prompt(prompt)
+                    self.host.close_prompt(prompt, _WITHDRAWN.get(outcome.value, "cancelled"))
             case UsageReported(usage):
                 self.host.usage(Usage(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
                                       cache_read_tokens=usage.cache_read_tokens,

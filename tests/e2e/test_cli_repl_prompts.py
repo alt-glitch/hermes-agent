@@ -52,7 +52,7 @@ def chat(root: Path, script: list[dict]) -> Iterator[Chat]:
     env.update(HERMES_HOME=str(home), HOME=str(root), TERM="xterm-256color", LANG="C.UTF-8", LC_ALL="C.UTF-8",
                TZ="UTC", HERMES_NO_UPDATE_CHECK="1")
     try:
-        with Terminal.spawn([str(NEW)], env=env, cwd=work, columns=100, lines=30) as term:
+        with Terminal.spawn([str(NEW), "--cli"], env=env, cwd=work, columns=100, lines=30) as term:
             term.wait_text("❯", timeout=60, screen_only=True)
             term.wait_idle(500, timeout=30)
             yield Chat(term, log)
