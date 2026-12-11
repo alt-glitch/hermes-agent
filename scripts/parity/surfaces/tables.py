@@ -24,6 +24,7 @@ import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
+from mentions import backticked, comparison_files, mentioned, summary
 from rows import Proofs, Row, Surface, run_in_main
 
 _PROBES = Path(__file__).resolve().parents[1] / "probes"
@@ -181,11 +182,13 @@ _PROVIDER_WIRE = "contracts/fixtures/provider_wire_snapshot.json"
 
 
 def tool_proofs(repo: Path, rows: list[Row]) -> Proofs:
-    """A tool whose schema `main` put in the prompt-surface snapshot is compared by the tool-surface tests."""
+    """A tool whose schema `main` put in the prompt-surface snapshot is compared by the tool-surface tests (what
+    the model is given); a comparison test whose summary names the tool compares what it does."""
     reachable = {d["function"]["name"] for d in json.loads((repo / _PROMPT_SURFACE).read_text(encoding="utf-8"))}
-    tests = ("tests/integration/test_tools_prompt_surface.py::test_reachable_tools_equal_main",
-             "tests/integration/test_tools_prompt_surface.py::test_wire_bytes_equal_main")
-    return Proofs({r.id: tests for r in rows if r.id in reachable})
+    schema = ("tests/integration/test_tools_prompt_surface.py::test_reachable_tools_equal_main",)
+    behaviour = mentioned(repo, {r.id for r in rows})
+    out = {r.id: (*(schema if r.id in reachable else ()), *behaviour.get(r.id, ())) for r in rows}
+    return Proofs({k: v for k, v in out.items() if v})
 
 
 _WIRE_TEST = "tests/integration/test_model_wire_snapshot.py"
@@ -217,7 +220,18 @@ def _frozenset_literal(path: Path, name: str) -> frozenset[str]:
 
 
 def slash_proofs(repo: Path, rows: list[Row]) -> Proofs:
-    return Proofs()  # the comparison tests drive lines from data; mapped in proofs.toml
+    """A comparison test of the terminal (`test_cli_*`) or of messaging (`test_gateway_*`, `test_platform_*`)
+    proves the commands its summary names in backticks, on that surface."""
+    files = {"cli": ("test_cli_",), "gateway": ("test_gateway_", "test_platform_")}
+    out: dict[str, list[str]] = {}
+    for path in comparison_files(repo):
+        for surface, prefixes in files.items():
+            if path.name.startswith(prefixes):
+                for span in backticked(summary(path)):
+                    if span.startswith("/"):
+                        out.setdefault(f"{span.split()[0]}@{surface}", []).append(path.relative_to(repo).as_posix())
+    ids = {r.id for r in rows}
+    return Proofs({k: tuple(v) for k, v in out.items() if k in ids})
 
 
 def owner_slash(row: Row) -> str:

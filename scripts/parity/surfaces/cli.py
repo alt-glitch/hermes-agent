@@ -6,11 +6,13 @@
 the table lists it; whether the handler honours it is what a comparison test proves.
 """
 
+import ast
 import functools
 import importlib
 from pathlib import Path
 
-from rows import Row, Surface, run_in_main
+from mentions import backticked, comparison_files, summary
+from rows import Proofs, Row, Surface, run_in_main
 
 _PROBES = Path(__file__).resolve().parents[1] / "probes"
 
@@ -102,8 +104,79 @@ def owner_of(row: Row) -> str:
     return OWNERS.get(words[1], "cli")
 
 
-# No mechanical proofs: comparison tests take their argv from data files, so `proofs.toml` maps them.
+# --- proofs: which comparison tests run which command path ---------------------------------------------
+
+def _literals(node: ast.AST) -> list[list[str]]:
+    """String literals under `node`, as word lists: each string split on spaces, and each list or tuple of
+    strings as one sequence (`["cron", "list"]`)."""
+    found: list[list[str]] = []
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.List | ast.Tuple):
+            words = [e.value for e in sub.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+            if len(words) >= 2:
+                found.append(words)
+        elif isinstance(sub, ast.Constant) and isinstance(sub.value, str) and " " in sub.value.strip():
+            found.extend([line.split() for line in sub.value.splitlines() if line.strip()])
+    return found
+
+
+def _paths_in(words: list[str], paths: frozenset[tuple[str, ...]]) -> set[tuple[str, ...]]:
+    """The command path a word list runs: `hermes a b ...`, or `a b ...` (two words at least), from its start.
+    A sentence that mentions a command (`run hermes mcp add`) is not a run of it."""
+    start = 1 if words and (words[0] == "hermes" or words[0].endswith("/hermes")) else 0
+    rest = tuple(words[start:start + 4])
+    for cut in range(len(rest), 0, -1):
+        if rest[:cut] in paths and (cut >= 2 or start == 1):
+            return {rest[:cut]}
+    return set()
+
+
+def _named_paths(repo: Path, file: Path, paths: frozenset[tuple[str, ...]]) -> set[tuple[str, ...]]:
+    """Command paths the file's docstring summary names in backticks (`hermes config show`, `doctor`)."""
+    hits = set()
+    text = summary(file)
+    for span in backticked(text):
+        words = span.split()
+        if len(words) == 1 and "hermes" not in text:
+            continue  # a lone `memory` in a sentence about tools names the tool, not the command
+        words = words[1:] if words[:1] == ["hermes"] else words
+        for cut in range(min(len(words), 4), 0, -1):
+            if tuple(words[:cut]) in paths:
+                hits.add(tuple(words[:cut]))
+                break
+    return hits
+
+
+def _run_paths(file: Path, paths: frozenset[tuple[str, ...]]) -> dict[str, set[tuple[str, ...]]]:
+    """test function -> command paths whose argv is a literal in its body or the module constants it names."""
+    tree = ast.parse(file.read_text(encoding="utf-8", errors="replace"))
+    constants = {t.id: node.value for node in tree.body if isinstance(node, ast.Assign | ast.AnnAssign)
+                 for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+                 if isinstance(t, ast.Name) and node.value is not None}
+    out: dict[str, set[tuple[str, ...]]] = {}
+    for fn in tree.body:
+        if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef) and fn.name.startswith("test"):
+            sources = [fn, *[constants[n.id] for n in ast.walk(fn) if isinstance(n, ast.Name) and n.id in constants]]
+            out[fn.name] = {p for src in sources for words in _literals(src) for p in _paths_in(words, paths)}
+    return out
+
+
+def cli_proofs(repo: Path, rows: list[Row]) -> Proofs:
+    """A comparison test proves the command paths its docstring summary names (the whole file), and those
+    whose argv appears as literals in a test function's body or the module constants it names (that test)."""
+    paths = frozenset(tuple(r.id.split()[1:]) for r in rows if r.id != "hermes")
+    by_id: dict[str, list[str]] = {}
+    for file in comparison_files(repo):
+        rel = file.relative_to(repo).as_posix()
+        for path in _named_paths(repo, file, paths):
+            by_id.setdefault(" ".join(("hermes", *path)), []).append(rel)
+        for name, hits in _run_paths(file, paths).items():
+            for path in hits:
+                by_id.setdefault(" ".join(("hermes", *path)), []).append(f"{rel}::{name}")
+    return Proofs({k: tuple(dict.fromkeys(v)) for k, v in by_id.items()})
+
+
 SURFACES = (
-    Surface("cli", "cli", main_rows, rewrite_rows, owner_of=owner_of),
+    Surface("cli", "cli", main_rows, rewrite_rows, cli_proofs, owner_of),
     Surface("cli-flags", "cli", main_flag_rows, rewrite_flag_rows, owner_of=owner_of),
 )

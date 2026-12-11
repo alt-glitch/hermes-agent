@@ -1,4 +1,39 @@
 surface	id
+cli	hermes auth add
+cli	hermes auth disconnect
+cli	hermes auth list
+cli	hermes auth logout
+cli	hermes auth priority
+cli	hermes auth refresh
+cli	hermes auth remove
+cli	hermes auth reset
+cli	hermes auth status
+cli	hermes backup
+cli	hermes config env-path
+cli	hermes config get
+cli	hermes config path
+cli	hermes config set
+cli	hermes config show
+cli	hermes cron
+cli	hermes cron list
+cli	hermes import
+cli	hermes kanban create
+cli	hermes model
+cli	hermes profile alias
+cli	hermes profile delete
+cli	hermes profile describe
+cli	hermes profile export
+cli	hermes profile import
+cli	hermes profile show
+cli	hermes profile use
+cli	hermes sessions
+cli	hermes sessions list
+cli	hermes skills check
+cli	hermes skin
+cli	hermes skin list
+cli	hermes skin set
+cli	hermes skin use
+cli	hermes update
 providers	actual
 providers	ai-gateway
 providers	alibaba
@@ -103,7 +138,6 @@ tools	focus_pane
 tools	gui_tour
 tools	image_generate
 tools	manage_connections
-tools	memory
 tools	patch
 tools	process_manage
 tools	react_to_message
@@ -117,7 +151,6 @@ tools	show_tip
 tools	skill_manage
 tools	skill_view
 tools	skills_list
-tools	terminal
 tools	text_to_speech
 tools	todo_list
 tools	vision_analyze
