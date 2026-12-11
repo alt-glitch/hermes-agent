@@ -4,6 +4,8 @@
  * deep links name, so they are kept exactly as they were.
  */
 
+import { isId, type SessionId } from '@hermes/wire'
+
 export const PAGES = [
   'settings',
   'command-center',
@@ -45,7 +47,7 @@ export interface Owner {
 
 export type Route =
   | { readonly kind: 'new-chat' }
-  | { readonly kind: 'session'; readonly session: string; readonly owner: Owner | null }
+  | { readonly kind: 'session'; readonly session: SessionId; readonly owner: Owner | null }
   | { readonly kind: 'page'; readonly page: Page; readonly query: Readonly<Record<string, string>> }
   /** A path a plugin registered; shown by the plugin host. */
   | { readonly kind: 'extension'; readonly path: string }
@@ -75,13 +77,16 @@ export const parseRoute = (hash: string, extensions: ReadonlySet<string> = new S
   const legacy = /^\/sessions\/([^/]+)$/.exec(path)
   const id = legacy?.[1] ?? (path.startsWith('/') && !segment.includes('/') ? segment : '')
   if (id === '') return { kind: 'new-chat' }
-  let session: string
+  let decoded: string
   try {
-    session = decodeURIComponent(id)
+    decoded = decodeURIComponent(id)
   } catch {
     return { kind: 'new-chat' }
   }
-  return { kind: 'session', session, owner: ownerFrom(params) }
+  // A location is outside data: only text that can be a session id names one.
+  return isId('SessionId', decoded)
+    ? { kind: 'session', session: decoded, owner: ownerFrom(params) }
+    : { kind: 'new-chat' }
 }
 
 /** The hash path for a route (without `#`). */

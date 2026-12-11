@@ -1,7 +1,5 @@
 /** The portal shell's status bar along the bottom edge, and the window controls. */
 
-import type { SessionId } from '@hermes/wire'
-
 import { useServices } from '../../app/services'
 import type { ReadStore } from '../../core/store'
 import type { Transcript } from '../../transcript/types'
@@ -24,7 +22,7 @@ const useWorkspace = (): string | null => {
   const current = useStore(route)
   const profile = current.kind === 'session' ? (current.owner?.profile ?? backends.home()) : backends.home()
   const session = current.kind === 'session' ? current.session : null
-  const live = session === null ? null : conversations.peek(profile, session as SessionId)
+  const live = session === null ? null : conversations.peek(profile, session)
   const header = useStore(live?.transcript ?? NO_TRANSCRIPT, t => t?.header?.cwd ?? null)
   const row = useStore(sessions(profile).state, state =>
     session === null ? null : (state.value?.sessions.find(s => s.id === session)?.cwd ?? null),

@@ -40,16 +40,14 @@ export interface ComposerProps {
 /** The composer a shell draws. */
 export type ComposerSlot = (props: ComposerProps) => ReactNode
 
-const useLive = (profile: string | null, session: string): LiveSession | null => {
+const useLive = (profile: string | null, session: SessionId): LiveSession | null => {
   const { conversations } = useServices()
-  const [live, setLive] = useState<LiveSession | null>(() =>
-    conversations.peek(profile, session as SessionId),
-  )
+  const [live, setLive] = useState<LiveSession | null>(() => conversations.peek(profile, session))
   useEffect(() => {
     let current = true
-    const known = conversations.peek(profile, session as SessionId)
+    const known = conversations.peek(profile, session)
     if (known !== null) setLive(known)
-    else void conversations.open(profile, session as SessionId).then(opened => current && setLive(opened))
+    else void conversations.open(profile, session).then(opened => current && setLive(opened))
     return () => {
       current = false
     }

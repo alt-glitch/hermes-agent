@@ -1,7 +1,5 @@
 /** The open chat's tab title, the same in both shells. */
 
-import type { SessionId } from '@hermes/wire'
-
 import { useServices } from '../app/services'
 import { NONE, type ReadStore } from '../core/store'
 import { useStore } from '../core/react'
@@ -26,7 +24,7 @@ export const useTabTitle = (): string => {
   const current = useStore(route)
   const profile = current.kind === 'session' ? (current.owner?.profile ?? backends.home()) : backends.home()
   const rows = useStore(sessions(profile).state, state => state.value?.sessions ?? NONE)
-  const live = current.kind === 'session' ? conversations.peek(profile, current.session as SessionId) : null
+  const live = current.kind === 'session' ? conversations.peek(profile, current.session) : null
   const named = useStore(live?.transcript ?? NO_TRANSCRIPT, t => (t === null ? null : chatName(t)))
   if (current.kind !== 'session') return NEW_SESSION_TITLE
   const row = rows.find(session => session.id === current.session)
