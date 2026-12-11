@@ -243,7 +243,7 @@ class Runtime:
         reply_to = inbound.message_id if served.settings.reply_to_mode != "off" else None
         target = ReplyTarget(inbound.chat, reply_to)
         text = inbound.text.strip()
-        command = is_command(text, served.adapter.caps.command_prefix)
+        command = is_command(text, served.adapter.caps.command_prefix) and not served.access.trusted
         request = self.ledger.admit(platform, served.identity.id, inbound, target, keep=not command)
         if request is None:
             log.info("%s: message %s in %s was already admitted; dropped", platform, inbound.message_id,
@@ -281,7 +281,8 @@ class Runtime:
     async def _process(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str,
                        command: bool) -> None:
         route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
-        pressed = _pressed(text)
+        events = served.access.trusted   # an event source's text: never a press, a command or an answer
+        pressed = None if events else _pressed(text)
         if pressed is not None:
             await self._press(served, inbound, target, route.session, *pressed)
             return
@@ -289,7 +290,8 @@ class Runtime:
             await self.bursts.release(route.session)
             await self.commands.handle(served, inbound, target, request, text)
             return
-        if not self.bursts.holding(route.session) and await self._answer_prompt(route.session, target, text):
+        if not events and not self.bursts.holding(route.session) and \
+                await self._answer_prompt(route.session, target, text):
             self.ledger.bind([request], route.session, None)
             return
         await self._text(served, route, inbound, target, request, text)

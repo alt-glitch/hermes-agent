@@ -187,9 +187,9 @@ def _cron_line(home: Home) -> str:
     cron = state.get("cron") if isinstance(state, dict) else None
     if not isinstance(cron, dict) or not cron:
         return ""
-    running = [name for name, what in cron.items() if what == "running"]
+    running = [name for name, what in cron.items() if what in ("running", "starting")]
     lines = [f"  Cron jobs: run here for {', '.join(running)}\n"] if running else []
-    lines += [f"  ⚠ Cron for {name}: {what}\n" for name, what in cron.items() if what != "running"]
+    lines += [f"  ⚠ Cron for {name}: {what}\n" for name, what in cron.items() if what not in ("running", "starting")]
     return "".join(lines)
 
 

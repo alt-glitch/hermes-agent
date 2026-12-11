@@ -11,7 +11,9 @@ service it says how to run one; an installed service is started through its mana
 from `main`, whose gateway keeps running `main`'s code until it restarts): through the service manager
 when one runs it (its unit rewritten first when it no longer starts this install), else by stopping
 the process and starting a detached one in its place. A gateway `main` started is found by `main`'s
-own lock (`gateway.lock` held by `flock`), which this tree's gateway never holds.
+own lock (`gateway.lock` held by `flock`), which this tree's gateway never holds. `main`'s updater
+stops its gateways for the swap and leaves them stopped for "the next `hermes` command"
+(`resume_paused`, which `restart_running` runs when nothing is running).
 """
 from __future__ import annotations
 
@@ -22,6 +24,8 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
+from typing import Any
 
 from hermes.core.home import Home
 
@@ -87,8 +91,8 @@ def restart_running(home: Home, environ: Mapping[str, str], *, wait: float = STO
     root = _root(home)
     theirs = legacy_holder(root)   # first: looking at our lock rewrites `gateway.lock` (see `commands.running`)
     ours = commands.running(root) if theirs is None else None
-    if ours is None and theirs is None:
-        return GatewayStart(StartOutcome.NOT_RUNNING)
+    if ours is None and theirs is None:   # `main`'s update may have stopped it for the swap
+        return resume_paused(root, environ)
     if _service.installed(root, environ) and _service.active(root, environ):
         if _service.manager() == "systemd" and _service.unit_path(root, environ).read_text(encoding="utf-8") != \
                 _service.unit_text(root, environ):
@@ -109,6 +113,74 @@ def restart_running(home: Home, environ: Mapping[str, str], *, wait: float = STO
         return GatewayStart(StartOutcome.FAILED, (f"✗ The gateway did not start again: {started.get('detail')}",
                                      "  Run: hermes gateway run"))
     return GatewayStart(StartOutcome.RESTARTED, ("✓ Gateway restarted on the new version",))
+
+
+PAUSE_RECORDS = ".hermes-update-paused-gateways.*.json"
+
+
+def resume_paused(root: Home, environ: Mapping[str, str]) -> GatewayStart:
+    """Start again the gateways `main`'s `hermes update` stopped for the swap and left stopped ("The
+    next `hermes` command restarts them", `hermes_cli/update_pause_record.py`): this tree's gateway for
+    each paused home (through its service when `main` stopped a unit), then the record is retired the
+    way `main` retires it (its id on `<record>.retired` first, then the file goes)."""
+    import json
+
+    from hermes.core.fs import atomic_write
+    from hermes.core.home import Home as HomeValue
+
+    homes: list[Home] = []
+    units = False
+    records = sorted(root.path.glob(PAUSE_RECORDS))
+    for record in records:
+        token = _token(record)
+        if token is None:
+            continue
+        units = units or bool(token.get("posix_units"))
+        for entry in token.get("unmapped") or []:
+            path = entry.get("home") if isinstance(entry, dict) else None
+            if isinstance(path, str) and path and all(h.path != _resolved(path) for h in homes):
+                homes.append(HomeValue.at(_resolved(path)))
+    if not records:
+        return GatewayStart(StartOutcome.NOT_RUNNING)
+    lines: list[str] = []
+    if units:
+        started = start_if_installed(root, environ)
+        lines += started.lines
+    for home in homes or ([] if units else [root]):
+        from hermes.rpc import ensure_server
+
+        ready = ensure_server(home)
+        lines.append("✓ Gateway started on the new version" if ready.get("state") == "ready" else
+                     f"✗ The gateway did not start: {ready.get('detail')}")
+    for record in records:
+        token = _token(record, resumable=False) or {}
+        absorbed = token.get("absorbed")
+        ids = {str(i) for i in [*(absorbed if isinstance(absorbed, list) else []), token.get("pause_id")] if i}
+        retired = record.with_suffix(".retired")
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            known = set(json.loads(retired.read_text(encoding="utf-8")).get("ids") or []) if retired.exists() else set()
+            atomic_write(retired, json.dumps({"schema": 1, "ids": sorted(known | ids)}))
+            record.unlink()
+    failed = any(line.startswith("✗") for line in lines)
+    return GatewayStart(StartOutcome.FAILED if failed else StartOutcome.RESTARTED, tuple(lines))
+
+
+def _token(record: Path, *, resumable: bool = True) -> dict[str, Any] | None:
+    """The record's token (with *resumable*: only one that still asks for a resume)."""
+    import json
+
+    try:
+        body = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    token = body.get("token") if isinstance(body, dict) else None
+    if not isinstance(token, dict):
+        return None
+    return token if not resumable or token.get("resume_needed") is not False else None
+
+
+def _resolved(path: str) -> Path:
+    return Path(path).expanduser().resolve()
 
 
 def legacy_holder(home: Home) -> int | None:

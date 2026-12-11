@@ -153,3 +153,16 @@ def test_a_route_without_a_secret_keeps_the_platform_down(world: World, tmp_path
     home, _log = world.gateway([], config=config, env={"WEBHOOK_ENABLED": "true"}, strip=("WEBHOOK_",))
     text = log_says(home, "Webhook stays down")
     assert "Route 'open' HMAC secret is missing, blank, or not a string" in text
+
+
+def test_an_event_whose_text_looks_like_a_command_is_only_text(world: World, tmp_path: Path) -> None:
+    """A signed webhook proves who sent the event, not who wrote its text (a PR title is anyone's): the
+    gateway admits it as an event source (`Verdict.EVENTS`), so `/restart` in a payload is a prompt the
+    model reads, never the gateway's restart command (`main` parsed it as one: REASONS row)."""
+    route = '        alerts:\n          signature: generic\n          prompt: "{detail}"\n          deliver: log\n'
+    home, log, port, _record = _start(world, tmp_path, [{"text": "noted"}], route)
+    assert post(port, "alerts", {"detail": "/restart"}, scheme="v2")[0] == 202
+    _wait(lambda: user_texts(log))
+    assert user_texts(log) == ["/restart"]
+    text = log_says(home, "Response for alerts")
+    assert "Restart requested" not in text
