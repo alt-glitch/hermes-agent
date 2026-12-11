@@ -540,7 +540,9 @@ def render(scenario: Scenario, run: Run, home: Path) -> str:
 # -- the judge ---------------------------------------------------------------------------------------
 
 # scenario name -> why the rewrite differs from main there (REASONS.md row when a user can notice it)
-KNOWN: dict[str, str] = {}
+_SUMMARY = ("the Tool Availability Summary's rows follow this build's own tool checks: keyless web search "
+            "is available here, image and video generation through OpenRouter are not (REASONS.md, setup)")
+KNOWN: dict[str, str] = {"first-blank-finish": _SUMMARY, "first-blank-walk": _SUMMARY}
 # scenario name -> the part of `main`'s walk that another package builds and this build does not have yet;
 # the rewrite says so and goes on (the integration test drives those steps), so the record cannot match
 _GATEWAY = "messaging platform setup is the gateway lead's (`hermes gateway setup`); not in this build"
@@ -579,7 +581,8 @@ def _same_install(text: str) -> str:
     name carries the time it was made."""
     for where in _INSTALL:
         text = text.replace(where, "<INSTALL>")
-    return _STAMP.sub("<time>", text)
+    # "^[": the terminal's echo of an Esc that arrived before the menu took the keyboard (timing)
+    return _STAMP.sub("<time>", text).replace("^[", "")
 
 
 def _auth_data(text: str) -> str:

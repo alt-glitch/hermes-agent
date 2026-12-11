@@ -714,7 +714,10 @@ def summary(ctx: Ctx, files: Files) -> None:
         ctx.warning("No inference provider is configured — Hermes cannot chat yet.")
         ctx.info("  Finish this one step with either of:", "    hermes model            (pick any provider/model)",
                  "    hermes setup --portal   (Nous Portal OAuth, no API key)")
-    ctx.say()
+    from hermes.services.setup import summary as tools_summary
+
+    keys = {**now.env, **{k: v for k, v in ctx.environ.items() if v}}
+    tools_summary.say(ctx, ctx.home, files.store.user(), keys, _shown_home(ctx))
     ctx.say()
     for line in ("┌─────────────────────────────────────────────────────────┐",
                  "│              ✓ Setup Complete!                          │",
@@ -759,6 +762,15 @@ def summary(ctx: Ctx, files: Files) -> None:
                       ("hermes doctor", "       Check for issues")):
         ctx.say(f"   {cmd}{desc}")
     ctx.say()
+
+
+def _shown_home(ctx: Ctx) -> str:
+    """The home as `main` names it on screen: `~/...` under the account's home, else in full."""
+    account = ctx.environ.get("HOME") or str(Path.home())
+    try:
+        return "~/" + ctx.home.relative_to(account).as_posix()
+    except ValueError:
+        return str(ctx.home)
 
 
 def _pre_setup_backup(files: Files) -> Path | None:
