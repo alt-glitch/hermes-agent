@@ -12,6 +12,7 @@ import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import { loadTranslator, type Shell, type Translator } from '../i18n/load'
+import { createConversations, type Conversations } from '../session/conversations'
 import { createBackends, type Backends, type Dial } from './backends'
 import { formatRoute, parseRoute, type Route } from './routes'
 
@@ -48,6 +49,8 @@ export interface Services {
   sessions(profile: string): Resource<SessionPage>
   readonly models: Resource<ModelCatalog>
   readonly config: Resource<ConfigSnapshot>
+  /** Every conversation this window has open, followed while it lives. */
+  readonly conversations: Conversations
   /** The chat panel beside the rail is shown. */
   readonly chatsOpen: Store<boolean>
   readonly statusBarOpen: Store<boolean>
@@ -89,6 +92,11 @@ export const createServices = async (deps: AppDeps): Promise<Services> => {
     return resource
   }
 
+  const conversations = createConversations(backends, {
+    clock: deps.clock,
+    listChanged: profile => void sessions(profile).load(profile),
+  })
+
   const profiles = createResource(() => home.call('profiles.list'))
   const models = createResource(() => home.call('models.list'))
   const config = createResource(() => home.call('config.get', {}))
@@ -106,6 +114,7 @@ export const createServices = async (deps: AppDeps): Promise<Services> => {
     sessions,
     models,
     config,
+    conversations,
     chatsOpen: createStore(true),
     statusBarOpen: createStore(true),
     clock: deps.clock,

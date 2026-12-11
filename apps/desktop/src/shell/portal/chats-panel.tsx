@@ -11,6 +11,7 @@ import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { sessionTitle } from '../../sessions/title'
+import { useOpenSession } from '../../sessions/open'
 import type { Resource, ResourceState } from '../../core/latest'
 import type { Translator } from '../../i18n/load'
 import { Codicon } from '../../ui/icon'
@@ -28,19 +29,26 @@ const rows = (state: ResourceState<{ readonly sessions: readonly Session[] }>): 
 
 const ChatRow = ({
   session,
+  profile,
   agent,
   now,
   t,
 }: {
   readonly session: Session
+  readonly profile: string
   readonly agent: string | null
   readonly now: number
   readonly t: Translator
 }) => {
   const title = sessionTitle(session)
+  const open = useOpenSession(profile, session.id)
   return (
-    <div className="portal-chat-row">
-      <button className="portal-chat-row-main" type="button">
+    <div
+      aria-current={open.selected ? 'page' : undefined}
+      className="portal-chat-row"
+      data-selected={open.selected}
+    >
+      <button className="portal-chat-row-main" onClick={open.go} type="button">
         <span className="portal-chat-row-title">{title}</span>
       </button>
       <span className="portal-chat-row-meta">
@@ -133,7 +141,7 @@ const AgentGroup = ({
             </div>
           )}
           {sessions.map(session => (
-            <ChatRow agent={null} key={session.id} now={now} session={session} t={t} />
+            <ChatRow agent={null} key={session.id} now={now} profile={profile} session={session} t={t} />
           ))}
           <span className="sr-only" role="status" />
         </div>
@@ -211,7 +219,14 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             <Codicon name="chevron-down" />
           </button>
           {pinned.map(({ session, profile }) => (
-            <ChatRow agent={agentName(profile)} key={session.id} now={now} session={session} t={t} />
+            <ChatRow
+              agent={agentName(profile)}
+              key={session.id}
+              now={now}
+              profile={profile}
+              session={session}
+              t={t}
+            />
           ))}
           <span className="sr-only" role="status" />
         </section>

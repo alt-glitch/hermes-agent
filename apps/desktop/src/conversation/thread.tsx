@@ -1,0 +1,397 @@
+/**
+ * One conversation as main's portal and classic shells draw it: the agent's label, each prompt
+ * and its response (live rows while the turn runs, folded work and the answer once it settles),
+ * the questions waiting on the user (approval, clarify) and the timeline beside the thread.
+ * Everything drawn comes from the session's transcript through `project`.
+ */
+
+import type { Prompt } from '@hermes/wire'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+
+import { useServices } from '../app/services'
+import { derive } from '../core/store'
+import { useStore } from '../core/react'
+import type { LiveSession } from '../session/live'
+import { prompts as openPrompts, status as statusOf, thread } from '../transcript/view'
+import { Codicon } from '../ui/icon'
+import { Markdown } from './markdown'
+import { PromptCard } from './prompt-card'
+import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
+import { toolTitle } from './tool-title'
+import './thread.css'
+
+const clockTime = (seconds: number | null, locale: string): string =>
+  new Date((seconds ?? 0) * 1000).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+
+/** Seconds since `from` (ms), ticking once a second while shown. */
+const useElapsed = (from: number | null): number => {
+  const { clock } = useServices()
+  const [now, setNow] = useState(() => clock())
+  useEffect(() => {
+    if (from === null) return
+    const timer = setInterval(() => setNow(clock()), 1000)
+    return () => clearInterval(timer)
+  }, [from, clock])
+  return from === null ? 0 : Math.max(0, Math.floor((now - from) / 1000))
+}
+
+const openExternal = (url: string): void => {
+  const { hermes } = window as unknown as { hermes?: { invoke(ch: string, p: unknown): Promise<unknown> } }
+  void hermes?.invoke('shell.openExternal', { url })
+}
+
+const ScaffoldLine = ({
+  label,
+  detail,
+  open,
+  onToggle,
+  disabled,
+  status,
+  name,
+}: {
+  readonly label: string
+  readonly detail?: ReactNode
+  readonly open?: boolean
+  readonly onToggle?: () => void
+  readonly disabled?: boolean
+  readonly status?: string
+  readonly name?: string
+}) => (
+  <div className="scaffold">
+    <div className="scaffold-row">
+      <button
+        aria-expanded={onToggle === undefined ? undefined : open}
+        aria-label={name}
+        className="scaffold-button"
+        disabled={disabled}
+        onClick={onToggle}
+        type="button"
+      >
+        <span className="scaffold-label-group">
+          {status !== undefined && <span aria-label={status} className="scaffold-spinner" role="status" />}
+          <span className="scaffold-label">{label}</span>
+          {detail}
+        </span>
+        <span aria-hidden className="scaffold-chevron" data-open={open === true}>
+          <Codicon name="chevron-right" />
+        </span>
+      </button>
+    </div>
+  </div>
+)
+
+const ReasoningLine = ({ item }: { readonly item: Extract<Item, { kind: 'reasoning' }> }) => {
+  const { t } = useServices()
+  const [open, setOpen] = useState(false)
+  const label = item.streaming ? t.t('assistant.thread.thinking') : t.t('assistant.thread.thoughtBriefly')
+  return (
+    <div className="work-line work-reasoning">
+      <ScaffoldLine
+        detail={!open && <span className="scaffold-detail">{item.text}</span>}
+        label={label}
+        onToggle={() => setOpen(!open)}
+        open={open}
+      />
+      {open && <div className="work-reasoning-body">{item.text}</div>}
+    </div>
+  )
+}
+
+const ToolLine = ({
+  item,
+  timings,
+}: {
+  readonly item: Extract<Item, { kind: 'tool' }>
+  readonly timings: Timings
+}) => {
+  const { t } = useServices()
+  const { tool } = item
+  const running = tool.status === 'running'
+  const started = timings.started.get(tool.call) ?? null
+  const elapsed = useElapsed(running ? started : null)
+  const title = toolTitle(t, tool.name, tool.arguments, !running)
+  const [open, setOpen] = useState(false)
+  if (running)
+    return (
+      <div className="work-line work-tool" data-status="running">
+        <ScaffoldLine
+          disabled
+          label={title}
+          name={`${t.t('assistant.tool.statusRunning')} ${title}`}
+          status={t.t('assistant.tool.statusRunning')}
+        />
+        <span className="work-tool-elapsed">{`${elapsed} s`}</span>
+      </div>
+    )
+  const finished = timings.finished.get(tool.call)
+  const took =
+    started !== null && finished !== undefined ? `${((finished - started) / 1000).toFixed(1)}s` : null
+  return (
+    <div className="work-line work-tool" data-status={tool.status}>
+      <ScaffoldLine
+        detail={took !== null && <span className="scaffold-duration">{took}</span>}
+        label={title}
+        onToggle={() => setOpen(!open)}
+        open={open}
+      />
+      {open && tool.result !== null && <pre className="work-tool-output">{tool.result}</pre>}
+    </div>
+  )
+}
+
+const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Timings }) => {
+  switch (item.kind) {
+    case 'reasoning':
+      return <ReasoningLine item={item} />
+    case 'tool':
+      return <ToolLine item={item} timings={timings} />
+    case 'text':
+      return (
+        <div className="response-text">
+          <Markdown open={openExternal} text={item.text} />
+        </div>
+      )
+  }
+}
+
+const action = (label: string, icon: string, run?: () => void, disabled?: boolean) => (
+  <button aria-label={label} className="response-action" disabled={disabled} onClick={run} type="button">
+    <Codicon name={icon} />
+  </button>
+)
+
+const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live: boolean }) => {
+  const { t } = useServices()
+  return (
+    <div className="response-footer">
+      <div className="response-footer-row">
+        {!live && block.seconds !== null && (
+          <span className="response-took">{`⏱ ${workDuration(block.seconds)}`}</span>
+        )}
+        <div className="response-actions">
+          <div className="response-actions-row">
+            <time className="response-time">{clockTime(block.at, t.locale)}</time>
+            {action(t.t('assistant.thread.branchNewChat'), 'git-branch')}
+            {action(t.t('assistant.thread.copy'), 'copy', () => {
+              const { hermes } = window as unknown as { hermes?: { send(ch: string, p: unknown): void } }
+              hermes?.send('clipboard.writeText', { text: block.copy })
+            })}
+            {action(t.t('assistant.thread.readAloud'), 'unmute')}
+            {action(t.t('assistant.thread.refresh'), 'refresh', undefined, live)}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const Loading = ({ since }: { readonly since: number | null }) => {
+  const { t } = useServices()
+  const elapsed = useElapsed(since)
+  return (
+    <div aria-label={t.t('assistant.thread.loadingResponse')} className="response-loading" role="status">
+      <span aria-hidden className="response-loading-mark" />
+      <span aria-hidden className="response-loading-time">
+        <span>{elapsed}</span>
+        <span>s</span>
+      </span>
+    </div>
+  )
+}
+
+const ResponseView = ({ block, timings }: { readonly block: ResponseBlock; readonly timings: Timings }) => {
+  const { t } = useServices()
+  const [open, setOpen] = useState(false)
+  const fold = block.fold
+  const hasText = block.items.some(item => item.kind === 'text')
+  return (
+    <div className="response" data-live={block.live}>
+      {fold !== null && (
+        <div className="work-line work-fold">
+          <ScaffoldLine
+            label={
+              block.seconds === null
+                ? t.t('assistant.thread.worked')
+                : t.t('assistant.thread.workedFor', { duration: workDuration(block.seconds) })
+            }
+            onToggle={() => setOpen(!open)}
+            open={open}
+          />
+        </div>
+      )}
+      <div className="response-body">
+        {(fold === null ? block.items : open ? fold.work : []).map(item => (
+          <ItemView item={item} key={item.key} timings={timings} />
+        ))}
+        {fold !== null && fold.answer !== null && <ItemView item={fold.answer} timings={timings} />}
+        {(hasText || !block.live) && <Footer block={block} live={block.live} />}
+      </div>
+    </div>
+  )
+}
+
+const PromptRow = ({ block, onStop }: { readonly block: PromptBlock; readonly onStop: () => void }) => {
+  const { t } = useServices()
+  return (
+    <div className="prompt-row" data-pending={block.pending}>
+      <div className="prompt-line">
+        <div className="prompt-bubble-wrap">
+          <button aria-label={t.t('assistant.thread.editMessage')} className="prompt-bubble" type="button">
+            <span className="prompt-text">{block.text}</span>
+          </button>
+        </div>
+        <div className="prompt-meta">
+          <time className="prompt-time">{clockTime(block.at, t.locale)}</time>
+          {block.running ? (
+            <button
+              aria-label={t.t('composer.stop')}
+              className="prompt-meta-button"
+              onClick={onStop}
+              type="button"
+            >
+              <Codicon name="debug-stop" />
+            </button>
+          ) : (
+            <button
+              aria-label={t.t('assistant.thread.restoreCheckpoint')}
+              className="prompt-meta-button"
+              type="button"
+            >
+              <Codicon name="discard" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const BlockView = ({
+  block,
+  timings,
+  onStop,
+}: {
+  readonly block: Block
+  readonly timings: Timings
+  readonly onStop: () => void
+}) => {
+  const { t } = useServices()
+  switch (block.kind) {
+    case 'prompt':
+      return <PromptRow block={block} onStop={onStop} />
+    case 'response':
+      return <ResponseView block={block} timings={timings} />
+    case 'turn-end':
+      return <TurnEndView error={block.error} outcome={block.outcome} />
+    case 'notice':
+      return (
+        <div className="thread-notice" data-level={block.level}>
+          {block.text}
+        </div>
+      )
+    case 'gap':
+      return <div aria-label={t.t('assistant.thread.showEarlier')} className="thread-gap" role="status" />
+  }
+}
+
+const TurnEndView = ({ outcome, error }: { readonly outcome: string; readonly error: string | null }) => {
+  const { t } = useServices()
+  if (outcome === 'interrupted')
+    return <div className="turn-end turn-end-stopped">{t.t('assistant.thread.responseStopped')}</div>
+  if (outcome === 'answered') return null
+  return (
+    <div className="turn-end turn-end-failed" role="alert">
+      <div className="turn-end-title">{t.t('assistant.thread.errorLayers.generic')}</div>
+      <div className="turn-end-body">{error ?? t.t('assistant.thread.errorLayerBodies.generic')}</div>
+    </div>
+  )
+}
+
+/** When this window saw each tool call start and finish (the wire carries no tool timings). */
+export interface Timings {
+  readonly started: ReadonlyMap<string, number>
+  readonly finished: ReadonlyMap<string, number>
+}
+
+const useTimings = (live: LiveSession): Timings => {
+  const { clock } = useServices()
+  const ref = useRef<{ started: Map<string, number>; finished: Map<string, number> }>({
+    started: new Map(),
+    finished: new Map(),
+  })
+  const tools = useStore(live.transcript, t => t.turn?.tools ?? null)
+  for (const tool of tools ?? []) {
+    if (!ref.current.started.has(tool.call)) ref.current.started.set(tool.call, clock())
+    if (tool.status !== 'running' && !ref.current.finished.has(tool.call))
+      ref.current.finished.set(tool.call, clock())
+  }
+  return ref.current
+}
+
+export const AgentChip = ({ name, profile }: { readonly name: string; readonly profile: string }) => (
+  <div className="thread-agent">
+    <button className="thread-agent-chip" type="button">
+      <span aria-hidden className="thread-agent-avatar" data-agent={profile} />
+      <span className="thread-agent-name">{name}</span>
+    </button>
+  </div>
+)
+
+export const Thread = ({ live, header }: { readonly live: LiveSession; readonly header?: ReactNode }) => {
+  const { t } = useServices()
+  const rowsStore = useMemo(() => derive(live.transcript, thread), [live])
+  const statusStore = useMemo(() => derive(live.transcript, statusOf), [live])
+  const rows = useStore(rowsStore)
+  const status = useStore(statusStore)
+  const questions = useStore(live.transcript, openPrompts)
+  const blocks = useMemo(() => project(rows, status), [rows, status])
+  const timings = useTimings(live)
+  const stop = (): void => void live.interrupt().catch(() => undefined)
+  const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = scroller.current
+    if (element !== null) element.scrollTop = element.scrollHeight
+  }, [blocks, questions])
+  const last = blocks.at(-1)
+  const awaiting = status.running && (last === undefined || last.kind === 'prompt')
+  const promptBlocks = blocks.filter((b): b is PromptBlock => b.kind === 'prompt')
+  return (
+    <div className="thread" data-running={status.running}>
+      <div className="thread-scroll" ref={scroller}>
+        {header}
+        <div className="thread-body">
+          {blocks.map(block => (
+            <BlockView block={block} key={block.key} onStop={stop} timings={timings} />
+          ))}
+          {awaiting && (
+            <div className="response" data-live>
+              <div className="response-body">
+                <Loading since={status.startedAt === null ? null : status.startedAt * 1000} />
+              </div>
+            </div>
+          )}
+          <section aria-label={t.t('notifications.native.approvalTitle')} className="thread-approvals">
+            {questions.map((question: Prompt) => (
+              <PromptCard key={question.id} live={live} prompt={question} />
+            ))}
+          </section>
+          <div className="thread-tail" />
+        </div>
+      </div>
+      <nav aria-label="Conversation timeline" className="thread-timeline">
+        <div>
+          <div>
+            {promptBlocks.flatMap(block => [
+              <button aria-label={block.text} className="timeline-tick" key={`${block.key}:a`} type="button">
+                <span />
+              </button>,
+              <button aria-label={block.text} className="timeline-tick" key={`${block.key}:b`} type="button">
+                <span />
+              </button>,
+            ])}
+          </div>
+        </div>
+      </nav>
+    </div>
+  )
+}

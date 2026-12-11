@@ -59,3 +59,17 @@
 .portal-approval-region {
   position: absolute;
 }
+
+/* An open chat: the thread fills the stage and the composer sits at its foot. */
+.portal-stage-chat {
+  display: flex;
+  flex-direction: column;
+  place-items: stretch;
+  padding: 0 8px 12px;
+  min-height: 0;
+}
+
+.portal-stage-chat .portal-composer {
+  max-width: none;
+  align-self: stretch;
+}

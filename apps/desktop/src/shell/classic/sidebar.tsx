@@ -11,6 +11,7 @@ import { useServices } from '../../app/services'
 import type { ResourceState } from '../../core/latest'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
+import { useOpenSession } from '../../sessions/open'
 import { sessionTitle } from '../../sessions/title'
 import type { Translator } from '../../i18n/load'
 import { groupByRecency, weekStart, type Bucket } from '../../sessions/date-groups'
@@ -54,10 +55,15 @@ const SessionRow = ({
   readonly now: number
   readonly reorder: boolean
 }) => {
-  const { t } = useServices()
+  const { t, backends } = useServices()
   const title = sessionTitle(session)
+  const open = useOpenSession(backends.home(), session.id)
   return (
-    <div className="classic-session-row">
+    <div
+      aria-current={open.selected ? 'page' : undefined}
+      className="classic-session-row"
+      data-selected={open.selected}
+    >
       {reorder && (
         <button
           aria-label={`Reorder ${title}`}
@@ -67,7 +73,7 @@ const SessionRow = ({
         />
       )}
       <span aria-hidden className="classic-session-dot" />
-      <button className="classic-session-title" type="button">
+      <button className="classic-session-title" onClick={open.go} type="button">
         {title}
       </button>
       <time className="classic-session-age" dateTime={new Date(session.last_active_at * 1000).toISOString()}>

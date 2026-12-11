@@ -1,0 +1,179 @@
+/* Questions the agent waits on (main `tool/approval.tsx`, `clarify/pending.tsx`). */
+
+.card-call {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--ui-text-tertiary);
+}
+
+.card-slot {
+  padding: 8px 0 0;
+}
+
+.card-surface {
+  border-radius: 6px;
+  background: color-mix(in srgb, #f5f5f5 100%, transparent);
+}
+
+.approval-card {
+  padding: 6px;
+  margin: 1px;
+}
+
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text-secondary);
+}
+
+.approval-detail {
+  margin: 0;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 19.5px;
+  white-space: pre-wrap;
+  color: var(--ui-text-primary);
+}
+
+.approval-actions,
+.clarify-confirm {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 4px 8px 8px;
+}
+
+.approval-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.12px;
+  white-space: nowrap;
+  color: var(--ui-text-tertiary);
+}
+
+.approval-more {
+  background: color-mix(in srgb, #171719 8%, transparent);
+  color: var(--ui-text-primary);
+}
+
+.approval-run {
+  background: var(--ui-accent);
+  color: #f2f2f2;
+}
+
+.approval-run:disabled {
+  opacity: 0.5;
+}
+
+.approval-enter {
+  opacity: 0.6;
+}
+
+.approval-menu {
+  min-width: 180px;
+  padding: 4px;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow:
+    rgba(0, 0, 0, 0.04) 0 1px 2px 0,
+    rgba(0, 0, 0, 0.08) 0 8px 24px 0;
+  font-size: 13px;
+  z-index: 50;
+}
+
+.approval-menu-item {
+  padding: 6px 10px;
+  border-radius: 4px;
+  cursor: default;
+  outline: none;
+}
+
+.approval-menu-item[data-highlighted] {
+  background: var(--ui-row-hover-background);
+}
+
+.clarify-card {
+  display: grid;
+  gap: 16px;
+  margin: 6px 0;
+}
+
+.clarify-shell {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+}
+
+.clarify-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.clarify-progress {
+  flex: 1;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--ui-text-tertiary);
+}
+
+.clarify-question {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.clarify-text {
+  padding: 0;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--ui-text-primary);
+}
+
+.clarify-hint {
+  font-size: 11px;
+  color: var(--ui-text-quaternary);
+}
+
+.clarify-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.clarify-choice[data-on='true'] {
+  background: var(--ui-row-active-background);
+}
+
+.clarify-other {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 4px;
+  background: var(--ui-bg-input);
+  font: inherit;
+  font-size: 13px;
+}
+
+.secret-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}

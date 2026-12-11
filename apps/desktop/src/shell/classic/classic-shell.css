@@ -166,3 +166,12 @@
 .classic-status-spacer {
   flex: 1;
 }
+
+/* An open chat: the thread fills the workspace and the composer sits at its foot. */
+.classic-stage-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-height: 0;
+}

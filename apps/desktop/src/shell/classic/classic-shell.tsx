@@ -17,6 +17,8 @@ import { useEffect, useRef, useState } from 'react'
 
 import introCopy from '../../assets/intro-copy.jsonl' with { type: 'text' }
 import { PageHost } from '../../app/pages'
+import type { ComposerProps } from '../../composer/portal-composer'
+import { NewChat, OpenChat, type ComposerSlot } from '../../conversation/chat-view'
 import { OVERLAY_PAGES } from '../../app/routes'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
@@ -92,7 +94,7 @@ const Titlebar = () => {
   )
 }
 
-const Composer = () => {
+const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
   const { t, models, config } = useServices()
   const current = useStore(models.state, state => state.value?.current ?? null)
   const effort = useStore(config.state, state => {
@@ -116,6 +118,18 @@ const Composer = () => {
         className="classic-composer-input"
         contentEditable
         data-placeholder={placeholder}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          const element = event.currentTarget
+          const outgoing = (element.innerText ?? '').trim()
+          if (outgoing === '') return
+          element.textContent = ''
+          void onSend(outgoing).then(sent => {
+            if (!sent && (element.textContent ?? '') === '') element.textContent = outgoing
+            return undefined
+          })
+        }}
         ref={box}
         role="textbox"
         suppressContentEditableWarning
@@ -141,15 +155,28 @@ const Composer = () => {
       <button aria-label={t.t('composer.voiceDictation')} className="classic-composer-icon" type="button">
         <IconMicrophone aria-hidden size={14} />
       </button>
-      <button aria-label={t.t('composer.startVoice')} className="classic-composer-voice" type="button">
-        <IconWaveSine size={14} />
-      </button>
+      {busy ? (
+        <button
+          aria-label={t.t('composer.stop')}
+          className="classic-composer-voice"
+          onClick={onStop}
+          type="button"
+        >
+          <Codicon name="debug-stop" />
+        </button>
+      ) : (
+        <button aria-label={t.t('composer.startVoice')} className="classic-composer-voice" type="button">
+          <IconWaveSine size={14} />
+        </button>
+      )}
       <button aria-label={t.t('composer.voiceEngine')} className="classic-composer-icon" type="button">
         <IconChevronDown size={12} />
       </button>
     </div>
   )
 }
+
+const composer: ComposerSlot = props => <Composer {...props} />
 
 const StatusBar = () => {
   const { t, bridge } = useServices()
@@ -208,14 +235,26 @@ export const ClassicShell = () => {
             </button>
           </div>
         </div>
-        <div className="classic-stage">
-          <Intro />
-          <section
-            aria-label={t.t('notifications.native.approvalTitle')}
-            className="classic-approval-region"
-          />
-          <Composer />
-        </div>
+        {route.kind === 'session' ? (
+          <div className="classic-stage classic-stage-chat">
+            <OpenChat composer={composer} key={route.session} route={route} />
+          </div>
+        ) : (
+          <div className="classic-stage">
+            <NewChat
+              composer={composer}
+              landing={
+                <>
+                  <Intro />
+                  <section
+                    aria-label={t.t('notifications.native.approvalTitle')}
+                    className="classic-approval-region"
+                  />
+                </>
+              }
+            />
+          </div>
+        )}
       </div>
       <StatusBar />
       <WindowControls bridge={bridge} t={t} />

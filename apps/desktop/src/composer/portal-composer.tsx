@@ -14,7 +14,15 @@ import './portal-composer.css'
 
 const DEFAULT_EFFORT = 'medium'
 
-export const NewChatComposer = () => {
+export interface ComposerProps {
+  /** Send the text; resolves false when it was refused (the text stays). */
+  readonly onSend: (text: string) => Promise<boolean>
+  /** The agent is working: the voice button becomes Stop. */
+  readonly busy: boolean
+  readonly onStop: () => void
+}
+
+export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
   const { t, models, config, backends } = useServices()
   const current = useStore(models.state, state => state.value?.current ?? null)
   const effort = useStore(config.state, state => {
@@ -43,6 +51,16 @@ export const NewChatComposer = () => {
           aria-label={t.t('composer.messageHermes')}
           className="portal-composer-input"
           onChange={event => setText(event.currentTarget.value)}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            const outgoing = text.trim()
+            if (outgoing === '') return
+            setText('')
+            void onSend(outgoing).then(sent =>
+              sent ? undefined : setText(typed => (typed === '' ? outgoing : typed)),
+            )
+          }}
           ref={box}
           rows={1}
           value={text}
@@ -76,11 +94,24 @@ export const NewChatComposer = () => {
         >
           <Codicon name="chevron-down" />
         </button>
-        <button aria-label={t.t('composer.talkToHermes')} className="portal-composer-voice" type="button">
-          <Codicon name="pulse" />
-        </button>
+        {busy ? (
+          <button
+            aria-label={t.t('composer.stop')}
+            className="portal-composer-voice"
+            onClick={onStop}
+            type="button"
+          >
+            <Codicon name="debug-stop" />
+          </button>
+        ) : (
+          <button aria-label={t.t('composer.talkToHermes')} className="portal-composer-voice" type="button">
+            <Codicon name="pulse" />
+          </button>
+        )}
       </div>
-      <span className="sr-only" role="status" />
+      <span className="sr-only" role="status">
+        {busy ? t.t('composer.hermesWorking') : ''}
+      </span>
     </div>
   )
 }

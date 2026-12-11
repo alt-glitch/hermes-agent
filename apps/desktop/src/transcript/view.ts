@@ -41,6 +41,7 @@ const userFromMessage = (message: Message): UserRow => ({
     part.kind === 'attachment' ? [{ id: part.attachment, name: part.name, mime: part.mime }] : [],
   ),
   pending: false,
+  at: message.created_at,
 })
 
 const userFromPending = (prompt: PendingPrompt): UserRow => ({
@@ -49,6 +50,7 @@ const userFromPending = (prompt: PendingPrompt): UserRow => ({
   text: prompt.text,
   attachments: prompt.attachments.map((a): AttachmentView => ({ id: a.id, name: a.name, mime: a.mime })),
   pending: true,
+  at: prompt.at,
 })
 
 /** Each tool result row answers the newest call with its id before it, within one run. */
@@ -122,6 +124,7 @@ const assistantFromMessage = (c: Context, message: Message): AssistantRow => ({
   text: textOf(message, 'text'),
   tools: toolsOf(c, message.id, message),
   state: 'stored',
+  at: message.created_at,
 })
 
 const storedRow = (c: Context, id: MessageId): Row | null => {
@@ -152,6 +155,7 @@ const extraRow = (c: Context, row: Extra): Row => {
         text: row.kind === 'streaming' ? row.text.text : row.text,
         tools: toolsOf(c, row.key, undefined),
         state: row.kind,
+        at: null,
       }
     }
     case 'turn-end':
