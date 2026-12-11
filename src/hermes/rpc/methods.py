@@ -708,6 +708,22 @@ class Speech:
     mime: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginCall:
+    plugin: str
+    """The plugin's id."""
+    method: str
+    """One of the plugin's `[[rpc]]` methods."""
+    params: Json = None
+    session: SessionId | None = None
+    """The session the call is about, when it is about one (the plugin reads it as `call.session_id`)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginResult:
+    result: Json
+
+
 COMMANDS_LIST = Method("commands.list", Empty, Commands, "Slash commands for completion, including skills.")
 COMMANDS_RUN = Method("commands.run", RunCommand, CommandResult, "Run a server slash command.", Lane.WRITE,
                       (ev.SessionUpdated, ev.SessionsChanged, ev.Notice))
@@ -718,6 +734,9 @@ ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
                               "Attach a file that is already on the server's machine.", Lane.WRITE)
 VOICE_TRANSCRIBE = Method("voice.transcribe", Transcribe, Transcription, "Speech to text.", Lane.WRITE)
 VOICE_SPEAK = Method("voice.speak", Speak, Speech, "Text to speech.", Lane.WRITE)
+PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
+                     "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.WRITE,
+                     (ev.PluginEvent,))
 
 
 METHODS: tuple[Method, ...] = (
@@ -731,4 +750,5 @@ METHODS: tuple[Method, ...] = (
     SKILLS_LIST, SKILLS_VIEW, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, KANBAN_BOARD, KANBAN_MOVE, GATEWAY_STATUS,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
+    PLUGIN_CALL,
 )

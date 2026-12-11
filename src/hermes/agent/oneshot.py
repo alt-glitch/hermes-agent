@@ -9,6 +9,7 @@ report, written whatever the outcome.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -19,6 +20,7 @@ from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
 from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
 from hermes.model import RouteError
+from hermes.store import ChatColumns
 
 # Flags whose feature has no code in this build yet; running without it would quietly do less.
 _NOT_YET = (("skills", "--skills"), ("accept_hooks", "--accept-hooks"))
@@ -29,22 +31,27 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     if missing:
         sys.stderr.write(f"hermes: {', '.join(missing)} is not supported by this build yet\n")
         return 2
-    options = replace(options, source="oneshot", oneshot=True)
+    session_id, options = _local(replace(options, source="oneshot", oneshot=True))
     try:
-        session = Session.open(home, environ=environ, cwd=cwd, options=options)
+        session = Session.open(home, environ=environ, cwd=cwd, options=options, session_id=session_id)
     except RouteError as error:
-        sys.stderr.write(f"hermes: {error}\n")
-        _write_usage(options.usage_file, {"failed": True, "failure": str(error)})
+        from hermes.plugins import unloaded
+
+        note = unloaded(home, error.provider)
+        message = f"{error}" + (f" ({note})" if note else "")
+        sys.stderr.write(f"hermes: {message}\n")
+        _write_usage(options.usage_file, {"failed": True, "failure": message})
         return 1
     tally = _Tally()
     with session:
         result = session.run_turn(prompt, tally)
         _write_usage(options.usage_file, tally.report(session, result))
-    if result.reason is EndReason.ANSWER or (result.reason is EndReason.BUDGET and result.text):
+    stopped_short = result.reason in (EndReason.BUDGET, EndReason.TRUNCATED)
+    if result.reason is EndReason.ANSWER or (stopped_short and result.text):
         sys.stdout.write(result.text + "\n")
         sys.stdout.flush()
-        if result.reason is EndReason.BUDGET:
-            return 2  # stopped short (`completed: false`), whatever it printed
+        if stopped_short:
+            return 2  # `completed: false` (the iteration cap, a reply still cut), whatever it printed
         return 0 if result.text.strip() else 1
     if result.reason is EndReason.MODEL_ERROR and result.notice:
         # As `main`: the failure in words on stdout, closed by the turn's boundary notice; exit 2.
@@ -53,6 +60,19 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         return 2
     sys.stderr.write(f"hermes: {result.error or result.reason.value}\n")
     return 130 if result.reason is EndReason.INTERRUPTED else 1
+
+
+def _local(options: SessionOptions) -> tuple[str, SessionOptions]:
+    """A one-shot is a local chat of its own, named and filed as `main` files one: id `local-` and 64 hex
+    digits (as `hermes chat` names its sessions here), a direct chat of the local user. `main` derives the
+    hex from its gateway's create request (`local_session_id`), a retry key no one-shot reuses."""
+    session_id = "local-" + os.urandom(32).hex()
+    user = f"uid:{os.getuid()}" if hasattr(os, "getuid") else None
+    origin = {"platform": "local", "chat_id": session_id, "chat_name": None, "chat_type": "dm", "user_id": user,
+              "user_name": None, "thread_id": None, "chat_topic": None}
+    chat = ChatColumns(session_key=f"agent:main:local:dm:{session_id}", chat_id=session_id, chat_type="dm",
+                       origin=origin)
+    return session_id, replace(options, user_id=user, chat=chat)
 
 
 # The `--usage-file` report's counters per side task, as `main` sums them (`_AUX_COUNTERS`).
@@ -83,6 +103,7 @@ class _Tally:
         route yet, so the cost is `main`'s "unknown" (what it reports for an unpriced model); a failed
         call reports what `main`'s failure result carries (no cost, counters null)."""
         route, failed = session.route, result.reason is EndReason.MODEL_ERROR
+        cut = result.reason is EndReason.TRUNCATED and bool(result.text)   # `main`'s partial result: a reply still cut
         if failed:
             counters: dict[str, Any] = {
                 "estimated_cost_usd": None, "cost_status": None, "cost_source": None, "input_tokens": 0,
@@ -96,7 +117,7 @@ class _Tally:
         report: dict[str, Any] = {
             **counters, "api_calls": result.api_calls + (1 if failed else 0), "model": route.model,
             "provider": route.provider or "custom", "session_id": session.id,
-            "completed": result.reason is EndReason.ANSWER, "partial": False,
+            "completed": result.reason is EndReason.ANSWER, "partial": cut,
             "interrupted": result.reason is EndReason.INTERRUPTED, "turn_exit_reason": result.exit_reason or None,
             "failed": failed or result.reason is EndReason.TRUNCATED, "service_tier": None}
         totals = dict.fromkeys(_AUX, 0)

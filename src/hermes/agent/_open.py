@@ -2,6 +2,7 @@
 surface and the system prompt (`pin`), and the sink that stores each transcript row."""
 from __future__ import annotations
 
+import logging
 import math
 import time
 import uuid
@@ -57,6 +58,10 @@ from hermes.tools import (
 if TYPE_CHECKING:
     from hermes.agent.session import SessionOptions
     from hermes.agent.titles import Source
+    from hermes.plugins import Plugins
+    from hermes.tools import ToolHooks, ToolSpec
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +76,7 @@ class Setup:
     packages: Provisioner
     options: SessionOptions
     memory: Memory | None = None       # the external memory provider, where it may join (`hermes.agent.memory`)
+    plugins: Plugins | None = None     # the profile's plugins (`hermes.plugins`); None when it has none
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +104,20 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     memory = None
     if options.memory is not None and options.child is None and options.memory.is_available():
         memory = Memory(options.memory, "")
-    return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options, memory)
+    return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options, memory,
+                 _plugins(home, environ, options))
+
+
+def _plugins(home: Home, environ: Mapping[str, str], options: SessionOptions) -> Plugins | None:
+    """The profile's plugins, read from their manifests (no plugin is imported here). A profile with no
+    plugin folder costs one listdir; `--ignore-user-config` and `--safe-mode` run without plugins."""
+    from hermes.plugins import has_any
+
+    if options.ignore_user_config or not has_any(home):
+        return None
+    from hermes.plugins._shared import shared
+
+    return shared(home, environ, Path.cwd())
 
 
 def _with_dotenv(home: Home, base: Mapping[str, str]) -> dict[str, str]:
@@ -132,7 +151,7 @@ def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, 
     timeout = parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0)
     request = ChatRequest(titles.messages(text, language), (), session_id=session_id, max_tokens=titles.MAX_TOKENS,
                           timeout=timeout, response_format=titles.RESPONSE_FORMAT)
-    reply = complete(route, request, setup.environ, stream=route.api_mode is not ApiMode.CHAT)
+    reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
     return titles.judge(reply.text, reply.reasoning or "")
 
 
@@ -162,12 +181,36 @@ def surface(setup: Setup) -> ToolSurface:
         platform=child.surface_platform if child else options.platform, model=setup.route.model,
         provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
-        packages=setup.packages))
+        packages=setup.packages, plugin_specs=_plugin_specs(setup)))
     if child is None:
         if setup.memory is not None and memory_exposed(built, options.toolsets, _disabled(setup.config)):
             return setup.memory.with_tools(built)
         return built
     return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
+
+
+def _plugin_specs(setup: Setup) -> tuple[ToolSpec, ...]:
+    if setup.plugins is None:
+        return ()
+    from hermes.plugins import tool_specs
+
+    specs, clashes = tool_specs(setup.plugins)
+    for clash in clashes:
+        log.warning("%s", clash)
+    return specs
+
+
+def _plugin_sections(setup: Setup, session_id: str, cwd: Path) -> tuple[tuple[str, str], ...]:
+    if setup.plugins is None or setup.options.child is not None:
+        return ()
+    from hermes_plugin import PromptFacts
+
+    from hermes.plugins import prompt_sections
+
+    options = setup.options
+    return prompt_sections(setup.plugins, PromptFacts(session_id=session_id, platform=options.platform,
+                                                      source=options.source, client=options.source, cwd=str(cwd),
+                                                      model=setup.route.model))
 
 
 def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | None = None) -> Pinned:
@@ -191,17 +234,25 @@ def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: Tool
         home=setup.home, cwd=cwd, scratch=scratch(setup.home), config=setup.config, environ=setup.environ,
         model=setup.route.model, provider=setup.route.provider, platform=options.platform,
         session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
-        Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
+        Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id, toolsets=_live_toolsets(tools),
                skip_context_files=options.ignore_rules or options.child is not None,
                skip_memory=options.child is not None, toolchain=toolchain,
                now=Instant(now) if now is not None else None,
                memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(
-                   tools, options.toolsets, _disabled(setup.config)) else ""))
+                   tools, options.toolsets, _disabled(setup.config)) else "",
+               plugin_sections=_plugin_sections(setup, session_id, cwd)))
 
 
 def _disabled(config: Config) -> tuple[str, ...]:
     raw = config.get("agent.disabled_toolsets")
     return tuple(str(name) for name in raw) if isinstance(raw, list) else ()
+
+
+def _live_toolsets(tools: ToolSurface) -> frozenset[str]:
+    """The toolsets the surface serves (a skill's `fallback_for_toolsets: [web]` hides it while web is
+    served; the web toolset's tools are `web_search`/`web_extract`, never `web`), plus the tool names,
+    which the skill conditions also accept."""
+    return frozenset(tools.names) | {tools.toolsets[name] for name in tools.names if name in tools.toolsets}
 
 
 def scratch(home: Home) -> Path:
@@ -213,7 +264,17 @@ def tool_context(setup: Setup, session_id: str, cwd: Path) -> ToolContext:
     state.approvals.yolo = setup.options.yolo
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=setup.options.platform,
-                       state=state, packages=setup.packages, oneshot=setup.options.oneshot)
+                       state=state, packages=setup.packages, oneshot=setup.options.oneshot,
+                       hooks=_tool_hooks(setup))
+
+
+def _tool_hooks(setup: Setup) -> ToolHooks | None:
+    if setup.plugins is None or not setup.plugins.any_hooks:
+        return None
+    from hermes.plugins._bind_hooks import ToolHookBridge
+
+    hooks = setup.plugins.hooks()
+    return ToolHookBridge(hooks) if hooks.wants("tool.before") or hooks.wants("tool.after") else None
 
 
 def _code_version() -> str:

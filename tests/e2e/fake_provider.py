@@ -26,7 +26,8 @@ whose prompts differ see the same counts for the same conversation.
 A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas),
 `"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning)
 and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream).
-Any step may carry `delay` (seconds before the reply starts).
+Any step may carry `delay` (seconds before the reply starts) and `finish` (the chat wire's
+`finish_reason`, e.g. `"length"` for a reply the output cap cut).
 
 `POST .../v1/messages` is answered in Anthropic's Messages stream with the same steps; there
 `"reasoning"` is a thinking block and `"signature"` its signature. Every request is logged with its
@@ -99,6 +100,7 @@ def completion(step: dict, model: str, seq: int, prompt: int = 10) -> dict:
              "function": {"name": call["name"], "arguments": json.dumps(call.get("arguments", {}))}}
             for i, call in enumerate(calls)]
         finish = "tool_calls"
+    finish = step.get("finish") or finish
     return {"id": f"chatcmpl-{seq}", "object": "chat.completion", "created": 0, "model": model,
             "choices": [{"index": 0, "message": message, "finish_reason": finish}],
             "usage": {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}}
@@ -124,7 +126,7 @@ def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[di
                                              "function": {"name": call["name"], "arguments": ""}}]}))
         for start in range(0, len(arguments), 11):
             chunks.append(chunk({"tool_calls": [{"index": i, "function": {"arguments": arguments[start:start + 11]}}]}))
-    chunks.append(chunk({}, "tool_calls" if step.get("tool_calls") else "stop"))
+    chunks.append(chunk({}, step.get("finish") or ("tool_calls" if step.get("tool_calls") else "stop")))
     usage = chunk({})
     usage["choices"] = []
     usage["usage"] = {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}
@@ -165,7 +167,7 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - stdlib signature
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
         def send_json(self, status: int, payload: dict) -> None:
@@ -176,14 +178,14 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(data)
 
-        def do_GET(self) -> None:  # noqa: N802 - stdlib name
+        def do_GET(self) -> None:
             script.record(self.path, {})
             if self.path.rstrip("/").endswith("/models"):
                 self.send_json(200, {"object": "list", "data": [{"id": "fake-model", "object": "model"}]})
             else:
                 self.send_json(404, {"error": {"message": "not found"}})
 
-        def do_POST(self) -> None:  # noqa: N802 - stdlib name
+        def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
             seq = script.record(self.path, body, {k.lower(): v for k, v in self.headers.items()})

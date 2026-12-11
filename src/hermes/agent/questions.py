@@ -14,9 +14,13 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from hermes.model import Cancel, ToolCall
-from hermes.tools.ask import NoReply, Outcome, Question, Reply
+from hermes.tools.ask import Approval, ApprovalReply, NoReply, Outcome, Question, Reply
+
+if TYPE_CHECKING:
+    from hermes.agent._hooks import Fired
 
 logger = logging.getLogger(__name__)
 
@@ -79,12 +83,16 @@ class Asking:
     emit: Callable[[QuestionOpened | QuestionClosed], None]
     ids: itertools.count[int]
     session_id: str
+    hooks: Fired | None = None         # plugin `approval.*` hooks; None when no plugin wants them
 
     def for_call(self, call: ToolCall) -> Callable[[Question], Reply]:
         return lambda question: self.ask(question, call)
 
     def ask(self, question: Question, call: ToolCall | None) -> Reply:
         pending = OpenQuestion(f"{self.session_id}:q{next(self.ids)}", question, call)
+        approval = self.hooks if isinstance(question, Approval) else None
+        if approval is not None and isinstance(question, Approval):
+            approval.approval_asked(pending.id, question.detail, question.title)
         self.emit(QuestionOpened(pending))
 
         def cancelled() -> None:
@@ -99,4 +107,14 @@ class Asking:
                 pending.answer(NoReply(Outcome.UNDELIVERED, f"the question could not be shown: {error}"))
             reply = pending._wait()
         self.emit(QuestionClosed(pending.id, outcome_of(reply)))
+        if approval is not None:
+            approval.approval_answered(pending.id, _choice(reply))
         return reply
+
+
+def _choice(reply: Reply) -> str:
+    """What `approval.response` says was chosen: the decision, `timeout`, or `deny` for a question
+    nobody answered (the command does not run)."""
+    if isinstance(reply, ApprovalReply):
+        return reply.decision
+    return "timeout" if isinstance(reply, NoReply) and reply.outcome is Outcome.TIMED_OUT else "deny"

@@ -6,8 +6,8 @@ entities, replies, `require_mention` on and off) go through `main`'s `TeamsAdapt
 activity parsed by the SDK it ran with, `microsoft-teams-apps` 2.1.1, installed under
 `_refs/tmp/platforms/teams/site`) and `build_session_key`, and through the rewrite's `_inbound.message`
 and `session_key`. Both must take or drop the same activities (the rewrite hands an unaddressed group
-message to the gateway, which drops it) and give the same text and session key, the rewrite's key
-compared after undoing its GD-03 escaping of `:` and `%` (every Teams conversation id holds a `:`).
+message to the gateway, which drops it) and give the same text and session key, byte for byte (every
+Teams conversation id holds a `:`; the gateway keeps `main`'s raw label, GD-03 is settled by the route store).
 
 Skipped unless `HERMES_BASELINE` is set (see `baseline.py`) and the SDK site exists.
 """
@@ -76,9 +76,6 @@ def _activity(rng: random.Random, index: int) -> dict[str, Any]:
     return activity
 
 
-def _unescaped(key: str) -> str:
-    return key.replace("%3A", ":").replace("%25", "%")
-
 
 @requires_baseline
 @pytest.mark.skipif(not Path(SITE).is_dir(), reason="main's Teams SDK site is not installed")
@@ -93,8 +90,8 @@ def test_intake_and_session_keys_match_main() -> None:
         inbound = message(case["activity"], Reading(APP, case["require_mention"]), "t")
         delivered = inbound is not None and (inbound.addressed or inbound.chat.is_dm)
         got = None if inbound is None or not delivered else {
-            "key": _unescaped(session_key(inbound.chat, inbound.sender, KeyPolicy(group_per_user=case["per_user"]),
-                                          "default")), "text": inbound.text}
+            "key": session_key(inbound.chat, inbound.sender, KeyPolicy(group_per_user=case["per_user"]),
+                                          "default"), "text": inbound.text}
         assert got == want, case
         taken += got is not None
     assert taken > 200

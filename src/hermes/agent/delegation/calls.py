@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.agent._images import Mode, decide
 from hermes.agent.delegation import control, entries, frames
@@ -32,6 +32,9 @@ from hermes.model import Cancel
 from hermes.store import Database
 from hermes.store.delegations import DelegationLedger
 from hermes.tools import ToolContext
+
+if TYPE_CHECKING:
+    from hermes.agent._hooks import Fired
 
 _POLL = 0.2
 _CLOSE_WAIT = 60.0
@@ -215,11 +218,12 @@ class Delegations:
                  finished: Callable[[list[dict[str, Any]]], None] | None) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         if len(children) == 1:
-            results.append(_entry_of(children[0]))
+            results.append(_entry_of(children[0], self.family.hooks))
             return results
         pool = ThreadPoolExecutor(max_workers=knob(self.family.config, "max_concurrent_children", 10),
                                   thread_name_prefix="subagent")
-        futures: dict[Future[dict[str, Any]], Child] = {pool.submit(_entry_of, c): c for c in children}
+        futures: dict[Future[dict[str, Any]], Child] = {pool.submit(_entry_of, c, self.family.hooks): c
+                                                        for c in children}
         pending = set(futures)
         while pending and not cancel.is_set:
             done, pending = wait(pending, timeout=_POLL, return_when=FIRST_COMPLETED)
@@ -369,11 +373,18 @@ class Delegations:
                 unit.thread.join(_CLOSE_WAIT)
 
 
-def _entry_of(child: Child) -> dict[str, Any]:
+def _entry_of(child: Child, hooks: Fired | None = None) -> dict[str, Any]:
+    if hooks is not None:
+        hooks.subagent_started(child.subagent_id, child.task.goal)
     try:
-        return child.run()
+        entry = child.run()
     except Exception as failure:  # a child that raised still answers its task
-        return entries.fabricated(child.task.index, "error", str(failure))
+        entry = entries.fabricated(child.task.index, "error", str(failure))
+    if hooks is not None:
+        status = entry.get("status")
+        hooks.subagent_ended(child.subagent_id, status if status in ("completed", "interrupted") else "failed",
+                             entry.get("summary") or "")
+    return entry
 
 
 def _alive(pid: int, started: int | None) -> bool:

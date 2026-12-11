@@ -1,0 +1,101 @@
+# Events the plugin sends to the frontends showing a session (`plugin.event`). Top-level keys come before
+# the first [table] in TOML.
+events = ["pull_requests.changed", "figures.checked", "charts.authored"]
+
+[plugin]
+id = "hermes-tern"
+name = "Tern"
+version = "0.2.0"
+api = 1
+description = "Hermes for Tern: the chat UI drawn natively by the Tern terminal over its Surface Protocol. Adds `hermes tern`."
+author = "alt-glitch"
+license = "MIT"
+homepage = "https://github.com/alt-glitch/hermes-tern"
+tags = ["tern", "tui", "frontend"]
+
+[settings.enterprise_hosts]
+type = "list"
+default = []
+label = "GitHub Enterprise hosts"
+description = "GitHub Enterprise Server hosts (e.g. github.mycompany.com) whose pull requests the agent may link. github.com is always allowed. Any other host is refused."
+
+# `hermes tern`: runs the Tern frontend against this profile's Hermes.
+[[cli]]
+name = "tern"
+help = "Chat in Tern's native UI (runs in a Tern pane only)"
+description = "Runs the Tern frontend against this profile's Hermes. It needs a Tern pane."
+arguments = "launch.launcher:arguments"
+handler = "launch.launcher:run"
+
+# The session's pull requests (shown beside the chat by Tern's prs plugin).
+[[tool]]
+name = "link_pull_request"
+description = "Register every GitHub pull request you open or work on in this session, including each layer of a stack, right after creating it. hermes tern shows linked pull requests (state, checks, reviews) beside the chat. Pass the URL, or repository plus number. Linking an already-linked PR succeeds with already_linked=true."
+emoji = "🔗"
+parameters = "schemas/link_pull_request.json"
+handler = "gateway.pull_requests:link_pull_request"
+
+[[tool]]
+name = "unlink_pull_request"
+description = "Remove a pull request linked by mistake from this session's list. Pass the URL, or repository plus number."
+emoji = "🔗"
+parameters = "schemas/unlink_pull_request.json"
+handler = "gateway.pull_requests:unlink_pull_request"
+
+[[tool]]
+name = "list_pull_requests"
+description = "List the GitHub pull requests linked to this session (link_pull_request), oldest first."
+emoji = "🔗"
+parameters = "schemas/list_pull_requests.json"
+handler = "gateway.pull_requests:list_pull_requests"
+
+[[tool]]
+name = "write_review_guide"
+description = "Write a review guide for a GitHub pull request: a short summary, then stops in reading order, each with notes, the files it is about and questions for the reviewer. hermes tern opens it in the PR's Guide tab beside the chat and links the PR. Read the PR first (gh pr view, gh pr diff). Writing again replaces the PR's guide."
+emoji = "🔗"
+parameters = "schemas/write_review_guide.json"
+handler = "gateway.pull_requests:write_review_guide"
+
+[[prompt]]
+id = "pull-requests"
+handler = "gateway.pull_requests:prompt"
+
+[[prompt]]
+id = "rendering"
+handler = "gateway.render_hints:section"
+
+# The pane's Tern variables in every command the agent runs (so `tern open` acts beside the chat).
+[[env]]
+names = ["TERN_PANE", "TERN_PANE_SOCKET", "TERN_WINDOW_KEY", "TERN_WINDOW_SOCKET", "TERN_DAEMON_SOCKET"]
+handler = "gateway.tern_env:pane_env"
+
+# What the frontend calls: `plugin.call {plugin: "hermes-tern", method, params, session}`.
+[[rpc]]
+method = "viewer.set"
+handler = "gateway.viewers:set_viewer"
+
+[[rpc]]
+method = "viewer.clear"
+handler = "gateway.viewers:clear_viewer"
+
+[[rpc]]
+method = "viewer.shown"
+handler = "gateway.viewers:shown"
+
+[[rpc]]
+method = "pull_requests.linked"
+handler = "gateway.pull_requests:linked"
+
+[[rpc]]
+method = "figures.check"
+handler = "gateway.figure_check:check_figures"
+
+[[rpc]]
+method = "charts.author"
+handler = "gateway.charts:author"
+
+# The rules behind a background process's live chart, from their own model (`auxiliary.tern_charts`).
+[[task]]
+name = "tern_charts"
+label = "Tern job charts"
+description = "Writes the rules behind a background process's live chart in `hermes tern`, once per process."

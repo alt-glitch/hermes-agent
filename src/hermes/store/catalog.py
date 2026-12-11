@@ -371,7 +371,7 @@ class Catalog:
             hits = self.db.read(lambda conn: _search(conn, "messages_fts_trigram", phrase, limit, roles))
         return hits
 
-    def update(self, session_id: str, *, title: str | None | Unset = UNSET, pinned: bool | None = None,
+    def update(self, session_id: str, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
                archived: bool | None = None, model: str | None = None, provider: str | None = None) -> SessionRow:
         """Change what was given: title, pin and archive mark the conversation (its root row);
         model and provider set what the next turn uses (its tip row). An empty title clears it."""

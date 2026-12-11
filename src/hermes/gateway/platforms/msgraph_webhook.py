@@ -30,8 +30,8 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_int
-from hermes.gateway._http import Request, Response, serve
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -133,13 +133,14 @@ def inbound(notification: Mapping[str, Any], template: str) -> Inbound:
     else:
         dumped = json.dumps(notification, indent=2, sort_keys=True)[:4000]
         text = f"Microsoft Graph change notification:\n\n```json\n{dumped}\n```"
-    chat = ChatRef("msgraph_webhook", f"msgraph:{notification.get('subscriptionId', 'unknown')}", ChatType.GROUP,
+    chat = ChatRef("msgraph_webhook", f"msgraph:{notification.get('subscriptionId', 'unknown')}", ChatType.WEBHOOK,
                    name="msgraph/webhook")
     return Inbound(chat=chat, sender=Sender("msgraph", "Microsoft Graph"), message_id=f"id:{given}" if given
                    else f"sha1:{digest}", text=text, at=0.0)
 
 
 class MSGraphWebhookAdapter:
+    listener: Listener | None = None   # set by `create` from the settings (run 3)
     caps = CAPS
 
     def __init__(self, *, host: str, port: int, path: str, health: str, client_state: str,
@@ -161,7 +162,7 @@ class MSGraphWebhookAdapter:
         async def handle(request: Request) -> Response:
             return await self._handle(request, sink)
 
-        server = await serve(handle, self.host, self.port)
+        server = await serve_on(self.listener, handle, self.host, self.port)
         log.info("[msgraph_webhook] Listening on %s:%d%s", self.host or None, self.port, self.path)
         try:
             await self._closed.wait()
@@ -275,8 +276,10 @@ def create(settings: PlatformSettings, home: Home) -> MSGraphWebhookAdapter:
     raw_resources = settings.env("MSGRAPH_WEBHOOK_ACCEPTED_RESOURCES")
     resources = [r.strip() for r in raw_resources.split(",")] if raw_resources else \
         [str(r).strip() for r in extra.get("accepted_resources") or ()]
-    return MSGraphWebhookAdapter(
+    adapter = MSGraphWebhookAdapter(
         host=host, port=parse_int(settings.env("MSGRAPH_WEBHOOK_PORT") or extra.get("port"), 8646, lo=0, hi=65535),
         path=_path(extra.get("webhook_path"), "/msgraph/webhook"), health=_path(extra.get("health_path"), "/health"),
         client_state=state, resources=[r for r in resources if r], allowed=allowed,
         max_body=max(1, parse_int(extra.get("max_body_bytes"), 1 << 20)), template=str(extra.get("prompt") or ""))
+    adapter.listener = settings.listener
+    return adapter

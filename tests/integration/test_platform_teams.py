@@ -75,7 +75,7 @@ def test_a_direct_message_is_answered_once_in_markdown(world: tuple[World, Stand
     assert standin.sent("typing")
     assert user_texts(log) == ["remind me at 5"]
     keys = json.loads((home / "sessions" / "sessions.json").read_text())
-    assert "agent:main:teams:dm:a%3A1personal" in keys
+    assert "agent:main:teams:dm:a:1personal" in keys
 
 
 def test_an_activity_without_a_valid_token_is_refused(world: tuple[World, StandIn]) -> None:

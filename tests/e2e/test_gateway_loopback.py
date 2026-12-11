@@ -106,6 +106,24 @@ def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Chat, Path]]]:
         time.sleep(0.05)
         return Chat(json.loads(record.read_text())["port"]), log
 
+    def relaunch() -> Chat:
+        """A new process on the same home (the first exited), as a service manager restarts it."""
+        home = tmp_path / "home"
+        record = home / "gateway" / "loopback.json"
+        record.unlink(missing_ok=True)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        procs.append(subprocess.Popen([HERMES, "gateway", "run"], env=env, cwd=home, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL))
+        deadline = time.monotonic() + 30
+        while not record.exists():
+            assert time.monotonic() < deadline and procs[-1].poll() is None, "the gateway did not start again"
+            time.sleep(0.02)
+        time.sleep(0.05)
+        return Chat(json.loads(record.read_text())["port"])
+
+    start.procs = procs  # type: ignore[attr-defined]
+    start.relaunch = relaunch  # type: ignore[attr-defined]
     yield start
     for proc in procs:
         proc.terminate()
@@ -140,7 +158,10 @@ def test_an_answer_comes_back_once_even_when_the_platform_redelivers(gateway) ->
     assert len(model_calls(log)) == 2
 
 
-def test_interrupt_mode_stops_the_running_turn_and_answers_the_new_message(gateway) -> None:
+def test_interrupt_mode_redirects_the_running_turn_to_the_new_message(gateway) -> None:
+    """`main`'s interrupt mode while the model is answering: the request in flight is cut and the same
+    turn asks again with the new message as the user's correction (`Session.redirect`), acknowledged
+    with "↪ Redirected current run"; the cut answer is never sent."""
     chat, log = gateway([{"text": "slow answer", "delay": 4}, {"text": "fresh answer"}])
     chat.send("first")
     deadline = time.monotonic() + 20
@@ -150,9 +171,11 @@ def test_interrupt_mode_stops_the_running_turn_and_answers_the_new_message(gatew
     chat.until(lambda f: f["op"] == "send" and f["text"] == "fresh answer")
     chat.drain(4.5)
     said = chat.said()
-    assert "⚡ Interrupting current task. I'll respond to your message shortly." in said
+    assert "↪ Redirected current run. I'll adjust using your correction." in said
     assert "slow answer" not in said
-    assert last_user(model_calls(log)[-1]) == "actually, this"
+    calls = model_calls(log)
+    users = [m["content"] for m in calls[-1]["messages"] if m["role"] == "user"]
+    assert len(calls) == 2 and users[0] == "first" and users[-1].endswith("\n\nactually, this")
 
 
 def test_queue_mode_answers_both_in_order(gateway) -> None:
@@ -279,6 +302,23 @@ def test_files_and_replies_reach_the_model_in_mains_words(gateway, tmp_path: Pat
         f"[voice message could not be transcribed automatically; the audio is available at: {audio}]")
 
 
+def test_a_chat_photo_reaches_the_model_as_a_picture(gateway, tmp_path: Path) -> None:
+    """A photo a chat user sends is staged as the turn's attachment and reaches a vision route as an
+    image part of the user's message (`Session.run_turn(images=)`), the caption as its text."""
+    import base64
+
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    chat, log = gateway([{"text": "a red dot"}], "agent:\n  image_input_mode: native\n")
+    photo = {"kind": "image", "name": "dot.png", "mime": "image/png", "data": base64.b64encode(png).decode()}
+    chat.send("what is this?", files=[photo])
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "a red dot")
+    user = [m for m in model_calls(log)[0]["messages"] if m["role"] == "user"][-1]["content"]
+    assert isinstance(user, list), user
+    kinds = [part["type"] for part in user]
+    assert "image_url" in kinds and user[kinds.index("image_url")]["image_url"]["url"].startswith("data:image/png")
+    assert any(part["type"] == "text" and "what is this?" in part["text"] for part in user)
+
+
 def test_media_directives_send_files_and_a_long_reply_is_attached(gateway, tmp_path: Path) -> None:
     """`MEDIA:<path>` in a reply sends the file as its kind and leaves the line out of the text; a
     reply needing more messages than the platform allows is sent as `reply-<hex>.md` with `main`'s
@@ -322,8 +362,10 @@ def test_home_channel_nudge_sethome_and_busy(gateway, tmp_path: Path) -> None:
 
 def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> None:
     """`/restart` exits 75 (a service manager restarts it); the next process tells the chat that
-    asked."""
-    chat, _log = gateway([{"text": "ok"}])
+    asked, in `main`'s words, and the conversation continues."""
+    chat, _log = gateway([{"text": "ok"}, {"text": "still here"}])
+    chat.send("hello")
+    chat.until(lambda f: f["op"] == "send" and f["text"] == "ok")
     chat.send("/restart")
     chat.until(lambda f: f["op"] == "send" and f["text"].startswith("♻ Restarting gateway."))
     marker = tmp_path / "home" / ".restart_pending.json"
@@ -331,6 +373,14 @@ def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> Non
     while not marker.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert json.loads(marker.read_text())["requester"]["chat_id"] == "c1"
+    first = gateway.procs[-1]   # type: ignore[attr-defined]
+    assert first.wait(timeout=30) == 75
+    back = gateway.relaunch()   # type: ignore[attr-defined]   # what systemd's Restart= does
+    back.until(lambda f: f["op"] == "send" and f["text"] == "♻ Gateway restarted successfully. Your session continues.")
+    back.send("are you there?", message="after-restart")   # a new platform message id
+    back.until(lambda f: f["op"] == "send" and f["text"] == "still here")
+    with sqlite3.connect(tmp_path / "home" / "state.db") as db:
+        assert db.execute("SELECT COUNT(*) FROM sessions WHERE source = 'loopback'").fetchone() == (1,)
 
 
 def test_help_is_mains_command_list_from_the_shared_registry(gateway) -> None:

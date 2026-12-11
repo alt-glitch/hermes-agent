@@ -34,8 +34,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_int
-from hermes.gateway._http import Request, Response, serve
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web
 from hermes.gateway.platforms.teams._inbound import Reading, message, press
 from hermes.gateway.types import (
@@ -79,6 +79,7 @@ def connector(url: str) -> bool:
 
 
 class TeamsAdapter:
+    listener: Listener | None = None   # set by `create` from the settings (run 3)
     caps = CAPS
 
     def __init__(self, web: Web, verifier: Verifier, tokens: Tokens, *, app_id: str, tenant: str, host: str,
@@ -112,7 +113,7 @@ class TeamsAdapter:
         async def handle(request: Request) -> Response:
             return await self._handle(request, sink)
 
-        server = await serve(handle, self.host, self.port)
+        server = await serve_on(self.listener, handle, self.host, self.port)
         log.info("[teams] Webhook server listening on %s:%d%s", self.host or "* (all interfaces, IPv4+IPv6)",
                  self.port, PATH)
         try:
@@ -326,10 +327,12 @@ def create(settings: PlatformSettings, home: Home) -> TeamsAdapter:
     endpoints = _endpoints(settings, Endpoints)
     web = Web(timeout=30.0)
     mention = settings.extra.get("require_mention", settings.env("TEAMS_REQUIRE_MENTION"))
-    return TeamsAdapter(web, Verifier(web, client_id, endpoints), Tokens(web, endpoints, tenant, client_id, secret),
+    adapter = TeamsAdapter(web, Verifier(web, client_id, endpoints), Tokens(web, endpoints, tenant, client_id, secret),
                         app_id=client_id, tenant=tenant, host=_setting(settings, "host", "TEAMS_HOST"),
                         port=parse_int(_setting(settings, "port", "TEAMS_PORT"), 3978, lo=1, hi=65535),
                         service_url=service, require_mention=_mention(mention))
+    adapter.listener = settings.listener
+    return adapter
 
 
 def _mention(value: object) -> bool:

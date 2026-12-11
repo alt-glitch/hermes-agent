@@ -109,7 +109,7 @@ def test_status_reads_the_route_a_turn_resolves(case: tuple[str, str, dict[str, 
             assert isinstance(turn, Route)
             assert view.route == turn
             assert status.model_line(view) == turn.model
-            assert status.provider_line(view) == _label(turn, view)
+            assert status.provider_line(view, Home.at(home)) == _label(turn, view)
         else:
             assert view.failure is not None
             assert (view.failure.problem, str(view.failure)) == turn

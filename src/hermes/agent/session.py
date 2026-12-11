@@ -25,8 +25,9 @@ from pathlib import Path
 
 from hermes.agent import _compacting, _images, _open, context_usage, failures
 from hermes.agent._compacting import Compaction
+from hermes.agent._hooks import Fired
 from hermes.agent._live import Live
-from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
+from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, CONTINUATION_PREFIXES, STEER_OPEN, Turn, run_turn
 from hermes.agent.checkpoints import (
     Checkpoint,
     CheckpointDiff,
@@ -59,11 +60,12 @@ from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
+from hermes.agent.review import BackgroundReview, ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
-from hermes.model import Cancel, Reason, Route
+from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, SessionRecord
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
 
@@ -126,6 +128,10 @@ class SessionOptions:
     # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
     # never gets one, as in `main`.
     memory: MemoryProvider | None = None
+    # After enough turns a fork of the conversation saves what is worth keeping to memory and skills
+    # (`Session.on_review`). False for a host nobody watches (cron: `main`'s skip_background_review);
+    # a one-shot or a child never reviews.
+    background_review: bool = True
 
 
 _DEFAULTS = SessionOptions()
@@ -159,14 +165,16 @@ class Session:
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
         self._ask = ask
         self._question_ids = itertools.count(1)
         self._listener: Callable[[CompletionReady], None] | None = None
+        self._fired = Fired.of(setup.plugins, session_id)
         child = setup.options.child
         self._delegations = Delegations(
             Family(setup.home, setup.environ, setup.config, setup.route, setup.options, cwd, session_id,
-                   child.depth if child else 0, setup.packages), setup.store.db, self._completion_ready)
+                   child.depth if child else 0, setup.packages, self._fired), setup.store.db, self._completion_ready)
         self._tools = replace(self._tools, delegate=self._delegations.handle)
         self._snapshots = None if child else Snapshots.of(
             setup.home, setup.environ, CheckpointPolicy.from_config(setup.config, flag=setup.options.checkpoints))
@@ -174,6 +182,10 @@ class Session:
             self._tools = replace(self._tools, mutations=self._snapshots)
         if child is None:
             self._delegations.recover()
+        self._review = BackgroundReview(
+            setup.config, active=not (setup.options.oneshot or child or not setup.options.background_review),
+            prior_turns=sum(map(_typed_by_user, transcript.messages)), window=compaction.policy.context_length,
+            caller=lambda: _open.caller(setup, self._limits))
         self._memory = setup.memory
         if self._memory is not None:
             self._memory.session_id = session_id
@@ -257,12 +269,12 @@ class Session:
             self._lock.release()
             raise
         on_event = self._snapshots.watching(on_event or _ignore) if self._snapshots else on_event
-        on_event = self._reading(on_event)
+        on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
         emit = self._emit = _serialized(on_event)
         try:
             cancel = self._cancel = Cancel()
             live = self._live = Live(cancel)
-            asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id)
+            asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
                       if self._ask is not None else None)
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
@@ -272,7 +284,8 @@ class Session:
                         if self._compaction.policy.enabled else None,
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
                         system_prefix=self._system_prefix, live=live,
-                        verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"))
+                        verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"),
+                        hooks=self._fired, displayed=self._displayed)
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)
@@ -286,6 +299,10 @@ class Session:
             self._close_failed(result, start)
             self.surface = turn.surface
             self._route = self._caller.route
+            self._review.turn_ended(result.reason in (EndReason.ANSWER, EndReason.BUDGET) and bool(result.text),
+                                    self.transcript.wire(), surface=self.surface, tools=self._tools,
+                                    request=lambda rows, tools: ChatRequest(rows, tools, session_id=self.id,
+                                                                            system_prefix=self._system_prefix))
         finally:
             result_steers = self._inbox.close()
             returned = tuple(text for text, _uid in live.returned) if (live := self._live) else ()
@@ -298,21 +315,47 @@ class Session:
         if self._memory is not None and result.reason is EndReason.ANSWER:
             self._memory.turn_answered(text, result.text)
         emit(TurnEnded(result))
+        self._hook_turn(text, result)
         return result
 
     def _recalled(self, message: _images.UserMessage, text: str) -> _images.UserMessage:
-        """The external memory provider hears the turn start; what it recalls rides on what the model
-        is sent for this message, never on what is stored or shown."""
-        if self._memory is None:
-            return message
-        previous = next((unfenced(row["content"]) for row in reversed(self.transcript.messages)
-                         if row.get("role") == "user" and isinstance(row.get("content"), str)), "")
-        block = self._memory.turn_started(self._turns, text, model=self._caller.route.model, previous=previous)
+        """The external memory provider and plugin `turn.start` hooks hear the turn start; what they
+        add (the recall fenced, then the plugins' context, as `main`'s `compose_multimodal_context_part`)
+        rides on what the model is sent for this message, never on what is stored or shown."""
+        block = "\n\n".join(part for part in (self._recall(text), self._hook_context(text)) if part)
         if not block:
             return message
         if isinstance(message.content, str):
             return _images.UserMessage(f"{message.content}\n\n{block}", message.shown or message.content)
         return replace(message, content=(*message.content, {"type": "text", "text": block}))
+
+    def _recall(self, text: str) -> str:
+        previous, self._typed = self._typed, text
+        if self._memory is None:
+            return ""
+        if previous is None:
+            previous = next((unfenced(row["content"]) for row in reversed(self.transcript.messages)
+                             if row.get("role") == "user" and isinstance(row.get("content"), str)), "")
+        return self._memory.turn_started(self._turns, text, model=self._caller.route.model, previous=previous)
+
+    def _hook_context(self, text: str) -> str:
+        """Plugin `turn.start`: each hook's text, in plugin order (`main`'s `pre_llm_call` context)."""
+        plugins = self._setup.plugins
+        if plugins is None or not plugins.any_hooks or not plugins.hooks().wants("turn.start"):
+            return ""
+        from hermes_plugin.hooks import TurnStart
+
+        options = self._setup.options
+        event = TurnStart(self.id, self._turns, text, options.platform, options.user_id or "")
+        return plugins.hooks().fire("turn.start", event) or ""
+
+    @property
+    def _displayed(self) -> bool:
+        """Whether a reader watches the stream. A one-shot prints only its answer (`main`'s `-z` has no
+        live display, so a dropped stream is asked again whole); a child's deltas are its parent's sign
+        of life (`delegation.watch`), so a child streams."""
+        options = self._setup.options
+        return not options.oneshot or options.child is not None
 
     def _display_flag(self, key: str, variable: str) -> bool:
         """`display.<key>` (default on); the environment *variable* wins when set, as in `main`."""
@@ -350,6 +393,19 @@ class Session:
         acted = any(row.get("role") == "tool" or row.get("tool_calls") for row in rows[start:])
         notice = failures.closed("", acted)
         self.transcript.record_only({"role": "assistant", "content": notice}, RowMeta(display_kind=FAILED_TURN))
+
+    def _hook_turn(self, text: str, result: TurnResult) -> None:
+        """Plugin `session.start` (before the first turn's end is reported) and `turn.end` notifications."""
+        plugins = self._setup.plugins
+        if plugins is None or not plugins.any_hooks:
+            return
+        from hermes_plugin.hooks import SessionStart, TurnEnd
+
+        hooks = plugins.hooks()
+        if self._turns == 1:
+            hooks.fire("session.start", SessionStart(self.id, self._setup.options.platform, self.route.model,
+                                                     str(self.cwd)))
+        hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value))
 
     def compact(self, focus: str | None = None, on_event: EventSink | None = None) -> CompactionReport:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
@@ -444,7 +500,8 @@ class Session:
         return _open.title(self._setup, text, self.id)
 
     def interrupt(self, reason: str = "interrupted") -> bool:
-        """Stop the running turn; False when no turn is running."""
+        """Stop the running turn and any background review; False when no turn is running."""
+        self._review.cancel("session interrupted", wait=0.0)
         cancel = self._cancel
         return cancel.set(reason) if cancel is not None else False
 
@@ -479,6 +536,7 @@ class Session:
             cut = taken[0]
             self._setup.store.rewind(self.id, uids[cut])
             self.transcript.replace(self.transcript.system, rows[:cut], uids[:cut])
+            self._typed = None
             return Rewound(len(taken), str(_images.durable(rows[cut].get("content")) or ""), len(rows) - cut, uids[cut])
         finally:
             self._lock.release()
@@ -566,6 +624,11 @@ class Session:
         callable while a turn runs. Raises `ModelError` when no answer could be had."""
         return fork.side_question(self._route, self.surface, self.transcript.wire(), self._setup.environ, question)
 
+    def on_review(self, listener: Callable[[ReviewSaved], None] | None) -> None:
+        """Be told (from the review's thread) what a background review saved; None stops it. Show
+        `event.summary(lookup)` (`main`'s "💾 Self-improvement review: ..." line)."""
+        self._review.on_saved(listener)
+
     def on_completion(self, listener: Callable[[CompletionReady], None] | None) -> None:
         """Be told (from a delegation's thread) when a background result is waiting; None stops it."""
         self._listener = listener
@@ -580,7 +643,12 @@ class Session:
         """Interrupts the running turn and every background delegation (each still records its
         interrupted result), then closes the store."""
         self.interrupt("the session was closed")
+        self._review.cancel("session ended")
         self._delegations.close()
+        if self._setup.plugins is not None and self._setup.plugins.any_hooks and self._turns:
+            from hermes_plugin.hooks import SessionEnd
+
+            self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))
         if self._memory is not None:
             self._memory.close()
         with self._lock:
@@ -634,7 +702,7 @@ def _typed_by_user(row: Mapping[str, object]) -> bool:
     request at the iteration cap, a compaction summary)."""
     content = str(row.get("content") or "")
     return row.get("role") == "user" and content != BUDGET_SUMMARY_REQUEST and not content.startswith(
-        (STEER_OPEN, "[CONTEXT COMPACTION", "[PRIOR CONTEXT"))
+        (STEER_OPEN, "[CONTEXT COMPACTION", "[PRIOR CONTEXT", *CONTINUATION_PREFIXES))
 
 
 def _overlay(setup: _open.Setup, child: ChildSpec | None) -> str:

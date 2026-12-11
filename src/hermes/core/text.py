@@ -151,6 +151,14 @@ def _closes(line: str, fence: _Fence) -> bool:
     return len(run) >= len(fence.marker) and run == fence.marker[0] * len(run)
 
 
+def _bare_fence(line: str) -> bool:
+    """A line that is only a fence run. Inside a longer fence it is code, but a chunk that reopens
+    the fence and starts with it reads, to a renderer that does not count marker lengths (most chat
+    clients), as an empty block closed at once, and the rest of the code falls out as prose."""
+    run = line.strip()
+    return len(run) >= 3 and run[0] in "`~" and run == run[0] * len(run)
+
+
 def _step(line: str, fence: _Fence | None) -> _Fence | None:
     """The fence open after ``line``, given the one open before it."""
     if fence is None:
@@ -296,6 +304,15 @@ def _line_after(text: str, newline: int) -> str:
     return text[newline + 1 : end if end >= 0 else len(text)]
 
 
+def _first_line_after(text: str, newline: int) -> str:
+    """The first line after ``newline`` that is not blank (what a chunk starting there shows first)."""
+    line = _line_after(text, newline)
+    while not line.strip() and newline + 1 + len(line) < len(text):
+        newline += 1 + len(line)
+        line = _line_after(text, newline)
+    return line
+
+
 def _fence_cut(rest: str, fence_in: _Fence | None, cp: int) -> int:
     """Where to cut a window that ends inside a fence: before the fence when it opened late in the
     window, else at the last line end inside it, else after the last space, else at the window."""
@@ -309,8 +326,9 @@ def _fence_cut(rest: str, fence_in: _Fence | None, cp: int) -> int:
     if opened > 0 and opened - 1 > cp // 4:
         return opened - 1
     newline = rest.rfind("\n", body, cp)
-    if newline >= body and fence is not None and _closes(_line_after(rest, newline), fence):
-        newline = rest.rfind("\n", body, newline)  # a closing line never opens a chunk on its own
+    # A bare fence line never opens a chunk: its own fence's closer, or a shorter run nested in it.
+    while newline >= body and fence is not None and _bare_fence(_first_line_after(rest, newline)):
+        newline = rest.rfind("\n", body, newline)
     if newline >= 1:
         return newline
     space = rest.rfind(" ", body, cp)

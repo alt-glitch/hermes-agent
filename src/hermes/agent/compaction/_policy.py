@@ -20,6 +20,8 @@ _TAIL_FLOOR, _TAIL_CAP, _TAIL_SHARE = 10_000, 25_000, 0.20
 _MIN_SUMMARY_TOKENS, _SUMMARY_CEILING = 2_000, 10_000
 DEFAULT_IMAGE_COST = 1_500           # tokens per picture until the provider's usage teaches a better price
 _IMAGE_PARTS = frozenset({"image", "image_url", "input_image"})
+# Replay carriers `main` never prices by their bytes (`agent/message_metadata.py`).
+_UNPRICED = frozenset({"reasoning_details", "extra_content", "_anthropic_content_blocks", "bedrock_content_blocks"})
 _DENSE = re.compile("[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
 
 
@@ -146,19 +148,49 @@ def images(row: Mapping[str, Any]) -> int:
 
 
 def _shadow(row: Mapping[str, Any]) -> dict[str, Any]:
-    """The row with each picture's bytes left out: a picture is priced flat, never by its encoding."""
+    """What of a row is priced: each picture flat (never its encoding), no opaque replay carrier, and
+    `reasoning` only when no `reasoning_content` repeats it (a request carries one of the two)."""
+    duplicate = isinstance(text := row.get("reasoning_content"), str) and bool(text.strip())
+    shadow = {k: v for k, v in row.items() if k not in _UNPRICED and not (duplicate and k == "reasoning")}
     content = row.get("content")
-    if not isinstance(content, list):
-        return dict(row)
-    parts = [{"type": p.get("type"), "image": "[stripped]"} if isinstance(p, Mapping)
-             and p.get("type") in _IMAGE_PARTS else p for p in content]
-    return {**row, "content": parts}
+    if isinstance(content, list):
+        shadow["content"] = [{"type": p.get("type"), "image": "[stripped]"} if isinstance(p, Mapping)
+                             and p.get("type") in _IMAGE_PARTS else p for p in content]
+    return shadow
 
 
-def rough_rows(rows: Iterable[Mapping[str, Any]], image_cost: int = DEFAULT_IMAGE_COST) -> int:
-    """The trigger's and the anti-growth check's estimate: each row priced as its Python repr, each
-    picture at *image_cost*."""
+def as_main(rows: Sequence[Mapping[str, Any]], *, held: bool = True, start: int = 0) -> list[dict[str, Any]]:
+    """Rows *start* onward as `main` has them when it prices them: a tool result names its tool
+    (`name`, `tool_name`, from the call before it); in memory (*held*) a reply also carries
+    `reasoning` (None without any), `finish_reason`, and each call `main`'s Responses `call_id` and
+    `response_item_id`. The copy `main` sends (*held* False) has none of the reply's extras. A key
+    already there is kept, so rows shaped once price the same."""
+    names = {str(call.get("id")): str(fn.get("name") or "") for row in rows for call in row.get("tool_calls") or ()
+             if isinstance(call, Mapping) and isinstance(fn := call.get("function"), Mapping)}
+    shaped: list[dict[str, Any]] = []
+    for row in rows[start:]:
+        out = dict(row)
+        if out.get("role") == "tool":
+            name = names.get(str(out.get("tool_call_id")), "")
+            out.setdefault("name", name)
+            out.setdefault("tool_name", name)
+        elif held and out.get("role") == "assistant":
+            out.setdefault("reasoning", None)
+            out.setdefault("finish_reason", "tool_calls" if out.get("tool_calls") else "stop")
+            if calls := out.get("tool_calls"):
+                out["tool_calls"] = [_envelope(c) if isinstance(c, Mapping) else c for c in calls]
+        shaped.append(out)
+    return shaped
+
+
+def _priced(rows: Iterable[Mapping[str, Any]], image_cost: int) -> int:
     return sum(rough(str(_shadow(row))) + images(row) * image_cost for row in rows)
+
+
+def rough_rows(rows: Sequence[Mapping[str, Any]], image_cost: int = DEFAULT_IMAGE_COST, *, start: int = 0) -> int:
+    """`main`'s estimate of rows *start* onward: each priced as its Python repr as `main` holds it
+    (`as_main`), each picture at *image_cost*. The rows before *start* only name tool results."""
+    return _priced(as_main(rows, start=start), image_cost)
 
 
 def row_price(row: Mapping[str, Any], image_cost: int = DEFAULT_IMAGE_COST) -> int:
@@ -194,12 +226,18 @@ def _envelope(call: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def request_tokens(system: str, rows: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]],
-                   image_cost: int = DEFAULT_IMAGE_COST) -> int:
-    """A whole request without a provider reading: the prompt, the rows, and the tool schemas."""
+                   image_cost: int = DEFAULT_IMAGE_COST, *, sent: bool = False) -> int:
+    """A whole request without a provider reading: the prompt, the rows, and the tool schemas. As
+    `main` prices it at a turn's start (the rows it holds, the prompt as text) or, *sent*, before
+    each request (the copy it sends, the prompt as its first row)."""
+    if sent:
+        prompt = _priced(({"role": "system", "content": system}, *as_main(rows, held=False)), image_cost)
+    else:
+        prompt = rough(system) + rough_rows(rows, image_cost)
     chars = 0
     for tool in tools:
         function = tool.get("function")
         spec: Mapping[str, Any] = function if isinstance(function, Mapping) else tool
         chars += sum(len(v) for v in (spec.get("name") or "", spec.get("description") or "") if isinstance(v, str))
         chars += len(json.dumps(spec.get("parameters") or {}, ensure_ascii=False, separators=(",", ":")))
-    return rough(system) + rough_rows(rows, image_cost) + ((chars + 3) // 4 if tools else 0)
+    return prompt + ((chars + 3) // 4 if tools else 0)

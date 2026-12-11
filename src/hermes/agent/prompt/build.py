@@ -43,6 +43,7 @@ class Extras:
     system_message: str | None = None
     toolchain: str | None = None      # a precomputed `environment.toolchain_line(environ)`
     memory_provider: str = ""          # an external memory provider's block, after the built-in memory
+    plugin_sections: tuple[tuple[str, str], ...] = ()   # (name, text) from enabled plugins, after memory
 
 
 def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
@@ -73,6 +74,7 @@ def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
     else:
         stable += after_workspace
     volatile = [("skills", skills), *memory.sections(facts), ("memory_provider", extras.memory_provider),
+                *extras.plugin_sections,
                 ("profile", tail.profile_line(facts)),
                 ("session", tail.session_block(facts)),
                 ("environment", environment.runtime_block(facts))]

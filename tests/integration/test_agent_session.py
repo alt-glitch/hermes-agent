@@ -198,7 +198,8 @@ def test_a_long_conversation_compacts_in_place_and_resumes_compacted(tmp_path: P
     archived originals, the replaced rows stay in `state.db` as compacted, and a resumed session
     continues from the compacted rows."""
     turns = 8
-    config = "compression:\n  threshold_tokens: 20000\n"
+    # no background review: its fork would take the scripted replies (16 requests make it due)
+    config = "compression:\n  threshold_tokens: 20000\nauxiliary:\n  background_review:\n    enabled: false\n"
     with provider(tmp_path, _reading(tmp_path, turns), config, measured=True,
                   aux_text="## Goal\nRead the files.") as (home, environ, log):
         events: list[Event] = []
@@ -327,7 +328,8 @@ def test_history_shows_each_message_once_after_compactions(tmp_path: Path) -> No
     from hermes.store.sessions import open_state
 
     turns = 8
-    config = "compression:\n  threshold_tokens: 20000\n"
+    # no background review: its fork would take the scripted replies (16 requests make it due)
+    config = "compression:\n  threshold_tokens: 20000\nauxiliary:\n  background_review:\n    enabled: false\n"
     with provider(tmp_path, _reading(tmp_path, turns), config, measured=True,
                   aux_text="## Goal\nRead the files.") as (home, environ, _log):
         stored: list[str] = []

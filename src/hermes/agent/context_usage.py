@@ -6,7 +6,6 @@ the rows appended since, else the estimate. Rendering (labels, glyphs, the grid)
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -85,47 +84,7 @@ def categories(stable: str, context: str, volatile: str, memory: Sequence[str], 
     builtin, mcp, subagent = _split(tools)
     return {"system_prompt": rough(system), "tool_definitions": _json(builtin), "rules": rough(context),
             "skills": rough(skills), "mcp": _json(mcp), "subagent_definitions": _json(subagent),
-            "memory": rough(_join(*memory)), "conversation": rough_rows(main_rows(rows))}
-
-
-def main_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The rows as `main` holds them in memory, which is what its estimate prices (each row's Python
-    repr): a reply carries `reasoning` (unless `reasoning_content` does) and `finish_reason`, each of
-    its calls a `call_id` and a Responses `response_item_id`, a tool result its tool's `name` and
-    `tool_name`."""
-    names: dict[str, str] = {}
-    shaped: list[dict[str, Any]] = []
-    for row in rows:
-        row = dict(row)
-        if row.get("role") == "assistant":
-            calls = [dict(call) for call in row.get("tool_calls") or () if isinstance(call, Mapping)]
-            content = row.get("reasoning_content")
-            if not (isinstance(content, str) and content.strip()):
-                row["reasoning"] = row.get("reasoning")
-            row["finish_reason"] = "tool_calls" if calls else "stop"
-            for call in calls:
-                call_id = str(call.get("id") or "")
-                call.update(call_id=call_id, response_item_id=_item_id(call_id))
-                function = call.get("function")
-                names[call_id] = str(function.get("name") or "") if isinstance(function, Mapping) else ""
-            if calls:
-                row["tool_calls"] = calls
-        elif row.get("role") == "tool":
-            name = names.get(str(row.get("tool_call_id") or ""), "")
-            row.update(name=name, tool_name=name)
-        shaped.append(row)
-    return shaped
-
-
-def _item_id(call_id: str) -> str:
-    """`main`'s Responses function-call id for a call (`codex_responses_adapter._derive_responses_function_call_id`)."""
-    sanitized = re.sub(r"[^A-Za-z0-9_-]", "", call_id)
-    for candidate in (call_id, sanitized):
-        if candidate.startswith("fc_") or (candidate.startswith("call_") and len(candidate) > len("call_")):
-            return candidate if candidate.startswith("fc_") else f"fc_{candidate[len('call_'):]}"
-    if sanitized:
-        return f"fc_{sanitized[:48]}"
-    return "fc_" + hashlib.sha1(call_id.encode("utf-8"), usedforsecurity=False).hexdigest()[:24]
+            "memory": rough(_join(*memory)), "conversation": rough_rows(rows)}
 
 
 def _occupancy(reading: Reading, rows: Sequence[Mapping[str, Any]], uids: Sequence[str]) -> tuple[int, str] | None:
@@ -133,8 +92,9 @@ def _occupancy(reading: Reading, rows: Sequence[Mapping[str, Any]], uids: Sequen
     own position, plus the estimate of what followed."""
     if reading.tokens <= 0 or not 0 < reading.rows <= len(rows) or uids[reading.rows - 1] != reading.anchor:
         return None
-    after = main_rows(rows)[reading.rows:]  # shaped whole: a tool result is named by the call before it
-    return reading.tokens + rough_rows(after), "provider_usage_plus_estimate" if after else "provider_usage"
+    after = len(rows) > reading.rows
+    return (reading.tokens + rough_rows(rows, start=reading.rows),
+            "provider_usage_plus_estimate" if after else "provider_usage")
 
 
 def _split(tools: Sequence[Mapping[str, Any]]) -> tuple[list[Mapping[str, Any]], ...]:

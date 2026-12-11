@@ -22,8 +22,7 @@ from typing import Any
 
 from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
 
-# A room keys as `room` on `main`; the contract has no such chat type (reported), so it is a group here.
-_SOURCES = {"user": ("userId", ChatType.DM), "group": ("groupId", ChatType.GROUP), "room": ("roomId", ChatType.GROUP)}
+_SOURCES = {"user": ("userId", ChatType.DM), "group": ("groupId", ChatType.GROUP), "room": ("roomId", ChatType.ROOM)}
 _MEDIA = {"image": (MediaKind.IMAGE, "image/jpeg", ".jpg"), "audio": (MediaKind.VOICE, "audio/mp4", ".m4a"),
           "video": (MediaKind.VIDEO, "video/mp4", ".mp4"), "file": (MediaKind.DOCUMENT, None, ".bin")}
 # The start of an `@kind:` context reference as the agent reads them.

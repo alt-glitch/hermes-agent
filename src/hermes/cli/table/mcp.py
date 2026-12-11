@@ -30,6 +30,7 @@ NODES = (
     C(('mcp', 'list'),
       aliases=('ls',),
       help='List configured MCP servers',
+      handler='hermes.cli.commands.mcp:list_servers',
       arguments=(
         A('--json', action='store_true', help='Output machine-readable JSON', dest='as_json'),
     )),

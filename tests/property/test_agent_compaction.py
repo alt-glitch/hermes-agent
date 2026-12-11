@@ -48,7 +48,8 @@ STEP = st.builds(lambda refused, step, steer: [*([OVERFLOW] if refused else []),
 # The answer may be refused too: an overflow on a turn's first call when it has no rounds.
 TURN = st.builds(lambda steps, refused: [s for step in steps for s in step] + [OVERFLOW] * refused + [{"text": "done"}],
                  st.lists(STEP, max_size=4), st.booleans())
-CONFIG = "compression:\n  threshold_tokens: 7000\n"
+# No background review: its fork would take the scripted replies once enough requests make it due.
+CONFIG = "compression:\n  threshold_tokens: 7000\nauxiliary:\n  background_review:\n    enabled: false\n"
 SETTINGS = settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 
 

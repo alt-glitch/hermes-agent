@@ -261,6 +261,7 @@ class Live:
         self._sessions: dict[SessionId, SessionLive] = {}
         self._lock = threading.Lock()
         self._threads: set[threading.Thread] = set()
+        self._orphans: dict[tuple[SessionId, RequestId], Any] = {}   # queued by a dead process, not yet adopted
         self.closed = False
 
     def session(self, key: SessionId) -> SessionLive:
@@ -312,6 +313,10 @@ class Live:
         return claim.job.redirect(entry.text, entry.request)
 
     def _duplicate_locked(self, live: SessionLive, params: Send) -> Receipt | None:
+        with self._lock:
+            orphan = self._orphans.pop((params.session, params.request), None)
+        if orphan is not None:   # a resend of an input a dead process queued: it takes its place now
+            return self._adopt_locked(params.session, live, orphan)
         if live.claim is not None and live.claim.job.request == params.request:
             return Receipt(request=params.request, status="started", turn=live.claim.turn, duplicate=True)
         if any(queued.request == params.request for queued in live.inbox):
@@ -392,33 +397,47 @@ class Live:
                     self.streams.emit(None, ev.SessionsChanged(session=key, change="updated"))
             return result
 
-    def recover(self) -> None:
-        """At start: inputs a dead process started have an unknown outcome; inputs it queued run now."""
+    def orphans(self) -> None:
+        """At start: inputs a dead process started have an unknown outcome; the inputs it queued
+        wait to be adopted, by their resend (a host that kept them resends them in the order they
+        arrived) or by `recover`."""
         self.ledger.abandon_started(self.epoch)
-        for admission in self.ledger.queued():
-            payload = admission.payload
-            key = SessionId(admission.session)
-            if self.ledger.stored(key, admission.request):  # the dead process stored it, then died
-                self.ledger.finish(admission.id, "unknown")
-                continue
+        found = {(SessionId(a.session), RequestId(a.request)): a for a in self.ledger.queued()}
+        with self._lock:
+            self._orphans = found
+
+    def recover(self) -> None:
+        """Run every input a dead process queued that no resend has adopted yet, oldest first."""
+        with self._lock:
+            left, self._orphans = list(self._orphans.items()), {}
+        for (key, _request), admission in left:
             live = self.session(key)
             with live.lock:
                 try:
-                    attachments = self.resolve_attachments(tuple(payload.get("attachments", ())))
-                except Exception:  # a file it named is gone: the input cannot run as sent
-                    log.warning("queued input %s of %s names a missing attachment", admission.request, key)
-                    self.ledger.finish(admission.id, "failed")
-                    continue
-                entry = Entry(request=RequestId(admission.request), text=payload.get("text", ""),
-                              mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments)
-                if live.claim is None and not live.inbox:
-                    try:
-                        self._start_locked(key, live, entry)
-                    except BusyElsewhere:  # the process busy in it runs on; this input waits for our next start
-                        log.info("queued input %s of %s waits: the session is busy elsewhere", admission.request, key)
-                else:
-                    live.inbox.append(entry)
-                    self._queue_changed_locked(key, live)
+                    self._adopt_locked(key, live, admission)
+                except BusyElsewhere:  # the process busy in it runs on; this input waits for our next start
+                    log.info("queued input %s of %s waits: the session is busy elsewhere", admission.request, key)
+
+    def _adopt_locked(self, key: SessionId, live: SessionLive, admission: Any) -> Receipt:
+        request = RequestId(admission.request)
+        if self.ledger.stored(key, admission.request):  # the dead process stored it, then died
+            self.ledger.finish(admission.id, "unknown")
+            return Receipt(request=request, status="done", duplicate=True)
+        payload = admission.payload
+        try:
+            attachments = self.resolve_attachments(tuple(payload.get("attachments", ())))
+        except Exception:  # a file it named is gone: the input cannot run as sent
+            log.warning("queued input %s of %s names a missing attachment", admission.request, key)
+            self.ledger.finish(admission.id, "failed")
+            return Receipt(request=request, status="done", duplicate=True)
+        entry = Entry(request=request, text=payload.get("text", ""),
+                      mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments)
+        if live.claim is None and not live.inbox:
+            return Receipt(request=request, status="started", turn=self._start_locked(key, live, entry),
+                           duplicate=True)
+        live.inbox.append(entry)
+        self._queue_changed_locked(key, live)
+        return Receipt(request=request, status="queued", duplicate=True)
 
     def close(self) -> None:
         """Shutting down: start no more turns and stop the running ones. Queued inputs stay in the
@@ -459,7 +478,12 @@ class Live:
                   attachments=entry.attachments, create=entry.create)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         live.claim = claim
-        thread = threading.Thread(target=self._run, args=(key, live, claim, entry), name=f"turn-{key}", daemon=True)
+        from hermes.core.home import carry
+
+        # The turn runs in the sender's context: a host serving several profiles binds each one's
+        # home there, so the turn's log records reach that profile's own files.
+        thread = threading.Thread(target=carry(self._run), args=(key, live, claim, entry), name=f"turn-{key}",
+                                  daemon=True)
         with self._lock:
             self._threads = {t for t in self._threads if t.is_alive()} | {thread}
         thread.start()

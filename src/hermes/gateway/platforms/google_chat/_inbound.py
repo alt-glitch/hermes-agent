@@ -149,8 +149,8 @@ class Translated:
 
 
 def translate(found: Message, counts: ThreadCounts, published: float, delivery: str) -> Translated:
-    """*published* and *delivery* are the Pub/Sub message's time and id: the time when Chat gave none,
-    and the id of a message without a name (a relay's), stable across redeliveries."""
+    """*published* is the delivery's time, used when Chat gave none; *delivery* is the id of a message
+    without a name (a relay's): `pubsub:<message id>`, stable across Pub/Sub's redeliveries."""
     message, space = found.message, found.space
     space_name = str(space.get("name") or "")
     space_type = str(space.get("type") or space.get("spaceType") or "").upper()
@@ -168,7 +168,7 @@ def translate(found: Message, counts: ThreadCounts, published: float, delivery: 
     chat = ChatRef(PLATFORM, space_name, ChatType.DM if dm else ChatType.GROUP, thread_id=thread,
                    name=str(space.get("displayName") or space.get("name") or "") or None)
     who = Sender(email or name or None, str(sender.get("displayName") or email or name) or None, name or None)
-    ident = str(message.get("name") or "") or f"pubsub:{delivery}"
+    ident = str(message.get("name") or "") or delivery
     inbound = Inbound(chat, who, ident, text, stamp(message.get("createTime"), published),
                       media=tuple(media for item in message.get("attachment") or () if (media := _media(item))))
     return Translated(inbound, email.strip().lower(), counted)

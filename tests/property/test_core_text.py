@@ -195,7 +195,13 @@ line = st.lists(st.sampled_from(["a", "bb", "ccc", "dddd eeee", " ", " ", "`x`",
 row = line.map(lambda s: f"| {s} |")
 table = st.tuples(row, st.lists(row, min_size=1, max_size=10)).map(lambda t: "\n".join([t[0], "|---|---|", *t[1]]))
 fence = st.lists(line, max_size=5).map(lambda lines: "\n".join(["```py", *lines, "```"]))
-blocks = st.lists(st.one_of(line, table, fence), min_size=1, max_size=10).map("\n".join)
+# A long fence holding shorter runs: bare ones (code inside it, a closer to a renderer that does not
+# count), runs with an info string, indented ones, blank lines.
+inner = st.one_of(line, st.just(""), st.integers(3, 7).map(lambda n: "`" * n),
+                  st.sampled_from(["```py", "  ```sh", "~~~", "  ```", "    code"]))
+nested = st.tuples(st.sampled_from("`~"), st.integers(4, 8), st.lists(inner, max_size=12)).map(
+    lambda t: "\n".join([t[0] * t[1] + "py", *(x for x in t[2] if not x.startswith(t[0] * t[1])), t[0] * t[1]]))
+blocks = st.lists(st.one_of(line, table, fence, nested), min_size=1, max_size=10).map("\n".join)
 
 
 @SETTINGS
@@ -229,7 +235,7 @@ def test_chunks_rebuild_the_input(text, limit, utf):
     spans = reassemble(text, chunks)
     assert spans is not None, (limit, text, chunks)
     for start, _end, reopened in spans if limit >= 80 else []:  # a reopened fence is not closed at once
-        assert not (reopened and re.match(r"[ \t]*(`{3,}|~{3,})[ \t]*\r?(\n|\Z)", text[start:])), (limit, text, chunks)
+        assert not (reopened and re.match(r"(?:[ \t]*\r?\n)*[ \t]*(`{3,}|~{3,})[ \t]*\r?(\n|\Z)", text[start:])), (limit, text, chunks)
 
 
 def link_spans(text: str) -> list[tuple[int, int, int]]:

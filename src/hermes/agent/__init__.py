@@ -56,6 +56,7 @@ from hermes.agent.oneshot import run as run_oneshot
 from hermes.agent.prompt.personality import UnknownPersonality
 from hermes.agent.prompt.personality import available as personalities
 from hermes.agent.questions import Ask, OpenQuestion, QuestionClosed, QuestionOpened
+from hermes.agent.review import Phrase, ReviewSaved
 from hermes.agent.session import Rewound, Session, SessionBusy, SessionNotFound, SessionOptions
 from hermes.agent.transcript import IllegalAppend, Transcript
 from hermes.model import ReasoningDelta, TextDelta
@@ -110,6 +111,7 @@ __all__ = [
     "NoReply",
     "OpenQuestion",
     "Outcome",
+    "Phrase",
     "Question",
     "QuestionClosed",
     "QuestionOpened",
@@ -117,6 +119,7 @@ __all__ = [
     "Reply",
     "Restored",
     "Retrying",
+    "ReviewSaved",
     "Rewound",
     "Rollback",
     "RouteChanged",

@@ -1,5 +1,6 @@
 """What every doctor check reads, gathered once and frozen: the home, the environment a turn sees,
-config.yaml as written and as effective, `auth.json`, and the route a turn resolves.
+config.yaml as written and as effective, `auth.json`, the route a turn resolves, and the model
+package's read-only inventory (which providers hold a usable credential or sign-in).
 
 Reading never writes: no store is opened for writing, no lock is taken, no directory is made
 (READ-SURFACE-DIVERGENCE). A home whose config.yaml cannot be read stops the run with `NotBuilt`
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from hermes.cli.commands.status import TurnView
     from hermes.cli.context import Context
     from hermes.core.home import Home
-    from hermes.model import AuthSnapshot, Route
+    from hermes.model import AuthSnapshot, Inventory, Route
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +40,7 @@ class Facts:
     view: TurnView
     auth: AuthSnapshot
     managed_dir: Path | None        # the administrator's managed scope (`/etc/hermes`), when present
+    inventory: Inventory            # per provider: is its credential or sign-in usable (read-only)
 
     def section(self, *path: str) -> Mapping[str, Any]:
         """The effective config's mapping at *path*, `{}` when absent or not a mapping."""
@@ -55,7 +57,7 @@ def gather(ctx: Context) -> Facts:
     from hermes.cli.commands._config_read import load
     from hermes.cli.commands.status import turn_view
     from hermes.core.config.store import ConfigStore, Unreadable
-    from hermes.model import AuthStore
+    from hermes.model import AuthStore, inventory
 
     home = ctx.home
     try:
@@ -70,7 +72,8 @@ def gather(ctx: Context) -> Facts:
     account = Path(_account(ctx.environ))
     return Facts(home, home.path, shown(home.path, account), account, ctx.environ, profile.env, profile.dotenv,
                  (home.path / ".env").exists(), profile.written, profile.config,
-                 (home.path / "config.yaml").exists(), view, AuthStore.at(home.path).read(), profile.managed_dir)
+                 (home.path / "config.yaml").exists(), view, AuthStore.at(home.path).read(), profile.managed_dir,
+                 inventory(home.path, profile.config, profile.env))
 
 
 def _account(environ: Mapping[str, str]) -> str:
@@ -90,8 +93,9 @@ def shown(path: Path, account: Path) -> str:
 def credential_route(f: Facts) -> Route | None:
     """The route a turn resolves, for the questions that do not depend on the model id: when only
     `model.default` is missing, the same request with a stand-in model (provider and key do not
-    depend on it). None when no provider resolves at all."""
-    from hermes.model import RouteError, RouteProblem, RouteRequest, resolve
+    depend on it). None when no provider resolves at all, a provider this build does not serve
+    included (`unserved` names it)."""
+    from hermes.model import RouteError, RouteRequest, resolve
 
     if f.view.route is not None:
         return f.view.route
@@ -100,9 +104,18 @@ def credential_route(f: Facts) -> Route | None:
     try:
         request = RouteRequest.from_section(section, dict(f.section("agent")), model="model")
         return resolve(request, f.env, auth=f.auth)
-    except RouteError as failure:
-        if failure.problem is RouteProblem.UNSUPPORTED:
-            raise NotBuilt("hermes doctor (a provider this build does not serve)") from None
+    except RouteError:
         return None
     except ValueError:
         raise NotBuilt("hermes doctor (with a model section the resolver refuses)") from None
+
+
+def unserved(f: Facts) -> str:
+    """The provider a turn names that this build has no row for (main served it, often through a
+    plugin), as the user wrote it; `""` when the turn's provider is served or none is named."""
+    from hermes.model import RouteProblem
+
+    failure = f.view.failure
+    if failure is None or failure.problem is not RouteProblem.UNSUPPORTED:
+        return ""
+    return str(f.section("model").get("provider") or "").strip() or "auto"

@@ -15,3 +15,7 @@ node_modules/
 /apps/desktop/build/
 .hermes-bootstrap-complete
 apps/desktop/tests/e2e/fixture/pushes.js
+# main's build products and stamp, left untracked in a checkout that `hermes update` moved from main
+/install-stamp.json
+/ui-tui/
+/hermes_cli/web_dist/

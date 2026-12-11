@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C
 
 NODES = (
     C(('model',),
+      handler='hermes.services.setup:model',
       help='Select default model and provider',
       description='Interactively select your inference provider and default model',
       arguments=(

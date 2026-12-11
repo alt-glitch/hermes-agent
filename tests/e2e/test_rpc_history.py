@@ -133,7 +133,9 @@ def test_history_after_compactions_shows_each_message_once(measured: Any, tmp_pa
         (work / f"f{n}.txt").write_text(f"line {n} of the file\n" * 800)
     steps = [step for n in range(turns) for step in (
         {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat f{n}.txt"}}]}, {"text": f"reply {n}"})]
-    peer = measured(steps, "compression:\n  threshold_tokens: 20000\n")
+    # No background review: its fork would take the scripted replies meant for the conversation.
+    peer = measured(steps, "compression:\n  threshold_tokens: 20000\nmemory:\n  nudge_interval: 0\n"
+                           "skills:\n  creation_nudge_interval: 0\n")
     peer.call("session.follow", {"session": "cmp"})
     for n in range(turns):
         peer.call("turn.send", {"session": "cmp", "request": f"cmp-{n}", "text": f"read f{n}.txt",
