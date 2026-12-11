@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from hermes.core.ids import ModelId, ProviderId
+from hermes.core.json import JsonValue
 from hermes.core.secret import Secret
 from hermes.services.setup.steps import EnvName
 
@@ -66,6 +67,16 @@ class ClearEnv:
 
 
 @dataclass(frozen=True, slots=True)
+class SetSecretRef:
+    """A secret setting (`auxiliary.<task>.api_key`) pointed at a `.env` variable (`${NAME}`), or emptied
+    (None; like `SetValue`, an empty value the file does not have is not written). The one way setup writes a
+    path the schema marks secret, and never with the secret itself."""
+
+    path: Path
+    name: EnvName | None
+
+
+@dataclass(frozen=True, slots=True)
 class SetValue:
     """A setting. Like `main`'s save, a value equal to its default is not written unless the file already
     has it or `always` (an answer that must stay visible, as the shared-metrics "no")."""
@@ -73,6 +84,14 @@ class SetValue:
     path: Path
     value: Value
     always: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SetTree:
+    """A list or section written whole where `main` keeps one (a MoA preset's slots); never a secret path."""
+
+    path: Path
+    value: JsonValue
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +110,7 @@ class Reset:
     """`--reset`: every setting back to its default; comments and settings already at their default stay."""
 
 
-Change = SetRoute | SetEnv | SetKey | ClearEnv | SetValue | DropValue | Stamp | Reset
+Change = SetRoute | SetEnv | SetKey | ClearEnv | SetSecretRef | SetValue | SetTree | DropValue | Stamp | Reset
 
 
 class SecretInConfig(ValueError):

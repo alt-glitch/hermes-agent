@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import functools
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from importlib import resources
 from typing import Any
@@ -78,7 +78,7 @@ class Facts:
     slug: str
     label: str
     name: str
-    flow: str  # "api_key", "openrouter", or "" (signs in / needs a cloud account: not a key flow)
+    flow: str  # "api_key" (a key, then the base URL), "fixed_url" (a key, no URL question), or "" (its own flow)
     keys: tuple[str, ...]
     base_url: str
     base_url_env: str
@@ -152,9 +152,13 @@ def plugin_providers(files: Files, environ: Mapping[str, str]) -> tuple[Facts, .
     return tuple(out)
 
 
+_KEYED_OWN_FLOW = frozenset({"azure-foundry", "kimi-coding", "stepfun"})  # a key provider with a flow of its own
+
+
 def active_provider(now: current.Current, files: Files) -> str:
     """The provider a turn would use now: the configured one, else the first with a key (OpenRouter's
-    first), else the login `auth.json` marks active; "" when none (`main`'s auto detection)."""
+    first), else the login `auth.json` marks active, else Bedrock when AWS credentials are in the
+    environment; "" when none (`main`'s auto detection)."""
     if now.provider and now.provider != "auto":
         return now.provider
     if now.value("OPENAI_BASE_URL"):
@@ -162,12 +166,18 @@ def active_provider(now: current.Current, files: Files) -> str:
     if now.value("OPENROUTER_API_KEY"):
         return "openrouter"
     for slug, raw in picker()["providers"].items():
-        if raw.get("flow") == "api_key" and any(now.value(k) for k in raw.get("keys") or ()):
+        keyed = raw.get("flow") in ("api_key", "fixed_url") or slug in _KEYED_OWN_FLOW
+        if keyed and any(now.value(k) for k in raw.get("keys") or ()):
             return slug
     from hermes.model import AuthStore
 
     marked = AuthStore.at(files.home).read().active_provider
-    return str(marked or "")
+    if marked:
+        return str(marked)
+    from hermes.services.setup.cloud import aws_source
+
+    # AWS credentials are host state, not a choice: last, below every key and sign-in (main NS-829)
+    return "bedrock" if aws_source(now) else ""
 
 
 def choose(ctx: Ctx, files: Files) -> Flow[bool]:
@@ -199,37 +209,48 @@ def _once(ctx: Ctx, files: Files) -> Flow[bool | None]:
     if chosen == "reasoning":
         yield from effort(ctx, files)
         return False
-    if chosen == "custom":
-        from hermes.services.setup import custom
+    if chosen == "aux-config":
+        from hermes.services.setup import auxiliary
 
-        picked = yield from custom.flow(ctx, files, now)
-        if picked:
-            yield from effort(ctx, files)
+        yield from auxiliary.menu(ctx, files)
         files.finish()
-        return picked
-    if chosen == "stepfun":
-        picked = yield from _stepfun(ctx, files, facts(chosen), now)
-        if picked:
-            yield from effort(ctx, files)
-        files.finish()
-        return picked
-    if chosen == "kimi-coding":
-        picked = yield from _kimi(ctx, files, facts(chosen), now)
-        if picked:
-            yield from effort(ctx, files)
-        files.finish()
-        return picked
-    if chosen == "aux-config" or facts(chosen).flow not in ("api_key", "openrouter"):
-        return (yield from _elsewhere(ctx, files, chosen))
-    picked = yield from _api_key_flow(ctx, files, facts(chosen), now)
-    if picked:
+        return False
+    flow = _own_flow(chosen)
+    if flow is None:
+        if facts(chosen).flow not in ("api_key", "fixed_url"):
+            return (yield from _elsewhere(ctx, files, chosen))
+        flow = _api_key_flow
+    picked = yield from flow(ctx, files, facts(chosen), now)
+    # main offers the effort after a flow that recorded a pick or changed the model; Azure's records none
+    same = chosen == "azure-foundry" and current.read(files.store, ctx.environ).model == now.model
+    if picked and not same:
         yield from effort(ctx, files)
     files.finish()
-    stale = _stale_openai_base_url(files)
-    if stale:
-        shown = stale[:40] + "..." if len(stale) > 40 else stale
-        ctx.say(f"Cleared stale OPENAI_BASE_URL from .env (was: {shown})")
+    if chosen != "custom":  # a custom endpoint is the one route that uses OPENAI_BASE_URL (main #5161)
+        stale = _stale_openai_base_url(files)
+        if stale:
+            shown = stale[:40] + "..." if len(stale) > 40 else stale
+            ctx.say(f"Cleared stale OPENAI_BASE_URL from .env (was: {shown})")
     return picked
+
+
+ProviderFlow = Callable[[Ctx, Files, Facts, current.Current], Flow[bool]]
+
+
+def _own_flow(slug: str) -> ProviderFlow | None:
+    """The providers whose setup is not the generic key flow; True from a flow when a model was saved."""
+    from hermes.services.setup import cloud, custom, moa
+
+    flows: dict[str, ProviderFlow] = {
+        "custom": lambda ctx, files, _known, now: custom.flow(ctx, files, now),
+        "kimi-coding": _kimi,
+        "stepfun": _stepfun,
+        "bedrock": cloud.bedrock,
+        "vertex": cloud.vertex,
+        "azure-foundry": cloud.azure_foundry,
+        "moa": moa.pick,
+    }
+    return flows.get(slug)
 
 
 def _provider(ctx: Ctx, active: str, plugins: tuple[Facts, ...] = ()) -> Flow[str | None]:
@@ -265,8 +286,7 @@ def _elsewhere(ctx: Ctx, files: Files, slug: str) -> Flow[bool | None]:
                 ctx.say(line)
         ctx.say()
         return None
-    what = {"custom": "A custom endpoint", "aux-config": "Auxiliary model settings"}.get(slug, known.label)
-    ctx.say(f"Setting up {what} is not in this build of Hermes yet.")
+    ctx.say(f"Setting up {known.label} is not in this build of Hermes yet.")
     if command:
         ctx.say(f"Sign in with `{command}`, then choose its model with `hermes model`.")
     yield from ask(Note(), f"model.elsewhere.{slug}")
@@ -288,7 +308,7 @@ def _plugin_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> 
         existing = next((v for k in known.keys if (v := now.value(k))), "")
         if (yield from _key(ctx, files, known, existing)):
             return False
-    picked = yield from _model_menu(ctx, list(known.menu or ()), now.model)
+    picked = yield from model_menu(ctx, list(known.menu or ()), now.model)
     if not picked:
         ctx.say("No change.")
         return False
@@ -318,7 +338,7 @@ def after_sign_in(ctx: Ctx, files: Files, known: Facts) -> Flow[bool]:
     from hermes.model import models
 
     now = current.read(files.store, ctx.environ)
-    picked = yield from _model_menu(ctx, list(models(known.slug)), now.model)
+    picked = yield from model_menu(ctx, list(models(known.slug)), now.model)
     if not picked:
         ctx.say("No change.")
         return False
@@ -338,7 +358,9 @@ def _api_key_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) ->
     if stop:
         return False
     base = known.base_url
-    if known.flow == "api_key":
+    if known.slug == "zai":
+        base = yield from _zai_endpoint(ctx, files, known, now)
+    elif known.flow == "api_key":
         base = yield from _base_url(ctx, files, known, now)
     if known.menu is not None:  # main's offline answer for this provider (models.dev snapshot, curated list)
         ids = list(known.menu)
@@ -348,7 +370,7 @@ def _api_key_flow(ctx: Ctx, files: Files, known: Facts, now: current.Current) ->
         from hermes.model import models
 
         ids = list(models(known.slug))
-    picked = yield from _model_menu(ctx, ids, now.model)
+    picked = yield from model_menu(ctx, ids, now.model)
     if not picked:
         ctx.say("No change.")
         return False
@@ -377,7 +399,7 @@ def _kimi(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[bo
     from hermes.model import models
 
     ids = list(models("kimi-coding")) if coding else list(picker()["menus"]["moonshot"])
-    picked = yield from _model_menu(ctx, ids, now.model)
+    picked = yield from model_menu(ctx, ids, now.model)
     if not picked:
         ctx.say("No change.")
         return False
@@ -411,7 +433,7 @@ def _stepfun(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow
     ids = list(models(known.slug))
     if ids:
         ctx.say(f"  Found {len(ids)} model(s) from {known.name} API")
-    picked = yield from _model_menu(ctx, ids, now.model)
+    picked = yield from model_menu(ctx, ids, now.model)
     if not picked:
         ctx.say("No change.")
         return False
@@ -472,7 +494,39 @@ def _base_url(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flo
     return effective
 
 
-def _model_menu(ctx: Ctx, ids: list[str], present: str) -> Flow[str | None]:
+# Z.AI's official endpoints, Coding Plan first: each bills differently, so the person matches the endpoint to
+# their key's plan instead of typing a URL (`main` f3372d3407; the list is its ZAI_ENDPOINTS, #42536 the order).
+_ZAI = (("Global (Coding Plan)", "https://api.z.ai/api/coding/paas/v4"),
+        ("China (Coding Plan)", "https://open.bigmodel.cn/api/coding/paas/v4"),
+        ("Global", "https://api.z.ai/api/paas/v4"),
+        ("China", "https://open.bigmodel.cn/api/paas/v4"))
+
+
+def _zai_endpoint(ctx: Ctx, files: Files, known: Facts, now: current.Current) -> Flow[str]:
+    """Z.AI / GLM: one of the official endpoints or a proxy URL instead of a free-text base URL; a
+    change is kept in `.env` under the provider's base-URL variable."""
+    present = now.value(known.base_url_env) or (now.base_url if now.provider == known.slug else "")
+    effective = present or known.base_url
+    here = effective.strip().rstrip("/")
+    default = next((i for i, (_label, url) in enumerate(_ZAI) if url == here), len(_ZAI) if here else 0)
+    labels = (*(f"{label} ({url})" for label, url in _ZAI), "Custom proxy URL")
+    answer = yield from ask(Choice("Select Z.AI / GLM endpoint:", labels, default), "model.zai.endpoint")
+    if not isinstance(answer, Picked):
+        return effective
+    ctx.say()
+    if answer.index < len(_ZAI):
+        chosen = _ZAI[answer.index][1]
+    else:
+        typed = (yield from _text(f"Custom base URL [{effective}]: ", "model.zai.url")).strip()
+        if typed and not typed.startswith(("http://", "https://")):
+            ctx.say("  Invalid URL — must start with http:// or https://. Keeping current value.")
+        chosen = typed.rstrip("/") if typed.startswith(("http://", "https://")) else effective
+    if chosen and chosen != effective and known.base_url_env:
+        files.apply(SetEnv(env_name(known.base_url_env), chosen))
+    return chosen
+
+
+def model_menu(ctx: Ctx, ids: list[str], present: str) -> Flow[str | None]:
     if not ids:
         return (yield from _text("Model name: ", "model.name")).strip() or None
     ordered = ([present] if present in ids else []) + [m for m in ids if m != present]
