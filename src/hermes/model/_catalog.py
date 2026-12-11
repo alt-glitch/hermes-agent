@@ -10,13 +10,25 @@ import dataclasses
 import functools
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from importlib import resources
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.model.types import ApiMode
+
+if TYPE_CHECKING:
+    from hermes.model.cancel import Cancel
+    from hermes.model.types import ChatRequest, Route
+
+
+class Transport(Protocol):
+    """A provider that is code rather than an HTTP endpoint (a plugin's `[[provider]] transport`): one
+    request in, OpenAI `chat.completion.chunk` dicts out, folded by the chat-completions accumulator.
+    Raises `ModelError` for a failure it can classify; `Cancelled` when *cancel* is set."""
+
+    def __call__(self, route: Route, request: ChatRequest, cancel: Cancel, /) -> Iterable[Mapping[str, Any]]: ...
 
 WIRES: Mapping[str, ApiMode] = {
     "chat": ApiMode.CHAT, "anthropic": ApiMode.ANTHROPIC, "responses": ApiMode.RESPONSES,
@@ -64,6 +76,8 @@ class Provider:
     rules: tuple[Rule, ...] = ()
     responses: str = ""
     cache_retention: str = ""
+    context_window: int | None = None  # tokens, when the provider states one for all its models
+    transport: Transport | None = field(default=None, compare=False, repr=False)  # never from TOML
 
     def for_model(self, model: str) -> Provider:
         """This row with every rule matching *model* applied, in order; `rule_wire` notes a wire a
@@ -91,8 +105,20 @@ class Catalog:
         matches = [pattern for pattern in self.endpoints if host == pattern or host.endswith("." + pattern)]
         return self.endpoints[max(matches, key=len)] if matches else None
 
+    def with_rows(self, rows: Iterable[Provider]) -> tuple[Catalog, tuple[str, ...]]:
+        """This table with *rows* added (a plugin's providers), and the ids refused because a row of that
+        id is already here: an added row never replaces one, built-in or added earlier."""
+        providers = dict(self.providers)
+        clashes: list[str] = []
+        for row in rows:
+            if row.id in providers or not row.id:
+                clashes.append(row.id)
+            else:
+                providers[row.id] = row
+        return Catalog(MappingProxyType(providers), self.endpoints), tuple(clashes)
 
-_NAMES = frozenset(f.name for f in dataclasses.fields(Provider)) - {"id", "rules", "rule_wire"}
+
+_NAMES = frozenset(f.name for f in dataclasses.fields(Provider)) - {"id", "rules", "rule_wire", "transport"}
 
 
 def _typed(raw: dict[str, Any]) -> dict[str, Any]:

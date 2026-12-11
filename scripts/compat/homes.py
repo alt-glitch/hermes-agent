@@ -20,7 +20,9 @@ Batteries:
           it (by the hermes under test's own `config set`), so the prompt assembly meets the home's
           memories, skills and SOUL files; each side runs in a network namespace with only loopback,
           where the fake provider listens. The first request body is kept and, with --main,
-          compared with the one `main` sent.
+          compared with the one `main` sent. With --keep-plugin-provider, a profile whose model.provider
+          is a plugin provider with a stand-in (`PLUGIN_CLIS`) keeps it: the stand-in program answers
+          instead of the fake provider, so the turn goes through the plugin (its port on this build).
 
 A command passes when it exits with a code in its allowed set, prints no Python traceback and does
 not answer "not in this build". With --main, `main` runs the same command on its own copy and the
@@ -84,6 +86,9 @@ VOLATILE = ("logs/", "cache/", ".lock", "-wal", "-shm", ".pid", "__pycache__")
 UNBUILT = ("is not in this build", "not supported by this build")
 OFFLINE = ["unshare", "-rn", "--map-current-user"]
 FAKE_PROVIDER = Path(__file__).resolve().parents[2] / "tests" / "e2e" / "fake_provider.py"
+# Plugin providers that drive a program, the variable that names it, and the stand-in for it.
+PLUGIN_CLIS = {"claude-subscription-directsdk-experimental": (
+    "CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND", Path(__file__).resolve().parents[2] / "tests" / "e2e" / "fake_claude.py")}
 
 
 @dataclass
@@ -220,6 +225,7 @@ class Battery:
         self.results: list[Result] = []
         self.private: list[str] = profiles_of(new.home)
         self.set_aside_state = False
+        self.keep_plugin_provider = False
 
     def compare(self, profile: str, label: list[str], argv: list[str], allowed: set[int],
                 env: dict[str, str] | None = None) -> Result:
@@ -341,6 +347,8 @@ def battery_turn(b: Battery, profiles: list[str]) -> None:
             state = b.scratch / "state" / pair[0].name / b.name
             state.mkdir(parents=True, exist_ok=True)
             env = {"COMPAT_TURN_LOG": str(pair[1]), "XDG_STATE_HOME": str(state)}
+            if b.keep_plugin_provider:
+                env["COMPAT_KEEP_PLUGIN_PROVIDER"] = "1"
             try:
                 return pair[0].run(profile, [], env, timeout=400, prefix=prefix)
             finally:
@@ -404,18 +412,41 @@ def turn_inside(hermes: list[str]) -> int:
     try:
         assert fake.stdout is not None
         port = json.loads(fake.stdout.readline())["port"]
-        for key, value in (("model.provider", "custom"), ("model.base_url", f"http://127.0.0.1:{port}/v1"),
-                           ("model.default", "fake-model"), ("model.api_key", "fake-key")):
-            subprocess.run([*hermes, "config", "set", key, value], capture_output=True, timeout=120,
-                           stdin=subprocess.DEVNULL)
+        env = dict(os.environ)
+        provider = _configured_provider(hermes) if os.environ.get("COMPAT_KEEP_PLUGIN_PROVIDER") else ""
+        if provider in PLUGIN_CLIS:
+            # The stand-in learns its log from its wrapper: a build may pass children only an allowlist.
+            variable, program = PLUGIN_CLIS[provider]
+            wrapper = log.with_suffix(".cli.sh")
+            wrapper.write_text(f"#!/bin/sh\nFAKE_CLAUDE_LOG={shlex.quote(str(log.with_suffix('.cli.jsonl')))} "
+                               f"exec {shlex.quote(sys.executable)} {shlex.quote(str(program))} \"$@\"\n")
+            wrapper.chmod(0o755)
+            env[variable] = str(wrapper)
+        else:
+            for key, value in (("model.provider", "custom"), ("model.base_url", f"http://127.0.0.1:{port}/v1"),
+                               ("model.default", "fake-model"), ("model.api_key", "fake-key")):
+                subprocess.run([*hermes, "config", "set", key, value], capture_output=True, timeout=120,
+                               stdin=subprocess.DEVNULL)
         done = subprocess.run([*hermes, "-z", "Say hello."], capture_output=True, text=True, errors="replace",
-                              timeout=360, stdin=subprocess.DEVNULL)
+                              timeout=360, stdin=subprocess.DEVNULL, env=env)
         sys.stdout.write(done.stdout)
         sys.stderr.write(done.stderr)
         return done.returncode
     finally:
         fake.terminate()
         fake.wait()
+
+
+def _configured_provider(hermes: list[str]) -> str:
+    """The profile's `model.provider`, read from the config file the hermes under test names."""
+    done = subprocess.run([*hermes, "config", "path"], capture_output=True, text=True, timeout=120,
+                          stdin=subprocess.DEVNULL)
+    try:
+        text = Path(done.stdout.strip().splitlines()[-1]).read_text(errors="replace")
+    except (OSError, IndexError):
+        return ""
+    found = re.search(r"^model:[ \t]*\n(?:[ \t]+.*\n|[ \t]*\n)*?[ \t]+provider:[ \t]*['\"]?([\w.-]+)", text, re.M)
+    return found.group(1) if found else ""
 
 
 def first_turn_body(log: Path, side: Side) -> str:
@@ -468,6 +499,7 @@ def one_home(fixture: Path, args: argparse.Namespace) -> dict[str, object]:
         battery_profiles(b, profiles)
     if "turn" in args.battery:
         b.set_aside_state = args.set_aside_state_db
+        b.keep_plugin_provider = args.keep_plugin_provider
         battery_turn(b, profiles)
     report["results"] = [asdict(r) for r in b.results]
     (scratch / f"report-{fixture.name}.json").write_text(json.dumps(report, indent=1))
@@ -551,6 +583,8 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--set-aside-state-db", action="store_true",
                         help="turn battery: move each profile's state.db aside first (both sides start a fresh one)")
+    parser.add_argument("--keep-plugin-provider", action="store_true",
+                        help="turn battery: a profile on a plugin provider with a stand-in keeps that provider")
     args = parser.parse_args()
     args.scratch.mkdir(parents=True, exist_ok=True)
     homes = [p for p in sorted(args.fixtures.iterdir()) if p.is_dir() and (not args.home or p.name in args.home)]

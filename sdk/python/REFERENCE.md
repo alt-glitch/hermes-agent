@@ -1,4 +1,7 @@
-# Plugin API 1 reference
+# Plugin API 1 reference (1.1)
+
+Added in 1.1 (declare `api = "1.1"` to use them): `[[provider]] transport`, `sign_in`, `refresh` and their keys;
+`[plugin] auth` with `plugin.auth_state`/`set_auth_state`; `hermes_plugin.provider`.
 
 `plugin.toml` is TOML. Top-level keys (`events`) come before the first `[table]`. Unknown keys are errors.
 Paths are relative to the plugin directory and may not leave it. `module:function` names code relative to the
@@ -16,6 +19,7 @@ plugin directory (`tools.music:play` is `tools/music.py`'s `play`).
 | `setup` | `module:function` | `setup(plugin)`, once per profile per process, before first use |
 | `python` | list of exact pins | `"httpx==0.28.1"` (extras and markers allowed); the environment must satisfy them at enable |
 | `secrets` | list of names or `{name, description, url, required}` | read with `plugin.secret(name)` |
+| `auth` (1.1) | list of names | sign-in state the plugin keeps in Hermes' credential store (`auth.json` `providers.<name>`); read and replace it with `plugin.auth_state(name)` / `plugin.set_auth_state(name, state)`; a name of Hermes' own providers is refused |
 | `skills` | path | a folder of skills (`<name>/SKILL.md`) |
 
 `events = ["name", ...]` (top level): the events `plugin.emit` may send (`[a-z][a-z0-9_]*` dotted).
@@ -37,7 +41,7 @@ plugin directory (`tools.music:play` is `tools/music.py`'s `play`).
 | `[[command]]` | `name` (`[a-z0-9][a-z0-9_-]{0,31}`), `description`, `handler`; `args`, `aliases` | `handler(call: CommandCall) -> str` |
 | `[[cli]]` | `name`, `help`, `handler`; `description`, `arguments` | `arguments(parser: argparse.ArgumentParser)`; `handler(args, ctx: CliContext) -> int` |
 | `[[platform]]` | `name`, `label`, `factory`; `env` (variables that turn it on) | `factory(setup: PlatformSetup) -> Adapter` |
-| `[[provider]]` | `id`, `label`, `wire` (`chat`, `anthropic`, `responses`), `base_url` (https, or http on this machine); `key_env`, `models`, `default_model` | none |
+| `[[provider]]` | `id`, `label`; either `wire` (`chat`, `anthropic`, `responses`) + `base_url` (https, or http on this machine) + `key_env`, or (1.1) `transport`; `models`, `default_model`, `aux_model`, `context_window`; (1.1) `env` (variables a program the transport starts may see), `sign_in`, `refresh`. A provider-only plugin is on while installed. | `transport(call: ProviderCall) -> Iterable[chat.completion.chunk dict]`; `sign_in(ui: SignIn) -> Credential`; `refresh(credential, plugin) -> Credential` |
 | `[[backend]]` | `family` (`web_search`, `image`, `speech`, `memory`), `name`, `label`, `factory` | `factory(plugin) -> object` |
 | `[[mcp]]` | `name`; `command` + `args`, or `url`; `env` (secret names passed to it) | none |
 | `[[rpc]]` | `method` (dotted lowercase), `handler` | `handler(params, call: RpcCall) -> JSON` |
@@ -63,7 +67,20 @@ not offered (and `hermes plugins doctor` says so).
 | `Completion` | `text`, `model`, `data` (the JSON object when `json=True` and the answer is one) |
 | `PluginError`, `ToolError`, `RpcError`, `NoModel` | what handlers raise / what `complete` raises |
 | `Manifest`, `load_manifest(dir)`, `parse_manifest(text)`, `ManifestError(problems)`, `Problem(where, message)` | the manifest, parsed |
-| `API_VERSION`, `ApiVersion` | `ApiVersion(1, 0)`; `API_VERSION.loads(wanted)` |
+| `API_VERSION`, `ApiVersion` | `ApiVersion(1, 1)`; `API_VERSION.loads(wanted)` |
+
+## `hermes_plugin.provider` (1.1)
+
+| Name | |
+|---|---|
+| `ProviderCall` | `provider`, `model`, `messages`, `tools` (chat-completions shape; assistant rows carry the `reasoning_details` your earlier replies streamed), `plugin`, `session_id`, `purpose` (`main`, `auxiliary`), `task`, `max_tokens`, `temperature`, `reasoning` (`Reasoning(enabled, effort)` or None), `response_format`, `cache_ttl`, `timeout` (read timeout, s), `credential` (the stored `Credential` the request uses, or None), `environ` (for programs you start), `cancelled()` |
+| `ProviderError(message, *, reason, retryable, fallback, status, retry_after)` | a failure in Hermes' words (`REASONS`); `fallback=False` keeps Hermes from trying the user's next provider |
+| `Credential(kind, secret, label, expires_at, extra)` | a stored sign-in; Hermes keeps it as a pool row of the provider, refreshes it with your `refresh` once (under the store's lock) within 120 s of `expires_at` |
+| `SignIn` | `show(text)`, `open(url)`, `ask(prompt, *, secret=False)`: what a sign-in may do with the person |
+
+Hermes folds the chunks as it folds any chat-completions stream. A transport that raises, yields something
+other than a dict, sends nothing for `timeout` seconds or cannot be imported ends that one request with a
+classified error; an interrupt sets `cancelled()` and the request stops at once.
 
 ## `hermes_plugin.hooks`
 

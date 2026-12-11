@@ -32,6 +32,8 @@ export function valid(node: Node): fc.Arbitrary<unknown> {
       return fc.array(valid(node.item), { maxLength: Math.min(node.max, 5) })
     case 'nullable':
       return fc.option(valid(node.inner), { nil: null })
+    case 'union':
+      return fc.oneof(...node.options.map(valid))
     case 'object': {
       const required = Object.keys(node.fields).filter(key => !node.optional.includes(key))
       const fields = Object.fromEntries(
@@ -70,7 +72,7 @@ function patterned(pattern: RegExp): fc.Arbitrary<string> {
 /** A value the schema must refuse: the wrong type at the top, or an extra key on an object. */
 export function invalid(node: Node): fc.Arbitrary<unknown> {
   const wrongType = fc.anything().filter(value => !sameType(node, value))
-  if (node.type !== 'object') return wrongType
+  if (node.type !== 'object' || !node.closed) return wrongType
   const extra = fc
     .tuple(valid(node) as fc.Arbitrary<Record<string, unknown>>, fc.string({ minLength: 1 }), fc.jsonValue())
     .filter(([, key]) => !Object.hasOwn(node.fields, key) && key !== '__proto__')
@@ -94,6 +96,8 @@ function sameType(node: Node, value: unknown): boolean {
       return Array.isArray(value)
     case 'nullable':
       return value === null || sameType(node.inner, value)
+    case 'union':
+      return node.options.some(option => sameType(option, value))
     case 'object':
       return typeof value === 'object' && value !== null && !Array.isArray(value)
   }

@@ -292,8 +292,22 @@ export class Transcript {
       case 'reset':
         if (event.state !== null) this.adopt(event.state)
         return true
-      default:
+      case 'config.changed':
+      case 'history.rewound':
+      case 'notice':
+      case 'plugin.event':
+      case 'prompt.closed':
+      case 'prompt.opened':
+      case 'queue.changed':
+      case 'session.updated':
+      case 'sessions.changed':
+      case 'turn.phase':
+      case 'turn.stopping':
         return false
+      default: {
+        const _exhaustive: never = event
+        return _exhaustive
+      }
     }
   }
 

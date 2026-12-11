@@ -5,21 +5,22 @@
  * and delete, Alt+K retry, `/queue`, `/busy`, `!cmd` and `{!cmd}`.
  */
 
-import { newRequestId, RpcError, type BusyMode, type QueuedInput, type RequestId } from '@hermes/wire'
+import { newRequestId, type BusyMode, type QueuedInput, type RequestId } from '@hermes/wire'
 import { busy } from '../model/turn'
 import { editInPlace, InputQueue, Outbox, type QueuePort } from '../model/queue'
 import type { App } from './app'
 import { deliver, Journal, triage, type PendingInput } from './journal'
 import { hasInterpolation, interpolate, runShell, shellOutput } from './shell'
+import { errorMessage } from '../errors'
 
 const MODES: readonly BusyMode[] = ['queue', 'steer', 'interrupt']
 
 /** A `{!cmd}` that could not run: the whole message is refused. */
 class InterpolationFailed extends Error {}
 
-function message(error: unknown): string {
-  return error instanceof RpcError || error instanceof Error ? error.message : String(error)
-}
+const message = errorMessage
+
+const isBusyMode = (value: string): value is BusyMode => MODES.some(mode => mode === value)
 
 const clip = (text: string, max: number): string => {
   const flat = text.replace(/\n/g, ' ')
@@ -363,14 +364,14 @@ export class Inputs {
 
   private async busyCommand(arg: string): Promise<void> {
     const app = this.app
-    if (!['', 'status', ...MODES].includes(arg)) {
-      app.transcript.note('system', 'usage: /busy [queue|steer|interrupt|status]')
-    } else if (arg === '' || arg === 'status') {
+    if (arg === '' || arg === 'status') {
       app.transcript.note('system', `busy input mode: ${this.mode}`)
+    } else if (!isBusyMode(arg)) {
+      app.transcript.note('system', 'usage: /busy [queue|steer|interrupt|status]')
     } else {
       try {
         await app.backend.client.call('config.set', { changes: { 'display.busy_input_mode': arg } })
-        this.mode = arg as BusyMode
+        this.mode = arg
         app.transcript.note('system', `busy input mode: ${arg}`)
       } catch (error) {
         app.transcript.note('system', `error: ${message(error)}`)

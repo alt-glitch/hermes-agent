@@ -11,6 +11,7 @@ turns what they declare into rows of Hermes' own registries. Plugins are written
 - `_call`: the one boundary every call into plugin code goes through (deadline, every exception).
 - `_sessions`: read-only session facts for plugins.
 - `_bind_tools`: plugin tools as `ToolSpec` rows (`tool_specs`).
+- `providers`: plugin model providers as rows of the model layer's table (`catalog`), and their transports.
 - `_fetch`, `_catalog`, `_ops`: sources, the catalog, and the install/update/remove/enable/disable
   transactions with `repair`.
 """
@@ -25,7 +26,8 @@ from typing import TYPE_CHECKING, Any
 _WHERE = {
     "tool_specs": "_bind_tools", "plugin_toolsets": "_bind_tools", "prompt_sections": "_bind_prompt",
     "Failed": "_call", "CatalogEntry": "_catalog", "Origin": "_discover",
-    "has_any": "_discover", "unloaded": "_discover", "FetchError": "_fetch", "Source": "_fetch", "Entry": "_host",
+    "has_any": "_discover", "unloaded": "_discover", "previous_api": "_discover",
+    "previous_api_notice": "_discover", "FetchError": "_fetch", "Source": "_fetch", "Entry": "_host",
     "Lists": "_host",
     "Plugins": "_host", "State": "_host", "Phase": "_load", "Unavailable": "_load", "PluginOpError": "_ops",
     "disable": "_ops", "enable": "_ops", "install": "_ops", "remove": "_ops", "repair": "_ops", "update": "_ops",
@@ -52,6 +54,8 @@ __all__ = [
     "has_any",
     "install",
     "plugin_toolsets",
+    "previous_api",
+    "previous_api_notice",
     "prompt_sections",
     "remove",
     "repair",
@@ -74,7 +78,7 @@ if TYPE_CHECKING:
     from hermes.plugins._bind_tools import plugin_toolsets, tool_specs
     from hermes.plugins._call import Failed
     from hermes.plugins._catalog import CatalogEntry
-    from hermes.plugins._discover import Origin, has_any, unloaded
+    from hermes.plugins._discover import Origin, has_any, previous_api, previous_api_notice, unloaded
     from hermes.plugins._fetch import FetchError, Source
     from hermes.plugins._host import Entry, Lists, Plugins, State
     from hermes.plugins._load import Phase, Unavailable
