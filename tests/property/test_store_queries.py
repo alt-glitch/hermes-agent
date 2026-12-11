@@ -247,12 +247,28 @@ def check_listing(conn: sqlite3.Connection, chains: list[list[Segment]], filters
        st.sampled_from(ROLE_SETS), st.integers(1, 3))
 @example([[Segment("s0", "cli", "m1", 100.0, 0, None, False, False, False, False,
                    (("user", "deploy alpha", 100.0, True),))]], ["dep"], ("user", "assistant"), 1)
+# Two conversations only their titles match (s0's one message is not active), equally fresh: the first page
+# listed them by start time, the cursor sought by id, and the second page lost one (the search now keys
+# and seeks by (0, activity, id)).
+@example([[Segment("s0", "cli", "m1", 150.0, 0, "Alpha plans s0", False, False, False, False,
+                   (("user", "alpha", 100.0, False),)),
+           Segment("s1", "cli", "m1", 100.0, 0, None, False, False, False, False, ())],
+          [Segment("s2", "cli", "m1", 100.0, 0, "Alpha plans s2", False, False, False, False, ())]],
+         ["alpha"], ("user", "assistant"), 1)
+# Four title-only conversations a page each: the title list was read from its top on every page and cut there, so
+# the third page found nothing (the cursor is now sought inside the title list's query).
+@example([[Segment(f"s{i}", "cli", "m1", 100.0 + 50 * i, 0, f"Alpha plans s{i}", False, False, False, False, ())]
+          for i in range(4)], ["alpha"], ("user", "assistant"), 1)
 def test_search_finds_exactly_the_conversations_holding_the_words(chains: list[list[Segment]], words: list[str],
                                                                   roles: tuple[SearchRole, ...], limit: int) -> None:
     conn = build(chains)
     text = " ".join(words)
     pages = all_pages(conn, SessionQuery(text=text, roles=roles, limit=limit))
-    got = {row.session.id for page in pages for row in page.rows}
+    seen = [row.session.id for page in pages for row in page.rows]
+    whole = query(conn, SessionQuery(text=text, roles=roles, limit=queries.MAX_LIMIT))
+    assert seen == [row.session.id for row in whole.rows]
+    got = set(seen)
+    assert len(got) == len(seen)
     convs = [c for c in conversations(conn, chains) if listed(c, ())]
     expected = {c.root.ident for c in convs if text_hits(c, text, roles, substring=False)}
     if pages[0].used == "substring":

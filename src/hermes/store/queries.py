@@ -353,8 +353,11 @@ _KEYS: Final = {
 
 
 def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False) -> tuple[str, list[object]]:
-    root_sql, root_params, late_sql, late_params = _where(q)
-    sort = "matched" if table is not None and q.sort == "activity" else q.sort
+    # With text but no FTS table, _scan has already read the message hits. Seek the remaining
+    # titles with the original search cursor and sort key (0, activity, id), before LIMIT.
+    listing = replace(q, filters=(*q.filters, Title(q.text))) if q.text and table is None else q
+    root_sql, root_params, late_sql, late_params = _where(listing)
+    sort = "matched" if q.text and q.sort == "activity" else q.sort
     first, second = _KEYS["activity" if sort == "relevance" and table is None else sort]
     head = f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY}"
     params: list[object] = []
@@ -547,17 +550,10 @@ def _scan(conn: sqlite3.Connection, q: SessionQuery, table: str) -> tuple[list[_
     matches.close()
     found = page()
     if exhausted and len(found) <= q.limit:
-        found += _title_only(conn, q, set(newest), after)
+        # Allow for every title that could duplicate a message hit, including on earlier pages.
+        sql, params = _page_sql(replace(q, limit=q.limit + len(newest)), None)
+        found.extend(_hit(tuple(row)) for row in conn.execute(sql, params) if row[0] not in newest)
     return found[:q.limit], len(found) > q.limit, bool(newest)
-
-
-def _title_only(conn: sqlite3.Connection, q: SessionQuery, matched: set[str],
-                after: tuple[float, float, str] | None) -> list[_Hit]:
-    """Conversations whose title holds the text and no message matched, freshest first (after every message
-    match: their first key is 0): the list's own query with a `Title` filter."""
-    listing = replace(q, text="", filters=(*q.filters, Title(q.text)), after=None, limit=q.limit + 1 + len(matched))
-    rows = [(0.0, hit.first, hit.root) for hit in _select(conn, listing)[0] if hit.root not in matched]
-    return [_Hit(ident, first, at, None, 0) for first, at, ident in rows if after is None or (first, at, ident) < after]
 
 
 def _admit(conn: sqlite3.Connection, q: SessionQuery, roots: Sequence[str]) -> dict[str, float]:

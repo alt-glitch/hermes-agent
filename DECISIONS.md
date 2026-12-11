@@ -145,3 +145,14 @@ difference goes in `contracts/intended/` with its reason in
 - Broken plugin contracts
 - Justified unit tests (none so far)
 - Final before and after tables
+
+### Search across page boundaries
+
+A user paging through search must see the same conversations, once each and in
+the same order, as a single large page. The examples from `804b690eb3` expose
+ties and deep pages. As in Datasette's `datasette/views/table.py` and
+`tests/test_row_keys.py::test_pagination_visits_every_row_once`, apply the
+cursor with the complete ordering key before limiting the query. Hermes can
+reuse its message-search ordering for title hits because a missing message
+already sorts by (0, activity, id). Keep the original query fingerprint.
+The search property now compares the entire sequence as well as membership.
