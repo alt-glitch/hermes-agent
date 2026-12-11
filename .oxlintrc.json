@@ -22,6 +22,12 @@
   },
   "overrides": [
     {
+      "files": ["apps/desktop/src/**"],
+      "rules": {
+        "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }]
+      }
+    },
+    {
       "files": ["**/tests/**", "**/*.test.ts"],
       "rules": {
         "no-console": "off",

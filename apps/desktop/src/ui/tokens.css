@@ -1,0 +1,20 @@
+/* Design tokens. Values are main's (content); refined screen by screen against the judge. */
+:root {
+  --portal-font-display: 'Oswald', system-ui, sans-serif;
+  --portal-font-body: 'Mona Sans', system-ui, sans-serif;
+  --portal-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --portal-type-body-size: 0.875rem;
+  --portal-type-meta-size: 0.75rem;
+  --portal-type-display-lg-size: 1.875rem;
+  --portal-type-display-sm-size: 1.25rem;
+  --portal-type-composer-size: 0.9375rem;
+  --portal-app-bg: #f3f3f3;
+  --portal-surface: #fafafa;
+  --portal-stage-bg: #f5f5f5;
+  --portal-fg: #1a1a1a;
+  --portal-fg-muted: #6b6b6b;
+  --portal-line: #e4e4e4;
+  --portal-row-active: #e6e6e6;
+  --portal-accent: #3b3bf5;
+  --portal-ok: #1c7a3e;
+}

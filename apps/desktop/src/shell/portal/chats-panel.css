@@ -1,0 +1,200 @@
+.portal-chats-panel {
+  width: 340px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 24px 20px;
+  overflow: auto;
+}
+
+.portal-chats-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 10px 12px;
+}
+
+.portal-chats-title {
+  font-family: var(--portal-font-display);
+  font-size: var(--portal-type-display-lg-size);
+  font-weight: 400;
+  flex: 1;
+}
+
+.portal-icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+}
+
+.portal-new-chat {
+  display: flex;
+  height: 40px;
+  border-radius: 8px;
+  background: #f0f0f0;
+}
+
+.portal-new-chat-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.portal-new-chat-main kbd {
+  font-family: var(--portal-font-mono);
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: #e6e6e6;
+}
+
+.portal-new-chat-target {
+  width: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-left: 1px solid var(--portal-line);
+}
+
+.portal-agent-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #2323e6;
+}
+
+.portal-agent-avatar-small {
+  width: 20px;
+  height: 20px;
+}
+
+.portal-chats-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.portal-section-toggle,
+.portal-section-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  color: var(--portal-fg-muted);
+}
+
+.portal-section-header > span {
+  flex: 1;
+}
+
+.portal-chat-row {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px 0 28px;
+  border-radius: 8px;
+}
+
+.portal-chat-row[data-active='true'] {
+  background: var(--portal-row-active);
+}
+
+.portal-chat-row-main {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.portal-chat-row-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portal-chat-row-draft {
+  font-style: italic;
+  font-weight: 600;
+}
+
+.portal-chat-row-meta {
+  display: flex;
+  gap: 4px;
+  color: var(--portal-fg-muted);
+  font-size: var(--portal-type-meta-size);
+}
+
+.portal-chat-row-actions {
+  width: 0;
+  overflow: hidden;
+}
+
+.portal-machine-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.portal-machine-name {
+  flex: 1;
+  text-align: left;
+}
+
+.portal-machine-details {
+  width: 0;
+}
+
+.portal-machine-state {
+  color: var(--portal-ok);
+  font-size: var(--portal-type-meta-size);
+}
+
+.portal-agent-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 8px;
+  padding: 8px;
+  border: 1px solid #6a6af0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.portal-agent-card-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+
+.portal-agent-card-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.portal-agent-card-name {
+  font-weight: 600;
+}
+
+.portal-agent-card-count {
+  color: var(--portal-fg-muted);
+  font-size: var(--portal-type-meta-size);
+}
+
+.portal-agent-card-action {
+  width: 0;
+  overflow: hidden;
+}
+
+.portal-agent-chats {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+}

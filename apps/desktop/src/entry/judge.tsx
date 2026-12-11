@@ -1,0 +1,34 @@
+/**
+ * The judge's entry (scripts/contracts/desktop/new/target.ts): the scenario the judge put on the
+ * page becomes the machine (a fake bridge) and the backend (a fake wire server), and the app runs
+ * its real code against them. Pushes arrive through `__HERMES_JUDGE__.push`.
+ */
+
+import type { Push, Scenario, Settings } from '../../../../scripts/contracts/desktop/scenario'
+import { memoryKeyValue } from '../core/kv'
+import { fakeBridge } from '../judge/fake-bridge'
+import { FakeBackend } from '../judge/fake-wire'
+import { hashLocation, mount } from './root'
+
+/* oxlint-disable no-underscore-dangle -- `__HERMES_JUDGE__` is the name the judge's contract gives */
+
+interface JudgeGlobal {
+  __HERMES_JUDGE__?: { push: ((event: Push) => unknown) | null; scenario: Scenario; settings: Settings }
+}
+
+const clock = (): number => Date.now()
+const judge = (window as unknown as JudgeGlobal).__HERMES_JUDGE__
+const root = document.getElementById('root')
+if (judge !== undefined && root !== null) {
+  const backend = FakeBackend.fromScenario(judge.scenario, clock)
+  const home = judge.scenario.seed.profiles[0]?.name ?? 'default'
+  judge.push = event => backend.push(event)
+  void mount(root, {
+    bridge: fakeBridge(judge.settings, home),
+    kv: memoryKeyValue(),
+    location: hashLocation(window),
+    clock,
+    dial: profile =>
+      Promise.resolve({ profile: profile ?? home, transport: backend.transportFor(profile ?? home) }),
+  })
+}

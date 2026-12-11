@@ -1,0 +1,46 @@
+.portal-composer {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--portal-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.portal-composer-field {
+  position: relative;
+  flex: 1;
+}
+
+.portal-composer-placeholder {
+  position: absolute;
+  inset: 0;
+  color: var(--portal-fg-muted);
+  pointer-events: none;
+}
+
+.portal-composer-input {
+  width: 100%;
+  resize: none;
+  outline: none;
+  font-size: var(--portal-type-composer-size);
+}
+
+.portal-composer-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.portal-composer-voice {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #222;
+  color: #fff;
+}
