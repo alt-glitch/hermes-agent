@@ -34,6 +34,7 @@ from hermes.core.proc import Lease, ProcessId, acquire
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.gateway._http import Served
 
 log = logging.getLogger("hermes.gateway.run")
 
@@ -234,7 +235,7 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         _final_state(process)
 
 
-async def _listen(host: Any) -> asyncio.Server | None:
+async def _listen(host: Any) -> Served | None:
     """The one OpenAI-compatible API listener, when a served profile has a usable key."""
     settings = host.api_settings()
     if settings is None:
@@ -247,7 +248,7 @@ async def _listen(host: Any) -> asyncio.Server | None:
         log.error("[Api_Server] Port %s already in use (%s). Set platforms.api_server.port in config.yaml to a "
                   "different value.", settings.port, error)
         return None
-    bound = server.sockets[0].getsockname()[1]
+    bound = server.port
     log.info("[Api_Server] API server listening on http://%s:%s (model: %s)", settings.host, bound, settings.model)
     return server
 

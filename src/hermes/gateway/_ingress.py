@@ -11,12 +11,11 @@ gets a 404, never another profile's adapter.
 """
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import logging
 from collections.abc import Callable
 
-from hermes.gateway._http import Handler, Request, Response, Stream, serve
+from hermes.gateway._http import Handler, Request, Response, Served, Stream, serve
 
 log = logging.getLogger("hermes.gateway")
 
@@ -72,7 +71,7 @@ class ProfileListener:
     profile: str
     shared: bool
 
-    async def serve(self, handler: Handler, host: str, port: int) -> Mounted | asyncio.Server:
+    async def serve(self, handler: Handler, host: str, port: int) -> Mounted | Served:
         if self.shared:
             log.info("profile '%s': a webhook is served on the gateway's listener under /p/%s/ (the API "
                      "server's port: it needs API_SERVER_KEY in the default profile)", self.profile, self.profile)
