@@ -1,6 +1,10 @@
 """image_generate: one image from the configured backend, by `image_gen.provider` then FAL.
 
-- A named provider (`openai`, `xai`, `deepinfra`, `meta-ai`) answers with its own result shape.
+- A named provider (`openai`, `openai-codex`, `xai`, `deepinfra`, `meta-ai`, `krea`) answers with its
+  own result shape; an exception it raises is reported as `provider_exception`.
+- Under the managed selection (`nous`, or never configured) a Krea model id goes to the Nous
+  gateway's Krea route when it is reachable; a Krea refusal that provably created no job reruns on
+  FAL's default model (`image_gen.krea.fallback_to_fal: false` turns that off).
 - Otherwise FAL: direct with `FAL_KEY` or through the Nous gateway, by the stored selection (`nous`
   is the gateway only; another stored provider is direct only; never configured tries both). With
   source images an edit-capable model takes its edit endpoint; a text-only model refuses them.
@@ -15,7 +19,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-from hermes.tools.media.image import _fal, _openrouter
+from hermes.model import Cancelled
+from hermes.tools.media.image import _codex, _fal, _krea, _openrouter
 from hermes.tools.media.image._providers import PROVIDERS, Request
 from hermes.tools.net import DIRECT, Endpoints, Http
 from hermes.tools.specs import _host
@@ -34,8 +39,7 @@ NO_BACKEND = (
     "  1. Get a free API key at https://fal.ai and set FAL_KEY=<your-key> (then restart the session)\n"
     "  3. Configure a different image_gen provider via `hermes tools` → Image Generation (run `hermes plugins list` "
     "to see installed backends)")
-_NOT_BUILT = frozenset({"krea", "openai-codex"})
-_KREA = frozenset({"krea-3", "krea-2-medium", "krea-2-large", "krea-2-medium-turbo"})
+_CONTROLS = ("creativity", "intensity", "complexity", "movement", "thinking", "resolution")
 
 
 def _provider_error(error: str, error_type: str) -> str:
@@ -67,7 +71,8 @@ def image_generate(args: Mapping[str, Any], ctx: ToolContext) -> str:
     return generate_with(args, ctx)
 
 
-def generate_with(args: Mapping[str, Any], ctx: ToolContext, endpoints: Endpoints = DIRECT) -> str:
+def generate_with(args: Mapping[str, Any], ctx: ToolContext, endpoints: Endpoints = DIRECT,
+                  clock: _krea.Clock = _krea.SYSTEM) -> str:
     prompt = args.get("prompt", "")
     if not prompt:
         return json.dumps({"error": "prompt is required for image generation"}, ensure_ascii=False)
@@ -80,25 +85,81 @@ def generate_with(args: Mapping[str, Any], ctx: ToolContext, endpoints: Endpoint
     section = ctx.config.get("image_gen")
     selection = _caps.Selection.read(section if isinstance(section, Mapping) else {})
     provider = selection.provider
-    request = Request(str(prompt).strip(), _aspect(args.get("aspect_ratio")), tuple(sources), selection.model)
-    if provider == "openrouter" or (provider == "nous" and selection.model and selection.model not in _KREA
+    upscale = args.get("upscale")
+    upscale = upscale if isinstance(upscale, bool) else None
+    request = Request(str(prompt).strip(), _aspect(args.get("aspect_ratio")), tuple(sources), selection.model,
+                      {name: args[name] for name in _CONTROLS if name in args}, upscale)
+    if provider == "openrouter" or (provider == "nous" and selection.model and selection.model not in _krea.MODELS
                                     and selection.model not in _caps.catalog()["fal_models"]):
         return json.dumps(_openrouter.generate(ctx, request, provider, endpoints))  # the Portal: its own ids
     if provider not in (None, "fal", "nous"):
+        return _named(ctx, provider, request, endpoints, clock)
+    if selection.model in _krea.MODELS and (gateway := _krea_gateway(ctx)) is not None:
+        try:
+            result = _krea.generate(ctx, request, gateway, endpoints, clock)
+        except Cancelled:
+            raise
+        except Exception as error:
+            return _provider_error(f"Managed Krea generation error: {error}", "provider_exception")
+        return _fall_back_to_fal(ctx, result, request, args.get("aspect_ratio", "landscape"), endpoints)
+    return generate_fal(ctx, selection, str(prompt), args.get("aspect_ratio", "landscape"), sources, upscale,
+                        endpoints)
+
+
+def _named(ctx: ToolContext, provider: str, request: Request, endpoints: Endpoints, clock: _krea.Clock) -> str:
+    try:
+        if provider == "krea":
+            key = _host.env(ctx, "KREA_API_KEY")
+            account = _krea_gateway(ctx) or (_krea.Account(_krea.BASE, key, False) if key else None)
+            return json.dumps(_krea.generate(ctx, request, account, endpoints, clock))
+        if provider == "openai-codex":
+            return json.dumps(_codex.generate(ctx, request))
         run = PROVIDERS.get(provider)
         if run is None:
-            if provider in _NOT_BUILT:
-                return _provider_error(f"image_gen.provider='{provider}' is not served by this build yet. Pick FAL, "
-                                       "OpenAI, xAI, DeepInfra, Meta, OpenRouter or the Nous Portal via `hermes "
-                                       "tools` → Image Generation.",
-                                       "provider_not_registered")
             return _provider_error(f"image_gen.provider='{provider}' is set but no plugin registered that name. Run "
                                    "`hermes plugins list` to see available image gen backends.",
                                    "provider_not_registered")
         return json.dumps(run(ctx, request, endpoints))
-    upscale = args.get("upscale")
-    return generate_fal(ctx, selection, str(prompt), args.get("aspect_ratio", "landscape"), sources,
-                        upscale if isinstance(upscale, bool) else None, endpoints)
+    except Cancelled:
+        raise
+    except Exception as error:
+        logger.warning("Image gen provider '%s' raised: %s", provider, error)
+        return _provider_error(f"Provider '{provider}' error: {error}", "provider_exception")
+
+
+def _krea_gateway(ctx: ToolContext) -> _krea.Account | None:
+    """The Nous gateway's Krea route under the managed selection (stored `nous`, or never configured
+    and no `KREA_API_KEY`); an explicit vendor selection pins direct Krea."""
+    from hermes.tools.web._settings import WebSettings
+
+    selected = _stored_selection(ctx)
+    if selected not in (None, "nous") or (selected is None and _host.env(ctx, "KREA_API_KEY")):
+        return None
+    settings = WebSettings.read(ctx)
+    token = settings.entitled_gateway_token()
+    return _krea.Account(settings.gateway_url("krea").rstrip("/"), token, True) if token else None
+
+
+def _fall_back_to_fal(ctx: ToolContext, result: dict[str, Any], r: Request, aspect_ratio: Any,
+                      endpoints: Endpoints) -> str:
+    """A managed Krea refusal that provably created no job (a job that exists is already billed and may
+    still finish) reruns text-only on FAL's default model; source images never fall back, since FAL's
+    edit endpoints mean something else."""
+    section = ctx.config.get("image_gen")
+    krea = section.get("krea") if isinstance(section, Mapping) else None
+    if (result.get("success") or not result.get("fallback_eligible") or r.sources
+            or (isinstance(krea, Mapping) and krea.get("fallback_to_fal") is False)):
+        return json.dumps(result)
+    logger.warning("Managed Krea refused the request before starting a job; falling back to FAL: %s", result["error"])
+    default = _caps.catalog()["default_model"]
+    fal = json.loads(generate_fal(ctx, _caps.Selection(None, default), r.prompt, aspect_ratio, [], r.upscale,
+                                  endpoints))
+    note = (f"Krea was unavailable, so this image was generated on FAL ({default}) instead." if fal.get("success")
+            else f"Krea was unavailable and the fallback to FAL ({default}) also failed.")
+    if fal.get("upscaled"):
+        note += f" The upscale ran on FAL's {_caps.catalog()['upscaler']['model']}, not Krea Enhance."
+    fal.update(provider="fal", model=default, fallback_from="krea", fallback_reason=result.get("error"), note=note)
+    return json.dumps(fal)
 
 
 def _stored_selection(ctx: ToolContext) -> str | None:
