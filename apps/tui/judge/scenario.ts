@@ -76,7 +76,8 @@ export function normalize(row: string): string {
   // The busy face has no fixed width, so the status rule's padding moves with it.
   if (out.includes('<busy>')) out = out.replace(/ {2,}/g, ' ')
   // So does the rate's digit count, before the right-hand label's fixed column.
-  if (out.includes('<n> t/s')) out = out.replace(/ {2,}(?=─ )/g, ' ')
+  // A clock's digit count (`9s`, `12s`) moves it the same way: how long a run took is not the UI.
+  if (out.includes('<n> t/s') || out.includes('<dur>')) out = out.replace(/ {2,}(?=─ )/g, ' ')
   return out
 }
 

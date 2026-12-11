@@ -74,6 +74,14 @@ export interface Picker {
   readonly hint: string
   readonly values: readonly string[]
   selected: number
+  /** What Enter does on each row, instead of running the row's `values` line. */
+  readonly actions?: readonly (() => void | Promise<void>)[]
+  /** What Esc does instead of closing: a step back. */
+  readonly back?: () => void | Promise<void>
+  /** main's fixed-height list (the model picker's steps). */
+  readonly slots?: boolean
+  /** The model picker's save scope (^g toggles it). */
+  scope?: 'session' | 'global'
   /** The session switcher's rows, drawn in its own columns. */
   readonly switcher?: { readonly counts: string; readonly rows: readonly SwitcherRow[] }
 }
@@ -684,6 +692,10 @@ export class App {
       case 'close':
         this.picker = null
         return
+      case 'scope':
+        if (this.picker?.scope !== undefined)
+          this.picker.scope = this.picker.scope === 'session' ? 'global' : 'session'
+        return
       case 'model-picker':
         void runSlash(this, '/model')
         return
@@ -770,8 +782,11 @@ export class App {
   private escape(context: Context): void {
     if (this.selection !== null) this.selection = null
     else if (context === 'composer' || context === 'palette') this.composerEscape()
-    else if (context === 'picker') this.picker = null
-    else if (context === 'approval') this.answerApproval('deny')
+    else if (context === 'picker') {
+      const back = this.picker?.back
+      if (back === undefined) this.picker = null
+      else void Promise.resolve(back()).then(() => this.render())
+    } else if (context === 'approval') this.answerApproval('deny')
     else if (context === 'clarify') {
       if (this.promptUi !== null && this.promptUi.typing !== null) this.promptUi.typing = null
       else void this.answerClarify(true)
@@ -1054,6 +1069,18 @@ export class App {
   private async pick(): Promise<void> {
     const picker = this.picker
     if (picker === null) return
+    // A view with nothing to choose (the skill inspect view): Enter goes back, as Esc does.
+    if (picker.rows.length === 0 && picker.back !== undefined) {
+      await picker.back()
+      this.render()
+      return
+    }
+    const action = picker.actions?.[picker.selected]
+    if (action !== undefined) {
+      await action()
+      this.render()
+      return
+    }
     const value = picker.values[picker.selected]
     this.picker = null
     // The switcher's current row is this session: Enter just closes it.

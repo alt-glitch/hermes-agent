@@ -173,12 +173,17 @@ function render(screen: Screen, styled: boolean): string {
  * A golden file under today's normalization rules (rules only ever grow, and each is idempotent on
  * text it already rewrote), so adding a rule does not need a new capture.
  */
-function renormalize(golden: string, styled = false): string {
+function renormalize(golden: string, styled = false, plain = ''): string {
+  const plainRows = plain.split('\n')
   return golden
     .split('\n')
-    .map(row => {
+    .map((row, y) => {
       if (!styled) return normalize(row).trimEnd()
-      return row.startsWith('{~}') ? `{~}${normalize(row.slice(3)).trimEnd()}` : row
+      if (row.startsWith('{~}')) return `{~}${normalize(row.slice(3)).trimEnd()}`
+      // A rule added since the capture may touch a row kept with its colours: compare it as text.
+      const text = plainRows[y] ?? ''
+      const now = normalize(text).trimEnd()
+      return now === text.trimEnd() ? row : `{~}${now}`
     })
     .join('\n')
 }
@@ -302,7 +307,12 @@ async function check(target: TargetName, only: string | undefined, out: string |
       const style = render(k.screen, true)
       const textOk = text === wantText
       const styleOk =
-        style === renormalize(readFileSync(join(want.dir, `${k.file}.styled.txt`), 'utf8'), true)
+        style ===
+        renormalize(
+          readFileSync(join(want.dir, `${k.file}.styled.txt`), 'utf8'),
+          true,
+          readFileSync(join(want.dir, `${k.file}.txt`), 'utf8'),
+        )
       const tailOk = textOk || below(text) === below(wantText)
       if (want.intended && !k.step.racy) intendedCount += 1
       if (!k.step.racy && textOk) matched += 1

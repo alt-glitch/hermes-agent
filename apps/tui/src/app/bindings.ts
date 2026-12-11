@@ -39,6 +39,7 @@ export type Action =
   | 'next-question'
   | 'prev-question'
   | 'close'
+  | 'scope'
   | 'undo'
   | 'redo'
   | 'editor'
@@ -90,6 +91,7 @@ export const BINDINGS: readonly Binding[] = [
   { keys: ['ctrl+g', 'alt+g'], when: TYPING, action: 'editor' },
   { keys: ['ctrl+x'], when: TYPING, action: 'queue-delete' },
   { keys: ['q'], when: ['picker'], action: 'close' },
+  { keys: ['ctrl+g'], when: ['picker'], action: 'scope' },
 ]
 
 /**

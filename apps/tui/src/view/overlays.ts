@@ -158,6 +158,10 @@ export interface PickerState {
   readonly rows: readonly string[]
   readonly selected: number
   readonly hint: string
+  /** main's fixed-height list (the model picker's steps): an ↑ slot, 12 row slots, a ↓ slot. */
+  readonly slots?: boolean
+  /** The model picker's save scope, shown above the hint. */
+  readonly scope?: string
 }
 
 /** A numbered list picker in a box: `▸ 1. row`, 12 rows at a time, `↑ N more` above when scrolled. */
@@ -170,6 +174,7 @@ export function picker(theme: Theme, state: PickerState, width: number): Line[] 
     ...state.subtitle.map(line => [s(truncate(line, inner), { fg: theme.muted })]),
   ]
   if (start > 0) body.push([s(` ↑ ${start} more`, { fg: theme.muted })])
+  else if (state.slots === true) body.push([])
   state.rows.slice(Math.max(0, start), Math.max(0, start) + visible).forEach((row, i) => {
     const n = Math.max(0, start) + i
     body.push(
@@ -185,8 +190,13 @@ export function picker(theme: Theme, state: PickerState, width: number): Line[] 
         : [s(truncate(`  ${n + 1}. ${row}`, inner), { fg: theme.muted })],
     )
   })
+  if (state.slots === true)
+    for (let i = state.rows.length - Math.max(0, start); i < visible; i++) body.push([])
   const below = state.rows.length - Math.max(0, start) - visible
   if (below > 0) body.push([s(` ↓ ${below} more`, { fg: theme.muted })])
+  else if (state.slots === true) body.push([])
+  if (state.scope !== undefined)
+    body.push([s(truncate(`persist: ${state.scope} · ^g toggle`, inner), { fg: theme.muted })])
   body.push([s(truncate(state.hint, inner), { fg: theme.muted })])
   return box(body, width, theme.border)
 }

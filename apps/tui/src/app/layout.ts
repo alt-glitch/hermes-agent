@@ -138,7 +138,15 @@ function pickerBox(app: App, cols: number): Line[] {
     return switcher(app.theme, { ...open.switcher, selected: open.selected }, Math.max(28, cols - 2))
   return picker(
     app.theme,
-    { title: open.title, subtitle: open.subtitle, rows: open.rows, selected: open.selected, hint: open.hint },
+    {
+      title: open.title,
+      subtitle: open.subtitle,
+      rows: open.rows,
+      selected: open.selected,
+      hint: open.hint,
+      ...(open.slots === undefined ? {} : { slots: open.slots }),
+      ...(open.scope === undefined ? {} : { scope: open.scope }),
+    },
     Math.max(28, cols - 6),
   )
 }

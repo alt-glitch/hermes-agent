@@ -4,7 +4,7 @@
  * name, in one table. Every other line goes to `commands.run` and its output is shown as a note.
  */
 
-import { newRequestId, RpcError, type SessionId } from '@hermes/wire'
+import { newRequestId, RpcError, type ProviderEntry, type SessionId } from '@hermes/wire'
 import { busy } from '../model/turn'
 import { helpSections } from '../view/help'
 import type { SwitcherRow } from '../view/overlays'
@@ -28,16 +28,25 @@ async function setConfig(app: App, key: string, value: string): Promise<boolean>
   }
 }
 
-async function modelPicker(app: App): Promise<void> {
+/** main's reasoning ladder for step 3, then its two non-levels. */
+const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+
+/**
+ * The model picker (main's three steps): a provider, one of its models, a reasoning effort; then
+ * `/model <id> --provider <p> [--reasoning <level>] --session|--global`. ^g toggles the scope, Esc
+ * steps back, q closes.
+ */
+async function modelPicker(app: App, scope: 'session' | 'global' = 'session', at?: string): Promise<void> {
   const catalog = await app.backend.client.call('models.list')
   const current = catalog.current
-  const rows = catalog.providers.map(
+  const providers = catalog.providers
+  const rows = providers.map(
     p =>
       `${current?.provider === p.id ? '*' : p.configured ? '●' : '○'} ${p.name} · ${p.configured ? `${p.models.length} model${p.models.length === 1 ? '' : 's'}` : '(no key)'}`,
   )
   const selected = Math.max(
     0,
-    catalog.providers.findIndex(p => p.id === current?.provider),
+    providers.findIndex(p => p.id === (at ?? current?.provider)),
   )
   app.picker = {
     kind: 'model',
@@ -49,9 +58,51 @@ async function modelPicker(app: App): Promise<void> {
       '',
     ],
     rows,
-    values: catalog.providers.map(p => `/model ${p.models[0]?.id ?? ''} --provider ${p.id}`),
+    values: [],
+    actions: providers.map(p => () => modelStep(app, p, app.picker?.scope ?? scope)),
     hint: '↑/↓ select · Enter choose · ^d disconnect · Esc clear/back · q close',
     selected,
+    slots: true,
+    scope,
+  }
+}
+
+function modelStep(app: App, provider: ProviderEntry, scope: 'session' | 'global'): void {
+  const models = provider.models
+  app.picker = {
+    kind: 'model',
+    title: 'Select model (step 2/3)',
+    subtitle: [`${provider.name} · Esc back`, 'type to filter · ↑/↓ select', ''],
+    rows: models.map(m => m.id),
+    values: [],
+    actions: models.map(m => () => effortStep(app, provider, m.id, app.picker?.scope ?? scope)),
+    back: () => modelPicker(app, app.picker?.scope ?? scope, provider.id),
+    hint: '↑/↓ select · Enter next · Esc clear/back · q close',
+    selected: 0,
+    slots: true,
+    scope,
+  }
+}
+
+function effortStep(app: App, provider: ProviderEntry, model: string, scope: 'session' | 'global'): void {
+  const choices = [...EFFORTS, 'none (disable reasoning)', 'Keep current effort']
+  const run = (effort: string | null) => async (): Promise<void> => {
+    const chosen = app.picker?.scope ?? scope
+    app.picker = null
+    const reasoning = effort === null ? '' : ` --reasoning ${effort}`
+    await serverCommand(app, `/model ${model} --provider ${provider.id}${reasoning} --${chosen}`)
+  }
+  app.picker = {
+    kind: 'model',
+    title: 'Reasoning effort (step 3/3)',
+    subtitle: [`${model} · applies with the switch (same scope) · Esc back`],
+    rows: choices,
+    values: [],
+    actions: [...EFFORTS.map(effort => run(effort)), run('none'), run(null)],
+    back: () => modelStep(app, provider, app.picker?.scope ?? scope),
+    hint: '↑/↓ select · Enter switch · Esc back · q close',
+    selected: 0,
+    scope,
   }
 }
 
@@ -121,6 +172,42 @@ async function skillsHub(app: App): Promise<void> {
   }
 }
 
+/** A category's skills; Enter inspects one, Esc goes back to the hub. */
+async function skillList(app: App, category: string, selected: number): Promise<void> {
+  const { skills } = await app.backend.client.call('skills.list')
+  const names = skills.filter(s => s.category === category && s.available).map(s => s.name)
+  app.picker = {
+    kind: 'skill-list',
+    title: category,
+    subtitle: [`${names.length} skill(s)`],
+    rows: names,
+    values: [],
+    actions: names.map((name, i) => () => inspectSkill(app, category, name, i)),
+    back: () => skillsHub(app),
+    hint: '↑/↓ select · Enter open · 1-9,0 quick · Esc back · q close',
+    selected,
+  }
+}
+
+/**
+ * main's inspect view: the skill's name and category, then what the skills hub knows about it
+ * (main asks the remote hub; this build has none to ask, as main offline shows nothing more).
+ */
+function inspectSkill(app: App, category: string, name: string, at: number): void {
+  const back = (): Promise<void> => skillList(app, category, at)
+  app.picker = {
+    kind: 'skill-list',
+    title: name,
+    subtitle: [category],
+    rows: [],
+    values: [],
+    actions: [],
+    back,
+    hint: 'i reinspect · x reinstall · Enter/Esc back · q close',
+    selected: 0,
+  }
+}
+
 const LOCAL: Readonly<Record<string, Handler>> = {
   help: app => {
     app.transcript.note('panel', app.theme.helpHeader, helpSections(app.commands))
@@ -182,17 +269,7 @@ const LOCAL: Readonly<Record<string, Handler>> = {
     }
     const category = /^category (.+)$/.exec(rest)?.[1]
     if (category !== undefined) {
-      const { skills } = await app.backend.client.call('skills.list')
-      const names = skills.filter(s => s.category === category && s.available).map(s => s.name)
-      app.picker = {
-        kind: 'skill-list',
-        title: category,
-        subtitle: [`${names.length} skill(s)`],
-        rows: names,
-        values: names.map(name => `/skills view ${name}`),
-        hint: '↑/↓ select · Enter open · 1-9,0 quick · Esc back · q close',
-        selected: 0,
-      }
+      await skillList(app, category, 0)
       return
     }
     await serverCommand(app, `/skills ${rest}`)
