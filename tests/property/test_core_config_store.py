@@ -130,3 +130,29 @@ def test_an_update_that_changes_nothing_writes_nothing(tmp_path, data):
     store.update(lambda doc: [doc.set((k,), v) for k, v in data.items()])
     after = path.stat()
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+
+
+SAVES = [
+    # (file when A read it, A's edited tree, what B saved since, the file after A's save)
+    ({"model": {"default": "a"}, "agent": {"max_turns": 9}}, {"model": {"default": "b"}, "agent": {"max_turns": 9}},
+     ("agent", "max_turns", 20), {"model": {"default": "b"}, "agent": {"max_turns": 20}}),
+    ({"display": {"skin": "x"}}, {"display": {"skin": "x"}, "tts": {"provider": "edge"}},
+     ("display", "compact", True), {"display": {"skin": "x", "compact": True}, "tts": {"provider": "edge"}}),
+    # The audit's counterexample, on disk: A dropped `model.0`; B's later key elsewhere stays.
+    ({"model": {"model": None, "0": {"model": None}}}, {"model": {"model": None}},
+     ("agent", "x", 1), {"model": {"model": None}, "agent": {"x": 1}}),
+]
+
+
+@pytest.mark.parametrize(("read", "edited", "theirs", "after"), SAVES)
+def test_a_whole_tree_save_keeps_what_another_writer_saved_since(tmp_path, read, edited, theirs, after):
+    """`config migrate` and other whole-tree writers read, work outside the lock, then save: the
+    save lands only A's changes on the file as it is now (CFG-LOST-UPDATE)."""
+    (tmp_path / "config.yaml").write_text(render(read), encoding="utf-8")
+    store = ConfigStore(tmp_path)
+    mine = store.document().data
+    assert mine == read
+    *path, value = theirs
+    ConfigStore(tmp_path).set(tuple(path), value)  # B, another process in real life
+    store.save(mine, edited)
+    assert parse((tmp_path / "config.yaml").read_text(encoding="utf-8")) == after

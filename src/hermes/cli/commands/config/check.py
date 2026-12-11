@@ -204,7 +204,7 @@ def _write(p: Profile, doc: Mapping[str, Any]) -> None:
 
     if p.managed or p.managed_env:
         raise NotBuilt("hermes config migrate (under an administrator's managed settings)")
-    ConfigStore(p.home.path).update(lambda current: current.replace(dict(doc)))
+    ConfigStore(p.home.path).save(p.written, doc)
 
 
 def _unset_settings(p: Profile) -> list[str]:
