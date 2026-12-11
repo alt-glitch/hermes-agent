@@ -28,8 +28,7 @@ def main() -> int:
     parser.add_argument("paths", nargs="*", default=["tests", "plugins"])
     args = parser.parse_args()
 
-    files = sorted({f for p in args.paths for f in ((ROOT / p).rglob("test_*.py") if (ROOT / p).is_dir() else [ROOT / p])},
-                   key=lambda f: -f.stat().st_size)
+    files = sorted({f for p in args.paths for f in (ROOT / p).rglob("test_*.py")}, key=lambda f: -f.stat().st_size)
     shards = [files[i::args.jobs] for i in range(args.jobs)]
     args.homes.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
