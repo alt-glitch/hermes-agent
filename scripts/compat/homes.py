@@ -71,7 +71,7 @@ READ = [  # (argv, allowed exit codes)
     (["webhook", "list"], {0, 1})  # main: 1 when the webhook platform is off,
     (["memory", "status"], {0}),
     (["insights"], {0}),
-    (["logs", "--lines", "5"], {0}),
+    (["logs", "--lines", "5"], {0, 1}),  # main: 1 when the profile has no agent.log yet
 ]
 CONFIG = [(["config", "check"], {0, 1}), (["config", "show"], {0})]
 # Files a read-only command may touch without it counting as a change (caches, logs, locks).
