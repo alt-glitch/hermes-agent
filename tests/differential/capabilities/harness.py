@@ -99,7 +99,9 @@ class Rig:
     `ours_inbound` returns the rewrite's `Inbound` and the file's bytes as its `fetch` gives them.
     `ours_seen` makes the rewrite's adapter read the user's message a `react` case reacts to (the same
     event `main`'s `react` builds its event from). `prepare` puts what an inbound case needs into a
-    stand-in (the file to download); `main_extra` adds to `main`'s case what its hooks need (the event)."""
+    stand-in (the file to download); `main_extra` adds to `main`'s case what its hooks need (the event).
+    An op of the platform's own (`buttons`, a thread) is run by `ours_step` here and by
+    `async def custom(adapter, case)` in `main_setup`."""
 
     platform: str
     cases: Mapping[str, Step]
@@ -114,6 +116,7 @@ class Rig:
     ours_inbound: Callable[[Adapter, Any, Step], Awaitable[tuple[Inbound, bytes]]] | None = None
     ours_seen: Callable[[Adapter, Any], Awaitable[Inbound]] | None = None
     main_extra: Callable[[Step], Mapping[str, Any]] = lambda step: {}
+    ours_step: Callable[[Adapter, Any, Step, Path], Awaitable[dict[str, Any]]] | None = None
 
     def main_case(self, capability: str, standin: Any, files: Path) -> dict[str, Any]:
         step = self.cases[capability]
@@ -164,6 +167,8 @@ async def drive_ours(rig: Rig, adapter: Adapter, standin: Any, step: Step, files
                 got, data = await rig.ours_inbound(adapter, standin, step)
                 return {"inbound": [{"kind": m.kind.value, "mime": m.mime} for m in got.media], "text": got.text,
                         "digest": digest(data)}
+        if rig.ours_step is not None:
+            return await rig.ours_step(adapter, standin, step, files)
         raise AssertionError(f"no such step {step.op}")
     finally:
         await adapter.close()
@@ -220,7 +225,7 @@ async def step(adapter, case):
         media = [{"kind": KINDS.get(event.message_type, event.message_type.value), "mime": mime}
                  for mime in event.media_types]
         return {"inbound": media, "text": event.text, "digest": hashlib.sha256(data).hexdigest()[:16]}
-    raise AssertionError(op)
+    return await custom(adapter, case)
 
 
 async def run(cases):
