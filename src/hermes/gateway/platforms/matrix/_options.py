@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hermes.gateway.platforms.matrix")
 
-MAX_LEN = 15_000            # `main`'s default and ceiling (it counted UTF-8 bytes)
+MAX_LEN = 15_000            # `main`'s default and ceiling, in UTF-8 bytes (`Length.UTF8`)
 MIN_LEN = 500
 MiB = 1024 * 1024
 type Scope = Literal["auto", "room", "thread"]

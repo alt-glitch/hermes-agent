@@ -59,6 +59,10 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         from hermes.cli import table
 
         return _call(table.ROOT.flags["version"], invocation, home, environ, SimpleNamespace(version=True))
+    if invocation.command_word is not None and not invocation.command_path:
+        code = _plugin_command(invocation, home, environ)
+        if code is not None:
+            return code
     from hermes.cli.parser import node, parse
 
     namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ),
@@ -74,6 +78,16 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
     if handler is None:
         return _not_built(what)
     return _call(handler, invocation, home, environ, namespace)
+
+
+def _plugin_command(invocation: Invocation, home: Home, environ: Mapping[str, str]) -> int | None:
+    """`hermes <word>` where *word* is no built-in command: an enabled plugin's `[[cli]]` command, else None
+    (argparse then reports the unknown word as before)."""
+    from hermes.plugins._bind_cli import route
+
+    assert invocation.command_word is not None
+    words = list(invocation.rest)
+    return route(home, environ, invocation.command_word, words[words.index(invocation.command_word) + 1:])
 
 
 def _handler(spec: CommandSpec, namespace: argparse.Namespace) -> tuple[str | None, str]:

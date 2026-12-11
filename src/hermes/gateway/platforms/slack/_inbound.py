@@ -127,7 +127,9 @@ class Reader:
         routing = _mention_text(event) or raw
         mentioned = f"<@{space.bot_user}>" in routing or any(p.search(routing) for p in self.options.mention_patterns)
         thread = self._thread(event, kind, ts)
-        if kind != "im" and not await self._admits(event, channel, team, space, routing, mentioned=mentioned):
+        admitted = True if kind == "im" else await self._admits(event, channel, team, space, routing,
+                                                                 mentioned=mentioned)
+        if admitted is False:
             return None
         _remember(self.channel_team, channel, team)
         probe = self.bang(raw.lstrip())
@@ -147,7 +149,8 @@ class Reader:
                          scope_id=team or None, shared=kind == "mpim", name=await self.chat_name(channel, team, space)),
             sender=Sender(user or None, name, is_bot=is_bot or _declares_bot(event, self.options.api_human_users)),
             message_id=ts, text=text, at=_seconds(ts), media=await self._media(event, space),
-            reply_to=str(event["thread_ts"]) if event.get("thread_ts") and event.get("thread_ts") != ts else None)
+            reply_to=str(event["thread_ts"]) if event.get("thread_ts") and event.get("thread_ts") != ts else None,
+            addressed=admitted is True)
 
     def team(self, event: Mapping[str, Any], body: Mapping[str, Any]) -> str | None:
         """The installed workspace an event belongs to (`authorizations[0]`, then the envelope's
@@ -192,8 +195,10 @@ class Reader:
         return ts if self.options.reply_in_thread and ts else None
 
     async def _admits(self, event: Mapping[str, Any], channel: str, team: str, space: Workspace, routing: str, *,
-                      mentioned: bool) -> bool:
-        """`main`'s channel and group-DM gate."""
+                      mentioned: bool) -> bool | None:
+        """`main`'s channel and group-DM gate. None: an unmentioned reply in a thread this process
+        has not seen the bot in; the gateway admits it when the thread already has a conversation
+        (`PlatformSpec.thread_follows`, `main`'s active-session check, A:4178), which a restart keeps."""
         options = self.options
         if options.allowed_channels and channel not in options.allowed_channels:
             return False
@@ -210,7 +215,9 @@ class Reader:
             return False
         if free or mentioned:
             return True
-        return bool(raw_thread) and await self._follows(channel, raw_thread, team, space, reply=reply)
+        if raw_thread and await self._follows(channel, raw_thread, team, space, reply=reply):
+            return True
+        return None if reply else False
 
     async def _follows(self, channel: str, thread: str, team: str, space: Workspace, *, reply: bool) -> bool:
         """An unmentioned message in a thread the bot is part of."""

@@ -241,6 +241,23 @@ class Commands:
         return "\n".join(lines)
 
 
+_OWN = frozenset({"start", "approve", "always", "cancel", "deny"})   # answered here, beyond the registry's names
+
+
+def is_command(text: str, prefix: str) -> bool:
+    """Whether *text* is a command. With the platform's own `/` every `/word` is one (an unknown one
+    is answered as unknown); where `/` belongs to the client (`!` on Slack and Matrix) only a name
+    the gateway or the shared registry knows is, so `!nice work` reaches the model as `main` let it."""
+    if text.startswith("/"):
+        return True
+    if prefix == "/" or not text.startswith(prefix):
+        return False
+    name = text[len(prefix):].split(" ", 1)[0].split("@", 1)[0].lower().replace("_", "-")
+    if not name:
+        return False
+    return name in _OWN or _registry().resolve(name) is not None or _registry().replacement(name) is not None
+
+
 def _registry() -> Any:
     from hermes.slash import registry
 

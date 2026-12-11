@@ -86,6 +86,10 @@ class Chat:
         raise AssertionError(f"no answer: {self.frames}")
 
 
+def _read(path: Path) -> str:
+    return path.read_text() if path.exists() else ""
+
+
 def _state(root: Path) -> dict[str, Any]:
     return json.loads((root / "gateway_state.json").read_text())
 
@@ -150,6 +154,11 @@ def test_one_process_serves_every_profile_in_its_own_store(root) -> None:
     assert f"  ✓ default          — PID {host.pid}" in status
     listed = hermes(path, "gateway", "list").stdout
     assert all(f"— PID {host.pid}" in line for line in listed.splitlines()[1:]), listed
+    # Each profile's records go to its own logs (`main` routes by record home): work's adapter
+    # connected in profiles/work/logs/gateway.log, not in the root's.
+    _until(lambda: "loopback connected as" in _read(path / "profiles" / "work" / "logs" / "gateway.log"))
+    root_log = _read(path / "logs" / "gateway.log")
+    assert root_log.count("loopback connected as") == 1, root_log
 
 
 def test_a_named_profile_attaches_parks_and_unparks(root) -> None:
@@ -199,7 +208,8 @@ def test_one_bot_token_in_two_profiles_serves_it_once(root, tmp_path: Path) -> N
         with (home / ".env").open("a") as env:
             env.write("TELEGRAM_BOT_TOKEN=123:shared\nTELEGRAM_BASE_URL=http://127.0.0.1:9\n")
     start()
-    log = (path / "logs" / "gateway.log").read_text() + (path / "logs" / "errors.log").read_text()
+    work = path / "profiles" / "work" / "logs"   # the refusal is work's record: it is in work's logs
+    log = _read(work / "gateway.log") + _read(work / "errors.log")
     assert ("Profile 'default' and 'work' both configure telegram with the same credential — refusing to start the "
             "duplicate") in log
     assert _state(path)["platforms"]["work:telegram"]["state"] == "fatal"

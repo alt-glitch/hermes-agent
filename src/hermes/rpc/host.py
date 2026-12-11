@@ -2,7 +2,7 @@
 adapters, so a conversation reached from Telegram and from the desktop is one session with one
 busy owner and one queue (`_live`).
 
-- `start(home, engine=, observer=, platform_of=) -> App`: the server's services and dispatcher.
+- `start(home, engine=, observer=, platform_of=, recover=) -> App`: the server's services and dispatcher.
   `App.services.live` is the live registry (`send`, `interrupt`, `unqueue`, `respond`, `running`);
   `App.services.catalog` reads conversations; *observer* is told every event, typed.
 - `serve_ws(app, host, port, token, ready)`: the WebSocket transport, as a coroutine on the host's

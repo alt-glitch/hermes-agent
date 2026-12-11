@@ -206,7 +206,7 @@ async def _ours(slash: bool, extra: dict[str, Any], event: dict[str, Any]) -> di
     if event.get("user") == "UPEER":   # what `users.info` says of the peer agent (main's stub says the same)
         reader._users[("T1", "UPEER")] = ("UPEER", True)
     inbound = await (reader.slash(event) if slash else reader.message(event, BODY))
-    if inbound is None:
+    if inbound is None or not inbound.addressed:   # unaddressed: the gateway drops it, the thread has no conversation
         return None
     return {"keys": [session_key(inbound.chat, inbound.sender, KeyPolicy(g, t), "default")
                      for g, t in ((True, False), (False, True))], "text": inbound.text}

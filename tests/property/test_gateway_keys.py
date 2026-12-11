@@ -1,32 +1,37 @@
-"""GD-03 (the session key is a lossy colon-join) over `hermes.gateway.keys.session_key`.
+"""GD-03 (the session key is a lossy colon-join) over resolved routes: `Router.route` on a real
+`state.db`.
 
-Invariant: two conversations that differ in any part the key isolates on (platform, chat type,
-workspace, chat, thread, participant, profile) never share a key, whatever characters the ids
-hold. The one collision the stored format forces (a shared group thread `t` against a per-user
-session of a sender whose id is `t`, see `keys.py`) is excluded by drawing thread and user ids from
-disjoint alphabets, as every served platform does.
+Invariants: (1) two chats share a conversation, and a label, exactly when they differ in no part
+the conversation is told apart by (platform, chat type, workspace, chat, thread, participant), whatever
+characters the ids hold; (2) the first chat to ask for a label gets `main`'s raw join unchanged, so
+only a true newcomer ever gets another; (3) a route `main` stored is found under its label, with
+nothing written, by the chat that made it, in any order and next to colliding chats.
 
 Baseline counterexample (`notes/bugclasses/gateway-delivery.md` GD-03): `main` keys a Matrix room
 `!abc:example.org` with sender `@u:example.org` as `agent:main:matrix:group:!abc:example.org:@u:example.org`,
 which is also the key of chat `!abc`, thread `example.org`, sender `@u:example.org` under
-`thread_sessions_per_user`; the `@example` reproduces it.
+`thread_sessions_per_user`; the first `@example` reproduces it. The second is a collision with no `:`
+at all: a shared thread `t` against a per-user session of a sender named `t`.
 
-Byte compatibility with `main` for ids without `:` is checked against `main` itself in
+Broken variant (the origin check skipped, `_routing._same` always true) fails (1):
+`_refs/tmp/gateway/broken/run3/gd03-origin-skipped.txt`. Byte compatibility of the label with
+`main`'s `build_session_key` is checked against `main` itself in
 `tests/differential/test_gateway_keys_vs_main.py`.
 """
 from __future__ import annotations
 
-from hypothesis import example, given
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
+from tests.property.routes_world import assert_told_apart, conversations, router, store_as_main
 
 from hermes.gateway import ChatRef, ChatType, KeyPolicy, Sender, session_key
 
-IDS = st.text(alphabet="ab:%!@.-_1", min_size=1, max_size=6)
-THREADS = st.text(alphabet="xyz:%7", min_size=1, max_size=4)  # disjoint from user ids, as on every platform
+IDS = st.text(alphabet="ab:%!@.#t", min_size=1, max_size=5)
+THREADS = st.text(alphabet="t:a.", min_size=1, max_size=4)   # overlaps user ids on purpose
 
 chats = st.builds(
     ChatRef,
-    platform=st.sampled_from(["telegram", "slack", "matrix", "discord"]),
+    platform=st.sampled_from(["telegram", "slack", "matrix"]),
     chat_id=st.one_of(st.just(""), IDS),
     chat_type=st.sampled_from(list(ChatType)),
     thread_id=st.one_of(st.none(), THREADS),
@@ -37,32 +42,87 @@ chats = st.builds(
 senders = st.builds(Sender, id=st.one_of(st.none(), IDS), id_alt=st.one_of(st.none(), IDS))
 policies = st.builds(KeyPolicy, group_per_user=st.booleans(), thread_per_user=st.booleans())
 profiles = st.sampled_from(["default", "main", "work"])
+pairs = st.lists(st.tuples(chats, senders), min_size=2, max_size=6)
 
 
-def _identity(chat: ChatRef, sender: Sender, policy: KeyPolicy, profile: str) -> tuple[object, ...]:
-    """What the key must distinguish: the parts it keys on, after the same isolation rules."""
-    from hermes.gateway.keys import SCOPED, isolates_sender
-
-    thread = chat.thread_id or (None if chat.is_dm else chat.prospective_thread_id)
+def identity(chat: ChatRef, sender: Sender, policy: KeyPolicy) -> tuple[object, ...]:
+    """What a conversation is told apart by, written from `main`'s rules (gateway/session.py
+    `build_session_key`) independently of `keys.Address`."""
+    dm = chat.chat_type is ChatType.DM
+    thread = chat.thread_id or (None if dm else chat.prospective_thread_id)
     slot = "thread" if thread and not chat.thread_id else chat.chat_type.value
-    participant = (sender.id_alt or sender.id) if isolates_sender(chat, policy) else None
-    scope = chat.scope_id if chat.platform in SCOPED else None
-    namespace = "main" if profile == "default" else profile
-    return (namespace, chat.platform, slot, scope or None, chat.chat_id or None, thread, participant)
+    isolate = not chat.chat_id if dm else (
+        policy.group_per_user and not (thread and not policy.thread_per_user) and not chat.shared)
+    participant = (sender.id_alt or sender.id) if isolate else None
+    scope = chat.scope_id if chat.platform == "slack" else None
+    return (chat.platform, slot, scope or None, chat.chat_id or None, thread, participant or None)
 
 
-@given(chats, senders, policies, profiles, chats, senders, policies, profiles)
-@example(ChatRef("matrix", "!abc:example.org", ChatType.GROUP), Sender("@u:example.org"), KeyPolicy(), "default",
-         ChatRef("matrix", "!abc", ChatType.GROUP, thread_id="example.org"), Sender("@u:example.org"),
-         KeyPolicy(thread_per_user=True), "default")
-def test_distinct_conversations_get_distinct_keys(c1, s1, p1, f1, c2, s2, p2, f2) -> None:
-    if _identity(c1, s1, p1, f1) != _identity(c2, s2, p2, f2):
-        assert session_key(c1, s1, p1, f1) != session_key(c2, s2, p2, f2)
+MATRIX_PAIR = [(ChatRef("matrix", "!abc:example.org", ChatType.GROUP), Sender("@u:example.org")),
+               (ChatRef("matrix", "!abc", ChatType.GROUP, thread_id="example.org"), Sender("@u:example.org"))]
+THREAD_PAIR = [(ChatRef("telegram", "-100", ChatType.GROUP, thread_id="t", shared=True), Sender("u")),
+               (ChatRef("telegram", "-100", ChatType.GROUP), Sender("t"))]
 
 
-@given(chats, senders, policies, profiles)
-def test_every_id_is_one_part(chat, sender, policy, profile) -> None:
-    """No id contributes a `:` of its own, so the parts of a key are the parts it was built from."""
-    key = session_key(chat, sender, policy, profile)
-    present = [part for part in _identity(chat, sender, policy, profile)[3:] if part]
-    assert len(key.split(":")) == 4 + len(present)
+@settings(max_examples=150, deadline=None)
+@given(pairs, policies, profiles)
+@example(MATRIX_PAIR, KeyPolicy(thread_per_user=True), "default")
+@example(THREAD_PAIR, KeyPolicy(), "default")
+def test_distinct_conversations_resolve_apart(chat_list, policy, profile) -> None:
+    resolved = conversations(chat_list, policy, profile)
+    assert_told_apart([identity(c, s, policy) for c, s in chat_list], resolved)
+    claimed: set[str] = set()
+    for (chat, sender), (label, _session) in zip(chat_list, resolved, strict=True):
+        raw = session_key(chat, sender, policy, profile)
+        if raw not in claimed:
+            assert label == raw   # the first chat to ask keeps `main`'s label
+        claimed.add(raw)
+        assert label == raw or label.startswith(raw + "#")
+
+
+@settings(max_examples=100, deadline=None)
+@given(pairs, policies, st.randoms(use_true_random=False))
+@example(MATRIX_PAIR, KeyPolicy(thread_per_user=True), None)
+def test_routes_main_stored_keep_their_label(chat_list, policy, rng) -> None:
+    with router(policy) as routes:
+        owners: dict[str, tuple[ChatRef, Sender]] = {}
+        stored: dict[str, str] = {}
+        for chat, sender in chat_list:
+            key = session_key(chat, sender, policy, "default")
+            if key not in owners:
+                owners[key] = (chat, sender)
+                stored[key] = store_as_main(routes, chat, sender)[1]
+        before = routes.routes.scope(routes.scope)
+        order = list(owners.items())
+        if rng is not None:
+            rng.shuffle(order)
+        for key, (chat, sender) in order:
+            route = routes.route(chat, sender, "2")
+            assert (route.key, route.session, route.created) == (key, stored[key], False)
+        assert routes.routes.scope(routes.scope) == before
+        for chat, sender in chat_list:   # the newcomers next to them are told apart
+            route = routes.route(chat, sender, "3")
+            owner = owners[session_key(chat, sender, policy, "default")]
+            same = identity(*owner, policy) == identity(chat, sender, policy)
+            assert (route.session == stored[session_key(chat, sender, policy, "default")]) == same
+
+
+def test_a_slack_route_from_before_keys_carried_the_workspace_is_adopted_once() -> None:
+    """`main`'s `_adopt_legacy_slack_entry`: a route keyed without the team moves to the scoped key
+    when its origin names the same team (or none, for a DM); a team-less channel route is not
+    taken, and a second workspace cannot take a route the first already moved."""
+    policy = KeyPolicy()
+    with router(policy) as routes:
+        dm = ChatRef("slack", "D1", ChatType.DM)
+        legacy_dm, session_dm = store_as_main(routes, dm, Sender("U1"))       # team-less: `main` before scoping
+        channel = ChatRef("slack", "C1", ChatType.GROUP, thread_id="17.1")
+        legacy_ch, session_ch = store_as_main(routes, channel, Sender("U1"))
+        first = routes.route(ChatRef("slack", "D1", ChatType.DM, scope_id="T1"), Sender("U1"), "2")
+        assert (first.key, first.session, first.created) == ("agent:main:slack:dm:T1:D1", session_dm, False)
+        assert routes.routes.get(routes.scope, legacy_dm) is None              # moved, not copied
+        other = routes.route(ChatRef("slack", "D1", ChatType.DM, scope_id="T2"), Sender("U1"), "3")
+        assert other.created and other.session != session_dm
+        scoped = routes.route(ChatRef("slack", "C1", ChatType.GROUP, thread_id="17.1", scope_id="T1"), Sender("U1"),
+                              "4")
+        assert scoped.created and scoped.session != session_ch                 # a team-less channel stays put
+        assert routes.routes.get(routes.scope, legacy_ch) is not None

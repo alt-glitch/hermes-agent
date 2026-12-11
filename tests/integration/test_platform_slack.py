@@ -66,6 +66,19 @@ def world(tmp_path: Path) -> Iterator[World]:
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         return standin, home, log
 
+    def restart() -> None:
+        """Stop the gateway and start a fresh process on the same home (its memory gone)."""
+        last = procs[-1]
+        last.terminate()
+        last.wait(timeout=20)
+        home = tmp_path / "home"
+        (home / "logs" / "gateway.log").write_text("")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "SLACK_"))}
+        env |= {"HERMES_HOME": str(home), "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), "TZ": "UTC"}
+        procs.append(subprocess.Popen([HERMES, "gateway", "run", "-v"], env=env, cwd=home,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+
+    start.restart = restart  # type: ignore[attr-defined]
     yield start
     for proc in procs:
         proc.terminate()
@@ -137,6 +150,27 @@ def test_a_channel_answers_mentions_in_a_thread_and_follows_it(world: World) -> 
     texts = _user_texts(log)
     assert len(texts) == 2 and texts[0].endswith("what time is it?") and "<@" not in texts[0]
     assert texts[1].endswith("thanks!")
+
+
+def test_a_thread_with_a_conversation_is_followed_after_a_restart(world: World) -> None:
+    """An unmentioned reply in a thread the agent talks in is answered after the gateway restarted
+    and forgot which threads it took part in: the thread's conversation is in the route store
+    (`main`'s active-session check, adapter.py:4178). A reply in a thread without one is ignored."""
+    standin, home, log = world([{"text": "on it"}, {"text": "glad to help"}])
+    _connected(standin, home)
+    root = standin.user_says("plans for the week?", channel="C1", channel_type="channel")
+    standin.user_says(f"<@{BOT_USER}> can you help?", channel="C1", channel_type="channel", thread_ts=root)
+    standin.wait(lambda: standin.sent())
+    world.restart()  # type: ignore[attr-defined]
+    _connected(standin, home)
+    other = standin.user_says("unrelated", channel="C1", channel_type="channel")
+    standin.user_says("not for you", channel="C1", channel_type="channel", thread_ts=other)
+    standin.user_says("thanks!", channel="C1", channel_type="channel", thread_ts=root)
+    standin.wait(lambda: len([m for m in standin.sent() if m["channel"] == "C1"]) >= 3)   # + the shutdown notice
+    time.sleep(1.0)
+    in_channel = [m for m in standin.sent() if m["channel"] == "C1" and not m["text"].startswith("⚠️")]
+    assert [(m.get("thread_ts"), m["text"]) for m in in_channel] == [(root, "on it"), (root, "glad to help")]
+    assert [t.rsplit(" ", 1)[-1] for t in _user_texts(log)] == ["help?", "thanks!"]
 
 
 def test_a_rate_limit_is_waited_out_and_the_answer_arrives_once(world: World) -> None:

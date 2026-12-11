@@ -13,9 +13,9 @@ message lands in.
    `SignalAdapter._handle_envelope` (its attachment download replaced by a fixed path) and the
    rewrite's `_inbound.translate`, each in order through one adapter per configuration: both drop the
    same envelopes, and for the rest give the same text, reply fields and session key under both
-   `group_sessions_per_user` settings. Session keys of group chats differ in one way only, the
-   gateway's percent-escape of the `:` in `group:<id>` (reported to the gateway lead), and are
-   compared after undoing it. Mentions are placed after ASCII text: `main` counts mention offsets in
+   `group_sessions_per_user` settings, byte for byte (`group:<id>` chats included: the gateway keeps
+   `main`'s raw label and tells collisions apart by the stored origin, `_routing.Router.resolve`).
+   Mentions are placed after ASCII text: `main` counts mention offsets in
    code points, Signal in UTF-16 units (the rewrite), which differ only after an astral character.
 
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
@@ -169,9 +169,6 @@ def _envelope(rng: random.Random, index: int) -> dict[str, Any]:
     return envelope | {"dataMessage": data}
 
 
-def _unescaped(key: str) -> str:
-    return key.replace("%3A", ":").replace("%25", "%")
-
 
 @requires_baseline
 def test_envelopes_land_where_main_puts_them() -> None:
@@ -190,8 +187,8 @@ def test_envelopes_land_where_main_puts_them() -> None:
         inbound = translate({"envelope": case["envelope"]}, policy, memory)
         got = None
         if inbound is not None and inbound.addressed:
-            got = {"keys": [_unescaped(session_key(inbound.chat, inbound.sender, KeyPolicy(group_per_user=g),
-                                                   "default")) for g in (True, False)],
+            got = {"keys": [session_key(inbound.chat, inbound.sender, KeyPolicy(group_per_user=g),
+                                                   "default") for g in (True, False)],
                    "text": inbound.text, "reply_to": inbound.reply_to, "reply_text": inbound.reply_text,
                    "own": inbound.reply_own, "files": len(inbound.media)}
         assert got == want, case

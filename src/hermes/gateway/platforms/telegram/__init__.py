@@ -15,6 +15,7 @@ plain text), `editMessageText` ("message is not modified" is success), `sendChat
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import zlib
 from collections.abc import Sequence
@@ -64,9 +65,8 @@ CAPS = AdapterCaps(max_len=4096, length=Length.UTF16, edit=True, delete=True, ty
 
 
 class TelegramAdapter:
-    caps = CAPS
-
-    def __init__(self, bot: Bot, *, require_mention: bool = False) -> None:
+    def __init__(self, bot: Bot, *, require_mention: bool = False, reactions: bool = False) -> None:
+        self.caps = dataclasses.replace(CAPS, reactions=reactions)   # `main`: off unless TELEGRAM_REACTIONS
         self.bot = bot
         self.require_mention = require_mention
         self.me: dict[str, Any] = {}
@@ -305,4 +305,6 @@ def create(settings: PlatformSettings, home: Home) -> TelegramAdapter:
     proxy = settings.env("TELEGRAM_PROXY") or settings.extra.get("proxy_url") or settings.env("HTTPS_PROXY")
     mention = parse_bool(settings.env("TELEGRAM_REQUIRE_MENTION", str(settings.extra.get("require_mention", ""))),
                          default=False)
-    return TelegramAdapter(Bot(token, base, proxy), require_mention=mention)
+    reactions = parse_bool(settings.env("TELEGRAM_REACTIONS", str(settings.extra.get("reactions", ""))),
+                           default=False)
+    return TelegramAdapter(Bot(token, base, proxy), require_mention=mention, reactions=reactions)

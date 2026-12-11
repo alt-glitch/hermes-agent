@@ -31,8 +31,8 @@ from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.gateway._http import Request, Response, Stream, serve
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway._http import Request, Response, Stream, serve_on
+from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
 from hermes.gateway.platforms.line._answers import Answers, State
 from hermes.gateway.platforms.line._inbound import Gate, as_map, chat_of, plain, signed, translate
@@ -82,6 +82,7 @@ def bubble(text: str) -> dict[str, str]:
 
 
 class LineAdapter:
+    listener: Listener | None = None   # set by `create` from the settings (run 3)
     caps = CAPS
 
     def __init__(self, api: Web, data: Web, secret: str, *, host: str | None, port: int, path: str, public: str,
@@ -94,7 +95,7 @@ class LineAdapter:
         self._tokens: dict[str, tuple[str, float]] = {}       # chat -> (reply token, good until)
         self._turns: dict[str, float | None] = {}             # chat -> when its turn first showed typing
         self._media: dict[str, tuple[Path, float]] = {}
-        self._server: asyncio.Server | None = None
+        self._server: Bound | None = None
         self._sink: Sink | None = None
         self._closed = asyncio.Event()
 
@@ -110,7 +111,8 @@ class LineAdapter:
         info = reply.json() if reply.ok and isinstance(reply.json(), dict) else {}
         self.bot = str(info.get("userId") or "") or None
         if self._server is None:
-            self._server = await serve(self._handle, self.host or "", self.port)   # "": every interface
+            # "": every interface
+            self._server = await serve_on(self.listener, self._handle, self.host or "", self.port)
             log.info("LINE: webhook listening on %s:%s%s%s", self.host or "* (all interfaces, IPv4+IPv6)", self.port,
                      self.path, f" (public: {self.public})" if self.public else "")
         return Identity(self.bot or "line", str(info.get("displayName") or "") or None)
@@ -413,10 +415,12 @@ def create(settings: PlatformSettings, home: Home) -> LineAdapter:
         ("delivered", "LINE_DELIVERED_TEXT", "delivered_text"), ("expired", "LINE_EXPIRED_TEXT", "expired_text"))}
     bearer = {"Authorization": f"Bearer {token}"}
     roots = tuple({Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve(), Path(home.path).resolve()})
-    return LineAdapter(
+    adapter = LineAdapter(
         Web(str(settings.extra.get("api_base_url") or "https://api.line.me"), headers=bearer, timeout=15.0),
         Web(str(settings.extra.get("data_base_url") or "https://api-data.line.me"), headers=bearer, timeout=30.0),
         secret, host=_setting(settings, "LINE_HOST", "host") or None, port=port,
         path=str(settings.extra.get("webhook_path") or "/line/webhook"),
         public=_setting(settings, "LINE_PUBLIC_URL", "public_url"), gate=gate,
         threshold=threshold, texts=texts, roots=roots)
+    adapter.listener = settings.listener
+    return adapter

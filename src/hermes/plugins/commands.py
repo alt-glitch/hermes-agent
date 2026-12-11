@@ -1,0 +1,325 @@
+"""`hermes plugins ...`: the command surface (help pages in `contracts/cli/hermes__plugins*.txt`).
+
+Wording follows `main`'s where the command means the same thing under API 1 (`hermes_cli/plugins_cmd*.py`);
+commands built on `main`'s old contract (update feeds, idle tasks, packs, adopt) say what replaced them.
+Install, update, validate and doctor are in `_cmd_install`.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from typing import TYPE_CHECKING, Any
+
+from hermes.plugins._cmd_install import (
+    check_updates,
+    doctor,
+    install,
+    update,
+    validate,
+)
+
+if TYPE_CHECKING:
+    from hermes.cli.context import Context
+    from hermes.plugins._host import Entry, Plugins
+
+__all__ = [
+    "adopt", "auto_update", "browse", "capabilities", "check_updates", "config", "disable", "doctor", "enable",
+    "idle_tasks", "install", "interactive", "list_", "pack", "remove", "search", "show", "trust_update_url",
+    "update", "validate",
+]
+
+GATEWAY_HINT = ("No running gateway answered. If one is running, restart it for this to take effect:\n"
+                "  hermes gateway restart")
+
+
+def unknown(name: str) -> str:
+    return (f"No plugin named '{name}'. Run `hermes plugins list` to see the exact names. To add one: "
+            "`hermes plugins install <owner/repo>`.")
+
+
+def _open(ctx: Context) -> Plugins:
+    from pathlib import Path
+
+    from hermes.plugins._host import Plugins
+
+    return Plugins.open(ctx.home, ctx.environ, cwd=Path.cwd())
+
+
+def _source(entry: Entry) -> str:
+    record = entry.record
+    if entry.origin.value == "project":
+        return "project"
+    if record is None:
+        return "user"
+    if record.catalog is not None:
+        return f"catalog:{record.catalog.tier}@{record.revision[:8]}"
+    if record.source.startswith(("https://", "file://")):
+        return f"git{' pinned' if record.pinned else ''}@{record.revision[:8]}"
+    return "path"
+
+
+def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
+    rows = []
+    for entry in plugins.entries:
+        if getattr(args, "enabled", False) and entry.state.value != "enabled":
+            continue
+        manifest = entry.manifest
+        rows.append({"name": entry.id, "status": entry.state.value,
+                     "version": manifest.version if manifest else "", "description":
+                     manifest.description if manifest else "; ".join(entry.problems), "source": _source(entry)})
+    return rows
+
+
+def list_(ctx: Context) -> int:
+    from hermes.cli.commands._skills_table import console_width, table
+
+    plugins = _open(ctx)
+    args = ctx.args
+    if not plugins.entries:
+        print("No plugins installed.\nInstall with: hermes plugins install owner/repo")
+        return 0
+    rows = _rows(plugins, args)
+    if getattr(args, "json", False):
+        print(json.dumps(rows, indent=2))
+        return 0
+    if getattr(args, "plain", False):
+        for row in rows:
+            print(f"{row['status']:12} {row['source']:8} {row['version']:8} {row['name']}")
+        return 0
+    if not rows:
+        print("No plugins matched the selected filters.")
+        return 0
+    lines = table("Plugins", ("Name", "Status", "Version", "Description", "Source"),
+                  [(r["name"], r["status"], r["version"], r["description"], r["source"]) for r in rows],
+                  console_width(ctx.environ))
+    print("\n" + "\n".join(lines) + "\n")
+    print("Compact view: hermes plugins list --plain\nEnable/disable: hermes plugins enable/disable <name>\n"
+          "Plugins are opt-in by default — only 'enabled' plugins load.")
+    return 0
+
+
+def show(ctx: Context) -> int:
+    from hermes.plugins import _catalog
+
+    name = ctx.args.name
+    entry = _open(ctx).entry(name)
+    if entry is None:
+        catalogued = _catalog.find(name)
+        if catalogued is None:
+            print(unknown(name))
+            return 1
+        return _show_catalog(catalogued)
+    manifest = entry.manifest
+    print()
+    print(entry.id + (f" v{manifest.version}" if manifest else ""))
+    if manifest and manifest.description:
+        print(manifest.description)
+    print(f"Status: {entry.state.value}")
+    print(f"Source: {_source(entry)}")
+    print(f"Path: {entry.path}")
+    for problem in entry.problems:
+        print(f"Problem: {problem}")
+    if manifest is not None:
+        print(f"Plugin API: {manifest.api}")
+        offers = manifest.contributions()
+        print("Contributes: " + (", ".join(f"{n} {kind}" for kind, n in offers.items()) if offers else "(nothing)"))
+        if manifest.tools:
+            print("Tools: " + ", ".join(t.name for t in manifest.tools))
+        if manifest.secrets:
+            print("Secrets: " + ", ".join(s.name for s in manifest.secrets))
+        if manifest.settings:
+            print(f"Settings: {len(manifest.settings)} — see them with hermes plugins config {entry.id}")
+        print("Runs in: the Hermes process (plugins run with your permissions)")
+    print()
+    return 0
+
+
+def _show_catalog(entry: Any) -> int:
+    print(f"{entry.name} [{entry.tier}]" + (f" — {entry.title}" if entry.title else ""))
+    print(entry.description)
+    print(f"Repo: {entry.repo}" + (f"  Subdir: {entry.subdir}" if entry.subdir else ""))
+    print(f"Pinned SHA: {entry.sha}")
+    if entry.version:
+        print(f"Version: {entry.version}")
+    if entry.tools:
+        print("Tools: " + ", ".join(entry.tools))
+    print(f"Install: hermes plugins install {entry.name}")
+    return 0
+
+
+def enable(ctx: Context) -> int:
+    from hermes.plugins._ops import PluginOpError
+    from hermes.plugins._ops import enable as turn_on
+
+    name = ctx.args.name
+    entry = _open(ctx).entry(name)
+    if entry is None:
+        print(unknown(name))
+        return 1
+    if getattr(ctx.args, "allow_tool_override", False):
+        print("Note: plugin API 1 has no tool overrides; a plugin's tools never replace built-in ones.")
+    if entry.state.value == "enabled":
+        print(f"Plugin '{name}' is already enabled.")
+        return 0
+    try:
+        turn_on(ctx.home, name)
+    except PluginOpError as error:
+        print(f"Error: {error}")
+        return 1
+    print(f"✓ Plugin {name} enabled.")
+    return 0
+
+
+def disable(ctx: Context) -> int:
+    from hermes.plugins._ops import disable as turn_off
+
+    name = ctx.args.name
+    entry = _open(ctx).entry(name)
+    if entry is None:
+        print(unknown(name))
+        return 1
+    if entry.state.value == "disabled":
+        print(f"Plugin '{name}' is already disabled.")
+        return 0
+    turn_off(ctx.home, name)
+    print(f"⊘ Plugin {name} disabled.")
+    print(GATEWAY_HINT)
+    return 0
+
+
+def remove(ctx: Context) -> int:
+    from hermes.plugins._discover import plugins_root
+    from hermes.plugins._ops import PluginOpError
+    from hermes.plugins._ops import remove as delete
+
+    name = ctx.args.name
+    try:
+        delete(ctx.home, name)
+    except PluginOpError:
+        print(unknown(name))
+        return 1
+    print()
+    print(f"✗ Plugin {name} removed from {plugins_root(ctx.home)}")
+    print(f"Its settings and its data folder ({ctx.home.path / 'plugin-data' / name}) are kept.")
+    print()
+    return 0
+
+
+def search(ctx: Context) -> int:
+    from hermes.plugins import _catalog
+
+    found = _catalog.search(getattr(ctx.args, "term", "") or "")
+    if getattr(ctx.args, "json", False):
+        print(json.dumps([{"name": e.name, "tier": e.tier, "category": e.category, "description": e.description,
+                           "version": e.version, "sha": e.sha, "tools": list(e.tools)} for e in found], indent=2))
+        return 0
+    return _catalog_table(ctx, found)
+
+
+def browse(ctx: Context) -> int:
+    from hermes.plugins import _catalog
+
+    return _catalog_table(ctx, list(_catalog.entries()))
+
+
+def _catalog_table(ctx: Context, found: list[Any]) -> int:
+    from hermes.cli.commands._skills_table import console_width, table
+
+    if not found:
+        print("No catalog entries matched.")
+        return 0
+    rows = [(e.name, e.category, e.tier, e.description, f"{e.version} @ {e.sha[:8]}" if e.version else e.sha[:8],
+             f"{len(e.tools)} tools" if e.tools else "") for e in found]
+    print("\n".join(table("Plugin catalog", ("Name", "Category", "Tier", "Description", "Pin", "Provides"), rows,
+                          console_width(ctx.environ))))
+    print(f"\n{len(found)} entries. Install one with: hermes plugins install <name>")
+    return 0
+
+
+def config(ctx: Context) -> int:
+    from hermes.plugins._handle import secret_setting_env
+
+    plugins = _open(ctx)
+    name = ctx.args.name
+    entry = plugins.entry(name)
+    if entry is None or entry.manifest is None:
+        print(unknown(name))
+        return 1
+    manifest = entry.manifest
+    if not manifest.settings and not manifest.secrets:
+        print(f"{name} declares no settings.")
+        return 0
+    values = plugins.activation(name).handle.settings if entry.usable else {}
+    print(f"{name} settings (config.yaml: plugins.entries.{name}.settings):")
+    for setting in manifest.settings:
+        shown = "(set in .env)" if setting.type == "secret" else json.dumps(values.get(setting.key, setting.default))
+        where = f" [{secret_setting_env(name, setting)}]" if setting.type == "secret" else (
+            f" [env {setting.env}]" if setting.env else "")
+        print(f"  {setting.key} ({setting.type}) = {shown}{where}")
+        if setting.description:
+            print(f"      {setting.description}")
+    for secret in manifest.secrets:
+        print(f"  secret {secret.name}" + (f": {secret.description}" if secret.description else ""))
+    if not sys.stdin.isatty():
+        return 0
+    print("Change a setting with: hermes config set plugins.entries.<plugin>.settings.<key> <value>")
+    return 0
+
+
+def capabilities(ctx: Context) -> int:
+    plugins = _open(ctx)
+    name = getattr(ctx.args, "name", None)
+    entries = [e for e in plugins.entries if e.manifest is not None and (name is None or e.id == name)]
+    if name is not None and not entries:
+        print(unknown(name))
+        return 1
+    if not entries:
+        print("No plugins declare or hold capabilities.")
+        return 0
+    print("Under plugin API 1 a plugin's capabilities are what its plugin.toml declares (there is nothing "
+          "separate to grant):")
+    for entry in entries:
+        assert entry.manifest is not None
+        offers = entry.manifest.contributions()
+        print(f"  {entry.id}: " + (", ".join(f"{n} {kind}" for kind, n in offers.items()) or "nothing"))
+    return 0
+
+
+def idle_tasks(ctx: Context) -> int:
+    print("No plugin idle tasks have been seeded in this profile.")
+    return 0
+
+
+def auto_update(ctx: Context) -> int:
+    state = getattr(ctx.args, "state", None)
+    if state is not None:
+        print("Unattended plugin updates are not part of this build; update with: hermes plugins update")
+        return 1
+    print("Plugin auto-update: off (update plugins with `hermes plugins update`)")
+    return 0
+
+
+def adopt(ctx: Context) -> int:
+    print(f"Not needed: a plugin directory you placed yourself is listed as installed by hand. To have Hermes "
+          f"track where it came from, reinstall it: hermes plugins install <source> --force "
+          f"(plugin {ctx.args.name} keeps its settings and data).")
+    return 1
+
+
+def trust_update_url(ctx: Context) -> int:
+    print("Plugin API 1 has no self-hosted update feeds; `hermes plugins update` fetches from where the plugin "
+          "was installed.")
+    return 1
+
+
+def pack(ctx: Context) -> int:
+    print("Plugin packs are not part of this build.")
+    return 1
+
+
+def interactive(ctx: Context) -> int:
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("Interactive mode requires a terminal.")
+        return 1
+    return list_(ctx)

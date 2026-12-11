@@ -6,8 +6,7 @@ text and files, in which conversation, and where a reply is sent.
    absolute paths with and without a files folder) go through `main`'s `SimplexAdapter._handle_chat_item`
    (its text batching and dispatch captured) and the rewrite's `translate`. Both drop the same items;
    for the rest they give the same text, file path and MIME type, and the same session key under both
-   `group_sessions_per_user` settings. Group keys differ in one way only, the gateway's percent-escape
-   of the `:` in `group:<id>` (as for Signal), and are compared after undoing it. An unstarted
+   `group_sessions_per_user` settings, byte for byte (group keys included). An unstarted
    transfer: `main` parks the item until the file lands (nothing delivered yet), the rewrite delivers it
    at once with a file that `fetch` receives; that case is checked to be exactly the parked ones.
 2. Addressing: `main`'s `_send_cmd` and the rewrite's `send_command` write the same command.
@@ -95,9 +94,6 @@ def _item(rng: random.Random, index: int) -> dict[str, Any]:
     return {"chatInfo": info, "chatItem": data}
 
 
-def _unescaped(key: str) -> str:
-    return key.replace("%3A", ":").replace("%25", "%")
-
 
 @requires_baseline
 def test_items_land_where_main_puts_them() -> None:
@@ -114,8 +110,8 @@ def test_items_land_where_main_puts_them() -> None:
         got = None
         if inbound is not None:
             refs = [json.loads(m.ref)["path"] for m in inbound.media]
-            got = {"keys": [_unescaped(session_key(inbound.chat, inbound.sender, KeyPolicy(group_per_user=g),
-                                                   "default")) for g in (True, False)],
+            got = {"keys": [session_key(inbound.chat, inbound.sender, KeyPolicy(group_per_user=g),
+                                                   "default") for g in (True, False)],
                    "text": inbound.text, "paths": refs, "types": [m.mime for m in inbound.media]}
         assert got == want, case
         taken += got is not None
