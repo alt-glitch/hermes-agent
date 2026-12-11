@@ -28,7 +28,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from tests.e2e import fake_provider
 
-from hermes.agent import Compacted, CompactionStarted, Event, Session, SessionOptions, UsageReported
+from hermes.agent import Compacted, CompactionStarted, Event, Session, SessionOptions, ToolStarted, UsageReported
 from hermes.agent.compaction import rough_rows
 from hermes.core.home import Home
 
@@ -42,17 +42,24 @@ ROUND = st.builds(lambda calls: {"tool_calls": calls},
 # The provider refusing a request as too long for its window: compaction, then the same request again.
 OVERFLOW = {"status": 400, "error": "This model's maximum context length is 8192 tokens. However, your messages "
                                     "resulted in 9000 tokens."}
-STEP = st.builds(lambda refused, step: [OVERFLOW, step] if refused else [step], st.booleans(), ROUND)
-TURN = st.builds(lambda steps: [s for step in steps for s in step] + [{"text": "done"}], st.lists(STEP, max_size=3))
-CONFIG = "compression:\n  threshold_tokens: 7000\n"
+# A round may carry a steer: the user's text sent while its tools run, delivered after their results.
+STEP = st.builds(lambda refused, step, steer: [*([OVERFLOW] if refused else []), {**step, **steer}],
+                 st.booleans(), ROUND, st.sampled_from([{}, {}, {"steer": True}]))
+# The answer may be refused too: an overflow on a turn's first call when it has no rounds.
+TURN = st.builds(lambda steps, refused: [s for step in steps for s in step] + [OVERFLOW] * refused + [{"text": "done"}],
+                 st.lists(STEP, max_size=4), st.booleans())
+# No background review: its fork would take the scripted replies once enough requests make it due.
+CONFIG = "compression:\n  threshold_tokens: 7000\nauxiliary:\n  background_review:\n    enabled: false\n"
 SETTINGS = settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 
 
-def reads(*files: str) -> dict:
-    return {"tool_calls": [{"name": "read_file", "arguments": {"path": f"f{name}.txt"}} for name in files]}
+def reads(*files: str, steer: bool = False) -> dict:
+    return {"tool_calls": [{"name": "read_file", "arguments": {"path": f"f{name}.txt"}} for name in files],
+            **({"steer": True} if steer else {})}
 
 
 DONE = {"text": "done"}
+END = "--- END OF CONTEXT SUMMARY"
 # Found against a planner whose boundaries stay inside a tool group (`_plan.forward` and
 # `_plan.backward` returning the index as is): the head kept `call_1_0` of a two-call round and the
 # window took the other result, so the call row was cut down to one call.
@@ -76,6 +83,21 @@ GROW = [[reads("9000-0", "9000-1"), DONE], [reads("9000-2"), DONE], [DONE]]
 # (`_guard.Gauge` neither waiting nor deferring): the overflow's compaction was followed at once by
 # a second one for the retried request, before any reading.
 REFIRE = [[DONE], [reads("2500-0"), DONE], [DONE], [OVERFLOW, reads("40-0"), DONE]]
+# The neighbours of TWICE the first generator never drew. The first two lost the request before the fix:
+# three compactions in one turn (the request restated by the second must be restated again by the third),
+THRICE = [[DONE], [reads("2500-0"), DONE],
+          [reads("9000-0", "9000-1"), OVERFLOW, reads("9000-2"), OVERFLOW, reads("9000-3"), OVERFLOW, reads("40-0"),
+           DONE]]
+# a steer delivered after the round the overflow's compaction summarises (the steer is not the request; both stay),
+STEERED = [[DONE], [reads("2500-0"), DONE], [reads("9000-0", "9000-1", steer=True), OVERFLOW, reads("40-0"), DONE]]
+# Found by the widened generator: a turn fails at an overflow, the next one is summarised onto an assistant
+# summary row with a steer after its round: the request was restated onto that assistant row (no request).
+STEERED_LATE = [[DONE], [reads("2500-0"), OVERFLOW, reads("40-0"), reads("40-0", steer=True), OVERFLOW, DONE], [DONE]]
+# An overflow on a turn's first call that fails it (compaction refused): its unanswered request is later
+# merged onto a summary that the next turn's request follows (found by the widened generator against an
+# oracle that took that summary for a row compaction made next to a row of its own role).
+FAILED_FIRST = [[reads("40-0"), reads("40-0"), reads("40-0"), DONE], [DONE],
+                [OVERFLOW, reads("9000-0", "9000-1"), DONE], [OVERFLOW, reads("40-0"), DONE], [DONE]]
 
 
 def scratch(factory) -> Path:
@@ -95,10 +117,22 @@ def converse(tmp: Path, turns: list[list[dict]], aux_text: str = "## Goal\nRead 
     for n in SIZES:
         for k in range(COPIES):
             (work / f"f{n}-{k}.txt").write_text((f"word{k} " * 15 + "\n") * (n // 80 + 1))
-    steps = [step for turn in turns for step in turn]
+    steps = [{k: v for k, v in step.items() if k != "steer"} for turn in turns for step in turn]
+    # The rounds in the order the provider serves them, and the steer each one carries.
+    steers = [f"steer {n}: also note the sizes" if step.get("steer") else None
+              for n, step in enumerate(s for turn in turns for s in turn if "tool_calls" in s)]
     server = fake_provider.serve(steps, log, aux_text, measured=True, prefix_tokens=1_000)
     events: list[tuple[Event, int]] = []
     texts = [f"turn {n}: read what you need" for n in range(len(turns))]
+    rounds: list[str] = []
+
+    def on_event(session: Session, event: Event) -> None:
+        events.append((event, rough_rows(session.transcript.messages)))
+        if isinstance(event, ToolStarted) and (batch := event.call.id.rsplit("_", 1)[0]) not in rounds:
+            rounds.append(batch)
+            if len(rounds) <= len(steers) and (steer := steers[len(rounds) - 1]):
+                session.steer(steer)
+
     try:
         (home_dir / "config.yaml").write_text(
             "model:\n  provider: custom\n  default: fake-model\n"
@@ -106,7 +140,7 @@ def converse(tmp: Path, turns: list[list[dict]], aux_text: str = "## Goal\nRead 
         environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp), "HERMES_HOME": str(home_dir), "TZ": "UTC"}
         with Session.open(Home.at(home_dir), environ=environ, cwd=work, options=SessionOptions(source="cli")) as s:
             for text in texts:
-                s.run_turn(text, lambda e: events.append((e, rough_rows(s.transcript.messages))))
+                s.run_turn(text, lambda e: on_event(s, e))
     finally:
         server.shutdown()
         server.server_close()
@@ -136,18 +170,28 @@ def assert_valid(rows: list[dict], request: str) -> None:
         # A failed turn leaves its request unanswered, so two user requests may meet; that is the
         # loop's doing. A summary never meets a row of its own role, nor a reply another reply.
         assert before["role"] == "user" and not (made(before) or made(after)), [r["role"] for r in rows]
-    assert any(r["role"] == "user" and str(r["content"]).endswith(request) for r in rows), "the request is gone"
+    # After a summary's end marker: the summary itself quotes earlier requests, which does not count.
+    assert any(r["role"] == "user" and request in str(r["content"]).rsplit(END, 1)[-1] for r in rows), \
+        "the request is gone"
 
 
 def made(row: dict) -> bool:
-    """A row compaction wrote: a summary, or a request restated after one."""
-    return str(row.get("content")).lstrip().startswith(("[CONTEXT COMPACTION", "[PRIOR CONTEXT", "[STILL IN PROGRESS"))
+    """A row compaction wrote: a summary, or a request restated after one. A summary that carries a
+    request after its end marker stands where that request stood (its neighbours are the request's)."""
+    text = str(row.get("content"))
+    if END in text and text.rsplit(END, 1)[1].strip():
+        return False
+    return text.lstrip().startswith(("[CONTEXT COMPACTION", "[PRIOR CONTEXT", "[STILL IN PROGRESS"))
 
 
 @SETTINGS
 @given(turns=st.lists(TURN, min_size=2, max_size=5))
 @example(turns=SPLIT)
 @example(turns=TWICE)
+@example(turns=THRICE)
+@example(turns=STEERED)
+@example(turns=STEERED_LATE)
+@example(turns=FAILED_FIRST)
 def test_ac10_every_request_stays_valid_through_compaction(tmp_path_factory, turns: list[list[dict]]) -> None:
     bodies, _events, texts = converse(scratch(tmp_path_factory), turns)
     agent = [b for b in bodies if b.get("tools")]

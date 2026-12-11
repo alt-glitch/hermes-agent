@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from hermes.agent.compaction._policy import request_tokens, rough_rows
+from hermes.agent.compaction._policy import CompactionPolicy, request_tokens, rough_rows
 
 _BACKOFF = 300.0                       # seconds a structural no-op holds automatic compaction
 _RECOVERY = 300.0                      # seconds the breaker blocks before one probe is allowed
@@ -30,13 +30,20 @@ class Gauge:
     awaiting: bool = False             # compacted since the last reading
 
     def reading(self, system: str, rows: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]],
-                threshold: int) -> int | None:
-        """The tokens a request would carry, or None when the decision must wait for a reading."""
+                policy: CompactionPolicy, *, turn_start: bool = False) -> int | None:
+        """The tokens a request would carry, or None when the decision must wait for a reading.
+        Without a reading, `main` prices the request it is about to send; at a turn's start it
+        also prices the rows it holds, once there are more than its protected ones (or they alone
+        reach the trigger), and compacts when either figure is over."""
         if self.awaiting:
             return None
+        cost, threshold = policy.image_cost, policy.threshold
         if self.tokens and self.rows <= len(rows):
-            return self.tokens + rough_rows(rows[self.rows:])
-        estimate = request_tokens(system, rows, tools)
+            return self.tokens + rough_rows(rows, cost, start=self.rows)
+        estimate = request_tokens(system, rows, tools, cost, sent=True)
+        if turn_start and (len(rows) > policy.protect_first_n + policy.protect_last_n + 1
+                           or rough_rows(rows, cost) >= threshold):
+            estimate = max(estimate, request_tokens(system, rows, tools, cost))
         return None if estimate >= threshold and self.last_prompt < threshold else estimate
 
     def observe(self, prompt: int, completion: int, rows: int) -> None:

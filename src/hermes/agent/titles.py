@@ -19,6 +19,7 @@ type Source = Literal["derived", "llm"]
 MAX_INPUT_CHARS = 1000
 MAX_DERIVED_CHARS = 48
 MAX_TOKENS = 512
+TIMEOUT = 30.0                         # `auxiliary.title_generation`'s default timeout, seconds
 _MAX_WORDS = 12
 _MAX_CJK = 20
 _MAX_UNPUNCTUATED_CJK = 40

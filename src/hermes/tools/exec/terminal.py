@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from hermes.core.paths import expand_user
@@ -22,7 +23,7 @@ from hermes.tools.exec._processes import Launch
 from hermes.tools.exec.backends._base import BackendDegraded, BackendError, BackendMissing
 from hermes.tools.exec.policy import PolicyError, TerminalPolicy, policy
 from hermes.tools.files.paths import dumps, error
-from hermes.tools.types import ToolContext
+from hermes.tools.types import Mutation, ToolContext
 
 _WORKDIR_SAFE = frozenset("/\\:_-.~ +@=,")
 SILENT_HINT = (
@@ -136,6 +137,13 @@ def _workdir_refusal(workdir: str | None) -> str | None:
     return None
 
 
+def _before(ctx: ToolContext, command: str, cwd: str) -> None:
+    """The conversation's watch (checkpoints) sees every command before it runs, where it would run;
+    the watch decides which commands change files."""
+    if ctx.mutations is not None:
+        ctx.mutations.before(Mutation("terminal", Path(cwd), command))
+
+
 def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
     request = _parse(args)
     if isinstance(request, str):
@@ -168,6 +176,7 @@ def terminal(args: Mapping[str, Any], ctx: ToolContext) -> str:
     if request.workdir and env.backend.caps.host_files and not _usable(cwd):
         return _error_json(f"workdir {request.workdir} does not exist or is not accessible; the command did not run. "
                            "Create it first or pass an existing directory.", exit_code=126, status="error")
+    _before(ctx, request.command, cwd)
     try:
         if request.background:
             return _background(ctx, env, request, cwd, fallback, auto=auto, promoted=promoted)

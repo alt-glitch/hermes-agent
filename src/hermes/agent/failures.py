@@ -68,6 +68,32 @@ def truncated(route: Route, *, partial: bool) -> str:
     return closed(_format(_copy()["site"]["truncated"], {"model": route.model}), partial)
 
 
+# `main`'s parameterised exit reasons ("max_iterations_reached(3/3)"), matched by prefix.
+_PREFIXED = ("interrupted_during_api_call", "max_iterations_reached", "error_near_max_iterations",
+             "repeated_outer_errors")
+_SENTENCE_END = frozenset(".!?\u3002\uff01\uff1f`)")  # and the full-width stop, exclamation and question marks
+
+
+def explained(text: str, exit_reason: str, model: str) -> str:
+    """`main`'s turn-completion explainer: a reply that is empty, or a short fragment (24 characters
+    at most, no closing punctuation) of a turn that did not end in a text response, gets one line
+    saying why (the fragment kept above it). Any other reply, and an unknown reason, is unchanged."""
+    stripped = text.strip()
+    empty = stripped in ("", "(empty)")
+    fragment = (not empty and not exit_reason.startswith("text_response")
+                and exit_reason != "fallback_prior_turn_content" and len(stripped) <= 24
+                and stripped[-1:] not in _SENTENCE_END)
+    if not (empty or fragment or exit_reason == "partial_stream_recovery") or not exit_reason \
+            or exit_reason.startswith("text_response"):
+        return text
+    copy = _copy()["explainer"]
+    key = exit_reason if exit_reason in copy else next((p for p in _PREFIXED if exit_reason.startswith(p)), None)
+    if key is None or key in ("prefix", "the_model"):
+        return text
+    line = copy["prefix"] + _format(copy[key], {"model": model or copy["the_model"]})
+    return line if empty else f"{stripped}\n\n{line}"
+
+
 def closed(text: str, partial: bool) -> str:
     """*text* followed by the boundary notice of a turn that did not complete."""
     notice = _copy()["notice"]["partial" if partial else "failed"]

@@ -3,6 +3,7 @@ surface and the system prompt (`pin`), and the sink that stores each transcript 
 from __future__ import annotations
 
 import logging
+import math
 import time
 import uuid
 from collections.abc import Callable, Mapping
@@ -11,20 +12,24 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent._images import durable
 from hermes.agent._turn import Limits
+from hermes.agent.memory import Memory
+from hermes.agent.memory import exposed as memory_exposed
 from hermes.agent.prompt.build import Extras
 from hermes.agent.prompt.build import build as build_prompt
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
-from hermes.agent.prompt.types import PromptInputs
+from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
 from hermes.agent.transcript import RowMeta
 from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.home import Home
-from hermes.core.scalars import parse_bool, parse_int
+from hermes.core.scalars import parse_bool, parse_float, parse_int
 from hermes.model import (
+    ApiMode,
     AuthSnapshot,
     AuthStore,
     Caller,
@@ -70,6 +75,7 @@ class Setup:
     store: SessionStore
     packages: Provisioner
     options: SessionOptions
+    memory: Memory | None = None       # the external memory provider, where it may join (`hermes.agent.memory`)
     plugins: Plugins | None = None     # the profile's plugins (`hermes.plugins`); None when it has none
 
 
@@ -93,8 +99,12 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         config = Config(effective({}, lookup=environ.get), {})
     else:
         config = ConfigStore(home.path).load(lookup=environ.get)
-    route = _route(config, options, environ, AuthStore.at(home.path).read())
-    return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options,
+    route = (options.child.route if options.child is not None and options.child.route is not None
+             else _route(config, options, environ, AuthStore.at(home.path).read()))
+    memory = None
+    if options.memory is not None and options.child is None and options.memory.is_available():
+        memory = Memory(options.memory, "")
+    return Setup(home, environ, config, route, SessionStore(open_state(home.path)), packages, options, memory,
                  _plugins(home, environ, options))
 
 
@@ -124,10 +134,11 @@ def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], 
     return resolve(_route_request(config, options), environ, auth=auth)
 
 
-def title(setup: Setup, text: str) -> tuple[str, Source] | None:
+def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, Source] | None:
     """`main`'s model title for *text*: one request to the `title_generation` side route, thinking
-    off, no tools; None when titling is switched off or the reply is not a title. Raises
-    `ModelError` and `RouteError` (a host logs them: the derived title stays)."""
+    off, no tools, its JSON schema, 512 tokens, the task's 30 s, streamed only where `main`'s side
+    client streams (Messages, Responses); None when titling is switched off or the reply is not a
+    title. Raises `ModelError` and `RouteError` (a host logs them: the derived title stays)."""
     from hermes.agent import titles
 
     section = config_section(setup.config, "auxiliary", "title_generation")
@@ -137,9 +148,10 @@ def title(setup: Setup, text: str) -> tuple[str, Source] | None:
     aux = replace(auxiliary_request(setup.config.data, "title_generation", main), reasoning=parse_reasoning("none"))
     route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read())
     language = str(section.get("language") or "").strip()
-    request = ChatRequest(titles.messages(text, language), (), max_tokens=titles.MAX_TOKENS,
-                          extra_body={"response_format": titles.RESPONSE_FORMAT})
-    reply = complete(route, request, setup.environ)
+    timeout = parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0)
+    request = ChatRequest(titles.messages(text, language), (), session_id=session_id, max_tokens=titles.MAX_TOKENS,
+                          timeout=timeout, response_format=titles.RESPONSE_FORMAT)
+    reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
     return titles.judge(reply.text, reply.reasoning or "")
 
 
@@ -171,6 +183,8 @@ def surface(setup: Setup) -> ToolSurface:
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
         packages=setup.packages, plugin_specs=_plugin_specs(setup)))
     if child is None:
+        if setup.memory is not None and memory_exposed(built, options.toolsets, _disabled(setup.config)):
+            return setup.memory.with_tools(built)
         return built
     return replace(built, tools=tuple(t for t in built.tools if t["function"]["name"] not in child.dropped_tools))
 
@@ -202,23 +216,36 @@ def _plugin_sections(setup: Setup, session_id: str, cwd: Path) -> tuple[tuple[st
 def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | None = None) -> Pinned:
     """Build the tool surface and the system prompt for a conversation started at *started*, as
     of *now* (a rebuild at a compaction; None: the start)."""
-    options = setup.options
     with ThreadPoolExecutor(2) as side:
         # The toolchain probe spawns Pythons (~0.13 s); it overlaps the skills sync and the
         # surface build instead of delaying the first request.
         probe = side.submit(toolchain_line, setup.environ) if wants_toolchain(setup.config, setup.environ) else None
         version = side.submit(_code_version)
         tools = surface(setup)
-        snapshot = build_prompt(PromptInputs(
-            home=setup.home, cwd=cwd, scratch=scratch(setup.home), config=setup.config, environ=setup.environ,
-            model=setup.route.model, provider=setup.route.provider, platform=options.platform,
-            session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
-            Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
-                   skip_context_files=options.ignore_rules or options.child is not None,
-                   skip_memory=options.child is not None, toolchain=probe.result() if probe else "",
-                   now=Instant(now) if now is not None else None,
-                   plugin_sections=_plugin_sections(setup, session_id, cwd)))
+        snapshot = prompt(setup, session_id, cwd, started, tools, probe.result() if probe else "", now)
         return Pinned(tools, snapshot.text, version.result(), snapshot.tier("stable") or None)
+
+
+def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: ToolSurface, toolchain: str,
+           now: float | None = None) -> PromptSnapshot:
+    """The system prompt over *tools* as of *now* (None: the start), in its named sections."""
+    options = setup.options
+    return build_prompt(PromptInputs(
+        home=setup.home, cwd=cwd, scratch=scratch(setup.home), config=setup.config, environ=setup.environ,
+        model=setup.route.model, provider=setup.route.provider, platform=options.platform,
+        session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
+        Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
+               skip_context_files=options.ignore_rules or options.child is not None,
+               skip_memory=options.child is not None, toolchain=toolchain,
+               now=Instant(now) if now is not None else None,
+               memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(
+                   tools, options.toolsets, _disabled(setup.config)) else "",
+               plugin_sections=_plugin_sections(setup, session_id, cwd)))
+
+
+def _disabled(config: Config) -> tuple[str, ...]:
+    raw = config.get("agent.disabled_toolsets")
+    return tuple(str(name) for name in raw) if isinstance(raw, list) else ()
 
 
 def scratch(home: Home) -> Path:
@@ -257,42 +284,71 @@ def caller(setup: Setup, limits: Limits) -> Caller:
     """The conversation's way to the model: its route, the fallback chain (a child's own scoped
     chain is the delegation's business), the credential store, and the retry budget."""
     config = setup.config.data
-    chain = () if setup.options.child else fallback_chain(config, setup.environ)
+    chain = setup.options.child.fallback if setup.options.child else fallback_chain(config, setup.environ)
     policy = RetryPolicy.from_config(config)
     policy = RetryPolicy(max(limits.max_retries, 1), policy.recovery_cycles)
     return Caller(setup.route, setup.environ, store=AuthStore.at(setup.home.path), chain=chain, policy=policy,
                   config=config)
 
 
+def _ratio(value: object) -> float | None:
+    """`agent.budget_warning_ratio`: a finite number strictly between 0 and 1 (a quoted one too), else off."""
+    try:
+        ratio = float(value) if isinstance(value, int | float | str) and not isinstance(value, bool) else None
+    except ValueError:
+        return None
+    return ratio if ratio is not None and math.isfinite(ratio) and 0 < ratio < 1 else None
+
+
 def limits(config: Config, options: SessionOptions) -> Limits:
     """`agent.max_turns`; a delegated child's budget is its own (`delegation.max_iterations`)."""
     raw = config.get("agent.max_turns")
+    ratio = _ratio(config.get("agent.budget_warning_ratio"))
     if options.child is not None:
-        return Limits(max_iterations=options.child.max_iterations,
+        return Limits(max_iterations=options.child.max_iterations, budget_warning=ratio,
                       max_retries=parse_int(config.get("agent.api_max_retries"), 3, lo=0))
     unlimited = raw is None or str(raw).strip().lower() in ("none", "unlimited", "inf")
     cap = 0 if unlimited else parse_int(raw, 0)
-    return Limits(max_iterations=cap if cap > 0 else None,
+    return Limits(max_iterations=cap if cap > 0 else None, budget_warning=ratio,
                   max_retries=parse_int(config.get("agent.api_max_retries"), 3, lo=0))
 
 
 def wire(message: MessageRecord) -> dict[str, Any]:
-    row: dict[str, Any] = {"role": message.role, "content": message.content}
+    """A stored row as the model was sent it: `api_content` where the row shows other text, and a
+    reply's reasoning as it came (each wire decides what of it goes back)."""
+    content = message.api_content if message.api_content is not None else message.content
+    row: dict[str, Any] = {"role": message.role, "content": content}
     if message.tool_calls:
         row["tool_calls"] = list(message.tool_calls)
     if message.tool_call_id is not None:
         row["tool_call_id"] = message.tool_call_id
+    if message.role == "assistant":
+        if message.reasoning:
+            row["reasoning"] = message.reasoning
+        if message.reasoning_content is not None:
+            row["reasoning_content"] = message.reasoning_content
+        if message.reasoning_details:
+            row["reasoning_details"] = [dict(detail) for detail in message.reasoning_details]
     return row
 
 
 def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool = False) -> MessageRecord:
+    """The stored form of a transcript row: what a client shows in `content`, what the model is sent
+    in `api_content` when that differs (`RowMeta.shown`)."""
     usage = meta.usage if meta else None
+    shown = meta.shown if meta else None
+    content = row.get("content")
+    details = row.get("reasoning_details")
     return MessageRecord(
-        role=row["role"], content=row.get("content"), timestamp=time.time(),
+        role=row["role"], content=shown if shown is not None else durable(content), timestamp=time.time(),
         tool_calls=tuple(row.get("tool_calls") or ()), tool_call_id=row.get("tool_call_id"),
         tool_name=meta.call.name if meta and meta.call else None, finish_reason=meta.finish if meta else None,
-        reasoning=meta.reasoning if meta else None, uid=meta.uid if meta else None,
-        token_count=usage.prompt_tokens + usage.completion_tokens if usage else None, summary=summary)
+        reasoning=(meta.reasoning if meta else None) or row.get("reasoning"), uid=meta.uid if meta else None,
+        token_count=usage.prompt_tokens + usage.completion_tokens if usage else None, summary=summary,
+        reasoning_content=row.get("reasoning_content"),
+        reasoning_details=tuple(d for d in details if isinstance(d, Mapping)) if isinstance(details, list) else (),
+        api_content=content if shown is not None and isinstance(content, str) else None,
+        display_kind=meta.display_kind if meta else None)
 
 
 def _delta(usage: Usage | None) -> UsageDelta | None:

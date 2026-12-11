@@ -5,6 +5,7 @@ prompt and tools[] (the same bytes unless something they show changed)."""
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -22,8 +23,11 @@ from hermes.agent.compaction import (
     Summarize,
     SummaryFailed,
     compact,
+    image_cost,
+    learn,
     request_tokens,
     rough_rows,
+    stated_window,
     texts,
 )
 from hermes.agent.events import (
@@ -35,13 +39,34 @@ from hermes.agent.events import (
     EventSink,
 )
 from hermes.agent.transcript import RowMeta, Transcript
-from hermes.model import Cancel, ChatRequest, Finish, ModelError, Reason, ToolCall, Usage, complete
+from hermes.model import (
+    Cancel,
+    ChatRequest,
+    Finish,
+    ModelError,
+    Reason,
+    ToolCall,
+    Usage,
+    cached_windows,
+    complete,
+    context_window,
+    remember_window,
+)
 from hermes.store import CompactionGuard
 from hermes.tools import ToolSurface
 
 _TERMINAL = {Reason.auth, Reason.auth_permanent, Reason.billing, Reason.model_entitlement, Reason.overloaded,
              Reason.server_error, Reason.data_policy_denied}
 _MIN_MESSAGES = 4                      # `/compress` below this has nothing to summarize
+
+
+def policy(setup: _open.Setup) -> CompactionPolicy:
+    """`compression.*` over the route's window: configured, an endpoint's stated one, else the tables."""
+    route = setup.route
+    window = context_window(route.model, route.provider, base_url=route.endpoint.url,
+                            cache=cached_windows(setup.home.path))
+    learned = image_cost(setup.home.path, route.model, route.endpoint.url)
+    return replace(CompactionPolicy.from_config(setup.config, window), image_cost=learned)
 
 
 @dataclass(slots=True)
@@ -69,7 +94,7 @@ class Compaction:
             last = next((i for i in range(len(token_counts) - 1, -1, -1) if token_counts[i]), -1)
             if last >= 0:
                 gauge.tokens, gauge.rows = int(token_counts[last] or 0), last + 1
-        return cls(setup, session_id, cwd, started, transcript, CompactionPolicy.from_config(setup.config), gauge,
+        return cls(setup, session_id, cwd, started, transcript, policy(setup), gauge,
                    guard)
 
     def for_turn(self, emit: EventSink, cancel: Cancel, surface: ToolSurface) -> TurnCompactor:
@@ -78,12 +103,12 @@ class Compaction:
     def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink) -> tuple[CompactionReport, ToolSurface]:
         """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic."""
         rows = self.transcript.messages
-        tokens = request_tokens(self.transcript.system, rows, surface.tools)
+        tokens = request_tokens(self.transcript.system, rows, surface.tools, self.policy.image_cost)
         if len(rows) < _MIN_MESSAGES:
             return CompactionReport(Outcome.NOTHING.value, tokens, tokens, len(rows), len(rows), ""), surface
         self.guard.forced()
         result, new = self.run(tokens, "manual", (), focus, surface, emit, Cancel())
-        after = request_tokens(self.transcript.system, self.transcript.messages, new.tools)
+        after = request_tokens(self.transcript.system, self.transcript.messages, new.tools, self.policy.image_cost)
         return CompactionReport(result.outcome.value, tokens, after, len(rows), len(self.transcript.messages),
                                 result.error), new
 
@@ -147,13 +172,14 @@ class Compaction:
         pinned = _open.pin(self.setup, self.session_id, self.cwd, self.started, time.time())
         names = {str(c.get("id")): str((c.get("function") or {}).get("name") or "")
                  for row in result.rows for c in row.get("tool_calls") or ()}
+        uids = carried_uids(self.transcript.messages, self.transcript.uids, result.rows, result.carrier)
         records = [_open.record(row, RowMeta(call=ToolCall(str(row["tool_call_id"]), names.get(
-            str(row["tool_call_id"]), ""), "")) if row.get("role") == "tool" else None, summary=i == result.carrier)
-            for i, row in enumerate(result.rows)]
-        self.setup.store.replace_active(self.session_id, records, pinned.prompt, pinned.tools_document,
-                                        kept_tail=result.kept_tail)
-        saved = rough_rows(self.transcript.messages) - rough_rows(result.rows)
-        self.transcript.replace(pinned.prompt, result.rows)
+            str(row["tool_call_id"]), ""), "") if row.get("role") == "tool" else None, uid=uid),
+            summary=i == result.carrier) for i, (row, uid) in enumerate(zip(result.rows, uids, strict=True))]
+        self.setup.store.replace_active(self.session_id, records, pinned.prompt, pinned.tools_document)
+        cost = self.policy.image_cost
+        saved = rough_rows(self.transcript.messages, cost) - rough_rows(result.rows, cost)
+        self.transcript.replace(pinned.prompt, result.rows, uids)
         self.gauge.voided()
         emit(Compacted(tokens, tokens - saved, result.summarized))
         return pinned.surface
@@ -176,6 +202,42 @@ class Compaction:
         return True
 
 
+def carried_uids(originals: Sequence[Mapping[str, Any]], uids: Sequence[str], rows: Sequence[Mapping[str, Any]],
+                 carrier: int) -> list[str]:
+    """Each new row's message uid: a row compaction carried over (verbatim, or its tool result
+    shortened to a stub) keeps the uid of the row it came from, and a request restated after the
+    summary takes the request's, so a client that shows history by uid shows each message once. The
+    summary row is new."""
+    marker = texts()["frame"]["in_progress"]
+    by_call: dict[tuple[str, str], str] = {}
+    by_text: dict[tuple[str, str], list[str]] = {}
+    for row, uid in zip(originals, uids, strict=True):
+        if (key := _call_key(row)) is not None:
+            by_call[key] = uid
+        else:
+            by_text.setdefault((str(row.get("role")), str(row.get("content") or "")), []).append(uid)
+    out: list[str] = []
+    for n, row in enumerate(rows):
+        found: str | None = None
+        if n != carrier and (key := _call_key(row)) is not None:
+            found = by_call.pop(key, None)
+        elif n != carrier:
+            text = str(row.get("content") or "")
+            text = text.split(marker, 1)[1].removeprefix("\n") if text.startswith(marker) else text
+            same = by_text.get((str(row.get("role")), text))
+            found = same.pop(0) if same else None
+        out.append(found or uuid.uuid4().hex)
+    return out
+
+
+def _call_key(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    """A tool result by the call it answers, a call row by its first call: their content may be shortened."""
+    if row.get("role") == "tool":
+        return "tool", str(row.get("tool_call_id"))
+    calls = row.get("tool_calls")
+    return ("call", str(calls[0].get("id"))) if calls else None
+
+
 @dataclass(slots=True)
 class TurnCompactor:
     """The turn loop's `Compactor`: at most `compression.max_attempts` compactions per turn."""
@@ -189,7 +251,8 @@ class TurnCompactor:
     def before(self, request: ChatRequest, site: str) -> ToolSurface | None:
         owner, policy = self.owner, self.owner.policy
         system = str(request.messages[0].get("content") or "")
-        tokens = owner.gauge.reading(system, request.messages[1:], request.tools, policy.threshold)
+        tokens = owner.gauge.reading(system, request.messages[1:], request.tools, policy,
+                                     turn_start=site == "preflight")
         if tokens is None or tokens < policy.threshold or self.attempts >= policy.max_attempts:
             return None
         if owner.warn_blocked(tokens, self.emit):
@@ -198,11 +261,25 @@ class TurnCompactor:
         line = {"preflight": notices["preflight"], "pre_api": notices["pre_api"]}.get(site, notices["running"])
         return self._run(tokens, site, line.format(tokens=tokens, threshold=policy.threshold))
 
-    def overflow(self) -> ToolSurface | None:
-        if self.attempts >= self.owner.policy.max_attempts:
+    def overflow(self, message: str) -> ToolSurface | None:
+        """`main`'s COMPRESS step: a window the provider states below the one assumed is adopted
+        (and kept for later sessions); then compact. Ask again when the rows shrank or the window
+        did (after `main`'s 2 s pause), else give up."""
+        owner = self.owner
+        if self.attempts >= owner.policy.max_attempts:
             return None
-        rows = self.owner.transcript.messages
-        return self._run(request_tokens(self.owner.transcript.system, rows, self.surface.tools), "overflow", "")
+        stated = stated_window(message)
+        shrank = stated is not None and stated < owner.policy.context_length
+        if stated is not None and shrank:
+            owner.policy = replace(CompactionPolicy.from_config(owner.setup.config, stated=stated),
+                                   image_cost=owner.policy.image_cost)
+            remember_window(owner.setup.home.path, owner.setup.route, stated)
+        rows = owner.transcript.messages
+        surface = self._run(request_tokens(owner.transcript.system, rows, self.surface.tools, owner.policy.image_cost),
+                            "overflow", "")
+        if surface is None and shrank and not self.cancel.wait(2.0):
+            return self.surface
+        return surface
 
     def _run(self, tokens: int, trigger: str, line: str) -> ToolSurface | None:
         self.attempts += 1
@@ -216,8 +293,14 @@ class TurnCompactor:
         return surface
 
     def observe(self, usage: Usage, rows: int) -> None:
-        owner = self.owner
-        owner.gauge.observe(usage.prompt_tokens, usage.completion_tokens, rows)
+        owner, gauge, route = self.owner, self.owner.gauge, self.owner.setup.route
+        if gauge.tokens and not gauge.awaiting and gauge.rows < rows:  # the price of the pictures sent since
+            learned = learn(owner.setup.home.path, route.model, route.endpoint.url, anchor=gauge.tokens,
+                            anchor_rows=gauge.rows, request=owner.transcript.messages[:rows - 1],
+                            prompt=usage.prompt_tokens)
+            if learned is not None:
+                owner.policy = replace(owner.policy, image_cost=learned)
+        gauge.observe(usage.prompt_tokens, usage.completion_tokens, rows)
         before = owner.guard.ineffective
         owner.guard.judge(usage.prompt_tokens, owner.policy.threshold)
         if owner.guard.ineffective != before:

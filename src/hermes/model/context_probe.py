@@ -132,6 +132,12 @@ def _tokens(value: Any) -> int | None:
     return number if 1024 <= number <= 10_000_000 else None
 
 
+def remember_window(home: Path, route: Route, window: int) -> None:
+    """A window the provider stated (an overflow error naming its limit), kept for every later
+    session of the route as `main` keeps it."""
+    _save(home, cache_key(route.model, route.endpoint.url), window)
+
+
 def _save(home: Path, key: str, window: int) -> None:
     """Under `main`'s lock (`context_length_cache.yaml.lock`), keeping every other entry and section."""
     from hermes.core.config.yaml import YamlError, parse, render

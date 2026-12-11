@@ -9,18 +9,23 @@ from __future__ import annotations
 
 import os
 import secrets
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent._images import DEFAULT_CAPTION, Part, data_url, durable
 from hermes.agent.delegation import entries, schema
 from hermes.agent.delegation._texts import text
 from hermes.agent.delegation.live import TaskLog
+from hermes.agent.delegation.routing import ChildRoute
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.delegation.tasks import Task
-from hermes.agent.events import EndReason, Event, TurnResult, UsageReported
+from hermes.agent.delegation.watch import STALE_GRACE, Activity, Clock, Ending, Monotonic, Verdict, watch
+from hermes.agent.events import EndReason, Event, SteersLanded, TurnResult, UsageReported
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
@@ -28,6 +33,7 @@ from hermes.model import Route
 from hermes.tools import Provisioner
 
 if TYPE_CHECKING:
+    from hermes.agent._hooks import Fired
     from hermes.agent.session import Session, SessionOptions
 
 # What a child may never call (main's DELEGATE_BLOCKED_TOOLS, by toolset). An orchestrator keeps
@@ -50,6 +56,7 @@ class Family:
     parent_id: str
     depth: int                         # the parent's depth (0: a conversation of the user's)
     packages: Provisioner
+    hooks: Fired | None = None         # the parent's plugin `subagent.*` hooks
 
 
 def section(config: Config) -> Mapping[str, Any]:
@@ -108,28 +115,47 @@ def _context_files(family: Family) -> str:
     return context_files.render(facts)
 
 
-def first_message(task: Task) -> str:
-    """The brief: context (with the output contract) before the goal, image hints after it."""
-    goal = task.goal
-    if task.images:
-        hints = [text("images", "path").format(path=p) for p in task.images
-                 if not p.startswith(_IMAGE_URL) and os.path.isfile(p)]
-        hints += [text("images", "url").format(url=u) for u in task.images if u.startswith(("http://", "https://"))]
-        if hints:
-            goal = goal + "\n\n" + "\n".join(hints) + text("images", "tail")
+def first_message(task: Task, native: bool = False) -> str | tuple[Part, ...]:
+    """The brief: context (with the output contract) before the goal. A task's images go after it:
+    on a route that sees pictures (*native*) as one text part (the brief, then a hint per image)
+    and one `image_url` part each (a file as a `data:` URL, a URL verbatim); otherwise as hint lines
+    naming files that exist and http(s) URLs for `vision_analyze` (inline `data:` images dropped)."""
     context = schema.with_contract(task.context, task.schema) if task.schema is not None else task.context
-    if not (context and context.strip()):
-        return goal
-    return text("task_message").format(context=context, goal=goal)
+    framed = (lambda goal: text("task_message").format(context=context, goal=goal)) if context and context.strip() \
+        else (lambda goal: goal)
+    inline = [s for s in task.images if s.startswith("data:image/")]
+    urls = [s for s in task.images if s.startswith(_IMAGE_URL) and s not in inline]
+    paths = [s for s in task.images if not s.startswith(_IMAGE_URL)]
+    if task.images and native:
+        brief = framed(task.goal).strip()
+        attached = [(url, text("images", "path").format(path=p)) for p in paths
+                    if os.path.isfile(p) and (url := data_url(Path(p))) is not None]
+        attached += [(u, text("images", "url").format(url=u)) for u in urls]
+        parts: list[Part] = [{"type": "text", "text": f"{brief or DEFAULT_CAPTION}\n\n"
+                              + "\n".join(hint for _, hint in attached)}] if attached else \
+            ([{"type": "text", "text": brief}] if brief else [])
+        parts += [{"type": "image_url", "image_url": {"url": url}} for url, _ in attached]
+        if inline:
+            parts = (parts or [{"type": "text", "text": framed(task.goal)}]) + [
+                {"type": "image_url", "image_url": {"url": u}} for u in inline]
+        if any(part.get("type") == "image_url" for part in parts):
+            return tuple(parts)
+        return framed(task.goal)
+    goal = task.goal
+    hints = [text("images", "path").format(path=p) for p in paths if os.path.isfile(p)]
+    hints += [text("images", "url").format(url=u) for u in urls]
+    if hints:
+        goal = goal + "\n\n" + "\n".join(hints) + text("images", "tail")
+    return framed(goal)
 
 
 def new_subagent_id(index: int) -> str:
     return f"sa-{index}-{secrets.token_hex(4)}"
 
 
-def open_options(family: Family, subagent_id: str, overlay: str) -> SessionOptions:
-    """The child's options: the parent's, as a `subagent` conversation with its own budget and the
-    `delegation.model` / `provider` / `reasoning_effort` pins."""
+def open_options(family: Family, subagent_id: str, overlay: str, routed: ChildRoute | None = None) -> SessionOptions:
+    """The child's options: the parent's, as a `subagent` conversation with its own budget, on the
+    route `routing` chose (None: the parent's)."""
     orchestrator = is_orchestrator(family)
     blocked = tuple(t for t in BLOCKED_TOOLSETS if not (orchestrator and t == "delegation"))
     limit = max_iterations(family.config)
@@ -138,19 +164,20 @@ def open_options(family: Family, subagent_id: str, overlay: str) -> SessionOptio
                      surface_platform=parent.child.surface_platform if parent.child else parent.platform,
                      disabled_toolsets=blocked, max_iterations=limit,
                      model_config={"_delegate_from": family.parent_id, "max_iterations": limit or _UNLIMITED,
-                                   "_subagent_id": subagent_id})
-    pinned = section(family.config)
+                                   "_subagent_id": subagent_id},
+                     route=routed.route if routed else None, fallback=routed.chain if routed else ())
+    reasoning = routed.reasoning if routed else None
+    level = parent.reasoning if reasoning is None else ("none" if not reasoning.enabled else reasoning.effort)
     return replace(parent, source="subagent", platform="subagent", ignore_rules=True, child=spec,
-                   model=str(pinned.get("model") or "") or parent.model,
-                   provider=str(pinned.get("provider") or "") or parent.provider,
-                   reasoning=str(pinned.get("reasoning_effort") or "") or parent.reasoning, detached_results=False)
+                   model=(routed.model if routed else None) or parent.model, reasoning=level,
+                   detached_results=False)
 
 
-def open_child(family: Family, subagent_id: str, overlay: str) -> Session:
+def open_child(family: Family, subagent_id: str, overlay: str, routed: ChildRoute | None = None) -> Session:
     from hermes.agent.session import Session
 
     return Session.open(family.home, environ=family.environ, cwd=family.cwd,
-                        options=open_options(family, subagent_id, overlay), packages=family.packages)
+                        options=open_options(family, subagent_id, overlay, routed), packages=family.packages)
 
 
 @dataclass(slots=True)
@@ -165,39 +192,107 @@ class Child:
     brief: str | None = None           # a `continue`'s message, sent bare instead of the task brief
     started_at: float = field(default_factory=time.time)
     running: bool = False
+    window: float | None = None        # `delegation.child_timeout_seconds`, parsed
+    native_images: bool = False        # the task's images go as pictures (the child's route sees them)
+    clock: Clock = field(default_factory=Monotonic)
+    _steers: dict[str, str] = field(default_factory=dict)   # uid -> text, until it lands
+
+    def steer(self, text_: str) -> bool:
+        """Queue *text_* for the child's next boundary (the parent's steer, the budget warning)."""
+        uid = secrets.token_hex(8)
+        self._steers[uid] = text_.strip()
+        if self.session.steer(text_, uid=uid):
+            return True
+        self._steers.pop(uid, None)
+        return False
 
     def run(self, on_event: Callable[[Event], None] | None = None) -> dict[str, Any]:
-        """Run the task to its entry; the child's session is closed whatever happens."""
+        """Run the task to its entry on a worker thread, watched (`watch`): a child that finishes
+        gives its own entry; one that goes quiet past its window or freezes is stopped and gets a
+        timeout entry. The worker closes the child's session once its turn unwinds."""
         started = time.monotonic()
-        tokens = [0, 0]
+        activity = Activity(self.clock)
+        done = threading.Event()
+        outcome: list[Any] = []
 
         def observe(event: Event) -> None:
+            activity.observe(event)
+            if isinstance(event, SteersLanded):
+                for uid in event.uids:
+                    self._steers.pop(uid, None)
+            if on_event is not None:
+                on_event(event)
+
+        def work() -> None:
+            try:
+                outcome.append(self._turns(observe, started))
+            except Exception as failure:  # a child that raised still answers its task
+                outcome.append(failure)
+            finally:
+                self.running = False
+                self.session.end("agent_close")
+                self.session.close()
+                done.set()
+
+        self.running = True
+        threading.Thread(target=work, name=f"subagent-{self.subagent_id}", daemon=True).start()
+        ending = watch(done, activity, self.window, self.clock,
+                       lambda idle, window: self.steer(text("timeout", "warning").format(idle=idle, window=window)))
+        if ending.verdict is Verdict.STALE:
+            self.session.interrupt("stale")
+            self.clock.wait(done, STALE_GRACE)
+        if done.is_set() and outcome:
+            return self._settled(outcome[0], ending)
+        return self._timed_out(ending, activity, started)
+
+    def _settled(self, result: dict[str, Any] | Exception, ending: Ending) -> dict[str, Any]:
+        if isinstance(result, Exception):
+            return entries.fabricated(self.task.index, "error", str(result))
+        if ending.verdict is Verdict.STALE and result.get("status") == "interrupted":
+            # it unwound on the stale verdict's stop, not on a person's: a timeout
+            result["status"] = result["exit_reason"] = "timeout"
+            result["error"] = text("timeout", "stale_stopped").format(after=ending.after)
+        return result
+
+    def _timed_out(self, ending: Ending, activity: Activity, started: float) -> dict[str, Any]:
+        """Stop the child (steering closes first, so a queued steer is reported, never lost)."""
+        missed = "\n".join(self._steers.values())
+        self._steers.clear()
+        self.session.interrupt("timed out")
+        duration = time.monotonic() - started
+        diagnostic = _diagnostic(self, ending.after or 0.0, duration) if activity.calls == 0 else None
+        entry = entries.timed_out(entries.Timeout(
+            self.task.index, activity.calls, duration, ending.after or 0.0, ending.verdict is Verdict.STALE,
+            activity.age(self.clock.now()), diagnostic, missed))
+        if self.log is not None:
+            self.log.completed(entry)
+        return entry
+
+    def _turns(self, observe: Callable[[Event], None], started: float) -> dict[str, Any]:
+        tokens = [0, 0]
+
+        def counted(event: Event) -> None:
             if isinstance(event, UsageReported):
                 tokens[0] += event.usage.prompt_tokens
                 tokens[1] += event.usage.completion_tokens
             if self.log is not None:
                 self.log.observe(event)
-            if on_event is not None:
-                on_event(event)
+            observe(event)
 
-        try:
-            if self.log is not None:
-                self.log.line("start", self.task.goal[:500])
-            self.running = True
-            result = self.session.run_turn(self.brief or first_message(self.task), observe)
-            result, verdict = self._checked(result, observe)
-            self.running = False
-            outcome = entries.Outcome(self.task.index, result, self.session.transcript.messages,
-                                      time.monotonic() - started, self.session.route.model, (tokens[0], tokens[1]),
-                                      failure_text(result, self.session.route, self.home), verdict)
-            entry = entries.build(outcome)
-            if self.log is not None:
-                self.log.completed(entry)
-            return entry
-        finally:
-            self.running = False
-            self.session.end("agent_close")
-            self.session.close()
+        if self.log is not None:
+            self.log.line("start", self.task.goal[:500])
+        brief = self.brief or first_message(self.task, self.native_images)
+        result = (self.session.run_turn(brief, counted) if isinstance(brief, str)
+                  else self.session.run_turn(str(durable(brief)), counted, parts=brief))
+        result, verdict = self._checked(result, counted)
+        self.running = False
+        outcome = entries.Outcome(self.task.index, result, self.session.transcript.messages,
+                                  time.monotonic() - started, self.session.route.model, (tokens[0], tokens[1]),
+                                  failure_text(result, self.session.route, self.home), verdict)
+        entry = entries.build(outcome)
+        if self.log is not None:
+            self.log.completed(entry)
+        return entry
 
     def _checked(self, result: TurnResult, observe: Callable[[Event], None]) -> tuple[TurnResult,
                                                                                          entries.SchemaVerdict]:
@@ -212,6 +307,28 @@ class Child:
         merged = replace(retry, text=retry.text if retry.text.strip() else result.text,
                          api_calls=result.api_calls + retry.api_calls)
         return merged, entries.SchemaVerdict(contract, schema.validate(retry.text, contract), 1)
+
+
+def _diagnostic(child: Child, after: float, duration: float) -> str | None:
+    """`main`'s diagnostic for a child that timed out before its first request
+    (`logs/subagent-timeout-<id>-<stamp>.log`); None when it cannot be written."""
+    logs = child.home.path / "logs"
+    path = logs / f"subagent-timeout-{child.subagent_id}-{datetime.now():%Y%m%d_%H%M%S}.log"
+    lines = ["# Subagent timeout diagnostic — issue #14726", f"# Generated: {datetime.now().isoformat()}", "",
+             "## Timeout", f"  task_index:        {child.task.index}", f"  subagent_id:       {child.subagent_id}",
+             f"  configured_timeout: {after}s", f"  actual_duration:   {duration:.2f}s", "", "## Goal",
+             child.task.goal.strip()[:1000] or "(empty)", "", "## Child config",
+             f"  model: {child.session.route.model!r}", f"  provider: {child.session.route.provider!r}", "",
+             "## Notes", "  This file is written ONLY when a subagent times out with 0 API calls.",
+             "  0-API-call timeouts mean the child never reached its first LLM request.",
+             "  Common causes: oversized prompt rejected by provider, transport hang,",
+             "  credential resolution stuck. See issue #14726 for context."]
+    try:
+        logs.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines), encoding="utf-8")
+    except OSError:
+        return None
+    return str(path)
 
 
 def failure_text(result: TurnResult, route: Route, home: Home) -> str:

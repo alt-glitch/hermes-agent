@@ -78,11 +78,41 @@ REFUSALS = {
          {"text": "Parent final."}],
 }
 
+# `delegation.child_timeout_seconds: 30`: the child's first reply takes 33 s, longer than 80% of its
+# window, so both trees warn it (at 24 s of quiet: its request was seen starting at the first 5 s poll);
+# the request's own 30 s heartbeat then starts a new window, the reply lands, and the warning reaches
+# the model after the tool results. Real time on both sides (about 35 s each).
+BUDGET_WARNING = {
+    "": [{"tool_calls": [{"name": "delegate_task", "arguments": {"tasks": [
+        {"goal": "WARN-GOAL: run echo with terminal and report"}]}}]}, {"text": "Parent final."}],
+    "WARN-GOAL": [{"delay": 33, "tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]},
+                  {"text": "WARN answer: hi."}],
+}
+
+# A route that sees pictures (`model.supports_vision: true`): a task's images go as parts (a file as a
+# data URL, a URL verbatim, an inline data URL last) after one text part (the brief, then a hint per
+# image). Nine images refuse the call first (at most eight per task). The toolsets are narrowed: on a
+# route that sees pictures `main`'s browser_exec reads differently (the tool surface's, not delegation's).
+TINY_PNG = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMI"
+            "QAAAABJRU5ErkJggg==")
+IMAGES_NATIVE = {
+    "": [{"tool_calls": [{"name": "delegate_task", "arguments": {"tasks": [
+        {"goal": "NINE-GOAL: too many pictures", "images": [str(IMAGE)] * 9}]}}]},
+         {"tool_calls": [{"name": "delegate_task", "arguments": {"tasks": [
+             {"goal": "NATIVE-GOAL: describe the pictures", "context": "NATIVE-CONTEXT: they are tiny",
+              "images": [str(IMAGE), "https://example.com/a.png", TINY_PNG]}]}}]},
+         {"text": "Parent final."}],
+    "NATIVE-GOAL": [{"text": "They are red."}],
+}
+
 CASES = {
     "two_children": (TWO_CHILDREN, "", "Delegate two tasks please."),
     "schema_retry": (SCHEMA_RETRY, "", "Delegate schema tasks."),
     "refused_and_failed": (REFUSED_AND_FAILED, REFUSED_CONFIG, "Delegate failing tasks."),
     "refusals": (REFUSALS, "", "Delegate badly."),
+    "images_native": (IMAGES_NATIVE, "  supports_vision: true\nplatform_toolsets:\n"
+                      "  cli: [delegation, terminal, file]\n", "Delegate the pictures."),
+    "budget_warning": (BUDGET_WARNING, "delegation:\n  child_timeout_seconds: 30\n", "Delegate a slow task."),
 }
 
 
@@ -140,7 +170,15 @@ def _prepare(work: Path) -> None:
     (work / "hello.txt").write_text("hello from the work dir\n")
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
+# Open: on this machine `main`'s child never delivers the 80% warning in `budget_warning` (its second request
+# carries no steer, its live log no warning, with a 33 s or a 45 s first reply), where ours warns at 24 s. Passed
+# on the helper's runs; cause not found yet (`main` may refuse a steer before its first reply, or tick its
+# activity while waiting more often than the 30 s heartbeat modeled). Evidence: _refs/tmp/agent2/r2/bw/.
+_OPEN = {"budget_warning": "main's child is not warned here; see the comment above"}
+
+
+@pytest.mark.parametrize("case", [pytest.param(case, marks=pytest.mark.xfail(reason=_OPEN[case], strict=False))
+                                  if case in _OPEN else case for case in sorted(CASES)])
 def test_delegation_matches_main(case: str, tmp_path: Path) -> None:
     script, config, prompt = CASES[case]
     try:

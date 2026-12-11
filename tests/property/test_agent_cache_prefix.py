@@ -47,7 +47,9 @@ def converse(tmp: Path, turns: list[list[dict]], resume: bool) -> list[dict]:
     try:
         (home_dir / "config.yaml").write_text(
             "model:\n  provider: custom\n  default: fake-model\n"
-            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            # the background review is a fork with requests of its own, not part of this chain
+            "auxiliary:\n  background_review:\n    enabled: false\n")
         environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp), "HERMES_HOME": str(home_dir)}
         home = Home.at(home_dir)
         session = Session.open(home, environ=environ, cwd=work, options=SessionOptions(source="cli"))
@@ -79,7 +81,8 @@ def test_every_request_extends_the_previous_one(tmp_path_factory, turns: list[li
 def test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes(tmp_path_factory, turns: list[list[dict]]) -> None:
     """AC3 and AC11 through compaction (formal/cache_prefix): every request extends the one before
     it unless a compaction ran between them, and the prompt and tools[] rebuilt at a compaction are
-    the same bytes when nothing they show changed."""
+    the same bytes when nothing they show changed. The one other rewrite is `main`'s: a turn that ended
+    unanswered (an overflow nothing could compact) has its request joined with the next turn's."""
     bodies, _events, _texts = compacting_conversation(scratch(tmp_path_factory), turns)
     agent = [n for n, body in enumerate(bodies) if body.get("tools")]
     first = bodies[agent[0]]
@@ -88,4 +91,15 @@ def test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes(tmp_path_fa
         assert json.dumps(after["tools"]) == json.dumps(first["tools"]), f"request {later + 1}: tools[] changed"
         assert after["messages"][0] == first["messages"][0], f"request {later + 1}: system prompt changed"
         if later == earlier + 1:  # no summarizer request between them
-            assert after["messages"][:len(before["messages"])] == before["messages"], f"request {later + 1}"
+            assert extends(before["messages"], after["messages"]), f"request {later + 1}"
+
+
+def extends(before: list[dict], after: list[dict]) -> bool:
+    """*after* repeats *before*, or *before* ended on an unanswered request that *after* joins with the
+    next one ("request\n\nnext", `main`'s `_merge_consecutive_users`)."""
+    if after[:len(before)] == before:
+        return True
+    last, joined = before[-1], after[len(before) - 1] if len(after) >= len(before) else {}
+    return (after[:len(before) - 1] == before[:-1] and last.get("role") == joined.get("role") == "user"
+            and isinstance(last.get("content"), str)
+            and str(joined.get("content", "")).startswith(last["content"] + "\n\n"))

@@ -236,9 +236,9 @@ def _row(conn: sqlite3.Connection, root: str) -> SessionRow:
 
 
 def _message_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
-    """The row id of an active message of the lineage, by uid."""
-    row = conn.execute(f"SELECT id FROM messages WHERE message_uid = ? AND active = 1 AND session_id IN ({_LINEAGE})",
-                       (uid, root)).fetchone()
+    """The row id of a shown message of the lineage (live, or archived by a compaction), by uid."""
+    row = conn.execute(f"SELECT id FROM messages WHERE message_uid = ? AND (active = 1 OR compacted = 1)"
+                       f" AND session_id IN ({_LINEAGE}) ORDER BY active DESC LIMIT 1", (uid, root)).fetchone()
     if row is None:
         raise KeyError(uid)
     return row[0]
@@ -321,15 +321,17 @@ class Catalog:
         return row[0] or 0
 
     def messages(self, session_id: str, *, before: str | None, limit: int) -> tuple[list[StoredMessage], bool]:
-        """The newest `limit` live messages of the conversation older than message `before`
-        (None: the newest), oldest first, and whether older ones exist. Compression summaries are
-        the model's view of rows the user already has, so they are left out."""
+        """The newest `limit` messages of the conversation older than message `before` (None: the
+        newest), oldest first, and whether older ones exist: the live rows and the rows a compaction
+        archived (a row it carried over shows once, under its uid). Compression summaries are the
+        model's view of rows the user already has, so they are left out."""
         def query(conn: sqlite3.Connection) -> tuple[list[StoredMessage], bool]:
             root = _root(conn, session_id)
             bound = _message_id(conn, root, before) if before is not None else None
             rows = conn.execute(
-                f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.session_id IN ({_LINEAGE}) AND m.active = 1"
-                " AND m._compressed_summary = 0 AND (? IS NULL OR m.id < ?) ORDER BY m.id DESC LIMIT ?",
+                f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.session_id IN ({_LINEAGE})"
+                " AND (m.active = 1 OR m.compacted = 1) AND m._compressed_summary = 0 AND (? IS NULL OR m.id < ?)"
+                " ORDER BY m.id DESC LIMIT ?",
                 (root, bound, bound, limit + 1)).fetchall()
             return [_stored_message(row) for row in reversed(rows[:limit])], len(rows) > limit
 

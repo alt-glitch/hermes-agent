@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.gateway import _texts as texts
 from hermes.gateway.types import Button, Inbound, ReplyTarget
-from hermes.rpc.types import SessionId
+from hermes.rpc.types import SessionId, TurnId
 from hermes.slash import Busy
 
 if TYPE_CHECKING:
@@ -61,6 +61,9 @@ class Commands:
     def __init__(self, runtime: Runtime) -> None:
         self.runtime = runtime
         self.confirms: dict[str, Confirm] = {}
+        # The turn `/stop` asked to stop, per session: it unwinds for a moment after "Stopped" is said, and
+        # `main` treats the session as idle from that answer on (`_interrupt_and_clear_session`).
+        self.stopping: dict[str, TurnId] = {}
 
     async def handle(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str) -> None:
         rt = self.runtime
@@ -70,8 +73,11 @@ class Commands:
         command = _registry().resolve(name)
         typed, name = name, command.name if command is not None else name
         route = rt.router.route(inbound.chat, inbound.sender, inbound.message_id)
-        running = rt.app.services.live.running(SessionId(route.session)) is not None
+        turn = rt.app.services.live.running(SessionId(route.session))
         session = route.session
+        if turn != self.stopping.get(session):
+            self.stopping.pop(session, None)   # that turn is over
+        running = turn is not None and session not in self.stopping
         if name in ("approve", "always", "cancel", "deny") and session in self.confirms and \
                 not rt.feed(session).prompts:
             await self.answer_confirm(served, inbound, target, {"approve": "once", "deny": "cancel"}.get(name, name))
@@ -81,6 +87,8 @@ class Commands:
                 return
             case "stop":
                 stopped = await asyncio.to_thread(rt.app.services.live.interrupt, SessionId(session), None)
+                if stopped is not None:
+                    self.stopping[session] = stopped
                 await rt.say(session, target, texts.STOPPED if stopped else texts.NO_ACTIVE)
             case "new":
                 await self._new(served, inbound, target, route, typed, rest, running=running)

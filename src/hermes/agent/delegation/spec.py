@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from hermes.model import Route, RouteRequest
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,3 +26,7 @@ class ChildSpec:
     # side-agent filter runs after tool_search is rendered)
     dropped_tools: tuple[str, ...] = ("manage_connections",)
     model_config: Mapping[str, Any] = field(default_factory=dict)
+    # `delegation.provider` / `base_url`: the child's own route (None: resolved from config as the
+    # parent's is); its fallback chain (`delegation.fallback_providers`, or the parent's when unpinned)
+    route: Route | None = None
+    fallback: tuple[RouteRequest, ...] = ()
