@@ -43,9 +43,9 @@
   height: 38px;
   margin-bottom: 16px;
   padding: 0 14px;
-  border-color: color-mix(in srgb, #0846c4 21.88%, transparent);
+  border-color: var(--ui-stroke-secondary);
   border-radius: 999px;
-  background: color-mix(in srgb, #0b42af 6%, transparent);
+  background: var(--ui-bg-quinary);
   color: var(--color-muted-foreground);
 }
 

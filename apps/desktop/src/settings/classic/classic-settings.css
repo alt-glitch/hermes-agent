@@ -16,11 +16,11 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  border: 1px solid color-mix(in srgb, #0846c4 21.88%, transparent);
+  border: 1px solid var(--ui-stroke-secondary);
   border-radius: 3.2px;
-  background: #fefefe;
+  background: var(--ui-chat-surface-background);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, #1f2328 7.52%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-foreground) 8%, transparent),
     0 16px 48px rgb(0 0 0 / 0.16);
   overflow: hidden;
   color: var(--color-foreground);
@@ -68,7 +68,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 10px 10px 12px;
-  background: #f6f8fa;
+  background: var(--ui-sidebar-surface-background);
   overflow: auto;
 }
 
@@ -92,28 +92,28 @@
   border-radius: 2px;
   font: inherit;
   text-align: start;
-  color: color-mix(in srgb, #1f2328 74%, transparent);
+  color: var(--ui-text-secondary);
 }
 
 .sc-nav-row[data-active='group'] {
   color: var(--color-foreground);
-  background: color-mix(in srgb, #0b42af 12.6%, transparent);
-  border-color: color-mix(in srgb, #0a44bb 14.5%, transparent);
+  background: var(--ui-bg-tertiary);
+  border-color: var(--ui-stroke-tertiary);
 }
 
 .sc-nav-row[data-active='page'] {
   color: var(--color-foreground);
-  background: color-mix(in srgb, #0c40ab 9.76%, transparent);
+  background: var(--chrome-action-hover);
   font-weight: 500;
 }
 
 .sc-nav-icon {
   flex: none;
-  color: oklab(0.254206 -0.00304771 -0.01069 / 0.432);
+  color: color-mix(in oklab, var(--color-muted-foreground) 80%, transparent);
 }
 
 .sc-nav-row[data-active] .sc-nav-icon {
-  color: oklab(0.254206 -0.00304765 -0.01069 / 0.752);
+  color: color-mix(in oklab, var(--color-foreground) 80%, transparent);
 }
 
 .sc-nav-codicon {
@@ -122,7 +122,7 @@
   height: 16px;
   align-items: center;
   justify-content: center;
-  color: oklab(0.254206 -0.00304771 -0.01069 / 0.432);
+  color: color-mix(in oklab, var(--color-muted-foreground) 80%, transparent);
 }
 
 .sc-nav-label {
@@ -141,7 +141,7 @@
   display: grid;
   place-items: center;
   border-radius: 4px;
-  color: color-mix(in srgb, #1f2328 74%, transparent);
+  color: var(--ui-text-secondary);
 }
 
 .sc-nav-fold .codicon {
@@ -250,10 +250,10 @@
   align-items: center;
   gap: 6px;
   padding: 0 10px;
-  border: 1px solid color-mix(in srgb, #0846c4 21.88%, transparent);
+  border: 1px solid var(--ui-stroke-secondary);
   border-radius: 999px;
-  background: #fefefe;
-  box-shadow: 0 0 0 1px color-mix(in srgb, #1f2328 5.64%, transparent);
+  background: var(--ui-chat-surface-background);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-foreground) 6%, transparent);
   color: var(--color-muted-foreground);
 }
 
@@ -274,13 +274,13 @@
   align-items: center;
   justify-content: center;
   padding: 0 4px;
-  border: 1px solid color-mix(in srgb, #0a44bb 11.6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-stroke-tertiary) 80%, transparent);
   border-radius: 3.2px;
-  background: rgb(244 245 245 / 0.75);
+  background: color-mix(in srgb, var(--ui-bg-input) 75%, transparent);
   font-family: inherit;
   font-size: 10px;
   line-height: 15px;
-  color: color-mix(in srgb, #1f2328 35.72%, transparent);
+  color: color-mix(in srgb, var(--color-foreground) 38%, transparent);
 }
 
 .sc-nav-codicon .codicon {

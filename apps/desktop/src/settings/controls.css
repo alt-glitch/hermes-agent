@@ -131,6 +131,7 @@
 .s-choice {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   padding: 6px 10px;
   border: 1px solid color-mix(in srgb, var(--color-primary) 7%, transparent);
@@ -330,7 +331,7 @@
   height: 18px;
   border-radius: 999px;
   overflow: hidden;
-  background: #fff;
+  background: var(--portal-raw-pure-white, #fff);
 }
 
 .s-avatar > span {
@@ -356,29 +357,29 @@
 
 :root[data-shell='portal'] .s-scope-chip[aria-pressed='true'] {
   border-color: transparent;
-  background: color-mix(in srgb, #0000f2 12%, transparent);
-  box-shadow: inset 0 0 0 0.5px #0000f2;
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--color-primary);
   color: var(--color-foreground);
 }
 
 :root[data-shell='classic'] .s-scope-label {
   font-weight: 500;
-  color: color-mix(in srgb, #1f2328 74%, transparent);
+  color: var(--ui-text-secondary);
 }
 
 :root[data-shell='classic'] .s-scope-chip {
   padding: 4px 12px;
   border-radius: 999px;
-  border-color: color-mix(in srgb, #0a44bb 14.5%, transparent);
-  background: color-mix(in srgb, #0f3b94 5.9%, transparent);
+  border-color: var(--ui-stroke-tertiary);
+  background: var(--ui-bg-quinary);
   font-size: 12px;
   line-height: 18px;
   color: var(--color-muted-foreground);
 }
 
 :root[data-shell='classic'] .s-scope-chip[aria-pressed='true'] {
-  border-color: color-mix(in srgb, #0846c4 21.9%, transparent);
-  background: color-mix(in srgb, #0b42af 12.6%, transparent);
+  border-color: var(--ui-stroke-secondary);
+  background: var(--ui-bg-tertiary);
   color: var(--color-foreground);
 }
 
@@ -432,7 +433,7 @@
   margin: 0 -24px;
   padding: 8px 24px;
   border-radius: 15px;
-  background: rgb(0 0 0 / 0.05);
+  background: var(--portal-settings-card, rgb(0 0 0 / 0.05));
   overflow: clip;
 }
 
@@ -527,7 +528,7 @@
 }
 
 :root[data-shell='classic'] .s-button[data-tone='primary'] {
-  color: #fff;
+  color: var(--dt-primary-foreground);
 }
 
 .s-fallbacks {
@@ -714,7 +715,7 @@
 }
 
 :root[data-shell='classic'] .s-key-dot {
-  background: color-mix(in srgb, #0846c4 21.88%, transparent);
+  background: var(--ui-stroke-secondary);
 }
 
 :root[data-shell='classic'] .s-key-field {
@@ -889,7 +890,7 @@
   font-weight: 600;
   letter-spacing: 1.2288px;
   text-transform: uppercase;
-  color: oklab(0.254206 -0.00304771 -0.01069 / 0.378);
+  color: color-mix(in oklab, var(--color-muted-foreground) 70%, transparent);
 }
 
 .s-bind-group-head .codicon {
