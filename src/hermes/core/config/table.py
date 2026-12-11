@@ -29,11 +29,11 @@ TABLE = {
     # Server-process fd soft limit (clamped to the hard limit) + glibc arena cap; 0/false/null =
     # off.
     "runtime": {
-        "nofile_soft_limit": F(4096),
-        "malloc_arena_max": F(4),
+        "nofile_soft_limit": F(4096, nullable=True),
+        "malloc_arena_max": F(4, nullable=True),
     },
     "max_concurrent_sessions": F(None, "Global active chat session cap across CLI, TUI/dashboard, and messaging. None/0 = unbounded."),
-    "max_live_sessions": F(16, "Soft LRU cap on in-memory TUI/desktop/dashboard sessions. Above it the gateway evicts the least-recently-active DETACHED sessions (no live client); reopening re-resumes from disk. 0/null disables."),
+    "max_live_sessions": F(16, "Soft LRU cap on in-memory TUI/desktop/dashboard sessions. Above it the gateway evicts the least-recently-active DETACHED sessions (no live client); reopening re-resumes from disk. 0/null disables.", nullable=True),
     "session": {
         "terminal_continue": F(True, "Per-terminal `hermes -c`: each CLI session writes a breadcrumb under $HERMES_HOME/terminal-sessions/<terminal-id>, so bare -c/--continue resumes THIS terminal's session (tmux/kitty/wezterm pane, tty). false = resume globally most-recent."),
     },
@@ -298,7 +298,7 @@ TABLE = {
     # falsy ("off", null, ...) disables caching. route_ttl_ceilings {<provider>: "5m"|"1h"}
     # overrides a profile's prompt_cache_max_ttl.
     "prompt_caching": {
-        "cache_ttl": F("auto"),
+        "cache_ttl": F("auto", nullable=True),
         "route_ttl_ceilings": F({}),
     },
     # OpenRouter settings. response_cache: X-OpenRouter-Cache header — identical requests return
@@ -675,7 +675,7 @@ TABLE = {
         "compute_host_respawn_max": F(3),
         "show_token_analytics": F(False, "Token/cost analytics surfaces are hidden by default: the numbers are a local LOWER-BOUND estimate, not billing — only successful main-agent responses with a response.usage count; auxiliary calls, retries, fallbacks and cache writes are missed, so the total can be 10x-100x under the provider bill."),
         "trusted_proxies": F([], "IPs / bounded CIDRs of reverse proxies trusted to supply X-Forwarded-Proto/-For. Loopback always trusted; wildcards and /0 rejected (spoofing guard)."),
-        "ws_ping_interval": F(20.0, "WS keepalive (s), NON-loopback binds only (loopback never pings); fail after TWO missed pongs under the ~100 s tunnel cap (web_server_keepalive). Remote: 60/40. null or 0 = pings off."),
+        "ws_ping_interval": F(20.0, "WS keepalive (s), NON-loopback binds only (loopback never pings); fail after TWO missed pongs under the ~100 s tunnel cap (web_server_keepalive). Remote: 60/40. null or 0 = pings off.", nullable=True),
         "ws_ping_timeout": F(20.0),
         "ws_orphan_reap_grace_s": F(20.0, "Grace (seconds) before a WS-orphaned gateway session is interrupted/reaped after its client disconnects. 0 = park forever. Env: HERMES_TUI_WS_ORPHAN_REAP_GRACE_S."),
         "ws_orphan_activity_stale_s": F(600.0, "A detached RUNNING turn is only interrupted once its activity clock (API waits, stream tokens, tool heartbeats) has been idle this many seconds; an active turn runs to completion. Default = agent.turn_liveness.timeout_s. 0 = interrupt at grace."),

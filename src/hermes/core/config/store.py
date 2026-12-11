@@ -20,6 +20,7 @@ from typing import Any, TypeVar
 
 from hermes.core.config import backups, layers, schema
 from hermes.core.config.env import EnvFile
+from hermes.core.config.section import Section
 from hermes.core.config.yaml import Document, YamlError, same
 from hermes.core.fs import FileLock, atomic_write, write_secret
 
@@ -45,6 +46,20 @@ class Config:
 
     data: Mapping[str, Any]
     user: Mapping[str, Any] = field(default_factory=dict)  # the file's own tree, unmerged
+    _views: dict[type[Section], Section] = field(default_factory=dict, compare=False, repr=False)
+
+    def view[S: Section](self, section: type[S]) -> S:
+        """The typed, read-only view of one section (`hermes.core.config.views`), parsed once per
+        Config. Values of the wrong kind are on its `problems`; their defaults were used."""
+        found = self._views.get(section)
+        if isinstance(found, section):
+            return found
+        tree: object = self.data
+        for key in section.PATH:
+            tree = tree.get(key) if isinstance(tree, Mapping) else None
+        parsed = section.parse(tree)
+        self._views[section] = parsed
+        return parsed
 
     def get(self, key: str | tuple[str, ...], default: Any = None) -> Any:
         """The value at a dotted key or a path tuple (for keys that hold dots)."""
