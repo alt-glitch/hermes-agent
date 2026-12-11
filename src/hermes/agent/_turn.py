@@ -436,7 +436,7 @@ def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outc
             nudge = CONTINUED_AFTER_DROPPED_CALL.format(tools=", ".join(reply.truncated[:3]))
         else:
             nudge = CONTINUED_AFTER_DROP if reply.partial else CONTINUED_AFTER_CAP
-        turn.transcript.append_user(nudge)
+        turn.transcript.append_user(nudge, display_kind="hidden")   # the agent's words, not the user's
         return Continue(Phase.REQUEST)
     text = joined(state.parts) or CONTINUATION_NO_TEXT
     if turn.transcript.messages[-1].get("role") == "user":
