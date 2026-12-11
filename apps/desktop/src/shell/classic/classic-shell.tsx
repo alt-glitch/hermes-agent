@@ -30,6 +30,7 @@ import { Codicon } from '../../ui/icon'
 import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
 import { ClassicSidebar } from './sidebar'
+import { BackendMenu } from '../../menus/backend-menu'
 import { Commands, useCommands } from '../../commands/commands'
 import './classic-shell.css'
 
@@ -204,10 +205,7 @@ const StatusBar = () => {
       <button className="classic-status-item" type="button">
         <IconTerminal2 size={12} />
       </button>
-      <button className="classic-status-item" type="button">
-        <IconWaveSine size={12} />
-        Backend ready
-      </button>
+      <BackendMenu className="classic-status-item" label="Backend ready" />
       <button aria-label={t.t('sidebar.projects.home')} className="classic-status-item" type="button">
         <IconHome aria-hidden size={12} />
         <span aria-hidden>{t.t('sidebar.projects.home')}</span>
