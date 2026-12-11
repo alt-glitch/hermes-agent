@@ -7,7 +7,14 @@ function of the job and the home channels the host knows:
 - `origin`: the chat the job was created from, else the first home channel in `main`'s order;
 - `<platform>:<chat>[:<thread>]`: that chat;
 - `<platform>`: that platform's home channel, or the origin chat when the origin is on it;
-- `all`: every platform with a home channel.
+- `all`: every platform with a home channel;
+- `bot-chat` / `bot-chat:<profile>`: the canonical Bot Chat of this profile or of a named one on this
+  machine (`main`'s `parse_bot_chat_deliver_token`), as a message its agent answers; never part of `all`;
+- `inbox`: this run's own session, filed into the profile's Inbox;
+- `room:<id>[@<profile>]`: one message in a group chat (`main`'s `scheduler_delivery_room.py`).
+
+The last three are not chats: the courier hands them to their own lanes, with the `Report` (the
+run's identity and its unwrapped output) instead of the wrapped chat text.
 
 Sending is the host's (`Courier`: the gateway, which holds the platforms' connections). A run with
 no courier has nowhere to send; its outcome says so and the output file keeps the text.
@@ -24,6 +31,8 @@ from hermes.cron.ledger import Delivery
 # `main`'s `_HOME_TARGET_PRIORITY`; other platforms follow by name.
 HOME_ORDER = ("matrix", "telegram", "discord", "slack", "signal", "mattermost", "sms", "email", "dingtalk",
               "feishu", "wecom", "weixin", "bluebubbles", "qqbot", "whatsapp", "whatsapp_cloud")
+BOT_CHAT, INBOX, ROOM = "bot-chat", "inbox", "room"
+_ROOM_ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*(?:@[A-Za-z0-9_-]+)?")
 _SILENT = frozenset({"[silent]", "silent", "no_reply", "no reply"})
 _WRAPPING = re.compile(r"^[`*_~\s]+|[`*_~\s]+$")
 
@@ -41,6 +50,20 @@ class Sent:
     error: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Report:
+    """What a run hands a target that is not a chat (`BOT_CHAT`, `INBOX`, `ROOM`): who it is, and its
+    output before the chat wrapper. *execution* and *target* make each delivery's identity, so a
+    repeated one is recognised; *session* is the run's own conversation (the Inbox files it)."""
+
+    job_id: str
+    job_name: str
+    execution: str | None
+    session: str | None
+    output: str
+    failure: bool = False
+
+
 class Courier(Protocol):
     """What the host that holds the platform connections offers cron."""
 
@@ -48,8 +71,9 @@ class Courier(Protocol):
         """Each connected platform's home channel."""
         ...
 
-    def send(self, target: Target, text: str) -> Sent:
-        """Write *text* to the chat; blocks until the platform answered or the send gave up."""
+    def send(self, target: Target, text: str, report: Report) -> Sent:
+        """Write *text* to the chat (a lane target gets *report*); blocks until it was taken or the
+        send gave up."""
         ...
 
 
@@ -78,6 +102,9 @@ def tokens(deliver: object) -> list[str]:
 def _one(token: str, origin: Target | None, homes: Mapping[str, Target]) -> list[Target] | str:
     if token == "local":
         return []
+    lane = _lane(token)
+    if lane is not None:
+        return lane
     if token == "origin":
         if origin is not None:
             return [origin]
@@ -100,6 +127,23 @@ def _one(token: str, origin: Target | None, homes: Mapping[str, Target]) -> list
     if origin is not None and origin.platform == platform:
         return [origin]
     return f"delivery target '{token}' skipped: {platform} has no home channel"
+
+
+def _lane(token: str) -> list[Target] | str | None:
+    """A token naming a target that is not a chat; None for any other token. Matched before the
+    `<platform>:<chat>` split, so a profile name is never read as a chat id."""
+    lowered = token.lower()
+    if lowered == INBOX:
+        return [Target(INBOX, "")]
+    if lowered == BOT_CHAT or lowered.startswith(BOT_CHAT + ":"):
+        name = token[len(BOT_CHAT) + 1:].strip().lower() if ":" in token else ""
+        return [Target(BOT_CHAT, name)]
+    if lowered.startswith(ROOM + ":"):
+        address = token[len(ROOM) + 1:].strip()
+        if not _ROOM_ADDRESS.fullmatch(address):
+            return f"delivery target '{token}' skipped: malformed room target (expected room:<room_id>[@<profile>])"
+        return [Target(ROOM, address)]
+    return None
 
 
 def resolve(record: Mapping[str, Any], homes: Mapping[str, Target], *, for_failure: bool = False
@@ -150,7 +194,7 @@ def wrap(record: Mapping[str, Any], text: str, config_wrap: bool) -> str:
             f"To stop or manage this job, send me a new message (e.g. \"stop reminder {name}\").")
 
 
-def send_all(courier: Courier | None, targets: list[Target], text: str) -> tuple[Delivery, list[str]]:
+def send_all(courier: Courier | None, targets: list[Target], text: str, report: Report) -> tuple[Delivery, list[str]]:
     """Send to each target; the ledger's outcome (`failed` if any send failed) and the errors."""
     if not targets:
         return Delivery.NOT_CONFIGURED, []
@@ -159,9 +203,10 @@ def send_all(courier: Courier | None, targets: list[Target], text: str) -> tuple
     errors: list[str] = []
     for target in targets:
         try:
-            sent = courier.send(target, text)
+            sent = courier.send(target, text, report)
         except Exception as error:  # one platform's failure must not stop the others
             sent = Sent(False, f"{type(error).__name__}: {error}")
         if not sent.ok:
-            errors.append(f"{target.platform}:{target.chat_id}: {sent.error or 'send failed'}")
+            where = f"{target.platform}:{target.chat_id}" if target.chat_id else target.platform
+            errors.append(f"{where}: {sent.error or 'send failed'}")
     return (Delivery.FAILED if errors else Delivery.DELIVERED), errors

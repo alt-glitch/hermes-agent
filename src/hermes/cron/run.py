@@ -53,6 +53,7 @@ class Result:
     ok: bool
     text: str
     error: str | None = None
+    session: str | None = None    # the run's own conversation (the Inbox files it)
 
 
 Turn = Callable[[Job, str, Mapping[str, str], threading.Event], Result]
@@ -104,11 +105,12 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
             watcher = threading.Thread(target=_interrupt_when, args=(lost, session), daemon=True)
             watcher.start()
             result = session.run_turn(message)
+            ran = session.id
         if result.reason is EndReason.ANSWER:
             text = result.text or ""
             failed = text.lstrip().startswith("[CRON_FAILURE]")
-            return Result(not failed, text, "the run reported [CRON_FAILURE]" if failed else None)
-        return Result(False, result.text or "", result.error or f"the turn ended: {result.reason.value}")
+            return Result(not failed, text, "the run reported [CRON_FAILURE]" if failed else None, ran)
+        return Result(False, result.text or "", result.error or f"the turn ended: {result.reason.value}", ran)
 
     return turn
 
@@ -157,8 +159,10 @@ class Delivered:
     errors: tuple[str, ...]
 
 
-def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_default: bool) -> Delivered:
-    """Send the answer where the job asked; a failed run sends `main`'s short notice instead."""
+def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_default: bool,
+            execution: str | None = None) -> Delivered:
+    """Send the answer where the job asked; a failed run sends `main`'s short notice instead.
+    *execution*: the run's execution id, which makes a lane delivery's identity."""
     homes = courier.homes() if courier is not None else {}
     targets, skipped = delivery.resolve(job.record, homes, for_failure=not result.ok)
     if result.ok:
@@ -173,6 +177,8 @@ def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_def
         return Delivered(Delivery.FAILED if skipped else
                          Delivery.SUPPRESSED if not delivery.wants_delivery(job.record) else Delivery.NOT_CONFIGURED,
                          tuple(skipped))
-    outcome, errors = delivery.send_all(courier, targets, text)
+    output = result.text if result.ok else text
+    report = delivery.Report(job.id, job.name, execution, result.session, output, failure=not result.ok)
+    outcome, errors = delivery.send_all(courier, targets, text, report)
     return Delivered(outcome, (*skipped, *errors))
 

@@ -213,12 +213,12 @@ class _State:
 
 
 def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | None = None,
-             shown: str | None = None) -> TurnResult:
+             shown: str | None = None, display_kind: str | None = None) -> TurnResult:
     """*text* may be a part list (images), *shown* the user row's stored text when it differs."""
     state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
     if turn.verify_mutations:
         state.mutations = MutationLedger(turn.tools.cwd)
-    turn.transcript.append_user(text, uid=uid, shown=shown)
+    turn.transcript.append_user(text, uid=uid, shown=shown, display_kind=display_kind)
     result: TurnResult | None = None
     try:
         while result is None:

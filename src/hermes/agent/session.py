@@ -254,13 +254,15 @@ class Session:
         return session
 
     def run_turn(self, text: str, on_event: EventSink | None = None, *, uid: str | None = None,
-                 images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = ()) -> TurnResult:
+                 images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = (),
+                 display_kind: str | None = None) -> TurnResult:
         """Send *text* and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *uid* is the user row's
         message uid (minted when None). *images* are local files the user attached: sent as
         pictures or described, as `main` does on this session's platform (`ImagesAttached`,
         `ImageNoted` say which). *parts* (delegation's): the message as content parts, sent as
-        given and stored as *text*."""
+        given and stored as *text*. *display_kind*: the user row's `messages.display_kind` (a notice
+        written into the chat is `internal_notification`)."""
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
         try:
@@ -292,7 +294,7 @@ class Session:
             message = (self._images.message(text, images, emit, cancel) if images
                        else _images.UserMessage(tuple(parts), text) if parts else _images.UserMessage(text))
             message = self._recalled(message, text)
-            result = run_turn(turn, message.content, uid, message.shown)
+            result = run_turn(turn, message.content, uid, message.shown, display_kind)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
                 result = replace(result, text=explained)
