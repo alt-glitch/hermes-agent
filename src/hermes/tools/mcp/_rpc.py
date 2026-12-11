@@ -150,12 +150,13 @@ class Session:
                 slots, self._pending = list(self._pending.values()), {}
             else:
                 slots = [s for s in [self._pending.get(rid)] if s is not None]
+        if first:
+            # Before any caller wakes: a caller whose request failed must find its connection no longer live.
+            self._on_closed(error)
         if rid is None and isinstance(error, Closed) and not error.in_flight:
             error = Closed(str(error), in_flight=True)   # every pending request had been sent
         for slot in slots:
             slot.settle(error=error)
-        if first:
-            self._on_closed(error)
 
     def _deliver(self, message: Mapping[str, Any]) -> None:
         if "id" in message and ("result" in message or "error" in message) and "method" not in message:

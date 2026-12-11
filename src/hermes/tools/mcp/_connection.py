@@ -87,6 +87,8 @@ class Connection:
         self._transport: Transport | None = None
         self._sse = config.transport is Kind.SSE
         self._woken = False
+        self._handshaking: Session | None = None   # the attempt's session until it goes live or fails
+        self._started: Session | None = None       # ... once its transport is open (close() may close it)
         self._in_flight = 0
         self._live_since = 0.0
         self._last_used = time.monotonic()
@@ -159,14 +161,23 @@ class Connection:
                 self._cond.notify_all()
 
     def close(self) -> None:
+        """Closed when it returns: the live session and any attempt in progress are shut, so a rebuilt
+        connection never runs beside this one (one server process per server)."""
         with self._cond:
             if self.life.state is State.CLOSED:
                 return
             self.life.fire(Event.CLOSE)
-            session, self._session = self._session, None
+            sessions = [s for s in (self._session, self._started) if s is not None]
+            opening = self._handshaking if self._started is None else None
+            self._session = None
             self._cond.notify_all()
-        if session is not None:
+        for session in sessions:
             session.close()
+        if opening is not None:      # its transport is being opened: the attempt closes it once it is
+            deadline = time.monotonic() + self.config.connect_timeout + 2.0
+            with self._cond:
+                while self._handshaking is opening and time.monotonic() < deadline:
+                    self._cond.wait(max(0.0, deadline - time.monotonic()))
 
     def reconnect(self) -> None:
         """Drop the live session (a stale HTTP session, fresh credentials); the supervisor rebuilds it."""
@@ -287,17 +298,26 @@ class Connection:
             return
         with self._cond:
             if self.life.state is not State.CONNECTING:  # closed while connecting
-                threading.Thread(target=session.close, daemon=True).start()
-                return
-            self._session, self.discovered = session, discovered
-            self.life.fire(Event.CONNECTED)
-            self.error, self.generation = "", self.generation + 1
-            self._live_since = self._last_used = time.monotonic()
-            self._cond.notify_all()
+                stale = True
+            elif (died := session.closed) is not None:
+                # Died between its last answer and now: its own notice found no live session to drop, so it
+                # is a failed attempt. Going live here left a LIVE state with a dead session until the hooks
+                # returned, and a call in that window failed twice (`_refs/tmp/tools4/mcprace/`).
+                stale = False
+            else:
+                self._session, self.discovered = session, discovered
+                self.life.fire(Event.CONNECTED)
+                self.error, self.generation = "", self.generation + 1
+                self._live_since = self._last_used = time.monotonic()
+                self._cond.notify_all()
+                died = stale = None
+        if stale is not None:
+            session.close()
+            if not stale:
+                self._failed(died or Closed("the server went away"))
+            return
         self.hooks.connected(self)
         self.hooks.changed(self)
-        if session.closed is not None:                   # died between the handshake and now
-            self._on_closed(session, session.closed)
 
     def _failed(self, exc: BaseException) -> None:
         detail = describe(exc)
@@ -365,8 +385,16 @@ class Connection:
                           on_notify=self._notified, on_closed=closed)
         holder.append(session)
         timeout = self.config.connect_timeout
+        with self._cond:
+            if self.life.state is not State.CONNECTING:
+                raise Closed(f"MCP server '{self.name}' was closed while connecting")
+            self._handshaking = session
         try:
             session.start()
+            with self._cond:
+                if self.life.state is not State.CONNECTING:
+                    raise Closed(f"MCP server '{self.name}' was closed while connecting")
+                self._started = session
             capabilities: dict[str, Any] = {}
             if self.config.elicitation:
                 capabilities["elicitation"] = {}
@@ -383,6 +411,11 @@ class Connection:
         except BaseException:
             session.close()
             raise
+        finally:
+            with self._cond:
+                if self._handshaking is session:
+                    self._handshaking = self._started = None
+                    self._cond.notify_all()
         return session, Discovered(tuple(tools), caps, str(result.get("instructions") or ""),
                                    section(result, "serverInfo"))
 
