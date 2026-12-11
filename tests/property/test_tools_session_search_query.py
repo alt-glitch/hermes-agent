@@ -66,6 +66,7 @@ def _has_word(text: str) -> bool:
 @settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(query=queries)
 @example(query="\x00迁移")
+@example(query="0\x000")  # found by the pooled shuffled run (seed 1211): a NUL inside a word
 @example(query="--force")
 @example(query="rm -rf")
 @example(query=".env")
