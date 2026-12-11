@@ -26,8 +26,9 @@ whose prompts differ see the same counts for the same conversation.
 A streamed step may also carry `"reasoning": "..."` (sent first, as `reasoning_content` deltas),
 `"reasoning_details": [...]` (one delta, as OpenRouter streams signed reasoning)
 and `"chunk_delay": seconds` (a pause before each chunk, so a client can be watched mid-stream).
-Any step may carry `delay` (seconds before the reply starts) and `finish` (the chat wire's
-`finish_reason`, e.g. `"length"` for a reply the output cap cut).
+Any step may carry `delay` (seconds before the reply starts), `finish` (the chat wire's
+`finish_reason`, e.g. `"length"` for a reply the output cap cut) and `cached` (prompt tokens the
+provider's cache served, as `usage.prompt_tokens_details.cached_tokens`).
 
 `POST .../v1/messages` is answered in Anthropic's Messages stream with the same steps; there
 `"reasoning"` is a thinking block and `"signature"` its signature. Every request is logged with its
@@ -103,7 +104,14 @@ def completion(step: dict, model: str, seq: int, prompt: int = 10) -> dict:
     finish = step.get("finish") or finish
     return {"id": f"chatcmpl-{seq}", "object": "chat.completion", "created": 0, "model": model,
             "choices": [{"index": 0, "message": message, "finish_reason": finish}],
-            "usage": {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}}
+            "usage": usage_of(step, prompt)}
+
+
+def usage_of(step: dict, prompt: int) -> dict:
+    usage: dict = {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}
+    if cached := step.get("cached"):
+        usage["prompt_tokens_details"] = {"cached_tokens": min(int(cached), prompt)}
+    return usage
 
 
 def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[dict]:
@@ -129,7 +137,7 @@ def stream_chunks(step: dict, model: str, seq: int, prompt: int = 10) -> list[di
     chunks.append(chunk({}, step.get("finish") or ("tool_calls" if step.get("tool_calls") else "stop")))
     usage = chunk({})
     usage["choices"] = []
-    usage["usage"] = {"prompt_tokens": prompt, "completion_tokens": 5, "total_tokens": prompt + 5}
+    usage["usage"] = usage_of(step, prompt)
     chunks.append(usage)
     return chunks
 

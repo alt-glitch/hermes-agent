@@ -71,6 +71,23 @@ class _Meter:
     prompt_started: float | None = None
     prompt_seconds: float | None = None
     answered_at: float | None = None
+    prompt_total: int = 0              # prompt tokens of every model call, and how many the cache served
+    cached_total: int = 0
+    baseline: tuple[str, int, int] | None = None   # (model, prompt, cached) when the cache regime began
+
+    def count(self, model: str, prompt: int, cached: int) -> None:
+        """One model call's prompt tokens; a new model starts a new cache regime, as `main` rebases."""
+        if self.baseline is None or self.baseline[0] != model:
+            self.baseline = (model, self.prompt_total, self.cached_total)
+        self.prompt_total += prompt
+        self.cached_total += cached
+
+    def cache_hit(self) -> float | None:
+        """Percent of prompt tokens the provider's cache served in this regime; None until some were."""
+        if self.baseline is None:
+            return None
+        prompt, cached = self.prompt_total - self.baseline[1], self.cached_total - self.baseline[2]
+        return max(0.0, min(100.0, cached / prompt * 100)) if prompt > 0 and cached > 0 else None
 
 
 class Repl:
@@ -347,11 +364,12 @@ class Repl:
         host, meter, now = self.host, self._meter, self._clock()
         busy = bool(host and host.busy)
         title = self.settings.get("pending_title") or self.view.session_title(self.conversation.home, self.session_id)
+        model = host.session.route.model if host else self.conversation.model
         latency = sum(meter.latencies) / len(meter.latencies) if meter.latencies else None
         velocity = sum(meter.outputs) / sum(meter.latencies) if meter.latencies and sum(meter.latencies) else None
         prompt = now - meter.prompt_started if busy and meter.prompt_started is not None else meter.prompt_seconds
         return chrome.Snapshot(
-            width=self._width(), model=host.session.route.model if host else self.conversation.model, busy=busy,
+            width=self._width(), model=model, busy=busy, cache_hit=meter.cache_hit(),
             busy_mode=self.settings.busy_input_mode, session_seconds=self.conversation.elapsed(),
             prompt_seconds=prompt, idle_seconds=None if busy or meter.answered_at is None else now - meter.answered_at,
             context_tokens=meter.context, context_length=self._context_length(), estimated=meter.estimated,
@@ -762,6 +780,8 @@ class Repl:
             turn.priced = len(turn.rows) + (0 if any(row.get("role") == "assistant" for row in turn.rows) else 1)
         meter.context, meter.estimated = usage.prompt_tokens, False   # the turn's own count, until it ends
         meter.prompt = usage.prompt_tokens
+        meter.count(self.host.session.route.model if self.host else self.conversation.model, usage.prompt_tokens,
+                    usage.cache_read_tokens)
 
     def _turn_ended(self, event: TurnEnded) -> None:
         from hermes.agent import EndReason

@@ -56,7 +56,7 @@ REPO = Path(__file__).resolve().parents[2]
 NEW = Path(sys.executable).parent / "hermes"
 COLUMNS, LINES = 100, 30
 ANSWERED = "telemetry:\n  shared_metrics:\n    enabled: false\n    send: false\n    offer_version: 2\n"
-BASE = ("version", "session", "durations", "times", "paths", "ports", "tips", "placeholder")
+BASE = ("version", "session", "durations", "times", "paths", "ports", "tips", "placeholder", "titles", "estimate")
 KEY_GAP = 0.15  # slower than main's paste-burst window (50 ms), so a key counts as typed, not pasted
 
 
@@ -105,6 +105,7 @@ SCENARIOS: dict[str, Scenario] = {
     "text-turn": Scenario((*TURN, ("snap", "reply"), ("keys", ("up",)), ("idle", 500), ("snap", "history-up"),
                            ("sent", None))),
     "text-turn-classic": Scenario((*TURN, ("snap", "reply")), config="display:\n  cli_layout: classic\n"),
+    "cache-hit": Scenario((*TURN, ("snap", "reply")), script=({"text": "Hello there, friend.", "cached": 8},)),
     "markdown-reply": Scenario(
         (("ready", None), ("type", "show markdown"), ("keys", ("enter",)), ("wait", "closing line"), ("idle", 800),
          ("snap", "reply")),
@@ -135,7 +136,7 @@ SCENARIOS: dict[str, Scenario] = {
         (("ready", None), ("type", "talk slowly"), ("keys", ("enter",)), ("wait", "streamed line 3"),
          ("keys", ("ctrl-c",)), ("sleep", 1.0), ("idle", 1500), ("snap", "interrupted"), ("sent", None)),
         script=({"text": LONG_REPLY, "chunk_delay": 0.1},),
-        normalize=(*BASE, "spinner")),
+        normalize=(*BASE, "spinner", "interrupted")),
     "busy-interrupt": Scenario(busy("Finished first."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
                                config="display:\n  busy_input_mode: interrupt\n"),
     "busy-queue": Scenario(busy("Answered second."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
@@ -185,7 +186,7 @@ SCENARIOS.update({  # prompts a tool puts to the user mid-turn
          ("sleep", 1.2), ("keys", ("ctrl-c",)), ("sleep", 1.0), ("idle", 1500), ("snap", "stopped"),
          ("type", "are you there?"), ("keys", ("enter",)), ("wait", "Amber it is."), ("idle", 1000),
          ("snap", "next"), ("sent", None), ("results", None)),
-        script=(CLARIFY, {"text": "Amber it is."}), normalize=(*BASE, "spinner")),
+        script=(CLARIFY, {"text": "Amber it is."}), normalize=(*BASE, "spinner", "interrupted")),
     "approval": Scenario(asked("clean up", "Dangerous Command", (("keys", ("enter",)),), "Removed it."),
                          script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf scratch-dir"}}]},
                                  {"text": "Removed it."}), normalize=(*BASE, "spinner")),
@@ -254,6 +255,58 @@ def _placeholders() -> list[str]:
     return [json.loads(v) for v in re.findall(r'^    p\d+: (".*")$', block.group(1), re.M)] if block else []
 
 
+STATUS_ROW = re.compile(r"^ (?:\S+ )?☤ ")   # the modern status line (a battery glyph may lead)
+CWD_SEGMENT = re.compile(r" · …\S+(?=  |$)")
+TOOL_SECONDS = re.compile(r"^(\S+ .*\S)  \$T(?=$| \[)")
+
+
+def _timed_row(row: str) -> str:
+    """Rows whose layout follows a duration's width or size, made independent of it.
+
+    The modern status line shows the cwd only when `room >= 12` cells are left (`main`'s
+    `cli_modern_layout._status_line_fragments`), and right-aligns the key hints with padding:
+    both follow the widths of the session and prompt timers (`14s` against `2s` takes a cell),
+    which follow the machine's load. A tool row carries its duration only from 0.1 s
+    (`cli_modern_layout.tool_row`: `duration >= 0.1`), which is how long the command ran."""
+    if STATUS_ROW.match(row) and "·" in row:
+        row = re.sub(r"\s{2,}(?=\S)", "  ", CWD_SEGMENT.sub("", row))
+    return TOOL_SECONDS.sub(r"\1", row)
+
+
+RULE_TITLE = re.compile(r"^─{3,}(?: .+ ─)?$")
+CLASSIC_TITLE = re.compile(r"^( ☤ .*│.*?)\s+─ .+$")
+
+
+def _untitled(row: str) -> str:
+    """The composer's rule (and the classic status bar) without the session title it carries.
+
+    `main` reads the title from `state.db` when its chrome repaints, at most every 1.5 s
+    (`_get_status_bar_session_title`), and nothing repaints an idle screen, so whether the
+    derived title, the model's title or none shows on a frame follows the moment of the last
+    repaint; this build repaints when a title is stored (`contracts/intended/REASONS.md`). The
+    titles themselves are compared where commands print them (`/title`, `/history`, the exit
+    summary)."""
+    if len(row) == COLUMNS and RULE_TITLE.match(row):
+        return "─" * COLUMNS
+    return CLASSIC_TITLE.sub(r"\1", row)
+
+
+INTERRUPTING = re.compile(r"\n?\n⚡ Interrupting agent\.\.\. \(press Ctrl\+C again to force exit\)(?=\n)")
+FIRST_ECHO = re.compile(rf"^─{{40}}\n{PROMPT} ", re.M)
+
+
+def _after_interrupt(text: str) -> str:
+    """A frame after a turn was interrupted, from the first message the user sent.
+
+    After an interrupted turn `main` clears the screen and repaints its recent output
+    (`_recover_terminal_after_interrupt`, f3aaba7f85: a recovery for prompt_toolkit's renderer),
+    which erases the rows of the banner that were still on screen and leaves out the
+    `⚡ Interrupting agent...` line. This build does not repaint (`contracts/intended/REASONS.md`);
+    the banner is compared by the other scenarios."""
+    found = FIRST_ECHO.search(text)
+    return INTERRUPTING.sub("", text[found.start():] if found else text)
+
+
 def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
     """A function that applies the named normalizations to a frame's text."""
     placeholders = sorted(_placeholders(), key=len, reverse=True)
@@ -300,7 +353,19 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
         if "durations" in names and "times" in names:
             # A turn that called no tool closes with `─ 2.3s · 7:02 AM` only when it took 2 s or more, in both
             # programs (`_MIN_TOOLLESS_SECONDS`): whether it shows depends on the machine's load, not the code.
-            text = re.sub(r"\n─ \$T · \$TIME\n(?:\n)?", "\n", text)
+            # The blank row before it is the gap a closing rule owes the next print (`_take_gap`): it goes too.
+            text = re.sub(r"\n\n?─ \$T · \$TIME\n(?:\n)?", "\n", text)
+        if "durations" in names:
+            text = "\n".join(_timed_row(row) for row in text.split("\n"))
+        if "titles" in names:
+            text = "\n".join(_untitled(row) for row in text.split("\n"))
+        if "estimate" in names:
+            # After tool calls the context count is the turn's first reading plus a bytes/4 estimate of the
+            # rows stored since (`~`); `main` prices its in-memory records, bookkeeping keys included, and
+            # this build the rows as the provider receives them (`contracts/intended/REASONS.md`).
+            text = re.sub(r"(?m)^( (?:\S+ )?☤ \S+ [·│] )~\d+/", r"\1~$EST/", text)
+        if "interrupted" in names:
+            text = _after_interrupt(text)
         return text
 
     return apply
