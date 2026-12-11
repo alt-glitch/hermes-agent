@@ -5,7 +5,7 @@
  */
 
 import { DropdownMenu } from 'radix-ui'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 
 import { Codicon } from '../ui/icon'
 import './menu.css'
@@ -86,6 +86,8 @@ export interface MenuSurfaceProps {
   readonly sideOffset?: number
   /** Where focus goes when the menu closes; `false` keeps Radix from returning it to the trigger. */
   readonly onCloseAutoFocus?: (event: Event) => void
+  /** Holds the keyboard whenever the menu itself would (a search field); by default the menu. */
+  readonly focusTarget?: RefObject<HTMLElement | null>
 }
 
 /** The floating surface: portalled to the body, kept 8 px inside the window, as main's menus are. */
@@ -96,6 +98,7 @@ export const MenuSurface = ({
   align = 'center',
   sideOffset = 4,
   onCloseAutoFocus = () => undefined,
+  focusTarget,
 }: MenuSurfaceProps) => (
   <DropdownMenu.Portal>
     <DropdownMenu.Content
@@ -103,6 +106,9 @@ export const MenuSurface = ({
       className={`menu ${className}`}
       collisionPadding={8}
       onCloseAutoFocus={onCloseAutoFocus}
+      onFocus={event => {
+        if (event.target === event.currentTarget) focusTarget?.current?.focus()
+      }}
       side={side}
       sideOffset={sideOffset}
       sticky="always"

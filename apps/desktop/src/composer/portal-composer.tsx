@@ -10,11 +10,10 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { effortShort, modelParts, providerName } from '../model/labels'
 import { agentName } from '../shell/portal/chats-panel'
+import { EffortMenu, ModelMenu, useEffort } from '../menus/model-menu'
 import { Codicon } from '../ui/icon'
 import { AttachMenu, AttachmentStrip, dropHandlers, useAttachments } from './attachments'
 import './portal-composer.css'
-
-const DEFAULT_EFFORT = 'medium'
 
 export interface ComposerProps {
   /** Send the text and files; resolves false when it was refused (both stay). */
@@ -42,12 +41,9 @@ const WorkingStatus = ({ busy }: { readonly busy: boolean }) => {
 }
 
 export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
-  const { t, models, config, backends } = useServices()
+  const { t, models, backends } = useServices()
   const current = useStore(models.state, state => state.value?.current ?? null)
-  const effort = useStore(config.state, state => {
-    const value = state.value?.values['agent.reasoning_effort']
-    return typeof value === 'string' && value !== '' ? value : DEFAULT_EFFORT
-  })
+  const effort = useEffort()
   const [text, setText] = useState('')
   const attachments = useAttachments(null)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -94,22 +90,20 @@ export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
       </div>
       <div className="portal-composer-tools">
         {current !== null && model !== null && (
-          <button
-            aria-label={`Model · ${providerName(current.provider)}: ${current.model}`}
+          <ModelMenu
             className="portal-composer-pill portal-composer-model"
-            type="button"
+            label={`Model · ${providerName(current.provider)}: ${current.model}`}
           >
             {model.name}
-          </button>
+          </ModelMenu>
         )}
-        <button
-          aria-label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
+        <EffortMenu
           className="portal-composer-pill"
-          type="button"
+          label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
         >
           {effortShort(effort)}
           <Codicon name="chevron-down" />
-        </button>
+        </EffortMenu>
         <button aria-label={t.t('composer.dictate')} className="portal-composer-icon" type="button">
           <Codicon name="mic" />
         </button>
