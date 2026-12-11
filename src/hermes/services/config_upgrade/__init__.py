@@ -25,6 +25,9 @@ from hermes.core.home import Home
 log = logging.getLogger("hermes.config")
 
 
+__all__ = ["context", "on_start"]
+
+
 def on_start(home: Home, environ: Mapping[str, str], *, quiet: bool = False) -> None:
     """Upgrade the profile's config.yaml when a pass is due; say so in one line (plus any line a
     step requires the user to read). Never stops the command: a failure is reported and the file
