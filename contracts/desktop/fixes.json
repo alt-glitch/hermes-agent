@@ -1,0 +1,1364 @@
+{
+ "src/app/chat": {
+  "fixes": 856,
+  "with_test": 693,
+  "sample": [
+   "5a0d14dda4 fix(desktop): an output tray that empties without motion leaves in the same render",
+   "ff12d416bd fix(sidebar): add top padding between machine header and first agent card (#164862)",
+   "c9bac488ad fix(desktop): pass an absent subagent branch as undefined after the rebase",
+   "b7b3b1b19c fix(desktop): track project-wide pre-shelf page tail across entered repos",
+   "a9bab2259e fix(desktop): show the full agent and machine label on hover"
+  ]
+ },
+ "src/app/session": {
+  "fixes": 624,
+  "with_test": 552,
+  "sample": [
+   "82bf5a0e6a fix(desktop): a refused next-turn pick hands new chats back to the default",
+   "fd6ba2c918 fix(undo): the shared owner's /rollback pointer keeps the rewind's own boundary",
+   "05af6caef0 fix(desktop): re-confirm expanded edit retries",
+   "7426fb7a5d fix(desktop): preserve rewinds on older backends",
+   "508d6ec24e fix(desktop): sort the use-session-actions/utils imports main merged out of order"
+  ]
+ },
+ "src/store": {
+  "fixes": 595,
+  "with_test": 517,
+  "sample": [
+   "89dadd6387 fix(contracts): a Desktop with Execution on this computer Off declares only its install id",
+   "a97930ecec fix(desktop): send connection days outside the record lock",
+   "48b6fca14e fix(desktop): list a web link once across machines in the Library",
+   "b49622d03f fix(desktop): arm a retry for every failed older local-project chat lookup",
+   "09027469ad fix(desktop): let a failed older local-project chat lookup retry by time, not only by timer"
+  ]
+ },
+ "src/plugins/hermes-bots": {
+  "fixes": 483,
+  "with_test": 428,
+  "sample": [
+   "cca301365f fix(bot-mode): keep canonical Bot Chat refresh independent of focusedSessionOwner",
+   "7be182ba53 fix(desktop): keep the New agent submit under its complexity cap",
+   "f303fe6e6c fix(desktop): keep New agent under its complexity cap",
+   "d92ec36930 fix(desktop): the sidebar's Screen row names who is in control: Agent, You, Viewer",
+   "dc1d688554 fix(desktop): the share-keys hint says agent in the redesign"
+  ]
+ },
+ "src/lib": {
+  "fixes": 443,
+  "with_test": 401,
+  "sample": [
+   "c893164294 fix(desktop): redesign glyphs and wording for group membership notices",
+   "6b21fc92e7 fix(desktop): replace bookmark-like album icon with crisp sidebar-right glyph",
+   "05dea0ff76 fix: one cache deadline per viewer, a fresh Desktop clock, and room for the widest countdown",
+   "099ed740aa fix(credits): a /model switch off Nous clears the Nous credits notice; add /billing",
+   "f461c64a29 fix(desktop): skills catalog docs button opens the skills guide, not the legacy catalog"
+  ]
+ },
+ "src/i18n": {
+  "fixes": 413,
+  "with_test": 315,
+  "sample": [
+   "1666adf9ae fix(desktop): keep the redesign-only word \"machine\" out of the classic catalog",
+   "8ed8902053 fix(desktop): keep the \"machines\" redesign word out of the base copy for Execution on this computer",
+   "bc1d95c7e5 fix(desktop): name connection counts in each shell's own words",
+   "c15de76c7a fix(desktop): name the compact sheet \"Chat controls\" in the redesign",
+   "a559f5d1a5 fix(desktop): redesign wording for the multi-account warning; refresh the desktop key list"
+  ]
+ },
+ "electron/main": {
+  "fixes": 406,
+  "with_test": 250,
+  "sample": [
+   "4f27aeb541 fix(desktop): a removed or re-pointed connection evicts even if teardown throws",
+   "ca5bcc32e5 fix(desktop): background transcript reads never wake a sleeping Cloud machine",
+   "1546d35154 fix(desktop): registry REST requests re-ensure the gateway once when its descriptor went stale",
+   "8ab5970b4a fix(desktop): Repair still reaches the installer when the active install's probe times out",
+   "d1f2e942a1 fix(desktop): presence attach failing cannot skip the power listeners"
+  ]
+ },
+ "src/components/assistant-ui": {
+  "fixes": 329,
+  "with_test": 244,
+  "sample": [
+   "71b9d4f372 fix(desktop): commit scrollback release synchronously and keep ThreadMessageListInner under line cap",
+   "2ed05b7598 fix(desktop): an opened tool step stays padded and in line with its siblings",
+   "9394b567fd fix(desktop): replace dashed tool-call boxes with Figma 2750:10217 hairline summary rows (#163299)",
+   "45ed0174c2 fix(desktop): add 12px top clearance above pinned user message bubble under the chat bar",
+   "d3ea23abde fix(desktop): show resting thin scrollbar on long thinking output in redesign"
+  ]
+ },
+ "src/app/settings": {
+  "fixes": 230,
+  "with_test": 183,
+  "sample": [
+   "e04a4ab4bf fix(auth): use hermes auth add nous for Cloud recovery and force fresh consent (#165649)",
+   "9444605c02 fix(desktop): surface-neutral copy for the install's own Nous account",
+   "6344fdf7d4 fix(desktop): keep Theme Marketplace & custom themes available under Appearance -> Advanced -> This device",
+   "a3e066aaac fix(desktop): wire Escape-to-clear across redesign search fields and add clear control to tool search",
+   "bb1c9da094 fix(desktop): polish billing link icons, tool badge spacing, and shortcut dividers"
+  ]
+ },
+ "src/app/contrib": {
+  "fixes": 178,
+  "with_test": 150,
+  "sample": [
+   "0caa27966f fix(desktop): shared-metrics consent reads the request scope's pair",
+   "ad7c5a1d88 fix(gateway,desktop): the live session poll names each session's source, so a messaging settle never lights un",
+   "e52742df32 fix(desktop): first-run kickoff opens the onboarding chat on screen inside main's intro",
+   "751b1c0c5d fix(desktop): continuing without setup can no longer reopen the setup chat",
+   "5a1700e8b0 fix(desktop): a first-run start that outlasts the boot budget offers to continue without setup"
+  ]
+ },
+ "(tests only)": {
+  "fixes": 141,
+  "with_test": 141,
+  "sample": []
+ },
+ "src/api": {
+  "fixes": 134,
+  "with_test": 116,
+  "sample": [
+   "96febda079 fix(gateway): the owner's handoff verbs authorize the caller and keep SQLite off the loop",
+   "6d54f96ed2 fix(shared): an error frame with no request id is reported, not dropped",
+   "919a93732a fix(desktop): attach before steering on fresh control connections",
+   "32f80a6521 fix(desktop): a never-ready dial spends the secondary's stalled-dial budget",
+   "65effb1e9f fix: /model reset on the session owner (canonical TUI, Desktop, attached CLI)"
+  ]
+ },
+ "scripts": {
+  "fixes": 131,
+  "with_test": 96,
+  "sample": [
+   "d7db566c5f fix(desktop): retry packaging-tool downloads on a transient failure",
+   "bab5d7fcb0 fix(desktop): the perf harness attaches on a Linux Wayland session",
+   "d62c60787f fix: pnpm review follow-ups in nix, evals, the hang repro and an e2e test",
+   "c2a0ecc734 fix: resolve electron, vite and playwright from the workspaces that declare them",
+   "23ca14a28e fix(desktop): give lost contact while stapling a 45-minute window"
+  ]
+ },
+ "src/app/redesign": {
+  "fixes": 122,
+  "with_test": 77,
+  "sample": [
+   "9184b6bf7f fix(desktop): cover mic and chevron with one unified hover pill on composer voice split (#165935)",
+   "3be397bc2b fix(desktop): keep Simple-mode agent chip flush left when sidebar is folded (#165941)",
+   "caa2570d5d fix(desktop): trim menu row block padding under Compact density",
+   "40e7d25830 fix(desktop): keep danger border and ink on iconless destructive alerts in portal",
+   "37575cf483 fix(desktop): size the group-chat composer like the single chat's bar"
+  ]
+ },
+ "src/components/pane-shell": {
+  "fixes": 89,
+  "with_test": 71,
+  "sample": [
+   "3c152ce966 fix(desktop): a hidden Screen gives its room back to the chat in the redesign",
+   "32172d4622 fix(desktop): let the zone menu grow so spelled-out shortcuts stay visible",
+   "b592c82892 fix(desktop): add opacity-0 to hidden keep-alive pane layers",
+   "579ed78442 fix(desktop): layout picker uses selectableCardClass and control sizes",
+   "a22c731744 fix(desktop): refresh stale 4px scrollbar-width comments to 8px"
+  ]
+ },
+ "src/app/shell": {
+  "fixes": 88,
+  "with_test": 64,
+  "sample": [
+   "7a4345b01a fix(model-picker): match 4px option gap in provider dropdown (20px \u2192 4px) (#165752)",
+   "57ed0ed84d fix(desktop): close hover submenus when scrolling parent dropdown",
+   "d64292c1b3 fix(desktop): compact row closes the meter through a statusbar context, not a MenuItem",
+   "25b6bfb0fa fix(desktop): compact row is a menu item so the dropdown closes before the confirm",
+   "05b9e9e38e fix(desktop): free-tier status doesn't race on profile change"
+  ]
+ },
+ "src/app/gateway": {
+  "fixes": 87,
+  "with_test": 73,
+  "sample": [
+   "f87ca06826 fix(webapp): word the boot warning for a deleted profile as well as an unserved one",
+   "df05d0a8e2 fix(desktop): explain the stale-open gateway reconnect guard (#121680, salvage #121771)",
+   "150f28a8bb fix(desktop): verify gateway socket before skipping reconnect",
+   "341766ebb8 fix(desktop): verify gateway socket before skipping reconnect",
+   "e56ec05fb8 fix(desktop): recover from stale gateway ref"
+  ]
+ },
+ "src/app/capabilities": {
+  "fixes": 85,
+  "with_test": 58,
+  "sample": [
+   "b78cf17743 fix(desktop): fold Connections app grid to single column when pane narrows (#164506)",
+   "55077a1019 fix(desktop): long names and plugin IDs stay inside the Connections drawer",
+   "7a218bad39 fix(desktop): remove clipping content-visibility: auto from Settings, Connections, Sidebar, and Library items ",
+   "fc39fa619d fix(desktop): render real product icons in redesigned Connections directory and app sheet via connectorIconUrl",
+   "e9fd8d524d fix(desktop): unify Routines and Connections cards onto shared --portal-settings-card token for zero cross-app"
+  ]
+ },
+ "electron/backend": {
+  "fixes": 72,
+  "with_test": 68,
+  "sample": [
+   "895ef9b839 fix(desktop): raise backend readiness deadline 45s to 180s",
+   "86d18d6f15 fix(desktop): re-arm failed pre-ready recovery",
+   "48f2ccb65c fix(desktop): latch unsigned OAuth boots so the Sign in overlay stays put",
+   "74f8e59877 fix(desktop): widen probe-budget fix to sibling boot-path probes"
+  ]
+ },
+ "electron/connection": {
+  "fixes": 68,
+  "with_test": 67,
+  "sample": [
+   "15dd3bf586 fix(desktop): route remote sub-profiles through the primary's remote gateway"
+  ]
+ },
+ "src/app/right-sidebar": {
+  "fixes": 67,
+  "with_test": 52,
+  "sample": [
+   "959a841fe2 fix(desktop): remote picker folder error uses FieldHint",
+   "2473e56859 fix(desktop): stand the terminal overlay down when its tab loses focus",
+   "6f756272f8 fix(desktop): stop the agent terminal falling back to a white background",
+   "4d6589c69c fix(desktop): stop \u2325-click spraying cursor escapes into the terminal",
+   "1600008ab0 fix(desktop): show +/- summary on collapsed review folders"
+  ]
+ },
+ "src": {
+  "fixes": 65,
+  "with_test": 29,
+  "sample": [
+   "c81c70365b fix(updates): report ahead_of_release only when the checkout is proven ahead",
+   "1ed07fd955 fix(desktop): load the Collapse font through the design system's exports",
+   "b8229d3b8d fix(desktop): register --sticky-prompt-clip as a non-inherited length",
+   "5a34818915 fix(desktop): ordinary chats keep main's 13 px chat text",
+   "1ad2eb1ecf fix(desktop): arc layer at 240% so it overhangs the ring at cycle end"
+  ]
+ },
+ "package.json": {
+  "fixes": 59,
+  "with_test": 11,
+  "sample": [
+   "67af8fd1a9 fix(deps): bump dompurify 3.4.18 \u2192 3.5.0 (high, GHSA-hrxw-jjj6-2g2j)",
+   "56ecaa2c98 fix(deps): bump dompurify 3.4.17 \u2192 3.4.18 (medium, GHSA-qm7q-q8h9-jg8q)",
+   "d1753bf391 fix(deps): bump ws 8.22.0 \u2192 8.23.0 and 7.5.13 \u2192 7.5.14 (high, GHSA-37g9-w4hg-h9qr)",
+   "b2375ea8b0 fix(deps): bump react-router 8.4.0 \u2192 8.5.2 (high, GHSA-qhgm-jj2j-75wj, GHSA-2rq8-3rm6-2w8f)",
+   "1b44480c83 fix(pm): pin Chromium to Chrome for Testing 158.0.8127.88"
+  ]
+ },
+ "src/components": {
+  "fixes": 56,
+  "with_test": 35,
+  "sample": [
+   "8994ea64c0 fix(desktop): only timeout and unreachable failures skip the boot sign-in offer",
+   "947356493e fix(desktop): avoid expiry recovery for remote transport failures",
+   "84ca15c6fb fix(desktop): the onboarding due check has one deadline, a remote backend is never this computer, Run again ha",
+   "82b263c978 fix(desktop): use --ui-text-secondary for section labels to avoid false affordance",
+   "78d7ef3fa9 fix(desktop): increase contrast for provider group headings in model picker (#103432)"
+  ]
+ },
+ "electron/local": {
+  "fixes": 55,
+  "with_test": 53,
+  "sample": [
+   "307dac202f fix(desktop): a session routed onto a new socket re-attaches before it submits",
+   "6425c33d4f fix(desktop): Python ticket bridge tolerates and forwards the endpoint's control_home"
+  ]
+ },
+ "electron/desktop": {
+  "fixes": 54,
+  "with_test": 51,
+  "sample": [
+   "41e6cddfa5 fix(plugins): an agent half is a manifest with something to load",
+   "7c4e7e5517 fix(desktop): desktop-only repos cannot pose as a package; media paragraphs nest cleanly",
+   "8170c16cca fix(desktop): route every desktop-plugin tree copy through staged publication"
+  ]
+ },
+ "src/app/agent-settings": {
+  "fixes": 52,
+  "with_test": 43,
+  "sample": [
+   "dbed7f854b fix(desktop): show the per-agent computer setting for an env-set remote primary",
+   "e2b83ef3a2 fix(desktop): use rem units in agent-settings.css for HADESK-179 parity",
+   "d6e9e3359f fix(desktop): normalize activeMachine via machineOrderKey in offline recovery latch",
+   "e56aba61ac fix(desktop): stop the agent title clipping name descenders (HADESK-536) (#165340)",
+   "708e8ea515 fix(desktop): keep a long machine name inside the unopened agent's card"
+  ]
+ },
+ "electron/updater": {
+  "fixes": 52,
+  "with_test": 49,
+  "sample": [
+   "6c4e73376a fix(update): failure tail keeps a progress line's final state; fix proxy env comment",
+   "f4130f805c fix(desktop): run the cmd.exe launcher probe via spawnSync",
+   "df31163cbb fix(install): drop dead -RetirementWork branch from windows e2e script"
+  ]
+ },
+ "src/components/ui": {
+  "fixes": 47,
+  "with_test": 37,
+  "sample": [
+   "478406c2cd fix(desktop): use --ui-text-secondary for section labels to avoid false affordance",
+   "7717f8cac4 fix(desktop): segmented control labels never wrap or overlap a neighbour",
+   "d939624916 fix(desktop): remove 9px override from pane tab label, inherit parent size",
+   "faf9231bc2 fix(desktop): keep submenus pinned to their trigger during scroll",
+   "433f719676 fix(desktop): tab \u2715 fade lands on the visible field under Glass"
+  ]
+ },
+ "src/app": {
+  "fixes": 43,
+  "with_test": 23,
+  "sample": [
+   "3888fc44d9 fix(desktop): restore wheel scrolling on Chat, Connections, and Messaging and fix Messaging top padding",
+   "b833b7f35e fix(desktop): the updating heading says so, and a phone's rename rows keep their width",
+   "66cd7021fa fix(desktop): Capabilities tabs sit on the page's insets",
+   "e9bcad3c92 fix(desktop): keep the failing output line in view when the report opens",
+   "80e5d7dd23 fix(desktop): the output's Copy button no longer covers the first log line"
+  ]
+ },
+ "electron/remote": {
+  "fixes": 41,
+  "with_test": 38,
+  "sample": [
+   "0630e548eb fix(desktop): ship the SSH relaunch marker gate on stdin, not in the ssh command",
+   "404a7c2b0b fix(desktop): do not gate SSH readiness on wrapper pid",
+   "8b752603c4 fix(desktop-ssh): stop resolving exec-wrappers to python in locateHermes (#74411)"
+  ]
+ },
+ "src/components/chat": {
+  "fixes": 36,
+  "with_test": 25,
+  "sample": [
+   "29f43eb05a fix(desktop): sort lightbox dialog props for eslint (hermes-agent 127247)",
+   "5a3cc0b5a5 fix(desktop): unwrap URL references copied from code blocks",
+   "6e04bf8e59 fix(desktop): keep the code-block copy control clear of the scrollbar",
+   "d5ad0c2be2 fix(desktop): keep composer status card scrollable",
+   "ee616b4b64 fix(desktop): throttle DiffusionCanvas rAF loop and cap concurrent instances"
+  ]
+ },
+ "electron/git": {
+  "fixes": 31,
+  "with_test": 31,
+  "sample": []
+ },
+ "DESIGN.md": {
+  "fixes": 31,
+  "with_test": 15,
+  "sample": [
+   "e74c0bb7a5 fix(desktop): tokenize compact gateway-heading gap to preserve single-rule paint contract",
+   "c14f8d07d5 fix(desktop): chat turns sit 20px inside the composer, centred over it with or without a scrollbar",
+   "65346afd68 fix(desktop): Screen polish: a one-line switch that keeps its width, no hover on the tile's row",
+   "cf5da28b49 fix(desktop): the redesign's frame meets its rails, so rail buttons sit evenly",
+   "61308b049b fix(desktop): start the routine detail's breadcrumb at the page top"
+  ]
+ },
+ "src/sdk": {
+  "fixes": 31,
+  "with_test": 24,
+  "sample": [
+   "a65fba92d8 fix(desktop): sort the AgentMark export in the plugin SDK index",
+   "10b66590ad fix(desktop): keep the plugin SDK index under its line cap",
+   "1dbdc153eb fix: soften the hydration-sync badge comment about the profile gate",
+   "6c3d4a4af7 fix(desktop): resolve plugin SDK namespaces lazily, not at module scope",
+   "b40d2019e8 fix(sdk): preserve primary in registered connections"
+  ]
+ },
+ "src/themes": {
+  "fixes": 26,
+  "with_test": 22,
+  "sample": [
+   "c15ebb1435 fix(desktop): drop stray blank lines inside theme import groups",
+   "c5c27188fa fix(desktop): carry customCSS for built-in-named user skins",
+   "c60ba75199 fix(desktop): pass skin customCSS through to desktop theme context",
+   "67518a2adf fix(desktop): repaint peer windows when the appearance changes"
+  ]
+ },
+ "src/app/discovery": {
+  "fixes": 26,
+  "with_test": 14,
+  "sample": [
+   "8d0354133f fix(desktop): keep artwork gallery order stable with No background first instead of reordering on click (#1633",
+   "205eef9f32 fix(desktop): place No background option last in MakeItYours artwork picker",
+   "f96b8cf461 fix(desktop): tabbing onto a welcome row steps the heading and the way on back again",
+   "90fd6e2d04 fix(desktop): the navigation steps back around the place a splash row points at",
+   "e32c260bcc fix(desktop): the welcome splash's rows keep their text, in the rail's order"
+  ]
+ },
+ "src/components/onboarding": {
+  "fixes": 25,
+  "with_test": 19,
+  "sample": [
+   "db9570651d fix(desktop): show startup switch on SetupGuide step 2 when step 1 hadn't resolved yet",
+   "7c6283986c fix(desktop): center DecodedLabel with its blinking square",
+   "296d83885f fix(gateway,desktop): name the primary only when the fallback was refused, and keep the prompt out of a select",
+   "08af1809f5 fix(desktop): keep the external sign-in command inside its card and selectable",
+   "b6a87db515 fix(desktop): onboarding and model pill share one provider label table"
+  ]
+ },
+ "src/plugins/kanban": {
+  "fixes": 25,
+  "with_test": 22,
+  "sample": [
+   "f596b312ce fix(kanban): dependency chips use aria-label, not native title=",
+   "34f484542e fix(desktop): show platform Kanban modifier",
+   "9be67b7762 fix(desktop): roomier kanban create-task modal"
+  ]
+ },
+ "src/app/artifacts": {
+  "fixes": 23,
+  "with_test": 21,
+  "sample": [
+   "b94143c92b fix(desktop): Artifacts index MEDIA paths through the chat parser",
+   "96d6db1993 fix(artifacts): convert DB timestamps from seconds to ms for Date()"
+  ]
+ },
+ "src/app/messaging": {
+  "fixes": 22,
+  "with_test": 15,
+  "sample": [
+   "9e211abae7 fix(desktop): wire ProfileScope into merged catalog platform install and split MessagingDetailContent",
+   "a5fdd79199 fix(desktop): poll errors in the link card use the same readable sentence",
+   "77d2c9cea7 fix(relay-link): the linked toast fires; reload accounts before closing the code",
+   "ca221796e6 fix(relay-link): review fixes: per-platform panel state, re-link reads as linked, bounded poll, named connecto",
+   "a65641b2e6 fix(desktop): let messaging credential inputs fill their row"
+  ]
+ },
+ "electron/update": {
+  "fixes": 22,
+  "with_test": 20,
+  "sample": [
+   "6eb77da1ee fix(desktop): marker judge reads line 2 as malformed past u64::MAX",
+   "3285e0a22c fix(desktop): own-pid creation time falls back to CIM outside Electron"
+  ]
+ },
+ "electron/ssh": {
+  "fixes": 22,
+  "with_test": 21,
+  "sample": [
+   "947224dd5d fix(desktop): justify short private SSH socket path to lint"
+  ]
+ },
+ "src/app/hud": {
+  "fixes": 22,
+  "with_test": 7,
+  "sample": [
+   "b9fea361ec fix(desktop): stop idle renderer burn Closes #88275",
+   "11f3ebe230 fix(desktop): move the Linux HUD with a native compositor drag",
+   "05c5a337f6 fix(desktop): settle the HUD band's glanceable hold at 1.1s",
+   "1040cfe286 fix(desktop): shorten the HUD band's glanceable hold to 1.75s",
+   "d2dc0ce707 fix(desktop): hold the HUD band when the window loses focus"
+  ]
+ },
+ "electron/mac": {
+  "fixes": 21,
+  "with_test": 21,
+  "sample": []
+ },
+ "electron/linux": {
+  "fixes": 21,
+  "with_test": 18,
+  "sample": [
+   "52bd95758c fix(desktop): drop the launcher ready-fd before the --no-sandbox relaunch",
+   "5106ffa2cb fix(desktop): coalesce the Linux GPU-child recovery ladders",
+   "169c48fa13 fix(desktop): app-grid launches write hermes.desktop only after the window is on screen"
+  ]
+ },
+ "src/app/cron": {
+  "fixes": 20,
+  "with_test": 17,
+  "sample": [
+   "0559c367ef fix(desktop): offer New cron from the empty scheduled-jobs detail",
+   "5ead089775 fix(desktop): cron panel empty states stop suggesting a broader search when no search is active",
+   "1238d08e0c fix(desktop): cron overlay mutations sync the sidebar instantly"
+  ]
+ },
+ "electron/windows": {
+  "fixes": 19,
+  "with_test": 17,
+  "sample": [
+   "5f192e9980 fix(desktop): type the signalName field on the sandbox crash details",
+   "0ceafba799 fix(desktop): join split try/catch in Windows SSH probe for PowerShell 5.1"
+  ]
+ },
+ "src/app/hooks": {
+  "fixes": 17,
+  "with_test": 15,
+  "sample": [
+   "744634fd94 fix(desktop): default config writeScope to undefined, not null",
+   "a3d57f18c2 fix(desktop): open HUD mode on the tab you're looking at"
+  ]
+ },
+ "electron/gateway": {
+  "fixes": 17,
+  "with_test": 16,
+  "sample": [
+   "56f66122a7 fix(desktop): the shared gateways file stores SSH owner tokens as plain envelopes"
+  ]
+ },
+ "electron/link": {
+  "fixes": 16,
+  "with_test": 15,
+  "sample": [
+   "ae8db1ab53 fix(desktop): mute hidden link-title window so historical links don't autoplay audio"
+  ]
+ },
+ "electron/app": {
+  "fixes": 15,
+  "with_test": 13,
+  "sample": [
+   "5c468b3667 fix(desktop): log the /bin/sh relaunch fallback and always exit after a relaunch attempt",
+   "be030ab578 fix(desktop): a Linux relaunch whose target cannot start falls back to app.relaunch"
+  ]
+ },
+ "electron/bootstrap": {
+  "fixes": 15,
+  "with_test": 13,
+  "sample": [
+   "210f4e706a fix(desktop): resolve powershell.exe by absolute path in Electron bootstrap",
+   "810e5864db fix(installer): stop mislabeling stdout-style progress as stderr"
+  ]
+ },
+ "src/app/command-palette": {
+  "fixes": 15,
+  "with_test": 6,
+  "sample": [
+   "e36fa7ba6b fix(update): --version, the dashboard and a remote backend name a stable rollback too (#137714)",
+   "122ffd3f39 fix(desktop): \u2318K session search reflects renames and archives immediately",
+   "9f2ab334c8 fix(desktop): route the MCP health sweep and command palette through getServers",
+   "ae162f7e5c fix(desktop): clear the theme preview at palette close start",
+   "3572424402 fix(desktop): put Toggle terminal on the \u2318K on/off pattern"
+  ]
+ },
+ "assets": {
+  "fixes": 15,
+  "with_test": 0,
+  "sample": [
+   "386e31a56f fix(desktop): ship exact-size, theme-aware MSIX icons instead of one 44px tile",
+   "e967eff52c fix(icons): register the layered icon's girl on the mac plate box",
+   "02ed9f2649 fix(icons): give the macOS 26 icon its mono annotation for Clear and Tinted",
+   "cfc05e70b9 fix(icons): let actool pick the dark layer images for the macOS 26 icon",
+   "b24b8149dd fix(icons): give the dev Dock its own mac-grid png"
+  ]
+ },
+ "electron/window": {
+  "fixes": 14,
+  "with_test": 11,
+  "sample": [
+   "c5d6b96f00 fix(desktop): recover stale fullscreen normal bounds",
+   "ff19f80f86 fix(desktop): make ARM64 binding guidance version-independent",
+   "1c75e05982 fix(desktop): resolve get-windows from the staged copy first"
+  ]
+ },
+ "src/components/onboarding-chat": {
+  "fixes": 14,
+  "with_test": 4,
+  "sample": [
+   "e458619f23 fix: the first build is named and seeded from the welcome chat's stored reply, not its streamed copy",
+   "2632229bcf fix(auth): named profiles read the root auth.json again (revert #111724)",
+   "4c203de493 fix(onboarding): accept custom colors in the existing picker",
+   "4d91731aa8 fix(onboarding): explain features at first use",
+   "93889b770d fix(auth): named profiles no longer inherit the root profile's auth.json (#111724)"
+  ]
+ },
+ "src/contrib": {
+  "fixes": 13,
+  "with_test": 11,
+  "sample": [
+   "d276f0c0c1 fix(webapp): follow symlinked desktop plugin folders like native Desktop",
+   "92016c9be5 fix(desktop): guard readPackageMarker against the missing-file error result (hermes-agent 92223)"
+  ]
+ },
+ "src/app/routines": {
+  "fixes": 12,
+  "with_test": 12,
+  "sample": []
+ },
+ "electron/profile": {
+  "fixes": 12,
+  "with_test": 10,
+  "sample": [
+   "c654ff6f10 fix(desktop): aggregate SSH profile session reads",
+   "70f1ba1637 fix(desktop): the setup profile is never the profile Desktop launches into"
+  ]
+ },
+ "public": {
+  "fixes": 12,
+  "with_test": 12,
+  "sample": []
+ },
+ "src/app/context-menu": {
+  "fixes": 11,
+  "with_test": 10,
+  "sample": [
+   "f3f6a4d068 fix(desktop): prioritize edit targets in pane context menus"
+  ]
+ },
+ "src/types": {
+  "fixes": 11,
+  "with_test": 2,
+  "sample": [
+   "4dff38911d fix(gateway,web): preserve active-work profile ownership and sibling delegation identity",
+   "2f9e4fd623 fix(dashboard): report config_file_tooling to signed-in callers only",
+   "fbf261a33f fix(web): preserve repeat count when creating cron jobs from dashboard",
+   "a3cce7b974 fix(gateway): warn when a live gateway's heartbeat goes stale instead of printing `running`",
+   "e860b8e4e4 fix(context): compute-host /context and session.context_breakdown carry the per-file manifest; report blocked "
+  ]
+ },
+ "electron/wsl": {
+  "fixes": 11,
+  "with_test": 9,
+  "sample": [
+   "7790bb77ab fix(desktop): reject colon-relative shell paths, collapse repeated separators",
+   "0a8cdec697 fix(desktop): silence wsl.exe stderr banner + detached explorer relaunch rung"
+  ]
+ },
+ "electron/appimage": {
+  "fixes": 10,
+  "with_test": 10,
+  "sample": []
+ },
+ "electron/user-device": {
+  "fixes": 10,
+  "with_test": 8,
+  "sample": [
+   "3c1a99bd87 fix(desktop): a removed connection's cleanup survives a failed save; the sidecar re-asks",
+   "2d4eb427fa fix(desktop): an Allow-once grant lapses after 2 minutes, not 15"
+  ]
+ },
+ "electron/cloud": {
+  "fixes": 10,
+  "with_test": 9,
+  "sample": [
+   "ac3c872128 fix: Cloud machine refusals and sync links survive both writers"
+  ]
+ },
+ "electron/bundle": {
+  "fixes": 9,
+  "with_test": 9,
+  "sample": []
+ },
+ "electron-builder.config.cjs": {
+  "fixes": 9,
+  "with_test": 6,
+  "sample": [
+   "7455123d2a fix(deps): bump Electron 40.10.2 to 44.4.5",
+   "82e8e9ec84 fix(desktop): keep the DMG background out of the app bundle",
+   "6c154fcb8b fix(desktop): make the desktop typecheck chain fully green"
+  ]
+ },
+ "electron/notification": {
+  "fixes": 9,
+  "with_test": 9,
+  "sample": []
+ },
+ "BUILDING.md": {
+  "fixes": 9,
+  "with_test": 2,
+  "sample": [
+   "3944af0ea3 fix(bundles): build the Webapp in source desktop bundles too",
+   "eb699a158c fix(pm): MSIX plugin installs build on a writable copy of the bundled Python (#135236)",
+   "aac3440bac fix(desktop): build-bundle cleans under the lock, restores the shell, never signs",
+   "6a031bf1b3 fix(pm): build MSIX dependency generations on the bundled Python",
+   "ccc9d422ed fix(tts): install kittentts on python 3.14, opt-in only"
+  ]
+ },
+ "src/app/starmap": {
+  "fixes": 9,
+  "with_test": 5,
+  "sample": [
+   "c633cd87c5 fix(memory): key the journey card lookups to the fingerprinted node id",
+   "c6ba4b229e fix(desktop): lift memory-graph dark-mode line + outline alpha",
+   "05ed553c53 fix(journey): satisfy desktop eslint sort rules in star map",
+   "c0b308e1fe fix(desktop): center memory-graph timeline stars, surface quiet buckets"
+  ]
+ },
+ "ENGINEERING.md": {
+  "fixes": 8,
+  "with_test": 8,
+  "sample": []
+ },
+ "electron/terminal": {
+  "fixes": 8,
+  "with_test": 5,
+  "sample": [
+   "b115764185 fix(terminal): keep the user's own NPM_CONFIG_* in terminal shells",
+   "ced0ea775d fix(terminal): keep package-manager settings out of user shells",
+   "6f8d975fe7 fix(desktop): use valid LC_CTYPE on Linux terminals"
+  ]
+ },
+ "electron/hud": {
+  "fixes": 8,
+  "with_test": 6,
+  "sample": [
+   "62081b87b7 fix(desktop): give the Hyprland HUD float/pin promotion room for a lagging j/clients",
+   "433f518cad fix(desktop): Windows HUD paints opaque white"
+  ]
+ },
+ "src/app/overlays": {
+  "fixes": 7,
+  "with_test": 4,
+  "sample": [
+   "f9b991f918 fix(desktop): keep macOS overlay close position unchanged",
+   "658578bdbf fix(desktop): shift overlay close button clear of native window controls",
+   "a3421aadda fix(desktop): unify overlay-pane padding and add primary PanelAction"
+  ]
+ },
+ "electron/media": {
+  "fixes": 7,
+  "with_test": 7,
+  "sample": []
+ },
+ "electron/hardening": {
+  "fixes": 7,
+  "with_test": 6,
+  "sample": [
+   "1cc76fce3a fix(desktop): harden Hermes API transport"
+  ]
+ },
+ "src/components/pet": {
+  "fixes": 7,
+  "with_test": 5,
+  "sample": [
+   "4f29374662 fix(gateway): send-once spritesheet semantics for pet.info (#54730)",
+   "fd0872214b fix(desktop): smooth-scale pet sprite frames"
+  ]
+ },
+ "src/app/profiles": {
+  "fixes": 7,
+  "with_test": 5,
+  "sample": [
+   "5657c4a541 fix(desktop): sort display-path import for eslint",
+   "4d9b7718d9 fix(desktop): use shared create-profile dialog on Manage Profiles page"
+  ]
+ },
+ "electron/renderer": {
+  "fixes": 7,
+  "with_test": 7,
+  "sample": []
+ },
+ "src/app/skills": {
+  "fixes": 7,
+  "with_test": 6,
+  "sample": [
+   "6c0750e7b7 fix(desktop): cancel MCP auth when scoped Skills tabs leave their owner"
+  ]
+ },
+ "electron/external": {
+  "fixes": 6,
+  "with_test": 6,
+  "sample": []
+ },
+ "electron/oauth": {
+  "fixes": 6,
+  "with_test": 6,
+  "sample": []
+ },
+ "electron/api": {
+  "fixes": 6,
+  "with_test": 6,
+  "sample": []
+ },
+ "electron/entry": {
+  "fixes": 6,
+  "with_test": 4,
+  "sample": [
+   "f5e4f7ac26 fix(desktop): ask the Hermes binary whether Chromium's sandbox starts under AppArmor (#130177)",
+   "fa2dcb1077 fix(desktop): don't use xwayland on nvidia open kernel module"
+  ]
+ },
+ "electron/host": {
+  "fixes": 6,
+  "with_test": 6,
+  "sample": []
+ },
+ "src/app/command-center": {
+  "fixes": 6,
+  "with_test": 1,
+  "sample": [
+   "9e81bed009 fix(desktop): address review feedback on Command Center load-more",
+   "ee73ba46b6 fix(desktop): add 'load more' to Command Center sessions list",
+   "b811350c56 fix(desktop): confirm before deleting a session in the Command Center",
+   "50d0de0358 fix(desktop): satisfy lint \u2014 import order, unused import, exhaustive-deps",
+   "fd2a35b169 fix: stop reporting cache-hit rate and cost across all UI surfaces (#52717)"
+  ]
+ },
+ "electron/native": {
+  "fixes": 6,
+  "with_test": 6,
+  "sample": []
+ },
+ "electron/source": {
+  "fixes": 5,
+  "with_test": 2,
+  "sample": [
+   "96e06c7288 fix(cli): add WAL pending-service persistence, honest Windows task removal, and quote-safe sh -c parsing",
+   "ee746165ca fix(cli): return retryable failure and persist pending service re-registrations on dangling cleanup error",
+   "eac8466cd5 fix(cli): enforce dry-run, confirmation, explicit-root, and ignored-file guards in bundle migration"
+  ]
+ },
+ "electron/preview": {
+  "fixes": 5,
+  "with_test": 5,
+  "sample": []
+ },
+ "electron/preload": {
+  "fixes": 5,
+  "with_test": 3,
+  "sample": [
+   "0b75f67de1 fix(desktop): preview sign-in cookies follow profile rename and delete",
+   "dc7ac16312 fix(desktop): type skipIntro on the feature-flags launch payload"
+  ]
+ },
+ "electron/handoff": {
+  "fixes": 5,
+  "with_test": 5,
+  "sample": []
+ },
+ "src/app/agents": {
+  "fixes": 5,
+  "with_test": 3,
+  "sample": [
+   "3667b25b5a fix(desktop): import $activeSessionId in agents view",
+   "929dbf7778 fix(desktop): make rendered logs selectable so they can be copied"
+  ]
+ },
+ "electron/github": {
+  "fixes": 5,
+  "with_test": 5,
+  "sample": []
+ },
+ "electron/default": {
+  "fixes": 4,
+  "with_test": 4,
+  "sample": []
+ },
+ "electron/atomic": {
+  "fixes": 4,
+  "with_test": 3,
+  "sample": [
+   "e658177518 fix(desktop): owner-only staged copy, grow-first in-place save, no rename fallback"
+  ]
+ },
+ "electron/portal": {
+  "fixes": 4,
+  "with_test": 3,
+  "sample": [
+   "c725f80ac8 fix(desktop): portal windows settle on a new access cookie, forced renewal never short-circuits"
+  ]
+ },
+ "src/app/inbox": {
+  "fixes": 4,
+  "with_test": 1,
+  "sample": [
+   "64541dcf07 fix(desktop): show the empty Inbox as a compact centered card in the redesign",
+   "3408c521e7 fix(desktop): the empty Inbox uses the shared EmptyState",
+   "0a60935874 fix(desktop): the Inbox load failure uses the shared ErrorState"
+  ]
+ },
+ "electron/fixtures": {
+  "fixes": 4,
+  "with_test": 2,
+  "sample": [
+   "2274a5404a fix(typing): eliminate invalid-explicit-return and invalid-assignment in plugins, tui_gateway, cron, pm, and c",
+   "093c45325c fix(pm): keep platform detection out of bootstrap imports"
+  ]
+ },
+ "electron/entitlements": {
+  "fixes": 4,
+  "with_test": 0,
+  "sample": [
+   "8202995026 fix(desktop): add Apple Events automation entitlement for macOS",
+   "a7eee2a7a7 fix(desktop): pin the complete macOS usage-description set + add reminders entitlement",
+   "8d27e1dfd0 fix(desktop): declare macOS calendar and reminder permissions",
+   "21e172b94a fix(desktop): inherit microphone entitlement for macOS helpers"
+  ]
+ },
+ "src/hooks": {
+  "fixes": 4,
+  "with_test": 4,
+  "sample": []
+ },
+ "electron/managed": {
+  "fixes": 4,
+  "with_test": 4,
+  "sample": []
+ },
+ "playwright.config.ts": {
+  "fixes": 4,
+  "with_test": 3,
+  "sample": [
+   "0fd12ca11b fix(desktop): kill boot overlay fade-race in e2e screenshots"
+  ]
+ },
+ "electron/dashboard": {
+  "fixes": 4,
+  "with_test": 4,
+  "sample": []
+ },
+ "electron/find": {
+  "fixes": 4,
+  "with_test": 2,
+  "sample": [
+   "f5e531ded0 fix(desktop): gate the Ctrl/Cmd+F main-process hook to Linux only (#81727)",
+   "6c2c866a9a fix(desktop): join Windows bash candidates with path.win32 in find-git-bash"
+  ]
+ },
+ "electron/ui": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "electron/deep": {
+  "fixes": 3,
+  "with_test": 2,
+  "sample": [
+   "2665dca7d1 fix(desktop): hermes://launch restores any window that has been revealed"
+  ]
+ },
+ "electron/vscode": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "docs": {
+  "fixes": 3,
+  "with_test": 1,
+  "sample": [
+   "2ea5dcecce fix(desktop): chat surfaces take Figma's neutral, pages keep navy",
+   "b0ab988067 fix(groups): show and answer approvals from bots on another gateway"
+  ]
+ },
+ "electron/get": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "electron/primary": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "electron/fs": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "src/plugins/radio": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "electron/plugin": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "vite.config.ts": {
+  "fixes": 3,
+  "with_test": 0,
+  "sample": [
+   "27e0f189ac fix(desktop): the React Compiler cache serves production builds only, keyed by NODE_ENV",
+   "3a6124389a fix(desktop): restore the ESM __dirname shim in vite.config.ts",
+   "628780b4f3 fix(desktop): pin empty PostCSS config so Vite stops walking up the home tree (#40609)"
+  ]
+ },
+ "electron/minimize": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "electron/embed": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "electron/zoom": {
+  "fixes": 3,
+  "with_test": 2,
+  "sample": [
+   "f92ef3c17c fix(desktop): preserve zoom across Windows maximize"
+  ]
+ },
+ "electron/pet": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "vitest.config.ts": {
+  "fixes": 3,
+  "with_test": 0,
+  "sample": [
+   "e34bc10874 fix(tests): give Desktop vitest hooks the same cold-start headroom as tests",
+   "e412727e72 fix: keep task-scroll node tests out of Vitest discovery",
+   "d57947b493 fix(desktop): bump skills test timeout to fix cold-start flake (#68235)"
+  ]
+ },
+ "electron/pool": {
+  "fixes": 3,
+  "with_test": 3,
+  "sample": []
+ },
+ "electron/shell": {
+  "fixes": 3,
+  "with_test": 2,
+  "sample": [
+   "f2b33fb4a2 fix(desktop): kill the PATH probe child on timeout"
+  ]
+ },
+ "electron/active": {
+  "fixes": 3,
+  "with_test": 2,
+  "sample": [
+   "d2c8727db5 fix(desktop): resolve active v2 registry SSH scope"
+  ]
+ },
+ "electron/no": {
+  "fixes": 2,
+  "with_test": 1,
+  "sample": [
+   "4fd73cc0f3 fix(desktop): read the git close code instead of assigning exitCode"
+  ]
+ },
+ "src/app/library": {
+  "fixes": 2,
+  "with_test": 1,
+  "sample": [
+   "f10d92b69d fix(desktop): keep the page rhythm under Library's and the design system's headers"
+  ]
+ },
+ "src/assets": {
+  "fixes": 2,
+  "with_test": 0,
+  "sample": [
+   "36e82e9208 fix(desktop): the page band meets the panel's rounded corner cleanly",
+   "101ef1a7ca fix(desktop): the panels carry Figma's noise"
+  ]
+ },
+ "electron/cli": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "src/fonts": {
+  "fixes": 2,
+  "with_test": 1,
+  "sample": [
+   "6e41ca956b fix(desktop): bundle JetBrains Mono for the terminal pane (#44642)"
+  ]
+ },
+ "electron/hermes": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "electron/relaunch": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "electron/launch": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "src/components/shared-metrics": {
+  "fixes": 2,
+  "with_test": 1,
+  "sample": [
+   "c9b2bf0f10 fix(desktop): the usage-stats consent dialog opens with its details expanded again"
+  ]
+ },
+ "electron/watch": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "src/app/quick-entry": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "electron/quit": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "electron/composer": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "electron/crash": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "src/components/remote-setup": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "electron/close": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "src/components/intro-reveal": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "electron/event": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "electron/image": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "electron/session": {
+  "fixes": 2,
+  "with_test": 2,
+  "sample": []
+ },
+ "README.md": {
+  "fixes": 2,
+  "with_test": 1,
+  "sample": [
+   "80672754a8 fix(docs): update all install instructions everywhere"
+  ]
+ },
+ "src/test": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/first": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/semver": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "src/components/tips": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/presence": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "product-identity.cjs": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/global": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/payload": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ ".npmrc": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "tsconfig.electron.json": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "48438d0b5c fix(desktop): list shared/src/hermes-cloud.ts in the electron tsconfig"
+  ]
+ },
+ "electron/packaged": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/spellcheck": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/clipboard": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/save": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/prepared": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "src/components/free-tier": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/challenge": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/tray": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/hub": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/guest": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "91617521c6 fix(gateway): stay alive on all-adapters-down when no service manager supervises"
+  ]
+ },
+ "electron/stream": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "3632f9173d fix(desktop): keep native Wayland fullscreen windows painting"
+  ]
+ },
+ "electron/dock": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "update-feed.d.cts": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "3cc0abced2 fix(ci): restore isolated JS type contracts"
+  ]
+ },
+ "electron/log": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/application": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "tsconfig.e2e.json": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "7f5de1d671 fix(desktop): make renderer tsconfig noEmit structural, not conventional"
+  ]
+ },
+ "electron/command": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "79c0ce394c fix(desktop): narrow screenshot failures in Electron typechecks"
+  ]
+ },
+ "electron/data": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/feature": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "01dfbe8707 fix(desktop): local models on in bundles branch"
+  ]
+ },
+ "electron/mcp": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/install": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "src/plugins/accent": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/translucency": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/gitlock": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "electron/find-in-page-native-fixture": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "src/plugins": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "6f1072c83c fix(desktop): drop the gateway-pill dogfood plugin"
+  ]
+ },
+ "vitest.setup.ts": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "22df1840d6 fix(desktop): restore localStorage in jsdom tests under Node 26"
+  ]
+ },
+ "src/plugins/example": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "9175b05b40 fix(desktop): ship example plugin off by default"
+  ]
+ },
+ "electron/spawn": {
+  "fixes": 1,
+  "with_test": 1,
+  "sample": []
+ },
+ "src/app/pet-generate": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "2ea94c6c45 fix(pets): make inline generate cancel discard draft flow"
+  ]
+ },
+ "tsconfig.json": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "c1927d2342 fix(desktop): set tsconfig lib/target to ES2023 for findLast/findLastIndex"
+  ]
+ },
+ "package-lock.json": {
+  "fixes": 1,
+  "with_test": 0,
+  "sample": [
+   "a51a7b9b92 fix(node/nix): consolidate workspace lockfile + update all consumers"
+  ]
+ }
+}
