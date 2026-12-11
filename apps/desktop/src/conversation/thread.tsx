@@ -6,6 +6,7 @@
  */
 
 import type { MessageId, Prompt } from '@hermes/wire'
+import { AudioLines, Copy, GitFork, RefreshCw, type LucideIcon } from 'lucide-react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../app/services'
@@ -193,11 +194,42 @@ const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Ti
   }
 }
 
-const action = (label: string, icon: string, run?: () => void, disabled?: boolean) => (
-  <button aria-label={label} className="response-action" disabled={disabled} onClick={run} type="button">
-    <Codicon name={icon} />
-  </button>
-)
+/** A reply action's glyph: the codicon in the portal shell; main's classic shell draws lucide's, shown to assistive tech as an image. */
+interface ActionIcon {
+  readonly codicon: string
+  readonly classic: LucideIcon
+}
+
+const ICONS = {
+  branch: { codicon: 'git-branch', classic: GitFork },
+  copy: { codicon: 'copy', classic: Copy },
+  readAloud: { codicon: 'unmute', classic: AudioLines },
+  refresh: { codicon: 'refresh', classic: RefreshCw },
+} as const satisfies { readonly [name: string]: ActionIcon }
+
+const Action = ({
+  label,
+  icon,
+  run,
+  disabled,
+}: {
+  readonly label: string
+  readonly icon: ActionIcon
+  readonly run?: () => void
+  readonly disabled?: boolean
+}) => {
+  const { t } = useServices()
+  const Classic = icon.classic
+  return (
+    <button aria-label={label} className="response-action" disabled={disabled} onClick={run} type="button">
+      {t.shell === 'classic' ? (
+        <Classic aria-hidden={false} className="response-action-glyph" size={14} />
+      ) : (
+        <Codicon name={icon.codicon} />
+      )}
+    </button>
+  )
+}
 
 const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live: boolean }) => {
   const { t, clock, bridge } = useServices()
@@ -216,19 +248,26 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
             <time className="response-time">
               {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale, clock())}
             </time>
-            {action(t.t('assistant.thread.branchNewChat'), 'git-branch', () => branch(block.through), live)}
-            {action(t.t('assistant.thread.copy'), 'copy', () =>
-              bridge.send('clipboard.writeText', { text: block.copy }),
-            )}
-            {action(t.t('assistant.thread.readAloud'), 'unmute')}
-            {action(
-              t.t('assistant.thread.refresh'),
-              'refresh',
-              () => {
+            <Action
+              disabled={live}
+              icon={ICONS.branch}
+              label={t.t('assistant.thread.branchNewChat')}
+              run={() => branch(block.through)}
+            />
+            <Action
+              icon={ICONS.copy}
+              label={t.t('assistant.thread.copy')}
+              run={() => bridge.send('clipboard.writeText', { text: block.copy })}
+            />
+            <Action icon={ICONS.readAloud} label={t.t('assistant.thread.readAloud')} />
+            <Action
+              disabled={live || from === null}
+              icon={ICONS.refresh}
+              label={t.t('assistant.thread.refresh')}
+              run={() => {
                 if (prompt !== null && from !== null) rerun(from, prompt.text, prompt.attachments)
-              },
-              live || from === null,
-            )}
+              }}
+            />
           </div>
         </div>
       </div>

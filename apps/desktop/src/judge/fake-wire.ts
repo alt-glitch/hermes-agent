@@ -778,8 +778,17 @@ export class FakeBackend {
         this.emit(session, { kind: 'prompt.opened', prompt })
         return
       }
-      case 'turn.completed':
-        for (const [message, body] of live?.bodies ?? []) {
+      case 'turn.completed': {
+        // The completed text is the reply's final words (main's `message.complete` carries it):
+        // they replace what the deltas streamed of the last model call.
+        const finished = this.turnFor(session, push.turn)
+        if (push.text !== '') {
+          const last = [...finished.bodies.values()].at(-1)
+          if (last === undefined || last.calls.length > 0)
+            this.body(finished, this.segment(finished, 0)).text = push.text
+          else last.text = push.text
+        }
+        for (const [message, body] of finished.bodies) {
           const parts: Part[] = [
             ...(body.reasoning === '' ? [] : [{ kind: 'reasoning' as const, text: body.reasoning }]),
             ...(body.text === '' ? [] : [{ kind: 'text' as const, text: body.text }]),
@@ -803,6 +812,7 @@ export class FakeBackend {
           usage: noUsage,
         })
         return
+      }
       case 'session.title': {
         const stored = this.sessions.get(session)
         if (stored === undefined) return
