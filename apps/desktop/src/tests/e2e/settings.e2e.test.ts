@@ -44,6 +44,8 @@ test('portal: a chat setting changed in settings is saved to the agent and still
   const first = await world.launch()
   await run(first, 'portal-change', async () => {
     await first.waitFor('document.documentElement.dataset.shell === "portal"', 'the portal shell')
+    // The boot screens draw the shell before the app's own buttons exist.
+    await first.waitFor(`!!document.querySelector('button[aria-label="Settings"]')`, 'the Settings button')
     await first.click('button[aria-label="Settings"]')
     await first.waitFor('document.querySelector("main h1")?.textContent === "Settings"', 'the settings home')
     await first.eval('location.hash = "#/settings?tab=config:chat"')
@@ -74,6 +76,10 @@ test('classic: switching to the redesigned interface in settings changes the she
   const first = await world.launch({ prefs: { [SHELL_KEY]: 'false' } })
   await run(first, 'classic-change', async () => {
     await first.waitFor('document.documentElement.dataset.shell === "classic"', 'the classic shell')
+    await first.waitFor(
+      `!!document.querySelector('button[aria-label="Open settings"]')`,
+      'the settings button',
+    )
     await first.click('button[aria-label="Open settings"]')
     await first.waitFor(
       'document.querySelector("aside")?.innerText.includes("Appearance")',
