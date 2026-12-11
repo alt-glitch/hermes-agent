@@ -73,6 +73,18 @@ class Fire:
 
 
 @dataclass(frozen=True, slots=True)
+class Plan:
+    """What one pass decided for one job, before any write."""
+
+    job: Job
+    run: Instant | None                 # the occurrence to claim
+    missed: tuple[Instant, ...]         # never booked, to book missed (one collapsed row)
+    abandon: tuple[Execution, ...]      # lapsed claims to close as missed
+    reason: str
+    upcoming: Instant | None
+
+
+@dataclass(frozen=True, slots=True)
 class Outcome:
     status: Status            # COMPLETED or FAILED
     error: str | None = None
@@ -118,23 +130,44 @@ class Scheduler:
     def tick(self, now: Instant) -> tuple[list[Fire], Instant | None]:
         """Book what was missed, claim what is due; the claims to run and the next wake."""
         self.sweep(now)
+        plans, wake = self.plan(now)
+        return self.commit(plans, now), wake
+
+    def plan(self, now: Instant) -> tuple[list[Plan], Instant | None]:
+        """Read the job file and the ledger and decide, per job, what to book and what to claim.
+        Writes nothing: a plan may be committed late, by a process that stalled in between."""
         loaded = self.load()
         for bad in loaded.quarantined:
             log.warning("cron: jobs.json entry %d (%s) not scheduled: %s", bad.index, bad.id or "no id", bad.reason)
         open_by_job: dict[str, list[Execution]] = {}
         for row in self.ledger.open_rows():
             open_by_job.setdefault(row.job_id, []).append(row)
-        fires: list[Fire] = []
+        plans: list[Plan] = []
         wake: Instant | None = None
         for job in loaded.jobs.values():
             if not job.runnable:
                 continue
-            fire, nxt = self._plan_job(job, now, open_by_job.get(job.id, []))
-            if fire is not None:
-                fires.append(fire)
-            if nxt is not None and (wake is None or nxt < wake):
-                wake = nxt
-        return fires, wake
+            planned = self._plan_job(job, now, open_by_job.get(job.id, []))
+            plans.append(planned)
+            if planned.upcoming is not None and (wake is None or planned.upcoming < wake):
+                wake = planned.upcoming
+        return plans, wake
+
+    def commit(self, plans: list[Plan], now: Instant) -> list[Fire]:
+        """Each write a compare-and-set, so a stale plan books nothing twice and claims nothing taken."""
+        fires: list[Fire] = []
+        for planned in plans:
+            job = planned.job
+            for row in planned.abandon:
+                self.ledger.abandon(row, planned.reason or f"{MISSED}1 (claim abandoned)", now)
+            if planned.missed:
+                self.ledger.miss(job.id, planned.missed[-1], planned.reason, self.owner, now)
+            if planned.run is not None:
+                got = self.ledger.claim(job.id, planned.run, Source.TICK.value, self.owner, now, self.lapsed)
+                if isinstance(got, Claimed):
+                    fires.append(Fire(job, got.execution))
+            self._advance(job, planned.upcoming)
+        return fires
 
     def _owed(self, job: Job, now: Instant) -> tuple[list[Instant], Instant | None]:
         """Occurrences owed up to *now* (oldest first) and the first one after *now*."""
@@ -157,30 +190,20 @@ class Scheduler:
                 break
         return due, next_after(job.schedule, job.zone, max(now, cursor), job.phase)
 
-    def _plan_job(self, job: Job, now: Instant, open_rows: list[Execution]) -> tuple[Fire | None, Instant | None]:
+    def _plan_job(self, job: Job, now: Instant, open_rows: list[Execution]) -> Plan:
         due, upcoming = self._owed(job, now)
         stale = [r for r in open_rows if r.status is Status.CLAIMED and r.scheduled is not None
                  and self.lapsed(r, now)]
         live = [r for r in open_rows if r not in stale and not self.lapsed(r, now)]
         due = sorted({*due, *(r.scheduled for r in stale if r.scheduled is not None)})
         if not due:
-            return None, upcoming
+            return Plan(job, None, (), (), "", upcoming)
         grace = grace_seconds(job.schedule, job.zone, now, job.grace_minutes)
         catch_up = catches_up(job.schedule, job.catch_up, job.grace_minutes, self.settings.catch_up_missed)
         decision = decide(due, now, grace, catch_up, busy=bool(live), next_run=upcoming)
         stale_at = {r.scheduled: r for r in stale}
-        fresh_missed = [at for at in decision.missed if at not in stale_at]
-        for at in decision.missed:
-            if at in stale_at:
-                self.ledger.abandon(stale_at[at], decision.reason or f"{MISSED}1 (claim abandoned)", now)
-        if fresh_missed:
-            self.ledger.miss(job.id, fresh_missed[-1], decision.reason, self.owner, now)
-        fire = None
-        if decision.run is not None:
-            got = self.ledger.claim(job.id, decision.run, Source.TICK.value, self.owner, now, self.lapsed)
-            fire = Fire(job, got.execution) if isinstance(got, Claimed) else None
-        self._advance(job, upcoming)
-        return fire, upcoming
+        return Plan(job, decision.run, tuple(at for at in decision.missed if at not in stale_at),
+                    tuple(stale_at[at] for at in decision.missed if at in stale_at), decision.reason, upcoming)
 
     def _advance(self, job: Job, upcoming: Instant | None) -> None:
         if isinstance(job.schedule, Once):

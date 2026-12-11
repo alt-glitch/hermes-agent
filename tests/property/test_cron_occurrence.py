@@ -41,7 +41,7 @@ from hermes.cron._executions import SqliteLedger
 from hermes.cron.ledger import Owner, Source, Status
 from hermes.cron.record import decode_all
 from hermes.cron.schedule import Once, occurrences
-from hermes.cron.scheduler import Fire, Outcome, Scheduler, Settings
+from hermes.cron.scheduler import Fire, Outcome, Plan, Scheduler, Settings
 
 ZONE = ZoneInfo("America/New_York")
 START = Instant(datetime(2026, 3, 7, 12, 0, tzinfo=UTC).timestamp())   # a day before spring-forward
@@ -75,6 +75,7 @@ class Occurrences(RuleBasedStateMachine):
         self.alive: set[str] = set()
         self.schedulers: dict[int, Scheduler] = {}
         self.queued: dict[int, list[Fire]] = {}
+        self.plans: dict[int, list[Plan]] = {}
         self.effects: Counter[tuple[str, float]] = Counter()
         self.manual = 0
         self.paused_effects: list[str] = []
@@ -157,6 +158,22 @@ class Occurrences(RuleBasedStateMachine):
         self.queued[k].extend(fires)
         self._check_nothing_lost(k)
 
+    @rule(k=st.integers(0, 3))
+    def plan_only(self, k: int):
+        """A process reads and decides, then stalls before writing (descheduled, suspended)."""
+        live = sorted(self.schedulers)
+        k = live[k % len(live)]
+        self.plans[k] = self.schedulers[k].plan(self.now)[0]
+
+    @rule(k=st.integers(0, 3))
+    def commit_stale(self, k: int):
+        """The stalled process wakes and writes what it decided, whatever happened meanwhile."""
+        ready = [p for p in sorted(self.schedulers) if self.plans.get(p)]
+        if not ready:
+            return
+        k = ready[k % len(ready)]
+        self.queued[k].extend(self.schedulers[k].commit(self.plans.pop(k), self.now))
+
     @rule(k=st.integers(0, 3), i=st.integers(0, 5))
     def run_one(self, k: int, i: int):
         live = [p for p in sorted(self.schedulers) if self.queued[p]]
@@ -178,6 +195,7 @@ class Occurrences(RuleBasedStateMachine):
             if sched.ledger.start(fire.execution.id, self.now):
                 self.effects[(fire.job.id, fire.execution.scheduled.epoch)] += 1 if fire.execution.scheduled else 0
         self.queued.pop(k)
+        self.plans.pop(k, None)
         self.alive.discard(sched.owner.process_id)
         sched.ledger.close()  # type: ignore[attr-defined]
         self._spawn()
@@ -225,7 +243,9 @@ class Occurrences(RuleBasedStateMachine):
         for job in decode_all(self._records(), ZONE).jobs.values():
             if not job.runnable or isinstance(job.schedule, Once) or job.next_run_at is None:
                 continue
-            due = list(occurrences(job.schedule, ZONE, job.next_run_at + -3 * 86400.0, self.now, job.phase))
+            since = job.next_run_at + -3 * 86400.0
+            since = since if job.created_at is None else max(since, job.created_at)
+            due = list(occurrences(job.schedule, ZONE, since, self.now, job.phase))
             booked = sched.ledger.last_scheduled(job.id)
             stored_next = job.next_run_at
             latest_due = max((d for d in due if d < stored_next), default=None)
@@ -236,3 +256,44 @@ class Occurrences(RuleBasedStateMachine):
 Occurrences.TestCase.settings = settings(max_examples=150, stateful_step_count=40, deadline=None,
                                          suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much])
 TestOccurrences = Occurrences.TestCase
+
+
+def _two_schedulers(tmp: Path, records: list[dict]) -> tuple[Occurrences, Scheduler, Scheduler]:
+    machine = Occurrences()
+    machine._write_jobs(records)
+    a, b = machine._spawn(), machine._spawn()
+    return machine, machine.schedulers[a], machine.schedulers[b]
+
+
+def test_two_processes_planning_one_occurrence_run_it_once():
+    """CRON-5, the counterexample of formal/cron_occurrence `CronOccurrenceOld.cfg`: two tickers read
+    the same due occurrence before either writes; `main` fired it from both."""
+    machine, a, b = _two_schedulers(TMP, [_record("job0", SCHEDULES[0], START)])
+    try:
+        machine.now = START + 1900.0
+        plan_a, plan_b = a.plan(machine.now)[0], b.plan(machine.now)[0]
+        fires = a.commit(plan_a, machine.now) + b.commit(plan_b, machine.now)
+        assert len(fires) == 1
+        for fire in fires:
+            (a if fire.execution.owner == a.owner else b).execute(fire, machine._runner(0))
+        assert list(machine.effects.values()) == [1]
+    finally:
+        machine.teardown()
+
+
+def test_a_reclaimed_holder_never_starts():
+    """CRON-8, `CronOccurrenceOld_ReclaimDouble.cfg`: a claim whose holder went silent is taken over;
+    the old holder, waking, must not run the occurrence it no longer holds."""
+    machine, a, b = _two_schedulers(TMP, [_record("job0", SCHEDULES[0], START)])
+    try:
+        machine.now = START + 1900.0
+        (stale,) = a.tick(machine.now)[0]
+        machine.alive.discard(a.owner.process_id)          # a looks dead to b
+        machine.now = machine.now + 120.0
+        (fresh,) = b.tick(machine.now)[0]
+        assert fresh.execution.scheduled == stale.execution.scheduled and fresh.execution.id != stale.execution.id
+        assert a.execute(stale, machine._runner(0)) is None
+        b.execute(fresh, machine._runner(1))
+        assert list(machine.effects.values()) == [1]
+    finally:
+        machine.teardown()

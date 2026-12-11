@@ -137,7 +137,7 @@ class SqliteLedger:
         stamp = _text(now)
         when = None if scheduled is None else instant_text(scheduled)
         with self._write() as c:
-            if when is not None:
+            if scheduled is not None:
                 found = c.execute(f"SELECT {_COLUMNS} FROM executions WHERE job_id=? AND scheduled_instant=? "
                                   "ORDER BY claimed_at DESC LIMIT 1", (job_id, when)).fetchone()
                 if found is not None:
@@ -148,6 +148,13 @@ class SqliteLedger:
                               "claimed_at=?, progress_at=? WHERE id=? AND status='claimed'",
                               (new_id, source, owner.process_id, owner.pid, owner.started, stamp, stamp, held.id))
                     return Claimed(self._get(c, new_id))
+                # The booked occurrences of a job only move forward: one at or after this one means
+                # this claim comes from a plan another process has overtaken.
+                ahead = [(at, row_id) for row_id, raw in c.execute(
+                    "SELECT id, scheduled_instant FROM executions WHERE job_id=? AND scheduled_instant IS NOT NULL",
+                    (job_id,)) if (at := _when(raw)) is not None and at >= scheduled]
+                if ahead:
+                    return Taken(self._get(c, max(ahead)[1]))
             c.execute("INSERT INTO executions (id, job_id, source, process_id, pid, process_started_at, status, "
                       "claimed_at, scheduled_instant, progress_at) VALUES (?, ?, ?, ?, ?, ?, 'claimed', ?, ?, ?)",
                       (new_id, job_id, source, owner.process_id, owner.pid, owner.started, stamp, when, stamp))
