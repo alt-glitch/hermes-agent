@@ -1,0 +1,173 @@
+.classic-sidebar {
+  display: flex;
+  flex-direction: column;
+  background: #f7f8fa;
+  padding-top: 34px;
+  min-height: 0;
+}
+
+.classic-sidebar-tabs {
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+}
+
+.classic-sidebar-tabs > [role='tablist'] {
+  display: flex;
+  flex: 1;
+}
+
+.classic-sidebar-tab {
+  padding: 6px 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.classic-sidebar-tab[aria-selected='true'] {
+  border-bottom: 2px solid #2b5fd9;
+}
+
+.classic-minimize {
+  width: 0;
+}
+
+.classic-nav {
+  list-style: none;
+  padding: 6px;
+}
+
+.classic-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 29px;
+  padding: 0 12px;
+}
+
+.classic-nav-label {
+  flex: 1;
+  text-align: left;
+}
+
+.classic-nav-row kbd {
+  font-size: 10px;
+  padding: 1px 4px;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  color: #888;
+}
+
+.classic-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 20px;
+  color: #aaa;
+  font-size: 12px;
+}
+
+.classic-search input {
+  border: 0;
+  outline: none;
+  flex: 1;
+}
+
+.classic-sessions {
+  flex: 1;
+  overflow: auto;
+}
+
+.classic-section-header {
+  display: flex;
+  align-items: center;
+  padding-right: 20px;
+}
+
+.classic-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  padding: 8px 18px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #2b5fd9;
+}
+
+.classic-section-tool {
+  width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  color: #999;
+}
+
+.classic-session-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 26px;
+  padding: 0 26px 0 22px;
+}
+
+.classic-session-grip {
+  width: 0;
+}
+
+.classic-session-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #bbb;
+}
+
+.classic-session-title {
+  flex: 1;
+  text-align: left;
+}
+
+.classic-session-age {
+  font-size: 11px;
+  color: #999;
+}
+
+.classic-session-actions {
+  width: 0;
+  overflow: hidden;
+}
+
+.classic-divider {
+  display: flex;
+  align-items: center;
+  padding: 6px 18px;
+}
+
+.classic-divider-label {
+  flex: 1;
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #999;
+}
+
+.classic-profile-rail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.classic-profile-chip {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  font-size: 10px;
+  background: #e7efff;
+}
+
+.classic-profile-spacer {
+  flex: 1;
+}

@@ -2,11 +2,11 @@
 
 import { useServices } from './services'
 import { useStore } from '../core/react'
+import { ClassicShell } from '../shell/classic/classic-shell'
 import { PortalShell } from '../shell/portal/portal-shell'
 
 export const App = () => {
   const { look } = useServices()
   const shell = useStore(look, value => value.shell)
-  // The classic shell is not drawn yet; it falls back to the portal shell until it is.
-  return shell === 'portal' ? <PortalShell /> : <PortalShell />
+  return shell === 'portal' ? <PortalShell /> : <ClassicShell />
 }

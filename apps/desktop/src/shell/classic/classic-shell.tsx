@@ -1,0 +1,222 @@
+/**
+ * The classic shell: titlebar tools, the sidebar, the workspace's tab strip over the open chat
+ * (for now the new-chat intro and composer), the status bar, the window controls.
+ */
+
+import {
+  IconChevronDown,
+  IconHash,
+  IconHome,
+  IconMicrophone,
+  IconPlus,
+  IconShield,
+  IconTerminal2,
+  IconWaveSine,
+} from '@tabler/icons-react'
+import { useEffect, useRef, useState } from 'react'
+
+import introCopy from '../../assets/intro-copy.jsonl' with { type: 'text' }
+import { useServices } from '../../app/services'
+import { useStore } from '../../core/react'
+import { effortShort, modelParts, providerName } from '../../model/labels'
+import { Codicon } from '../../ui/icon'
+import { WindowControls } from '../portal/status-bar'
+import { ClassicSidebar } from './sidebar'
+import './classic-shell.css'
+
+/** The neutral personality's intro lines (product copy, English). */
+const NEUTRAL_INTROS: readonly string[] = introCopy.split('\n').flatMap(line => {
+  if (line.trim() === '') return []
+  const record = JSON.parse(line) as { personality?: unknown; body?: unknown }
+  return record.personality === 'none' && typeof record.body === 'string' ? [record.body.trim()] : []
+})
+
+const Wing = () => (
+  <div aria-label="Hermes Agent" className="brand-wing" role="img">
+    <span />
+    <span />
+    <span />
+  </div>
+)
+
+const Intro = () => {
+  const [seed] = useState(() => Math.floor(Math.random() * 100000))
+  const body = NEUTRAL_INTROS[seed % Math.max(NEUTRAL_INTROS.length, 1)] ?? ''
+  return (
+    <div className="classic-intro">
+      <Wing />
+      <p>{body}</p>
+    </div>
+  )
+}
+
+const Titlebar = () => {
+  const { t } = useServices()
+  return (
+    <>
+      <button
+        aria-label={t.t('titlebar.hideSidebar')}
+        className="classic-titlebar-left classic-titlebar-button"
+        type="button"
+      >
+        <Codicon name="layout-sidebar-left" />
+      </button>
+      <div className="classic-titlebar-right">
+        <button aria-label={t.t('titlebar.openSettings')} className="classic-titlebar-button" type="button">
+          <Codicon name="settings-gear" />
+        </button>
+        <button aria-label={t.t('titlebar.layoutEditor')} className="classic-titlebar-button" type="button">
+          <Codicon name="layout" />
+        </button>
+        <button aria-label={t.t('titlebar.enterHud')} className="classic-titlebar-button" type="button">
+          <Codicon name="comment-discussion" />
+        </button>
+        <button
+          aria-label={t.t('titlebar.swapSidebarSides')}
+          className="classic-titlebar-button"
+          type="button"
+        >
+          <Codicon name="arrow-swap" />
+        </button>
+        <button
+          aria-label={t.t('titlebar.showRightSidebar')}
+          className="classic-titlebar-button"
+          type="button"
+        >
+          <Codicon name="layout-sidebar-right" />
+        </button>
+      </div>
+    </>
+  )
+}
+
+const Composer = () => {
+  const { t, models, config } = useServices()
+  const current = useStore(models.state, state => state.value?.current ?? null)
+  const effort = useStore(config.state, state => {
+    const value = state.value?.values['agent.reasoning_effort']
+    return typeof value === 'string' && value !== '' ? value : 'medium'
+  })
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => box.current?.focus(), [])
+  const [placeholder] = useState(() => {
+    const pool = t.list('composer.newSessionPlaceholders')
+    return pool[Math.floor(Math.random() * pool.length)] ?? ''
+  })
+  return (
+    <div className="classic-composer">
+      <button aria-label="Add context" className="classic-composer-icon" type="button">
+        <IconPlus aria-hidden size={16} />
+      </button>
+      <div
+        aria-label={t.t('composer.message')}
+        aria-placeholder={t.t('composer.message')}
+        className="classic-composer-input"
+        contentEditable
+        data-placeholder={placeholder}
+        ref={box}
+        role="textbox"
+        suppressContentEditableWarning
+      />
+      {current !== null && (
+        <button
+          aria-label={`Model · ${providerName(current.provider)}: ${current.model}`}
+          className="classic-composer-pill"
+          type="button"
+        >
+          <span>{modelParts(current.model).name}</span>
+          <IconChevronDown size={12} />
+        </button>
+      )}
+      <button
+        aria-label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
+        className="classic-composer-pill"
+        type="button"
+      >
+        <span>{effortShort(effort)}</span>
+        <IconChevronDown size={12} />
+      </button>
+      <button aria-label={t.t('composer.voiceDictation')} className="classic-composer-icon" type="button">
+        <IconMicrophone aria-hidden size={14} />
+      </button>
+      <button aria-label={t.t('composer.startVoice')} className="classic-composer-voice" type="button">
+        <IconWaveSine size={14} />
+      </button>
+      <button aria-label={t.t('composer.voiceEngine')} className="classic-composer-icon" type="button">
+        <IconChevronDown size={12} />
+      </button>
+    </div>
+  )
+}
+
+const StatusBar = () => {
+  const { t, bridge } = useServices()
+  return (
+    <footer className="classic-status-bar">
+      <button className="classic-status-item" type="button">
+        <IconTerminal2 size={12} />
+      </button>
+      <button className="classic-status-item" type="button">
+        <IconWaveSine size={12} />
+        Backend ready
+      </button>
+      <button aria-label={t.t('sidebar.projects.home')} className="classic-status-item" type="button">
+        <IconHome aria-hidden size={12} />
+        <span aria-hidden>{t.t('sidebar.projects.home')}</span>
+      </button>
+      <span className="classic-status-spacer" />
+      <button className="classic-status-item" type="button">
+        <IconShield size={12} />
+        {t.t('shell.approvalMode.smart')}
+      </button>
+      <button className="classic-status-item" type="button">
+        <IconHash size={12} />
+        {`v${bridge.boot.version}`}
+      </button>
+    </footer>
+  )
+}
+
+export const ClassicShell = () => {
+  const { t } = useServices()
+  return (
+    <div className="classic-shell" data-shell="classic">
+      <Titlebar />
+      <ClassicSidebar />
+      <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />
+      <div className="classic-workspace">
+        <div className="classic-tabs">
+          <div role="tablist">
+            <div aria-label="New session" aria-selected className="classic-tab" role="tab" tabIndex={0}>
+              <span aria-hidden className="classic-tab-dot" />
+              <span className="classic-tab-title">New session</span>
+              <button
+                aria-label={t.t('common.close')}
+                className="classic-tab-close"
+                tabIndex={-1}
+                type="button"
+              >
+                <Codicon name="close" />
+              </button>
+            </div>
+            <button aria-label={t.t('zones.newSessionTab')} className="classic-tab-new" type="button">
+              <Codicon name="add" />
+            </button>
+          </div>
+        </div>
+        <div className="classic-stage">
+          <Intro />
+          <section
+            aria-label={t.t('notifications.native.approvalTitle')}
+            className="classic-approval-region"
+          />
+          <Composer />
+        </div>
+      </div>
+      <StatusBar />
+      <WindowControls />
+      <section aria-label={t.t('notifications.region')} className="classic-toasts" />
+      <section aria-label={t.t('notifications.region')} className="classic-toasts" />
+    </div>
+  )
+}
