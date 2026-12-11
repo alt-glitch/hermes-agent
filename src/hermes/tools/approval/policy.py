@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import enum
 import functools
+import os
+import re
 import sys
 import textwrap
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_int
+from hermes.tools.approval.detect import Context
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
@@ -68,11 +71,12 @@ class Policy:
     unattended: tuple[Unattended, ...] = ()    # active contexts with nobody to answer
     smart_policy: str = ""
     breaker: int = 3                           # consecutive guardian denials before the hard stop
-    protected: tuple[str, ...] = ()            # Hermes's own runtime: deleting it is a floor
+    protected: tuple[tuple[str, str], ...] = ()  # Hermes's own runtime (path, label): deleting it is a floor
+    context: Context = field(default_factory=Context)  # home, Hermes home and cwd the shell sees
 
     @classmethod
     def read(cls, config: Config, environ: Mapping[str, str], *, platform: str, oneshot: bool,
-             yolo: bool = False, human: bool = False) -> Policy:
+             yolo: bool = False, human: bool = False, hermes_home: str = "", cwd: str = "") -> Policy:
         approvals = config.get("approvals") or {}
         if not isinstance(approvals, Mapping):
             approvals = {}
@@ -89,6 +93,7 @@ class Policy:
             smart_policy=str(approvals.get("smart_policy") or "").strip(),
             breaker=parse_int(approvals.get("denial_breaker_threshold"), 3),
             protected=runtime_paths(),
+            context=Context(home=environ.get("HOME", ""), hermes_home=hermes_home, cwd=cwd),
         )
 
 
@@ -132,16 +137,35 @@ def _contexts(approvals: Mapping[str, Any], *, platform: str, oneshot: bool) -> 
     return tuple(found)
 
 
+# A uv-managed interpreter lives under `.../python/cpython-<version>[-<platform>]/...`.
+_UV_PYTHON_RE = re.compile(r"(?i)(?P<root>.*[/\\]python[/\\]cpython-(?P<version>\d+(?:\.\d+)*)(?:[-_][^/\\]*)?)"
+                           r"(?:[/\\].*)?$")
+
+
 @functools.cache
-def runtime_paths() -> tuple[str, ...]:
-    """The interpreter and environment this process runs from: deleting them breaks the next start."""
-    paths = {sys.prefix, sys.executable, getattr(sys, "_base_executable", "") or ""}
-    cfg = Path(sys.prefix, "pyvenv.cfg")
+def runtime_paths() -> tuple[tuple[str, str], ...]:
+    """The interpreter and environment this process runs from, each with main's label: deleting
+    them breaks the next start before any tool can run."""
+    exe, prefix = os.path.realpath(sys.executable or ""), os.path.realpath(sys.prefix or "")
+    found: list[tuple[str, str]] = [(exe, "the Python interpreter this Hermes runtime is running from")]
+    if prefix != exe:
+        found.append((prefix, "this Hermes runtime's own virtualenv"))
+    base = _venv_home(prefix) or getattr(sys, "_base_executable", "") or ""
+    if base:
+        base = os.path.realpath(base)
+        found.append((base, "the base interpreter this Hermes venv depends on"))
+        if match := _UV_PYTHON_RE.match(base):
+            found.append((match["root"], "the uv-managed Python install this Hermes venv depends on "
+                                         f"({match['version']})"))
+    return tuple((path, label) for path, label in found if path and path != "/")
+
+
+def _venv_home(prefix: str) -> str:
     try:
-        for line in cfg.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        for line in Path(prefix, "pyvenv.cfg").read_text(encoding="utf-8-sig", errors="replace").splitlines():
             name, _, value = line.partition("=")
             if name.strip() == "home" and value.strip():
-                paths.add(value.strip())
+                return value.strip()
     except OSError:
         pass
-    return tuple(sorted(p for p in paths if p))
+    return ""

@@ -67,7 +67,7 @@ def decide(request: Request, policy: Policy, session_keys: frozenset[str], *, pl
     command = request.text
     if request.isolated:
         return _deny_rule(command, policy) or Allow()
-    scan = detect.scan(command, protected=policy.protected)
+    scan = detect.scan(command, protected=policy.protected, context=policy.context)
     if floor := _floor(command, scan, policy):
         return floor
     unread = not scan.complete
@@ -90,7 +90,7 @@ def decide(request: Request, policy: Policy, session_keys: frozenset[str], *, pl
 def _floor(command: str, scan: detect.Scan, policy: Policy) -> Block | None:
     if (hit := scan.hardline) is not None:
         return Block(_hardline_message(hit.key), hardline=True)
-    if not policy.sudo_password and detect.sudo_reads_stdin(command):
+    if not policy.sudo_password and detect.sudo_reads_stdin(command, context=policy.context):
         return Block(text.SUDO_STDIN.format(description="sudo password piped via stdin (sudo -S) "
                                             "without SUDO_PASSWORD configured"))
     return _deny_rule(command, policy)
@@ -107,7 +107,8 @@ def _deny_rule(command: str, policy: Policy) -> Block | None:
     """`approvals.deny`: case-insensitive globs over the command and each command it runs."""
     if not policy.deny:
         return None
-    candidates = {command.lower().strip(), *(c.lower().strip() for c in detect.commands(command))}
+    candidates = {command.lower().strip(),
+                  *(c.lower().strip() for c in detect.commands(command, context=policy.context))}
     for pattern in policy.deny:
         if any(fnmatch.fnmatchcase(c, pattern.lower()) for c in candidates):
             return Block(text.USER_DENY.format(pattern=pattern))

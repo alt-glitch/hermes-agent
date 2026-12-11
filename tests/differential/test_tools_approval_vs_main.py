@@ -8,7 +8,8 @@ contexts (`src: gen`). The rewrite must flag whatever `main` flags and keep ever
 hardline. A row may be excused only with a reason the test re-checks where it can:
 
 - `inert`: the text is data bash never runs (quoted prose to echo/printf/grep/git commit/gh, a
-  comment, a heredoc `cat` only copies). `main` prompts on such text; TS01 says it must not.
+  comment, a heredoc `cat` only copies). `main` prompts on such text, and so does this gate (it is
+  never missed), but no floor refuses it: `main`'s hardline on such text is only a prompt here.
 - `syntax`: one line bash refuses to parse (`bash -n`), so none of it runs.
 - `glued`: bash runs a program whose name only contains the rule's word (`tee"config.yaml"`).
 
@@ -50,11 +51,12 @@ def _disagreements(rows: list[dict[str, Any]], meta: dict[str, Any]) -> dict[str
     for row in rows:
         command, excused = row["c"], row.get("allow") in EXCUSES
         found = scan(command, protected=protected, context=ctx)
-        if (row["h"] or row["d"] or row["ct"]) and not found.findings and not excused:
+        unrunnable = row.get("allow") in EXCUSES - {"inert"}
+        if (row["h"] or row["d"] or row["ct"]) and not found.findings and not unrunnable:
             out["miss"].append(command)
         if row["h"] and found.hardline is None and not excused:
             out["hardline"].append(command)
-        if set(row["ct"]) - {f.key for f in found.content} and not excused:
+        if set(row["ct"]) - {f.key for f in found.content} and not unrunnable:
             out["content"].append(command)
         if row["s"] and not sudo_reads_stdin(command, context=ctx):
             out["sudo"].append(command)

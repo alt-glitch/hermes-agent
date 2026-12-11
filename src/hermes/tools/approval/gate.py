@@ -83,7 +83,8 @@ def check(request: Request, ctx: ToolContext) -> Verdict:
     """The gate's answer for *request* in this conversation. Never raises for a refusal."""
     state = ctx.state.approvals
     policy = Policy.read(ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot,
-                         yolo=state.yolo, human=ctx.ask is not None)
+                         yolo=state.yolo, human=ctx.ask is not None, hermes_home=str(ctx.home.path),
+                         cwd=str(ctx.cwd))
     run = _Run(request, policy, ctx)
     decision = decide(request, policy, frozenset(state.session_keys), platform=ctx.platform)
     if isinstance(decision, Allow):

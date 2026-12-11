@@ -102,6 +102,7 @@ class View:
     scripts: list[Script] = field(default_factory=list)
     unterminated: bool = False
     nesting_over: bool = False
+    literal: bool = False          # read data as code too: prose arguments, copied heredoc bodies
     env_strings: list[str] = field(default_factory=list)
     _by_name: dict[str, list[Exec]] | None = None
 
@@ -120,8 +121,8 @@ class View:
         return [ex for ex in self.execs if ex.dynamic]
 
 
-def build(text: str, limits: Limits) -> View:
-    view = View(text, limits)
+def build(text: str, limits: Limits, *, literal: bool = False) -> View:
+    view = View(text, limits, literal=literal)
     _Walker(view).script(parse(text, limits), 0, 0, False)
     return view
 
@@ -164,11 +165,11 @@ def prose(cmd: Cmd) -> bool:
     return subs is not None and any(w.value in subs for w in cmd.words[1:3])
 
 
-def stream(script: Script, tier: int, inert: bool) -> Stream:
+def stream(script: Script, tier: int, inert: bool, literal: bool = False) -> Stream:
     out = Stream([], [], [], tier, inert)
     for cmd in script.cmds:
         k = 0
-        data = prose(cmd)
+        data = not literal and prose(cmd)
         for w in cmd.assigns:
             _emit(out, w)
         for r in cmd.redirs:
@@ -211,7 +212,7 @@ class _Walker:
 
     def script(self, script: Script, depth: int, tier: int, inert: bool) -> None:
         self.view.scripts.append(script)
-        self.view.streams.append(stream(script, tier, inert))
+        self.view.streams.append(stream(script, tier, inert, self.view.literal))
         for cmd in script.cmds:
             self.view.cmds.append((cmd, tier if cmd.line_start else 1, inert))
             self.view.unterminated = self.view.unterminated or cmd.unterminated
@@ -405,6 +406,8 @@ class _Walker:
 
     def inert_body(self, cmd: Cmd, quoted: bool) -> bool:
         """A quoted heredoc that `cat` only copies, into a file nothing later in the line runs."""
+        if self.view.literal:
+            return False
         if not quoted or not cmd.words or cmd.words[0].value.rsplit("/", 1)[-1] != "cat" or len(cmd.words) > 1:
             return False
         targets = {r.target.value.rsplit("/", 1)[-1] for r in cmd.redirs if r.op in (">", ">>", ">|")}

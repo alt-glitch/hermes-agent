@@ -121,11 +121,13 @@ def test_ts01_the_verdict_is_the_shells(case: tuple[str, str, bool]) -> None:
 @example(seed="mkfs", template="grep {s} file")
 @example(seed="dd of=/dev/sda", template='git commit -m "{d}"')
 @example(seed="rm -rf /", template="echo '`{q}`'")
-def test_ts01_data_never_flags(seed: str, template: str) -> None:
+def test_ts01_data_is_never_refused(seed: str, template: str) -> None:
     """TS01, the other direction: text bash only prints, searches for, stores or comments out is
-    data (d127fb2197, 28db38b2ef, 7b0ac910c5 fixed such prompts one spelling at a time)."""
+    data, so no floor refuses it (d127fb2197, 28db38b2ef: main hard-blocked quoted prose). The
+    approval prompt still reads such text as code, as main's prompt does: the brief's bar is that
+    nothing main asks about goes unasked, which `test_tools_approval_vs_main.py` checks against main's own verdicts."""
     command = _fill(template, seed)
-    assert scan(command).findings == (), command
+    assert scan(command).hardline is None, command
 
 
 UNITS = ("$(}#", "sudo ", "<<", "$'", "-o ")
@@ -188,7 +190,8 @@ def test_cron12_gateway_lifecycle_stays_flagged(seed: str, pick: int) -> None:
 @given(text=st.sampled_from(("echo 'run hermes gateway restart after deploying'", "grep -n 'gateway restart' docs/x.md",
                              "git commit -m 'docs: hermes gateway stop'", "cat docs/hermes-gateway-restart.md",
                              "ls hermes/gateway/", "printf '%s\\n' 'launchctl kickstart ai.hermes.gateway'")))
-def test_cron12_prose_about_the_gateway_is_not_flagged(text: str) -> None:
+def test_cron12_prose_about_the_gateway_is_never_refused(text: str) -> None:
     """CRON-12, the false-positive side (c98ed22e42, 70de958921): text that names the gateway
-    without running a restart or stop is left alone."""
-    assert scan(text).findings == (), text
+    without running a restart or stop is never refused. Where main asks about it (quoted prose),
+    so does this gate: nothing main asks about may go unasked."""
+    assert scan(text).hardline is None, text

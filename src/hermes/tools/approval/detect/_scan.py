@@ -29,6 +29,7 @@ _ANSI_RE = lazy(r"\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\][^\x07\x1b]*(?:
                 r"|\x9d[^\x07\x9c\x9d]*(?:\x07|\x9c)|[\x80-\x9f]")
 _WINDOWS_RE = lazy("[A-Za-z]:\\\\|\\\\\\\\|[\u2028\u2029\x85]")
 _RELAXED = str.maketrans("'\"", "  ")
+_LITERAL = str.maketrans("'\"#", "\n\n\n")
 _WINDOWS_LINES = str.maketrans({"\u2028": "\n", "\u2029": "\n", "\x85": "\n"})
 _EXPANSION_RE = lazy(r"\$\{[A-Za-z_]\w*\}")
 _ENV_EXPANSION_RE = lazy(r"(?:''|\"\")?\$\{[A-Za-z_]\w*\}(?:''|\"\")?")
@@ -92,10 +93,23 @@ def scan(command: str, *, protected: tuple[str | tuple[str, str], ...] = (), con
     view = views[0]
     hard = [f for v in views for f in _hardline(v, protected, context)]
     soft = [f for v in views for f in _dangerous(v, context)]
+    if not hard and not soft:
+        soft = _as_text(command, protected, context)
     incomplete = _prompt_expansion(command)
     if incomplete and not soft:
         soft.append(Finding(SCAN_INCOMPLETE, False, False, snippet))
     return Scan(tuple(_dedupe(hard) + _dedupe(soft)), not (incomplete or view.limits.capped or view.nesting_over))
+
+
+def _as_text(command: str, protected: tuple[str | tuple[str, str], ...], context: Context) -> list[Finding]:
+    """Text bash would not run (quoted prose, comments, a heredoc `cat` copies) read as code, as
+    `main` reads it, each quote, `#` and `\\n` a line break: a hit asks the user, never refuses
+    outright. Nothing `main` flags goes unasked."""
+    view = _view(command.translate(_LITERAL).replace("\\n", "\n"), context, literal=True)
+    if view.limits.over:
+        return []
+    found = [*_hardline(view, protected, context), *_dangerous(view, context)]
+    return _dedupe([Finding(f.key, False, f.content, f.command) for f in found])
 
 
 def commands(command: str, *, context: Context | None = None) -> tuple[str, ...]:
@@ -173,7 +187,7 @@ def _over_limits(command: str) -> bool:
     return sum(command.count(c) for c in ";&|\n") >= _MAX_SEGMENTS
 
 
-def _view(command: str, context: Context | None, windows: bool = False) -> View:
+def _view(command: str, context: Context | None, windows: bool = False, literal: bool = False) -> View:
     """The command as bash reads it, or (`windows`) as cmd and PowerShell read it: a backslash
     separates path parts and U+2028, U+2029 and NEL end lines."""
     if windows:
@@ -182,7 +196,7 @@ def _view(command: str, context: Context | None, windows: bool = False) -> View:
     text = _fold_homes(text.replace("\\\r\n", "\\\n"), context or Context())  # `main` joins `\<CR><LF>` too
     if windows:
         text = text.replace("\\", "/")
-    view = build(text, Limits(budget=8 * len(text) + 4096))
+    view = build(text, Limits(budget=8 * len(text) + 4096), literal=literal)
     view.raw = command
     return view
 
