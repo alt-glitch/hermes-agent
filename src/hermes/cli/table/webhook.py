@@ -10,6 +10,7 @@ NODES = (
         S(dest='webhook_action'),
     )),
     C(('webhook', 'subscribe'),
+      handler='hermes.cli.commands.webhook:subscribe_route',
       aliases=('add',),
       help='Create a webhook subscription',
       arguments=(
@@ -40,6 +41,7 @@ NODES = (
         A('name', help='Subscription name to remove'),
     )),
     C(('webhook', 'test'),
+      handler='hermes.cli.commands.webhook:test_route',
       help='Send a test POST to a webhook route',
       arguments=(
         A('name', help='Subscription name to test'),
