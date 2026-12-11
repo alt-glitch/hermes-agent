@@ -200,7 +200,10 @@ export class App {
     const target = await until(async () => (await this.targets())[0], ms, 'the first window')
     const page = await Page.open(target.webSocketDebuggerUrl, target.url)
     await until(
-      () => page.eval<boolean>('typeof window.hermes === "object" && Array.isArray(window.received)'),
+      // `until` takes any value but null as done: a `false` must read as "not yet".
+      async () =>
+        (await page.eval<boolean>('typeof window.hermes === "object" && Array.isArray(window.received)')) ||
+        null,
       ms,
       'the bridge',
     )

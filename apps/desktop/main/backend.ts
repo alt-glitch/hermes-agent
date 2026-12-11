@@ -26,6 +26,7 @@ import type { ChildOptions, ChildRegistry } from './children.ts'
 import { SpawnRefused } from './children.ts'
 import type { Located } from './locate.ts'
 import type { Logger } from './log.ts'
+import type { UpdateGate, UpdateHold } from './update-hold.ts'
 
 export const DEFAULT_PROFILE = 'default' as ProfileId
 const ENSURE_TIMEOUT_MS = 75_000
@@ -42,10 +43,13 @@ export interface Endpoint {
 
 export type TargetKind = 'local' | 'remote' | 'cloud' | 'ssh'
 
-/** Finds or starts `profile`'s backend on one target; reports its steps as it goes. */
+/** What a dial reports as it goes: a step, or a hold while an update replaces the install. */
+export type Progress = BackendStep | UpdateHold
+
+/** Finds or starts `profile`'s backend on one target; reports its progress as it goes. */
 export type Dialer = (
   profile: ProfileId,
-  step: (step: BackendStep) => void,
+  step: (progress: Progress) => void,
 ) => Promise<Endpoint | BackendFailure>
 
 /** Where a launch's backends live; `key` changes whenever dialing it would mean something else. */
@@ -178,6 +182,8 @@ export interface LocalDeps {
   readonly log: Logger
   readonly locate: () => Located | null
   readonly env: NodeJS.ProcessEnv
+  /** Holds the dial while a `hermes update` replaces the install (`update-hold.ts`). */
+  readonly gate?: Pick<UpdateGate, 'wait'>
 }
 
 /** This device: find `hermes`, then `hermes --profile P gateway attach --start --json`. */
@@ -189,6 +195,7 @@ export function localDialer(deps: LocalDeps): Dialer {
       return { kind: 'not-installed', message: 'Hermes Agent is not installed yet.', retryable: false }
     }
     deps.log.info('backend', `using hermes from ${located.source}`, { command: located.command })
+    await deps.gate?.wait(hold => step(hold))
     step('ensure')
     const run = await runCaptured(
       deps.children,
@@ -256,8 +263,12 @@ export class ProfileBackend {
     this.#endpoint = null
     let outcome: Endpoint | BackendFailure
     try {
-      outcome = await this.#deps.target.dial(this.profile, step =>
-        this.#set({ state: 'starting', step, profile: this.profile }),
+      outcome = await this.#deps.target.dial(this.profile, progress =>
+        this.#set(
+          typeof progress === 'string'
+            ? { state: 'starting', step: progress, profile: this.profile }
+            : { state: 'held', profile: this.profile, hold: progress },
+        ),
       )
     } catch (error) {
       // A dial that broke (a store it could not read, a spawn that threw) is a failure to show.

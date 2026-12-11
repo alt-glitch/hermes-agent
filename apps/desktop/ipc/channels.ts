@@ -50,6 +50,8 @@ export const coreChannels = {
   'backend.status': invoke(s.none, out<BackendStatus>()),
   'backend.connect': invoke(s.object({ profile: s.optional(profileId) }), out<ConnectResult>()),
   'backend.retry': invoke(s.none, out<BackendStatus>()),
+  /** While `held` by an update: start the local backend now (the user's choice, logged). */
+  'backend.startAnyway': invoke(s.none, out<boolean>()),
   'backend.changed': push(out<BackendStatus>()),
 
   // The app as a whole.

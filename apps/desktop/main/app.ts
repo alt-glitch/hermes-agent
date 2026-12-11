@@ -14,6 +14,7 @@ import {
   powerMonitor,
   protocol,
   session,
+  shell,
 } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir, release } from 'node:os'
@@ -58,6 +59,8 @@ import type { RendererSource } from './windows.ts'
 import { windowFeatures } from './windows/features.ts'
 import { workspaceFeatures } from './workspace/index.ts'
 import { supportOf, WindowLook } from './translucency.ts'
+import { systemProbe, UpdateGate } from './update-hold.ts'
+import { reportHandoff } from './update-report.ts'
 
 export interface Launches {
   /** Registers the handler for launches handed over by later starts (and macOS `open-url`). */
@@ -217,8 +220,12 @@ export async function start(
       home: homedir(),
       ignoreExisting: startup.ignoreExisting,
     })
+  const updateGate = new UpdateGate(startup.hermesHome, systemProbe(platform), message =>
+    log.warn('updates', message),
+  )
   const { backends, connections, oauthWindows } = wireConnections({
     startup,
+    gate: updateGate,
     userData: app.getPath('userData'),
     children,
     log,
@@ -271,6 +278,8 @@ export async function start(
       log,
       hermes: () => locate()?.command ?? null,
       emit: status => updater.report(status),
+      hermesHome: startup.hermesHome,
+      userData: app.getPath('userData'),
       quit: exit => {
         if (exit !== undefined) exitAction = exit
         lifecycle.requestQuit(true)
@@ -334,6 +343,7 @@ export async function start(
             lifecycle.requestQuit(true)
           },
           settingsChanged: applySettings,
+          startAnyway: () => updateGate.startAnyway(),
           pinTheme: source => void look.pinTheme(source),
           workChanged: () => keepAwake.apply(settings.get().keepAwake, lifecycle.work.count > 0),
         },
@@ -430,6 +440,19 @@ export async function start(
     MEDIA_SCHEME,
     mediaHandler(() => connections.mediaSource()),
   )
+  // A launch after an update the app handed to `hermes update`: say how it ended.
+  void reportHandoff({
+    userData: app.getPath('userData'),
+    home: startup.hermesHome,
+    log,
+    now: () => Date.now(),
+    ask: async options => (await dialog.showMessageBox(options)).response,
+    openUpdates: () => {
+      const main = windows.main
+      if (main !== null) windows.pushTo(main.id, 'app.command', 'open-updates')
+    },
+    reveal: path => shell.showItemInFolder(path),
+  }).catch(error => log.warn('updates', 'could not report the last update', { error: String(error) }))
   void offerApplicationsFolder({
     app,
     dialog,

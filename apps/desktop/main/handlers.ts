@@ -40,6 +40,8 @@ export interface HandlerContext {
   readonly updater: Updater
   readonly relaunch: () => void
   readonly settingsChanged: () => void
+  /** Lets a local dial held by an update go on (`update-hold.ts`). */
+  readonly startAnyway: () => boolean
   /** Persists the theme the renderer pinned (`native-theme.json`), for the next cold launch. */
   readonly pinTheme: (source: 'system' | 'light' | 'dark') => void
   readonly workChanged: () => void
@@ -66,6 +68,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
   return {
     'backend.status': () => ctx.backends.get(ctx.backends.primary).status,
     'backend.connect': ({ profile }) => ctx.backends.get(profileOf(profile)).connect(),
+    'backend.startAnyway': () => ctx.startAnyway(),
     'backend.retry': async () => {
       const backend = ctx.backends.get(ctx.backends.primary)
       await backend.retry()

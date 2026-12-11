@@ -49,6 +49,10 @@ describe('the app', () => {
 
   // Every channel of the table must appear here, so a new channel cannot skip this test.
   const coreRows: Partial<Record<ChannelName, () => Promise<void>>> = {
+    'backend.startAnyway': async () => {
+      // Nothing holds the install here (the hold runs in update-hold.test.ts).
+      expect(await invoke('backend.startAnyway')).toBe(false)
+    },
     'backend.connect': async () => {
       const result = await invoke<{
         ok: boolean

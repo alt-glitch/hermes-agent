@@ -14,6 +14,7 @@ import type { Located } from '../locate.ts'
 import type { Logger } from '../log.ts'
 import type { Startup } from '../startup.ts'
 import type { Doc } from '../shared-file.ts'
+import type { UpdateGate } from '../update-hold.ts'
 import { OAuthWindows } from './oauth-window.ts'
 import { Connections } from './service.ts'
 import { SSH_DEFAULTS, SshTunnels } from './ssh.ts'
@@ -30,6 +31,8 @@ export interface WireInput {
   readonly primary: ProfileId
   readonly onStatus: (status: BackendStatus) => void
   readonly onConnections: (view: ConnectionsView) => void
+  /** Holds local dials while a `hermes update` replaces the install. */
+  readonly gate: UpdateGate
   /** config.yaml `desktop.ssh_*`, once something reads them. */
   readonly ssh?: SshOptions
 }
@@ -54,7 +57,7 @@ export function wireConnections(input: WireInput): {
         : startup.args.local
           ? { kind: 'local' }
           : null,
-    local: localDialer({ children, log, env, locate: input.locate }),
+    local: localDialer({ children, log, env, locate: input.locate, gate: input.gate }),
     ssh: new SshTunnels({ children, log, env, options: input.ssh ?? SSH_DEFAULTS }),
     portalUrl: startup.portalUrl,
     authorize: oauthWindows.authorize,

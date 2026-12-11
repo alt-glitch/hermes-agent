@@ -103,6 +103,15 @@ export type BackendStatus =
       readonly target: 'local' | 'remote' | 'cloud' | 'ssh'
     }
   | { readonly state: 'failed'; readonly profile: ProfileId; readonly failure: BackendFailure }
+  /**
+   * A `hermes update` is replacing this computer's Hermes: the local backend starts by itself when
+   * it finishes; `backend.startAnyway` starts it now. `message` is `main`'s boot-screen line.
+   */
+  | {
+      readonly state: 'held'
+      readonly profile: ProfileId
+      readonly hold: { readonly pid: number; readonly message: string; readonly since: number }
+    }
 
 /** Everything the renderer needs to open its own WebSocket to the backend. The token is single-use. */
 export interface Connection {

@@ -20,6 +20,8 @@ export interface HandoffDeps {
   readonly run: (command: string, args: readonly string[]) => Promise<{ code: number | null; stdout: string }>
   /** Starts `hermes` with args, detached from the app. */
   readonly runDetached: (command: string, args: readonly string[]) => void
+  /** Notes the hand-off, so the next launch reports how it ended (`update-report.ts`). */
+  readonly recordHandoff: () => void
   readonly pid: number
   /** The executable and arguments that start this app again. */
   readonly relaunch: { readonly command: string; readonly args: readonly string[] }
@@ -91,6 +93,7 @@ export class HandoffMechanism implements UpdateMechanism {
       return Promise.resolve({ state: 'failed', current, code: 'apply-failed', message: String(error) })
     }
     this.#deps.log.info('updates', 'handing the update to `hermes update`', { args })
+    this.#deps.recordHandoff()
     this.#deps.quit()
     return Promise.resolve({ state: 'ready', current, next: this.#latest })
   }
