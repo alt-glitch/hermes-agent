@@ -691,6 +691,11 @@ class Modals:
         return bool(self._queue)
 
     @property
+    def waiting(self) -> tuple[str, ...]:
+        """The ids of the questions waiting here, the one shown first."""
+        return tuple(entry.question.id for entry in self._queue)
+
+    @property
     def current(self) -> State | None:
         return self._queue[0].state if self._queue else None
 

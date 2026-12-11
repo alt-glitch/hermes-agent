@@ -640,12 +640,10 @@ class Repl:
         )
 
         turn = self._turn
-        if isinstance(event, QuestionOpened):
-            self._close_answer()
-            self.prompts.modals.opened(event.question)
-            self._sync_focus()
-        elif isinstance(event, QuestionClosed):
-            for line in self.prompts.modals.closed(event.id, event.outcome):
+        if isinstance(event, QuestionOpened | QuestionClosed):
+            if isinstance(event, QuestionOpened):
+                self._close_answer()
+            for line in self.prompts.on_event(event):
                 self.view.write(line)
             self._sync_focus()
         elif isinstance(event, TextDelta):
@@ -660,7 +658,7 @@ class Repl:
         elif isinstance(event, RowStored):
             turn.rows.append(event.row)
         elif isinstance(event, TurnEnded):
-            self.prompts.modals.clear()
+            self.prompts.on_event(event)
             self._sync_focus()
             self._turn_ended(event)
 

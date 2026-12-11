@@ -89,6 +89,20 @@ class Prompts:
     def shown(self) -> bool:
         return self.confirming is not None or self.modals.open
 
+    def on_event(self, event: object) -> list[str]:
+        """Follow the agent's questions: `QuestionOpened` queues one for the screen, its
+        `QuestionClosed` takes it off if the user had not answered it (the lines `main` leaves in the
+        scrollback then), `TurnEnded` forgets them all. Other events change nothing."""
+        from hermes.agent import QuestionClosed, QuestionOpened, TurnEnded
+
+        if isinstance(event, QuestionOpened):
+            self.modals.opened(event.question)
+        elif isinstance(event, QuestionClosed):
+            return self.modals.closed(event.id, event.outcome)
+        elif isinstance(event, TurnEnded):
+            self.modals.clear()
+        return []
+
     # -- the confirmation --------------------------------------------------------------------------
 
     def confirm(self, confirm: Confirm) -> None:
