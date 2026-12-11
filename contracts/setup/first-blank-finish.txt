@@ -1,0 +1,467 @@
+scenario: first-blank-finish
+what: new home, Blank Slate: OpenRouter, keep the local terminal, finish now
+command: hermes setup
+answers:
+  wait: How do you want to power Hermes?
+  keys: down down down down enter
+  wait: Select provider
+  keys: down down enter
+  wait: OPENROUTER_API_KEY
+  type: sk-or-v1-test
+  keys: enter
+  wait: Select default model
+  keys: enter
+  wait: Select reasoning effort
+  keys: enter
+  wait: Select terminal backend
+  keys: enter
+  wait: What next?
+  keys: enter
+  wait: Help improve Hermes?
+  keys: enter
+exit: 0
+
+=== screen 1 (at 'How do you want to power Hermes?') ===
+How do you want to power Hermes?
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) Free, start now — no account, no API key
+   (○) Sign in to Nous Portal — 300+ models + web, image, browser tools
+   (○) Use my own API key or a subscription (ChatGPT, OpenCode Go, …)
+   (○) Full setup — walk through every provider, tool & option yourself
+   (○) Blank Slate — everything off except the bare minimum; opt in to each capability
+
+=== screen 2 (at 'Select provider') ===
+Select provider:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) Nous Portal (Everything your agent needs, 300+ models with bundled tool use)
+   (○) Fireworks AI (OpenAI-compatible direct model API)
+   (○) OpenRouter (Pay-per-use API aggregator)
+   (○) Mixture of Agents (named presets; aggregator acts after reference models)
+   (○) NovitaAI (Cloud: Model API, Agent Sandbox, GPU Cloud)
+   (○) LM Studio (Local desktop app with built-in model server)
+   (○) Anthropic (Claude models via API key or Claude Code)
+   (○) OpenAI ▸ (ChatGPT/Codex subscription or direct OpenAI API)
+   (○) Qwen ▸ (Qwen Cloud / DashScope, Coding Plan, Token Plan & Qwen CLI OAuth)
+   (○) xAI Grok ▸ (Direct API or SuperGrok / Premium+ OAuth)
+   (○) Xiaomi MiMo (MiMo-V2.5 and V2 models: pro, omni, flash)
+   (○) Tencent Hy ▸ (Hy4 / Hy3 via TokenHub & TokenPlan)
+   (○) NVIDIA NIM (Nemotron models via build.nvidia.com or local NIM)
+   (○) Hugging Face Inference Providers
+   (○) Google Vertex AI (Gemini via GCP; OAuth2 service account or ADC, GCP billing/quotas)
+   (○) DeepSeek (V3, R1, coder, direct API)
+   (○) Z.AI / GLM (Zhipu direct API)
+   (○) Kimi / Moonshot ▸ (Coding Plan, Moonshot global & China endpoints)
+   (○) StepFun Step Plan (Agent / coding models via Step Plan API)
+   (○) MiniMax ▸ (Global, OAuth Coding Plan & China endpoints)
+   (○) Ollama Cloud (Cloud-hosted open models, ollama.com)
+   (○) Arcee AI (Trinity models, direct API)
+   (○) GMI Cloud (Multi-model direct API)
+   (○) Kilo Code (Kilo Gateway API)
+   (○) OpenCode ▸ (Zen pay-as-you-go or Go subscription)
+   (○) AWS Bedrock (Claude, Nova, Llama, DeepSeek; IAM or API key)
+   (○) Azure Foundry (OpenAI-style or Anthropic-style endpoint, your Azure AI deployment)
+   (○) Vercel AI Gateway (Multi-model aggregator)
+   (○) Actual Computer - hosted inference via api.actual.inc, or local offline inference via model.
+   (○) CommandCode — 20+ models via OpenAI-compatible API
+   (○) CommandCode — Claude models via Anthropic Messages API
+   (○) custom (direct API)
+   (○) DeepInfra — 100+ open models, pay-per-use
+   (○) Meta Muse Spark family (Meta Superintelligence Labs)
+   (○) Nebius Token Factory — OpenAI-compatible inference
+   (○) Ramp Router (router.com) — routes each request to the cheapest model that clears your qualit
+
+=== screen 3 (at 'OPENROUTER_API_KEY') ===
+┌─────────────────────────────────────────────────────────┐
+│             ☤ Hermes Agent Setup Wizard                │
+├─────────────────────────────────────────────────────────┤
+│  Let's configure your Hermes Agent installation.       │
+│  Press Ctrl+C at any time to exit.                     │
+└─────────────────────────────────────────────────────────┘
+
+
+
+
+◆ Blank Slate Setup
+  Everything starts OFF. First we force-enable only what's required
+  to run an agent, then you choose whether to stop there or walk
+  through enabling more — opting in to exactly what you want.
+
+  Forced on: Provider & Model, File Operations, Terminal, Vision, Skills.
+  Everything else (web, browser, code exec, memory,
+  delegation, cron, plugins, MCP, …) starts disabled. The
+  essential `hermes-agent` skill is always kept so the agent
+  can help you drive and configure Hermes itself.
+
+
+◆ Step 1 — Provider & Model (required)
+
+◆ Inference Provider
+  Choose how to connect to your main chat model.
+     Guide: https://hermes-agent.nousresearch.com/docs/integrations/providers
+
+No provider is set up yet — pick one below. (Nous Portal works without an API key.)
+
+  Current model:    (not set)
+  Active provider:  none
+
+
+Get one at: https://openrouter.ai/keys
+
+No OpenRouter API key configured.
+OPENROUTER_API_KEY (or Enter to cancel):
+
+=== screen 4 (at 'Select default model') ===
+Select default model:
+  ↑↓ navigate  ENTER/SPACE select  / search  ESC cancel  ← previous
+
+ → (●) anthropic/claude-fable-5.2
+   (○) anthropic/claude-opus-5.5
+   (○) anthropic/claude-sonnet-5.5
+   (○) anthropic/claude-haiku-5.5
+   (○) openai/gpt-6.2-astra
+   (○) openai/gpt-6.2-astra-pro
+   (○) openai/gpt-6.2-sol
+   (○) openai/gpt-6.2-sol-pro
+   (○) openai/gpt-6.1-terra
+   (○) openai/gpt-6-luna
+   (○) openai/gpt-6-luna-pro
+   (○) openai/gpt-5.5
+   (○) openai/gpt-5.5-pro
+   (○) openai/gpt-5.4-mini
+   (○) google/gemini-4-neon
+   (○) google/gemini-4-hydrogen
+   (○) google/gemini-4-carbon
+   (○) google/gemini-4-argon
+   (○) google/gemini-3.1-pro-preview
+   (○) google/gemini-3.8-flash
+   (○) x-ai/grok-4.7
+   (○) deepseek/deepseek-v4-pro
+   (○) deepseek/deepseek-v4-pro-0813
+   (○) deepseek/deepseek-v4.1-flash
+   (○) deepseek/deepseek-v4.1-flash-1017
+   (○) qwen/qwen3.8-max-0902
+   (○) qwen/qwen3.8-flash
+   (○) moonshotai/kimi-k3
+   (○) minimax/minimax-m3
+   (○) z-ai/glm-5.3
+   (○) z-ai/glm-5.3-flash
+   (○) z-ai/glm-5.3-flashx
+   (○) xiaomi/mimo-v2.6-pro
+   (○) xiaomi/mimo-v2.6-flash
+   (○) xiaomi/mimo-v2.6-pro-ultraspeed
+   (○) tencent/hy4-preview
+
+=== screen 5 (at 'Select reasoning effort') ===
+Select reasoning effort:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+   (○) minimal
+   (○) low
+ → (●) medium
+   (○) high
+   (○) xhigh
+   (○) max
+   (○) ultra
+   (○) Disable reasoning
+   (○) Skip (keep current)
+
+=== screen 6 (at 'Select terminal backend') ===
+Select terminal backend:
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+   (○) Local - run directly on this machine (default)
+   (○) Docker/Podman - isolated container with configurable resources
+   (○) Modal - serverless cloud sandbox
+   (○) SSH - run on a remote machine
+   (○) Daytona - persistent cloud development environment
+   (○) Vercel Sandbox - cloud microVM with snapshot filesystem persistence
+ → (●) Keep current (local)
+
+=== screen 7 (at 'What next?') ===
+Your minimal agent is ready. What next?
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel  ← previous
+
+ → (●) Start with everything disabled — finish now (most minimal)
+   (○) Walk through all configurations — opt in to tools, skills, plugins, MCP
+
+=== screen 8 (at 'Help improve Hermes?') ===
+Help improve Hermes?
+Shared metrics are bounded counters: activity, outcomes, error classes (with a
+fixed-list reason when a memory write, compression, update or install fails),
+model routes, token totals, feature use, which settings differ from their defaults
+(by name; an on/off setting's name shows which way it is set, and one left at a
+value an older Hermes shipped is marked as such) and coarse machine facts. Never
+prompts, files, paths, error text or other setting values. Sharing sends them to
+Nous once a day. Apart from a one-time install note,
+data from before you opt in is never sent.
+Details: https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics
+Change it any time: hermes setup telemetry
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Share with Nous
+ → (●) No thanks
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│             ☤ Hermes Agent Setup Wizard                │
+├─────────────────────────────────────────────────────────┤
+│  Let's configure your Hermes Agent installation.       │
+│  Press Ctrl+C at any time to exit.                     │
+└─────────────────────────────────────────────────────────┘
+
+
+
+
+◆ Blank Slate Setup
+  Everything starts OFF. First we force-enable only what's required
+  to run an agent, then you choose whether to stop there or walk
+  through enabling more — opting in to exactly what you want.
+
+  Forced on: Provider & Model, File Operations, Terminal, Vision, Skills.
+  Everything else (web, browser, code exec, memory,
+  delegation, cron, plugins, MCP, …) starts disabled. The
+  essential `hermes-agent` skill is always kept so the agent
+  can help you drive and configure Hermes itself.
+
+
+◆ Step 1 — Provider & Model (required)
+
+◆ Inference Provider
+  Choose how to connect to your main chat model.
+     Guide: https://hermes-agent.nousresearch.com/docs/integrations/providers
+
+No provider is set up yet — pick one below. (Nous Portal works without an API key.)
+
+  Current model:    (not set)
+  Active provider:  none
+
+
+Get one at: https://openrouter.ai/keys
+
+No OpenRouter API key configured.
+OPENROUTER_API_KEY (or Enter to cancel): *************
+API key saved.
+
+
+Default model set to: anthropic/claude-fable-5.2 (via OpenRouter)
+
+Reasoning effort set to: medium
+
+◆ Step 2 — Terminal Backend
+
+◆ Terminal Backend
+  Choose where Hermes runs shell commands and code.
+  This affects tool execution, file access, and isolation.
+     Guide: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#terminal-backend-con
+figuration
+
+
+  Keeping current backend: local
+
+✓ Minimal baseline applied:
+    Toolsets: file, terminal, vision, skills (everything else off)
+    Compression, memory, checkpoints, smart routing: off
+
+
+◆ How far do you want to go?
+
+
+✓ Blank Slate setup complete — minimal agent ready.
+  Enable anything later, on demand:
+    Enable tools:        hermes tools
+    Seed skills:         hermes skills opt-in --sync
+    Add MCP servers:     hermes mcp add
+    Enable plugins:      hermes plugins
+    Tune agent settings: hermes setup agent
+
+
+
+◆ Tool Availability Summary
+  8/11 tool categories available:
+
+   ✓ Vision (image analysis)
+   ✗ Web Search & Extract (missing EXA_API_KEY, PARALLEL_API_KEY, FIRECRAWL_API_KEY/FIRECRAWL_API_UR
+L, TAVILY_API_KEY, PERPLEXITY_API_KEY, KEENABLE_API_KEY, or SEARXNG_URL)
+   ✓ Browser Automation (Local browser)
+   ✓ Image Generation (OpenRouter)
+   ✓ Video Generation (OpenRouter)
+   ✓ Text-to-Speech (Edge TTS)
+   ✗ Speech-to-Text (Local Whisper — not installed) (missing run 'hermes tools' → Speech-to-Text)
+   ✗ Skills Hub (GitHub) (missing GITHUB_TOKEN)
+   ✓ Terminal/Commands
+   ✓ Task Planning (todo)
+   ✓ Skills (view, create, edit)
+
+⚠ Some tools are disabled. Run 'hermes setup tools' to configure them,
+⚠ or edit <HOME>/.env directl
+y to add the missing API keys.
+
+
+┌─────────────────────────────────────────────────────────┐
+│              ✓ Setup Complete!                          │
+└─────────────────────────────────────────────────────────┘
+
+📁 All your files are in /home/dev/workspaces/_refs/tmp/services-setup/capture/main/first-blank-fini
+sh/:
+
+   Settings:  <HOME>/config.y
+aml
+   API Keys:  <HOME>/.env
+   Data:      <HOME>/cron/, s
+essions/, logs/
+
+────────────────────────────────────────────────────────────
+
+📝 To edit your configuration:
+
+   hermes setup          Re-run the full wizard
+   hermes setup model    Change model/provider
+   hermes setup terminal Change terminal backend
+   hermes setup gateway  Configure messaging
+   hermes setup tools    Configure tool providers
+
+   hermes config         View current settings
+   hermes config edit    Open config in your editor
+   hermes config set <key> <value>
+                          Set a specific value
+
+   Or edit the files directly:
+   nano <HOME>/config.yaml
+   nano <HOME>/.env
+
+────────────────────────────────────────────────────────────
+
+🚀 Ready to go!
+
+   hermes              Start chatting
+   hermes gateway      Start messaging gateway
+   hermes doctor       Check for issues
+
+✓ Shared metrics off. Change it any time with `hermes setup telemetry`.
+
+=== file .env ===
+OPENROUTER_API_KEY=sk-or-v1-test
+
+=== file .no-bundled-skills ===
+
+=== file auth.json ===
+{
+  "version": 1,
+  "providers": {},
+  "active_provider": null,
+  "updated_at": "<time>",
+  "credential_pool": {
+    "openrouter": [
+      {
+        "id": "2209c3",
+        "label": "OPENROUTER_API_KEY",
+        "auth_type": "api_key",
+        "priority": 0,
+        "source": "env:OPENROUTER_API_KEY",
+        "last_status": null,
+        "last_status_at": null,
+        "last_error_code": null,
+        "last_error_reason": null,
+        "last_error_message": null,
+        "last_error_reset_at": null,
+        "base_url": "https://openrouter.ai/api/v1",
+        "request_count": 3,
+        "secret_fingerprint": "sha256:ea3c6d8604252029"
+      }
+    ]
+  }
+}
+
+=== file backups/config/config.yaml.good.<time> ===
+
+=== file config.yaml ===
+model:
+  default: anthropic/claude-fable-5.2
+  provider: openrouter
+  base_url: https://openrouter.ai/api/v1
+  api_mode: chat_completions
+_config_version: 57
+agent:
+  reasoning_effort: medium
+  max_turns: 90
+  disabled_toolsets:
+    - a2a
+    - bot_room
+    - browser
+    - catalog
+    - clarify
+    - code_execution
+    - computer_use
+    - connections
+    - context_engine
+    - cronjob
+    - delegation
+    - desktop_ui
+    - discord
+    - discord_admin
+    - image_gen
+    - kanban
+    - memory
+    - onboarding
+    - project
+    - session_search
+    - stt
+    - todo
+    - tts
+    - video
+    - video_gen
+    - web
+    - x_search
+compression:
+  enabled: false
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+platform_toolsets:
+  cli:
+    - file
+    - skills
+    - terminal
+    - vision
+smart_model_routing:
+  enabled: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+    offer_version: 2
+
+# ── Security ──────────────────────────────────────────────────────────
+# Secret redaction is ON by default — strings that look like API keys,
+# tokens, and passwords are masked in tool output, logs, and chat
+# responses before the model or user ever sees them. Set redact_secrets
+# to false to disable (e.g. when developing the redactor itself).
+#
+# security:
+#   redact_secrets: true
+
+# ── Fallback Model ────────────────────────────────────────────────────
+# Automatic provider failover when primary is unavailable.
+# Uncomment and configure to enable. Triggers on rate limits (429),
+# overload (529), service errors (503), or connection failures.
+#
+# Supported providers:
+#   openrouter   (OPENROUTER_API_KEY)  — routes to any model
+#   openai-codex (OAuth — hermes auth) — OpenAI Codex
+#   nous         (OAuth — hermes auth) — Nous Portal
+#   zai          (ZAI_API_KEY)         — Z.AI / GLM
+#   kimi-coding  (KIMI_API_KEY)        — Kimi / Moonshot
+#   kimi-coding-cn (KIMI_CN_API_KEY)   — Kimi / Moonshot (China)
+#   minimax      (MINIMAX_API_KEY)     — MiniMax
+#   minimax-cn   (MINIMAX_CN_API_KEY)  — MiniMax (China)
+#   bedrock      (AWS IAM / boto3)     — AWS Bedrock (Converse API)
+#
+# For custom OpenAI-compatible endpoints, add base_url and key_env.
+#
+# fallback_model:
+#   provider: openrouter
+#   model: anthropic/claude-sonnet-4
+
+=== file telemetry/shared_metrics/metrics.sqlite3 ===

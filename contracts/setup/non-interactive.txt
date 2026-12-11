@@ -1,0 +1,19 @@
+scenario: non-interactive
+what: --non-interactive
+command: hermes setup --non-interactive
+answers:
+exit: 0
+
+=== terminal after exit ===
+☤ Hermes Setup — Non-interactive mode
+
+  Running in a non-interactive environment (no TTY detected).
+  The interactive wizard cannot be used here.
+
+  Configure Hermes using environment variables or config commands:
+    hermes config set model.provider custom
+    hermes config set model.base_url http://localhost:8080/v1
+    hermes config set model.default your-model-name
+
+  Or set OPENROUTER_API_KEY (OpenRouter) / OPENAI_API_KEY (OpenAI) in your environment.
+  Run 'hermes setup' in an interactive terminal to use the full wizard.
