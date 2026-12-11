@@ -355,7 +355,11 @@ export class FakeBackend {
           })),
         }
       case 'kanban.board':
-        return { board: 'default', columns: [], tasks: [] }
+        return {
+          board: 'default',
+          columns: ['triage', 'todo', 'scheduled', 'ready', 'running', 'blocked', 'review', 'done'],
+          tasks: [],
+        }
       case 'sessions.list': {
         const archived = params['archived'] === true
         const rows = [...this.sessions.values()]

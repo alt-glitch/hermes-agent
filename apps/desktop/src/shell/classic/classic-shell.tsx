@@ -268,7 +268,7 @@ const ClassicFrame = () => {
             <OpenChat composer={composer} key={route.session} route={route} />
           </div>
         ) : route.kind === 'page' && route.page !== 'session-import' ? (
-          <div className="classic-stage" />
+          <div className="classic-stage">{overlay === null && <PageHost route={route} />}</div>
         ) : (
           <div className="classic-stage">
             <NewChat

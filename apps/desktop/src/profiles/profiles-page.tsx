@@ -89,6 +89,94 @@ const useProfileActions = () => {
   }
 }
 
+/** The create, rename and delete dialogs both pages open, on the page's actions. */
+const useProfileDialogs = (
+  actions: ReturnType<typeof useProfileActions>,
+  onDone: (name: string | null) => void = () => undefined,
+) => {
+  const { t } = useServices()
+  const [creating, setCreating] = useState(false)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<Profile | null>(null)
+  const dialogs = (
+    <>
+      <CreateProfileDialog
+        onCreate={async name => {
+          await actions.create(name)
+          onDone(name)
+        }}
+        onOpenChange={setCreating}
+        open={creating}
+      />
+      <RenameProfileDialog
+        current={renaming}
+        onOpenChange={open => !open && setRenaming(null)}
+        onRename={async (from, to) => {
+          await actions.rename(from, to)
+          onDone(to)
+        }}
+      />
+      <ConfirmDialog
+        busyLabel={t.t('profiles.deleting')}
+        confirmLabel={t.t('common.delete')}
+        description={
+          deleting === null
+            ? ''
+            : `${t.t('profiles.deleteDescPrefix')}${deleting.name}${t.t('profiles.deleteDescMid')}${deleting.path}${t.t('profiles.deleteDescSuffix')}`
+        }
+        failedLabel={t.t('profiles.failedDelete')}
+        onConfirm={async () => {
+          if (deleting === null) return
+          await actions.remove(deleting.name)
+          onDone(null)
+        }}
+        onOpenChange={open => !open && setDeleting(null)}
+        open={deleting !== null}
+        title={t.t('profiles.deleteTitle')}
+      />
+    </>
+  )
+  return { dialogs, create: () => setCreating(true), rename: setRenaming, remove: setDeleting }
+}
+
+/** A profile's actions, as its row menu (classic) and its card's menu (portal) list them. */
+const profileMenu = (
+  t: ReturnType<typeof useServices>['t'],
+  profile: Profile,
+  actions: ReturnType<typeof useProfileActions>,
+  dialogs: ReturnType<typeof useProfileDialogs>,
+): MenuEntry[] => [
+  {
+    kind: 'item',
+    key: 'default',
+    label: t.t('profiles.setAsDefault'),
+    icon: 'star-empty',
+    disabled: profile.active,
+    onSelect: () => void actions.setDefault(profile),
+  },
+  {
+    kind: 'item',
+    key: 'rename',
+    label: t.t('profiles.renameMenu'),
+    icon: 'edit',
+    // The default profile keeps its folder; main names it instead (no verb yet).
+    disabled: profile.name === DEFAULT_PROFILE,
+    onSelect: () => dialogs.rename(profile.name),
+  },
+  ...(profile.name === DEFAULT_PROFILE
+    ? []
+    : [
+        {
+          kind: 'item' as const,
+          key: 'delete',
+          label: t.t('common.delete'),
+          icon: 'trash',
+          tone: 'danger' as const,
+          onSelect: () => dialogs.remove(profile),
+        },
+      ]),
+]
+
 export const ProfilesPage = () => {
   const { look } = useServices()
   useFreshProfiles()
@@ -122,9 +210,7 @@ const ProfileManager = () => {
   const actions = useProfileActions()
   const [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [renaming, setRenaming] = useState<string | null>(null)
-  const [deleting, setDeleting] = useState<Profile | null>(null)
+  const dialogs = useProfileDialogs(actions, setSelected)
 
   const current =
     list.find(profile => profile.name === selected) ?? list.find(profile => profile.active) ?? list[0] ?? null
@@ -138,38 +224,6 @@ const ProfileManager = () => {
             (profile.model ?? '').toLowerCase().includes(needle),
         )
 
-  const menuFor = (profile: Profile): MenuEntry[] => [
-    {
-      kind: 'item',
-      key: 'default',
-      label: t.t('profiles.setAsDefault'),
-      icon: 'star-empty',
-      disabled: profile.active,
-      onSelect: () => void actions.setDefault(profile),
-    },
-    {
-      kind: 'item',
-      key: 'rename',
-      label: t.t('profiles.renameMenu'),
-      icon: 'edit',
-      // The default profile keeps its folder; main names it instead (no verb yet).
-      disabled: profile.name === DEFAULT_PROFILE,
-      onSelect: () => setRenaming(profile.name),
-    },
-    ...(profile.name === DEFAULT_PROFILE
-      ? []
-      : [
-          {
-            kind: 'item' as const,
-            key: 'delete',
-            label: t.t('common.delete'),
-            icon: 'trash',
-            tone: 'danger' as const,
-            onSelect: () => setDeleting(profile),
-          },
-        ]),
-  ]
-
   return (
     <OverlayFrame closeLabel={t.t('profiles.close')}>
       <div className="panel">
@@ -178,7 +232,7 @@ const ProfileManager = () => {
         ) : list.length === 0 ? (
           <PanelEmpty
             action={
-              <button className="panel-action" data-primary onClick={() => setCreating(true)} type="button">
+              <button className="panel-action" data-primary onClick={dialogs.create} type="button">
                 {t.t('profiles.newProfile')}
               </button>
             }
@@ -199,13 +253,13 @@ const ProfileManager = () => {
                     active={current?.name === profile.name}
                     key={profile.name}
                     lead={<ProfileGlyph profile={profile} />}
-                    menu={menuFor(profile)}
+                    menu={profileMenu(t, profile, actions, dialogs)}
                     menuLabel={profileLabel(profile)}
                     onSelect={() => setSelected(profile.name)}
                     title={profileLabel(profile)}
                   />
                 ))}
-                <PanelAddButton label={t.t('profiles.newProfile')} onClick={() => setCreating(true)} />
+                <PanelAddButton label={t.t('profiles.newProfile')} onClick={dialogs.create} />
               </PanelList>
               {current === null ? (
                 <PanelEmpty description={t.t('profiles.selectPrompt')} icon="account" />
@@ -216,40 +270,7 @@ const ProfileManager = () => {
           </>
         )}
       </div>
-      <CreateProfileDialog
-        onCreate={async name => {
-          await actions.create(name)
-          setSelected(name)
-        }}
-        onOpenChange={setCreating}
-        open={creating}
-      />
-      <RenameProfileDialog
-        current={renaming}
-        onOpenChange={open => !open && setRenaming(null)}
-        onRename={async (from, to) => {
-          await actions.rename(from, to)
-          setSelected(to)
-        }}
-      />
-      <ConfirmDialog
-        busyLabel={t.t('profiles.deleting')}
-        confirmLabel={t.t('common.delete')}
-        description={
-          deleting === null
-            ? ''
-            : `${t.t('profiles.deleteDescPrefix')}${deleting.name}${t.t('profiles.deleteDescMid')}${deleting.path}${t.t('profiles.deleteDescSuffix')}`
-        }
-        failedLabel={t.t('profiles.failedDelete')}
-        onConfirm={async () => {
-          if (deleting === null) return
-          await actions.remove(deleting.name)
-          setSelected(null)
-        }}
-        onOpenChange={open => !open && setDeleting(null)}
-        open={deleting !== null}
-        title={t.t('profiles.deleteTitle')}
-      />
+      {dialogs.dialogs}
     </OverlayFrame>
   )
 }
@@ -341,7 +362,7 @@ const AgentDirectory = () => {
   const { t, profiles, navigate } = useServices()
   const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   const actions = useProfileActions()
-  const [creating, setCreating] = useState(false)
+  const dialogs = useProfileDialogs(actions)
   const machine = t.t('settings.gateway.webappHostTitle')
   return (
     <OverlayFrame closeLabel={t.t('profiles.close')} hideClose>
@@ -357,7 +378,7 @@ const AgentDirectory = () => {
                 <Codicon name="cloud-download" />
                 {t.t('features.agentDirectory.importAgent')}
               </button>
-              <button className="agent-directory-button" onClick={() => setCreating(true)} type="button">
+              <button className="agent-directory-button" onClick={dialogs.create} type="button">
                 <Codicon name="add" />
                 {t.t('features.agentDirectory.createAgent')}
               </button>
@@ -398,13 +419,21 @@ const AgentDirectory = () => {
                     </ContextMenu.Trigger>
                     <ContextMenu.Portal>
                       <ContextMenu.Content className="menu agent-directory-menu">
-                        <ContextMenu.Item
-                          className="menu-item"
-                          disabled={profile.active}
-                          onSelect={() => void actions.setDefault(profile)}
-                        >
-                          <span className="menu-label">{t.t('profiles.setAsDefault')}</span>
-                        </ContextMenu.Item>
+                        {profileMenu(t, profile, actions, dialogs).flatMap(entry =>
+                          entry.kind === 'item'
+                            ? [
+                                <ContextMenu.Item
+                                  className="menu-item"
+                                  data-tone={entry.tone}
+                                  disabled={entry.disabled === true}
+                                  key={entry.key}
+                                  onSelect={() => entry.onSelect?.()}
+                                >
+                                  <span className="menu-label">{entry.label}</span>
+                                </ContextMenu.Item>,
+                              ]
+                            : [],
+                        )}
                       </ContextMenu.Content>
                     </ContextMenu.Portal>
                   </ContextMenu.Root>
@@ -434,7 +463,7 @@ const AgentDirectory = () => {
           </div>
         </section>
       </div>
-      <CreateProfileDialog onCreate={actions.create} onOpenChange={setCreating} open={creating} />
+      {dialogs.dialogs}
     </OverlayFrame>
   )
 }
