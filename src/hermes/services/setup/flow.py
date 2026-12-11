@@ -182,7 +182,7 @@ class Ending:
 class Wizard:
     """One run of a flow: `now` is the current `Step` or the `Done` it ended with."""
 
-    def __init__(self, ctx: Ctx, flow: Flow[Ending], *, cancelled: Sequence[str | None]) -> None:
+    def __init__(self, ctx: Ctx, flow: Flow[Ending], *, cancelled: Sequence[Line]) -> None:
         self._ctx, self._flow, self._cancelled = ctx, flow, tuple(cancelled)
         self._asking: Asking | None = None
         self.now: Step | Done = self._advance(None)
@@ -196,7 +196,7 @@ class Wizard:
             return self.now  # Left where there is nothing to go back to: the menu stays
         if isinstance(answer, Cancel) and isinstance(asking.ask, MENUS):
             self._flow.close()
-            self._ctx.info(*self._cancelled)
+            self._ctx.pending.extend(self._cancelled)
             self.now = Done(Outcome.CANCELLED, self._ctx.take())
             return self.now
         self.now = self._advance(answer)
@@ -210,7 +210,7 @@ class Wizard:
             ending = stop.value if isinstance(stop.value, Ending) else Ending()
             return Done(ending.outcome, ctx.take(), ending.code)
         except Cancelled:
-            ctx.info(*self._cancelled)
+            ctx.pending.extend(self._cancelled)
             return Done(Outcome.CANCELLED, ctx.take())
         except Interrupted:
             ctx.say()

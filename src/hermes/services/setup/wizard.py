@@ -23,6 +23,7 @@ from hermes.services.setup.flow import Ctx, Ending, Flow, Interrupted, ask, sect
 from hermes.services.setup.steps import (
     Choice,
     Confirmed,
+    Line,
     Note,
     Outcome,
     Picked,
@@ -38,7 +39,7 @@ DOCS = "https://hermes-agent.nousresearch.com/docs"
 _BORDER_TOP = "┌─────────────────────────────────────────────────────────┐"
 _BORDER_MID = "├─────────────────────────────────────────────────────────┤"
 _BORDER_END = "└─────────────────────────────────────────────────────────┘"
-CANCELLED = (None, "Setup cancelled. Remaining sections were not changed.")
+CANCELLED = (Line(""), Line("  Setup cancelled. Remaining sections were not changed.", Tone.INFO))
 
 
 class Request(enum.Enum):

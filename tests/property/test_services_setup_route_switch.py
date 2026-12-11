@@ -21,6 +21,8 @@ from hermes.core.endpoint import Endpoint
 from hermes.model import resolve, turn_request
 from hermes.services.setup._files import Files
 from hermes.services.setup._model import picker
+from hermes.services.setup.changes import SetRoute
+from hermes.services.setup.steps import model_id, provider_id
 
 _PICKABLE = sorted(
     slug
@@ -46,7 +48,7 @@ PICK = st.tuples(st.sampled_from(_PICKABLE), st.sampled_from(["m-1", "m-2"]))
 
 def _pick(files: Files, slug: str, model: str) -> None:
     provider = picker()["providers"][slug]
-    files.save_model(model, slug, provider["base_url"], provider.get("api_mode"))
+    files.apply(SetRoute(provider_id(slug), model_id(model), provider["base_url"], provider.get("api_mode")))
 
 
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
@@ -72,7 +74,7 @@ def test_a_pick_leaves_only_the_new_route(start: dict[str, object], picks: list[
         pinned = "context_length" in start
         for slug, model in picks:
             _pick(files, slug, model)
-            section = files.model_section()
+            section = read_tree(home / "config.yaml")["model"]
             provider = picker()["providers"][slug]
             assert not {"api_key", "api", "key_env", "api_key_env"} & section.keys(), section
             assert section["provider"] == slug and section["default"] == model
