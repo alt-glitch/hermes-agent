@@ -12,7 +12,8 @@ import { useDesktopSettings, usePrefFlag, useQuickEntry } from '../machine'
 import { SettingRow } from '../row'
 import type { KeepAwake } from '@hermes/desktop-ipc'
 
-export const MemoryLayers = () => {
+/** `summary`: the System page's read-only view, which says the built-in layer is on by default. */
+export const MemoryLayers = ({ summary = false }: { readonly summary?: boolean }) => {
   const { t } = useServices()
   return (
     <>
@@ -24,7 +25,7 @@ export const MemoryLayers = () => {
       <SettingRow
         control={
           <span className="s-pill" data-tone="good">
-            {t.t('settings.memoryLayers.on')}
+            {t.t(summary ? 'settings.memoryLayers.onByDefault' : 'settings.memoryLayers.on')}
           </span>
         }
         description={t.t('settings.memoryLayers.builtinDesc')}

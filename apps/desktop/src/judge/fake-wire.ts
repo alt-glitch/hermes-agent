@@ -345,6 +345,10 @@ export class FakeBackend {
         return this.configGet(params['keys'])
       case 'config.set':
         return this.configSet(params['changes'])
+      case 'gateway.status':
+        return { running: false, pid: null, platforms: [] }
+      case 'memory.get':
+        return { memory: '', user: '' }
       case 'secrets.list':
         return { secrets: [] }
       case 'secrets.set':

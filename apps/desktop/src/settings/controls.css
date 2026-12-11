@@ -924,3 +924,14 @@
   font-size: 20px;
   font-weight: 600;
 }
+
+.s-subhead {
+  padding: 12px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
+}
+
+.s-status-line {
+  padding: 12px 0;
+}

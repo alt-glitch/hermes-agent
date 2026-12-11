@@ -13,6 +13,7 @@ import { AdvancedPage } from './advanced'
 import { GatewayPage, ProvidersPage } from './connections'
 import { ModelPage } from './model'
 import { SafetyPage } from './safety'
+import { SystemPage } from './system'
 import { UsagePage } from './usage'
 import { NotificationsPage } from './notifications'
 import {
@@ -52,4 +53,5 @@ export const PAGE_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps
 export const PORTAL_VIEWS: Partial<Record<SettingsTab, ComponentType<PageViewProps>>> = {
   'config:safety': SafetyPage,
   usage: UsagePage,
+  system: SystemPage,
 }
