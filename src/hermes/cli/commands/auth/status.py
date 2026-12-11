@@ -258,8 +258,7 @@ def upgrade(auth: pool.Auth, args: pool.Args) -> None:
     1 not, 130 interrupted."""
     from hermes.cli.commands.auth.logins import console
     from hermes.core import units
-    from hermes.model.credentials.login import LoginFailed, free_tier, nous, transport
-    from hermes.model.credentials.login.flow import Cancelled
+    from hermes.model.credentials.login import Cancelled, LoginFailed, free_tier, nous, transport
     from hermes.model.credentials.signin import store_nous
 
     if free_tier.signed_in_account(auth.store.read().provider_state("nous"), units.epoch_seconds(time.time())):
