@@ -1233,7 +1233,14 @@
       "resolution"
      ]
     }
-   }
+   },
+   "model_env": "KREA_IMAGE_MODEL",
+   "model_ids": [
+    "krea-3",
+    "krea-2-medium",
+    "krea-2-large",
+    "krea-2-medium-turbo"
+   ]
   }
  },
  "render": {

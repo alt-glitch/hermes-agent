@@ -65,7 +65,10 @@ def capabilities(selection: Selection, environ: Mapping[str, str]) -> dict[str, 
     if name is not None:
         row = catalog()["providers"][name]
         model = selection.model or ""
-        if env := row.get("model_env"):  # OpenRouter serves the model its own variable names first
+        if ids := row.get("model_ids"):  # Krea: the first id it knows of the stored model, its variable, its own key
+            choices = (selection.model, environ.get(row["model_env"]), selection.scoped_model)
+            model = next((m.strip() for m in choices if m and m.strip() in ids), "")
+        elif env := row.get("model_env"):  # OpenRouter serves the model its own variable names first
             model = (environ.get(env) or "").strip() or selection.scoped_model or model
         return dict(row.get("models", {}).get(model, row["caps"]))
     _, meta = fal_model(selection, environ)
