@@ -74,9 +74,11 @@ for (const shell of ['portal', 'classic'] as const) {
         'the answer',
       )
       expect(answer).toContain('The tool printed hello-from-tool.')
-      expect(await window.eval<string>(`document.querySelector('.md-strong')?.innerText`)).toBe(
-        'hello-from-tool',
-      )
+      expect(
+        await window.eval<string>(
+          `document.querySelector('.response-text [data-streamdown="strong"]')?.innerText`,
+        ),
+      ).toBe('hello-from-tool')
       // Once idle, the composer offers voice again (no Stop).
       await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
       // The title the backend generated names the chat in the list.
