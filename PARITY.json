@@ -107,8 +107,8 @@
   },
   "desktop": {
    "built": 562,
-   "absent": 1037,
-   "proven": 6
+   "absent": 1034,
+   "proven": 9
   }
  },
  "rows": [
@@ -47861,12 +47861,12 @@
    "id": "desktop.scenario.batch-clarify.renders-and-answers-a-one-entry-batch-like-the-2-case",
    "label": "batch-clarify: renders and answers a one-entry batch like the 2+ case",
    "where": "apps/desktop/e2e/batch-clarify.spec.ts:95",
-   "state": "absent",
+   "state": "proven",
    "owner": "desktop",
    "evidence": [
-    "declared by desktop lead"
+    "declared: main:batch-clarify.spec.ts,e2e:portal-answer-a-clarifying-question"
    ],
-   "rewrite_where": ""
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -47933,12 +47933,12 @@
    "id": "desktop.scenario.boot-lifecycle.relaunching-the-same-home-one-gateway-across-every-boot-tran",
    "label": "boot-lifecycle: relaunching the same home: one gateway across every boot, transcript intact",
    "where": "apps/desktop/e2e/core/boot-lifecycle.spec.ts:208",
-   "state": "absent",
+   "state": "proven",
    "owner": "desktop",
    "evidence": [
-    "declared by desktop lead"
+    "declared: main:core/boot-lifecycle.spec.ts,e2e:portal-resume-after-the-app-restarts"
    ],
-   "rewrite_where": ""
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -48257,12 +48257,12 @@
    "id": "desktop.scenario.chat.send-a-message-and-receive-a-response",
    "label": "chat: send a message and receive a response",
    "where": "apps/desktop/e2e/chat.spec.ts:31",
-   "state": "absent",
+   "state": "proven",
    "owner": "desktop",
    "evidence": [
-    "declared by desktop lead"
+    "declared: main:chat.spec.ts,e2e:portal-send-stream-reasoning-and-a-tool-call-settle-with-the-answer"
    ],
-   "rewrite_where": ""
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",

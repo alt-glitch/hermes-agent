@@ -1,0 +1,13 @@
+spec	main_title	rewrite_test	note
+chat.spec.ts	send a message and receive a response	portal: send, stream reasoning and a tool call, settle with the answer	main: a prompt sent into a new chat gets the fake model's reply; the port sends, sees the tool row and the reply settle (a superset)
+chat.spec.ts	screenshot of chat with messages		main's visual snapshot; the screenshot judge (judge.ts) compares screens, not this test
+chat.spec.ts	offers stop, steer, and queue actions while busy	portal: queue a prompt, steer a running turn, redirect with Enter	fails on main on this host (the composer's submit button is not found while the clarify card is up)
+batch-clarify.spec.ts	renders and answers a one-entry batch like the 2+ case	portal: answer a clarifying question	one question, one card, pick a choice, confirm; main checks the settled card shows the answer, the port that the model receives it
+batch-clarify.spec.ts	renders exactly one card and completes via per-question locks		two or more questions in one card: no port (the port asks one)
+core/boot-lifecycle.spec.ts	relaunching the same home: one gateway across every boot, transcript intact	portal: resume after the app restarts	the user-visible part (the chat and its transcript after a relaunch); main also counts gateway processes per boot, which the port does not
+core/interactive-prompts.spec.ts	clarify and approval prompts round-trip exactly once		clarify, approve once and deny in one test: the rewrite ports clarify and approve (flows) but not deny
+image-attachment-resume.spec.ts	renders a persisted attachment as a thumbnail on first open and after a cold reload		no port: real-home sends an image but does not reopen a stored chat to see its thumbnail
+large-session-resume.spec.ts	cold resume of an unchanged session has one user row and bounded transcript paints		partial port only (flows: open a stored chat and see its history): no duplicate-row or paint-count check
+large-session-resume.spec.ts	${resumeKind} resume keeps background inference attached without duplicate messages		the fast case is close to flows' switch chats mid-stream and come back; the cold case (renderer reload) has no port
+correction-session-switch.spec.ts	keeps an inference-time correction visible through a warm session switch		no port: a steer then a session switch away and back
+group-approval-click-submits.spec.ts	clicking an approval choice in a group room submits it (#91706)		group rooms (bots plugin): no port

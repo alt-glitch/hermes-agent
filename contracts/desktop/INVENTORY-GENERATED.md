@@ -34,6 +34,7 @@ control, not the value reaching config).
 
 Judge log: `/home/dev/workspaces/_refs/tmp/desktop/judge-312ffb8e7c.log`.
 Earlier runs (evidence of `built` only): `/home/dev/workspaces/_refs/tmp/desktop-ui/r3c/judge-full-f5bbbc52b1.log`.
+Main's own e2e: `contracts/desktop/main-e2e.tsv` mapped by `/home/dev/workspaces/_refs/wt2/desktop/contracts/desktop/main-e2e-map.tsv` to this tree's renderer e2e run `/home/dev/workspaces/_refs/tmp/desktop/e2e-312ffb8e7c.log` (`prove_by_main_e2e`: a `scenario` row is `proven` when `main`'s Playwright test passed on `main` and its mapped port passed here).
 
 Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 
@@ -41,7 +42,7 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 
 | area | proven | built | absent | total |
 |---|---|---|---|---|
-| conversation | 1 | 124 | 282 | 407 |
+| conversation | 4 | 124 | 279 | 407 |
 | sessions | 1 | 23 | 137 | 161 |
 | settings | 0 | 202 | 81 | 283 |
 | shell | 4 | 146 | 279 | 429 |
@@ -52,7 +53,7 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 | profiles | 0 | 11 | 59 | 70 |
 | main-process | 0 | 23 | 57 | 80 |
 | other | 0 | 14 | 32 | 46 |
-| **total** | 6 | 562 | 1037 | 1605 |
+| **total** | 9 | 562 | 1034 | 1605 |
 
 ## Counts by area x kind
 
@@ -366,13 +367,13 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.scenario.app-update.clicking-update-now-moves-the-backend-to-the-new-commit-rela` | app-update: clicking Update now moves the backend to the new commit, relaunches the app, and chat wo | scenario | absent |  | e2e | `apps/desktop/e2e/update/app-update.spec.ts:47` |
 | `desktop.scenario.at-rest-connection-token.a-corrupt-connection-json-is-tightened-even-though-it-never-` | at-rest-connection-token: a corrupt connection.json is tightened even though it never parses | scenario | absent |  | e2e | `apps/desktop/e2e/at-rest-connection-token.spec.ts:779` |
 | `desktop.scenario.at-rest-connection-token.with-the-default-policy-no-keychain-a-token-saves-without-se` | at-rest-connection-token: with the default policy (no keychain), a token saves without secure storag | scenario | absent |  | e2e | `apps/desktop/e2e/at-rest-connection-token.spec.ts:624` |
-| `desktop.scenario.batch-clarify.renders-and-answers-a-one-entry-batch-like-the-2-case` | batch-clarify: renders and answers a one-entry batch like the 2+ case | scenario | absent |  | e2e | `apps/desktop/e2e/batch-clarify.spec.ts:95` |
+| `desktop.scenario.batch-clarify.renders-and-answers-a-one-entry-batch-like-the-2-case` | batch-clarify: renders and answers a one-entry batch like the 2+ case | scenario | proven |  | e2e:portal: answer a clarifying question | `apps/desktop/e2e/batch-clarify.spec.ts:95` |
 | `desktop.scenario.batch-clarify.renders-exactly-one-card-and-completes-via-per-question-lock` | batch-clarify: renders exactly one card and completes via per-question locks | scenario | absent |  | e2e | `apps/desktop/e2e/batch-clarify.spec.ts:38` |
 | `desktop.scenario.behind-window-send.a-window-behind-its-chat-still-sends-and-the-model-sees-the-` | behind-window-send: a window behind its chat still sends, and the model sees the other window’s turn | scenario | absent |  | e2e | `apps/desktop/e2e/core/behind-window-send.spec.ts:182` |
 | `desktop.scenario.boot-failure.app-shows-error-state` | boot-failure: app shows error state | scenario | absent |  | e2e | `apps/desktop/e2e/boot-failure.spec.ts:34` |
 | `desktop.scenario.boot-failure.screenshot-of-error-state` | boot-failure: screenshot of error state | scenario | absent |  | e2e | `apps/desktop/e2e/boot-failure.spec.ts:43` |
 | `desktop.scenario.boot-lifecycle.boot-handshake-supervised-respawn-and-zero-orphans-on-quit` | boot-lifecycle: boot handshake, supervised respawn, and zero orphans on quit | scenario | absent |  | e2e | `apps/desktop/e2e/core/boot-lifecycle.spec.ts:54` |
-| `desktop.scenario.boot-lifecycle.relaunching-the-same-home-one-gateway-across-every-boot-tran` | boot-lifecycle: relaunching the same home: one gateway across every boot, transcript intact | scenario | absent |  | e2e | `apps/desktop/e2e/core/boot-lifecycle.spec.ts:208` |
+| `desktop.scenario.boot-lifecycle.relaunching-the-same-home-one-gateway-across-every-boot-tran` | boot-lifecycle: relaunching the same home: one gateway across every boot, transcript intact | scenario | proven |  | e2e:portal: resume after the app restarts | `apps/desktop/e2e/core/boot-lifecycle.spec.ts:208` |
 | `desktop.scenario.boot.backend-boots-and-app-becomes-ready` | boot: backend boots and app becomes ready | scenario | absent |  | e2e | `apps/desktop/e2e/boot.spec.ts:53` |
 | `desktop.scenario.boot.screenshot-after-boot` | boot: screenshot after boot | scenario | absent |  | e2e | `apps/desktop/e2e/boot.spec.ts:60` |
 | `desktop.scenario.boot.the-preload-bridge-reaches-the-renderer` | boot: the preload bridge reaches the renderer | scenario | absent |  | e2e | `apps/desktop/e2e/boot.spec.ts:39` |
@@ -399,7 +400,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.scenario.chat-state.C9-queued-prompts-steer-while-busy-stop` | queued prompts, steer while busy, Stop | scenario | absent |  | e2e | `contracts/desktop/INVENTORY.md` |
 | `desktop.scenario.chat.offers-stop-steer-and-queue-actions-while-busy` | chat: offers stop, steer, and queue actions while busy | scenario | absent |  | e2e | `apps/desktop/e2e/chat.spec.ts:45` |
 | `desktop.scenario.chat.screenshot-of-chat-with-messages` | chat: screenshot of chat with messages | scenario | absent |  | e2e | `apps/desktop/e2e/chat.spec.ts:41` |
-| `desktop.scenario.chat.send-a-message-and-receive-a-response` | chat: send a message and receive a response | scenario | absent |  | e2e | `apps/desktop/e2e/chat.spec.ts:31` |
+| `desktop.scenario.chat.send-a-message-and-receive-a-response` | chat: send a message and receive a response | scenario | proven |  | e2e:portal: send, stream reasoning and a tool call, settle with the answer | `apps/desktop/e2e/chat.spec.ts:31` |
 | `desktop.scenario.completed-reply-refresh.a-delayed-history-read-cannot-remove-the-latest-completed-re` | completed-reply-refresh: a delayed history read cannot remove the latest completed reply | scenario | absent |  | e2e | `apps/desktop/e2e/completed-reply-refresh.spec.ts:10` |
 | `desktop.scenario.connection-version-label.client-version-label-follows-a-switch-to-another-connection` | connection-version-label: client version label follows a switch to another connection | scenario | absent |  | e2e | `apps/desktop/e2e/connection-version-label.spec.ts:151` |
 | `desktop.scenario.correction-session-switch.keeps-a-live-correction-in-place-and-does-not-duplicate-its-` | correction-session-switch: keeps a live correction in place and does not duplicate its original prom | scenario | absent |  | e2e | `apps/desktop/e2e/correction-session-switch.spec.ts:188` |
