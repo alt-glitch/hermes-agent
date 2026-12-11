@@ -150,8 +150,8 @@ export const scheduleSummary = (expr: string, t: Words): string => {
     case 'custom':
       return hint()
     default: {
-      const _exhaustive: never = frequency
-      return _exhaustive
+      const unreachable: never = frequency
+      return unreachable
     }
   }
 }
