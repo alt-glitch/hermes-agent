@@ -74,8 +74,8 @@ class ProfileListener:
 
     async def serve(self, handler: Handler, host: str, port: int) -> Mounted | asyncio.Server:
         if self.shared:
-            log.info("profile '%s': a webhook is served on the gateway's listener under /p/%s/", self.profile,
-                     self.profile)
+            log.info("profile '%s': a webhook is served on the gateway's listener under /p/%s/ (the API "
+                     "server's port: it needs API_SERVER_KEY in the default profile)", self.profile, self.profile)
             return self.ingress.mount(self.profile, handler)
         return await serve(handler, host, port)
 
