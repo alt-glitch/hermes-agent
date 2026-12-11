@@ -1,0 +1,2 @@
+CronFailure.tla CronFailure.cfg pass
+CronFailure.tla CronFailureOld.cfg fail:EveryFailureAccounted

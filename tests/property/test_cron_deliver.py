@@ -1,10 +1,12 @@
 """A report the run meant to deliver is never suppressed; an intended silence is never delivered (CRON-11).
 Where a job's result goes follows `main`'s resolution order (local, origin, platform:chat, platform, all)."""
+from datetime import UTC
 
 from hypothesis import example, given
 from hypothesis import strategies as st
 
 from hermes.cron.deliver import Target, resolve, silent
+from hermes.cron.record import Job, decode
 
 MARKERS = ["[SILENT]", "SILENT", "NO_REPLY", "NO REPLY", "silent", "No reply", "[silent]"]
 WRAPS = ["{}", "`{}`", "**{}**", "```\n{}\n```", "  {}  ", "_{}_"]
@@ -34,6 +36,12 @@ def test_one_line_bracketed_note_is_silence() -> None:
     assert not silent("Silent retry succeeded")
 
 
+def _job(**fields: object) -> Job:
+    job = decode(0, {"id": "job1", "schedule": {"kind": "interval", "minutes": 5}, **fields}, UTC)
+    assert isinstance(job, Job), job
+    return job
+
+
 HOMES = {"telegram": Target("telegram", "111"), "discord": Target("discord", "222"),
          "loopback": Target("loopback", "home")}
 
@@ -41,17 +49,16 @@ HOMES = {"telegram": Target("telegram", "111"), "discord": Target("discord", "22
 @given(st.permutations(sorted(HOMES)))
 def test_origin_without_origin_takes_the_first_home_in_mains_order(order: list[str]) -> None:
     homes = {p: HOMES[p] for p in order}
-    assert resolve({"deliver": "origin"}, homes)[0] == [HOMES["telegram"]]
+    assert resolve(_job(deliver="origin"), homes)[0] == [HOMES["telegram"]]
 
 
 def test_resolution_order_and_duplicates() -> None:
     origin = {"platform": "telegram", "chat_id": "-100", "thread_id": "7"}
-    record = {"deliver": "origin, telegram:-100, discord, local, slack", "origin": origin}
-    targets, skipped = resolve(record, HOMES)
+    targets, skipped = resolve(_job(deliver="origin, telegram:-100, discord, local, slack", origin=origin), HOMES)
     assert targets == [Target("telegram", "-100", "7"), HOMES["discord"]]
     assert skipped == ["delivery target 'slack' skipped: slack has no home channel"]
-    assert resolve({"deliver": "local"}, HOMES) == ([], [])
-    assert resolve({}, HOMES) == ([], [])
-    assert resolve({"deliver": "all"}, HOMES)[0] == [HOMES["telegram"], HOMES["discord"], HOMES["loopback"]]
-    failing = {"deliver": "telegram", "failure_deliver": "discord:9"}
+    assert resolve(_job(deliver="local"), HOMES) == ([], [])
+    assert resolve(_job(), HOMES) == ([], [])
+    assert resolve(_job(deliver="all"), HOMES)[0] == [HOMES["telegram"], HOMES["discord"], HOMES["loopback"]]
+    failing = _job(deliver="telegram", failure_deliver="discord:9")
     assert resolve(failing, HOMES, for_failure=True)[0] == [Target("discord", "9")]

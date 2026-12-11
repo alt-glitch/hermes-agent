@@ -30,6 +30,7 @@ _PROBES = Path(__file__).resolve().parents[1] / "probes"
 SPEC = "src/hermes/tools/specs/agent.json"
 TOOL = "src/hermes/cron/tool"
 DELIVER = "src/hermes/cron/deliver.py"
+_WORDS = frozenset({"origin", "all", "local", "inbox", "bot-chat"})
 _QUOTED = re.compile(r"(?<!\w)'([^']+?)'(?!\w)")
 
 
@@ -84,11 +85,46 @@ def _named_in_tool(repo: Path) -> set[str]:
     return names
 
 
+_LANE_IDS = {"bot-chat": "deliver:bot-chat:<profile>", "room": "deliver:room:<room_id>"}
+
+
+def _constants(tree: ast.Module) -> dict[str, str]:
+    """Module-level names bound to strings (`BOT_CHAT, INBOX, ROOM = "bot-chat", "inbox", "room"`)."""
+    names: dict[str, str] = {}
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        for target in node.targets:
+            pairs = (zip(target.elts, node.value.elts, strict=False)
+                     if isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple) else [(target, node.value)])
+            names |= {t.id: v.value for t, v in pairs
+                      if isinstance(t, ast.Name) and isinstance(v, ast.Constant) and isinstance(v.value, str)}
+    return names
+
+
+def _lane_rows(tree: ast.Module, names: dict[str, str]) -> list[Row]:
+    """The targets `_lane` hands to the gateway's lanes: `lowered == INBOX` is `deliver:inbox`,
+    `lowered.startswith(BOT_CHAT + ":")` is `deliver:bot-chat:<profile>`."""
+    lane = next((n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_lane"), None)
+    rows: list[Row] = []
+    for node in ast.walk(lane) if lane is not None else ():
+        at = f"{DELIVER}:{getattr(node, 'lineno', 0)}"
+        if (isinstance(node, ast.Compare) and isinstance(node.ops[0], ast.Eq)
+                and isinstance(node.comparators[0], ast.Name)
+                and (value := names.get(node.comparators[0].id)) is not None):
+            rows.append(Row("cron", f"deliver:{value}", f"deliver='{value}'", at))
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "startswith"
+              and node.args and isinstance(node.args[0], ast.BinOp) and isinstance(node.args[0].left, ast.Name)
+              and (row_id := _LANE_IDS.get(names.get(node.args[0].left.id, ""))) is not None):
+            rows.append(Row("cron", row_id, row_id.removeprefix("deliver:"), at))
+    return rows
+
+
 def _deliver_rows(repo: Path) -> list[Row]:
     path = repo / DELIVER
     tree = ast.parse(path.read_text(encoding="utf-8"))
     one = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_one")
-    rows: list[Row] = []
+    rows: list[Row] = _lane_rows(tree, _constants(tree))
     for node in ast.walk(one):
         if not isinstance(node, ast.Compare) or not isinstance(node.left, (ast.Name, ast.Constant)):
             continue
@@ -138,8 +174,10 @@ def _deliver_ids(value: str) -> set[str]:
             ids.add("deliver:<platform>:<chat_id>:<thread_id>")
         elif token.startswith(("bot-chat:", "room:")):
             ids.add("deliver:bot-chat:<profile>" if token.startswith("bot-chat:") else "deliver:room:<room_id>")
-        else:
+        elif token in _WORDS:
             ids.add(f"deliver:{token}")
+        else:   # a bare platform name: its home channel
+            ids.add("deliver:<platform>")
     return ids
 
 

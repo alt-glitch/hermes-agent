@@ -11,7 +11,6 @@ The scheduler, `hermes cron` and hand edits share the file, so:
 
 The cron package (scheduler: tick, run, deliver) can take this module as its job store.
 """
-
 import json
 import os
 from collections.abc import Callable, Generator
@@ -19,7 +18,6 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from hermes.core import fs
 from hermes.core.home import Home
@@ -34,9 +32,9 @@ class StoreError(Exception):
 
 
 class AmbiguousReference(LookupError):
-    def __init__(self, ref: str, matches: list[dict[str, Any]]) -> None:
+    def __init__(self, ref: str, matches: list[JsonObject]) -> None:
         self.matches = matches
-        ids = ", ".join(m["id"] for m in matches)
+        ids = ", ".join(str(m["id"]) for m in matches)
         super().__init__(f"Job name '{ref}' is ambiguous — matches {len(matches)} jobs: {ids}. "
                          "Use the job ID instead.")
 
@@ -45,32 +43,33 @@ class AmbiguousReference(LookupError):
 class Jobs:
     """The file's entries as read; dict entries are job records."""
 
-    entries: list[Any]
-    top: dict[str, Any] = field(default_factory=dict)
+    entries: list[JsonValue]
+    top: JsonObject = field(default_factory=dict)
     changed: bool = False
 
-    def records(self) -> list[dict[str, Any]]:
+    def records(self) -> list[JsonObject]:
         return [e for e in self.entries if isinstance(e, dict)]
 
-    def find(self, job_id: str) -> dict[str, Any] | None:
+    def find(self, job_id: str) -> JsonObject | None:
         return next((r for r in self.records() if r.get("id") == job_id), None)
 
-    def resolve(self, ref: str) -> dict[str, Any] | None:
+    def resolve(self, ref: str) -> JsonObject | None:
         """The record an id or (case-insensitive, unique) name names."""
         if not ref:
             return None
         if (record := self.find(ref)) is not None:
             return record
-        named = [r for r in self.records() if isinstance(r.get("name"), str) and r["name"].lower() == ref.lower()]
+        named = [r for r in self.records()
+                 if isinstance(r.get("name"), str) and text(r.get("name")).lower() == ref.lower()]
         if len(named) > 1:
             raise AmbiguousReference(ref, [view(r) for r in named])
         return named[0] if named else None
 
-    def add(self, record: dict[str, Any]) -> None:
+    def add(self, record: JsonObject) -> None:
         self.entries.append(record)
         self.changed = True
 
-    def put(self, record: dict[str, Any]) -> None:
+    def put(self, record: JsonObject) -> None:
         """Replace the record with the same id in place."""
         self.entries = [record if isinstance(e, dict) and e.get("id") == record["id"] else e for e in self.entries]
         self.changed = True
@@ -149,7 +148,8 @@ def _shape(data: JsonValue) -> Jobs:
     entries = data.get("jobs", [])
     top = {k: v for k, v in data.items() if k not in ("jobs", "updated_at")}
     if isinstance(entries, dict):  # an id-keyed map from an external tool
-        entries = [{**v, "id": v.get("id") or k} for k, v in entries.items() if isinstance(v, dict)]
+        keyed: list[JsonValue] = [{**v, "id": v.get("id") or k} for k, v in entries.items() if isinstance(v, dict)]
+        entries = keyed
     if not isinstance(entries, list):
         # `main` replaced this with an empty list and saved it, dropping every job.
         raise StoreError(f"Cron database corrupted: its 'jobs' field is a {type(entries).__name__}, not a list. "
@@ -224,10 +224,11 @@ def _display(record: JsonMapping) -> str:
     return "?" if schedule is None else str(schedule)
 
 
-def view(record: JsonMapping) -> dict[str, Any]:
+def view(record: JsonMapping) -> JsonObject:
     """The record as readers see it: skill fields aligned, text fields filled, state derived."""
-    out: dict[str, Any] = dict(record)  # returned to readers in cli and rpc as before
-    out["skills"] = names = skills(record.get("skill"), record.get("skills"))
+    out: JsonObject = dict(record)
+    names = skills(record.get("skill"), record.get("skills"))
+    out["skills"] = list[JsonValue](names)
     out["skill"] = names[0] if names else None
     out["id"] = job_id = text(record.get("id")) or "unknown"
     out["prompt"] = prompt = text(record.get("prompt"))

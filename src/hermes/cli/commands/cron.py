@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.core.json import JsonMapping
     from hermes.cron.ledger import Execution
 
 RESET, DIM, RED, GREEN, YELLOW, BLUE, CYAN = ("\033[0m", "\033[2m", "\033[31m", "\033[32m", "\033[33m", "\033[34m",
@@ -212,17 +213,23 @@ def _warnings(job: Mapping[str, Any]) -> list[str]:
 
 def cron_list(ctx: Context) -> int:
     from hermes.cron.jobs import Store, StoreError, view
+    from hermes.cron.record import decode_all
 
     try:
-        records = Store(ctx.home, lambda: datetime.now(UTC)).read().records()
+        entries = Store(ctx.home, lambda: datetime.now(UTC)).read().entries
     except StoreError as error:
         print(_paint(str(error), RED))
         return 1
-    jobs = [view(r) for r in records]
+    # Which entries cannot run, and which fields were ignored, does not depend on the profile's zone
+    # (it only places offset-less times): UTC spares the listing the config read.
+    loaded = decode_all(entries, UTC)
+    unreadable = {u.index: u for u in loaded.unreadable}
+    problems = {job_id: job.problems for job_id, job in loaded.jobs.items() if job.problems}
+    jobs = [view(r) for i, r in enumerate(entries) if isinstance(r, dict) and i not in unreadable]
     if not getattr(ctx.args, "all", False):
         jobs = [j for j in jobs if j.get("enabled", True) or j["state"] == "paused"]
     profile = ctx.home.profile.name
-    if not jobs:
+    if not jobs and not unreadable:
         print(_paint(f"No scheduled jobs in profile '{profile}'.\n"
                      "Create one with 'hermes cron create ...' or the /cron command in chat.", DIM))
         return 0
@@ -231,15 +238,22 @@ def cron_list(ctx: Context) -> int:
     for line in (f"┌{rule}┐", "│" + " " * 25 + f"Scheduled Jobs (profile: {profile})".ljust(48) + "│", f"└{rule}┘"):
         print(_paint(line, CYAN))
     print()
-    latest = _latest(ctx, [j["id"] for j in jobs])
+    latest = _latest(ctx, [str(j["id"]) for j in jobs])
     for job in jobs:
         badge = {"paused": ("[paused]", YELLOW), "completed": ("[completed]", BLUE)}.get(job["state"]) or (
             ("[active]", GREEN) if job.get("enabled", True) else ("[disabled]", RED))
-        print(f"  {_paint(job['id'], YELLOW)} {_paint(*badge)}")
+        print(f"  {_paint(str(job['id']), YELLOW)} {_paint(*badge)}")
         for label, value in _rows(job, latest.get(job["id"])):
             print(f"    {label + ':':<11}{value}")
         for line in _warnings(job):
             print(f"    {line}")
+        for problem in problems.get(job["id"], ()):
+            print(f"    {_paint('⚠ jobs.json:', YELLOW)} {problem}")
+        print()
+    for bad in unreadable.values():
+        print(f"  {_paint(bad.id or f'entry {bad.index + 1}', YELLOW)} {_paint('[unreadable]', RED)}")
+        print(f"    {_paint('Not scheduled:', RED)} {bad}. Fix the entry in {ctx.home.path / 'cron' / 'jobs.json'} "
+              "or remove it with `hermes cron remove`.")
         print()
     _warn_not_ready(ctx)
     return 0
@@ -347,7 +361,8 @@ def cron_edit(ctx: Context) -> int:
     if job is None:
         print(_paint(f"Job not found: {a.job_id}", RED))
         return 1
-    existing = list(job.get("skills") or ([job["skill"]] if job.get("skill") else []))
+    stored = job.get("skills")
+    existing = list(stored) if isinstance(stored, list) else ([job["skill"]] if job.get("skill") else [])
     replacing = _skills(getattr(a, "skill", None), getattr(a, "skills", None))
     adding = _skills(None, getattr(a, "add_skills", None)) or []
     removing = set(_skills(None, getattr(a, "remove_skills", None)) or [])
@@ -369,7 +384,7 @@ def cron_edit(ctx: Context) -> int:
     if not result.get("success") and not (pins and result.get("error") == NO_UPDATES):
         print(_paint(f"Failed to update job: {result.get('error', 'unknown error')}", RED))
         return 1
-    pinned = _apply_pins(ctx, job["id"], pins)
+    pinned = _apply_pins(ctx, str(job["id"]), pins)
     if result.get("success"):
         updated = result["job"]
     else:
@@ -442,12 +457,14 @@ def _rearm(ctx: Context, ref: str, run_at: str | None) -> int:
             zone = job_zone(job, _zone(ctx))
             now = Instant.now()
             parsed = schedule.parse(run_at or now.at(zone).isoformat(), zone, now)
-            if not isinstance(parsed, schedule.Once) or (job.get("schedule") or {}).get("kind") != "once":
+            stored_schedule = job.get("schedule")
+            stored_kind = stored_schedule.get("kind") if isinstance(stored_schedule, dict) else None
+            if not isinstance(parsed, schedule.Once) or stored_kind != "once":
                 raise ValueError(REARM_RECURRING)
             if now - parsed.at > ONESHOT_GRACE:
                 raise ValueError(f"Requested one-shot time {parsed.run_at} is more than {int(ONESHOT_GRACE)}s in "
                                  "the past and cannot be scheduled.")
-            if live_execution(store.cron_dir, job["id"]) is not None:
+            if live_execution(store.cron_dir, str(job["id"])) is not None:
                 raise ValueError("Cannot re-arm one-shot over a live run claim.")
             stored_repeat = job.get("repeat")
             repeat = {**(stored_repeat if isinstance(stored_repeat, dict) else {}), "completed": 0}
@@ -645,6 +662,164 @@ def _summary(jobs: list[dict[str, Any]]) -> None:
                                                                                                 YELLOW))
 
 
+# --- failures: incidents, doctor, tick ------------------------------------------------------------------
+
+
+def cron_incidents(ctx: Context) -> int:
+    """`main`'s incident list (newest first) and `ack`, in its words (`hermes_cli/cron.py:390-433`)."""
+    from hermes.core.clock import Instant
+    from hermes.store.cron import IncidentId, Incidents, IncidentState, open_executions
+
+    action = getattr(ctx.args, "incident_action", None) or "list"
+    ledger = open_executions(ctx.home.path)
+    try:
+        incidents = Incidents(ledger.db)
+        if action == "ack":
+            key = getattr(ctx.args, "incident_id", None)
+            if not key:
+                print(_paint("✗ Incident ID required: hermes cron incidents ack <incident_id>", RED))
+                return 1
+            if incidents.ack(IncidentId(key), Instant.now()):
+                print(_paint(f"✓ Incident {key} acknowledged (closed).", GREEN))
+            else:
+                print(f"Incident {key} not found or already closed.")
+            return 0
+        state = getattr(ctx.args, "state", None)
+        found = incidents.find(None, IncidentState(state) if state else None)
+    finally:
+        ledger.close()
+    if not found:
+        print(_paint("No cron failure incidents recorded.", DIM))
+        if state:
+            print(_paint(f"  (filtered by state '{state}')", DIM))
+        return 0
+    print()
+    rule = "─" * 73
+    for line in (f"┌{rule}┐", "│" + " " * 25 + "Cron Failure Incidents".ljust(48) + "│", f"└{rule}┘"):
+        print(_paint(line, CYAN))
+    print()
+    for incident in found:
+        error = " ".join(incident.error.split())
+        error = error if len(error) <= 160 else error[:157] + "..."
+        print(f"  {_paint(incident.id, YELLOW)}  {incident.state.value}")
+        rows = (("Job", incident.job_id), ("Type", incident.failure_type),
+                ("First seen", incident.first_seen.isoformat()), ("Last seen", incident.last_seen.isoformat()),
+                ("Error", error), *((("Output", incident.output_file),) if incident.output_file else ()))
+        for label, value in rows:
+            print(f"    {label + ':':<12}{value}")
+        print()
+    print(_paint(f"  {len(found)} incident(s)  |  ack one with: hermes cron incidents ack <id>", DIM))
+    return 0
+
+
+def _doctor_findings(ctx: Context, job: JsonMapping, problems: list[str]) -> list[str]:
+    from hermes.cron.record import job_zone
+
+    found = list(problems)
+    status = str(job.get("last_status") or "")
+    if status and status not in ("ok", "delivery_failed", "delivery_queued"):
+        found.append(f"last run failed: {job.get('last_error') or 'unknown error'}")
+    if error := job.get("last_delivery_error"):
+        reason = " ".join(str(error).splitlines()[0].split()) if str(error).strip() else ""
+        reason = reason if len(reason) <= 120 else reason[:119] + "…"
+        found.append(f"last run finished but the result was not delivered ({reason}). Check the target with "
+                     f"`hermes cron status` or change it with `hermes cron edit {job['id']} --deliver <target>`.")
+    unverified = job.get("last_delivery_unverified")
+    if unverified:
+        shown = ", ".join(map(str, unverified)) if isinstance(unverified, list) else str(unverified)
+        found.append(f"last delivery unverified (adapter acked without evidence): {shown}")
+    dispatch = job.get("last_dispatch")
+    if isinstance(dispatch, dict) and dispatch.get("kind") in ("late", "catch_up"):
+        label = "catch-up after missed fire" if dispatch.get("kind") == "catch_up" else "late"
+        try:
+            late_by = _lateness(float(str(dispatch.get("lateness_seconds", 0))))
+        except ValueError:
+            late_by = "?"
+        found.append(f"last fire was {label} (scheduled {dispatch.get('scheduled_at', '?')}, {late_by} late). This "
+                     "warning clears at the next on-time fire.")
+    fire = job.get("last_fire_error")
+    if isinstance(fire, dict) and fire.get("detail"):
+        found.append(f"missed scheduled fire at {fire.get('at', '?')}: {_short(fire['detail'])}. The messaging "
+                     "gateway was unreachable. Run `hermes gateway restart`, then "
+                     f"`hermes cron run {job['id']}` to run it now.")
+    if job.get("state") not in ("paused", "completed") and job.get("enabled", True):
+        late = _overdue(job.get("next_run_at"))
+        if not job.get("next_run_at"):
+            found.append("active job has no next_run_at")
+        elif late is not None and late > OVERDUE_GRACE:
+            shown = f"{late / 3600:.1f}h" if late >= 3600 else f"{int(late // 60)}m"
+            found.append(f"next_run_at is {shown} overdue — job is not firing (is the scheduler running?)")
+    workdir = job.get("workdir")
+    if isinstance(workdir, str) and workdir and not os.path.isdir(workdir):
+        found.append(f"workdir not found: {workdir}")
+    zone = job.get("timezone")
+    if isinstance(zone, str) and zone.strip() and job_zone(dict(job), UTC) is UTC and zone.strip() != "UTC":
+        found.append(f"timezone {zone!r} is not a valid IANA zone; the job falls back to the profile timezone")
+    return found
+
+
+def cron_doctor(ctx: Context) -> int:
+    """`main`'s health checks over the active jobs, plus every entry the scheduler will not run and
+    every field it had to ignore (`record.decode`)."""
+    from hermes.cron.jobs import Store, StoreError, view
+    from hermes.cron.record import decode_all
+
+    try:
+        entries = Store(ctx.home, lambda: datetime.now(UTC)).read().entries
+    except StoreError as error:
+        print(_paint(str(error), RED))
+        return 1
+    loaded = decode_all(entries, _zone(ctx))
+    unreadable = {u.index: u for u in loaded.unreadable}
+    report: list[tuple[str, list[str]]] = []
+    active = 0
+    for index, entry in enumerate(entries):
+        if index in unreadable:
+            bad = unreadable[index]
+            report.append((f"{bad.id or f'entry {index + 1}'} (unreadable)", [f"not scheduled: {bad}"]))
+            continue
+        if not isinstance(entry, dict):
+            continue
+        job = view(entry)
+        if not job.get("enabled", True) or job.get("state") in ("paused", "completed"):
+            continue
+        active += 1
+        decoded = loaded.jobs.get(str(job["id"]))
+        found = _doctor_findings(ctx, job, [f"jobs.json: {p}" for p in (decoded.problems if decoded else ())])
+        if found:
+            report.append((f"{job['id']} {job.get('name', '')}", found))
+    if not report:
+        print(_paint("✓ Cron doctor found no issues", GREEN))
+        print(f"  Checked {active} active job(s)." if active else "  No active jobs configured.")
+        return 0
+    count = sum(len(found) for _, found in report)
+    print(_paint(f"Cron doctor found {count} issue(s) across {len(report)} job(s):", YELLOW))
+    print()
+    for label, found in report:
+        print(f"  {label}")
+        for line in found:
+            print(f"    - {line}")
+    print("\nReview the findings above, then run `hermes cron doctor` again.")
+    return 1
+
+
+def cron_tick(ctx: Context) -> int:
+    """One scheduler pass and exit, waiting for what it fired. As `main`'s headless tick, an agent job
+    is not fired without a gateway serving this profile (it runs at the gateway's next tick); script
+    jobs run here."""
+    from hermes.core.config.store import ConfigStore
+    from hermes.cron.host import serve_once
+
+    tree = ConfigStore(ctx.home.path).load(lookup=ctx.environ.get).to_dict()
+    try:
+        serve_once(ctx.home, ctx.environ, tree, agent_jobs=_scheduler_ready(ctx))
+    except OSError as error:
+        print(_paint(f"✗ Cron tick failed: {error}", RED))
+        print("  Check `hermes cron status` and the gateway log for details.")
+        return 1
+    return 0
+
+
 def _zone(ctx: Context) -> Any:
     from hermes.core import clock
     from hermes.core.config.store import ConfigStore
@@ -661,8 +836,8 @@ def main(ctx: Context) -> int:
     handler = {"list": cron_list, "create": cron_create, "add": cron_create, "edit": cron_edit,
                "pause": cron_pause, "resume": cron_resume, "run": cron_run, "remove": cron_remove,
                "rm": cron_remove, "delete": cron_remove, "cancel": cron_cancel, "runs": cron_runs,
-               "history": cron_runs, "notepad": cron_notepad,
-               "status": cron_status}.get(command)
+               "history": cron_runs, "notepad": cron_notepad, "status": cron_status, "incidents": cron_incidents,
+               "doctor": cron_doctor, "tick": cron_tick}.get(command)
     if handler is None:
         raise NotBuilt(f"hermes cron {command}")
     return handler(ctx)

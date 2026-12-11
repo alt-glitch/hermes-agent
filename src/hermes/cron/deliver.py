@@ -19,13 +19,13 @@ run's identity and its unwrapped output) instead of the wrapped chat text.
 Sending is the host's (`Courier`: the gateway, which holds the platforms' connections). A run with
 no courier has nowhere to send; its outcome says so and the output file keeps the text.
 """
-
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
 from hermes.cron.ledger import Delivery
+from hermes.cron.record import Job, Origin
 
 # `main`'s `_HOME_TARGET_PRIORITY`; other platforms follow by name.
 HOME_ORDER = ("matrix", "telegram", "discord", "slack", "signal", "mattermost", "sms", "email", "dingtalk",
@@ -76,29 +76,11 @@ class Courier(Protocol):
         ...
 
 
-def _origin(record: Mapping[str, Any]) -> Target | None:
-    origin = record.get("origin")
-    if not isinstance(origin, dict) or not origin.get("platform") or origin.get("chat_id") in (None, ""):
-        return None
-    if origin["platform"] == "api_server":   # `main`: an API-created origin cannot be pushed to
-        return None
-    thread = origin.get("thread_id")
-    return Target(str(origin["platform"]), str(origin["chat_id"]), None if thread in (None, "") else str(thread))
-
-
 def _home_order(homes: Mapping[str, Target]) -> list[str]:
     return [p for p in HOME_ORDER if p in homes] + sorted(p for p in homes if p not in HOME_ORDER)
 
 
-def tokens(deliver: object) -> list[str]:
-    """The comma-separated tokens of a `deliver` value (a list is flattened; nothing means `local`)."""
-    if isinstance(deliver, list):
-        deliver = ",".join(str(d) for d in deliver if d)
-    text = str(deliver or "").strip()
-    return [t.strip() for t in text.split(",") if t.strip()] or ["local"]
-
-
-def _one(token: str, origin: Target | None, homes: Mapping[str, Target]) -> list[Target] | str:
+def _one(token: str, origin: Origin | None, homes: Mapping[str, Target]) -> list[Target] | str:
     if token == "local":
         return []
     lane = _lane(token)
@@ -106,7 +88,7 @@ def _one(token: str, origin: Target | None, homes: Mapping[str, Target]) -> list
         return lane
     if token == "origin":
         if origin is not None:
-            return [origin]
+            return [_target(origin)]
         order = _home_order(homes)
         return [homes[order[0]]] if order else []
     if token == "all":
@@ -124,7 +106,7 @@ def _one(token: str, origin: Target | None, homes: Mapping[str, Target]) -> list
     if platform in homes:
         return [homes[platform]]
     if origin is not None and origin.platform == platform:
-        return [origin]
+        return [_target(origin)]
     return f"delivery target '{token}' skipped: {platform} has no home channel"
 
 
@@ -145,27 +127,22 @@ def _lane(token: str) -> list[Target] | str | None:
     return None
 
 
-def resolve(record: Mapping[str, Any], homes: Mapping[str, Target], *, for_failure: bool = False
-            ) -> tuple[list[Target], list[str]]:
+def _target(origin: Origin) -> Target:
+    return Target(origin.platform, origin.chat_id, origin.thread_id)
+
+
+def resolve(job: Job, homes: Mapping[str, Target], *, for_failure: bool = False) -> tuple[list[Target], list[str]]:
     """The chats the job's result goes to, de-duplicated in order, and why any token was skipped.
     A failure notice goes to `failure_deliver` when the job sets one."""
-    value = record.get("failure_deliver") if for_failure and record.get("failure_deliver") else record.get("deliver")
-    if not value:
-        value = "origin" if _origin(record) is not None else "local"
-    origin = _origin(record)
     found: list[Target] = []
     skipped: list[str] = []
-    for token in tokens(value):
-        got = _one(token, origin, homes)
+    for token in job.delivery_tokens(failure=for_failure):
+        got = _one(token, job.origin, homes)
         if isinstance(got, str):
             skipped.append(got)
             continue
         found += [t for t in got if t not in found]
     return found, skipped
-
-
-def wants_delivery(record: Mapping[str, Any]) -> bool:
-    return tokens(record.get("deliver") or ("origin" if _origin(record) else "local")) != ["local"]
 
 
 def silent(text: str) -> bool:
@@ -182,15 +159,13 @@ def silent(text: str) -> bool:
     return len(stripped.splitlines()) == 1 and _WRAPPING.sub("", stripped).upper().startswith("[SILENT]")
 
 
-def wrap(record: Mapping[str, Any], text: str, config_wrap: bool) -> str:
+def wrap(job: Job, text: str, config_wrap: bool) -> str:
     """`main`'s header and footer around a delivered result, unless the job or `cron.wrap_response`
     turns it off."""
-    wanted = record.get("wrap_response")
-    if not (wanted if isinstance(wanted, bool) else config_wrap):
+    if not (job.wrap_response if job.wrap_response is not None else config_wrap):
         return text
-    name = record.get("name") or record.get("id")
-    return (f"Cronjob Response: {name}\n(job_id: {record.get('id', '')})\n-------------\n\n{text}\n\n"
-            f"To stop or manage this job, send me a new message (e.g. \"stop reminder {name}\").")
+    return (f"Cronjob Response: {job.name}\n(job_id: {job.id})\n-------------\n\n{text}\n\n"
+            f"To stop or manage this job, send me a new message (e.g. \"stop reminder {job.name}\").")
 
 
 def send_all(courier: Courier | None, targets: list[Target], text: str, report: Report) -> tuple[Delivery, list[str]]:

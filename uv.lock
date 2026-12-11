@@ -216,6 +216,7 @@ default-groups = []
 dependencies = [
     { name = "browser-harness" },
     { name = "certifi" },
+    { name = "croniter" },
     { name = "cryptography" },
     { name = "hermes-plugin-sdk" },
     { name = "jsonschema" },
@@ -238,7 +239,6 @@ teams = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "croniter" },
     { name = "hypothesis" },
     { name = "packaging" },
     { name = "pyte" },
@@ -251,6 +251,7 @@ dev = [
 requires-dist = [
     { name = "browser-harness", specifier = "==0.1.13" },
     { name = "certifi", specifier = "==2026.10.19" },
+    { name = "croniter", specifier = "==6.2.4" },
     { name = "cryptography", specifier = "==50.0.2" },
     { name = "cryptography", marker = "extra == 'google-chat'", specifier = "==50.0.2" },
     { name = "cryptography", marker = "extra == 'teams'", specifier = "==50.0.2" },
@@ -268,7 +269,6 @@ provides-extras = ["teams", "google-chat"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "croniter", specifier = "==6.2.4" },
     { name = "hypothesis", specifier = "==6.173.0" },
     { name = "packaging", specifier = "==26.3" },
     { name = "pyte", specifier = "==0.8.2" },

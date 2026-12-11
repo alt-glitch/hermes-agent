@@ -2,7 +2,6 @@
 
 - `schedule`: `Schedule` (`Once`, `Every`, `Cron`), the grammar people and the model type, the stored
   record, and `next_after`, the one occurrence function.
-- `expression`: cron expressions as sets of wall-clock values.
 """
 
 from hermes.cron.schedule import Cron, Every, Once, Schedule, ScheduleError, next_after, occurrences
