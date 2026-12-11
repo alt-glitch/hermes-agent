@@ -124,6 +124,7 @@ class Earlier:
     by_person: bool
     pieces: tuple[str | Image, ...] = ()
     ref: str | None = None             # what `main`'s form named (a delegation's id)
+    unrecalled: str | None = None      # *sent* without the recall fenced onto it (None: it held none)
 
 
 Part = Typed | Relayed | Bare | Notice | Recalled | PluginContext | Image | ImageText | Unattached | Earlier
@@ -174,6 +175,18 @@ class UserMessage:
         kind = self.kind
         return (kind is None or kind is Kind.REDIRECT) and not any(isinstance(p, Relayed) for p in self.parts) \
             and any(isinstance(p, Typed | Image | ImageText) for p in self.parts)
+
+    def without_recall(self) -> UserMessage:
+        """This row as the person wrote it to the model: no recalled memory fenced on (what a memory
+        provider is shown of the conversation)."""
+        parts: list[Part] = []
+        for part in self.parts:
+            if isinstance(part, Recalled):
+                continue
+            if isinstance(part, Earlier) and part.unrecalled is not None:
+                part = Earlier(part.unrecalled, part.shown, part.kind, part.by_person, part.pieces, part.ref)
+            parts.append(part)
+        return UserMessage(tuple(parts))
 
     @property
     def about(self) -> tuple[tuple[Kind, str | None], ...]:

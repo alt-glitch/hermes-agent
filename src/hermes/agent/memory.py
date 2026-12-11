@@ -270,7 +270,7 @@ class Memory:
         return as_object(self._scrubbed([dict(value)], urls)[0]) or {}
 
     def scrubbed_rows(self, rows: Sequence[JsonMapping]) -> list[JsonObject]:
-        return [as_object(row) or {} for row in self._scrubbed(conversation(rows), True)]
+        return [as_object(row) or {} for row in self._scrubbed(conversation(rows), True)]  # rows as written
 
     def with_tools(self, surface: ToolSurface) -> ToolSurface:
         """*surface* with the provider's tools after its own (a name already there is skipped)."""
@@ -396,14 +396,9 @@ def watching(memory: Memory | None, ctx: ToolContext) -> ToolContext:
 
 
 def conversation(rows: Sequence[JsonMapping]) -> list[JsonObject]:
-    """The rows as a provider is given them: a user's message as they wrote it (no recall fenced on)."""
-    out = []
-    for row in rows:
-        copy, content = dict(row), row.get("content")
-        if row.get("role") == "user" and isinstance(content, str):
-            copy["content"] = unfenced(content)
-        out.append(copy)
-    return out
+    """The rows as a provider is given them (the caller passes `Transcript.written()`: each user's
+    message as they wrote it, no recall fenced on)."""
+    return [dict(row) for row in rows]
 
 
 @dataclass(frozen=True, slots=True)

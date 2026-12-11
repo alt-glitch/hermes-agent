@@ -109,6 +109,9 @@ def user_typed(text: str) -> bool:
     return hit is None or hit.kind is Kind.REDIRECT
 
 
+# A recall fenced onto a message: this tree's notice, `main`'s `<memory-context>` block.
+_RECALLED = re.compile(r'<hermes-notice kind="memory-recall"[^>\n]*>\n[\s\S]*?\n</hermes-notice>')
+_FENCED = re.compile(r"<\s*memory-context\s*>[\s\S]*?</\s*memory-context\s*>", re.IGNORECASE)
 _DELEGATION_FRAME = re.compile(r"\[ASYNC DELEGATION BATCH COMPLETE — (?P<ref>[^\]\n]+)\]")
 
 
@@ -121,8 +124,10 @@ def decode(content: str, api_content: str | None = None) -> UserMessage:
         return UserMessage((notice,))
     hit = recognise(sent)
     frame = _DELEGATION_FRAME.match(sent.lstrip()) if hit is not None and hit.kind is Kind.DELEGATION else None
+    unrecalled = _RECALLED.sub("", _FENCED.sub("", sent)).rstrip()
     return UserMessage((Earlier(sent, content, hit.kind if hit else None, hit is None or hit.kind is Kind.REDIRECT,
-                                pieces(sent), frame["ref"] if frame else None),))
+                                pieces(sent), frame["ref"] if frame else None,
+                                unrecalled if unrecalled != sent.rstrip() else None),))
 
 
 def pieces(text: str) -> tuple[str | Image, ...]:

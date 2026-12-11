@@ -197,6 +197,12 @@ class Transcript:
         """Each row's typed message, where the row has one (`messages` order)."""
         return tuple(self._typed)
 
+    def written(self) -> tuple[Mapping[str, Any], ...]:
+        """The rows as their writers wrote them: each user row without the recall fenced on for the
+        model (`UserMessage.without_recall`), every other row as appended."""
+        return tuple({**row, "content": wire.sent(typed.without_recall())} if typed is not None else row
+                     for row, typed in zip(self._messages, self._typed, strict=True))
+
     def wire(self) -> tuple[Mapping[str, Any], ...]:
         """The request messages: system (with the overlay) first, then every row as appended, its
         call arguments in canonical form (the rows keep the provider's own text, as stored)."""

@@ -7,9 +7,9 @@
 #                 entry is a reader still to move onto typed parts (plans/agent.md, "Patterns left").
 
 [module."src/hermes/agent/conversation/legacy.py"]
-count = 7
+count = 9
 boundary = "store"
-why = "main's bracket notices, this tree's envelope, image hint and [screenshot] lines, main's delegation frame"
+why = "main's bracket notices, this tree's envelope, image hint and [screenshot] lines, main's delegation frame, a recall fenced on (the notice, main's <memory-context>)"
 
 [module."src/hermes/agent/notices.py"]
 count = 3
@@ -24,7 +24,7 @@ why = "an @image: reference is quoted the way the desktop reads it back (charact
 [module."src/hermes/agent/memory.py"]
 count = 8
 boundary = "outside-text"
-why = "a provider's recall cleaned of its own fences and dedented bullets; a reply's echoed recall; trivial greetings (main's rule); secrets a hand-off repeats. unfenced() still reads the transcript: own-text, to move"
+why = "a provider's recall cleaned of its own fences and dedented bullets; a reply's or a side model's echoed recall; trivial greetings (main's rule); secrets a hand-off repeats. unfenced() is left only for compaction's as_written: own-text, to move with compaction"
 
 [module."src/hermes/agent/titles.py"]
 count = 7

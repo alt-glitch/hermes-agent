@@ -45,7 +45,7 @@ from hermes.agent.events import (
     TurnResult,
     UsageReported,
 )
-from hermes.agent.memory import MemoryProvider, fence_reply, shown, unfenced, watching
+from hermes.agent.memory import MemoryProvider, fence_reply, shown, watching
 from hermes.agent.notices import (
     Intent,
     Kind,
@@ -365,8 +365,7 @@ class Session:
         if self._memory is None:
             return ""
         if previous is None:
-            previous = next((unfenced(row["content"]) for row in reversed(self.transcript.messages)
-                             if row.get("role") == "user" and isinstance(row.get("content"), str)), "")
+            previous = next((wire.stored(m).content for m in reversed(self.transcript.typed) if m is not None), "")
         return self._memory.turn_started(self._users_before + self._turns, text, model=self._caller.route.model,
                                          previous=previous)
 
@@ -727,7 +726,7 @@ class Session:
 
             self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))
         if self._memory is not None:
-            self._memory.close(self.transcript.messages)
+            self._memory.close(self.transcript.written())
         with self._lock:
             self._caller.close()
             self._setup.store.db.close()
