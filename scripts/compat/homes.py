@@ -571,14 +571,26 @@ def relocate(db: Path, cwd: Path) -> None:
 def battery_sessions(b: Battery, profiles: list[str]) -> None:
     """Stored history written by `main`, used: resume the most recent session and continue it, `--continue`,
     the model's `session_search` over the existing full-text index, `sessions export` of that session, and a
-    resumed long session pushed into compaction. Each case on both sides, the requests compared."""
+    resumed long session pushed into compaction. Each case on both sides, the requests compared. Each profile's
+    config.yaml is put back afterwards (the cases point the model at the fake provider with `config set`)."""
     chosen = [p for p in profiles if not is_shell(b.new.home, p) and (profile_dir(b.new.home, p) / "state.db").exists()]
     chosen.sort(key=lambda p: -(profile_dir(b.new.home, p) / "state.db").stat().st_size)
     for profile in chosen[:b.sessions_limit]:  # the largest histories: each case costs minutes on `main`
-        db = profile_dir(b.new.home, profile) / "state.db"
-        facts = session_facts(db)
-        if not facts:
-            continue
+        sides = [b.new] + ([b.main] if b.main else [])
+        saved = {side.name: (profile_dir(side.home, profile) / "config.yaml").read_bytes() for side in sides
+                 if (profile_dir(side.home, profile) / "config.yaml").exists()}
+        try:
+            sessions_cases(b, profile)
+        finally:
+            for side in sides:
+                if side.name in saved:
+                    (profile_dir(side.home, profile) / "config.yaml").write_bytes(saved[side.name])
+
+
+def sessions_cases(b: Battery, profile: str) -> None:
+    db = profile_dir(b.new.home, profile) / "state.db"
+    facts = session_facts(db)
+    if facts:
         b.compare(profile, ["sessions", "export", "-", "--session-id", "<recent>"],
                   ["sessions", "export", "-", "--session-id", facts["recent"]], {0})
         # As stored: `main` restores the session's own model and provider (cdd0a26031) and refuses a turn
@@ -731,13 +743,15 @@ def one_home(fixture: Path, args: argparse.Namespace) -> dict[str, object]:
         battery_config(b, profiles)
     if "profiles" in args.battery:
         battery_profiles(b, profiles)
+    # Sessions before the one-shot turns: a turn adds a session of its own on each side (different ids),
+    # which would become "the most recent" and what `--continue` picks.
+    if "sessions" in args.battery:
+        b.sessions_limit = args.sessions_profiles
+        battery_sessions(b, profiles)
     if "turn" in args.battery:
         b.set_aside_state = args.set_aside_state_db
         b.keep_plugin_provider = args.keep_plugin_provider
         battery_turn(b, profiles)
-    if "sessions" in args.battery:
-        b.sessions_limit = args.sessions_profiles
-        battery_sessions(b, profiles)
     report["results"] = [asdict(r) for r in b.results]
     (scratch / f"report-{fixture.name}.json").write_text(json.dumps(report, indent=1))
     if not args.keep:
