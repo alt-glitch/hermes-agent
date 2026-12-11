@@ -1,0 +1,30 @@
+scenario: new-reconfigure
+what: new home, --reconfigure: first-time setup, Esc at the chooser
+command: hermes setup --reconfigure
+answers:
+  wait: How do you want to power Hermes?
+  keys: esc
+exit: 0
+
+=== screen 1 (at 'How do you want to power Hermes?') ===
+How do you want to power Hermes?
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+ → (●) Free, start now — no account, no API key
+   (○) Sign in to Nous Portal — 300+ models + web, image, browser tools
+   (○) Use my own API key or a subscription (ChatGPT, OpenCode Go, …)
+   (○) Full setup — walk through every provider, tool & option yourself
+   (○) Blank Slate — everything off except the bare minimum; opt in to each capability
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│             ☤ Hermes Agent Setup Wizard                │
+├─────────────────────────────────────────────────────────┤
+│  Let's configure your Hermes Agent installation.       │
+│  Press Ctrl+C at any time to exit.                     │
+└─────────────────────────────────────────────────────────┘
+
+  No existing configuration found — running first-time setup.
+
+
+  Setup cancelled. Remaining sections were not changed.

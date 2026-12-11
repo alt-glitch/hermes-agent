@@ -58,7 +58,7 @@ def test_list_and_boards(tmp_path: Path) -> None:
     assert listed.stdout.splitlines() == [
         "Board: default (1 other board — `hermes kanban boards list`)",
         "",
-        "◻ t_c  todo      (unassigned)          urgent fix",
+        "▶ t_c  ready     (unassigned)          urgent fix",  # a parentless todo is promoted first, as `main` does
         "▶ t_a  ready     alice                 write the report",
     ]
     assert [t["id"] for t in json.loads(_run(home, "list", "--archived", "--json").stdout)] == ["t_c", "t_a", "t_b"]
@@ -67,7 +67,7 @@ def test_list_and_boards(tmp_path: Path) -> None:
     assert _run(home, "list", HERMES_KANBAN_BOARD="side-work").stdout.splitlines()[0].startswith("Board: side-work")
 
     boards = _run(home, "boards", "list").stdout.splitlines()
-    assert boards[1].split() == ["●", "default", "Default", "archived=1,", "ready=1,", "todo=1"]
+    assert boards[1].split() == ["●", "default", "Default", "archived=1,", "ready=2"]
     assert boards[2].split() == ["side-work", "Side", "Work", "done=1"]
     assert boards[-2:] == ["Current board: default", "Switch boards with `hermes kanban boards switch <slug>`."]
     (home / "kanban" / "current").write_text("side-work\n")

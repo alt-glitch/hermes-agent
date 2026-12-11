@@ -13,9 +13,8 @@ says truthfully, to `main` as to this store, which of `main`'s migrations it hol
 treats as best effort (a statement a malformed `model_config` makes fail) is best effort here too:
 the statement is skipped and the version still advances, as `main` does it.
 
-The shapes come from `schema/state.sql` (the file `main` creates, plus this store's lineage
-overlay, which `_lineage` installs after these steps): one source for a fresh file and an
-upgraded one.
+The shapes come from `schema/state.sql` (the file `main` creates): one source for a fresh file and
+an upgraded one.
 """
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ from collections.abc import Callable, Generator
 from functools import cache
 from pathlib import Path
 
-from hermes.store import _lineage
+from hermes.store import ddl
 from hermes.store.migrate import Step
 
 MAIN_VERSION = 35
@@ -36,7 +35,6 @@ UID_DONE, UID_CURSOR = "message_uid_backfill", "message_uid_backfill_id"
 UID_CHUNK = 20_000  # rows per transaction: a short write lock even on a 5 GB file
 _FTS_PREFIX = "messages_fts"
 _TITLE_INDEX = "idx_sessions_title_unique"
-_OVERLAY = {*(_lineage.INDEXES), *(_lineage.TRIGGERS), *(_lineage.TRIGRAM_TRIGGERS)}
 _RESET_REASONS = ("session_reset", "session_switch", "idle", "daily", "suspended", "resume_pending_expired")
 
 
@@ -53,6 +51,15 @@ def _behind(conn: sqlite3.Connection, n: int) -> bool:
     return found is None or found < n
 
 
+def _schema() -> dict[str, str]:
+    return ddl.definitions("state.sql")
+
+
+def _trigram_current(conn: sqlite3.Connection) -> bool:
+    """The substring index is the current external-content one (FTS layout 3)."""
+    return ddl.same(_stored_sql(conn, "messages_fts_trigram"), _schema()["messages_fts_trigram"])
+
+
 # --- the declared shape --------------------------------------------------------------------------
 
 @cache
@@ -60,7 +67,7 @@ def _declared() -> tuple[dict[str, list[tuple[str, str]]], dict[str, tuple[str, 
     """Columns per table as `main`'s reconciler adds them (`name`, `type [NOT NULL] [DEFAULT x]`),
     and every other object (index, trigger) by name: (kind, statement). Read from a scratch
     in-memory copy of the schema, never by parsing column text."""
-    definitions = _lineage.definitions()
+    definitions = _schema()
     scratch = sqlite3.connect(":memory:")
     try:
         for statement in definitions.values():
@@ -73,8 +80,6 @@ def _declared() -> tuple[dict[str, list[tuple[str, str]]], dict[str, tuple[str, 
                 continue
             declared = []
             for _cid, name, kind, notnull, default, pk in scratch.execute(f'PRAGMA table_info("{table}")'):
-                if table == "sessions" and name in dict(_lineage.COLUMNS):
-                    continue
                 parts = [kind] if kind else []
                 if notnull and not pk:
                     parts.append("NOT NULL")
@@ -88,7 +93,7 @@ def _declared() -> tuple[dict[str, list[tuple[str, str]]], dict[str, tuple[str, 
     for name, statement in definitions.items():
         kind = "index" if " INDEX " in statement.split("(", 1)[0] else "trigger" if statement.startswith(
             "CREATE TRIGGER") else None
-        if kind and name not in _OVERLAY and name != _TITLE_INDEX and not name.startswith(_FTS_PREFIX):
+        if kind and name != _TITLE_INDEX and not name.startswith(_FTS_PREFIX):
             others[name] = (kind, statement)
     return columns, others
 
@@ -107,7 +112,7 @@ def _tables_missing(conn: sqlite3.Connection) -> list[str]:
 
 def _create_tables(conn: sqlite3.Connection) -> None:
     for table in _tables_missing(conn):
-        conn.execute(_lineage.definitions()[table])
+        conn.execute(_schema()[table])
 
 
 def _columns_missing(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
@@ -148,7 +153,7 @@ def _key(conn: sqlite3.Connection, table: str) -> list[str] | None:
 def _rebuild(conn: sqlite3.Connection, table: str, copy: str) -> None:
     """The table again from its declaration, its rows copied by *copy* (reads `old`), its indexes back."""
     conn.execute(f'ALTER TABLE "{table}" RENAME TO "{table}_before_rekey"')
-    conn.execute(_lineage.definitions()[table])
+    conn.execute(_schema()[table])
     conn.execute(copy.format(old=f'"{table}_before_rekey"'))
     conn.execute(f'DROP TABLE "{table}_before_rekey"')
     for name, (kind, statement) in _declared()[1].items():
@@ -204,7 +209,7 @@ def _stray_due(conn: sqlite3.Connection) -> bool:
 def _heal_stray(conn: sqlite3.Connection) -> None:
     ids = [r[0] for r in conn.execute(f"SELECT id FROM sessions WHERE {_STRAY}")]
     conn.execute(f"UPDATE sessions SET model_config = json_remove(model_config, '$._delegate_from') WHERE {_STRAY}")
-    if _lineage.trigram_current(conn):  # the marker kept their rows out of the substring index
+    if _trigram_current(conn):  # the marker kept their rows out of the substring index
         marks = ", ".join("?" * len(ids))
         conn.execute("INSERT INTO messages_fts_trigram(rowid, content, tool_name) SELECT v.id, v.content, v.tool_name"
                      f" FROM messages_fts_trigram_src v JOIN messages m ON m.id = v.id WHERE m.session_id IN ({marks})"
@@ -429,7 +434,7 @@ def _unique_titles(conn: sqlite3.Connection) -> None:
         for rowid, _title, source, _started in group:
             if rowid != keep[0] and _rank(source) != _RANK["user"]:
                 conn.execute("UPDATE sessions SET title = NULL WHERE rowid = ?", (rowid,))
-    conn.execute(_lineage.definitions()[_TITLE_INDEX])
+    conn.execute(_schema()[_TITLE_INDEX])
 
 
 # --- message uids --------------------------------------------------------------------------------
@@ -467,7 +472,7 @@ def _stored_sql(conn: sqlite3.Connection, name: str) -> str | None:
 def _fts_layout_drift(conn: sqlite3.Connection) -> bool:
     for table in ("messages_fts", "messages_fts_trigram"):
         stored = _stored_sql(conn, table)
-        if stored is not None and not _lineage.same(stored, _lineage.definitions()[table]):
+        if stored is not None and not ddl.same(stored, _schema()[table]):
             return True
     return False
 
@@ -495,8 +500,8 @@ def _create_fts(conn: sqlite3.Connection) -> None:
     """A file with no full-text index gets the current layout; one with only the base index (v1..v9)
     gets `main`'s inline trigram index beside it. Either is filled from the rows."""
     if "messages_fts" not in _present(conn, "table"):
-        for name, statement in _lineage.definitions().items():
-            if name.startswith(_FTS_PREFIX) and name not in _OVERLAY:
+        for name, statement in _schema().items():
+            if name.startswith(_FTS_PREFIX):
                 conn.execute(statement)
         for table in ("messages_fts", "messages_fts_trigram"):
             conn.execute(f"INSERT INTO {table}({table}) VALUES('rebuild')")
@@ -511,10 +516,10 @@ def _trigram_scope_due(conn: sqlite3.Connection) -> bool:
     """v29/v30 narrowed what the substring index holds (no cron, no delegate transcripts). Only a
     file whose trigram table is already the current one can take the new view; older layouts wait
     for the user's optimize, as in `main`."""
-    if not _behind(conn, 30) or not _lineage.trigram_current(conn):
+    if not _behind(conn, 30) or not _trigram_current(conn):
         return False
-    return not _lineage.same(_stored_sql(conn, "messages_fts_trigram_src"),
-                             _lineage.definitions()["messages_fts_trigram_src"])
+    return not ddl.same(_stored_sql(conn, "messages_fts_trigram_src"),
+                             _schema()["messages_fts_trigram_src"])
 
 
 def _narrow_trigram(conn: sqlite3.Connection) -> None:
@@ -523,7 +528,7 @@ def _narrow_trigram(conn: sqlite3.Connection) -> None:
     conn.execute("DROP VIEW IF EXISTS messages_fts_trigram_src")
     for name in ("messages_fts_trigram_src", "messages_fts_trigram_insert", "messages_fts_trigram_delete",
                  "messages_fts_trigram_update"):
-        conn.execute(_lineage.definitions()[name])
+        conn.execute(_schema()[name])
     conn.execute("INSERT INTO messages_fts_trigram(messages_fts_trigram) VALUES('rebuild')")
 
 
@@ -540,11 +545,11 @@ def _align_due(conn: sqlite3.Connection) -> bool:
     stored = _stored_sql(conn, "messages_fts")
     if stored is None or "tool_name" not in stored:
         return False  # no base index, or an inline one (self-contained; optimize's business)
-    if _lineage.same(stored, _RAW_BASE):
+    if ddl.same(stored, _RAW_BASE):
         return True
-    if not _lineage.same(stored, _lineage.definitions()["messages_fts"]):
+    if not ddl.same(stored, _schema()["messages_fts"]):
         return False  # a layout no release of `main` created: left alone
-    view = _lineage.same(_stored_sql(conn, "messages_fts_src"), _lineage.definitions()["messages_fts_src"])
+    view = ddl.same(_stored_sql(conn, "messages_fts_src"), _schema()["messages_fts_src"])
     return not view or _meta(conn, _RETIRED_MARK) is not None
 
 
@@ -554,7 +559,7 @@ def _align_base(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE messages_fts")
     conn.execute("DROP VIEW IF EXISTS messages_fts_src")
     for name in _BASE:
-        conn.execute(_lineage.definitions()[name])
+        conn.execute(_schema()[name])
     conn.execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
     conn.execute(f"DELETE FROM state_meta WHERE key IN {(*_REBUILD_MARKS, _RETIRED_MARK)}")
 
@@ -563,8 +568,8 @@ def _fts_stamp_due(conn: sqlite3.Connection) -> bool:
     """The layout stamp `main` writes once both indexes and the base view are exactly current."""
     if _fts_layout_drift(conn) or _meta(conn, "fts_storage_version") == "3" or _meta(conn, _REBUILD_MARKS[0]):
         return False
-    return "messages_fts" not in _present(conn, "table") or _lineage.same(
-        _stored_sql(conn, "messages_fts_src"), _lineage.definitions()["messages_fts_src"])
+    return "messages_fts" not in _present(conn, "table") or ddl.same(
+        _stored_sql(conn, "messages_fts_src"), _schema()["messages_fts_src"])
 
 
 def _fts_stamp(conn: sqlite3.Connection) -> None:
