@@ -16,8 +16,6 @@ author = "NousResearch"
 license = "MIT"
 homepage = "https://github.com/NousResearch/hermes-official-plugins/tree/main/homeassistant"
 tags = ["smart-home", "platform", "home-assistant"]
-# Runs once per profile when the plugin is first used: keeps the handle for the tools' `available` check.
-setup = "tools:setup"
 # Hermes ships this exact version; the host refuses the plugin when its environment does not satisfy it.
 python = ["websockets==15.0.1"]
 secrets = [

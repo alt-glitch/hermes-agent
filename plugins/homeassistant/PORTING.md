@@ -55,8 +55,7 @@ The old plugin was `plugin.yaml` + `register(ctx)` + imports of Hermes internals
 
 ## What the host/SDK lacks (smallest interface that would close it)
 
-1. `available` is called with no arguments, so it cannot read a secret. Workaround: `[plugin] setup` keeps the
-   handle in a module global. Fix: call `available(plugin: Plugin) -> bool`.
+1. (fixed in the host since: `available(plugin)` gets the handle; the module global and `setup` are gone.)
 2. No way to say a platform's inbound is trusted. Fix: `[[platform]] trusted = true`, carried on the
    `PlatformSpec` and honoured by `Access.decide` as "allow every sender".
 3. An event-only platform gets the "No home channel is set" notice (as a notification) on its first event.

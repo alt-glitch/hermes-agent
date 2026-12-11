@@ -30,18 +30,10 @@ from hermes_plugin import Plugin, ToolCall, ToolError
 
 from .client import DEFAULT_URL, HttpError, Instance, request, url_scheme_problem, websocket_url
 
-_HANDLE: list[Plugin] = []
 
-
-def setup(plugin: Plugin) -> None:
-    """`[plugin] setup`: runs once per profile before anything else of the plugin. `available()` is called
-    without arguments, so it reads the handle kept here."""
-    _HANDLE[:] = [plugin]
-
-
-def available() -> bool:
+def available(plugin: Plugin) -> bool:
     """The tools are offered only when HASS_TOKEN is set (as before)."""
-    return bool(_HANDLE and (_HANDLE[0].secret("HASS_TOKEN") or "").strip())
+    return bool((plugin.secret("HASS_TOKEN") or "").strip())
 
 
 # ── Configuration, read from the plugin for each call ────────────────────────
