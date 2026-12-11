@@ -4,7 +4,7 @@ The homes: one per `_config_version` `main` shipped (12 to 57) and variant (`tem
 `seeded`), each written by that version's own code (`scripts/compat/main_config_fixtures.py`, whose
 docstring says what each variant holds). For every home, one copy goes through `main` HEAD's first start
 (`hermes config path` with no boot record: its boot maintenance runs `migrate_config`) and one through the
-rewrite's (`hermes config path`: `hermes.cli._config_upgrade.on_start`). Then:
+rewrite's (`hermes config path`: `hermes.services.config_upgrade.on_start`). Then:
 
 - `config.yaml` is equal as data, `.env` as parsed assignments, every profile's `SOUL.md` the fixture
   had is equal byte for byte, and `hermes config show` prints the same once the home's and the

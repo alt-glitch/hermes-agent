@@ -2,6 +2,10 @@
 
 ``main`` does it on its first start after an update; a user arriving from ``main`` meets this
 build the same way: one line on stderr says what changed and where the copy of the old file is.
+A server that loads another profile's config (the gateway serving several profiles) calls
+``on_start(..., quiet=True)`` before it reads it: the same pass, its lines in the log. Readers of
+the configuration only ever see a file at this build's version (or one this build leaves alone:
+newer, below the support floor, unwritable).
 The pass itself is ``hermes.core.config.upgrade``; this module gathers what its steps read besides
 the file (the toolsets the tool table knows, the MCP screen, the home's plugins, the AGENT_BROWSER_*
 settings, pm's store, the left-core features the home used).
@@ -23,18 +27,26 @@ from hermes.core.home import Home
 log = logging.getLogger("hermes.config")
 
 
-def on_start(home: Home, environ: Mapping[str, str]) -> None:
+def on_start(home: Home, environ: Mapping[str, str], *, quiet: bool = False) -> None:
     """Upgrade the profile's config.yaml when a pass is due; say so in one line (plus any line a
     step requires the user to read). Never stops the command: a failure is reported and the file
-    stays as it was."""
+    stays as it was. *quiet*: every line goes to the log only (a server, not a terminal)."""
+
+    def say(text: str) -> None:
+        if quiet:
+            log.warning("%s", text)
+        else:
+            sys.stderr.write(text + "\n")
+
     try:
         done = upgrade.upgrade(home.path, lambda raw, text: context(home, environ, raw, text), environ=environ)
     except Unreadable:
         return  # the command reports an unreadable file itself
     except Exception as error:  # health: allow BLE001 -- the command still runs on the file as it is
         log.exception("config upgrade failed")
-        sys.stderr.write(f"Warning: config.yaml was not upgraded ({type(error).__name__}: {error}); "
-                         "it is read as it is.\n")
+        if not quiet:
+            sys.stderr.write(f"Warning: config.yaml was not upgraded ({type(error).__name__}: {error}); "
+                             "it is read as it is.\n")
         return
     if done is None:
         return
@@ -42,9 +54,9 @@ def on_start(home: Home, environ: Mapping[str, str]) -> None:
     copy = f"; the previous file is kept as {done.backups[0].name}" if done.backups else ""
     since = "" if done.from_version is None else f" from version {done.from_version}"
     line = f"Upgraded {shown}{since} to version {done.to_version}{copy}."
-    sys.stderr.write(line + "\n")
+    say(line)
     for notice in (*done.startup_notices, *done.warnings):
-        sys.stderr.write(notice.strip() + "\n")
+        say(notice.strip())
     log.info("%s Steps: %s", line, ", ".join(done.applied) or "none")
     for notice in done.notices:
         log.info("config upgrade: %s", notice.strip())

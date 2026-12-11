@@ -94,3 +94,19 @@ def test_the_written_file_holds_no_section_that_is_only_the_default(tmp_path: Pa
     data = parse((home / "config.yaml").read_text())
     assert "providers" not in data and "whatsapp" not in data and "docker_env" not in data["terminal"]
     assert data["x_mine"] == {}  # no default there: the user's
+
+
+def test_a_server_upgrades_a_served_profile_quietly(tmp_path: Path, capsys, caplog) -> None:
+    """The gateway serving another profile runs the same pass before reading it; its line is logged, the
+    terminal stays clean."""
+    from hermes.core.home import Home
+    from hermes.services.config_upgrade import on_start
+
+    home = home_with(tmp_path, {"config.yaml": "_config_version: 56\nmodel:\n  default: m\n"})
+    with caplog.at_level("WARNING", logger="hermes.config"):
+        on_start(Home.at(home), {"HOME": str(tmp_path)}, quiet=True)
+    assert capsys.readouterr().err == ""
+    assert parse((home / "config.yaml").read_text())["_config_version"] == CONFIG_VERSION
+    assert any(r.getMessage().startswith("Upgraded ~/h/config.yaml from version 56") for r in caplog.records)
+    on_start(Home.at(home), {"HOME": str(tmp_path)}, quiet=True)  # nothing left to do: no second copy
+    assert len(list(home.glob("config.yaml.bak-*"))) == 1
