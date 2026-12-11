@@ -3,7 +3,6 @@
 A fresh home; a plugin with a CLI command, a setting with a variable fallback and a declared secret is
 installed, listed, shown, run, disabled and removed. Messages are `main`'s where the command means the same.
 """
-from __future__ import annotations
 
 import os
 import subprocess

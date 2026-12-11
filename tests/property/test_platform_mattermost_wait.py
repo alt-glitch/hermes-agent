@@ -6,14 +6,13 @@ usable; an answer that is not a 429 carries no wait. `main` swallowed every refu
 `{}`), so a 429 was a lost post; the `@example` is the unbounded header `main`'s shared parser let
 through (`notes/bugclasses/gateway-delivery.md` GD-12: `"1e400"` parsed to `inf`).
 """
-from __future__ import annotations
 
 import math
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms._web import Reply
+from hermes.gateway.platforms.http_client import Reply
 from hermes.gateway.platforms.mattermost import _refused
 
 HEADERS = st.one_of(st.none(), st.text(max_size=12),

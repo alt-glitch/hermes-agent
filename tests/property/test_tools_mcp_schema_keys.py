@@ -12,7 +12,6 @@ Baseline counterexample (`main`, `san.py`): `cfg: anyOf[{object, properties: {"b
 The model sees `bad_key` and main's handler receives `{"cfg": {"bad_key": "v"}}`; it is the first
 `@example`. `tests/differential/test_tools_mcp_vs_main.py` shows the same on `main` end to end.
 """
-from __future__ import annotations
 
 import re
 from typing import Any
@@ -20,7 +19,7 @@ from typing import Any
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.tools.mcp._schema import parameters
+from hermes.tools.mcp.schema import parameters
 
 PROVIDER_KEY = re.compile(r"^[a-zA-Z0-9_.-]{1,64}$")
 KEYS = st.sampled_from(["a", "b", "name", "@type", "$filter", "a b", "a_b", "x/y", "x_y", "k" * 70, "k" * 64,

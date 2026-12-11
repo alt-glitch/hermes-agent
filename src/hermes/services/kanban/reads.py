@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from hermes.core.json import JsonObject
-from hermes.services.kanban._read import Request
+from hermes.services.kanban.listing import Request
 from hermes.services.kanban.verbs import Board, Flags, _err, _run
 from hermes.store.kanban import TaskStatus
 

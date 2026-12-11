@@ -1,7 +1,6 @@
 """The conversation catalog on a real `state.db` file: listing pages, lineages that span
 compression, message pages, search, rename, delete and branch, written through `SessionStore`
 and the schema's own triggers."""
-from __future__ import annotations
 
 import base64
 import json

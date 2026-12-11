@@ -6,8 +6,6 @@ what is missing for the ones that do not work yet.
 and the environment; voice rows follow the configured provider as `main` does.
 """
 
-from __future__ import annotations
-
 import importlib.util
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -65,7 +63,7 @@ def _groups(store: ConfigStore, keys: Mapping[str, str]) -> dict[str, bool]:
     """Toolset -> whether any of its tools is available here (the registry's own checks)."""
     from hermes.tools import SurfaceContext
     from hermes.tools.registry import load
-    from hermes.tools.types import resolve_ref
+    from hermes.tools.registry.types import resolve_ref
 
     config = store.load(lookup=keys.get)
     model = config.get("model")

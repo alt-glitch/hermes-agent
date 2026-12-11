@@ -1,7 +1,5 @@
 """`hermes chat` and a bare `hermes`: talk to the agent, in the REPL or for one query."""
 
-from __future__ import annotations
-
 import sys
 from typing import TYPE_CHECKING
 

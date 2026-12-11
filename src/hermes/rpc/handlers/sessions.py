@@ -3,7 +3,6 @@
 All on `hermes.store.catalog.Catalog`, which answers for a conversation by its lineage root, so a
 session id a client holds stays valid when compression continues it in a new row.
 """
-from __future__ import annotations
 
 import json
 import time
@@ -11,13 +10,13 @@ from typing import TYPE_CHECKING
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc._codec import encode
-from hermes.rpc.handlers._rows import message_of, session_of
+from hermes.rpc.transport.codec import encode
+from hermes.rpc.handlers.records import message_of, session_of
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import Cursor, Message, MessageId, SearchHit, SearchRole, Session, SessionId
 
 if TYPE_CHECKING:
-    from hermes.rpc._app import Services
+    from hermes.rpc.assembly import Services
     from hermes.store.catalog import Catalog, SessionRow
 
 MAX_PAGE = 500
@@ -124,8 +123,8 @@ def rewind(call: Call[Services], params: m.Rewind) -> m.Rewound:
     The removed ids are the shown messages from `through` on that are gone afterwards, so a client
     drops exactly those (a failed turn's notice after them included)."""
     from hermes.agent import SessionBusy
-    from hermes.rpc._app import newest_message
-    from hermes.rpc._live import Busy, BusyElsewhere
+    from hermes.rpc.assembly import newest_message
+    from hermes.rpc.live.sessions import Busy, BusyElsewhere
 
     services = call.services
     key = SessionId(_row(services.catalog, params.session).id)

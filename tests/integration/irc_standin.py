@@ -1,7 +1,6 @@
 """A local stand-in for an IRC server: registration (NICK/USER, 001, 433 for taken nicks), PING,
 JOIN, and PRIVMSG relayed from a scripted user. Every line the bot sends is recorded.
 """
-from __future__ import annotations
 
 import socketserver
 import threading

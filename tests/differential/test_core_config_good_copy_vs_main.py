@@ -6,8 +6,6 @@ cannot parse the file reads that copy. Both trees: a command on a good file, the
 again. The second answer and the kept copy must be the same in both. Skipped without `HERMES_MAIN`.
 """
 
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 

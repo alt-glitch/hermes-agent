@@ -5,7 +5,6 @@ section 1): Ctrl+C 0, an unasked SIGTERM 1, `hermes gateway stop` 0, SIGUSR1 75 
 invalid `gateway.api_port` 78 (do not restart), a second gateway on the same home 1 with `main`'s
 refusal, `--replace` takes over. `READY=1` reaches the notify socket whenever one is set.
 """
-from __future__ import annotations
 
 import json
 import os

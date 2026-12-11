@@ -22,7 +22,7 @@ from hermes.core.home import Home
 from hermes.core.json import JsonValue
 from hermes.core.units import Seconds, epoch_seconds, seconds
 from hermes.services.kanban import settings, workers
-from hermes.services.kanban._boards import DEFAULT, Boards
+from hermes.services.kanban.boards import DEFAULT, Boards
 from hermes.services.kanban.dispatcher import Cap, Caps, Dispatcher, TickResult, Worker, claimer, dispatch_lock
 from hermes.services.kanban.spawn import ProcessSpawner, live_profiles, own_profile
 from hermes.store.kanban import KanbanStore, Task, open_board

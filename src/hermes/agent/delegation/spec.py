@@ -1,5 +1,4 @@
 """`ChildSpec`: what makes a `Session` a delegated child. A leaf module: `session` imports it."""
-from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field

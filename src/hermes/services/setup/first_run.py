@@ -6,8 +6,6 @@ in the environment or `.env` (or `OPENAI_BASE_URL` alone, for a local server), t
 marks active, or a `model` section that names a provider, a base URL or a key.
 """
 
-from __future__ import annotations
-
 import sys
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
@@ -22,7 +20,7 @@ _ALWAYS = ("OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROP
 
 
 def _key_names() -> frozenset[str]:
-    from hermes.services.setup._model import picker
+    from hermes.services.setup.model_setup import picker
 
     names = set(_ALWAYS)
     for facts in picker()["providers"].values():

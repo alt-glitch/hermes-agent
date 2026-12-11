@@ -5,8 +5,6 @@ The data is ``table.TABLE``; this module indexes it once on first use and answer
 about paths. A path is a tuple of keys; list positions are decimal strings.
 """
 
-from __future__ import annotations
-
 import enum
 import math
 import re

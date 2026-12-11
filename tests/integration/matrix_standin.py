@@ -10,7 +10,6 @@ next sends fail (`M_LIMIT_EXCEEDED` with `retry_after_ms`, `M_FORBIDDEN`); `repe
 makes the next sync deliver its events twice, as a homeserver does when it did not see the
 cursor advance. Media uploads are kept and served at `/_matrix/client/v1/media/download`.
 """
-from __future__ import annotations
 
 import itertools
 import json

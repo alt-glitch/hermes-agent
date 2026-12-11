@@ -5,8 +5,6 @@ home (`scripts/compat/homes.py`). The homes themselves are private, so each test
 shape with invented values: the same stale file, the same legacy key, the same machine state.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import subprocess

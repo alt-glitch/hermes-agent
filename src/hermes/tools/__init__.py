@@ -1,21 +1,21 @@
 """Tools: what the model may call, pinned per conversation, and running one call.
 
-- `types`: `ToolSpec` (one tool as a row), `SurfaceContext` (what a surface build reads),
+- `registry.types`: `ToolSpec` (one tool as a row), `SurfaceContext` (what a surface build reads),
   `ToolContext` (what a handler reads), `ToolOutcome` and `Status`, `Provisioner`, `Mutation` and
   `Mutations` (told before a tool changes files: the agent's checkpoints).
 - `registry`: the built-in spec table and the toolset table, as data.
-- `surface`: `ToolSurface`, the `tools[]` of one conversation, built once and pinned.
-- `dispatch`: `normalize` (the name the transcript records) and `run_tool` (one call, one result).
-- `bridge`: tool_search / tool_describe / tool_call over the deferred tools.
+- `registry.surface`: `ToolSurface`, the `tools[]` of one conversation, built once and pinned.
+- `registry.dispatch`: `normalize` (the name the transcript records) and `run_tool` (one call, one result).
+- `registry.tool_search`: tool_search / tool_describe / tool_call over the deferred tools.
 - `specs/`: each family's spec rows, availability checks and per-surface renders; schemas as JSON.
-- `ask`: questions a tool puts to the user (`Approval`, `Clarify`, `Secret`) and their replies.
-- `clarify`: the clarify tool, which asks through `ToolContext.ask`.
-- `threats`: the injection screen for text that enters the system prompt (context files, SOUL.md,
+- `questions.types`: questions a tool puts to the user (`Approval`, `Clarify`, `Secret`) and their replies.
+- `questions.clarify`: the clarify tool, which asks through `ToolContext.ask`.
+- `knowledge.threats`: the injection screen for text that enters the system prompt (context files, SOUL.md,
   memory entries).
 - `files/`, `exec/`, `skills/`, `todo/`, `memory/`: the handler families.
 """
 
-from hermes.tools.ask import (
+from hermes.tools.questions.types import (
     Approval,
     ApprovalReply,
     Asker,
@@ -30,13 +30,13 @@ from hermes.tools.ask import (
     Secret,
     SecretReply,
 )
-from hermes.tools.dispatch import normalize
-from hermes.tools.dispatch import run as run_tool
-from hermes.tools.skills.sync import ensure_bundled as sync_bundled_skills
-from hermes.tools.surface import ToolSurface
-from hermes.tools.surface import build as build_surface
-from hermes.tools.todo.handler import restore_from as restore_todos
-from hermes.tools.types import (
+from hermes.tools.registry.dispatch import normalize
+from hermes.tools.registry.dispatch import run as run_tool
+from hermes.tools.knowledge.skills.sync import ensure_bundled as sync_bundled_skills
+from hermes.tools.registry.surface import ToolSurface
+from hermes.tools.registry.surface import build as build_surface
+from hermes.tools.knowledge.todo.handler import restore_from as restore_todos
+from hermes.tools.registry.types import (
     ConversationState,
     Mutation,
     Mutations,
@@ -83,4 +83,24 @@ __all__ = [
     "restore_todos",
     "run_tool",
     "sync_bundled_skills",
+]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += [
+    "approval",
+    "browser",
+    "delegation",
+    "desktop",
+    "exec",
+    "files",
+    "knowledge",
+    "mcp",
+    "media",
+    "net",
+    "preview",
+    "questions",
+    "registry",
+    "specs",
+    "toolsets",
+    "web",
 ]

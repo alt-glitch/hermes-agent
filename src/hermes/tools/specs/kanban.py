@@ -9,7 +9,7 @@ handler in this build yet: a call says so.
 """
 
 from hermes.core.json import JsonObject
-from hermes.tools.types import SurfaceContext, ToolSpec
+from hermes.tools.registry.types import SurfaceContext, ToolSpec
 
 _M = "hermes.tools.specs.kanban"
 _H = "hermes.tools.kanban.handler"

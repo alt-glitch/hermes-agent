@@ -12,8 +12,6 @@ their reason.
 Skipped unless `HERMES_MAIN` is set.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

@@ -12,7 +12,7 @@ from typing import Literal
 
 from hermes.core.ids import InvalidId, task_id
 from hermes.core.units import epoch_seconds
-from hermes.services.kanban._boards import BoardError, Boards, slug_of
+from hermes.services.kanban.boards import BoardError, Boards, slug_of
 from hermes.store.kanban import Task, TaskStatus, open_board
 from hermes.store.kanban_transaction import KanbanRefused, UnknownTask
 from hermes.store.kanban_writes import BoardWriter, NotAllowed

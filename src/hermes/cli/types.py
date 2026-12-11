@@ -4,8 +4,6 @@ argparse prints an `ArgumentTypeError`'s message as given, and for a `ValueError
 parser: "invalid validate_name value: 'X'". Those names and messages are what users read.
 """
 
-from __future__ import annotations
-
 import argparse
 import re
 

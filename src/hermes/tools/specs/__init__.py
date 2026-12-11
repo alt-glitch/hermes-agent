@@ -2,8 +2,8 @@
 the model has always been sent), render text in `fragments.json`.
 
 Each family module exposes `specs(schemas) -> tuple[ToolSpec, ...]` and the light `available(ctx)`
-and `render(schema, rctx)` functions its rows name. They read only `SurfaceContext`; `_host` holds
-the predicates several families share; `_common` the family list, `RenderContext`
+and `render(schema, rctx)` functions its rows name. They read only `SurfaceContext`; `availability` holds
+the predicates several families share; `families` the family list, `RenderContext`
 and the data-file readers. Nothing here imports a handler module.
 
     file            read_file, write_file, patch, search_files
@@ -20,6 +20,22 @@ and the data-file readers. Nothing here imports a handler module.
     desktop         the desktop app's tools (desktop_ui, project, catalog, onboarding toolsets)
     kanban          the board: a dispatcher-spawned worker's card and an orchestrator's fan-out
 """
-from hermes.tools.specs._common import FAMILIES, RenderContext, family_schemas, fragments
+from hermes.tools.specs.families import FAMILIES, RenderContext, family_schemas, fragments
 
 __all__ = ["FAMILIES", "RenderContext", "family_schemas", "fragments"]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += [
+    "agent",
+    "browser",
+    "code_execution",
+    "computer_use",
+    "connections",
+    "desktop",
+    "file",
+    "media",
+    "skills",
+    "terminal",
+    "vision",
+    "web",
+]

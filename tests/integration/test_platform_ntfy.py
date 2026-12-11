@@ -5,7 +5,6 @@ topic, and the agent's own publishes (tagged `hermes-agent`) are never taken for
 when they come back on the same topic; after the server drops the stream the gateway subscribes
 again and the next message is answered; a token the server rejects keeps ntfy down and says why.
 """
-from __future__ import annotations
 
 import sys
 import time

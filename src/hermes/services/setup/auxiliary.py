@@ -14,8 +14,8 @@ from dataclasses import dataclass
 
 from hermes.core.config import schema
 from hermes.core.secret import Secret
-from hermes.services.setup._files import Files
-from hermes.services.setup._model import model_menu
+from hermes.services.setup.files import Files
+from hermes.services.setup.model_setup import model_menu
 from hermes.services.setup.changes import Change, DropValue, SetKey, SetSecretRef, SetValue
 from hermes.services.setup.flow import Ctx, Flow, ask
 from hermes.services.setup.steps import Choice, Keyed, Masked, Picked, Text, Typed, env_name

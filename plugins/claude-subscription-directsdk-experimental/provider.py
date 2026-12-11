@@ -5,8 +5,6 @@ taken (the same keyword arguments `main`'s core passed it), and the client's chu
 The errors `classify_api_error` used to sort for core are raised as `ProviderError` with the same verdicts.
 """
 
-from __future__ import annotations
-
 import threading
 
 from hermes_plugin.provider import ProviderError

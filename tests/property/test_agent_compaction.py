@@ -16,7 +16,6 @@ refuses a request as over its window first (compaction, then the same request ag
   never leaves more than it replaced (by `main`'s measure, each row's estimate), and after one the
   provider reports usage before another compaction starts.
 """
-from __future__ import annotations
 
 import itertools
 import json

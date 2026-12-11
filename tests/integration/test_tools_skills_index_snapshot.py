@@ -3,7 +3,6 @@ a second session open takes the parsed records from it and leaves it alone, a fi
 moment is parsed and not stored, and any file the cache did not write (missing, `main`'s v5,
 damaged, a directory) only costs a rebuild. Cache correctness under edit sequences is
 tests/property/test_tools_skills_index_snapshot.py."""
-from __future__ import annotations
 
 import json
 import os
@@ -14,7 +13,7 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.skills.index import render_index
+from hermes.tools.knowledge.skills.index import render_index
 
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = frozenset({"skills_list", "skill_view", "skill_manage", "terminal"})

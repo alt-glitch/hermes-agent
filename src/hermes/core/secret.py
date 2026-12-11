@@ -12,8 +12,6 @@ would tell something about the value); equality runs in constant time. It is fal
 so "is a key configured" stays a plain `if`.
 """
 
-from __future__ import annotations
-
 from typing import Final, NoReturn
 
 MASK: Final = "**********"

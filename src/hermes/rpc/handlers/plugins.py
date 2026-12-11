@@ -5,8 +5,6 @@ Limits (`plans/plugins.md`, "From rpc (round 4)"): calls run on their own pool (
 reaches only a session the server already streams (a made-up id grows nothing) and carries at most
 `PAYLOAD_LIMIT` bytes of JSON (the replay log is bounded by frame count, not bytes)."""
 
-from __future__ import annotations
-
 import json
 import logging
 import os
@@ -19,9 +17,9 @@ from hermes.rpc.server import Fail
 from hermes.rpc.types import SessionId
 
 if TYPE_CHECKING:
-    from hermes.plugins._handle import Emit
-    from hermes.rpc._app import Services
-    from hermes.rpc._streams import Streams
+    from hermes.plugins.runtime.handle import Emit
+    from hermes.rpc.assembly import Services
+    from hermes.rpc.live.streams import Streams
     from hermes.rpc.server import Call, Handlers
 
 log = logging.getLogger("hermes.rpc.plugins")
@@ -34,12 +32,12 @@ def register(handlers: Handlers[Services]) -> None:
 
 def plugin_call(call: Call[Services], params: m.PluginCall) -> m.PluginResult:
     from hermes.plugins import has_any
-    from hermes.plugins._bind_rpc import NoSuchMethod, PluginRpcError, call_rpc
+    from hermes.plugins.bindings.rpc import NoSuchMethod, PluginRpcError, call_rpc
 
     home = call.services.home
     if not has_any(home):
         raise Fail("not_found", f"no plugin {params.plugin!r} is installed", path="$.plugin")
-    from hermes.plugins._shared import shared
+    from hermes.plugins.runtime.shared import shared
 
     plugins = shared(home, dict(os.environ), Path.cwd())
     plugins.emit = emitter(call.services.streams)

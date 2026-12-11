@@ -1,7 +1,6 @@
 """Steers under the host's uids, and one running turn per conversation across `Session` objects
 (each holds its own kernel lease, as two processes would), on real sessions with the scripted
 provider."""
-from __future__ import annotations
 
 import sqlite3
 import threading

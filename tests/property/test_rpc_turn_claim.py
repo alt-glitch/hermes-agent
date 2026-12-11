@@ -1,5 +1,5 @@
 """T9 (the busy claim is a shared boolean with many writers) and T10 (a send is delivered at most
-once and never silently lost), over the real live registry (`hermes.rpc._live.Live`) and the real
+once and never silently lost), over the real live registry (`hermes.rpc.live.sessions.Live`) and the real
 request ledger on a real `state.db`.
 
 The agent is a stand-in (the formal model's "fake agent", `formal/gateway_session/README.md`,
@@ -17,7 +17,6 @@ Baseline counterexample (T9, `TuiClaimOld.cfg`): Stop clears a claim it does not
 body starts; the `@example`-style test below is that schedule: a send, Stop while the body runs,
 a second send at once.
 """
-from __future__ import annotations
 
 import threading
 import time
@@ -28,8 +27,8 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
-from hermes.rpc._live import Ended, Host, Job, Live
-from hermes.rpc._streams import Streams
+from hermes.rpc.live.sessions import Ended, Host, Job, Live
+from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import Epoch, Message, MessageId, RequestId, SessionId, TextPart
 from hermes.store.admissions import Admissions

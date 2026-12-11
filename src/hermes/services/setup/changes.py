@@ -1,12 +1,10 @@
-"""What an answer writes, as values. `Files.apply` (in `_files`) is the one place they reach the disk.
+"""What an answer writes, as values. `Files.apply` (in `files`) is the one place they reach the disk.
 
 A route is one value (`SetRoute`): provider, model, base URL and API mode are written together and the
 previous route's credential pointers go with the old value (ROUTE-SWITCH-STALE). A secret is only ever a
 `SetEnv` into `.env`; `SetValue` refuses a path the config schema marks secret and a value shaped like a
 key, so nothing a person types as a secret lands in `config.yaml` (SECRET-ROUTING).
 """
-
-from __future__ import annotations
 
 from dataclasses import dataclass
 

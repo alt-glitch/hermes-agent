@@ -14,7 +14,6 @@ Cases, each sample a fresh process on a fresh copy of the same home:
 `main`'s stdio server is its dev-harness entry (`python -m tui_gateway.entry`); its product
 path adds a daemon and a WebSocket in front, so the comparison favors `main`.
 """
-from __future__ import annotations
 
 import argparse
 import importlib.util

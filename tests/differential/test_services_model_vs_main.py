@@ -10,8 +10,6 @@ The first tests run both programs live. `SCENARIOS` are judged against `main`'s 
 `contracts/setup/capture.py` with the driver and judge of `test_services_setup_vs_main.py`.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

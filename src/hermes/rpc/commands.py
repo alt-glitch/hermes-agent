@@ -1,14 +1,13 @@
 """The `hermes` commands this package answers; the cli table's rows name these as `handler=`.
 
 - `gateway_ensure`: `hermes [-p P] gateway ensure [--json] [--timeout S]`: start the profile's
-  backend unless it runs; print one credential-free JSON verdict (`_daemon`).
+  backend unless it runs; print one credential-free JSON verdict (`transport.daemon`).
 - `gateway_attach`: `hermes [-p P] gateway attach [--json] [--start|--recover] [--timeout S]`: the
   verdict plus one single-use ticket and the subprotocols to dial `url` with. The desktop app runs
   `attach --start --json` once per connect.
 
 Exit codes as `main`'s: 0 ready, 2 invalid invocation, 5 deadline, 7 inaccessible.
 """
-from __future__ import annotations
 
 import json
 import math
@@ -31,7 +30,7 @@ class Invocation(Protocol):
 
 
 def gateway_ensure(ctx: Invocation) -> int:
-    from hermes.rpc._daemon import EXIT_CODES, ensure
+    from hermes.rpc.transport.daemon import EXIT_CODES, ensure
 
     timeout = _timeout(ctx.args)
     if timeout is None:
@@ -41,7 +40,7 @@ def gateway_ensure(ctx: Invocation) -> int:
 
 
 def gateway_attach(ctx: Invocation) -> int:
-    from hermes.rpc._daemon import EXIT_CODES, attach
+    from hermes.rpc.transport.daemon import EXIT_CODES, attach
 
     timeout = _timeout(ctx.args)
     if timeout is None:

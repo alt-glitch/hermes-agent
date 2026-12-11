@@ -23,8 +23,8 @@ from hermes.core.endpoint import provider_id
 from hermes.core.ids import model_id
 from hermes.core.secret import Secret
 from hermes.services.setup import current
-from hermes.services.setup._files import Files
-from hermes.services.setup._model import Facts, model_menu
+from hermes.services.setup.files import Files
+from hermes.services.setup.model_setup import Facts, model_menu
 from hermes.services.setup.changes import DropValue, SetEnv, SetKey, SetRoute, SetValue
 from hermes.services.setup.flow import Ctx, Flow, ask
 from hermes.services.setup.steps import Keyed, Masked, Text, Typed, env_name

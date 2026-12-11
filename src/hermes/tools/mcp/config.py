@@ -9,7 +9,6 @@ closed, naming the variable; an `env` entry that was one whole unset reference i
 Every server keeps its place even when disabled (status and `hermes mcp list` show it); servers
 the security screen refuses are listed apart in `rejected` and never start.
 """
-from __future__ import annotations
 
 import enum
 import fnmatch
@@ -391,7 +390,7 @@ def _tool_call_timeout(tree: Mapping[str, Any]) -> float:
 
 def parse(tree: Mapping[str, Any], ctx: Context, *, profile: str = "default") -> Settings:
     """The MCP settings of one effective config tree. Safe mode turns every server off."""
-    from hermes.tools.mcp._screen import problems
+    from hermes.tools.mcp.screening import problems
 
     general, budget = section(tree, "mcp"), section(tree, "tool_budget")
     settings = Settings(

@@ -2,7 +2,6 @@
 per case through `main` and through this tree against the scripted provider, then each side's
 stored rows of that conversation (role, content, `display_kind`) compared. The boundary row is what
 a reopened session shows where the answer would be; the model is never sent it."""
-from __future__ import annotations
 
 import sqlite3
 from pathlib import Path

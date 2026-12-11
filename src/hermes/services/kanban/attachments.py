@@ -14,8 +14,8 @@ from typing import Final
 from hermes.core.ids import TaskId
 from hermes.core.units import byte_count, epoch_seconds
 from hermes.services.kanban import Invocation, _request
-from hermes.services.kanban._boards import DEFAULT, Boards, slug_of
-from hermes.services.kanban._read import Request
+from hermes.services.kanban.boards import DEFAULT, Boards, slug_of
+from hermes.services.kanban.listing import Request
 from hermes.services.kanban.verbs import Board, Flags, _id, _run, _scoped
 from hermes.store.kanban_details import attachments
 from hermes.store.kanban_transaction import KanbanRefused

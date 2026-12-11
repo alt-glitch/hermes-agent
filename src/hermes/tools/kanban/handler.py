@@ -22,8 +22,8 @@ from hermes.store.kanban_details import linked_ids, worker_context
 from hermes.store.kanban_transaction import Claim, ClaimLost, KanbanRefused, claim_of
 from hermes.store.kanban_workflow import SCRATCH, Directory, Start, Workspace, Worktree
 from hermes.store.kanban_writes import BoardWriter
-from hermes.tools.dispatch import tool_error
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.dispatch import tool_error
+from hermes.tools.registry.types import ToolContext
 
 TASK_FIELDS = tuple(
     [

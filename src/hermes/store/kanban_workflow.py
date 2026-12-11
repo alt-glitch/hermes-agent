@@ -7,8 +7,6 @@ matrix of the moves a person may ask for by hand (`hermes_cli/kanban_workflow.py
 dashboard, the desktop and `kanban.move` offer.
 """
 
-from __future__ import annotations
-
 import enum
 from dataclasses import dataclass
 from pathlib import Path

@@ -9,7 +9,7 @@ from hermes.core.json import JsonObject, JsonValue
 from hermes.core.units import EpochSeconds
 from hermes.services.kanban import diagnostics as kd
 from hermes.services.kanban import settings, workers
-from hermes.services.kanban._read import Request, task_dict
+from hermes.services.kanban.listing import Request, task_dict
 from hermes.services.kanban.verbs import Board, Flags, _err, _run
 from hermes.store.kanban import Task, TaskEvent, TaskRun
 from hermes.store.kanban_details import (

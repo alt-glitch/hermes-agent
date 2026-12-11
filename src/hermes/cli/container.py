@@ -7,8 +7,6 @@ among the runtimes the NixOS module offers, found on the PATH this process was l
 and fill argv slots where they cannot be read as options.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import shutil

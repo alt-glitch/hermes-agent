@@ -4,7 +4,6 @@ The gateway hosts it, one per served profile (as `main`'s gateway ticks cron), a
 the courier. Settings read here: `timezone` (and `HERMES_TIMEZONE`), `cron.catch_up_missed`,
 `cron.wrap_response`, `cron.output_retention`.
 """
-from __future__ import annotations
 
 import threading
 from collections.abc import Mapping

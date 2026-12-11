@@ -24,7 +24,6 @@ document; every read and every write of a profile's store goes through it.
 - A borrowed pool of any other provider that changed becomes the profile's own copy, as `main` writes
   it; a change of use counts alone writes nothing (`main` writes counts only with a status change).
 """
-from __future__ import annotations
 
 import copy
 from collections.abc import Mapping

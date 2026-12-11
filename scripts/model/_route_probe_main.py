@@ -1,8 +1,6 @@
 """`main`'s routes for the home in HERMES_HOME (run in `main`'s environment, offline, on a copy): the
 main model, then each fallback entry as `main`'s resolution-time walker resolves it."""
 
-from __future__ import annotations
-
 import os
 import sys
 

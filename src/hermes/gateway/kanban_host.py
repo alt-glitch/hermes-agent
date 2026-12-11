@@ -1,6 +1,6 @@
 """The kanban dispatcher, hosted by the gateway as `main` hosts it (`gateway/kanban_watchers.py`).
 
-The loop is `hermes.services.kanban.host.serve` on a thread of its own, as cron's scheduler is (`_cron.host`). It is
+The loop is `hermes.services.kanban.host.serve` on a thread of its own, as cron's scheduler is (`cron_host.host`). It is
 root-wide: every served profile's gateway starts it, the first takes the root's `kanban/.dispatcher.lock` and the
 others return at once, so one gateway dispatches. `kanban.dispatch_in_gateway: false` (or the environment's
 `HERMES_KANBAN_DISPATCH_IN_GATEWAY=0|false|no|off`) leaves dispatch to `hermes kanban daemon --force`.
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from hermes.core.json import JsonValue
 
 if TYPE_CHECKING:
-    from hermes.gateway._runtime import Runtime
+    from hermes.gateway.process.runtime import Runtime
 
 log = logging.getLogger("hermes.gateway.kanban")
 FIRST_TICK_DELAY = 5.0  # `main`: adapters are wired before the first worker starts

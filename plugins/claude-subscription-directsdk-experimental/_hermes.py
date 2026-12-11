@@ -8,8 +8,6 @@ environment for the CLI (Hermes' child allowlist plus the names `plugin.toml` de
 the profile keeps this plugin's data. Outside a request (nothing bound) each answer is its default.
 """
 
-from __future__ import annotations
-
 import contextvars
 import os
 from pathlib import Path

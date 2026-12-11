@@ -1,9 +1,9 @@
 """`hermes kanban` and `hermes project`: boards shared by every profile, read and changed through
 `hermes.store.kanban` and `hermes.store.projects` (the stores lead's), never a second store.
 
-- ``_boards``: which board a command means (`--board`, `HERMES_KANBAN_BOARD`, `kanban/current`,
+- ``boards``: which board a command means (`--board`, `HERMES_KANBAN_BOARD`, `kanban/current`,
   `HERMES_KANBAN_DB`), board metadata (`board.json`), the board list.
-- ``_read``: `kanban list`, `kanban boards list`, as `main` prints them.
+- ``listing``: `kanban list`, `kanban boards list`, as `main` prints them.
 - ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
   `unblock`, `complete`, `block`, `reclaim`, `reassign`), `main`'s screens and exit codes.
 - ``show``: `kanban show` and `kanban diagnostics`; ``diagnostics``: the distress rules both print;
@@ -17,8 +17,6 @@
 - ``workers``: is a worker process still ours, and stop it (fingerprint-checked signals).
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
-
-from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -41,7 +39,7 @@ class Invocation(Protocol):
 
 
 def _request(ctx: Invocation) -> Any:
-    from hermes.services.kanban._read import request_of
+    from hermes.services.kanban.listing import request_of
 
     profile = ctx.environ.get("HERMES_PROFILE") or ctx.home.profile.name
     return request_of(ctx.home.root, ctx.environ, ctx.args, profile, ctx.home.path)
@@ -49,14 +47,14 @@ def _request(ctx: Invocation) -> Any:
 
 def list_command(ctx: Invocation) -> int:
     """`hermes kanban list`."""
-    from hermes.services.kanban._read import list_tasks
+    from hermes.services.kanban.listing import list_tasks
 
     return list_tasks(_request(ctx), print)
 
 
 def boards_list_command(ctx: Invocation) -> int:
     """`hermes kanban boards list`."""
-    from hermes.services.kanban._read import list_boards
+    from hermes.services.kanban.listing import list_boards
 
     return list_boards(_request(ctx), print)
 
@@ -64,7 +62,7 @@ def boards_list_command(ctx: Invocation) -> int:
 def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, workdir: str) -> bool:
     """`hermes project bind-board`: the bound board's `default_workdir` becomes the project's primary
     folder when the board exists (best effort, as `main`: False when nothing was written)."""
-    from hermes.services.kanban._boards import DEFAULT, BoardError, Boards, slug_of
+    from hermes.services.kanban.boards import DEFAULT, BoardError, Boards, slug_of
 
     boards = Boards.at(data_root, environ)
     try:
@@ -225,3 +223,6 @@ __all__ = [
     "unblock_command",
     "unlink_command",
 ]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["dispatcher"]

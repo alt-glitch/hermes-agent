@@ -5,13 +5,12 @@ The caller (the `cli` package) parses argv and prints; these take the parsed val
 the keys `main` writes (`platform_toolsets.<platform>`, `known_builtin_toolsets.<platform>`,
 `known_plugin_toolsets.<platform>`, `agent.disabled_toolsets`, `mcp_servers.<server>.tools.exclude`).
 """
-from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from hermes.tools.toolsets._platform import (
+from hermes.tools.toolsets.platforms import (
     NO_FACTS,
     Facts,
     disabled_names,
@@ -20,7 +19,7 @@ from hermes.tools.toolsets._platform import (
     section,
     string_list,
 )
-from hermes.tools.toolsets._table import Table
+from hermes.tools.toolsets.table import Table
 
 if TYPE_CHECKING:
     from hermes.core.config.store import ConfigStore
