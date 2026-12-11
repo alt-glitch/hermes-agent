@@ -24,6 +24,23 @@ export interface ComposerProps {
   readonly onStop: () => void
 }
 
+/**
+ * The composer's live region. It announces "Hermes is working" when a turn starts and, like
+ * main's, keeps the words after the turn ends (a live region is not cleared on idle).
+ */
+const WorkingStatus = ({ busy }: { readonly busy: boolean }) => {
+  const { t } = useServices()
+  const [said, setSaid] = useState(false)
+  useEffect(() => {
+    if (busy) setSaid(true)
+  }, [busy])
+  return (
+    <span className="sr-only" role="status">
+      {busy || said ? t.t('composer.hermesWorking') : ''}
+    </span>
+  )
+}
+
 export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
   const { t, models, config, backends } = useServices()
   const current = useStore(models.state, state => state.value?.current ?? null)
@@ -45,7 +62,7 @@ export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
       <AttachMenu
         attachments={attachments}
         className="portal-composer-add"
-        onLink={url => setText(current => (current === '' ? url : `${current} ${url}`))}
+        onLink={url => setText(typed => (typed === '' ? url : `${typed} ${url}`))}
       />
       <div className="portal-composer-field">
         {text === '' && (
@@ -56,6 +73,7 @@ export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
         <textarea
           aria-label={t.t('composer.messageHermes')}
           className="portal-composer-input"
+          data-composer-input
           onChange={event => setText(event.currentTarget.value)}
           onKeyDown={event => {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
@@ -117,9 +135,7 @@ export const PortalComposer = ({ onSend, busy, onStop }: ComposerProps) => {
           </button>
         )}
       </div>
-      <span className="sr-only" role="status">
-        {busy ? t.t('composer.hermesWorking') : ''}
-      </span>
+      <WorkingStatus busy={busy} />
     </div>
   )
 }

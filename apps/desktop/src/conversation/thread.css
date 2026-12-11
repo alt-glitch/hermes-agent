@@ -443,3 +443,47 @@
   border-radius: 999px;
   background: var(--ui-text-quaternary);
 }
+
+.work-ticker {
+  display: flex;
+  padding-left: 6px;
+}
+
+.work-ticker-inner {
+  display: flex;
+  gap: 6px;
+}
+
+.work-ticker-digits {
+  display: flex;
+  font-size: 10px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+  color: color-mix(in srgb, #171719 44%, transparent);
+}
+
+.work-dismiss-slot {
+  display: flex;
+  margin-left: auto;
+  padding-left: 6px;
+}
+
+.work-dismiss {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ui-text-tertiary);
+  opacity: 0;
+}
+
+.work-tool:hover .work-dismiss,
+.work-dismiss:focus-visible {
+  opacity: 0.8;
+}
+
+.work-dismiss[data-open='true'] {
+  opacity: 0.8;
+}

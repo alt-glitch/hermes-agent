@@ -115,7 +115,11 @@ interface LiveTurn {
   /** Assistant message ids per reply segment. */
   readonly segments: Map<number, MessageId>
   readonly reasoningOffsets: Map<MessageId, number>
+  /** What each assistant message holds so far, committed when the turn completes. */
+  readonly bodies: Map<MessageId, { text: string; reasoning: string; calls: Part[] }>
   current: MessageId | null
+  /** The newest tool call that has not finished: what an approval is about. */
+  running: ToolCallId | null
 }
 
 export class FakeBackend {
@@ -124,7 +128,7 @@ export class FakeBackend {
   private readonly seqs = new Map<string, number>()
   private readonly follows = new Map<string, Set<string>>()
   private readonly turns = new Map<string, LiveTurn>()
-  private readonly pendingRequests = new Map<string, { request: RequestId; text: string }>()
+  private readonly pendingRequests = new Map<string, { request: RequestId; text: string; at: number }>()
   private readonly newIds: string[]
   private lastSession: string | null = null
 
@@ -285,6 +289,14 @@ export class FakeBackend {
       }
       case 'turn.send':
         return this.send(params)
+      case 'turn.respond': {
+        const session = typeof params['session'] === 'string' ? params['session'] : null
+        const prompt = params['prompt'] as Prompt['id']
+        if (session !== null) this.emit(session, { kind: 'prompt.closed', prompt, outcome: 'answered' })
+        return { accepted: true }
+      }
+      case 'turn.interrupt':
+        return { turn: null }
       default:
         throw new RpcFailure('unsupported', `the judge's backend does not answer ${method}`)
     }
@@ -316,14 +328,15 @@ export class FakeBackend {
     const text = typeof params['text'] === 'string' ? params['text'] : ''
     let id = typeof params['session'] === 'string' ? params['session'] : ''
     if (!this.sessions.has(id)) {
-      const minted = this.newIds.shift() ?? id
+      // The rewrite's client mints a new chat's id; main's backend minted it (the seed's ids).
+      const minted = id !== '' ? id : (this.newIds.shift() ?? id)
       const now = new Date(this.clock()).toISOString()
       this.sessions.set(minted, { id: minted, title: '', createdAt: now, updatedAt: now, messages: [] })
       id = minted
       this.emit(null, { kind: 'sessions.changed', session: id as SessionId, change: 'created' })
     }
     this.lastSession = id
-    this.pendingRequests.set(id, { request, text })
+    this.pendingRequests.set(id, { request, text, at: this.clock() / 1000 })
     return { request, status: 'started', turn: null, duplicate: false }
   }
 
@@ -360,11 +373,22 @@ export class FakeBackend {
         id: turn as TurnId,
         segments: new Map(),
         reasoningOffsets: new Map(),
+        bodies: new Map(),
         current: null,
+        running: null,
       }
       this.turns.set(key, live)
     }
     return live
+  }
+
+  private body(live: LiveTurn, message: MessageId): { text: string; reasoning: string; calls: Part[] } {
+    let body = live.bodies.get(message)
+    if (body === undefined) {
+      body = { text: '', reasoning: '', calls: [] }
+      live.bodies.set(message, body)
+    }
+    return body
   }
 
   private segment(live: LiveTurn, index: number): MessageId {
@@ -396,14 +420,24 @@ export class FakeBackend {
           id: request as string as MessageId,
           role: 'user',
           parts: [{ kind: 'text', text: pending?.text ?? '' }],
-          created_at: this.clock() / 1000,
+          // A server stores the prompt when it admits the send.
+          created_at: pending?.at ?? this.clock() / 1000,
         }
         this.emit(session, { kind: 'turn.started', turn: push.turn as TurnId, request, message })
         return
       }
       case 'text.delta': {
         if (live === null) return
-        const message = this.segment(live, push.segment)
+        let message = this.segment(live, push.segment)
+        if (push.offset === 0 && (live.bodies.get(message)?.calls.length ?? 0) > 0) {
+          // Text after a tool call comes from the next model call: a new assistant message.
+          message = `${live.id}:a${push.segment}:after` as MessageId
+          live.segments.set(push.segment, message)
+          live.current = message
+          this.emit(live.session, { kind: 'message.started', turn: live.id, message })
+        }
+        const body = this.body(live, message)
+        body.text = body.text.slice(0, push.offset) + push.text
         this.emit(session, { kind: 'text.delta', message, offset: push.offset, text: push.text })
         return
       }
@@ -412,12 +446,20 @@ export class FakeBackend {
         const message = live.current ?? this.segment(live, 0)
         const offset = live.reasoningOffsets.get(message) ?? 0
         live.reasoningOffsets.set(message, offset + push.text.length)
+        this.body(live, message).reasoning += push.text
         this.emit(session, { kind: 'reasoning.delta', message, offset, text: push.text })
         return
       }
       case 'tool.started': {
         if (live === null) return
         const message = live.current ?? this.segment(live, 0)
+        this.body(live, message).calls.push({
+          kind: 'tool_call',
+          call: push.id as ToolCallId,
+          name: push.name,
+          arguments: JSON.stringify(push.args),
+        })
+        live.running = push.id as ToolCallId
         this.emit(session, {
           kind: 'tool.started',
           turn: live.id,
@@ -432,6 +474,7 @@ export class FakeBackend {
         this.emit(session, { kind: 'tool.progress', call: push.id as ToolCallId, text: push.message })
         return
       case 'tool.completed': {
+        if (live !== null && live.running === push.id) live.running = null
         const result = `${push.turn}:${push.id}:result` as MessageId
         const message: Message = {
           id: result,
@@ -461,7 +504,7 @@ export class FakeBackend {
           kind: 'approval',
           id: push.id as Prompt['id'],
           turn: push.turn as TurnId,
-          call: null,
+          call: live?.running ?? null,
           title: push.description,
           detail: push.command,
           choices: ['once', 'session', 'always', 'deny'],
@@ -484,6 +527,18 @@ export class FakeBackend {
         return
       }
       case 'turn.completed':
+        for (const [message, body] of live?.bodies ?? []) {
+          const parts: Part[] = [
+            ...(body.reasoning === '' ? [] : [{ kind: 'reasoning' as const, text: body.reasoning }]),
+            ...(body.text === '' ? [] : [{ kind: 'text' as const, text: body.text }]),
+            ...body.calls,
+          ]
+          this.emit(session, {
+            kind: 'message.committed',
+            message: { id: message, role: 'assistant', parts, created_at: this.clock() / 1000 },
+            turn: push.turn as TurnId,
+          })
+        }
         this.emit(session, {
           kind: 'turn.finished',
           turn: push.turn as TurnId,

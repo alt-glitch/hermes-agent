@@ -13,7 +13,7 @@ import { useServices } from '../app/services'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
-import { status as statusOf } from '../transcript/view'
+import { shownStatus } from '../transcript/view'
 import { Thread } from './thread'
 
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
@@ -84,7 +84,7 @@ const SessionChat = ({
   readonly composer: ComposerSlot
   readonly header?: ReactNode
 }) => {
-  const busyStore = useMemo(() => derive(live.transcript, t => statusOf(t).running), [live])
+  const busyStore = useMemo(() => derive(live.transcript, t => shownStatus(t).running), [live])
   const busy = useStore(busyStore)
   const stored = useStore(live.transcript, t => t.stored.size > 0 || t.header !== null)
   return (

@@ -6,13 +6,14 @@
  */
 
 import type { Prompt } from '@hermes/wire'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../app/services'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
-import { prompts as openPrompts, status as statusOf, thread } from '../transcript/view'
+import type { Row } from '../transcript/types'
+import { prompts as openPrompts, shownStatus, thread } from '../transcript/view'
 import { Codicon } from '../ui/icon'
 import { Markdown } from './markdown'
 import { PromptCard } from './prompt-card'
@@ -80,7 +81,28 @@ const ScaffoldLine = ({
   </div>
 )
 
-const ReasoningLine = ({ item }: { readonly item: Extract<Item, { kind: 'reasoning' }> }) => {
+/** Seconds a live step has run, as main's tickers draw them ("0" "s" in two spans). */
+const Ticker = ({ since }: { readonly since: number | null }) => {
+  const elapsed = useElapsed(since)
+  return (
+    <span className="work-ticker">
+      <span className="work-ticker-inner">
+        <span className="work-ticker-digits">
+          <span>{elapsed}</span>
+          <span>s</span>
+        </span>
+      </span>
+    </span>
+  )
+}
+
+const ReasoningLine = ({
+  item,
+  since,
+}: {
+  readonly item: Extract<Item, { kind: 'reasoning' }>
+  readonly since: number | null
+}) => {
   const { t } = useServices()
   const [open, setOpen] = useState(false)
   const label = item.streaming ? t.t('assistant.thread.thinking') : t.t('assistant.thread.thoughtBriefly')
@@ -92,10 +114,14 @@ const ReasoningLine = ({ item }: { readonly item: Extract<Item, { kind: 'reasoni
         onToggle={() => setOpen(!open)}
         open={open}
       />
+      {item.streaming && <Ticker since={since} />}
       {open && <div className="work-reasoning-body">{item.text}</div>}
     </div>
   )
 }
+
+/** Tools whose row opens on its input while it runs (the command); others have nothing to show yet. */
+const SHOWS_INPUT: ReadonlySet<string> = new Set(['terminal', 'execute_code'])
 
 const ToolLine = ({
   item,
@@ -108,19 +134,20 @@ const ToolLine = ({
   const { tool } = item
   const running = tool.status === 'running'
   const started = timings.started.get(tool.call) ?? null
-  const elapsed = useElapsed(running ? started : null)
   const title = toolTitle(t, tool.name, tool.arguments, !running)
   const [open, setOpen] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
+  if (dismissed) return null
   if (running)
     return (
       <div className="work-line work-tool" data-status="running">
         <ScaffoldLine
-          disabled
+          disabled={!SHOWS_INPUT.has(tool.name)}
           label={title}
           name={`${t.t('assistant.tool.statusRunning')} ${title}`}
           status={t.t('assistant.tool.statusRunning')}
         />
-        <span className="work-tool-elapsed">{`${elapsed} s`}</span>
+        <Ticker since={started} />
       </div>
     )
   const finished = timings.finished.get(tool.call)
@@ -134,17 +161,30 @@ const ToolLine = ({
         onToggle={() => setOpen(!open)}
         open={open}
       />
+      <span className="work-dismiss-slot">
+        <button
+          aria-label={t.t('statusStack.dismiss')}
+          className="work-dismiss"
+          data-open={open}
+          onClick={() => setDismissed(true)}
+          type="button"
+        >
+          <Codicon name="close" />
+        </button>
+      </span>
       {open && tool.result !== null && <pre className="work-tool-output">{tool.result}</pre>}
     </div>
   )
 }
 
 const ItemView = ({ item, timings }: { readonly item: Item; readonly timings: Timings }) => {
+  const asked = useContext(AskedCalls)
   switch (item.kind) {
     case 'reasoning':
-      return <ReasoningLine item={item} />
+      return <ReasoningLine item={item} since={timings.started.get(item.key) ?? null} />
     case 'tool':
-      return <ToolLine item={item} timings={timings} />
+      // A call the agent is asking about shows in the approval region, with its card.
+      return asked.has(item.tool.call) ? null : <ToolLine item={item} timings={timings} />
     case 'text':
       return (
         <div className="response-text">
@@ -161,7 +201,7 @@ const action = (label: string, icon: string, run?: () => void, disabled?: boolea
 )
 
 const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live: boolean }) => {
-  const { t } = useServices()
+  const { t, clock } = useServices()
   return (
     <div className="response-footer">
       <div className="response-footer-row">
@@ -170,7 +210,9 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
         )}
         <div className="response-actions">
           <div className="response-actions-row">
-            <time className="response-time">{clockTime(block.at, t.locale)}</time>
+            <time className="response-time">
+              {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale)}
+            </time>
             {action(t.t('assistant.thread.branchNewChat'), 'git-branch')}
             {action(t.t('assistant.thread.copy'), 'copy', () => {
               const { hermes } = window as unknown as { hermes?: { send(ch: string, p: unknown): void } }
@@ -319,19 +361,26 @@ const TurnEndView = ({ outcome, error }: { readonly outcome: string; readonly er
   )
 }
 
+const AskedCalls = createContext<ReadonlySet<string>>(new Set())
+
 /** When this window saw each tool call start and finish (the wire carries no tool timings). */
 export interface Timings {
   readonly started: ReadonlyMap<string, number>
   readonly finished: ReadonlyMap<string, number>
 }
 
-const useTimings = (live: LiveSession): Timings => {
+const useTimings = (live: LiveSession, rows: readonly Row[]): Timings => {
   const { clock } = useServices()
   const ref = useRef<{ started: Map<string, number>; finished: Map<string, number> }>({
     started: new Map(),
     finished: new Map(),
   })
   const tools = useStore(live.transcript, t => t.turn?.tools ?? null)
+  for (const row of rows)
+    if (row.kind === 'assistant' && row.state === 'streaming' && row.reasoning !== '') {
+      const key = `${row.key}/reasoning`
+      if (!ref.current.started.has(key)) ref.current.started.set(key, clock())
+    }
   for (const tool of tools ?? []) {
     if (!ref.current.started.has(tool.call)) ref.current.started.set(tool.call, clock())
     if (tool.status !== 'running' && !ref.current.finished.has(tool.call))
@@ -352,12 +401,12 @@ export const AgentChip = ({ name, profile }: { readonly name: string; readonly p
 export const Thread = ({ live, header }: { readonly live: LiveSession; readonly header?: ReactNode }) => {
   const { t } = useServices()
   const rowsStore = useMemo(() => derive(live.transcript, thread), [live])
-  const statusStore = useMemo(() => derive(live.transcript, statusOf), [live])
+  const statusStore = useMemo(() => derive(live.transcript, shownStatus), [live])
   const rows = useStore(rowsStore)
   const status = useStore(statusStore)
   const questions = useStore(live.transcript, openPrompts)
   const blocks = useMemo(() => project(rows, status), [rows, status])
-  const timings = useTimings(live)
+  const timings = useTimings(live, rows)
   const stop = (): void => void live.interrupt().catch(() => undefined)
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -367,14 +416,20 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
   const last = blocks.at(-1)
   const awaiting = status.running && (last === undefined || last.kind === 'prompt')
   const promptBlocks = blocks.filter((b): b is PromptBlock => b.kind === 'prompt')
+  const asked = useMemo(
+    () => new Set(questions.flatMap(q => (q.call === null ? [] : [q.call as string]))),
+    [questions],
+  )
   return (
     <div className="thread" data-running={status.running}>
       <div className="thread-scroll" ref={scroller}>
         {header}
         <div className="thread-body">
-          {blocks.map(block => (
-            <BlockView block={block} key={block.key} onStop={stop} timings={timings} />
-          ))}
+          <AskedCalls value={asked}>
+            {blocks.map(block => (
+              <BlockView block={block} key={block.key} onStop={stop} timings={timings} />
+            ))}
+          </AskedCalls>
           {awaiting && (
             <div className="response" data-live>
               <div className="response-body">

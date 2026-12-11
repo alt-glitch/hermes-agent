@@ -9,7 +9,7 @@ import { useStore } from '../../core/react'
 import { PortalComposer } from '../../composer/portal-composer'
 import { NewChat, OpenChat, type ComposerSlot } from '../../conversation/chat-view'
 import { AgentChip } from '../../conversation/thread'
-import { sessionTitle } from '../../sessions/title'
+import { chatName, sessionTitle } from '../../sessions/title'
 import { agentName } from './chats-panel'
 import { Codicon } from '../../ui/icon'
 import './stage.css'
@@ -19,22 +19,17 @@ const NEW_SESSION_TITLE = 'New session'
 
 const composer: ComposerSlot = props => <PortalComposer {...props} />
 
-/** The open chat's tab title: its stored title, else its first message, else the new-chat name. */
+/** The open chat's tab title: its title, else its first message, else the new-chat name. */
 const useTabTitle = (): string => {
   const { route, sessions, backends, conversations } = useServices()
   const current = useStore(route)
   const profile = current.kind === 'session' ? (current.owner?.profile ?? backends.home()) : backends.home()
   const rows = useStore(sessions(profile).state, state => state.value?.sessions ?? NONE)
   const live = current.kind === 'session' ? conversations.peek(profile, current.session as never) : null
-  const header = useStore(live?.transcript ?? EMPTY, t => (t === null ? null : t.header))
-  const firstPrompt = useStore(live?.transcript ?? EMPTY, t =>
-    t === null ? null : ([...t.pending.values()][0]?.text ?? null),
-  )
+  const named = useStore(live?.transcript ?? EMPTY, t => (t === null ? null : chatName(t)))
   if (current.kind !== 'session') return NEW_SESSION_TITLE
-  if (header !== null) return sessionTitle(header)
   const row = rows.find(session => session.id === current.session)
-  if (row !== undefined) return sessionTitle(row)
-  return firstPrompt ?? NEW_SESSION_TITLE
+  return named ?? (row === undefined ? NEW_SESSION_TITLE : sessionTitle(row))
 }
 
 const EMPTY = { get: () => null, subscribe: () => () => undefined }

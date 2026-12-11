@@ -200,3 +200,35 @@
   flex-direction: column;
   padding: 8px;
 }
+
+.portal-chat-row[data-selected='true'] {
+  background: var(--ui-row-active-background, #e8e8e8);
+}
+
+.portal-chat-row-mark {
+  position: absolute;
+  left: 10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.portal-chat-row-mark[data-state='working'] {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--ui-accent);
+  border-top-color: transparent;
+  animation: thread-spin 0.9s linear infinite;
+}
+
+.portal-chat-row-mark[data-state='needs-input'] {
+  background: #b25e00;
+}
+
+.portal-chat-row-state[data-state='working'] {
+  color: var(--ui-accent);
+}
+
+.portal-chat-row-state[data-state='needs-input'] {
+  color: #b25e00;
+}

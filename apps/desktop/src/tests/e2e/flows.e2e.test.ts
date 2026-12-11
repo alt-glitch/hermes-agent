@@ -114,7 +114,7 @@ run(
     expect(await window.eval<string>(`document.querySelector('.approval-detail').innerText`)).toContain(
       'rm -rf build-output/',
     )
-    await press(window, 'Run ↵')
+    await window.click('.approval-run')
     await window.waitFor(has('The folder is gone.'), 'the reply after approving')
     await window.waitFor(`!document.querySelector('.approval-card')`, 'the card to leave')
   },

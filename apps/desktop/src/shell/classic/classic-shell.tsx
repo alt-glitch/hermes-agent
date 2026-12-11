@@ -124,6 +124,7 @@ const Composer = ({ onSend, busy, onStop }: ComposerProps) => {
         aria-label={t.t('composer.message')}
         aria-placeholder={t.t('composer.message')}
         className="classic-composer-input"
+        data-composer-input
         contentEditable
         data-placeholder={placeholder}
         onKeyDown={event => {

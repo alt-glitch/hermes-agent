@@ -7,6 +7,7 @@
 import type {
   Message,
   MessageId,
+  RequestId,
   Prompt,
   QueuedInput,
   Session,
@@ -252,3 +253,25 @@ export const paging = (t: Transcript): Paging => ({
 })
 
 export const header = (t: Transcript): Session | null => t.header
+
+/**
+ * The prompt this client drew at Enter that the server has not started or stored yet: the
+ * window shows it working (Stop, the loading line) from Enter on, as main does. Not busy: busy
+ * stays the server's run state (`status`).
+ */
+export const sending = (t: Transcript): RequestId | null => {
+  for (const prompt of [...t.pending.values()].toSorted((a, b) => b.order - a.order)) {
+    if (t.stored.has(messageOf(prompt.request))) continue
+    if (t.queue.some(q => q.request === prompt.request)) continue
+    return prompt.request
+  }
+  return null
+}
+
+/** The run state as the window shows it: the server's, or a prompt sent and not started yet. */
+export const shownStatus = (t: Transcript): Status => {
+  const current = status(t)
+  if (current.running) return current
+  const request = sending(t)
+  return request === null ? current : { ...current, running: true, request }
+}

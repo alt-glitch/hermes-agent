@@ -40,6 +40,7 @@ export const useAttachments = (profile: string | null): Attachments => {
     queue.current = queue.current.then(async () => {
       const added = await work().catch(() => null)
       if (added !== null) setList(current => [...current, added])
+      return undefined
     })
     return queue.current
   }, [])

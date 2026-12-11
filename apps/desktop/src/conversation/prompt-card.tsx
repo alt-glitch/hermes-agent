@@ -23,6 +23,8 @@ const useAnswer = (live: LiveSession, id: Prompt['id']) => {
     answer: (answer: Parameters<LiveSession['respond']>[1]): void => {
       if (busy) return
       setBusy(true)
+      // The answer goes; the composer takes the keyboard back, as in main.
+      document.querySelector<HTMLElement>('[data-composer-input]')?.focus()
       void live.respond(id, answer).catch(() => setBusy(false))
     },
   }
@@ -99,16 +101,12 @@ const Approval = ({ live, prompt }: { readonly live: LiveSession; readonly promp
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
             <button
-              aria-label={`${t.t('assistant.approval.run')} ↵`}
               className="approval-button approval-run"
               disabled={busy}
               onClick={decide('once')}
               type="button"
             >
-              {t.t('assistant.approval.run')}
-              <span aria-hidden className="approval-enter">
-                ↵
-              </span>
+              {t.t('assistant.approval.run')} <span className="approval-enter">↵</span>
             </button>
           </div>
         </article>
