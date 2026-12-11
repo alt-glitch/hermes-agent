@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import fs, scalars
-from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.knowledge.memory import edits, store_file
 from hermes.tools.knowledge.memory.edits import Change, Refusal
+from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
 
 _FILES = {"memory": "MEMORY.md", "user": "USER.md"}

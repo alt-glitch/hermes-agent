@@ -57,10 +57,10 @@ from hermes.agent import (
     titles,
 )
 from hermes.model import context_window
-from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import message_of
+from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
 from hermes.rpc.types import (
     Answer,
     ApprovalAnswer,
@@ -91,6 +91,7 @@ if TYPE_CHECKING:
     from hermes.store.catalog import Catalog
 
 log = logging.getLogger("hermes.rpc.agent")
+NOTIFICATION = "internal_notification"   # `main`'s display kind of a notice written into a chat as a user turn
 KEEP_OPEN = 8
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
                                      "truncated": "truncated", "interrupted": "interrupted"}
@@ -138,7 +139,8 @@ class AgentEngine:
             job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
             try:
                 with job.cancel.on_cancel(stop):
-                    result = opened.session.run_turn(job.text, relay, uid=job.request, images=self._images(job))
+                    result = opened.session.run_turn(job.text, relay, uid=job.request, images=self._images(job),
+                                                     display_kind=NOTIFICATION if job.notice else None)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
@@ -216,10 +218,12 @@ class AgentEngine:
             return self._session_locked(key, create)
 
     def _session_locked(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
+        from hermes.store.session_rows import is_reserved
+
         row = self.catalog.get(key)
         with self._lock:
             cached = self._open.get(key)
-        if row is None:
+        if row is None or (row.message_count == 0 and is_reserved(self.catalog.db, key)):  # a client's empty row
             if cached is not None and cached.last == 0 and cached.create == create:
                 return self._remember(key, cached), True  # opened ahead by `session.info`
             if cached is not None:  # deleted since, or asked for with other settings: forget it

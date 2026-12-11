@@ -24,6 +24,7 @@ from typing import Any
 
 import jwt
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms.http_client import Web
 
 BOT_ISSUER = "https://api.botframework.com"
@@ -149,12 +150,11 @@ class Verifier:
 class Tokens:
     """The bot's connector token, fetched once and shared until five minutes before it expires."""
 
-    def __init__(self, web: Web, endpoints: Endpoints, tenant: str, client_id: str, secret: str, *,
+    def __init__(self, web: Web, endpoints: Endpoints, tenant: str, client_id: str, secret: Secret, *,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.web = web
         self.url = f"{endpoints.login}/{tenant}/oauth2/v2.0/token"
-        self.form = {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret,
-                     "scope": BOT_SCOPE}
+        self.client_id, self.secret = client_id, secret
         self.clock = clock
         self._cached: tuple[str, float] | None = None
         self._lock: asyncio.Lock | None = None
@@ -169,7 +169,9 @@ class Tokens:
             if self._cached and self._cached[1] > self.clock() + 300:
                 return self._cached[0]
             started = self.clock()
-            reply = await self.web.request("POST", self.url, form=self.form, timeout=15.0)
+            form = {"grant_type": "client_credentials", "client_id": self.client_id,
+                    "client_secret": self.secret.reveal(), "scope": BOT_SCOPE}
+            reply = await self.web.request("POST", self.url, form=form, timeout=15.0)
             body = reply.json() if isinstance(reply.json(), dict) else {}
             if reply.status in (400, 401, 403):
                 raise Rejected(str(body.get("error_description") or body.get("error") or reply.text[:300])

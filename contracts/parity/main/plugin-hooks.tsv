@@ -1,0 +1,87 @@
+surface	id	label	where
+plugin-hooks	ctx:register_approval_transport	Register a human approval transport, inactive until ``security.approval.transport:	hermes_cli/plugins_load_guard.py:276
+plugin-hooks	ctx:register_automation_blueprint	Add an Automation Blueprint to this profile's catalog as ``'<plugin_name>:<key>'``	hermes_cli/plugins_load_guard.py:69
+plugin-hooks	ctx:register_auxiliary_task	Register an auxiliary LLM task with its own ``auxiliary.<key>`` config block (picker entry,	hermes_cli/plugins_load_guard.py:750
+plugin-hooks	ctx:register_browser_page_backend	Register an :class:`agent.browser_page_backend.BrowserPageBackend` so ``browser_vault`` inspects and fills the pages of a browser with no CDP endpoint (Camofox). Profile-scoped, removed on plugin unload; accepted only from bundled plugins and catalog installs at tier verified or official.	hermes_cli/plugins_load_guard.py:937
+plugin-hooks	ctx:register_browser_provider	Register an :class:`agent.browser_provider.BrowserProvider`; ``provider.name`` is matched by ``browser.cloud_provider`` (consulted by ``browser.session_cloud.get_cloud_provider``).	hermes_cli/plugins_load_guard.py:953
+plugin-hooks	ctx:register_cli_command	Register a CLI subcommand (``hermes <name> ...``). *setup_fn* receives the argparse	hermes_cli/plugins_load_guard.py:528
+plugin-hooks	ctx:register_command	Register an in-session slash command (``/name``); handler ``fn(raw_args: str) -> str | None``	hermes_cli/plugins_load_guard.py:542
+plugin-hooks	ctx:register_context_engine	Register the (single) ``agent.context_engine.ContextEngine`` replacing the built-in	hermes_cli/plugins_load_guard.py:585
+plugin-hooks	ctx:register_context_reference	Register a :class:`agent.context_references.ContextReferenceProvider`; ``provider.prefix`` defines	hermes_cli/plugins_load_guard.py:607
+plugin-hooks	ctx:register_dashboard_auth_provider	Register a :class:`hermes_cli.dashboard_auth.DashboardAuthProvider` for the dashboard	hermes_cli/plugins_load_guard.py:633
+plugin-hooks	ctx:register_delegation_provider	Register an :class:`agent.delegation_provider.DelegationProvider`; ``provider.name`` is matched by ``delegation.backend``. It decides each ``delegate_task`` task's route (model/provider or a Hermes profile) and may add per-task schema parameters; core keeps the subagent lifecycle.	hermes_cli/plugins_load_guard.py:973
+plugin-hooks	ctx:register_hook	Register a lifecycle hook callback (``PluginDispatchMixin.track_hook``).	hermes_cli/plugins_load_guard.py:841
+plugin-hooks	ctx:register_idle_task	Run ``fn`` in the background when Hermes is idle, at most once per ``interval_hours``	hermes_cli/plugins_load_guard.py:377
+plugin-hooks	ctx:register_image_gen_provider	Register an :class:`agent.image_gen_provider.ImageGenProvider`; ``provider.name`` is matched by ``image_gen.provider``.	hermes_cli/plugins_load_guard.py:941
+plugin-hooks	ctx:register_locale	Register a language-pack layer for ``lang`` (``pl``, ``pt-br``): ``source`` is a YAML file path or	hermes_cli/plugins_load_guard.py:798
+plugin-hooks	ctx:register_locale_dir	Register every ``<lang>[.tui|.desktop].yaml`` under ``path`` (a pack's ``locales/`` dir). The	hermes_cli/plugins_load_guard.py:823
+plugin-hooks	ctx:register_login_backend	Register a trusted in-process browser-vault LoginBackend; explicit vault.<name>.enabled is required. Registration is profile-scoped and removed on plugin unload. Backend instances must read active-profile configuration lazily. Accepted only from bundled plugins and catalog installs at tier verified or official.	hermes_cli/plugins_load_guard.py:933
+plugin-hooks	ctx:register_memory_provider	Record a memory provider (inert). Activation is owned by ``plugins/memory`` via	hermes_cli/plugins_load_guard.py:622
+plugin-hooks	ctx:register_middleware	Register behavior-changing middleware (request kinds rewrite the payload, execution kinds	hermes_cli/plugins_load_guard.py:845
+plugin-hooks	ctx:register_platform	Register a gateway platform adapter (``adapter_factory(PlatformConfig) -> BasePlatformAdapter``).	hermes_cli/plugins_load_guard.py:675
+plugin-hooks	ctx:register_platform_handler	Register ``factory(native, adapter)``, invoked at ``connect()`` before/as the core handlers	hermes_cli/plugins_load_guard.py:728
+plugin-hooks	ctx:register_redaction_patterns	Additively register secret-token regexes with :mod:`agent.redact`; returns the count accepted.	hermes_cli/plugins_load_guard.py:774
+plugin-hooks	ctx:register_rpc	Serve ``handler(params, *, session_id, **kwargs)`` as ``plugin.<plugin_id>.<name>``: the namespace	hermes_cli/plugins_load_guard.py:18
+plugin-hooks	ctx:register_secret_source	Register a :class:`agent.secret_sources.base.SecretSource`, run by ``load_hermes_dotenv()`` (after ``~/.hermes/.env``, before credentials are read) when ``secrets.<name>`` is enabled. The orchestrator owns ordering/precedence/provenance; the source only fetches. Since dotenv usually loads before discovery, the manager re-pulls enabled plugin sources afterwards.	hermes_cli/plugins_load_guard.py:961
+plugin-hooks	ctx:register_session_env	Each session's tool subprocesses get ``resolver(session_id)``'s ``names``, resolved at spawn.	hermes_cli/plugins_load_guard.py:852
+plugin-hooks	ctx:register_skill	Register a read-only skill resolvable as ``'<plugin_name>:<name>'`` via ``skill_view()``,	hermes_cli/plugins_load_guard.py:31
+plugin-hooks	ctx:register_slack_action_handler	Register a Slack Block Kit action handler, wired into ``slack_bolt.AsyncApp`` at connect.	hermes_cli/plugins_load_guard.py:709
+plugin-hooks	ctx:register_system_prompt_section	Register bounded context frozen into each new session prompt. Callables receive a	hermes_cli/plugins_load_guard.py:871
+plugin-hooks	ctx:register_telegram_handler	"``register_platform_handler(""telegram"", factory)``. PTB dispatches only the FIRST matching"	hermes_cli/plugins_load_guard.py:744
+plugin-hooks	ctx:register_terminal_environment_provider	Register a :class:`agent.terminal_env_provider.TerminalEnvironmentProvider`; ``provider.name`` is matched by ``terminal.backend`` when no built-in backend has that name. Built-in names (local, docker, modal, daytona, vercel_sandbox, ssh) are rejected — plugins never shadow in-tree backends.	hermes_cli/plugins_load_guard.py:957
+plugin-hooks	ctx:register_tool	Register a tool in the global registry and track it as plugin-provided. ``default_platforms``	hermes_cli/plugins_load_guard.py:301
+plugin-hooks	ctx:register_transcription_provider	Register an :class:`agent.transcription_provider.TranscriptionProvider`; ``provider.name`` is matched by ``stt.provider`` unless it is a built-in name (rejected) or a ``stt.providers.<name>: type: command`` entry shares it (command-providers win).	hermes_cli/plugins_load_guard.py:969
+plugin-hooks	ctx:register_tts_provider	Register an :class:`agent.tts_provider.TTSProvider`; ``provider.name`` is matched by ``tts.provider`` unless it is a built-in name (rejected with a warning) or a ``tts.providers.<name>: type: command`` entry shares it (command-providers win).	hermes_cli/plugins_load_guard.py:965
+plugin-hooks	ctx:register_video_gen_provider	Register an :class:`agent.video_gen_provider.VideoGenProvider`; ``provider.name`` is matched by ``video_gen.provider``.	hermes_cli/plugins_load_guard.py:945
+plugin-hooks	ctx:register_web_search_provider	Register an :class:`agent.web_search_provider.WebSearchProvider`; ``provider.name`` is matched by ``web.search_backend`` / ``web.extract_backend`` / ``web.backend``.	hermes_cli/plugins_load_guard.py:949
+plugin-hooks	hook:agent_loop_stopped	plugin and shell hook event	hermes_cli/plugins.py:151
+plugin-hooks	hook:api_request_error	plugin and shell hook event	hermes_cli/plugins.py:125
+plugin-hooks	hook:gateway_platform_event	plugin and shell hook event	hermes_cli/plugins.py:208
+plugin-hooks	hook:kanban_task_blocked	plugin and shell hook event	hermes_cli/plugins.py:175
+plugin-hooks	hook:kanban_task_claimed	plugin and shell hook event	hermes_cli/plugins.py:175
+plugin-hooks	hook:kanban_task_completed	plugin and shell hook event	hermes_cli/plugins.py:175
+plugin-hooks	hook:on_human_input_request	plugin and shell hook event	hermes_cli/plugins.py:155
+plugin-hooks	hook:on_human_input_resolved	plugin and shell hook event	hermes_cli/plugins.py:155
+plugin-hooks	hook:on_interim_message	plugin and shell hook event	hermes_cli/plugins.py:121
+plugin-hooks	hook:on_kanban_dispatch_tick	plugin and shell hook event	hermes_cli/plugins.py:190
+plugin-hooks	hook:on_kanban_task_updated	plugin and shell hook event	hermes_cli/plugins.py:190
+plugin-hooks	hook:on_kanban_worker_exited	plugin and shell hook event	hermes_cli/plugins.py:189
+plugin-hooks	hook:on_kanban_worker_spawned	plugin and shell hook event	hermes_cli/plugins.py:189
+plugin-hooks	hook:on_kanban_worker_stale_claim	plugin and shell hook event	hermes_cli/plugins.py:189
+plugin-hooks	hook:on_room_member_activity	plugin and shell hook event	hermes_cli/plugins.py:166
+plugin-hooks	hook:on_session_delete	plugin and shell hook event	hermes_cli/plugins.py:139
+plugin-hooks	hook:on_session_end	plugin and shell hook event	hermes_cli/plugins.py:138
+plugin-hooks	hook:on_session_finalize	plugin and shell hook event	hermes_cli/plugins.py:139
+plugin-hooks	hook:on_session_open	plugin and shell hook event	hermes_cli/plugins.py:141
+plugin-hooks	hook:on_session_prompt	plugin and shell hook event	hermes_cli/plugins.py:160
+plugin-hooks	hook:on_session_prompt_settled	plugin and shell hook event	hermes_cli/plugins.py:160
+plugin-hooks	hook:on_session_reset	plugin and shell hook event	hermes_cli/plugins.py:139
+plugin-hooks	hook:on_session_start	plugin and shell hook event	hermes_cli/plugins.py:138
+plugin-hooks	hook:on_skill_lifecycle	plugin and shell hook event	hermes_cli/plugins.py:143
+plugin-hooks	hook:on_stream_delta	plugin and shell hook event	hermes_cli/plugins.py:121
+plugin-hooks	hook:on_stream_end	plugin and shell hook event	hermes_cli/plugins.py:121
+plugin-hooks	hook:on_stream_start	plugin and shell hook event	hermes_cli/plugins.py:121
+plugin-hooks	hook:on_tool_start	plugin and shell hook event	hermes_cli/plugins.py:116
+plugin-hooks	hook:post_api_request	plugin and shell hook event	hermes_cli/plugins.py:125
+plugin-hooks	hook:post_approval_response	plugin and shell hook event	hermes_cli/plugins.py:155
+plugin-hooks	hook:post_auxiliary_call	plugin and shell hook event	hermes_cli/plugins.py:130
+plugin-hooks	hook:post_compaction	plugin and shell hook event	hermes_cli/plugins.py:216
+plugin-hooks	hook:post_curator_run	plugin and shell hook event	hermes_cli/plugins.py:219
+plugin-hooks	hook:post_gateway_admission	plugin and shell hook event	hermes_cli/plugins.py:147
+plugin-hooks	hook:post_llm_call	plugin and shell hook event	hermes_cli/plugins.py:118
+plugin-hooks	hook:post_tool_call	plugin and shell hook event	hermes_cli/plugins.py:116
+plugin-hooks	hook:pre_api_request	plugin and shell hook event	hermes_cli/plugins.py:125
+plugin-hooks	hook:pre_approval_request	plugin and shell hook event	hermes_cli/plugins.py:155
+plugin-hooks	hook:pre_auxiliary_call	plugin and shell hook event	hermes_cli/plugins.py:130
+plugin-hooks	hook:pre_command	plugin and shell hook event	hermes_cli/plugins.py:215
+plugin-hooks	hook:pre_gateway_dispatch	plugin and shell hook event	hermes_cli/plugins.py:147
+plugin-hooks	hook:pre_llm_call	plugin and shell hook event	hermes_cli/plugins.py:118
+plugin-hooks	hook:pre_tool_call	plugin and shell hook event	hermes_cli/plugins.py:116
+plugin-hooks	hook:pre_transcription	plugin and shell hook event	hermes_cli/plugins.py:170
+plugin-hooks	hook:pre_verify	plugin and shell hook event	hermes_cli/plugins.py:125
+plugin-hooks	hook:subagent_start	plugin and shell hook event	hermes_cli/plugins.py:143
+plugin-hooks	hook:subagent_stop	plugin and shell hook event	hermes_cli/plugins.py:143
+plugin-hooks	hook:transform_api_error_classification	plugin and shell hook event	hermes_cli/plugins.py:138
+plugin-hooks	hook:transform_llm_output	plugin and shell hook event	hermes_cli/plugins.py:118
+plugin-hooks	hook:transform_terminal_output	plugin and shell hook event	hermes_cli/plugins.py:116
+plugin-hooks	hook:transform_tool_result	plugin and shell hook event	hermes_cli/plugins.py:116

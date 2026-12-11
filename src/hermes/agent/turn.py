@@ -15,9 +15,6 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from hermes.agent import failures
-from hermes.agent.plugin_hooks import Fired
-from hermes.agent.redirect import PLACEHOLDER, Correction, Live
-from hermes.agent.mutation_check import MutationLedger
 from hermes.agent.events import (
     EndReason,
     EventSink,
@@ -31,9 +28,12 @@ from hermes.agent.events import (
     TurnResult,
     UsageReported,
 )
+from hermes.agent.mutation_check import MutationLedger
 from hermes.agent.notices import POLICY, Kind, neutralise, render
 from hermes.agent.notices import Notice as Note
+from hermes.agent.plugin_hooks import Fired
 from hermes.agent.questions import Asking
+from hermes.agent.redirect import PLACEHOLDER, Correction, Live
 from hermes.agent.transcript import Transcript
 from hermes.core import units
 from hermes.model import (

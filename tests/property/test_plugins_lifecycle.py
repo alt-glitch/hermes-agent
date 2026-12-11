@@ -28,7 +28,8 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, pr
 
 from hermes.core.home import Home
 from hermes.plugins import Failed, PluginOpError, Plugins, Source, State
-from hermes.plugins.installation import ops, records as _records
+from hermes.plugins.installation import ops
+from hermes.plugins.installation import records as _records
 from hermes.plugins.runtime.discover import STAGING_PREFIXES
 
 IDS = ("alpha", "beta", "gamma")

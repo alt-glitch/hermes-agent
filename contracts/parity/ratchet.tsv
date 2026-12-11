@@ -1,0 +1,284 @@
+surface	id	by
+acp	authenticate	tests
+acp	session/fork	tests
+acp	session/list	tests
+acp	session/load	tests
+acp	session/resume	tests
+browser-backends	browserbase	tests
+browser-backends	firecrawl	tests
+browser-backends	local	tests
+cli	hermes auth add	tests
+cli	hermes auth disconnect	tests
+cli	hermes auth logout	tests
+cli	hermes auth priority	tests
+cli	hermes auth refresh	tests
+cli	hermes auth remove	tests
+cli	hermes auth reset	tests
+cli	hermes auth status	tests
+cli	hermes backup	tests
+cli	hermes config env-path	tests
+cli	hermes config get	tests
+cli	hermes config path	tests
+cli	hermes config set	tests
+cli	hermes config show	tests
+cli	hermes config unset	tests
+cli	hermes cron	tests
+cli	hermes cron cancel	tests
+cli	hermes cron create	tests
+cli	hermes cron edit	tests
+cli	hermes cron list	tests
+cli	hermes cron notepad	tests
+cli	hermes cron pause	tests
+cli	hermes cron remove	tests
+cli	hermes cron resume	tests
+cli	hermes cron run	tests
+cli	hermes cron runs	tests
+cli	hermes cron status	tests
+cli	hermes gateway list	home
+cli	hermes gateway status	home
+cli	hermes import	tests
+cli	hermes kanban archive	tests
+cli	hermes kanban assign	tests
+cli	hermes kanban block	tests
+cli	hermes kanban comment	tests
+cli	hermes kanban complete	tests
+cli	hermes kanban create	tests
+cli	hermes kanban link	tests
+cli	hermes kanban list	home
+cli	hermes kanban reclaim	tests
+cli	hermes kanban unblock	tests
+cli	hermes kanban unlink	tests
+cli	hermes model	tests
+cli	hermes profile alias	tests
+cli	hermes profile delete	tests
+cli	hermes profile describe	tests
+cli	hermes profile export	tests
+cli	hermes profile import	tests
+cli	hermes profile show	tests
+cli	hermes profile use	tests
+cli	hermes sessions	tests
+cli	hermes sessions list	tests
+cli	hermes skills check	tests
+cli	hermes skills list	home
+cli	hermes skin	tests
+cli	hermes skin list	tests
+cli	hermes skin set	tests
+cli	hermes skin use	tests
+cli	hermes update	tests
+cli-flags	hermes sessions list --limit	home
+cli-flags	hermes tools --summary	tests
+cron	deliver:<platform>:<chat_id>:<thread_id>	tests
+cron	deliver:all	tests
+cron	deliver:local	tests
+cron	option:attach_to_session	tests
+cron	option:catch_up	tests
+cron	option:context_from	tests
+cron	option:continuity	tests
+cron	option:deliver	tests
+cron	option:enabled_toolsets	tests
+cron	option:failure_deliver	tests
+cron	option:monitor	tests
+cron	option:name	tests
+cron	option:no_agent	tests
+cron	option:paused	tests
+cron	option:paused_reason	tests
+cron	option:pinned	tests
+cron	option:prompt	tests
+cron	option:repeat	tests
+cron	option:schedule	tests
+cron	option:script	tests
+cron	option:skills	tests
+cron	option:timezone	tests
+cron	option:workdir	tests
+cron	option:wrap_response	tests
+cron	schedule:cron	tests
+cron	schedule:cron:0 9 * * *	tests
+cron	schedule:cron:every monday 9am	tests
+cron	schedule:interval	tests
+cron	schedule:interval:30m	tests
+cron	schedule:interval:every 2h	tests
+cron	schedule:once	tests
+cron	schedule:once:in 2h	tests
+cron	schedule:once:in 30m	tests
+cron	tool:cancel	tests
+cron	tool:create	tests
+cron	tool:list	tests
+cron	tool:pause	tests
+cron	tool:remove	tests
+cron	tool:resume	tests
+cron	tool:run	tests
+cron	tool:run_now	tests
+cron	tool:trigger	tests
+cron	tool:update	tests
+gateway-api	DELETE /v1/responses/{}	tests
+gateway-api	GET /health	tests
+gateway-api	GET /health/detailed	tests
+gateway-api	GET /v1/models	tests
+gateway-api	GET /v1/responses/{}	tests
+gateway-api	GET /v1/runs/{}	tests
+gateway-api	GET /v1/runs/{}/events	tests
+gateway-api	POST /v1/chat/completions	tests
+gateway-api	POST /v1/responses	tests
+gateway-api	POST /v1/runs	tests
+gateway-api	POST /v1/runs/{}/stop	tests
+platforms	a2a	tests
+platforms	bluebubbles	tests
+platforms	buzz	tests
+platforms	discord	tests
+platforms	email	tests
+platforms	google_chat	tests
+platforms	irc	tests
+platforms	line	tests
+platforms	matrix	tests
+platforms	mattermost	tests
+platforms	msgraph_webhook	tests
+platforms	photon	tests
+platforms	raft	tests
+platforms	signal	tests
+platforms	simplex	tests
+platforms	slack	tests
+platforms	teams	tests
+platforms	telegram	tests
+platforms	webhook	tests
+platforms	whatsapp	tests
+platforms	whatsapp_cloud	tests
+pm	pm install	tests
+pm	pm lock	tests
+providers	actual	tests
+providers	ai-gateway	tests
+providers	alibaba	tests
+providers	alibaba-cn	tests
+providers	alibaba-coding-plan	tests
+providers	alibaba-coding-plan-cn	tests
+providers	alibaba-token-plan	tests
+providers	alibaba-token-plan-cn	tests
+providers	anthropic	tests
+providers	arcee	tests
+providers	azure-foundry	tests
+providers	bedrock	tests
+providers	commandcode	tests
+providers	commandcode-anthropic	tests
+providers	deepinfra	tests
+providers	deepseek	tests
+providers	fireworks	tests
+providers	gmi	tests
+providers	huggingface	tests
+providers	kilocode	tests
+providers	kimi-coding	tests
+providers	kimi-coding-cn	tests
+providers	lmstudio	tests
+providers	meta-ai	tests
+providers	minimax	tests
+providers	minimax-cn	tests
+providers	minimax-oauth	tests
+providers	nebius-token-factory	tests
+providers	nous	tests
+providers	novita	tests
+providers	nvidia	tests
+providers	ollama-cloud	tests
+providers	openai-api	tests
+providers	openai-codex	tests
+providers	opencode-go	tests
+providers	opencode-zen	tests
+providers	qwen-oauth	tests
+providers	router	tests
+providers	stepfun	tests
+providers	tencent-tokenhub	tests
+providers	tencent-tokenplan	tests
+providers	upstage	tests
+providers	vertex	tests
+providers	xai	tests
+providers	xai-oauth	tests
+providers	xiaomi	tests
+providers	zai	tests
+skills	autonomous-ai-agents/claude-code	tests
+skills	autonomous-ai-agents/codex	tests
+skills	autonomous-ai-agents/computer-use	tests
+skills	autonomous-ai-agents/hermes-agent	tests
+skills	creative/architecture-diagram	tests
+skills	creative/ascii-video	tests
+skills	creative/baoyu-infographic	tests
+skills	creative/claude-design	tests
+skills	creative/humanizer	tests
+skills	creative/manim-video	tests
+skills	creative/p5js	tests
+skills	creative/popular-web-designs	tests
+skills	creative/songwriting-and-ai-music	tests
+skills	email/email-inbox-triage	tests
+skills	email/himalaya	tests
+skills	media/youtube-content	tests
+skills	note-taking/obsidian	tests
+skills	productivity/document-to-action-items	tests
+skills	productivity/google-workspace	tests
+skills	productivity/maps	tests
+skills	productivity/meeting-action-items	tests
+skills	productivity/microsoft-office	tests
+skills	productivity/pdf	tests
+skills	productivity/product-price-monitor	tests
+skills	productivity/teams-meeting-pipeline	tests
+skills	productivity/weekly-review-planning	tests
+skills	research/arxiv	tests
+skills	research/competitor-news-monitor	tests
+skills	research/grounded-citations	tests
+skills	social-media/xurl	tests
+skills	software-development/codebase-inspection	tests
+skills	software-development/dogfood	tests
+skills	software-development/github	tests
+skills	software-development/requesting-code-review	tests
+skills	software-development/simplify-code	tests
+skills	software-development/spike	tests
+skills	software-development/systematic-debugging	tests
+skills	software-development/test-driven-development	tests
+skills	web/blocked-page-recovery	tests
+speech	stt:command	tests
+speech	stt:deepinfra	tests
+speech	stt:elevenlabs	tests
+speech	stt:groq	tests
+speech	stt:local_command	tests
+speech	stt:openai	tests
+speech	stt:xai	tests
+speech	tts:command	tests
+speech	tts:deepinfra	tests
+speech	tts:gemini	tests
+speech	tts:minimax	tests
+speech	tts:openai	tests
+speech	tts:piper	tests
+speech	tts:xai	tests
+terminal-backends	local	tests
+tools	annotate_preview	tests
+tools	browser_cdp	tests
+tools	browser_dialog	tests
+tools	browser_exec	tests
+tools	browser_vault	tests
+tools	clarify	tests
+tools	close_terminal	tests
+tools	computer_use	tests
+tools	cronjob_manage	tests
+tools	delegate_task	tests
+tools	desktop_preview	tests
+tools	desktop_project	tests
+tools	drive_preview	tests
+tools	execute_code	tests
+tools	focus_pane	tests
+tools	gui_tour	tests
+tools	image_generate	tests
+tools	manage_connections	tests
+tools	patch	tests
+tools	process_manage	tests
+tools	react_to_message	tests
+tools	read_file	tests
+tools	read_terminal	tests
+tools	read_window_below	tests
+tools	search_files	tests
+tools	session_search	tests
+tools	set_theme	tests
+tools	show_tip	tests
+tools	skill_manage	tests
+tools	skill_view	tests
+tools	skills_list	tests
+tools	text_to_speech	tests
+tools	todo_list	tests
+tools	vision_analyze	tests
+tools	web_extract	tests
+tools	web_search	tests
+tools	write_file	tests

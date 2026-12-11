@@ -192,9 +192,9 @@ def disable(ctx: Context) -> int:
 
 
 def remove(ctx: Context) -> int:
-    from hermes.plugins.runtime.discover import plugins_root
     from hermes.plugins.installation.ops import PluginOpError
     from hermes.plugins.installation.ops import remove as delete
+    from hermes.plugins.runtime.discover import plugins_root
 
     name = ctx.args.name
     try:

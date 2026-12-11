@@ -17,7 +17,9 @@ for package in (hermes.model, hermes.model.credentials):
         importlib.import_module(info.name)
 bad = []
 for package in (hermes.model, hermes.model.credentials):
-    for name in package.__all__:
+    # `_WHERE` names the values the root exports lazily; the declared public submodules that follow them
+    # in `__all__` (scripts/lint/boundaries.py reads that list) are exported as themselves.
+    for name in package._WHERE:
         if isinstance(getattr(package, name), types.ModuleType):
             bad.append(f"{package.__name__}.{name}")
 print(" ".join(bad))

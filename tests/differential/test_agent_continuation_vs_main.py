@@ -42,8 +42,9 @@ def tails(root: Path, side: str) -> list[Any]:
                                   for name in SCENARIOS])
 def test_a_reply_that_stopped_short_ends_as_on_main(tmp_path: Path, name: str) -> None:
     steps = SCENARIOS[name]
-    main = run("main", tmp_path, Case(PRIMARY, ONE_KEY, steps))
-    ours = run("ours", tmp_path, Case(PRIMARY, ONE_KEY, steps))
+    scenario = Case(PRIMARY, ONE_KEY, steps)
+    main = run("main", tmp_path, scenario)
+    ours = run("ours", tmp_path, scenario)
     assert (ours["stdout"], ours["exit"]) == (main["stdout"], main["exit"])
     assert ours["sent"] == as_intended(main["sent"])
     assert tails(tmp_path, "ours") == as_intended(tails(tmp_path, "main"))

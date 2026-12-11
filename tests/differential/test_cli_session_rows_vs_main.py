@@ -1,0 +1,141 @@
+"""What a conversation at this terminal leaves in `state.db`, differential: the same scripted chats through
+main and through new code in one home each (REPL in a pty, `chat -q`, resume and `--continue` across the
+two kinds), then every `sessions` row compared column by column.
+
+A row is compared after normalization: ids become their order of first appearance (`S1`, `S2`, ...), times
+become `<time>` (or stay None), the run directory and the fake provider's port are replaced. Columns that
+depend on the install rather than on the chat (`tool_names`: the hash of the tool surface each build
+offers) are left out; columns the rewrite does not write yet are named in `OWED` with their owner, and are
+reported, not compared, so the comparison of everything else stays strict.
+
+Not covered: rows a gateway, the TUI or the desktop make; `messages` rows (the REPL differential compares
+what the model received); compression continuations.
+"""
+
+import json
+import re
+import shutil
+import sqlite3
+from pathlib import Path
+
+import pytest
+from test_cli_repl_vs_main import (
+    BASE,
+    NO_CONFIRM,
+    TURN,
+    Scenario,
+    Side,
+    drive,
+    normalizer,
+    prepare_home,
+    run_plain,
+    stop_daemons,
+)
+from tests.e2e import fake_provider
+
+EXIT = (("keys", ("ctrl-d",)), ("exit", None))
+SECOND = (("type", "and again"), ("keys", ("enter",)), ("wait", "Second answer."), ("idle", 800))
+NEW = (("type", "/new"), ("keys", ("enter",)), ("idle", 1000))
+SCRIPT = ({"text": "Hello there, friend."}, {"text": "Second answer."}, {"text": "Third answer."},
+          {"text": "Fourth answer."})
+
+# Each case: runs in one home, in order. ("repl", argv, steps) in a pty; ("plain", argv) without one.
+CASES: dict[str, tuple[tuple, ...]] = {
+    "repl-turn-exit": (("repl", (), (*TURN, *EXIT)),),
+    "chat-q": (("plain", ("chat", "-q", "hello")),),
+    "repl-new": (("repl", (), (*TURN, *NEW, *SECOND, *EXIT)),),
+    "continue-a-chat-q-in-the-repl": (("plain", ("chat", "-q", "hello")), ("repl", ("--continue",), (
+        ("ready", None), *SECOND, *EXIT))),
+    "continue-a-repl-chat-with-chat-q": (("repl", (), (*TURN, *EXIT)), ("plain", ("chat", "-q", "and again", "-c"))),
+    "resume-a-repl-chat-in-the-repl": (("repl", (), (*TURN, *EXIT)), ("repl", ("--resume", "latest"), (
+        ("ready", None), *SECOND, *EXIT))),
+}
+
+LEFT_OUT = {"tool_names": "the hash of the tool surface each build offers (tools lead's table, not the chat)"}
+# Columns main writes that the rewrite does not yet; reported by `test_owed_columns_are_still_owed`.
+OWED = {
+    "runtime_revision": "main's gateway session authority counts its runtime claims (agent/store)",
+    "runtime_generation": "the same",
+    "cost_status": "main stamps `unknown` with the first usage of an unpriced route (agent: usage report)",
+    "cost_source": "main stamps `none` with it (agent)",
+    "last_activity_provenance": "main's activity bookkeeping (`unknown` for a local chat) (store)",
+    "model_config": "main keeps `_usage_anchor` (the last prompt's token counts) there (agent)",
+    "estimated_cost_usd": "main stamps 0.0 with cost_status (agent)",
+    "last_activity_description": "main stamps '' with its activity bookkeeping (store)",
+    "lineage_root_id": "the rewrite's lineage overlay, being removed (core lead, R3 item 1)",
+    "lineage_activity_at": "the same",
+}
+TIMES = ("started_at", "ended_at", "last_activity_at", "lineage_activity_at")
+
+
+def run_case(main: bool, name: str, root: Path) -> list[dict[str, object]]:
+    run = root / name / "run"
+    run.mkdir(parents=True)
+    server = fake_provider.serve([dict(s) for s in SCRIPT], run / "requests.jsonl")
+    side = Side(main=main, run=run, port=server.server_address[1])
+    clean = normalizer(BASE, run)
+    try:
+        prepare_home(side, Scenario((), config=NO_CONFIRM))  # `/new` runs without main's confirmation
+        for step in CASES[name]:
+            if step[0] == "plain":
+                run_plain(side, list(step[1]), clean)
+            else:
+                drive(side, Scenario(step[2]), clean, list(step[1]), styled=False)
+                stop_daemons(run)
+    finally:
+        server.shutdown()
+        server.server_close()
+        stop_daemons(run)
+    rows = session_rows(run / "home" / "state.db", run)
+    run.rename(run.with_name("main" if main else "new"))
+    return rows
+
+
+def session_rows(db: Path, run: Path) -> list[dict[str, object]]:
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        found = [dict(row) for row in conn.execute("SELECT * FROM sessions ORDER BY started_at")]
+    finally:
+        conn.close()
+    names: dict[str, str] = {}
+
+    def ids(text: str) -> str:
+        def label(match: re.Match[str]) -> str:
+            return names.setdefault(match.group(0), f"S{len(names) + 1}")
+        return re.sub(r"local-[0-9a-f]{64}|\d{8}_\d{6}_[0-9a-f]{6}", label, text)
+
+    def value(column: str, raw: object) -> object:
+        if raw is None or column not in TIMES:
+            text = raw if not isinstance(raw, str) else ids(raw.replace(str(run), "$RUN"))
+            return re.sub(r"127\.0\.0\.1:\d+", "127.0.0.1:$PORT", text) if isinstance(text, str) else text
+        return "<time>"
+
+    return [{column: value(column, raw) for column, raw in row.items() if column not in LEFT_OUT} for row in found]
+
+
+def split(rows: list[dict[str, object]]) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    compared = [{k: v for k, v in row.items() if k not in OWED} for row in rows]
+    owed = [{k: v for k, v in row.items() if k in OWED} for row in rows]
+    return compared, owed
+
+
+@pytest.fixture(scope="module")
+def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[list, list]]:
+    return {}
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_session_rows_match_main(name: str, tmp_path: Path, results: dict[str, tuple[list, list]]) -> None:
+    root = tmp_path
+    stop_daemons(root / name)
+    if (root / name).exists():
+        shutil.rmtree(root / name)
+    theirs, ours = run_case(True, name, root), run_case(False, name, root)
+    results[name] = (theirs, ours)
+    (root / name / "rows.json").write_text(json.dumps({"main": theirs, "new": ours}, indent=1, default=str))
+    (main_rows, _), (new_rows, _) = split(theirs), split(ours)
+    assert len(new_rows) == len(main_rows), f"{name}: {len(main_rows)} rows in main, {len(new_rows)} here"
+    for n, (a, b) in enumerate(zip(main_rows, new_rows, strict=True), start=1):
+        differ = {k: (a.get(k), b.get(k)) for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)}
+        assert not differ, f"{name}, row {n}: (main, new) per column: {differ}"

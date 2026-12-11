@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.redact import Mode, Redactor
+from hermes.core.secret import Secret
 
 _INJECTION = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"<\|im_(start|end)\|>", r"<\|(system|user|assistant|end|endoftext)\|>", r"\[/?(?:INST|SYS|SYSTEM)\]",
@@ -46,39 +47,44 @@ def loopback(host: str) -> bool:
         return False
 
 
-def peer_tokens(raw: str) -> dict[str, str]:
-    """`alice:tok1,bob:tok2` as token -> name; entries without both halves are dropped."""
-    pairs = [tuple(s.strip() for s in item.split(":", 1)) for item in raw.split(",") if ":" in item]
-    return {token: name for name, token in pairs if name and token}
+def peer_tokens(raw: Secret | None) -> tuple[tuple[Secret, str], ...]:
+    """`alice:tok1,bob:tok2` as (token, name) pairs, one per token (the last name wins); entries
+    without both halves are dropped. The one place the variable is read as text: to split it."""
+    pairs = [tuple(s.strip() for s in item.split(":", 1)) for item in (raw.reveal() if raw else "").split(",")
+             if ":" in item]
+    by_token = {token: name for name, token in pairs if name and token}
+    return tuple((Secret(token), name) for token, name in by_token.items())
 
 
 @dataclass(frozen=True, slots=True)
 class Guard:
-    bearer: str = ""
-    tokens: tuple[tuple[str, str], ...] = ()
+    bearer: Secret | None = None
+    tokens: tuple[tuple[Secret, str], ...] = ()
     unusable_tokens: bool = False
     trusted: frozenset[str] = frozenset()
     allow_all: bool = False
     host: str = "127.0.0.1"
-    push_secret: str = ""
+    push_secret: Secret | None = None
     public_url: str = ""
 
     @classmethod
-    def read(cls, env: Callable[[str], str | None], trusted_from_config: list[str]) -> Guard:
+    def read(cls, env: Callable[[str], str | None], secret: Callable[[str], Secret | None],
+             trusted_from_config: list[str]) -> Guard:
         def text(name: str) -> str:
             return (env(name) or "").strip()
 
-        raw = text("A2A_PEER_TOKENS")
+        raw = secret("A2A_PEER_TOKENS")
         tokens = peer_tokens(raw)
         trusted = text("A2A_TRUSTED_PEERS")
         host = text("A2A_HOST")
-        return cls(bearer=text("A2A_BEARER_TOKEN"), tokens=tuple(tokens.items()),
+        return cls(bearer=secret("A2A_BEARER_TOKEN"), tokens=tokens,
                    unusable_tokens=bool(raw) and not tokens,
                    trusted=frozenset(p.strip() for p in (trusted.split(",") if trusted else trusted_from_config)
                                      if p.strip()),
                    allow_all=text("A2A_ALLOW_ALL_USERS").lower() in ("1", "true", "yes"),
                    host=(host[1:-1] if host.startswith("[") and host.endswith("]") else host) or "127.0.0.1",
-                   push_secret=text("A2A_PUSH_SECRET") or text("A2A_BEARER_TOKEN"), public_url=text("A2A_PUBLIC_URL"))
+                   push_secret=secret("A2A_PUSH_SECRET") or secret("A2A_BEARER_TOKEN"),
+                   public_url=text("A2A_PUBLIC_URL"))
 
     @property
     def open_locally(self) -> bool:
@@ -102,9 +108,9 @@ class Guard:
             return None
         presented = presented.strip()
         for token, name in self.tokens:
-            if hmac.compare_digest(presented.encode(), token.encode()):
+            if hmac.compare_digest(presented.encode(), token.reveal().encode()):
                 return name
-        if self.bearer and hmac.compare_digest(presented.encode(), self.bearer.encode()):
+        if self.bearer and hmac.compare_digest(presented.encode(), self.bearer.reveal().encode()):
             return f"ip:{address or 'unknown'}"
         return None
 
@@ -134,7 +140,7 @@ class Guard:
         if not self.push_secret:
             return ""
         body = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
-        return hmac.new(self.push_secret.encode(), body, hashlib.sha256).hexdigest()
+        return hmac.new(self.push_secret.reveal().encode(), body, hashlib.sha256).hexdigest()
 
 
 def browser_refusal(headers: Mapping[str, str]) -> str | None:

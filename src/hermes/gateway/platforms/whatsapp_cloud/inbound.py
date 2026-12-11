@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.gateway.platforms.whatsapp import identities
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 log = logging.getLogger("hermes.gateway.platforms.whatsapp_cloud")
 
@@ -134,7 +134,8 @@ def translate(message: Mapping[str, Any], names: Mapping[str, str], metadata: Ma
         at = float(message.get("timestamp") or 0)
     except (TypeError, ValueError):
         at = 0.0
-    return Inbound(chat=ChatRef("whatsapp_cloud", sender, ChatType.DM, name=name or sender),
-                   sender=Sender(sender, name), message_id=wamid, text=_text(message, kind), at=at,
-                   media=_media(message, kind), reply_to=quoted,
+    return Inbound(chat=ChatRef("whatsapp_cloud", ids.chat_id(sender), ChatType.DM, name=name or sender),
+                   sender=Sender(ids.user_id(sender), name), message_id=ids.platform_message_id(wamid),
+                   text=_text(message, kind), at=at, media=_media(message, kind),
+                   reply_to=ids.platform_message_id(quoted) if quoted is not None else None,
                    reply_own=bool(quoted and ours) and str(context.get("from") or "").strip() == ours)

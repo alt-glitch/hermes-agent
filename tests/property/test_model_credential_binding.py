@@ -15,8 +15,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.endpoint import Endpoint
-from hermes.model.provider_table import catalog
 from hermes.model.credentials import AuthStore, Binding, Pool, credential_for
+from hermes.model.provider_table import catalog
 
 PROVIDER = "deepseek"
 OWN = "https://api.deepseek.com/v1"
