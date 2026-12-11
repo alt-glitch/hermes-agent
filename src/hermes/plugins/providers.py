@@ -94,7 +94,7 @@ class PluginTransport:
         credential = None
         if route.credential is not None:
             credential = self._stored(route.credential.row_id) or Credential(
-                kind=str(route.credential.kind), secret=route.credential.secret.value)
+                kind=str(route.credential.kind), secret=route.credential.secret.reveal())
         reasoning = Reasoning(route.reasoning.enabled, route.reasoning.effort or "") if route.reasoning else None
         model = self.declared.aliases.get(route.model, route.model)
         return ProviderCall(

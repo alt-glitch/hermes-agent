@@ -24,10 +24,10 @@
     "filesOver800": 0
   },
   "desktop-main": {
-    "casts": 78,
-    "asUnknownAs": 1,
-    "record": 47,
-    "jsonParse": 17,
+    "casts": 3,
+    "asUnknownAs": 0,
+    "record": 0,
+    "jsonParse": 0,
     "any": 0,
     "nonNull": 0,
     "tsIgnore": 0,
@@ -45,7 +45,7 @@
     "tsIgnore": 0,
     "lintDisable": 4,
     "consoleLog": 0,
-    "filesOver800": 1
+    "filesOver800": 0
   },
   "renderer": {
     "casts": 76,

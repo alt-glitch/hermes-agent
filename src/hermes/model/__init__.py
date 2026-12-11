@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from hermes.model.credentials.signin import Credential as PluginCredential
     from hermes.model.credentials.signin import Failure as SignInFailure
     from hermes.model.credentials.signin import Progress as SignInProgress
-    from hermes.model.credentials.signin import SignedIn, SignInOptions, SignInUI, plugin_flow, sign_in
+    from hermes.model.credentials.signin import SignedIn, SignInOptions, SignInUI, failure_of, plugin_flow, sign_in
     from hermes.model.credentials.signin import State as SignInState
     from hermes.model.credentials.signin import begin as begin_sign_in
     from hermes.model.credentials.signin import providers as sign_in_providers
@@ -115,6 +115,7 @@ _WHERE = {
     "plugin_flow": "hermes.model.credentials.signin",
     "begin_sign_in": "hermes.model.credentials.signin:begin",
     "sign_in": "hermes.model.credentials.signin",
+    "failure_of": "hermes.model.credentials.signin",
     "sign_in_providers": "hermes.model.credentials.signin:providers",
     "SignInSources": "hermes.model.credentials.seed:Sources",
     "CALLER_STEPS": "hermes.model.errors",
@@ -265,6 +266,7 @@ __all__ = [
     "complete",
     "context_window",
     "dropped_entries",
+    "failure_of",
     "fallback_chain",
     "inventory",
     "keepalive_delay",

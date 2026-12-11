@@ -107,9 +107,16 @@ target-version = "py314"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# Python 3.14 evaluates annotations lazily; the import only spreads by imitation (the operator's rule).
+"__future__.annotations".msg = "banned in this tree: Python 3.14 needs no `from __future__ import annotations`"
 
 [tool.ruff.lint.per-file-ignores]
+# Shipped skill scripts run on the user's own Python, whatever its version.
+"skills/*" = ["TID251"]
+"optional-skills/*" = ["TID251"]
 # The command table is data: each help text is one literal, as users read it.
 "src/hermes/cli/table/*" = ["E501"]
 # The config schema is data too: each key's doc is one literal, as `hermes config` shows it.

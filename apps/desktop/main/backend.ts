@@ -22,13 +22,13 @@ import type {
   Connection,
   ProfileId,
 } from '@hermes/desktop-ipc'
+import { s } from '@hermes/desktop-ipc'
 import type { ChildOptions, ChildRegistry } from './children.ts'
 import { SpawnRefused } from './children.ts'
 import type { Located } from './locate.ts'
 import type { Logger } from './log.ts'
-import type { UpdateGate, UpdateHold } from './update-hold.ts'
+import type { UpdateGate, UpdateHold } from './updates/hold.ts'
 
-export const DEFAULT_PROFILE = 'default' as ProfileId
 const ENSURE_TIMEOUT_MS = 75_000
 const MAX_OUTPUT = 1 << 20
 
@@ -82,23 +82,17 @@ export function parseEnsure(stdout: string): Endpoint | BackendFailure {
     .split('\n')
     .toReversed()
     .find(l => l.trim().startsWith('{'))
-  let value: unknown
-  try {
-    value = line === undefined ? null : JSON.parse(line)
-  } catch {
-    value = null
-  }
-  if (typeof value !== 'object' || value === null)
-    return startFailed('Hermes did not report where its backend is.')
-  const record = value as Record<string, unknown>
+  const parsed = line === undefined ? null : s.parseJsonText(s.jsonObject, line)
+  if (parsed === null || !parsed.ok) return startFailed('Hermes did not report where its backend is.')
+  const record = parsed.value
   if (record['state'] !== 'ready') {
     const detail =
       typeof record['detail'] === 'string' ? record['detail'] : 'The Hermes backend did not start.'
     return startFailed(detail)
   }
-  const endpoint = record['endpoint'] as Record<string, unknown> | undefined
-  const wsUrl = endpoint?.['ws_url']
-  const httpOrigin = endpoint?.['http_origin']
+  const endpoint = s.isRecord(record['endpoint']) ? record['endpoint'] : {}
+  const wsUrl = endpoint['ws_url']
+  const httpOrigin = endpoint['http_origin']
   const ticket = record['ticket']
   const token = typeof ticket === 'string' && ticket !== '' ? ticket : record['token']
   if (
@@ -191,7 +185,7 @@ export interface LocalDeps {
   readonly log: Logger
   readonly locate: () => Located | null
   readonly env: NodeJS.ProcessEnv
-  /** Holds the dial while a `hermes update` replaces the install (`update-hold.ts`). */
+  /** Holds the dial while a `hermes update` replaces the install (`updates/hold.ts`). */
   readonly gate?: Pick<UpdateGate, 'wait'>
 }
 
