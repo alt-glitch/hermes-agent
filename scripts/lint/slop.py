@@ -10,8 +10,9 @@
 
 What is counted, by reading the syntax tree (strings in comments never count):
 
-- `late_import`: an `import` inside a function body, outside the declared lazy seams (`slop.toml`
-  `[lazy_seams]`). Start-up is kept by one typed seam per table, not by an import in every function.
+- `late_import`: an `import` or `importlib.import_module(...)` inside a function body, outside the declared
+  lazy seams (`slop.toml` `[lazy_seams]`). Start-up is kept by one typed seam per table, not by an import in
+  every function.
 - `module_string`: a string literal that names a module the way code loads it by name
   (`"hermes.cli.commands.cron:main"`, `"hermes.model.wire.chat"`), outside the declared tables
   (`[module_tables]`). Docstrings and `logging.getLogger("hermes.x")` names are not counted.
@@ -31,6 +32,15 @@ What is counted, by reading the syntax tree (strings in comments never count):
 - `type_checking_false`: `TYPE_CHECKING = False` (an import hidden from the start-up path by a trick).
 - `test_sleep` (tests only): `time.sleep(...)`, and `asyncio.sleep(x)` with `x` other than the literal 0:
   a wall-clock wait, where the test should wait on the event it means.
+- `test_tmp_leak` (tests only): `tempfile.mkdtemp(...)`, `tempfile.mkstemp(...)`: a directory or file nothing
+  removes (one per Hypothesis example: the suite has left about 190,000 directories in /tmp). Use `tmp_path`,
+  or `tempfile.TemporaryDirectory()` as a context manager.
+- `test_lax_xfail` (tests only): `xfail(..., strict=False)`: a test that passes whether the code works or not.
+- `ruff`: findings of `ruff check` under the project's own configuration (`pyproject.toml`), which nothing
+  else runs: the tree is supposed to be ruff clean.
+
+Every allow list in `slop.toml` takes module patterns (`hermes.core.*`) and function patterns
+(`hermes.cli.entry:main`).
 
 The baseline (`scripts/lint/slop_baseline.json`) is per package and per kind. `--check` (run by
 `tests/integration/test_structure_slop.py` and `just slop`) fails when any count rises; `--ratchet` writes
@@ -42,6 +52,8 @@ import ast
 import fnmatch
 import json
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 from collections import Counter
@@ -57,7 +69,7 @@ SOURCE_ROOTS = ("src", "sdk/python/src")
 TEST_ROOTS = ("tests", "plugins")
 
 KINDS = ("late_import", "module_string", "broad_except", "background", "environ", "module_state", "module_getattr",
-         "type_checking_false", "test_sleep")
+         "type_checking_false", "ruff", "test_sleep", "test_tmp_leak", "test_lax_xfail")
 
 _MODULE_STRING = re.compile(r"^(?:hermes|pm|hermes_plugin)(?:\.[A-Za-z_]\w*)+(?::[A-Za-z_][\w.]*)?$")
 _MUTATORS = frozenset({"append", "extend", "insert", "update", "add", "setdefault", "pop", "popitem", "clear",
@@ -77,11 +89,11 @@ class Site:
 
 @dataclass(frozen=True, slots=True)
 class Config:
-    lazy_seams: tuple[str, ...]  # "module:function" patterns
-    module_tables: tuple[str, ...]  # module patterns
-    broad_boundaries: tuple[str, ...]  # "module:function" patterns
-    background_owners: tuple[str, ...]  # module patterns
-    environ_packages: tuple[str, ...]  # module patterns
+    lazy_seams: tuple[str, ...]
+    module_tables: tuple[str, ...]
+    broad_boundaries: tuple[str, ...]
+    background_owners: tuple[str, ...]
+    environ_readers: tuple[str, ...]
 
 
 def load_config(path: Path = CONFIG) -> Config:
@@ -135,7 +147,8 @@ class _Scan(ast.NodeVisitor):
         self.config = config
         self.is_test = is_test
         self.sites: list[Site] = []
-        self.functions: list[str] = []  # qualified names, innermost last
+        self.functions: list[str] = []  # the enclosing classes and functions, innermost last
+        self.fn_depth = 0  # how many of those are functions
         self.task_groups: list[set[str]] = [set()]
         self.from_os: set[str] = set()  # names imported from os that read the environment
         self.from_time_sleep: set[str] = set()
@@ -149,6 +162,10 @@ class _Scan(ast.NodeVisitor):
     def _qualname(self) -> str:
         return f"{self.module}:{'.'.join(self.functions)}"
 
+    def allowed(self, patterns: tuple[str, ...]) -> bool:
+        """This place is on an allow list, by its module or by its function."""
+        return _matches(self.module, patterns) or (self.fn_depth > 0 and _matches(self._qualname(), patterns))
+
     # imports ------------------------------------------------------------------------------------------
     def _import(self, node: ast.Import | ast.ImportFrom) -> None:
         if isinstance(node, ast.ImportFrom) and node.module == "os":
@@ -158,7 +175,7 @@ class _Scan(ast.NodeVisitor):
             self.from_time_sleep |= {a.asname or a.name for a in node.names if a.name == "sleep"}
         if isinstance(node, ast.ImportFrom) and node.module == "threading":
             self.from_threading |= {a.asname or a.name for a in node.names if a.name == "Thread"}
-        if self.functions and not self.is_test and not _matches(self._qualname(), self.config.lazy_seams):
+        if self.fn_depth and not self.is_test and not self.allowed(self.config.lazy_seams):
             names = node.module if isinstance(node, ast.ImportFrom) else ", ".join(a.name for a in node.names)
             self.add("late_import", node, f"in {'.'.join(self.functions)}: {names}")
 
@@ -201,9 +218,11 @@ class _Scan(ast.NodeVisitor):
     def _function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self._docstring(node.body)
         self.functions.append(node.name)
+        self.fn_depth += 1
         self.task_groups.append(set())
         self.generic_visit(node)
         self.task_groups.pop()
+        self.fn_depth -= 1
         self.functions.pop()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
@@ -214,7 +233,9 @@ class _Scan(ast.NodeVisitor):
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._docstring(node.body)
+        self.functions.append(node.name)
         self.generic_visit(node)
+        self.functions.pop()
 
     def visit_Global(self, node: ast.Global) -> None:
         if not self.is_test:
@@ -235,7 +256,7 @@ class _Scan(ast.NodeVisitor):
     # excepts ------------------------------------------------------------------------------------------
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
         if (not self.is_test and _is_broad(node.type) and not _reraises(node.body)
-                and not _matches(self._qualname(), self.config.broad_boundaries)):
+                and not self.allowed(self.config.broad_boundaries)):
             kind = "bare" if node.type is None else ast.unparse(node.type)
             self.add("broad_except", node, f"except {kind} in {'.'.join(self.functions) or '<module>'}")
         self.generic_visit(node)
@@ -253,7 +274,15 @@ class _Scan(ast.NodeVisitor):
                         self.docstrings.add(id(arg))
         elif self._is_sleep(node, name):
             self.add("test_sleep", node, ast.unparse(node)[:60])
-        if not self.is_test and last in _MUTATORS and isinstance(node.func, ast.Attribute) and self.functions:
+        elif last in ("mkdtemp", "mkstemp"):
+            self.add("test_tmp_leak", node, ast.unparse(node)[:60])
+        elif last == "xfail" and any(k.arg == "strict" and isinstance(k.value, ast.Constant) and k.value.value is False
+                                     for k in node.keywords):
+            self.add("test_lax_xfail", node, ast.unparse(node)[:60])
+        if (not self.is_test and name in ("importlib.import_module", "import_module", "__import__")
+                and self.fn_depth and not self.allowed(self.config.lazy_seams)):
+            self.add("late_import", node, f"in {'.'.join(self.functions)}: {ast.unparse(node)[:50]}")
+        if not self.is_test and last in _MUTATORS and isinstance(node.func, ast.Attribute) and self.fn_depth:
             target = node.func.value
             if isinstance(target, ast.Name) and target.id in self.module_names:
                 self.add("module_state", node, f"{target.id}.{last}(...) in {'.'.join(self.functions)}")
@@ -268,7 +297,7 @@ class _Scan(ast.NodeVisitor):
         return False
 
     def _background(self, node: ast.Call, name: str, last: str) -> None:
-        if _matches(self.module, self.config.background_owners):
+        if self.allowed(self.config.background_owners):
             return
         if name in ("threading.Thread", "asyncio.create_task", "asyncio.ensure_future") or (
             name in self.from_threading
@@ -280,31 +309,31 @@ class _Scan(ast.NodeVisitor):
                 self.add("background", node, name)
 
     def _environ_call(self, node: ast.Call, name: str) -> None:
-        if _matches(self.module, self.config.environ_packages):
+        if self.allowed(self.config.environ_readers):
             return
         if name in ("os.getenv", "os.putenv", "os.unsetenv") or name in self.from_os:
             self.add("environ", node, name)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
         if (not self.is_test and _dotted(node) == "os.environ"
-                and not _matches(self.module, self.config.environ_packages)):
+                and not self.allowed(self.config.environ_readers)):
             self.add("environ", node, "os.environ")
         self.generic_visit(node)
 
     def visit_Name(self, node: ast.Name) -> None:
         if (not self.is_test and node.id in self.from_os and node.id == "environ"
-                and not _matches(self.module, self.config.environ_packages)):
+                and not self.allowed(self.config.environ_readers)):
             self.add("environ", node, "environ (from os)")
 
     def visit_Subscript(self, node: ast.Subscript) -> None:
         if (not self.is_test and isinstance(node.ctx, ast.Store) and isinstance(node.value, ast.Name)
-                and node.value.id in self.module_names and self.functions):
+                and node.value.id in self.module_names and self.fn_depth):
             self.add("module_state", node, f"{node.value.id}[...] = in {'.'.join(self.functions)}")
         self.generic_visit(node)
 
     def visit_Constant(self, node: ast.Constant) -> None:
         if (not self.is_test and isinstance(node.value, str) and id(node) not in self.docstrings
-                and _MODULE_STRING.match(node.value) and not _matches(self.module, self.config.module_tables)):
+                and _MODULE_STRING.match(node.value) and not self.allowed(self.config.module_tables)):
             self.add("module_string", node, repr(node.value))
 
 
@@ -349,7 +378,21 @@ def files(root: Path = REPO) -> Iterator[tuple[Path, str, bool]]:
             yield path, module_name(path, root), True
 
 
-def measure(root: Path = REPO, config: Config | None = None) -> tuple[dict[str, Counter[str]], list[Site]]:
+def ruff_sites(root: Path = REPO) -> list[Site]:
+    """`ruff check` under the project's configuration, on the source roots (tests are linted too, and counted
+    under their own kind's package)."""
+    ruff = shutil.which("ruff", path=str(Path(sys.executable).parent)) or shutil.which("ruff")
+    if ruff is None:
+        raise SystemExit("slop.py: ruff is not installed (uv sync --group dev)")
+    roots = [r for r in (*SOURCE_ROOTS, *TEST_ROOTS) if (root / r).exists()]
+    run = subprocess.run([ruff, "check", "--output-format", "json", "--exit-zero", "--quiet", *roots], cwd=root,
+                         capture_output=True, text=True, check=True)
+    return [Site("ruff", Path(f["filename"]), f["location"]["row"], f"{f['code']} {f['message'][:60]}")
+            for f in json.loads(run.stdout or "[]")]
+
+
+def measure(root: Path = REPO, config: Config | None = None, *, with_ruff: bool = True
+            ) -> tuple[dict[str, Counter[str]], list[Site]]:
     config = config or load_config()
     per_package: dict[str, Counter[str]] = {}
     sites: list[Site] = []
@@ -358,6 +401,9 @@ def measure(root: Path = REPO, config: Config | None = None) -> tuple[dict[str, 
         sites += found
         counts = per_package.setdefault(package_of(module), Counter())
         counts.update(s.kind for s in found)
+    for site in ruff_sites(root) if with_ruff else ():
+        sites.append(site)
+        per_package.setdefault(package_of(module_name(site.path, root)), Counter())["ruff"] += 1
     return per_package, sites
 
 
@@ -376,7 +422,8 @@ def over_baseline(per_package: dict[str, Counter[str]], baseline: dict[str, dict
 def table(per_package: dict[str, Counter[str]]) -> str:
     short = {"late_import": "late_imp", "module_string": "mod_str", "broad_except": "broad_exc",
              "background": "bgnd", "environ": "environ", "module_state": "mod_state", "module_getattr": "getattr",
-             "type_checking_false": "tc_false", "test_sleep": "sleep"}
+             "type_checking_false": "tc_false", "ruff": "ruff", "test_sleep": "sleep", "test_tmp_leak": "tmp_leak",
+             "test_lax_xfail": "lax_xfail"}
     rows = [f"{'package':<22}" + "".join(f"{short[k]:>10}" for k in KINDS)]
     total: Counter[str] = Counter()
     for package, counts in sorted(per_package.items()):
