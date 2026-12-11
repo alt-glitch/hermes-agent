@@ -63,14 +63,17 @@ def purge_deleted(root: Path, name: str) -> bool:
     return True
 
 
-def migrate_renamed(root: Path, old: str, new: str, old_dir: Path, new_dir: Path) -> None:
-    """Move the renamed profile's identity: checkpoint projects, then the root's and its own `state.db`."""
+def migrate_renamed(root: Path, old: str, new: str, old_dir: Path, new_dir: Path) -> bool:
+    """Move the renamed profile's identity: checkpoint projects, then the root's and its own `state.db`. False
+    when any of it failed (each failure is said on stderr)."""
+    settled = True
     migrated, errors = _rekey_checkpoints(old_dir, new_dir)
     if migrated:
         print(f"✓ Checkpoint identity updated: {migrated} project(s)")
     if errors:
         print("⚠ Profile was renamed, but checkpoint identity migration failed for "
               f"{errors} project(s). Retry with:\n    hermes profile migrate-identity {old} {new}", file=sys.stderr)
+        settled = False
     for home in (root, new_dir):
         try:
             db = open_existing_state(home)
@@ -83,6 +86,8 @@ def migrate_renamed(root: Path, old: str, new: str, old_dir: Path, new_dir: Path
         except (StoreError, sqlite3.Error, OSError, ValueError) as error:
             print(f"⚠ Profile was renamed, but identity migration failed for {home / 'state.db'}: "
                   f"{_error_text(error)}", file=sys.stderr)
+            settled = False
+    return settled
 
 
 # --- checkpoint projects --------------------------------------------------------------------------

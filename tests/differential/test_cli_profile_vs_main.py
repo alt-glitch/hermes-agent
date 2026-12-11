@@ -629,6 +629,17 @@ MANAGE = {
         c / "h/profiles/work/distribution.yaml", "- a\n- b\n")), ["profile", "info", "work"]),
     "info, manifest without a name": (home_where(home_with("work"), lambda c: write(
         c / "h/profiles/work/distribution.yaml", "version: 1\n")), ["profile", "info", "work"]),
+    "purge-identity of a deleted profile": (home_with(), ["profile", "purge-identity", "gone"]),
+    "purge-identity of a live profile": (home_with("work"), ["profile", "purge-identity", "Work"]),
+    "purge-identity default": (home_with(), ["profile", "purge-identity", "default"]),
+    "purge-identity invalid": (home_with(), ["profile", "purge-identity", "a b"]),
+    "purge-identity reserved": (home_with(), ["profile", "purge-identity", "root"]),
+    "purge-identity, half deleted": (home_where(home_with("work"), lambda c: tomb(c, "work", b"incomplete\n")),
+                                     ["profile", "purge-identity", "work"]),
+    "migrate-identity": (home_with("job"), ["profile", "migrate-identity", "work", "job"]),
+    "migrate-identity, new missing": (home_with(), ["profile", "migrate-identity", "work", "job"]),
+    "migrate-identity from default": (home_with("job"), ["profile", "migrate-identity", "default", "job"]),
+    "migrate-identity invalid": (home_with("job"), ["profile", "migrate-identity", "a b", "job"]),
     "info, bad env entry": (home_where(home_with("work"), lambda c: write(
         c / "h/profiles/work/distribution.yaml", "name: k\nenv_requires: [x]\n")), ["profile", "info", "work"]),
 }
@@ -753,6 +764,10 @@ def without_store_internals(out: tuple, entries: Tree) -> tuple[tuple, Tree]:
 
 
 IDENTITY = {
+    "purge-identity, the root's state.db": (home_where(home_with(), state_db(".", lazy=True)),
+                                            ["profile", "purge-identity", "work"]),
+    "migrate-identity, the root's state.db": (home_where(home_with("job"), state_db(".", lazy=True)),
+                                              ["profile", "migrate-identity", "work", "job"]),
     "delete, the root's state.db": (home_where(home_with("work"), state_db(".", lazy=True)),
                                     ["profile", "delete", "work", "-y"]),
     "delete, the root's state.db without lazy tables": (home_where(home_with("work"), state_db(".")),

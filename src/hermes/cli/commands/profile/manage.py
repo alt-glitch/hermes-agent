@@ -17,12 +17,14 @@ from hermes.cli.table.profile import (
     ProfileAlias,
     ProfileDelete,
     ProfileDescribe,
+    ProfileMigrateIdentity,
+    ProfilePurgeIdentity,
     ProfileRename,
     ProfileShow,
     ProfileUse,
 )
 from hermes.core import home as homes
-from hermes.core import paths
+from hermes.core import liveness, paths
 from hermes.core.config import yaml
 from hermes.tools.knowledge.skills import EXCLUDED_DIRS, SUPPORT_DIRS
 
@@ -503,3 +505,54 @@ def _move_wrapper(ctx: Context[object], old: homes.ProfileId, new: homes.Profile
         return
     names.write_wrapper(new.name, new.name, ctx.environ)
     print(f"✓ Alias updated: {new}")
+
+
+# --- identity retries ------------------------------------------------------------------------------
+
+
+def _named(raw: str, what: str) -> homes.ProfileId:
+    """A named profile's id for an identity retry (`main`'s `_canon_valid`, then "named profiles only")."""
+    profile = names.parse(raw)   # a reserved name is refused, as main's validation refuses it
+    if profile.is_default:
+        raise ValueError(f"Identity {what} applies to named profiles only.")
+    return profile
+
+
+def purge_identity(ctx: Context[ProfilePurgeIdentity]) -> int:
+    """`hermes profile purge-identity NAME`: the identity purge a delete runs, again (main
+    `_profile_purge_identity`)."""
+    raw, store = ctx.args.profile_name, ctx.home.store
+    try:
+        profile = _named(raw, "purge")
+        if names.is_live(store, profile):
+            raise ValueError(f"Profile '{profile}' exists; purge-identity only settles the identity of a delete that "
+                             "has already completed.")
+    except (ValueError, homes.InvalidProfileName) as refused:
+        return names.Refused(f"Error: {refused}").report()
+    if liveness.gateway(ctx.home.root) is not None:
+        raise NotBuilt("hermes profile purge-identity (with a running gateway)")
+    if not identity.purge_deleted(ctx.home.root, profile.name):
+        return names.Refused("Error: session identity was not purged. Restart or stop the gateway, then run:\n"
+                             f"    hermes profile purge-identity {raw}", stderr=True).report()
+    print(f"✓ Session/routing identity purged: {raw}")
+    return 0
+
+
+def migrate_identity(ctx: Context[ProfileMigrateIdentity]) -> int:
+    """`hermes profile migrate-identity OLD NEW`: the identity migration a rename runs, again (main
+    `_profile_migrate_identity`); only the new profile has to exist."""
+    old_raw, new_raw, store = ctx.args.old_name, ctx.args.new_name, ctx.home.store
+    try:
+        old, new = _named(old_raw, "migration"), _named(new_raw, "migration")
+        new_dir = store.home(new).path
+        if not new_dir.is_dir():
+            raise ValueError(names.unknown(new))
+    except (ValueError, homes.InvalidProfileName) as refused:
+        return names.Refused(f"Error: {refused}").report()
+    if liveness.gateway(ctx.home.root) is not None:
+        raise NotBuilt("hermes profile migrate-identity (with a running gateway)")
+    if not identity.migrate_renamed(ctx.home.root, old.name, new.name, store.home(old).path, new_dir):
+        return names.Refused("Error: session identity was not migrated. Restart or stop the gateway, then run:\n"
+                             f"    hermes profile migrate-identity {old_raw} {new_raw}", stderr=True).report()
+    print(f"✓ Session/routing identity migrated: {old_raw} → {new_raw}")
+    return 0
