@@ -7,10 +7,13 @@ import { IconCommand, IconPower, IconRefresh, IconWaveSine } from '@tabler/icons
 import { DropdownMenu } from 'radix-ui'
 
 import { useServices } from '../app/services'
+import { useStore } from '../core/react'
 import './backend-menu.css'
 
 export const BackendMenu = ({ className, label }: { readonly className: string; readonly label: string }) => {
-  const { t, bridge, navigate } = useServices()
+  const { t, bridge, navigate, models } = useServices()
+  // The shell draws only over a backend it reached; whether a model is set decides inference.
+  const inference = useStore(models.state, state => (state.value?.current ?? null) !== null)
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className={className} type="button">
@@ -33,7 +36,7 @@ export const BackendMenu = ({ className, label }: { readonly className: string; 
               </span>
               <span className="backend-menu-line backend-menu-quiet">
                 <span aria-hidden className="backend-menu-dot" />
-                {t.t('shell.gatewayMenu.inferenceReady')}
+                {t.t(inference ? 'shell.gatewayMenu.inferenceReady' : 'shell.gatewayMenu.inferenceNotReady')}
               </span>
             </div>
             <div className="backend-menu-tools">
