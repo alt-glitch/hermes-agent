@@ -98,6 +98,7 @@ class Repl:
         self._window: int | None = None
         self._clock = clock
         self.session_id = ""
+        self._gateway_asked = False
         self._opener = threading.Thread(target=self._open, name="hermes-open", daemon=True)
         self._opened: Session | None = None
         self._open_error = ""
@@ -156,6 +157,11 @@ class Repl:
         app.after_render += drawn
 
     def _open(self) -> None:
+        if not self._gateway_asked:  # at start only, as main's REPL ensures its gateway once
+            from hermes.cli.gateway_demand import ensure_behind
+
+            self._gateway_asked = True
+            ensure_behind(self.conversation.home, self.conversation.environ)
         try:
             self._opened = self.conversation.open(self.session_id, ask=_on_screen)
         except Exception as error:  # shown in the transcript; the chat cannot start without it
