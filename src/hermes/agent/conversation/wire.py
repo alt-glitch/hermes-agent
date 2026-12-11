@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import assert_never
 
+from hermes.agent.compaction.policy import texts
 from hermes.agent.conversation.parts import (
     Bare,
     Detail,
@@ -30,7 +31,6 @@ from hermes.agent.conversation.parts import (
     Unattached,
     UserMessage,
 )
-from hermes.agent.compaction.policy import texts
 from hermes.agent.notices import POLICY, DisplayKind, Notice, Placement, neutralise, render
 from hermes.core.json import JsonObject
 

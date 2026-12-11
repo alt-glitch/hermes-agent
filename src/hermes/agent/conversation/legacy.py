@@ -12,9 +12,8 @@ text again.
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
-
 from functools import cache
+from pathlib import Path
 
 from hermes.agent.compaction.policy import texts
 from hermes.agent.conversation import wire
@@ -313,9 +312,8 @@ def stub(content: object) -> Stub | None:
         kind = StubKind.ARCHIVED
     elif len(bare) < 1_000 and _DEMOTED.match(bare):
         kind = StubKind.DEMOTED
-    elif bare.startswith("[") and (" chars)" in bare or " chars result)" in bare) and len(bare) < 400:
-        kind = StubKind.STUB
-    elif archive is not None:
+    elif archive is not None or (bare.startswith("[") and (" chars)" in bare or " chars result)" in bare)
+                                 and len(bare) < 400):
         kind = StubKind.STUB
     else:
         return None
