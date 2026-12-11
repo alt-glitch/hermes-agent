@@ -2,9 +2,8 @@
 and branch conversations.
 
 A conversation is a lineage: compression continues it in a child row, so the user-facing identity
-is the lineage root id, which the schema's triggers keep in `sessions.lineage_root_id`. Every verb
-here takes any row id of a lineage and answers for the conversation; its newest row is the tip,
-where the next turn runs.
+is the lineage root id (`hermes.store.lineage` derives it). Every verb here takes any row id of a
+lineage and answers for the conversation; its newest row is the tip, where the next turn runs.
 """
 from __future__ import annotations
 
@@ -17,6 +16,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, Literal
 
+from hermes.store import lineage
 from hermes.store.db import Database, StoreError
 
 CONTENT_JSON_PREFIX: Final = "\x00json:"
@@ -178,14 +178,16 @@ def fts_query(text: str) -> str:
 
 
 # `{page}` yields (id, ord) of the roots to show; agg reads only those lineages.
-_ROWS_SQL = """
-WITH page(id, ord) AS MATERIALIZED ({page}),
-agg(root, messages, input, output, cache_read, reasoning, calls, cost) AS (
-    SELECT lineage_root_id, SUM(message_count), SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens),
-           SUM(reasoning_tokens), SUM(api_call_count), SUM(COALESCE(actual_cost_usd, estimated_cost_usd))
-    FROM sessions WHERE lineage_root_id IN (SELECT id FROM page) GROUP BY lineage_root_id)
+_ROWS_SQL = f"""
+WITH RECURSIVE page(id, ord) AS MATERIALIZED ({{page}}),
+{lineage.members_walk("SELECT id FROM page")},
+agg(root, messages, input, output, cache_read, reasoning, calls, cost, activity) AS (
+    SELECT lm.root, SUM(m.message_count), SUM(m.input_tokens), SUM(m.output_tokens), SUM(m.cache_read_tokens),
+           SUM(m.reasoning_tokens), SUM(m.api_call_count), SUM(COALESCE(m.actual_cost_usd, m.estimated_cost_usd)),
+           MAX({lineage.freshest("m")})
+    FROM lineage_members lm JOIN sessions m ON m.id = lm.id GROUP BY lm.root)
 SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.started_at,
-       COALESCE(r.lineage_activity_at, r.last_activity_at, r.started_at), COALESCE(agg.messages, 0),
+       COALESCE(agg.activity, r.last_activity_at, r.started_at), COALESCE(agg.messages, 0),
        (SELECT m.content FROM messages m WHERE m.session_id = r.id AND m.role = 'user' AND m.active = 1
         ORDER BY m.id LIMIT 1),
        r.pinned, r.archived, r.parent_session_id, COALESCE(tip.cwd, r.cwd), tip.ended_at IS NOT NULL,
@@ -193,16 +195,16 @@ SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.start
        COALESCE(agg.calls, 0), agg.cost, r.title_source,
        COALESCE((SELECT length(p.prompt) FROM system_prompts p WHERE p.hash = tip.system_prompt_hash),
                 length(tip.system_prompt)),
-       r.lineage_activity_at
+       agg.activity
 FROM page JOIN sessions r ON r.id = page.id
-JOIN sessions tip ON tip.id = (SELECT t.id FROM sessions t WHERE t.lineage_root_id = r.id
-                               ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
+JOIN sessions tip ON tip.id = (SELECT t.id FROM lineage_members lm JOIN sessions t ON t.id = lm.id
+                               WHERE lm.root = r.id ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
 LEFT JOIN agg ON agg.root = r.id
-ORDER BY {order}
+ORDER BY {{order}}
 """
 _BY_IDS = "SELECT value, key FROM json_each(?)"
-_LIST_ORDER = "r.pinned DESC, r.lineage_activity_at DESC, r.started_at DESC, r.id DESC"
-_LINEAGE = "SELECT id FROM sessions WHERE lineage_root_id = ?"
+_LIST_ORDER = "r.pinned DESC, agg.activity DESC, r.started_at DESC, r.id DESC"
+_LINEAGE = "SELECT value FROM json_each(?)"  # bound to `_members(conn, root)`
 _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.tool_name,"
                     " m.reasoning, m.finish_reason, m.timestamp, m.display_kind")
 
@@ -221,15 +223,19 @@ def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, Sessi
 
 
 def _root(conn: sqlite3.Connection, session_id: str) -> str:
-    row = conn.execute("SELECT COALESCE(lineage_root_id, id) FROM sessions WHERE id = ?", (session_id,)).fetchone()
-    if row is None:
+    root = lineage.root_of(conn, session_id)
+    if root is None:
         raise KeyError(session_id)
-    return row[0]
+    return root
+
+
+def _members(conn: sqlite3.Connection, root: str) -> str:
+    """The conversation's row ids as a JSON array, for `_LINEAGE`."""
+    return json.dumps(lineage.members(conn, root))
 
 
 def _tip(conn: sqlite3.Connection, root: str) -> str:
-    return conn.execute("SELECT id FROM sessions WHERE lineage_root_id = ? ORDER BY started_at DESC, rowid DESC"
-                        " LIMIT 1", (root,)).fetchone()[0]
+    return lineage.members(conn, root)[-1]
 
 
 def _row(conn: sqlite3.Connection, root: str) -> SessionRow:
@@ -239,7 +245,8 @@ def _row(conn: sqlite3.Connection, root: str) -> SessionRow:
 def _message_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
     """The row id of a shown message of the lineage (live, or archived by a compaction), by uid."""
     row = conn.execute(f"SELECT id FROM messages WHERE message_uid = ? AND (active = 1 OR compacted = 1)"
-                       f" AND session_id IN ({_LINEAGE}) ORDER BY active DESC LIMIT 1", (uid, root)).fetchone()
+                       f" AND session_id IN ({_LINEAGE}) ORDER BY active DESC LIMIT 1",
+                       (uid, _members(conn, root))).fetchone()
     if row is None:
         raise KeyError(uid)
     return row[0]
@@ -260,7 +267,7 @@ _SHOWN = (f"SELECT MIN(f.id) FROM messages f WHERE f.session_id IN ({_LINEAGE}) 
 def _shown_id(conn: sqlite3.Connection, root: str, uid: str) -> int:
     """Where history shows the message stored under *uid* (its first row)."""
     row = conn.execute(f"SELECT MIN(id) FROM messages WHERE message_uid = ? AND session_id IN ({_LINEAGE})",
-                       (uid, root)).fetchone()
+                       (uid, _members(conn, root))).fetchone()
     if row is None or row[0] is None:
         raise KeyError(uid)
     return row[0]
@@ -275,29 +282,32 @@ def _stored_message(row: Sequence[Any]) -> StoredMessage:
 
 def _page_sql(after: PageKey | None, limit: int, archived: bool, sources: tuple[str, ...],
               title: str | None) -> tuple[str, list[Any]]:
-    """The roots of one list page. The unpinned part walks idx_sessions_lineage_activity (its
-    WHERE must keep `lineage_root_id = id` verbatim for the partial index to apply) and seeks
-    past the key with a row-value comparison, so a later page costs its own size."""
-    where = "lineage_root_id = id AND hidden = 0 AND archived = ?"
+    """The roots of one list page: every conversation's root that passes the filters with its
+    activity (the freshest of its rows), every pinned one first, then the unpinned ones after the
+    key by a row-value comparison."""
+    where = "r.hidden = 0 AND r.archived = ?"
     shown = sources or HIDDEN_SOURCES
-    where += f" AND source {'IN' if sources else 'NOT IN'} ({', '.join('?' * len(shown))})"
+    where += f" AND r.source {'IN' if sources else 'NOT IN'} ({', '.join('?' * len(shown))})"
     filters: list[Any] = [archived, *shown]
     if title:
-        where += " AND title LIKE ? ESCAPE '\\'"
+        where += " AND r.title LIKE ? ESCAPE '\\'"
         filters.append("%" + title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-    order = "ORDER BY lineage_activity_at DESC, started_at DESC, id DESC"
+    roots = (f"WITH RECURSIVE {lineage.WALK}, listed(id, pinned, at, started_at) AS ("
+             f" SELECT r.id, r.pinned, MAX({lineage.freshest('m')}), r.started_at FROM lineage l"
+             f" JOIN sessions r ON r.id = l.root JOIN sessions m ON m.id = l.id WHERE {where} GROUP BY r.id) ")
+    order = "ORDER BY at DESC, started_at DESC, id DESC"
     if after is None:
         seek, key = "", []
     elif after.activity is None:
-        seek, key = " AND lineage_activity_at IS NULL AND (started_at, id) < (?, ?)", [after.started_at, after.id]
+        seek, key = " AND at IS NULL AND (started_at, id) < (?, ?)", [after.started_at, after.id]
     else:
-        seek = " AND (lineage_activity_at, started_at, id) < (?, ?, ?)"
+        seek = " AND (at, started_at, id) < (?, ?, ?)"
         key = [after.activity, after.started_at, after.id]
-    sql = f"SELECT * FROM (SELECT id, 0 FROM sessions WHERE {where} AND pinned = 0{seek} {order} LIMIT ?)"
+    sql = f"SELECT * FROM (SELECT id, 0 FROM listed WHERE pinned = 0{seek} {order} LIMIT ?)"
     if after is not None:
-        return sql, [*filters, *key, limit + 1]
-    pinned = f"SELECT * FROM (SELECT id, 0 FROM sessions WHERE {where} AND pinned = 1 {order})"
-    return f"{pinned} UNION ALL {sql}", [*filters, *filters, limit + 1]
+        return roots + sql, [*filters, *key, limit + 1]
+    pinned = f"SELECT * FROM (SELECT id, 0 FROM listed WHERE pinned = 1 {order})"
+    return f"{roots}{pinned} UNION ALL {sql}", [*filters, limit + 1]
 
 
 class Catalog:
@@ -350,10 +360,11 @@ class Catalog:
         def query(conn: sqlite3.Connection) -> tuple[list[StoredMessage], bool]:
             root = _root(conn, session_id)
             bound = _shown_id(conn, root, before) if before is not None else None
+            ids = _members(conn, root)
             rows = conn.execute(
                 f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.id IN ({_SHOWN}) AND (? IS NULL OR m.id < ?)"
                 " ORDER BY m.id DESC LIMIT ?",
-                (root, root, root, bound, bound, limit + 1)).fetchall()
+                (ids, ids, ids, bound, bound, limit + 1)).fetchall()
             return [_stored_message(row) for row in reversed(rows[:limit])], len(rows) > limit
 
         return self.db.read(query)
@@ -396,7 +407,7 @@ class Catalog:
         """The user messages the conversation holds."""
         return self.db.read(lambda conn: conn.execute(
             f"SELECT COUNT(*) FROM messages WHERE role = 'user' AND active = 1 AND session_id IN ({_LINEAGE})",
-            (_root(conn, session_id),)).fetchone()[0])
+            (_members(conn, _root(conn, session_id)),)).fetchone()[0])
 
     def auto_title(self, session_id: str, title: str, source: TitleSource) -> SessionRow | None:
         """Title the conversation at *source* authority (`derived` < `llm` < `user`), as `main`'s
@@ -427,11 +438,12 @@ class Catalog:
                 root = _root(conn, session_id)
             except KeyError:
                 return False
-            rows = conn.execute("SELECT id, parent_session_id FROM sessions WHERE lineage_root_id = ?",
-                                (root,)).fetchall()
-            ids = json.dumps([ident for ident, _ in rows])
+            ids = _members(conn, root)
+            rows = conn.execute("SELECT id, parent_session_id FROM sessions WHERE id IN (SELECT value FROM"
+                                " json_each(?))", (ids,)).fetchall()
             conn.execute("UPDATE sessions SET parent_session_id = NULL WHERE parent_session_id IN"
-                         " (SELECT value FROM json_each(?)) AND lineage_root_id IS NOT ?", (ids, root))
+                         " (SELECT value FROM json_each(?)) AND id NOT IN (SELECT value FROM json_each(?))",
+                         (ids, ids))
             # The ledger rows hold the delete-guard trigger shut; they belong to the conversation.
             for sql in ("DELETE FROM session_admissions WHERE target_session_id IN (SELECT value FROM json_each(?))",
                         "DELETE FROM worker_receipts WHERE execution_id IN (SELECT execution_id FROM worker_executions"
@@ -456,8 +468,7 @@ class Catalog:
             existing = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (new_id,)).fetchone()
             if existing is not None:
                 origin = _config(existing[0]).get("_branched_from")
-                lineage = {ident for (ident,) in conn.execute(_LINEAGE, (root,))}
-                if origin in lineage:
+                if origin in lineage.members(conn, root):
                     return _row(conn, _root(conn, new_id))
                 raise SessionExists(new_id)
             tip = _tip(conn, root)
@@ -469,7 +480,7 @@ class Catalog:
                 " SELECT ?, role, content, tool_call_id, tool_calls, tool_name, timestamp, finish_reason, reasoning,"
                 " reasoning_content, reasoning_details, lower(hex(randomblob(16))) FROM messages"
                 f" WHERE session_id IN ({_LINEAGE}) AND active = 1 AND _compressed_summary = 0"
-                " AND (? IS NULL OR id <= ?) ORDER BY id", (new_id, root, bound, bound)).rowcount
+                " AND (? IS NULL OR id <= ?) ORDER BY id", (new_id, _members(conn, root), bound, bound)).rowcount
             conn.execute(
                 "UPDATE sessions SET message_count = ?, tool_call_count = (SELECT COALESCE(SUM(CASE WHEN"
                 " json_valid(tool_calls) THEN json_array_length(tool_calls) ELSE 0 END), 0) FROM messages"
@@ -489,9 +500,10 @@ class Catalog:
 def _search(conn: sqlite3.Connection, table: str, match: str, limit: int, roles: tuple[str, ...]) -> list[SearchHit]:
     marks = ", ".join("?" * len(roles))
     rows = conn.execute(
-        f"SELECT m.message_uid, m.role, snippet({table}, -1, '>>>', '<<<', '...', 16), m.timestamp, s.lineage_root_id"
-        f" FROM {table} JOIN messages m ON m.id = {table}.rowid JOIN sessions s ON s.id = m.session_id"
-        f" JOIN sessions r ON r.id = s.lineage_root_id"
+        f"WITH RECURSIVE {lineage.WALK}"
+        f" SELECT m.message_uid, m.role, snippet({table}, -1, '>>>', '<<<', '...', 16), m.timestamp, l.root"
+        f" FROM {table} JOIN messages m ON m.id = {table}.rowid JOIN lineage l ON l.id = m.session_id"
+        f" JOIN sessions r ON r.id = l.root"
         f" WHERE {table} MATCH ? AND m.active = 1 AND m.role IN ({marks}) AND r.hidden = 0"
         " ORDER BY m.id DESC LIMIT ?", (match, *roles, limit)).fetchall()
     sessions = _rows_by_id(conn, {root for *_, root in rows})
@@ -520,8 +532,8 @@ def _config(raw: str | None) -> dict[str, Any]:
 
 
 def _insert_branch(conn: sqlite3.Connection, tip: str, new_id: str, title: str | None, now: float) -> None:
-    # `_branched_from` is what the lineage triggers read to keep a branch its own conversation
-    # even when its parent ended in compression.
+    # `_branched_from` keeps a branch its own conversation (`lineage.continues`) even when its
+    # parent ended in compression.
     config = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (tip,)).fetchone()[0]
     config = json.dumps({**_config(config), "_branched_from": tip})
     try:

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from hermes.store import lineage
 from hermes.tools.sessions._query import Query, is_cjk
 
 Sort = Literal["newest", "oldest"] | None
@@ -30,16 +31,15 @@ _ACTIVITY = ("COALESCE((SELECT MAX(v) FROM (SELECT {a}.last_activity_at AS v UNI
              " FROM messages x WHERE x.session_id = {a}.id)), {a}.started_at)")
 # The newest tip of each lineage among the most recently active rows, as the browse lists it.
 _BROWSE = f"""
-WITH cand AS (
-    SELECT DISTINCT COALESCE(s.lineage_root_id, s.id) AS root FROM sessions s
+WITH RECURSIVE {lineage.WALK}, cand AS (
+    SELECT DISTINCT l.root AS root FROM sessions s JOIN lineage l ON l.id = s.id
     WHERE s.archived = 0 AND s.hidden = 0 AND {_DELEGATE.format(a='s', key='_delegate_from')} IS NULL
       AND s.source NOT IN ({{marks}})
     ORDER BY COALESCE(s.last_activity_at, s.started_at) DESC, s.started_at DESC, s.id DESC LIMIT ?),
 tips AS (
     SELECT c.root, t.id, {_ACTIVITY.format(a='t')} AS activity FROM cand c
-    JOIN sessions t ON COALESCE(t.lineage_root_id, t.id) = c.root
-    WHERE NOT EXISTS (SELECT 1 FROM sessions k WHERE k.parent_session_id = t.id AND k.lineage_root_id = c.root
-                      AND k.id <> t.id)),
+    JOIN lineage tl ON tl.root = c.root JOIN sessions t ON t.id = tl.id
+    WHERE NOT EXISTS (SELECT 1 FROM sessions k WHERE k.parent_session_id = t.id AND {lineage.continues('k', 't')})),
 ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY root ORDER BY activity DESC, id DESC) AS n FROM tips)
 SELECT t.id, t.source, COALESCE(t.title, r.title), r.started_at, t.message_count, ranked.activity,
        (SELECT m.content FROM messages m WHERE m.session_id = t.id AND m.role = 'user' AND m.content IS NOT NULL
@@ -219,12 +219,9 @@ class Reader:
         return Meta(*rows[0]) if rows else None
 
     def lineage(self, session_id: str) -> list[str]:
-        """The compression lineage holding `session_id`, oldest first (the schema keeps each row's
-        lineage root); just the session itself when it is not part of one."""
-        rows = self._all("SELECT id FROM sessions WHERE lineage_root_id = (SELECT lineage_root_id FROM sessions"
-                         " WHERE id = ?) ORDER BY started_at, rowid", (session_id,))
-        ids = [r[0] for r in rows]
-        return ids if session_id in ids else [session_id]
+        """The compression lineage holding `session_id`, oldest first; just the session itself when
+        it is not part of one."""
+        return lineage.conversation(self.conn, session_id) or [session_id]
 
     def stored(self, message_id: int) -> Stored | None:
         rows = self._all(f"SELECT m.session_id, m.active, m.compacted, {_SUPERSEDED} FROM messages m WHERE m.id = ?",
