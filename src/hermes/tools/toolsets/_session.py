@@ -64,6 +64,8 @@ def configured(table: Table, config: Mapping[str, Any], platform: str, facts: Fa
 def selection(table: Table, config: Mapping[str, Any], platform: str, facts: Facts, *,
               enabled: tuple[str, ...] | None, disabled: tuple[str, ...], oneshot: bool) -> Selection:
     chosen = frozenset(enabled) if enabled is not None else configured(table, config, platform, facts)
+    if facts.kanban_worker and chosen is not None:  # a dispatcher-spawned worker always gets its card's tools
+        chosen = chosen | frozenset({"kanban"})
     names = [*disabled, *disabled_names(config)]
     names += [ts for ts, platforms in table.session_gated().items() if platform not in platforms]
     names += ONESHOT_DISABLED if oneshot else ()

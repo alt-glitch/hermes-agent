@@ -18,11 +18,7 @@ from hermes.tools.types import SurfaceContext, ToolSpec
 
 # Built-in tools this build has no row for yet; an unknown-tool answer still says a call to
 # one "does not exist in this session" rather than "does not exist".
-OTHER_BUILTIN_NAMES = frozenset((
-    "discord", "discord_admin", "kanban_attach", "kanban_attach_url", "kanban_attachments", "kanban_block",
-    "kanban_comment", "kanban_complete", "kanban_create", "kanban_heartbeat", "kanban_link", "kanban_list",
-    "kanban_request_changes", "kanban_request_review", "kanban_schedule", "kanban_show", "kanban_unblock",
-    "video_analyze", "video_generate"))
+OTHER_BUILTIN_NAMES = frozenset(("discord", "discord_admin", "video_analyze", "video_generate"))
 
 LEGACY_ALIASES: Mapping[str, str] = MappingProxyType({
     "todo": "todo_list", "cronjob": "cronjob_manage", "process": "process_manage"})

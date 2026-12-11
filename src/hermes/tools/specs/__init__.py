@@ -18,6 +18,7 @@ and the data-file readers. Nothing here imports a handler module.
     agent           clarify, cronjob_manage, delegate_task, memory, session_search, todo_list
     connections     manage_connections
     desktop         the desktop app's tools (desktop_ui, project, catalog, onboarding toolsets)
+    kanban          the board: a dispatcher-spawned worker's card and an orchestrator's fan-out
 """
 from hermes.tools.specs._common import FAMILIES, RenderContext, family_schemas, fragments
 

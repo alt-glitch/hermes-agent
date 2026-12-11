@@ -34,22 +34,27 @@ class Facts:
 
     xai_credentials: bool = False
     portable_mcp: frozenset[str] = frozenset()
+    kanban_worker: bool = False  # a dispatcher-spawned worker: `HERMES_KANBAN_TASK` set, not a delegated child
 
     @classmethod
     def read(cls, home: Path, environ: Mapping[str, str]) -> Facts:
-        """Offline: `XAI_API_KEY`, else an xAI login in the profile's `auth.json`."""
+        """Offline: `XAI_API_KEY`, else an xAI login in the profile's `auth.json`; and whether this is a kanban
+        worker."""
+        worker = bool((environ.get("HERMES_KANBAN_TASK") or "").strip()) and not (
+            environ.get("HERMES_DELEGATED_CHILD_CONTEXT") or ""
+        ).strip()
         if (environ.get("XAI_API_KEY") or "").strip():
-            return cls(xai_credentials=True)
+            return cls(xai_credentials=True, kanban_worker=worker)
         try:
             store = json.loads((home / "auth.json").read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
-            return cls()
+            return cls(kanban_worker=worker)
         if not isinstance(store, dict):
-            return cls()
+            return cls(kanban_worker=worker)
         state = (store.get("providers") or {}).get("xai-oauth")
         pool = (store.get("credential_pool") or {}).get("xai-oauth")
         states = [state, *(pool if isinstance(pool, list) else ())]
-        return cls(xai_credentials=any(_tokens(s) for s in states))
+        return cls(xai_credentials=any(_tokens(s) for s in states), kanban_worker=worker)
 
 
 NO_FACTS = Facts()
