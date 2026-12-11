@@ -50,6 +50,14 @@ const route: fc.Arbitrary<Route> = fc.oneof(
 )
 
 describe('routes', () => {
+  test('counterexample: a session named like a page keeps its long form and stays a session', () => {
+    for (const hash of ['#/sessions/settings', '#/sessions/new', '#/sessions/sessions', '#/sessions/cron']) {
+      const parsed = parseRoute(hash)
+      expect(parsed.kind).toBe('session')
+      expect(parseRoute(`#${formatRoute(parsed)}`)).toEqual(parsed)
+    }
+  })
+
   test('a route the app makes comes back from its location unchanged', () => {
     holds(
       fc.property(route, r => {

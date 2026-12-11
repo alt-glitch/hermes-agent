@@ -96,7 +96,11 @@ export const formatRoute = (route: Route): string => {
       return query === '' ? `/${route.page}` : `/${route.page}?${query}`
     }
     case 'session': {
-      const base = `/${encodeURIComponent(route.session)}`
+      // A session named like a page (`settings`) or `new` keeps the long form, or it would print
+      // as that page and come back as one (T22: found by the any-hash property, `/sessions/settings`).
+      const id = encodeURIComponent(route.session)
+      const named = isPage(route.session) || route.session === 'new' || route.session === 'sessions'
+      const base = named ? `/sessions/${id}` : `/${id}`
       const owner = route.owner
       if (owner === null) return base
       if (owner.connection !== 'local')
