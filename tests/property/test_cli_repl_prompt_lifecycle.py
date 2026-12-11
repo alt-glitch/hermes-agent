@@ -7,9 +7,10 @@ Each example runs one real turn: a `Session` against the scripted provider (real
 `state.db`) whose model asks one to three `clarify` questions in one response, the REPL's `Host`
 (the turn-state machine) and `Prompts` (what the screen shows) fed the turn's events as the chat's
 pump feeds them, and a generated sequence of what the user does while a question is shown: answer
-it, stop the turn, or let its deadline pass (the prompts' clock is the test's). The counterexample
-kept as an `@example` is the class's "demote unanswered cards on Stop" (e4dac8415f): two questions
-open and Ctrl+C.
+it, press Ctrl+C (the question is withdrawn, then the turn stopped), stop the turn (`/stop`: the
+agent cancels it), or let its deadline pass (the prompts' clock is the test's). The counterexamples
+kept as `@example`s are the class's "demote unanswered cards on Stop" (e4dac8415f): two questions
+asked and the turn stopped, both ways.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from hermes.cli.repl.skins import load
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
 
-ACTIONS = st.lists(st.sampled_from(("answer", "interrupt", "expire")), max_size=5)
+ACTIONS = st.lists(st.sampled_from(("answer", "ctrl-c", "interrupt", "expire")), max_size=5)
 
 
 def clarify(n: int) -> dict:
@@ -104,8 +105,11 @@ class Turn:
             self.now += 100_000
             prompts.modals.tick()
             self.settled.add(shown)
-        elif host.state is not TurnState.STOPPING:
+        elif host.state is not TurnState.STOPPING:   # Ctrl+C closes the question first; /stop does not
             self.interrupted_open |= set(host.questions) - self.settled
+            if action == "ctrl-c":
+                prompts.modals.withdraw()
+                self.settled |= self.interrupted_open
             host.interrupt()
 
     def check(self, host: Host, prompts: Prompts) -> None:
@@ -120,6 +124,7 @@ class Turn:
 @settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(asks=st.integers(1, 3), actions=ACTIONS)
 @example(asks=2, actions=["interrupt"])
+@example(asks=2, actions=["ctrl-c"])
 def test_each_question_is_shown_while_open_and_closed_exactly_once(tmp_path_factory, asks: int,
                                                                   actions: list[str]) -> None:
     Turn(tmp_path_factory.mktemp("turn"), asks).run(actions)

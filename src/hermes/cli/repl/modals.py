@@ -98,7 +98,7 @@ class Revealed:
 
 @dataclass(frozen=True, slots=True)
 class Unanswered:
-    outcome: str                       # an `Outcome` value: "timed_out" | "undelivered"
+    outcome: str                       # an `Outcome` value: "timed_out" | "cancelled" | "undelivered"
     notice: str
 
 
@@ -749,6 +749,16 @@ class Modals:
             return self._finish(Answered(dict(state.answers), expired=True))
         return self._finish(Unanswered("timed_out", f"the user did not answer within {waited}s"))
 
+    def withdraw(self) -> list[str]:
+        """Close every waiting question as cancelled (Ctrl+C stops the turn they belong to), as
+        `main` closes its open prompt before it stops the turn; the lines to print."""
+        lines: list[str] = []
+        while self._queue:
+            entry = self._queue.popleft()
+            entry.question.answer(self._reply(Unanswered("cancelled", "")))
+            lines += self._cancelled(entry.state)
+        return lines
+
     def clear(self) -> None:
         """Forget every question (the turn ended; the agent has closed them all)."""
         self._queue.clear()
@@ -786,8 +796,8 @@ class Modals:
         if not self._summaries:
             return []
         detail, outcome = (_squash(text) for text in (detail, outcome))
-        return [self.strings("cli.session.persist_prompt_summary", icon=icon, label=label, detail=detail,
-                             outcome=outcome)]
+        return ["\n" + self.strings("cli.session.persist_prompt_summary", icon=icon, label=label, detail=detail,
+                                    outcome=outcome)]
 
     def _locked(self, before: State, after: State | Finished) -> list[str]:
         """The summary of a clarify answer just locked (each lock, as `main` prints them)."""
@@ -815,7 +825,7 @@ class Modals:
         if isinstance(state, ClarifyState):
             if isinstance(finished, Answered) and not finished.expired:
                 return []
-            return [t("cli.clarify.timed_out_locked_answers", timeout=int(self.timeouts.clarify or 0))]
+            return ["\n" + t("cli.clarify.timed_out_locked_answers", timeout=int(self.timeouts.clarify or 0))]
         if isinstance(finished, Revealed):
             return [] if finished.value else ["  ⏭ Secret entry skipped"]
         return ["  ⏱ Timeout — secret capture cancelled"]

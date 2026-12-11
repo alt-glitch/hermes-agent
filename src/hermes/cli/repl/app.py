@@ -11,18 +11,18 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hermes.cli.repl import chrome, markdown
 from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
+from hermes.cli.repl.launch import new_session_id
 from hermes.cli.repl.paste import Pastes, expand, normalize
 from hermes.cli.repl.prompts import Prompts
 from hermes.cli.repl.settings import Settings
+from hermes.cli.repl.titling import Titler
 from hermes.cli.repl.toolrows import Tally, rows
 from hermes.slash.reply import Confirm, Effect, Reply
 
@@ -52,6 +52,9 @@ class _Turn:
     anchor: int | None = None                               # tokens of the turn's first model call
     asked: float = 0.0                                      # when the current model call was sent
     redirected: list[str] = field(default_factory=list)     # text that interrupted this turn
+    text: str = ""                                          # what the user sent
+    titled: bool = False                                    # its conversation was offered a title
+    stopped_in_tool: bool = False                           # Ctrl+C came while a tool ran, not a model call
 
 
 @dataclass
@@ -87,6 +90,7 @@ class Repl:
         self._turn = _Turn(started=clock())
         self._meter = _Meter()
         self.prompts = Prompts(self.strings, self.view.skin, conversation.config, clock=clock)
+        self.titler = Titler(conversation.home.path)
         self._gap = False           # a closing rule owes a blank row to whatever prints next
         self._last_ctrl_c = 0.0
         self._window: int | None = None
@@ -112,7 +116,7 @@ class Repl:
             self._adopt(session)
         else:
             self.conversation.seed_skills()
-        self.session_id = session.id if session else f"{datetime.now():%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
+        self.session_id = session.id if session else new_session_id()
         if room := self.view.make_room():
             self.view.write(room)
         model = session.route.model if session else self.conversation.model
@@ -175,7 +179,7 @@ class Repl:
         line = self.conversation.resumed_line()
         if line is not None:
             self.view.write(line.styled)
-        entries, skipped = recap_entries(session.transcript.messages, self.conversation.config)
+        entries, skipped = self.view.recap_entries(session.transcript.messages, self.conversation.config)
         if entries:
             self.view.write(self.view.recap(entries, skipped))
 
@@ -191,7 +195,7 @@ class Repl:
             return
         session = host.session
         session.close()
-        title = self.view.session_title(self.conversation.home, session.id)
+        title = self.view.session_title(self.conversation.home, session.id, fresh=True)
         self.view.write(self.view.clear_terminal() + self.view.exit_summary(
             session.id, host.stats(), self.conversation.elapsed(), self.conversation.profile_flag, title))
 
@@ -258,11 +262,11 @@ class Repl:
         hint = ConditionalContainer(Window(FormattedTextControl(self.prompts.hint), height=1), filter=shown)
         self.answer_box = Window(FormattedTextControl(self.prompts.modals.composer, focusable=True, show_cursor=True),
                                  height=1, dont_extend_height=True)
-        composer = HSplit([ConditionalContainer(self.input, filter=~asking),
-                           ConditionalContainer(self.answer_box, filter=asking)])
+        composer = [ConditionalContainer(self.input, filter=~asking),
+                    ConditionalContainer(self.answer_box, filter=asking)]
         if self.view.classic:
-            return HSplit([panel, hint, dock, status, Window(char="─", height=1, style=rule), composer, bottom, menu])
-        return HSplit([panel, hint, dock, top, composer, bottom, menu, status])
+            return HSplit([panel, hint, dock, status, Window(char="─", height=1, style=rule), *composer, bottom, menu])
+        return HSplit([panel, hint, dock, top, *composer, bottom, menu, status])
 
     def _bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], Any]]:
         """The key table: Enter sends, Alt+Enter and Ctrl+J add a line, Tab queues while a turn runs,
@@ -341,7 +345,7 @@ class Repl:
             prompt_seconds=prompt, idle_seconds=None if busy or meter.answered_at is None else now - meter.answered_at,
             context_tokens=meter.context, context_length=self._context_length(), estimated=meter.estimated,
             latency=latency, velocity=velocity, cwd=str(Path.cwd()), title=title or "",
-            activity=self.strings("cli.modern.working"), classic=self.view.classic)
+            activity=self.strings("cli.modern.working"), classic=self.view.classic, prompting=self.prompts.shown)
 
     def _context_length(self) -> int:
         if self._window is None:
@@ -399,9 +403,15 @@ class Repl:
         if self.prompts.confirming is not None:
             self._close_confirm(event, self.prompts.cancel())
             return
-        if self.prompts.asking:
-            event.app.current_buffer.reset()
         host = self.host
+        if self.prompts.asking and host is not None:   # main closes the question, then stops the turn quietly
+            event.app.current_buffer.reset()
+            for line in self.prompts.modals.withdraw():
+                self.view.write(self.view.prompt_line(line))
+            self._turn.stopped_in_tool = True
+            host.interrupt()
+            self._sync_focus()
+            return
         now = self._clock()
         if host is not None and host.busy and not event.current_buffer.text:
             if now - self._last_ctrl_c < _FORCE_EXIT_WINDOW:
@@ -411,6 +421,7 @@ class Repl:
                 return
             self._last_ctrl_c = now
             self.view.write(self.view.interrupting(again=True))
+            self._turn.stopped_in_tool = bool(self._turn.calls)
             host.interrupt()
             return
         if event.current_buffer.text:
@@ -421,7 +432,7 @@ class Repl:
     def _on_modal_key(self, event: KeyPressEvent) -> None:
         """A key for the question on screen; the summary lines it leaves are printed."""
         for line in self.prompts.modals.key(event.key_sequence[0].key, event.data):
-            self.view.write(line)
+            self.view.write(self.view.prompt_line(line))
         self._sync_focus()
 
     def _close_confirm(self, event: KeyPressEvent, chosen: tuple[Confirm, str | None] | None) -> None:
@@ -489,7 +500,7 @@ class Repl:
         self.view.write(self.view.user_echo(full))
         self._gap = not self.view.classic
         now = self._clock()
-        self._turn = _Turn(started=now, asked=now)
+        self._turn = _Turn(started=now, asked=now, text=full)
         self._meter.prompt_started = now
         host.submit(full)
         self._invalidate()
@@ -557,9 +568,11 @@ class Repl:
         self.conversation.target = Resolved(Target.FOUND, session_id)
         self.host = Host(self.conversation.open(ask=_on_screen), clock=self._clock)
         self.session_id = self.host.session.id
-        self._meter = _Meter()
-        if (line := self.conversation.resumed_line()) is not None:
-            self.view.write(line.styled)
+        self._meter = self._fresh_meter()
+        entries, skipped = self.view.recap_entries(self.host.session.transcript.messages,
+                                                    self.conversation.config)
+        if entries:   # the reply said which session it is; main recaps it under that line
+            self.view.write(self.view.recap(entries, skipped))
 
     def _new_session(self, title: str, *, clear: bool) -> None:
         """Start over (`/new`, `/clear`); the reply already said so, and *title* waits as the pending
@@ -572,11 +585,23 @@ class Repl:
             host.interrupt()
         host.session.close()
         self.conversation.target = Resolved(Target.NEW)
-        self.host = Host(self.conversation.open(ask=_on_screen), clock=self._clock)
-        self.session_id = self.host.session.id
-        self._meter = _Meter()
+        self._meter = self._fresh_meter()
+        self._open_behind()
         if clear and self.app is not None:
             self.app.renderer.clear()
+
+    def _fresh_meter(self) -> _Meter:
+        """The status line for a conversation switched to: main counts its context from zero (not
+        unknown) and keeps the clocks of the last answer."""
+        return _Meter(context=0, prompt_seconds=self._meter.prompt_seconds, answered_at=self._meter.answered_at)
+
+    def _open_behind(self) -> None:
+        """Open a new conversation on the opener thread, as at start-up: the screen answers at once
+        and the next message waits for the session (`_ready`)."""
+        self.host, self._opened, self._open_error = None, None, ""
+        self.session_id = new_session_id()
+        self._opener = threading.Thread(target=self._open, name="hermes-open", daemon=True)
+        self._opener.start()
 
     # -- events -----------------------------------------------------------------------------------
 
@@ -602,7 +627,7 @@ class Repl:
         """Time out the question or confirmation on screen once its deadline passes."""
         lines = self.prompts.modals.tick()
         for line in lines:
-            self.view.write(line)
+            self.view.write(self.view.prompt_line(line))
         if lines:
             self._sync_focus()
         if (confirm := self.prompts.expired()) is not None:
@@ -644,7 +669,7 @@ class Repl:
             if isinstance(event, QuestionOpened):
                 self._close_answer()
             for line in self.prompts.on_event(event):
-                self.view.write(line)
+                self.view.write(self.view.prompt_line(line))
             self._sync_focus()
         elif isinstance(event, TextDelta):
             self._stream_text(event.text)
@@ -657,6 +682,9 @@ class Repl:
             self._usage(event)
         elif isinstance(event, RowStored):
             turn.rows.append(event.row)
+            if not turn.titled and self.host is not None:   # the conversation's row exists now
+                turn.titled = True
+                self.titler.started(self.host.session.id, turn.text)
         elif isinstance(event, TurnEnded):
             self.prompts.on_event(event)
             self._sync_focus()
@@ -718,7 +746,7 @@ class Repl:
         if result.reason is EndReason.ANSWER and turn.stream is None and result.text:
             self._stream_text(result.text + "\n")
         self._close_answer()
-        if result.reason is EndReason.INTERRUPTED and not turn.calls:
+        if result.reason is EndReason.INTERRUPTED and not turn.calls and not turn.stopped_in_tool:
             self.view.write(self.view.interrupted_call())
         elif result.reason not in (EndReason.ANSWER, EndReason.INTERRUPTED) and result.error:
             self.view.write(self.view.error_line(result.error))
@@ -729,24 +757,19 @@ class Repl:
         meter.prompt_seconds = now - (meter.prompt_started or turn.started)
         meter.answered_at = now
         self._store_pending_title()
+        if result.reason is EndReason.ANSWER and self.host is not None and turn.text:
+            self.titler.answered(self.host.session, turn.text)
 
     def _store_pending_title(self) -> None:
         """A title named before the first message (`/title`) is stored once the conversation has a row."""
         title = self.settings.get("pending_title")
-        host = self.host
-        if not title or host is None:
+        if not title or self.host is None:
             return
-        from hermes.store.sessions import SessionStore, TitleRefused, open_state
-
-        db = open_state(self.conversation.home.path)
-        try:
-            if SessionStore(db).rename(host.session.id, str(title)):
-                self.settings.set("pending_title", None)
-        except TitleRefused as refused:
+        stored, refused = self.titler.rename(self.host.session.id, str(title))
+        if stored or refused:
             self.settings.set("pending_title", None)
-            self.view.write(self.view.error_line(str(refused)))
-        finally:
-            db.close()
+        if refused:
+            self.view.write(self.view.error_line(refused))
 
     def _account(self, turn: _Turn) -> None:
         """The context the next request will carry: the turn's first count plus a rough estimate of
@@ -784,34 +807,6 @@ def _failed(name: str, content: str) -> bool:
     from hermes.cli.repl.toolrows import failure
 
     return failure(name, content, False, lambda key, **_: key) is not None
-
-
-def recap_entries(messages: Any, config: Mapping[str, Any]) -> tuple[list[tuple[str, str]], int]:
-    """The resumed conversation as `(role, text)` rows for the recap panel (system and tool rows
-    skipped, long texts cut per `display.resume_*`), and how many earlier rows were left out."""
-    display = config.get("display")
-    display = display if isinstance(display, Mapping) else {}
-    user_cap = int(display.get("resume_max_user_chars", 300))
-    answer_cap = int(display.get("resume_max_assistant_chars", 200))
-    answer_lines = int(display.get("resume_max_assistant_lines", 3))
-    entries: list[tuple[str, str]] = []
-    last: tuple[int, str] | None = None
-    for row in messages:
-        role, content = row.get("role"), row.get("content")
-        text = content if isinstance(content, str) else "".join(
-            part.get("text", "") for part in content or [] if isinstance(part, Mapping))
-        if role == "user":
-            entries.append(("user", text[:user_cap] + "..." if len(text) > user_cap else text))
-        elif role == "assistant" and text.strip():
-            full = text.strip()
-            lines = full.splitlines()
-            shown = full if len(lines) <= answer_lines else "\n".join(lines[:answer_lines]) + " ..."
-            entries.append(("assistant", shown[:answer_cap] + "..." if len(shown) > answer_cap else shown))
-            last = (len(entries) - 1, full)
-    if last is not None:
-        entries[last[0]] = ("assistant", last[1])
-    skipped = max(0, len(entries) - int(display.get("resume_exchanges", 10)) * 2)
-    return entries[skipped:], skipped
 
 
 def run(conversation: Conversation, launch: Launch) -> int:

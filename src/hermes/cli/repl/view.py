@@ -192,6 +192,10 @@ class View:
     def force_exiting(self) -> str:
         return "\n" + self.strings("cli.tui.force_exiting")
 
+    def prompt_line(self, line: str) -> str:
+        """What a closed question leaves in the scrollback (`main` prints it dim)."""
+        return self._style(DIM, line)
+
     def interrupted_call(self) -> str:
         return "⚡ Interrupted during API call."
 
@@ -270,6 +274,34 @@ class View:
         title_part = f' "{title}"' if title else ""
         return self._fg("ui_accent", f"{label} {self._style(BOLD, session_id)}{title_part} {counts}")
 
+    @staticmethod
+    def recap_entries(messages: Any, config: Mapping[str, Any]) -> tuple[list[tuple[str, str]], int]:
+        """The resumed conversation as `(role, text)` rows for the recap panel (system and tool rows
+        skipped, long texts cut per `display.resume_*`), and how many earlier rows were left out."""
+        display = config.get("display")
+        display = display if isinstance(display, Mapping) else {}
+        user_cap = int(display.get("resume_max_user_chars", 300))
+        answer_cap = int(display.get("resume_max_assistant_chars", 200))
+        answer_lines = int(display.get("resume_max_assistant_lines", 3))
+        entries: list[tuple[str, str]] = []
+        last: tuple[int, str] | None = None
+        for row in messages:
+            role, content = row.get("role"), row.get("content")
+            text = content if isinstance(content, str) else "".join(
+                part.get("text", "") for part in content or [] if isinstance(part, Mapping))
+            if role == "user":
+                entries.append(("user", text[:user_cap] + "..." if len(text) > user_cap else text))
+            elif role == "assistant" and text.strip():
+                full = text.strip()
+                lines = full.splitlines()
+                shown = full if len(lines) <= answer_lines else "\n".join(lines[:answer_lines]) + " ..."
+                entries.append(("assistant", shown[:answer_cap] + "..." if len(shown) > answer_cap else shown))
+                last = (len(entries) - 1, full)
+        if last is not None:
+            entries[last[0]] = ("assistant", last[1])
+        skipped = max(0, len(entries) - int(display.get("resume_exchanges", 10)) * 2)
+        return entries[skipped:], skipped
+
     def recap(self, entries: Sequence[tuple[str, str]], skipped: int) -> str:
         """The `Previous Conversation` panel shown on resume: `● You:` / `◆ Hermes:` rows, dim, the last
         answer in full."""
@@ -339,11 +371,12 @@ class View:
                        tool_calls=stats.tool_calls))
         return "\n".join(lines)
 
-    def session_title(self, home: Home, session_id: str) -> str | None:
-        """The stored title, re-read at most every 1.5 s (the chrome asks on every frame)."""
+    def session_title(self, home: Home, session_id: str, *, fresh: bool = False) -> str | None:
+        """The stored title, re-read at most every 1.5 s (the chrome asks on every frame) unless
+        *fresh* (the exit summary)."""
         cached = self._titles.get(session_id)
         now = time.monotonic()
-        if cached and now - cached[0] < 1.5:
+        if cached and now - cached[0] < 1.5 and not fresh:
             return cached[1]
         title = None
         try:

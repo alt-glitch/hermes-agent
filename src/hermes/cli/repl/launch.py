@@ -69,6 +69,14 @@ class Options:
         return SessionOptions(**asdict(self))
 
 
+def new_session_id() -> str:
+    """A new conversation's id in main's format: `local-` and 64 hex digits (main derives them
+    from its gateway's identities; nothing reads that derivation back)."""
+    import secrets
+
+    return "local-" + secrets.token_hex(32)
+
+
 def parse(ctx: Context) -> Launch:
     args = ctx.args
     other = next((flag for dest, flag in _OTHER_LAUNCH.items() if getattr(args, dest, None)), None)

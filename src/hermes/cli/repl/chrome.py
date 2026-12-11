@@ -40,6 +40,7 @@ class Snapshot:
     title: str = ""
     activity: str = ""                 # what the spinner says
     classic: bool = False
+    prompting: bool = False            # a question or confirmation owns the composer: no key hints
 
 
 def compact_duration(seconds: float) -> str:
@@ -151,6 +152,8 @@ def segments(snap: Snapshot, t: Strings) -> list[Fragments]:
 
 
 def _hints(snap: Snapshot, t: Strings) -> list[tuple[str, str]]:
+    if snap.prompting:
+        return []
     if snap.busy:
         enter = snap.busy_mode if snap.busy_mode in ("steer", "queue") else "interrupt"
         pairs = [("enter", t(f"cli.modern.hint_{enter}"))]
