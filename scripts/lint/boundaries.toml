@@ -37,8 +37,11 @@ owner = "model"
 layer = 2
 owner = "tools"
 
+# ARCHITECTURE.md: plugins "sit beside layer 2 to 4": the host binds plugins into the surfaces (CLI commands,
+# gateway platforms, RPC methods, slash commands), so it imports up to layer 4, and layers 2 to 4 import it.
 [package."hermes.plugins"]
 layer = 2
+reaches = 4
 owner = "plugins"
 
 [package."hermes.agent"]

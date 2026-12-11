@@ -12,7 +12,8 @@ Two rules, read from the tree and from `boundaries.toml` beside this file:
    anything.
 2. **Layers.** `boundaries.toml` gives each top-level package a layer, from `ARCHITECTURE.md`.
    A package imports from its own layer or below, never above; within a layer, only along the
-   edges `boundaries.toml` lists.
+   edges `boundaries.toml` lists. A package that sits beside several layers (`hermes.plugins`, beside
+   2 to 4) says the highest it may import with `reaches`.
 
 Imports are every `import`, every `from ... import`, at any depth and under `TYPE_CHECKING`
 too, and every string that names a module the way the code loads it by name
@@ -34,7 +35,7 @@ import re
 import sys
 import tomllib
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -209,6 +210,7 @@ class Config:
     sideways: frozenset[tuple[str, str]]
     owners: dict[str, str]
     standalone: frozenset[str]
+    reaches: dict[str, int] = field(default_factory=dict)  # a package beside several layers: the highest it imports
 
     @property
     def components(self) -> frozenset[str]:
@@ -221,7 +223,8 @@ def load_config(path: Path = CONFIG) -> Config:
     owners = {name: spec.get("owner", "") for name, spec in data["package"].items()}
     sideways = frozenset((a, b) for a, targets in data.get("sideways", {}).items() for b in targets)
     standalone = frozenset(name for name, spec in data["package"].items() if spec.get("standalone"))
-    return Config(layers, sideways, owners, standalone)
+    reaches = {name: int(spec["reaches"]) for name, spec in data["package"].items() if "reaches" in spec}
+    return Config(layers, sideways, owners, standalone, reaches)
 
 
 def violations(root: Path = ROOT, config: Config | None = None) -> list[Violation]:
@@ -241,7 +244,7 @@ def violations(root: Path = ROOT, config: Config | None = None) -> list[Violatio
             shown = f"{edge.target}:{edge.attr}" if by_name else edge.target
             if (
                 source in config.standalone
-                or config.layers[owner] > config.layers[source]
+                or config.layers[owner] > config.reaches.get(source, config.layers[source])
                 or (config.layers[owner] == config.layers[source] and (source, owner) not in config.sideways)
             ):
                 v = Violation("layer", module.name, shown, module.path, edge.line)
