@@ -136,6 +136,11 @@ class Table:
         declared = self.toolsets.keys() | self.configurable_keys
         return frozenset(p.key for p in self.plugins if p.key not in declared)
 
+    def knows(self, platform: str) -> bool:
+        """A platform with default toolsets of its own: a built-in row, or a gateway platform whose
+        `hermes-<platform>` bundle is the core tools plus what its plugin registers."""
+        return platform in self.platforms or platform in self.gateway_platforms
+
     def default_toolset(self, platform: str) -> str:
         known = self.platforms.get(platform)
         return known.default_toolset if known is not None else f"hermes-{platform}"

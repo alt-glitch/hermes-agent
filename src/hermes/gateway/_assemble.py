@@ -126,11 +126,12 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
 
 
 def _platform_of(source: str) -> str | None:
-    """The platform a session from *source* runs as: itself, once the tool layer knows its default
-    toolsets (`hermes.tools.toolsets.Table.platforms`); until then the server's own."""
+    """The platform a session from *source* runs as: itself, when the tool layer knows its default
+    toolsets (`hermes.tools.toolsets.Table.knows`: every messaging platform `main` has); else the
+    server's own."""
     from hermes.tools.toolsets import Table
 
-    return source if source in Table.load().platforms else None
+    return source if Table.load().knows(source) else None
 
 
 def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, tree: Mapping[str, Any],
