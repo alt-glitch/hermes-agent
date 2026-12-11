@@ -5,6 +5,7 @@ not main's: the package rows are this build's own dependencies, the TLS rows its
 
 import os
 import sqlite3
+import ssl
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
+from hermes.core import tls
 
 if TYPE_CHECKING:
     from hermes.core.platform import Search
@@ -221,20 +223,23 @@ def _fstype(path: Path) -> str:
 
 
 def certificates(r: Report, f: Facts) -> None:
-    """This build's HTTP clients trust certifi's bundle (or OpenSSL's paths), never the OS store."""
-    import ssl
-
+    """The TLS policy is usable before the first HTTPS call: the OS store in force, a default context."""
     r.section("SSL / CA Certificates")
-    r.warn("TLS platform trust store unavailable",
-           "OpenSSL default trust paths are in use; certificates trusted only by the OS store (a corporate root) "
-           "will not verify")
+    platform_store = tls.install()
+    if not platform_store:
+        r.warn("TLS platform trust store unavailable",
+               "OpenSSL default trust paths are in use; certificates trusted only by the OS store (a corporate root) "
+               "will not verify")
     try:
         ssl.create_default_context()
     except Exception as error:
         r.fail("TLS default SSL context cannot be constructed", str(error),
                manual=REPAIR + "; if TLS still fails, repair Python through the installation owner.")
         return
-    r.ok("TLS default SSL context available (OpenSSL trust paths)")
+    if platform_store:
+        r.ok("TLS platform trust store configured; default SSL context available")
+    else:
+        r.ok("TLS default SSL context available (OpenSSL trust paths)")
 
 
 def required_packages(r: Report, f: Facts) -> None:

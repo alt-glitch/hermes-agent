@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("cryptography", reason="the google-chat extra is not installed")
+pytest.importorskip("google.auth", reason="the google-chat extra is not installed")
 sys.path.insert(0, str(Path(__file__).parent))
 from google_chat_standin import PUSHER, StandIn, chat_event
 from platform_world import HERMES, World, fake_provider, free_port, log_says, user_texts

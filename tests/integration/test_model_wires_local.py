@@ -193,7 +193,7 @@ def assert_signed_as_sent(sent: dict[str, Any]) -> None:
     from hermes.model.aws_auth import Credentials, sign
 
     headers = {k: v for k, v in sent["headers"].items() if k.lower() not in ("authorization", "content-length",
-                                                                           "accept-encoding")}
+                                                                           "accept-encoding", "accept")}
     when = datetime.datetime.strptime(sent["headers"]["X-Amz-Date"], "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.UTC)
     key = Credentials(AWS_KEYS["AWS_ACCESS_KEY_ID"], AWS_KEYS["AWS_SECRET_ACCESS_KEY"], "session-token")
     again = sign("POST", sent["path"], headers, sent["raw"], key, "us-east-1", "bedrock", when)

@@ -1,21 +1,33 @@
 """How a tool call looks in the editor: its kind, its title, what its card shows while it runs and
 after it finishes, and the plan panel a `todo` result fills.
 
-Each function returns the `update` object of one `session/update` notification (ACP's camelCase
-JSON). The kinds, titles and texts are what an editor showed for these tools before; how a
-finished card reads its result is `tool_results`.
+Each function returns the update of one `session/update` notification, as the SDK's schema types.
+The kinds, titles and texts are what an editor showed for these tools before; how a finished card
+reads its result is `tool_results`.
 """
 
 import json
 from pathlib import PurePath
 from typing import Any
 
+from acp.schema import (
+    AgentPlanUpdate,
+    ContentToolCallContent,
+    PlanEntry,
+    PlanEntryStatus,
+    TextContentBlock,
+    ToolCallLocation,
+    ToolCallProgress,
+    ToolCallStart,
+    ToolKind,
+)
+
 from hermes.rpc.acp import tool_results
 
 type Json = Any
 type Args = dict[str, Any]
 
-KINDS: dict[str, str] = {
+KINDS: dict[str, ToolKind] = {
     name: kind
     for kind, names in {
         "read": ("read_file", "skill_view", "skills_list", "browser_snapshot", "browser_vision", "browser_get_images",
@@ -47,10 +59,10 @@ _PRIMARY = {"terminal": "command", "web_search": "query", "web_extract": "urls",
             "vision_analyze": "question", "skill_view": "name", "skills_list": "category", "execute_code": "code",
             "delegate_task": "goal", "skill_manage": "name"}
 _FALLBACK_KEYS = ("query", "text", "command", "path", "name", "prompt", "code", "goal")
-_PLAN_STATUS = {"pending": "pending", "in_progress": "in_progress", "completed": "completed", "cancelled": "completed"}
+_PLAN_STATUS: dict[str, PlanEntryStatus] = {"pending": "pending", "in_progress": "in_progress", "completed": "completed", "cancelled": "completed"}
 
 
-def kind_of(name: str) -> str:
+def kind_of(name: str) -> ToolKind:
     return KINDS.get(name, "other")
 
 
@@ -63,51 +75,46 @@ def arguments_of(raw: str) -> Args:
     return value if isinstance(value, dict) else {}
 
 
-def text_content(text: str) -> dict[str, Json]:
-    return {"type": "content", "content": {"type": "text", "text": text}}
+def text_content(text: str) -> ContentToolCallContent:
+    return ContentToolCallContent(type="content", content=TextContentBlock(type="text", text=text))
 
 
-def started(call: str, name: str, args: Args) -> dict[str, Json]:
-    update: dict[str, Json] = {"sessionUpdate": "tool_call", "toolCallId": call, "title": title(name, args),
-                               "kind": kind_of(name)}
+def started(call: str, name: str, args: Args) -> ToolCallStart:
     body = _start_text(name, args)
-    if body is not None:
-        update["content"] = [text_content(body)]
-    update["locations"] = _locations(args)
-    if name not in POLISHED and name not in _STARTS and args:
-        update["rawInput"] = args
-    return update
+    return ToolCallStart(session_update="tool_call", tool_call_id=call, title=title(name, args), kind=kind_of(name),
+                         content=[text_content(body)] if body is not None else None, locations=_locations(args),
+                         raw_input=args if name not in POLISHED and name not in _STARTS and args else None)
 
 
-def finished(call: str, name: str, result: str | None, args: Args, *, is_error: bool) -> dict[str, Json]:
+def finished(call: str, name: str, result: str | None, args: Args, *, is_error: bool) -> ToolCallProgress:
     data, polished = _json(result), name in POLISHED
-    update: dict[str, Json] = {"sessionUpdate": "tool_call_update", "toolCallId": call, "kind": kind_of(name),
-                               "status": "failed" if is_error or tool_results.failed(result, data, name, polished=polished)
-                               else "completed"}
+    failed = is_error or tool_results.failed(result, data, name, polished=polished)
+    content: list[ContentToolCallContent] | None = None
     if name == "web_extract":
         errors = tool_results.web_extract_errors(data)
         if errors:
-            update["content"] = [text_content(errors)]
+            content = [text_content(errors)]
     else:
         text = tool_results.text(name, result, data, args, polished=polished)
-        update["content"] = [text_content(text if text else _truncate(result or ""))]
-    if name not in POLISHED and not isinstance(data, (dict, list)) and result is not None:
-        update["rawOutput"] = result
-    return update
+        content = [text_content(text if text else _truncate(result or ""))]
+    raw = result if name not in POLISHED and not isinstance(data, (dict, list)) and result is not None else None
+    return ToolCallProgress(session_update="tool_call_update", tool_call_id=call, kind=kind_of(name),
+                            status="failed" if failed else "completed", content=content, raw_output=raw)
 
 
-def progress(call: str, text: str) -> dict[str, Json]:
-    return {"sessionUpdate": "tool_call_update", "toolCallId": call, "status": "in_progress",
-            "content": [text_content(text)]}
+def progress(call: str, text: str) -> ToolCallProgress:
+    return ToolCallProgress(session_update="tool_call_update", tool_call_id=call, status="in_progress",
+                            content=[text_content(text)])
 
 
-def abandoned(call: str, name: str) -> dict[str, Json]:
+def abandoned(call: str, name: str) -> ToolCallProgress:
     """A call the turn ended without a result for (stopped, blocked, denied): its card must not spin."""
-    return {"sessionUpdate": "tool_call_update", "toolCallId": call, "kind": kind_of(name), "status": "failed",
-            "content": [text_content("This tool call ended without a result (blocked, denied, or interrupted).")]}
+    return ToolCallProgress(
+        session_update="tool_call_update", tool_call_id=call, kind=kind_of(name), status="failed",
+        content=[text_content("This tool call ended without a result (blocked, denied, or interrupted).")])
 
 
-def plan(result: str | None) -> dict[str, Json] | None:
+def plan(result: str | None) -> AgentPlanUpdate | None:
     """A `todo` result as the editor's native plan panel."""
     data = _json(result)
     if not isinstance(data, dict) or not isinstance(data.get("todos"), list):
@@ -117,9 +124,9 @@ def plan(result: str | None) -> dict[str, Json] | None:
         if not isinstance(item, dict) or not (content := str(item.get("content") or item.get("id") or "").strip()):
             continue
         status = str(item.get("status") or "pending").strip()
-        entries.append({"content": f"[cancelled] {content}" if status == "cancelled" else content,
-                        "priority": "medium", "status": _PLAN_STATUS.get(status, "pending")})
-    return {"sessionUpdate": "plan", "entries": entries}
+        entries.append(PlanEntry(content=f"[cancelled] {content}" if status == "cancelled" else content,
+                                 priority="medium", status=_PLAN_STATUS.get(status, "pending")))
+    return AgentPlanUpdate(session_update="plan", entries=entries)
 
 
 # Titles.
@@ -249,12 +256,12 @@ _STARTS = {
 _NO_START_CONTENT = frozenset({"read_file", "web_extract"})
 
 
-def _locations(args: Args) -> list[dict[str, Json]]:
+def _locations(args: Args) -> list[ToolCallLocation]:
     path = args.get("path")
     if not path:
         return []
     line = args.get("offset") or args.get("line")
-    return [{"path": path, "line": line} if line else {"path": path}]
+    return [ToolCallLocation(path=str(path), line=line if isinstance(line, int) and line else None)]
 
 
 # Small text helpers.

@@ -12,6 +12,19 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from acp.schema import (
+    AudioContentBlock,
+    BlobResourceContents,
+    EmbeddedResourceContentBlock,
+    ImageContentBlock,
+    ResourceContentBlock,
+    TextContentBlock,
+    TextResourceContents,
+)
+
+type Block = (TextContentBlock | ImageContentBlock | AudioContentBlock | ResourceContentBlock
+              | EmbeddedResourceContentBlock)
+
 MAX_RESOURCE_BYTES = 512 * 1024
 _TEXT_MIMES = frozenset({"application/json", "application/javascript", "application/typescript", "application/xml",
                          "application/x-yaml", "application/yaml", "application/toml", "application/sql"})
@@ -21,22 +34,18 @@ class Unsupported(ValueError):
     """A block this build cannot pass to the model."""
 
 
-def prompt_text(blocks: Any) -> str:
-    if not isinstance(blocks, list):
-        raise ValueError("prompt must be a list of content blocks")
+def prompt_text(blocks: list[Block]) -> str:
     parts: list[str] = []
     for block in blocks:
-        if not isinstance(block, dict):
-            continue
-        match block.get("type"):
-            case "text" if isinstance(block.get("text"), str) and block["text"]:
-                parts.append(block["text"])
-            case "resource_link":
+        match block:
+            case TextContentBlock(text=text) if text:
+                parts.append(text)
+            case ResourceContentBlock():
                 parts.extend(_linked(block))
-            case "resource":
-                parts.extend(_embedded(block.get("resource")))
-            case "image" | "audio":
-                raise Unsupported(f"{block['type']} prompts are not supported by this build yet")
+            case EmbeddedResourceContentBlock(resource=resource):
+                parts.append(_embedded(resource))
+            case ImageContentBlock() | AudioContentBlock():
+                raise Unsupported(f"{block.type} prompts are not supported by this build yet")
             case _:
                 pass
     return "\n".join(parts)
@@ -57,11 +66,11 @@ def _display_name(uri: str, name: str | None, title: str | None) -> str:
     return PurePosixPath(unquote(parsed.path if parsed.scheme else uri)).name or uri or "resource"
 
 
-def _linked(block: dict[str, Any]) -> list[str]:
-    uri = str(block.get("uri") or "").strip()
+def _linked(block: ResourceContentBlock) -> list[str]:
+    uri = block.uri.strip()
     if not uri:
         return []
-    name, title, mime = block.get("name"), block.get("title"), block.get("mimeType")
+    name, title, mime = block.name, block.title, block.mime_type
     path = _local_path(uri)
     if path is None:
         return [_attached(uri, "[Resource link only; Hermes cannot read non-file ACP resource URIs directly.]",
@@ -79,24 +88,20 @@ def _linked(block: dict[str, Any]) -> list[str]:
     return [_attached(uri, text, name, title, note)]
 
 
-def _embedded(resource: Any) -> list[str]:
-    if not isinstance(resource, dict):
-        return []
-    uri, mime = str(resource.get("uri") or ""), resource.get("mimeType")
-    if isinstance(resource.get("text"), str):
-        return [_attached(uri, resource["text"])]
-    if not isinstance(resource.get("blob"), str):
-        return []
+def _embedded(resource: TextResourceContents | BlobResourceContents) -> str:
+    uri, mime = resource.uri, resource.mime_type
+    if isinstance(resource, TextResourceContents):
+        return _attached(uri, resource.text)
     try:
-        data = base64.b64decode(resource["blob"], validate=True)
+        data = base64.b64decode(resource.blob, validate=True)
     except (binascii.Error, ValueError):
-        data = resource["blob"].encode("utf-8", "replace")
+        data = resource.blob.encode("utf-8", "replace")
     body = _decoded(data[:MAX_RESOURCE_BYTES], mime)
     if body is None:
         body = f"[Binary embedded file omitted: {len(data)} bytes, mime={mime or 'unknown'}]"
     elif len(data) > MAX_RESOURCE_BYTES:
         body += f"\n\n[Truncated to {MAX_RESOURCE_BYTES} of {len(data)} bytes]"
-    return [_attached(uri, body)]
+    return _attached(uri, body)
 
 
 def _decoded(data: bytes, mime: Any) -> str | None:

@@ -1,4 +1,4 @@
-"""Discord: the bot's Gateway WebSocket in, its REST API out, translated to the gateway's values.
+"""Discord: the bot's Gateway in, its REST API out, through discord.py (as `main`; the `discord` extra).
 
 Configured by `DISCORD_BOT_TOKEN` (or `discord.token`). Read from the `discord:` block (and its
 `extra`) or the profile's environment, the environment winning as in `main`: `require_mention`,
@@ -8,8 +8,8 @@ Configured by `DISCORD_BOT_TOKEN` (or `discord.token`). Read from the `discord:`
 `slash_commands`, `DISCORD_IGNORE_NO_MENTION`, `DISCORD_COMMAND_SYNC_POLICY`, `DISCORD_PROXY`,
 `HERMES_DISCORD_TEXT_BATCH_DELAY_SECONDS` (and `_SPLIT_`), and `api_url` (a local stand-in).
 
-In: `connect` asks REST for the Gateway URL (a rejected token is `Fatal`) and identifies, or
-resumes the last session so Discord replays what the bot missed with the same message ids.
+In: `connect` logs in (a rejected token is `Fatal`) and connects; discord.py resumes a dropped session,
+so Discord replays what the bot missed with the same message ids.
 MESSAGE_CREATE passes `main`'s gates (`policy`) and becomes an `Inbound`: a DM, a guild channel
 (`group`), or a thread whose chat id is the thread's. A top-level message that would open an
 auto-thread is keyed by the thread it opens: Discord gives a thread started from a message that
@@ -43,11 +43,10 @@ from hermes.gateway.platforms.discord.gateway_socket import (
     GUILD_MESSAGES,
     GUILDS,
     MESSAGE_CONTENT,
-    TOKEN_REJECTED,
     Socket,
 )
 from hermes.gateway.platforms.discord.policy import Policy, Route, Seen
-from hermes.gateway.platforms.discord.rest import API, Rest, refusal
+from hermes.gateway.platforms.discord.rest import API, Bot, Rest, refusal
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
 from hermes.gateway.types import (
     AdapterCaps,
@@ -109,16 +108,7 @@ class DiscordAdapter:
     # --- connection ------------------------------------------------------------------------------
 
     async def connect(self) -> Identity:
-        try:
-            reply = await self.rest.call("GET", "/gateway/bot")
-        except (NotSent, Lost) as error:
-            raise ConnectionError(f"Discord is unreachable: {error}") from None
-        if reply.status == 401:
-            raise Fatal(TOKEN_REJECTED.format(detail=str(refusal(reply))))
-        url = (reply.json() or {}).get("url") if reply.ok else None
-        if not url:
-            raise ConnectionError(f"Discord gave no gateway address: {refusal(reply)}")
-        await self.socket.open(str(url))
+        await self.socket.open()
         user = self.socket.ready.get("user") or {}
         self.me = Identity(str(user.get("id") or ""), user.get("username"))
         self.app_id = str((self.socket.ready.get("application") or {}).get("id") or self.me.id)
@@ -516,11 +506,12 @@ def create(settings: PlatformSettings, home: Home) -> DiscordAdapter:
     policy = Policy.read(settings.extra, settings.secrets)
     proxy = (settings.env("DISCORD_PROXY") or settings.env("HTTPS_PROXY") or settings.env("https_proxy")
              or settings.env("ALL_PROXY") or settings.env("all_proxy"))
-    rest = Rest(token, str(settings.extra.get("api_url") or API).rstrip("/"), proxy=proxy)
     intents = GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
     intents |= GUILD_MEMBERS if policy.members_intent else 0
-    socket = Socket(token, intents, proxy=proxy, members=policy.members_intent)
-    return DiscordAdapter(rest, socket, Chats(rest), Joined(home.path / "discord_threads.json"), policy)
+    bot = Bot(token, intents, str(settings.extra.get("api_url") or API).rstrip("/"), proxy=proxy)
+    rest = Rest(bot)
+    return DiscordAdapter(rest, Socket(bot, members=policy.members_intent), Chats(rest),
+                          Joined(home.path / "discord_threads.json"), policy)
 
 
 __all__ = ["DiscordAdapter", "create"]

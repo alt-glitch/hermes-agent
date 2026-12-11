@@ -5,8 +5,9 @@ Invariant: whatever a 429 or a 5xx from the Chat API carries in `Retry-After` (s
 [0, 3600] seconds, never an exception of its own; Chat usually names no wait, and then the send waits
 one second, as `main`'s own retry did first. Other refusals carry no wait; a 404 (the space is gone)
 marks the chat gone. `main` retried inside the adapter and read no
-header at all (`adapter.py:1284-1302`), so the `@example`s replay the values that broke other
-platforms' parsers (`bugclasses/gateway-delivery.md` GD-12).
+header at all (`adapter.py:1284-1302`); the wait is read from google-api-python-client's `HttpError`,
+so the `@example`s replay the values that broke other platforms' parsers (`bugclasses/gateway-delivery.md`
+GD-12).
 """
 
 import asyncio
@@ -23,11 +24,14 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+pytest.importorskip("google.auth", reason="the google-chat extra is not installed")
+import google.oauth2.credentials
+
 from hermes.gateway.platforms.google_chat import GoogleChatAdapter
-from hermes.gateway.platforms.google_chat.auth import Metadata, Tokens, UserTokens
-from hermes.gateway.platforms.google_chat.id_token import Certificates, Verifier
+from hermes.gateway.platforms.google_chat.auth import Tokens, UserTokens
+from hermes.gateway.platforms.google_chat.chat import Chat
+from hermes.gateway.platforms.google_chat.id_token import CertsRequest, Verifier
 from hermes.gateway.platforms.google_chat.inbound import ThreadCounts
-from hermes.gateway.platforms.http_client import Web
 from hermes.gateway.types import ChatRef, ChatType, Outbound, Outcome, ReplyTarget
 
 ANSWER: dict[str, Any] = {"status": 429, "header": ""}
@@ -36,9 +40,6 @@ ANSWER: dict[str, Any] = {"status": 429, "header": ""}
 class _Chat(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return
-
-    def do_GET(self) -> None:   # the metadata server's token
-        self.reply(200, {"access_token": "t", "expires_in": 3600}, "")
 
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -61,11 +62,11 @@ def adapter() -> Iterator[GoogleChatAdapter]:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
     home = Path(tempfile.mkdtemp(prefix="gchat-wait-"))
-    web = Web(timeout=5.0)
-    yield GoogleChatAdapter(web, Tokens(web, Metadata(url.removeprefix("http://"))), UserTokens(web, home),
+    bot = google.oauth2.credentials.Credentials(token="t")   # a token with no expiry: never refreshed
+    yield GoogleChatAdapter(Chat(url), Tokens(bot), UserTokens(home),
                             ThreadCounts(home / "counts.json"), home=home, subscription="projects/p/subscriptions/s",
-                            chat_url=url, pubsub_url=url, max_messages=1, thinking="…",
-                            verifier=Verifier(Certificates(web), audience="", emails=""))
+                            pubsub_url=url, max_messages=1, thinking="…",
+                            verifier=Verifier(CertsRequest(), audience="", emails=""))
     server.shutdown()
     server.server_close()
 

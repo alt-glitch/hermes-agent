@@ -15,6 +15,7 @@ import errno
 import http.client
 import json
 import logging
+import os
 import selectors
 import ssl
 import threading
@@ -25,6 +26,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
+from hermes.core import tls
 from hermes.tools.exec.spawn import Child, Stdin, read_some, spawn
 from hermes.tools.mcp.client.jsonrpc import Closed, Deliver, Fail, HttpRefused, parse_lines
 
@@ -136,16 +138,12 @@ class HttpOptions:
 
 
 def _tls(options: HttpOptions) -> ssl.SSLContext:
-    if options.ssl_verify is False:
-        context = ssl._create_unverified_context()
-    elif isinstance(options.ssl_verify, str):
-        context = ssl.create_default_context(cafile=options.ssl_verify)
-    else:
-        context = ssl.create_default_context()
-    if options.client_cert:
-        cert, *rest = options.client_cert
-        context.load_cert_chain(cert, rest[0] if rest else None, rest[1] if len(rest) > 1 else None)
-    return context
+    """`ssl_verify` as `main` reads it for an MCP server: False turns checks off, a path is that server's CA."""
+    verify = options.ssl_verify
+    if verify is False:
+        tls.insecure_warning(f"MCP server {options.url}")
+    return tls.context(os.environ, verify=verify is not False, ca_bundle=verify if isinstance(verify, str) else None,
+                       client_cert=options.client_cert)
 
 
 def _connect(url: str, options: HttpOptions, timeout: float) -> tuple[http.client.HTTPConnection, str]:

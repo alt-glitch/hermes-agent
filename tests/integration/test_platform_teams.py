@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("jwt", reason="the teams extra is not installed")
+pytest.importorskip("microsoft_teams.api", reason="the teams extra is not installed")
 sys.path.insert(0, str(Path(__file__).parent))
 from platform_world import World, free_port, log_says, user_texts
 from teams_standin import APP_ID, SECRET, TENANT, StandIn, activity, deliver
@@ -30,9 +30,11 @@ pytestmark = pytest.mark.platforms("posix")
 
 
 @pytest.fixture
-def world(tmp_path: Path) -> Iterator[tuple[World, StandIn]]:
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[World, StandIn]]:
     world, standin = World(tmp_path), StandIn()
     world.closers.append(standin.close)
+    for name, value in standin.proxy_env().items():   # msal reaches Azure AD (by its name) through the stand-in
+        monkeypatch.setenv(name, value)
     yield world, standin
     world.close()
 
@@ -43,7 +45,7 @@ def _start(world: World, standin: StandIn, steps: list[dict[str, Any]], *, secre
     env = {"TEAMS_CLIENT_ID": APP_ID, "TEAMS_CLIENT_SECRET": secret, "TEAMS_TENANT_ID": TENANT,
            "TEAMS_HOST": "127.0.0.1", "TEAMS_PORT": str(port), "TEAMS_ALLOWED_USERS": "aad-user-1"}
     config = (f"platforms:\n  teams:\n    home_channel: 'a:1personal'\n    extra:\n"
-              f"      botframework_url: {standin.url}\n      login_url: {standin.url}\n{extra}")
+              f"      botframework_url: {standin.url}\n{extra}")
     home, log = world.gateway(steps, config=config, env=env, strip=("TEAMS_",))
     return home, log, port
 
