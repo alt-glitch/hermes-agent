@@ -213,6 +213,10 @@ def test_a_retry_is_fired_once_and_spends_no_repeat(tmp_path: Path) -> None:
         fires = [f for s in two for f in s.tick(now)[0]]
         assert len(fires) == 1 and fires[0].execution.scheduled == at
         assert ledger.runs("a1b2c3d4e5f6") == 0
+        # It runs and succeeds: `repeat.completed` is still 0 and the job is not used up (`main`'s c84ef16384).
+        two[0].execute(fires[0], lambda *_: Outcome(Status.COMPLETED, None, "ok"), lambda *_: (Delivery.SUPPRESSED, ()))
+        stored = json.loads((tmp_path / "cron" / "jobs.json").read_text())["jobs"][0]
+        assert stored["repeat"]["completed"] == 0 and stored["enabled"] is True
     finally:
         ledger.close()
 
