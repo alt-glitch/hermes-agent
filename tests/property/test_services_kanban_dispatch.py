@@ -6,14 +6,20 @@ and the operator's kanban invariants (`formal/kanban_dispatch/README.md`): one o
 claim never honoured, no dependency cycle, a parent finishing promotes exactly its ready children.
 
 The test keeps its own record of every claim it was given (when it expires, whether it ended) and checks each
-holder's write against it: a write the record says is stale must be refused, a live one accepted. Broken
+holder's write against it: a write the record says is stale must be refused, a live one accepted. Claims come
+from two places: the store's claim directly (a CLI `kanban claim`, a second host) and the real `Dispatcher.tick`
+(renew, sweep, promote, claim and spawn through a fake process table whose spawns sometimes fail). Broken
 variants (a claim without the status check, no expiry check, no cycle check, promotion left to a later sweep)
-fail it: `_refs/tmp/services/kanban/broken/`.
+fail it: `_refs/tmp/services-kanban/broken/`.
 """
 
 from __future__ import annotations
 
+import contextlib
+import os
+import shutil
 import sqlite3
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,9 +27,12 @@ from hypothesis import HealthCheck, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
-from hermes.store.kanban import TaskStatus, open_board
-from hermes.store.kanban_workflow import ClaimLock, TaskId
-from hermes.store.kanban_writes import BoardWriter, Claim, ClaimLost, KanbanRefused, NewTask
+from hermes.core.ids import TaskId
+from hermes.core.units import EpochSeconds, epoch_seconds, seconds
+from hermes.services.kanban.dispatcher import Cap, Caps, Dispatcher, Worker
+from hermes.store.kanban import Task, TaskStatus, open_board
+from hermes.store.kanban_workflow import ClaimLock
+from hermes.store.kanban_writes import BoardWriter, Claim, ClaimLost, KanbanRefused
 
 TTL = 3
 AGENTS = ("a1", "a2", "a3")
@@ -36,11 +45,37 @@ class Held:
 
     claim: Claim
     agent: str
-    expires: int
+    expires: float
     ended: bool = False
 
     def live(self, now: int) -> bool:
         return not self.ended and now < self.expires
+
+
+class Fleet:
+    """The process table and spawner the real dispatcher drives: a worker is alive while its agent is."""
+
+    def __init__(self, board: Board) -> None:
+        self.board = board
+        self.agent_of: dict[int, str] = {}
+        self.failing = False
+
+    def alive(self, worker: Worker) -> bool:
+        return self.board.alive.get(self.agent_of.get(worker.pid, ""), False)
+
+    def stop(self, worker: Worker) -> None:
+        return None
+
+    def spawn(self, task: Task, claim: Claim) -> Worker:
+        if self.failing:
+            raise OSError("profile not found")
+        agent = task.assignee or ""
+        board = self.board
+        assert not any(h.claim.task == claim.task and h.live(board.now) for h in board.held), "claimed twice"
+        board.held.append(Held(claim, agent, claim.expires))
+        pid = 1000 + len(self.agent_of)
+        self.agent_of[pid] = agent
+        return Worker(pid)
 
 
 class Board(RuleBasedStateMachine):
@@ -50,8 +85,6 @@ class Board(RuleBasedStateMachine):
 
     @initialize(directory=st.integers(0, 10**9))
     def open(self, directory: int) -> None:
-        import tempfile
-
         self.tmp = Path(tempfile.mkdtemp(prefix=f"kanban-{directory}-"))
         path = self.tmp / "kanban.db"
         self.stores = [open_board(path) for _ in range(DISPATCHERS + len(AGENTS) + 1)]
@@ -63,6 +96,14 @@ class Board(RuleBasedStateMachine):
         self.tasks: list[TaskId] = []
         self.held: list[Held] = []
         self.alive = dict.fromkeys(AGENTS, True)
+        self.fleet = Fleet(self)
+        self.ticks = [
+            Dispatcher(store, writer, self.fleet, self.fleet, ClaimLock(f"host:d{n}"), seconds(TTL))
+            for n, (store, writer) in enumerate(zip(self.stores[1 : 1 + DISPATCHERS], self.dispatchers, strict=True))
+        ]
+
+    def at(self) -> EpochSeconds:
+        return epoch_seconds(self.now)
 
     def teardown(self) -> None:
         if self.tmp is None:
@@ -70,8 +111,6 @@ class Board(RuleBasedStateMachine):
         self.raw.close()
         for store in self.stores:
             store.close()
-        import shutil
-
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     # --- people -------------------------------------------------------------------------------------
@@ -79,21 +118,19 @@ class Board(RuleBasedStateMachine):
     @rule(parents=st.lists(st.integers(0, 20), max_size=2), assignee=st.sampled_from(AGENTS))
     def create(self, parents: list[int], assignee: str) -> None:
         chosen = tuple(dict.fromkeys(self.tasks[i % len(self.tasks)] for i in parents)) if self.tasks else ()
-        self.tasks.append(self.people.create(NewTask(title="t", assignee=assignee, parents=chosen), self.now))
+        self.tasks.append(self.people.create("t", self.at(), assignee=assignee, parents=chosen))
 
     @precondition(lambda self: len(self.tasks) >= 2)
     @rule(p=st.integers(0, 20), c=st.integers(0, 20))
     def link(self, p: int, c: int) -> None:
         parent, child = self.tasks[p % len(self.tasks)], self.tasks[c % len(self.tasks)]
-        try:
-            self.people.link(parent, child, self.now)
-        except KanbanRefused:
-            pass
+        with contextlib.suppress(KanbanRefused):
+            self.people.link(parent, child, self.at())
 
     @precondition(lambda self: self.tasks)
     @rule(p=st.integers(0, 20), c=st.integers(0, 20))
     def unlink(self, p: int, c: int) -> None:
-        self.people.unlink(self.tasks[p % len(self.tasks)], self.tasks[c % len(self.tasks)], self.now)
+        self.people.unlink(self.tasks[p % len(self.tasks)], self.tasks[c % len(self.tasks)], self.at())
 
     @precondition(lambda self: self.tasks)
     @rule(i=st.integers(0, 20), verb=st.sampled_from(["unblock", "reclaim", "approve", "archive", "todo", "ready"]))
@@ -102,15 +139,15 @@ class Board(RuleBasedStateMachine):
         try:
             match verb:
                 case "unblock":
-                    self.people.unblock(task, self.now)
+                    self.people.unblock(task, self.at())
                 case "reclaim":
-                    self.people.reclaim(task, None, self.now)
+                    self.people.reclaim(task, None, self.at())
                 case "approve":
-                    self.people.approve(task, "ok", None, self.now)
+                    self.people.approve(task, "ok", None, self.at())
                 case "archive":
-                    self.people.archive(task, self.now)
+                    self.people.archive(task, self.at())
                 case _:
-                    self.people.move_by_hand(task, TaskStatus(verb), self.now)
+                    self.people.move_by_hand(task, TaskStatus(verb), self.at())
         except KanbanRefused:
             return
         self._ended(task)
@@ -121,7 +158,7 @@ class Board(RuleBasedStateMachine):
     @rule(d=st.integers(0, DISPATCHERS - 1), i=st.integers(0, 20), agent=st.sampled_from(AGENTS))
     def claim(self, d: int, i: int, agent: str) -> None:
         task = self.tasks[i % len(self.tasks)]
-        claim = self.dispatchers[d].claim(task, ClaimLock(f"host:{agent}"), self.now, TTL)
+        claim = self.dispatchers[d].claim(task, ClaimLock(f"host:{agent}"), self.at(), seconds(TTL))
         if claim is not None:
             assert not any(h.claim.task == task and h.live(self.now) for h in self.held), "claimed twice"
             self.held.append(Held(claim, agent, claim.expires))
@@ -131,10 +168,22 @@ class Board(RuleBasedStateMachine):
         """Renew the claims of workers seen alive, then expire what is past its time."""
         for held in self.held:
             if self.alive[held.agent] and held.live(self.now):
-                renewed = self.dispatchers[d].renew(held.claim, self.now, TTL)
+                renewed = self.dispatchers[d].renew(held.claim, self.at(), seconds(TTL))
                 assert renewed is not None, "a live claim was not renewed"
                 held.expires = renewed.expires
-        for task in self.dispatchers[d].expire(self.now):
+        for task in self.dispatchers[d].expire(self.at()):
+            self._ended(task)
+
+    @rule(d=st.integers(0, DISPATCHERS - 1), failing=st.booleans(), spawns=st.none() | st.integers(0, 2))
+    def dispatch(self, d: int, failing: bool, spawns: int | None) -> None:
+        """One real dispatcher tick: renew its live workers, sweep, promote, claim and spawn."""
+        self.fleet.failing = failing
+        result = self.ticks[d].tick(self.at(), Caps(spawns=Cap(spawns)))
+        for task in result.renewed:
+            for held in self.held:
+                if held.claim.task == task and held.live(self.now):
+                    held.expires = self.now + TTL
+        for task in (*result.reclaimed, *result.spawn_failed):
             self._ended(task)
 
     @rule(seconds=st.integers(1, TTL + 1))
@@ -143,7 +192,7 @@ class Board(RuleBasedStateMachine):
 
     @rule(d=st.integers(0, DISPATCHERS - 1))
     def settle(self, d: int) -> None:
-        self.dispatchers[d].settle(self.now)
+        self.dispatchers[d].settle(self.at())
 
     # --- the workers --------------------------------------------------------------------------------
 
@@ -155,11 +204,11 @@ class Board(RuleBasedStateMachine):
         writer = self.workers[held.agent]
         try:
             if verb == "heartbeat":
-                held.expires = writer.heartbeat(held.claim, self.now, TTL).expires
+                held.expires = writer.heartbeat(held.claim, self.at(), seconds(TTL)).expires
             elif verb == "complete":
-                writer.complete(held.claim, "result", None, self.now)
+                writer.complete(held.claim, "result", None, self.at())
             else:
-                writer.block(held.claim, "needs input", self.now)
+                writer.block(held.claim, "needs input", self.at())
         except ClaimLost:
             assert not live, f"a live claim was refused: {held}"
             return
@@ -248,7 +297,7 @@ class Board(RuleBasedStateMachine):
 
 
 Board.TestCase.settings = settings(
-    max_examples=int(__import__("os").environ.get("KANBAN_EXAMPLES", "150")),
+    max_examples=int(os.environ.get("KANBAN_EXAMPLES", "150")),
     stateful_step_count=40,
     deadline=None,
     suppress_health_check=[HealthCheck.too_slow],

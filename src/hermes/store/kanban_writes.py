@@ -13,23 +13,25 @@ every board UI keep reading a board this module wrote.
 
 from __future__ import annotations
 
+import enum
 import json
-import secrets
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Final, Literal, assert_never
 
+from hermes.core.ids import SessionId, TaskId, new_task_id
+from hermes.core.units import EpochSeconds, Seconds
 from hermes.store.db import Database
-from hermes.store.kanban import TaskStatus
+from hermes.store.kanban import Task, TaskStatus
 from hermes.store.kanban_workflow import (
     MANUAL,
     PARENT_DONE,
     ClaimLock,
-    Epoch,
     Landing,
     Move,
     RunId,
-    TaskId,
     can_move,
     landing,
     rule,
@@ -37,8 +39,9 @@ from hermes.store.kanban_workflow import (
 )
 
 S = TaskStatus
-DEFAULT_CLAIM_TTL = 15 * 60  # `main`'s DEFAULT_CLAIM_TTL_SECONDS
-DEFAULT_FAILURE_LIMIT = 2
+DEFAULT_CLAIM_TTL: Final = Seconds(15 * 60)  # `main`'s DEFAULT_CLAIM_TTL_SECONDS
+DEFAULT_FAILURE_LIMIT: Final = 2
+UNVERIFIED_WORKER: Final = "unverified"  # `main`'s fingerprint for a worker whose start time was unreadable
 
 
 class KanbanRefused(Exception):
@@ -68,33 +71,78 @@ class Claim:
     task: TaskId
     run: RunId
     lock: ClaimLock
-    expires: Epoch
+    expires: EpochSeconds
+
+
+def claim_of(task: Task) -> Claim | None:
+    """The claim a `running` row records (what the dispatcher renews), or None when it records none."""
+    if task.current_run_id is None or task.claim_lock is None or task.claim_expires is None:
+        return None
+    return Claim(
+        TaskId(task.id), RunId(task.current_run_id), ClaimLock(task.claim_lock), EpochSeconds(task.claim_expires)
+    )
+
+
+class Start(enum.Enum):
+    """Where a new task starts."""
+
+    LAND = "land"  # `ready`, or `todo` while a parent is not done
+    TRIAGE = "triage"  # `--triage`: a specifier fleshes it out first
+    BLOCKED = "blocked"  # `--initial-status blocked`: parked for a person
 
 
 @dataclass(frozen=True, slots=True)
-class NewTask:
-    title: str
-    body: str | None = None
-    assignee: str | None = None
-    created_by: str | None = None
-    tenant: str | None = None
-    priority: int = 0
-    parents: tuple[TaskId, ...] = ()
-    triage: bool = False
-    blocked: bool = False  # `--initial-status blocked`
-    idempotency_key: str | None = None
-    max_runtime_seconds: int | None = None
-    max_retries: int | None = None
-    skills: tuple[str, ...] | None = None
-    workspace_kind: str = "scratch"
-    workspace_path: str | None = None
-    branch_name: str | None = None
-    model_override: str | None = None
-    provider_override: str | None = None
-    goal_mode: bool = False
-    goal_max_turns: int | None = None
-    session_id: str | None = None
-    completion_contract: str | None = None
+class Scratch:
+    """A fresh scratch directory per run (`main`'s default)."""
+
+    kind: Literal["scratch"] = "scratch"
+
+
+@dataclass(frozen=True, slots=True)
+class Directory:
+    """An existing directory the worker runs in."""
+
+    path: Path
+    kind: Literal["dir"] = "dir"
+
+
+@dataclass(frozen=True, slots=True)
+class Worktree:
+    """A git worktree; path and branch are derived by the dispatcher when not given."""
+
+    path: Path | None = None
+    branch: str | None = None
+    kind: Literal["worktree"] = "worktree"
+
+
+type Workspace = Scratch | Directory | Worktree
+
+
+@dataclass(frozen=True, slots=True)
+class ModelPin:
+    """The model a worker runs with instead of its profile's (a provider only ever comes with a model)."""
+
+    model: str
+    provider: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Goal:
+    """Goal mode: the worker keeps going until its goal is judged met, within `max_turns`."""
+
+    max_turns: int | None = None
+
+
+def _workspace_columns(workspace: Workspace) -> tuple[str, str | None, str | None]:
+    match workspace:
+        case Scratch():
+            return "scratch", None, None
+        case Directory(path=path):
+            return "dir", str(path), None
+        case Worktree(path=path, branch=branch):
+            return "worktree", str(path) if path is not None else None, branch
+        case _:
+            assert_never(workspace)
 
 
 @dataclass(slots=True)
@@ -102,7 +150,7 @@ class _Tx:
     """One write transaction: the connection, the time it runs at, and the tasks it changed."""
 
     conn: sqlite3.Connection
-    now: Epoch
+    now: int  # whole epoch seconds, as every kanban column stores time
     changed: list[TaskId] = field(default_factory=list)
 
     def row(self, task: TaskId) -> sqlite3.Row:
@@ -116,7 +164,9 @@ class _Tx:
     def status(self, task: TaskId) -> str:
         return str(self.row(task)["status"])
 
-    def event(self, task: TaskId, kind: str, payload: dict[str, object] | None = None, run: int | None = None) -> None:
+    def event(
+        self, task: TaskId, kind: str, payload: dict[str, object] | None = None, run: RunId | None = None
+    ) -> None:
         text = json.dumps(payload, ensure_ascii=False) if payload else None
         self.conn.execute(
             "INSERT INTO task_events (task_id, run_id, kind, payload, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -131,7 +181,9 @@ class _Tx:
         ).fetchall()
         return [TaskId(r[0]) for r in rows]
 
-    def move(self, task: TaskId, move: Move, target: TaskStatus | None = None, sets: str = "", args: tuple = ()) -> str:
+    def move(
+        self, task: TaskId, move: Move, target: TaskStatus | None = None, sets: str = "", args: tuple[object, ...] = ()
+    ) -> str:
         """The CAS for `move`: from any of its rule's sources to its landing; returns the new status."""
         spec = rule(move)
         source = self.status(task)
@@ -157,7 +209,7 @@ class _Tx:
         summary: str | None = None,
         error: str | None = None,
         metadata: object = None,
-    ) -> int | None:
+    ) -> RunId | None:
         found = self.conn.execute("SELECT current_run_id FROM tasks WHERE id = ?", (task,)).fetchone()
         run = found[0] if found else None
         if run is None:
@@ -176,7 +228,7 @@ class _Tx:
             ),
         )
         self.conn.execute("UPDATE tasks SET current_run_id = NULL WHERE id = ?", (task,))
-        return int(run)
+        return RunId(int(run))
 
 
 def _marks(values: Iterable[object]) -> str:
@@ -240,9 +292,9 @@ class BoardWriter:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def _write[T](self, now: int, change: Callable[[_Tx], T]) -> T:
+    def _write[T](self, now: EpochSeconds, change: Callable[[_Tx], T]) -> T:
         def run(conn: sqlite3.Connection) -> T:
-            tx = _Tx(conn, Epoch(now))
+            tx = _Tx(conn, int(now))
             result = change(tx)
             _settle_children(tx, tuple(dict.fromkeys(tx.changed)))
             return result
@@ -251,25 +303,69 @@ class BoardWriter:
 
     # --- people -----------------------------------------------------------------------------------
 
-    def create(self, spec: NewTask, now: int) -> TaskId:
-        title = spec.title.strip()
-        if not title:
+    def create(
+        self,
+        title: str,
+        now: EpochSeconds,
+        *,
+        body: str | None = None,
+        assignee: str | None = None,
+        created_by: str | None = None,
+        tenant: str | None = None,
+        priority: int = 0,
+        parents: Sequence[TaskId] = (),
+        start: Start = Start.LAND,
+        idempotency_key: str | None = None,
+        max_runtime: Seconds | None = None,
+        max_retries: int | None = None,
+        skills: Sequence[str] | None = None,
+        workspace: Workspace = Scratch(),
+        pin: ModelPin | None = None,
+        goal: Goal | None = None,
+        session: SessionId | None = None,
+        completion_contract: str | None = None,
+    ) -> TaskId:
+        """A new task, linked under `parents` (an existing non-archived task with `idempotency_key` is
+        returned instead of a duplicate)."""
+        if not title.strip():
             raise KanbanRefused("title is required")
+        kind, path, branch = _workspace_columns(workspace)
+        columns: dict[str, object] = {
+            "title": title.strip(),
+            "body": body,
+            "assignee": assignee,
+            "priority": priority,
+            "created_by": created_by,
+            "workspace_kind": kind,
+            "workspace_path": path,
+            "branch_name": branch,
+            "tenant": tenant,
+            "idempotency_key": idempotency_key,
+            "max_runtime_seconds": None if max_runtime is None else int(max_runtime),
+            "skills": json.dumps(list(skills)) if skills is not None else None,
+            "max_retries": max_retries,
+            "model_override": pin.model if pin else None,
+            "provider_override": pin.provider if pin else None,
+            "goal_mode": 1 if goal else 0,
+            "goal_max_turns": goal.max_turns if goal else None,
+            "session_id": session,
+            "completion_contract": completion_contract,
+        }
 
         def change(tx: _Tx) -> TaskId:
-            if spec.idempotency_key:
+            if idempotency_key:
                 found = tx.conn.execute(
                     "SELECT id FROM tasks WHERE idempotency_key = ? AND status != 'archived'"
                     " ORDER BY created_at DESC LIMIT 1",
-                    (spec.idempotency_key,),
+                    (idempotency_key,),
                 ).fetchone()
                 if found:
                     return TaskId(found[0])
-            return _insert(tx, spec, title)
+            return _insert(tx, columns, tuple(dict.fromkeys(parents)), start)
 
         return self._write(now, change)
 
-    def link(self, parent: TaskId, child: TaskId, now: int) -> bool:
+    def link(self, parent: TaskId, child: TaskId, now: EpochSeconds) -> bool:
         """`parent -> child`; True when it sent a `ready` child back to `todo`."""
         if parent == child:
             raise GraphRefused("a task cannot depend on itself")
@@ -296,7 +392,7 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def unlink(self, parent: TaskId, child: TaskId, now: int) -> bool:
+    def unlink(self, parent: TaskId, child: TaskId, now: EpochSeconds) -> bool:
         def change(tx: _Tx) -> bool:
             removed = (
                 tx.conn.execute("DELETE FROM task_links WHERE parent_id = ? AND child_id = ?", (parent, child)).rowcount
@@ -309,7 +405,7 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def comment(self, task: TaskId, author: str, body: str, now: int) -> int:
+    def comment(self, task: TaskId, author: str, body: str, now: EpochSeconds) -> int:
         def change(tx: _Tx) -> int:
             tx.row(task)
             cursor = tx.conn.execute(
@@ -321,7 +417,7 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def assign(self, task: TaskId, profile: str | None, now: int) -> None:
+    def assign(self, task: TaskId, profile: str | None, now: EpochSeconds) -> None:
         def change(tx: _Tx) -> None:
             if tx.status(task) == S.RUNNING:
                 raise MoveRefused(f"cannot reassign {task}: currently running (claim active)")
@@ -330,7 +426,7 @@ class BoardWriter:
 
         self._write(now, change)
 
-    def approve(self, task: TaskId, result: str | None, summary: str | None, now: int) -> None:
+    def approve(self, task: TaskId, result: str | None, summary: str | None, now: EpochSeconds) -> None:
         """A person completes a task by hand (`kanban complete` without a claim; review approval)."""
 
         def change(tx: _Tx) -> None:
@@ -348,7 +444,7 @@ class BoardWriter:
 
         self._write(now, change)
 
-    def unblock(self, task: TaskId, now: int) -> str:
+    def unblock(self, task: TaskId, now: EpochSeconds) -> str:
         def change(tx: _Tx) -> str:
             to = tx.move(
                 task, Move.UNBLOCK, sets=", consecutive_failures = 0, block_kind = NULL, block_recurrences = 0"
@@ -358,7 +454,7 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def archive(self, task: TaskId, now: int) -> None:
+    def archive(self, task: TaskId, now: EpochSeconds) -> None:
         def change(tx: _Tx) -> None:
             if tx.status(task) == S.RUNNING:
                 tx.end_run(task, "reclaimed", error="archived")
@@ -367,7 +463,7 @@ class BoardWriter:
 
         self._write(now, change)
 
-    def move_by_hand(self, task: TaskId, to: TaskStatus, now: int) -> str:
+    def move_by_hand(self, task: TaskId, to: TaskStatus, now: EpochSeconds) -> str:
         """A person's drag or `kanban.move`, as `main`'s matrix allows; a running task's run ends."""
 
         def change(tx: _Tx) -> str:
@@ -388,7 +484,7 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def reclaim(self, task: TaskId, reason: str | None, now: int) -> str:
+    def reclaim(self, task: TaskId, reason: str | None, now: EpochSeconds) -> str:
         """A person ends the run regardless of expiry; the failure count starts again."""
 
         def change(tx: _Tx) -> str:
@@ -409,7 +505,7 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def settle(self, now: int) -> int:
+    def settle(self, now: EpochSeconds) -> int:
         """Land every waiting task (a board `main` left with promotions pending; `kanban list` first does
         this, as `main`'s `recompute_ready`); returns how many moved."""
 
@@ -431,7 +527,12 @@ class BoardWriter:
     # --- the dispatcher and the holder ------------------------------------------------------------
 
     def claim(
-        self, task: TaskId, lock: ClaimLock, now: int, ttl: int = DEFAULT_CLAIM_TTL, expect_assignee: str | None = None
+        self,
+        task: TaskId,
+        lock: ClaimLock,
+        now: EpochSeconds,
+        ttl: Seconds = DEFAULT_CLAIM_TTL,
+        expect_assignee: str | None = None,
     ) -> Claim | None:
         """`ready -> running`, opening one run; None when another claimer won or the task is not ready."""
 
@@ -445,16 +546,16 @@ class BoardWriter:
                 tx.move(task, Move.DEMOTE)
                 tx.event(task, "claim_rejected", {"reason": "parents_not_done"})
                 return None
-            return _open_run(tx, task, Move.CLAIM, lock, Epoch(tx.now + ttl), row)
+            return _open_run(tx, task, Move.CLAIM, lock, _expiry(tx, ttl), row)
 
         return self._write(now, change)
 
-    def heartbeat(self, claim: Claim, now: int, ttl: int = DEFAULT_CLAIM_TTL) -> Claim:
+    def heartbeat(self, claim: Claim, now: EpochSeconds, ttl: Seconds = DEFAULT_CLAIM_TTL) -> Claim:
         """The holder says it is alive; refused (`ClaimLost`) once the claim expired or ended."""
         return self._write(now, lambda tx: _extend(tx, claim, ttl, beat=True))
 
     def complete(
-        self, claim: Claim, result: str | None, summary: str | None, now: int, metadata: object = None
+        self, claim: Claim, result: str | None, summary: str | None, now: EpochSeconds, metadata: object = None
     ) -> None:
         def change(tx: _Tx) -> None:
             _hold(tx, claim)
@@ -479,7 +580,7 @@ class BoardWriter:
 
         self._write(now, change)
 
-    def block(self, claim: Claim, reason: str, now: int, kind: str | None = None) -> None:
+    def block(self, claim: Claim, reason: str, now: EpochSeconds, kind: str | None = None) -> None:
         def change(tx: _Tx) -> None:
             _hold(tx, claim)
             tx.move(
@@ -494,7 +595,24 @@ class BoardWriter:
 
         self._write(now, change)
 
-    def renew(self, claim: Claim, now: int, ttl: int = DEFAULT_CLAIM_TTL) -> Claim | None:
+    def adopt(self, claim: Claim, pid: int, fingerprint: str, now: EpochSeconds) -> None:
+        """Record the worker the dispatcher started for `claim` (its pid and the fingerprint that tells
+        it from a reused pid, `main`'s `_set_worker_pid`); refused once the claim is no longer held."""
+
+        def change(tx: _Tx) -> None:
+            _hold(tx, claim)
+            tx.conn.execute(
+                "UPDATE tasks SET worker_pid = ?, worker_started_at = ? WHERE id = ? AND worker_pid IS NULL",
+                (pid, fingerprint, claim.task),
+            )
+            tx.conn.execute(
+                "UPDATE task_runs SET worker_pid = ?, worker_started_at = ? WHERE id = ?", (pid, fingerprint, claim.run)
+            )
+            tx.event(claim.task, "spawned", {"pid": pid, "started_at": fingerprint}, claim.run)
+
+        self._write(now, change)
+
+    def renew(self, claim: Claim, now: EpochSeconds, ttl: Seconds = DEFAULT_CLAIM_TTL) -> Claim | None:
         """The dispatcher extends the claim of a worker it sees alive, before it expires; None when the
         claim already expired or ended (it is then never extended: expiry is final)."""
         try:
@@ -502,7 +620,7 @@ class BoardWriter:
         except ClaimLost:
             return None
 
-    def expire(self, now: int, limit: int = DEFAULT_FAILURE_LIMIT) -> list[TaskId]:
+    def expire(self, now: EpochSeconds, limit: int = DEFAULT_FAILURE_LIMIT) -> list[TaskId]:
         """End every claim past its expiry (the sweep); each counts as a failure toward the breaker."""
 
         def change(tx: _Tx) -> list[TaskId]:
@@ -523,7 +641,7 @@ class BoardWriter:
         task: TaskId,
         outcome: str,
         error: str,
-        now: int,
+        now: EpochSeconds,
         limit: int = DEFAULT_FAILURE_LIMIT,
         run: RunId | None = None,
     ) -> str:
@@ -537,68 +655,50 @@ class BoardWriter:
         return self._write(now, change)
 
 
-def _insert(tx: _Tx, spec: NewTask, title: str) -> TaskId:
-    tenant = spec.tenant
-    for parent in spec.parents:
-        row = tx.row(parent)  # unknown parents refuse the whole create
+def _insert(tx: _Tx, columns: dict[str, object], parents: tuple[TaskId, ...], start: Start) -> TaskId:
+    tenant = columns["tenant"]
+    for parent in parents:
+        row = tx.row(parent)  # an unknown parent refuses the whole create
         tenant = tenant or row["tenant"]
-    open_parents = [p for p in spec.parents if tx.status(p) not in PARENT_DONE]
-    status = S.BLOCKED if spec.blocked else S.TRIAGE if spec.triage else landing(not open_parents)
-    task = TaskId("t_" + secrets.token_hex(4))
-    skills = json.dumps(list(spec.skills)) if spec.skills is not None else None
-    tx.conn.execute(
-        "INSERT INTO tasks (id, title, body, assignee, status, priority, created_by, created_at, workspace_kind,"
-        " workspace_path, branch_name, project_id, tenant, idempotency_key, max_runtime_seconds, skills,"
-        " max_retries, model_override, provider_override, reasoning_effort, goal_mode, goal_max_turns, session_id,"
-        " completion_contract) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)",
-        (
-            task,
-            title,
-            spec.body,
-            spec.assignee,
-            status,
-            spec.priority,
-            spec.created_by,
-            tx.now,
-            spec.workspace_kind,
-            spec.workspace_path,
-            spec.branch_name,
-            tenant,
-            spec.idempotency_key,
-            spec.max_runtime_seconds,
-            skills,
-            spec.max_retries,
-            spec.model_override,
-            spec.provider_override,
-            1 if spec.goal_mode else 0,
-            spec.goal_max_turns,
-            spec.session_id,
-            spec.completion_contract,
-        ),
-    )
-    for parent in spec.parents:
+    open_parents = [p for p in parents if tx.status(p) not in PARENT_DONE]
+    match start:
+        case Start.LAND:
+            status = landing(not open_parents)
+        case Start.TRIAGE:
+            status = S.TRIAGE
+        case Start.BLOCKED:
+            status = S.BLOCKED
+        case _:
+            assert_never(start)
+    task = new_task_id()
+    row = {**columns, "id": task, "status": status, "tenant": tenant, "created_at": tx.now}
+    names = ", ".join(row)
+    tx.conn.execute(f"INSERT INTO tasks ({names}) VALUES ({_marks(row)})", tuple(row.values()))
+    for parent in parents:
         tx.conn.execute("INSERT OR IGNORE INTO task_links (parent_id, child_id) VALUES (?, ?)", (parent, task))
+    skills = columns["skills"]
     tx.event(
         task,
         "created",
         {
-            "assignee": spec.assignee,
+            "assignee": columns["assignee"],
             "status": status,
-            "parents": list(spec.parents),
+            "parents": list(parents),
             "creator_task_id": None,
             "tenant": tenant,
-            "workspace_kind": spec.workspace_kind,
-            "workspace_path": spec.workspace_path,
-            "branch_name": spec.branch_name,
+            "workspace_kind": columns["workspace_kind"],
+            "workspace_path": columns["workspace_path"],
+            "branch_name": columns["branch_name"],
             "project_id": None,
-            "skills": list(spec.skills) if spec.skills else None,
-            "goal_mode": spec.goal_mode or None,
-            "model_override": spec.model_override,
-            "provider_override": spec.provider_override,
+            "skills": json.loads(skills) or None if isinstance(skills, str) else None,
+            "goal_mode": True if columns["goal_mode"] else None,
+            "model_override": columns["model_override"],
+            "provider_override": columns["provider_override"],
         },
     )
     if status == S.BLOCKED:
-        tx.event(task, "blocked", {"reason": "initial_status", "status": "blocked", "actor": spec.created_by or "user"})
+        actor = columns["created_by"] or "user"
+        tx.event(task, "blocked", {"reason": "initial_status", "status": "blocked", "actor": actor})
     if status == S.TODO:
         tx.event(task, "dependency_wait", {"reason": "parent_not_done", "parent": open_parents[0]})
     return task
@@ -619,22 +719,27 @@ def _reaches(conn: sqlite3.Connection, start: str, goal: str) -> bool:
     return False
 
 
-def _open_run(tx: _Tx, task: TaskId, move: Move, lock: ClaimLock, expires: Epoch, row: sqlite3.Row) -> Claim:
+def _expiry(tx: _Tx, ttl: Seconds) -> EpochSeconds:
+    """`now + ttl` in the whole seconds the columns hold."""
+    return EpochSeconds(tx.now + int(ttl))
+
+
+def _open_run(tx: _Tx, task: TaskId, move: Move, lock: ClaimLock, expires: EpochSeconds, row: sqlite3.Row) -> Claim:
     tx.move(
         task,
         move,
         sets=", claim_lock = ?, claim_expires = ?, started_at = COALESCE(started_at, ?)",
-        args=(lock, expires, tx.now),
+        args=(lock, int(expires), tx.now),
     )
     cursor = tx.conn.execute(
         "INSERT INTO task_runs (task_id, profile, step_key, status, claim_lock, claim_expires, max_runtime_seconds,"
         " started_at) VALUES (?, ?, ?, 'running', ?, ?, ?, ?)",
-        (task, row["assignee"], row["current_step_key"], lock, expires, row["max_runtime_seconds"], tx.now),
+        (task, row["assignee"], row["current_step_key"], lock, int(expires), row["max_runtime_seconds"], tx.now),
     )
     run = RunId(int(cursor.lastrowid or 0))
     tx.conn.execute("UPDATE tasks SET current_run_id = ? WHERE id = ?", (run, task))
     extra = {"source_status": "review"} if move is Move.CLAIM_REVIEW else {}
-    tx.event(task, "claimed", {"lock": lock, "expires": expires, "run_id": run, **extra}, run)
+    tx.event(task, "claimed", {"lock": lock, "expires": int(expires), "run_id": run, **extra}, run)
     return Claim(task, run, lock, expires)
 
 
@@ -649,16 +754,16 @@ def _hold(tx: _Tx, claim: Claim) -> None:
         raise ClaimLost(f"{claim.task}: the claim of run {claim.run} is no longer held")
 
 
-def _extend(tx: _Tx, claim: Claim, ttl: int, *, beat: bool) -> Claim:
+def _extend(tx: _Tx, claim: Claim, ttl: Seconds, *, beat: bool) -> Claim:
     _hold(tx, claim)
-    renewed = Claim(claim.task, claim.run, claim.lock, Epoch(tx.now + ttl))
+    renewed = Claim(claim.task, claim.run, claim.lock, _expiry(tx, ttl))
     beat_sql = ", last_heartbeat_at = ?" if beat else ""
     beat_args = (tx.now,) if beat else ()
     tx.conn.execute(
-        f"UPDATE tasks SET claim_expires = ?{beat_sql} WHERE id = ?", (renewed.expires, *beat_args, claim.task)
+        f"UPDATE tasks SET claim_expires = ?{beat_sql} WHERE id = ?", (int(renewed.expires), *beat_args, claim.task)
     )
     tx.conn.execute(
-        f"UPDATE task_runs SET claim_expires = ?{beat_sql} WHERE id = ?", (renewed.expires, *beat_args, claim.run)
+        f"UPDATE task_runs SET claim_expires = ?{beat_sql} WHERE id = ?", (int(renewed.expires), *beat_args, claim.run)
     )
     return renewed
 
@@ -698,12 +803,20 @@ __all__ = [
     "DEFAULT_CLAIM_TTL",
     "DEFAULT_FAILURE_LIMIT",
     "MANUAL",
+    "UNVERIFIED_WORKER",
     "BoardWriter",
     "Claim",
     "ClaimLost",
+    "Directory",
+    "Goal",
     "GraphRefused",
     "KanbanRefused",
+    "ModelPin",
     "MoveRefused",
-    "NewTask",
+    "Scratch",
+    "Start",
     "UnknownTask",
+    "Workspace",
+    "Worktree",
+    "claim_of",
 ]
