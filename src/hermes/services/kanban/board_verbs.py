@@ -5,7 +5,7 @@ they ignore `--board` (they name their board themselves).
 
 import sys
 
-from hermes.services.kanban.boards import BoardError, Boards, slug_of
+from hermes.kanban.boards import BoardError, Boards, slug_of
 from hermes.services.kanban.listing import Request
 from hermes.services.kanban.verbs import Flags
 

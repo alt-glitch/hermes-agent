@@ -1,4 +1,4 @@
-"""The worker of one kanban claim (`python -m hermes.services.kanban.worker`, started by the dispatcher).
+"""The worker of one kanban claim (`python -m hermes.kanban.worker`, started by the dispatcher).
 
 It is the claim holder: it records itself on the claim (so a dispatcher that dies right after starting
 it loses nothing), runs the assignee's agent on the task (`hermes ... chat -q "work kanban task <id>"`
@@ -22,8 +22,8 @@ from dataclasses import dataclass
 from typing import Final
 
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
-from hermes.services.kanban.spawn import Assignment
-from hermes.services.kanban.workers import GRACE, fingerprint
+from hermes.kanban.spawn import Assignment
+from hermes.kanban.workers import GRACE, fingerprint
 from hermes.store.kanban import Task, TaskStatus, open_board
 from hermes.store.kanban_claims import ClaimWriter
 from hermes.store.kanban_transaction import Claim, ClaimLost, claim_of

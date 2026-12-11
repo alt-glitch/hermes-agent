@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C, S
 
 NODES = (
     C(('webhook',),
+      handler='hermes.cli.commands.webhook:usage',
       help='Manage dynamic webhook subscriptions',
       description='Create, list, and remove webhook subscriptions for event-driven agent activation',
       arguments=(

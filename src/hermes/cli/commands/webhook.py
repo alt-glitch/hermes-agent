@@ -49,6 +49,13 @@ _REPAIR_TEXT = (("prompt", "--prompt"), ("description", "--description"), ("scri
                 ("cron_job", "--cron-job"))
 
 
+def usage(ctx: Context) -> int:
+    """`hermes webhook` without a subcommand: `main`'s two lines, exit 0."""
+    print("Usage: hermes webhook {subscribe|list|remove|test}")
+    print("Run 'hermes webhook --help' for details.")
+    return 0
+
+
 def list_routes(ctx: Context) -> int:
     from hermes.cli.commands.config import effective
     from hermes.cli.entry import placeholders

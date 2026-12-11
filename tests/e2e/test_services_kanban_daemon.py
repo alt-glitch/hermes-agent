@@ -1,6 +1,6 @@
 """Kanban runs end to end through the real dispatcher process (`hermes kanban daemon --force`), killed at every step.
 
-The daemon, its workers (`python -m hermes.services.kanban.worker`) and the board are the real ones. The agent each
+The daemon, its workers (`python -m hermes.kanban.worker`) and the board are the real ones. The agent each
 worker starts is `$HERMES_BIN` (`main`'s override for the worker's `hermes`), here a stand-in that completes its task
 through the claim it was handed, after a gate file appears when the task's title says "gated". (The same run with the
 real `hermes chat` against the fake model waits on the kanban tool family in `hermes.tools`.)
@@ -169,7 +169,7 @@ def test_the_dispatcher_killed_between_the_spawn_and_the_record(root: Path, daem
            "HERMES_KANBAN_CLAIM_LOCK": gone, "HERMES_KANBAN_BOARD": "default",
            "HERMES_KANBAN_DB": str(root / "kanban.db"), "HERMES_KANBAN_WORKSPACE": str(workspace),
            "HERMES_KANBAN_LOG": str(root / "w.log"), "HERMES_KANBAN_CLAIM_TTL": "900", "HERMES_PROFILE": "default"}
-    worker = subprocess.Popen([sys.executable, "-m", "hermes.services.kanban.worker"], env=env, cwd=workspace,
+    worker = subprocess.Popen([sys.executable, "-m", "hermes.kanban.worker"], env=env, cwd=workspace,
                               stdin=subprocess.DEVNULL, start_new_session=True)
     _until(lambda: _task(store, task).worker_pid == worker.pid, "the worker to record itself")
     daemons.append(_daemon(root))

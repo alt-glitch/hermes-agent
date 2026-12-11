@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hermes.services.kanban.boards import BoardError, Boards, slug_of
+from hermes.kanban.boards import BoardError, Boards, slug_of
 
 Say = Callable[[str], None]
 ICONS = {

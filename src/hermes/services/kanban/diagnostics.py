@@ -14,6 +14,7 @@ from typing import Final, Literal
 
 from hermes.core.json import JsonObject, JsonValue
 from hermes.core.units import Seconds, seconds
+from hermes.kanban import settings
 from hermes.store.kanban import Task, TaskEvent, TaskRun
 from hermes.store.kanban_details import Neighbours
 
@@ -656,6 +657,55 @@ def _py(value: JsonValue) -> str:
     return str(value)
 
 
+def settings_of(tree: settings.Tree | None) -> Settings:
+    """`main`'s `config_from_runtime_config`: the breaker's `kanban.failure_limit` is the threshold unless
+    `kanban.diagnostics` names one, and the triage rule learns whether its auxiliary slots or a main model
+    are set."""
+    if tree is None:
+        return DEFAULTS
+    kanban = settings.section(tree.get("kanban"))
+    own = settings.section(kanban.get("diagnostics"))
+    limit = settings.positive_whole(kanban.get("failure_limit"), settings.DEFAULT_FAILURE_LIMIT)
+    explicit = own.get("failure_threshold", own.get("spawn_failure_threshold"))
+    auxiliary = settings.section(tree.get("auxiliary"))
+    triage = Triage(
+        auto_decompose=bool(kanban.get("auto_decompose", True)),
+        decomposer_explicit=_slot_set(auxiliary.get("kanban_decomposer")),
+        specifier_explicit=_slot_set(auxiliary.get("triage_specifier")),
+        main_model_visible=_model_visible(tree.get("model")),
+    )
+    return Settings(
+        failure_threshold=settings.positive_whole(explicit, limit) if explicit is not None else limit,
+        failure_limit=settings.positive_whole(own.get("failure_limit"), limit),
+        crash_threshold=settings.positive_whole(own.get("crash_threshold"), 2),
+        blocked_stale_hours=settings.number(own.get("blocked_stale_hours"), 24.0),
+        block_cycle_threshold=settings.positive_whole(own.get("block_cycle_threshold"), 3),
+        block_cycle_window_seconds=settings.number(own.get("block_cycle_window_seconds"), 86400.0),
+        stranded_threshold_seconds=settings.number(own.get("stranded_threshold_seconds"), 1800.0),
+        stale_running_grace_seconds=settings.number(own.get("stale_running_grace_seconds"), 3600.0),
+        triage=triage,
+    )
+
+
+def _slot_set(slot: JsonValue) -> bool:
+    """An auxiliary slot a person configured: a provider other than `auto`, or a model, URL or key."""
+    if not isinstance(slot, dict):
+        return False
+    provider = str(slot.get("provider") or "").strip().lower()
+    return bool(provider and provider != "auto") or any(
+        str(slot.get(k) or "").strip() for k in ("model", "base_url", "api_key")
+    )
+
+
+def _model_visible(model: JsonValue) -> bool:
+    if isinstance(model, dict):
+        provider = str(model.get("provider") or "").strip()
+        name = str(model.get("default") or model.get("model") or model.get("name") or "").strip()
+        return bool(provider and name)
+    return bool(str(model or "").strip())
+
+
+
 __all__ = [
     "Action",
     "Diagnostic",
@@ -665,4 +715,5 @@ __all__ = [
     "Triage",
     "diagnose",
     "lines",
+    "settings_of",
 ]

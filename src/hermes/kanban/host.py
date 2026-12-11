@@ -21,10 +21,10 @@ from hermes.core.estop import Estop, Gate
 from hermes.core.home import Home
 from hermes.core.json import JsonValue
 from hermes.core.units import Seconds, epoch_seconds, seconds
-from hermes.services.kanban import settings, workers
-from hermes.services.kanban.boards import DEFAULT, Boards
-from hermes.services.kanban.dispatcher import Cap, Caps, Dispatcher, TickResult, Worker, claimer, dispatch_lock
-from hermes.services.kanban.spawn import ProcessSpawner, live_profiles, own_profile
+from hermes.kanban import settings, workers
+from hermes.kanban.boards import DEFAULT, Boards
+from hermes.kanban.dispatcher import Cap, Caps, Dispatcher, TickResult, Worker, claimer, dispatch_lock
+from hermes.kanban.spawn import ProcessSpawner, live_profiles, own_profile
 from hermes.store.kanban import KanbanStore, Task, open_board
 from hermes.store.kanban_details import worker_fingerprint
 from hermes.store.kanban_transaction import DEFAULT_CLAIM_TTL, UNVERIFIED_WORKER

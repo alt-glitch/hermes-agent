@@ -64,6 +64,10 @@ owner = "cron"
 layer = 4
 owner = "gateway"
 
+[package."hermes.kanban"]
+layer = 4
+owner = "services"
+
 [package."hermes.services"]
 layer = 4
 owner = "services"
@@ -76,6 +80,6 @@ owner = "cli"
 "hermes.tools" = ["hermes.model"]
 "hermes.plugins" = ["hermes.model", "hermes.tools"]
 "hermes.rpc" = ["hermes.slash"]
-"hermes.gateway" = ["hermes.rpc", "hermes.slash", "hermes.cron"]
-"hermes.services" = ["hermes.cron", "hermes.gateway"]
-"hermes.cli" = ["hermes.slash", "hermes.rpc", "hermes.gateway", "hermes.cron", "hermes.services"]
+"hermes.gateway" = ["hermes.rpc", "hermes.slash", "hermes.cron", "hermes.kanban"]
+"hermes.services" = ["hermes.cron", "hermes.gateway", "hermes.kanban"]
+"hermes.cli" = ["hermes.slash", "hermes.rpc", "hermes.gateway", "hermes.cron", "hermes.kanban", "hermes.services"]

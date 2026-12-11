@@ -1,5 +1,5 @@
 """The `kanban` section of a profile's `config.yaml`, parsed once into what each kanban verb and the dispatcher
-need: the breaker's failure limit, the diagnostics thresholds, the claim allowlist (`dispatch_profiles`).
+need: the breaker's failure limit, the claim allowlist (`dispatch_profiles`).
 
 `main` reads these keys from the effective config (defaults merged) except `dispatch_profiles`, which it
 reads from the user's own file: the defaults hold a `None` placeholder that would fake the key's presence
@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Final
 
 from hermes.core.json import JsonValue
-from hermes.services.kanban import diagnostics as kd
 
 type Tree = Mapping[str, JsonValue]
 
@@ -48,11 +47,11 @@ def user(home: Path | None, environ: Mapping[str, str]) -> Tree | None:
         return None
 
 
-def _object(value: JsonValue) -> Tree:
+def section(value: JsonValue) -> Tree:
     return value if isinstance(value, dict) else {}
 
 
-def _whole(value: JsonValue, default: int) -> int:
+def positive_whole(value: JsonValue, default: int) -> int:
     """A positive whole number (`main`'s `_positive_int`): anything else is the default."""
     try:
         parsed = int(value) if isinstance(value, int | float | str) and not isinstance(value, bool) else default
@@ -61,61 +60,13 @@ def _whole(value: JsonValue, default: int) -> int:
     return parsed if parsed >= 1 else default
 
 
-def _number(value: JsonValue, default: float) -> float:
+def number(value: JsonValue, default: float) -> float:
     return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else default
 
 
 def failure_limit(tree: Tree | None) -> int:
     """`kanban.failure_limit` (2 when unset or not a positive whole number)."""
-    return _whole(_object(tree.get("kanban")).get("failure_limit"), DEFAULT_FAILURE_LIMIT) if tree else 2
-
-
-def diagnostics(tree: Tree | None) -> kd.Settings:
-    """`main`'s `config_from_runtime_config`: the breaker's `kanban.failure_limit` is the threshold unless
-    `kanban.diagnostics` names one, and the triage rule learns whether its auxiliary slots or a main model
-    are set."""
-    if tree is None:
-        return kd.DEFAULTS
-    kanban = _object(tree.get("kanban"))
-    own = _object(kanban.get("diagnostics"))
-    limit = _whole(kanban.get("failure_limit"), DEFAULT_FAILURE_LIMIT)
-    explicit = own.get("failure_threshold", own.get("spawn_failure_threshold"))
-    auxiliary = _object(tree.get("auxiliary"))
-    triage = kd.Triage(
-        auto_decompose=bool(kanban.get("auto_decompose", True)),
-        decomposer_explicit=_slot_set(auxiliary.get("kanban_decomposer")),
-        specifier_explicit=_slot_set(auxiliary.get("triage_specifier")),
-        main_model_visible=_model_visible(tree.get("model")),
-    )
-    return kd.Settings(
-        failure_threshold=_whole(explicit, limit) if explicit is not None else limit,
-        failure_limit=_whole(own.get("failure_limit"), limit),
-        crash_threshold=_whole(own.get("crash_threshold"), 2),
-        blocked_stale_hours=_number(own.get("blocked_stale_hours"), 24.0),
-        block_cycle_threshold=_whole(own.get("block_cycle_threshold"), 3),
-        block_cycle_window_seconds=_number(own.get("block_cycle_window_seconds"), 86400.0),
-        stranded_threshold_seconds=_number(own.get("stranded_threshold_seconds"), 1800.0),
-        stale_running_grace_seconds=_number(own.get("stale_running_grace_seconds"), 3600.0),
-        triage=triage,
-    )
-
-
-def _slot_set(slot: JsonValue) -> bool:
-    """An auxiliary slot a person configured: a provider other than `auto`, or a model, URL or key."""
-    if not isinstance(slot, dict):
-        return False
-    provider = str(slot.get("provider") or "").strip().lower()
-    return bool(provider and provider != "auto") or any(
-        str(slot.get(k) or "").strip() for k in ("model", "base_url", "api_key")
-    )
-
-
-def _model_visible(model: JsonValue) -> bool:
-    if isinstance(model, dict):
-        provider = str(model.get("provider") or "").strip()
-        name = str(model.get("default") or model.get("model") or model.get("name") or "").strip()
-        return bool(provider and name)
-    return bool(str(model or "").strip())
+    return positive_whole(section(tree.get("kanban")).get("failure_limit"), DEFAULT_FAILURE_LIMIT) if tree else 2
 
 
 def allowlist(own: Tree | None) -> frozenset[str] | None:
@@ -143,4 +94,15 @@ def allowlist_summary(own: Tree | None) -> str:
     return ", ".join(sorted(allowed)) if allowed else FAIL_CLOSED
 
 
-__all__ = ["Tree", "allowlist", "allowlist_summary", "diagnostics", "effective", "failure_limit", "user"]
+__all__ = [
+    "DEFAULT_FAILURE_LIMIT",
+    "Tree",
+    "allowlist",
+    "allowlist_summary",
+    "effective",
+    "failure_limit",
+    "number",
+    "positive_whole",
+    "section",
+    "user",
+]

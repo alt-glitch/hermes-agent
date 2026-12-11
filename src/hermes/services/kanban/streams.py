@@ -9,8 +9,8 @@ import time
 from collections.abc import Callable
 
 from hermes.core.units import Seconds, seconds
+from hermes.kanban.boards import slug_of
 from hermes.services.kanban import Invocation, _request
-from hermes.services.kanban.boards import slug_of
 from hermes.services.kanban.verbs import Board, Flags, _fmt_ts, _run
 from hermes.store.kanban_details import events_after, last_event_id
 

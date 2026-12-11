@@ -14,7 +14,8 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+
+from hermes.core.json import JsonValue
 
 DEFAULT = "default"
 _SLUG = re.compile(r"[a-z0-9][a-z0-9\-_]{0,63}")
@@ -41,7 +42,7 @@ class Board:
     slug: str
     name: str
     archived: bool = False
-    meta: Mapping[str, Any] = field(default_factory=dict)
+    meta: Mapping[str, JsonValue] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ class Boards:
         return slug == DEFAULT or (self.directory(slug) / "board.json").exists()
 
     def board(self, slug: str) -> Board:
-        meta: dict[str, Any] = {
+        meta: dict[str, JsonValue] = {
             "name": " ".join(p.capitalize() for p in slug.replace("_", "-").split("-") if p) or slug
         }
         try:

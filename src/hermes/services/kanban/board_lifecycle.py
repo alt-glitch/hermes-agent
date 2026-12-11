@@ -13,8 +13,8 @@ import time
 from pathlib import Path
 
 from hermes.core.units import EpochSeconds, epoch_seconds
+from hermes.kanban.boards import DEFAULT, BoardError, Boards, slug_of
 from hermes.services.kanban import Invocation, _request
-from hermes.services.kanban.boards import DEFAULT, BoardError, Boards, slug_of
 from hermes.services.kanban.verbs import Flags
 from hermes.store.kanban import open_board
 

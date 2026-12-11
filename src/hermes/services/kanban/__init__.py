@@ -12,7 +12,7 @@
 - ``moves``: `move_task`, a person's move of one card (the RPC's `kanban.move`).
 - ``dispatch_commands``: `kanban dispatch` and `kanban daemon`; ``host``: the dispatcher as a process
   (`serve`, one pass over the boards); ``spawn``: a worker's assignment and environment; ``worker``: the
-  claim holder that runs the assignee's agent (`python -m hermes.services.kanban.worker`).
+  claim holder that runs the assignee's agent (`python -m hermes.kanban.worker`).
 - ``task_changes``: `init`, `claim`, `heartbeat`, `set-model`, `edit`, `promote`.
 - ``workers``: is a worker process still ours, and stop it (fingerprint-checked signals).
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
@@ -62,7 +62,7 @@ def boards_list_command(ctx: Invocation) -> int:
 def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, workdir: str) -> bool:
     """`hermes project bind-board`: the bound board's `default_workdir` becomes the project's primary
     folder when the board exists (best effort, as `main`: False when nothing was written)."""
-    from hermes.services.kanban.boards import DEFAULT, BoardError, Boards, slug_of
+    from hermes.kanban.boards import DEFAULT, BoardError, Boards, slug_of
 
     boards = Boards.at(data_root, environ)
     try:
@@ -229,8 +229,6 @@ __all__ += [
     "attachments",
     "board_lifecycle",
     "briefing",
-    "dispatcher",
-    "host",
     "maintenance",
     "notify",
     "reviews",

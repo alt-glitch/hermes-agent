@@ -7,8 +7,8 @@ from typing import Final
 
 from hermes.core.json import JsonObject, JsonValue
 from hermes.core.units import EpochSeconds
+from hermes.kanban import settings, workers
 from hermes.services.kanban import diagnostics as kd
-from hermes.services.kanban import settings, workers
 from hermes.services.kanban.listing import Request, task_dict
 from hermes.services.kanban.verbs import Board, Flags, _err, _run
 from hermes.store.kanban import Task, TaskEvent, TaskRun
@@ -194,7 +194,7 @@ def show_command(request: Request) -> int:
 
 def _diagnostics(board: Board, flags: Flags, request: Request) -> int:
     tree = _tree(request)
-    found_settings = settings.diagnostics(tree)
+    found_settings = kd.settings_of(tree)
     one = flags.text("task")
     if one:
         task = board.store.task(one)

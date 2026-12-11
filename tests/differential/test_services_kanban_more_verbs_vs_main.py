@@ -2,7 +2,12 @@
 lifecycle, attachments, gc, repair, boards export/import, swarm), against `main` on the same board: `main` builds a
 board, each side gets a copy, every step runs on both, and stdout, stderr and the exit code must be equal (ids a
 step mints, stored times and the home's path masked); at the end the boards (tasks, links, comments, events with
-their payloads, runs, attachments, subscriptions) and the board directories must be equal.
+their payloads, runs, attachments, subscriptions) and the board directories must be equal. The verbs: `hermes
+kanban boards create`, `hermes kanban boards rm`, `hermes kanban boards list`, `hermes kanban boards export`,
+`hermes kanban boards import`, `hermes kanban tail`, `hermes kanban watch`, `hermes kanban context`, `hermes kanban
+notify-subscribe`, `hermes kanban notify-list`, `hermes kanban notify-unsubscribe`, `hermes kanban request-review`,
+`hermes kanban request-changes`, `hermes kanban reopen-review`, `hermes kanban attach`, `hermes kanban
+attachments`, `hermes kanban attach-rm`, `hermes kanban gc`, `hermes kanban repair`, `hermes kanban swarm`.
 
 `tail` and `watch` run until Ctrl-C: each side is started, given the same writes, then interrupted (SIGINT).
 Needs `HERMES_MAIN`.

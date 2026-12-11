@@ -1,6 +1,6 @@
 """Starting a worker for a claim: the assignment it carries, the environment it runs in, and the process.
 
-The dispatcher starts the worker supervisor (`python -m hermes.services.kanban.worker`) detached, with the
+The dispatcher starts the worker supervisor (`python -m hermes.kanban.worker`) detached, with the
 claim in its environment (`main`'s `HERMES_KANBAN_*` variables, so the agent's kanban tools find their
 task, run and lock) and its output in the board's `logs/<task>.log`. The environment is the assignee's:
 `HERMES_HOME` is the assignee profile's home, so the agent reads that profile's config and `.env`; when
@@ -20,10 +20,10 @@ from typing import Final
 
 from hermes.core.ids import TaskId, task_id
 from hermes.core.units import Seconds, seconds
-from hermes.services.kanban.dispatcher import Worker
-from hermes.services.kanban.workers import fingerprint
-from hermes.services.kanban.workspaces import Place, WorkspaceRefused
-from hermes.services.kanban.workspaces import resolve as resolve_workspace
+from hermes.kanban.dispatcher import Worker
+from hermes.kanban.workers import fingerprint
+from hermes.kanban.workspaces import Place, WorkspaceRefused
+from hermes.kanban.workspaces import resolve as resolve_workspace
 from hermes.store.kanban import Task
 from hermes.store.kanban_transaction import Claim
 from hermes.store.kanban_workflow import ClaimLock, RunId
@@ -172,7 +172,7 @@ class ProcessSpawner:
         self.logs.mkdir(parents=True, exist_ok=True)
         with assignment.log.open("ab") as log:
             process = subprocess.Popen(
-                [self.python, "-m", "hermes.services.kanban.worker"],
+                [self.python, "-m", "hermes.kanban.worker"],
                 cwd=assignment.workspace,
                 env=env,
                 stdin=subprocess.DEVNULL,

@@ -1,5 +1,5 @@
 """The dispatcher as a process on a real board: real passes (`host.one_pass`), real worker processes (`python -m
-hermes.services.kanban.worker`), and a stand-in agent each worker runs instead of the assignee's `hermes chat`
+hermes.kanban.worker`), and a stand-in agent each worker runs instead of the assignee's `hermes chat`
 (it completes the task through the claim it was given, exits 0 without completing, exits 3, or sleeps). The agent
 is another package's program; every kanban piece here is the real one.
 
@@ -23,9 +23,9 @@ from hermes.core.estop import Estop, Gate
 from hermes.core.home import Home
 from hermes.core.ids import TaskId
 from hermes.core.units import epoch_seconds, seconds
-from hermes.services.kanban.dispatcher import Caps
-from hermes.services.kanban.host import Plan, one_pass
-from hermes.services.kanban.worker import PROTOCOL_VIOLATION
+from hermes.kanban.dispatcher import Caps
+from hermes.kanban.host import Plan, one_pass
+from hermes.kanban.worker import PROTOCOL_VIOLATION
 from hermes.store.kanban import KanbanStore, Task, open_board
 from hermes.store.kanban_claims import ClaimWriter
 from hermes.store.kanban_workflow import ClaimLock
@@ -207,7 +207,7 @@ def test_the_worker_refuses_a_claim_that_is_not_its_own(root: Path, tmp_path: Pa
            "HERMES_KANBAN_WORKSPACE": str(tmp_path), "HERMES_KANBAN_LOG": str(tmp_path / "x.log"),
            "HERMES_KANBAN_CLAIM_TTL": "30", "HERMES_PROFILE": "default",
            "HERMES_KANBAN_AGENT_ARGV": json.dumps([sys.executable, "-c", "raise SystemExit(9)"])}
-    done = subprocess.run([sys.executable, "-m", "hermes.services.kanban.worker"], env=env, capture_output=True,
+    done = subprocess.run([sys.executable, "-m", "hermes.kanban.worker"], env=env, capture_output=True,
                           text=True, timeout=60)
     assert done.returncode == 3 and "is not held" in done.stdout
     assert _task(store, task).status == "ready"
