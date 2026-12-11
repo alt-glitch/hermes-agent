@@ -5,13 +5,14 @@
  */
 
 import type { ModelCatalog } from '@hermes/wire'
-import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, KeyRound, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ExternalLink, KeyRound, Loader2 } from 'lucide-react'
 import { useReducer, useState, type ReactNode } from 'react'
 
 import { useServices, type Services } from '../app/services'
 import { Button } from '../boot/button'
 import { useStore } from '../core/react'
 import type { Translator } from '../i18n/load'
+import { Chevron } from './chevron'
 import {
   canSave,
   KEY_OPTIONS,
@@ -29,10 +30,6 @@ import './onboarding.css'
 
 type Dispatch = (event: FlowEvent) => void
 
-/** Classic exposes these icons as unnamed images, portal hides them (main's two icon sets). */
-const iconRole = (t: Translator) =>
-  t.shell === 'classic' ? ({ 'aria-hidden': false, role: 'img' } as const) : ({} as const)
-
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 const FeaturedRow = ({ t, onSelect }: { readonly t: Translator; readonly onSelect: () => void }) => (
@@ -49,7 +46,7 @@ const FeaturedRow = ({ t, onSelect }: { readonly t: Translator; readonly onSelec
       </div>
       <p className="setup-pitch">{t.t('onboarding.featuredPitch')}</p>
     </div>
-    <ChevronRight className="setup-featured-chevron" {...iconRole(t)} />
+    <Chevron className="setup-featured-chevron" direction="right" shell={t.shell} />
   </button>
 )
 
@@ -110,7 +107,7 @@ const Picker = ({
       variant="text"
     >
       {t.t(showAll ? 'onboarding.collapse' : 'onboarding.otherProviders')}
-      <ChevronDown {...iconRole(t)} />
+      <Chevron direction="down" shell={t.shell} />
     </Button>
     <div className="setup-footer">
       <Button onClick={onLater} size="xs" variant="text">
