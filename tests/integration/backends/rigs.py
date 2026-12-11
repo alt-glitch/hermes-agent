@@ -48,7 +48,8 @@ class Rig:
             (home_dir / ".env").write_text("".join(f"{k}={v}\n" for k, v in dotenv.items()), encoding="utf-8")
         environ = {"PATH": f"{self.path}{os.environ['PATH']}", "HOME": str(self.tmp), "LANG": "C.UTF-8",
                    "TMPDIR": str(home_dir / "cache" / "scratch"), "HERMES_HOME": str(home_dir),
-                   **(dotenv or {}), **(extra or {})}
+                   **{k: os.environ[k] for k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if k in os.environ},
+                   **(dotenv or {}), **(extra or {})}         # a desktop session's bus: rootless cgroups need it
         home = Home.at(home_dir)
         ctx = ToolContext(home=home, cwd=(self.tmp / "work").resolve(), environ=environ,
                           config=ConfigStore(Path(os.fspath(home))).load(lookup=environ.get),
@@ -78,7 +79,7 @@ def settle(rig: Rig, pattern: str, seconds: float = 8.0) -> int:
 
 
 def _sh(argv: list[str], timeout: float = 60) -> str:
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False, cwd="/")
     return done.stdout + done.stderr
 
 
@@ -162,3 +163,38 @@ def ssh(tmp: Path, server: tuple[str, int, Path]) -> Rig:
         return left
     config = (f"  ssh_host: 127.0.0.1\n  ssh_user: root\n  ssh_port: {port}\n  ssh_key: {key}\n")
     return Rig("ssh", tmp, config, outside, path=f"{bindir}:", gone=gone)
+
+
+def apptainer() -> str | None:
+    """The `apptainer` (or `singularity`) to run, or None: `HERMES_TEST_APPTAINER` names one that is
+    not on PATH (an unprivileged copy unpacked from its .deb, see the report)."""
+    named = os.environ.get("HERMES_TEST_APPTAINER", "")
+    return named if named and os.access(named, os.X_OK) else shutil.which("apptainer") or shutil.which("singularity")
+
+
+def apptainer_sandbox(cli: str, base: Path) -> Path:
+    """`IMAGE` as an Apptainer sandbox directory, built without root from `docker save`."""
+    archive, sandbox = base / "image.tar", base / "sandbox"
+    subprocess.run(["docker", "save", IMAGE, "-o", str(archive)], check=True, capture_output=True, timeout=600)
+    try:
+        subprocess.run([cli, "build", "--sandbox", str(sandbox), f"docker-archive://{archive}"], check=True,
+                       capture_output=True, timeout=900)
+    finally:
+        archive.unlink(missing_ok=True)
+    return sandbox
+
+
+def singularity(tmp: Path, cli: str, sandbox: Path) -> Rig:
+    bindir = tmp / "appbin"
+    bindir.mkdir(exist_ok=True)
+    (bindir / "apptainer").symlink_to(cli)
+
+    def outside(script: str) -> str:
+        assert rig.current is not None, "no command has run yet"
+        return _sh([cli, "exec", f"instance://{getattr(rig.current, 'instance', '')}", "bash", "-c", script])
+
+    def gone(backend: Backend) -> list[str]:
+        name = getattr(backend, "instance", "")
+        return [f"instance {name}"] if name in _sh([cli, "instance", "list"]) else []
+    rig = Rig("singularity", tmp, f"  singularity_image: {sandbox}\n", outside, path=f"{bindir}:", gone=gone)
+    return rig

@@ -104,22 +104,5 @@ def test_an_unreachable_host_is_degraded(server: tuple[Path, int], tmp_path: Pat
         ctx.state.close()
 
 
-def test_no_credential_reaches_the_remote_shell_or_a_file(server: tuple[Path, int], tmp_path: Path) -> None:
-    """TS12 on ssh: the session's credentials never reach the remote shell (foreground, background) or a file."""
-    canaries = {"OPENROUTER_API_KEY": "canary-or-ssh-21", "ANTHROPIC_AUTH_TOKEN": "canary-ant-ssh-22",
-                "GITHUB_TOKEN": "canary-gh-ssh-23", "LC_SECRET_TOKEN": "canary-lc-ssh-24"}
-    ctx = _context(tmp_path, *server)
-    ctx = ToolContext(home=ctx.home, cwd=ctx.cwd, environ={**ctx.environ, **canaries}, config=ctx.config,
-                      session_id=ctx.session_id, platform=ctx.platform, state=ctx.state)
-    try:
-        fg = run(ctx, command="export KEEP=1; env")["output"]
-        again = run(ctx, command="echo $KEEP; env")["output"]
-        sid = run(ctx, command="env", background=True)["session_id"]
-        bg = json.loads(process_manage({"action": "wait", "session_id": sid, "timeout": 30}, ctx))["output"]
-        assert again.startswith("1") and "PATH=" in fg and "PATH=" in bg
-        for text in (fg, again, bg):
-            assert not [n for n, v in canaries.items() if v in text or f"{n}=" in text], text[:600]
-        files = [p for p in tmp_path.rglob("*") if p.is_file() and not p.is_symlink()]
-        assert not [p for p in files if any(v in p.read_bytes().decode("utf-8", "replace") for v in canaries.values())]
-    finally:
-        ctx.state.close()
+# TS12 (no credential reaches the shell or a file) is pinned for every backend in
+# `test_tools_exec_conformance.py::test_no_credential_reaches_a_shell_or_a_file`.

@@ -32,8 +32,8 @@ from hermes.tools.types import ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
 
-LOCAL, DOCKER, SSH = "local", "docker", "ssh"
-REAL = (LOCAL, DOCKER, SSH)
+LOCAL, DOCKER, SSH, SINGULARITY = "local", "docker", "ssh", "singularity"
+REAL = (LOCAL, DOCKER, SSH, SINGULARITY)
 
 
 @pytest.fixture(scope="module")
@@ -49,6 +49,14 @@ def sshd(image: None, tmp_path_factory: pytest.TempPathFactory) -> Iterator[tupl
         yield server
 
 
+@pytest.fixture(scope="module")
+def sandbox(image: None, tmp_path_factory: pytest.TempPathFactory) -> tuple[str, Path]:
+    cli = rigs.apptainer()
+    if cli is None:
+        pytest.skip("no apptainer or singularity here (set HERMES_TEST_APPTAINER)")
+    return cli, rigs.apptainer_sandbox(cli, tmp_path_factory.mktemp("apptainer"))
+
+
 @pytest.fixture(params=REAL)
 def rig(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     broken.apply(monkeypatch)
@@ -57,6 +65,8 @@ def rig(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
     request.getfixturevalue("image")
     if request.param == DOCKER:
         return rigs.docker(tmp_path)
+    if request.param == SINGULARITY:
+        return rigs.singularity(tmp_path, *request.getfixturevalue("sandbox"))
     return rigs.ssh(tmp_path, request.getfixturevalue("sshd"))
 
 
@@ -69,6 +79,7 @@ def ctx(rig: Rig) -> Iterator[ToolContext]:
 
 def run(rig: Rig, ctx: ToolContext, **args: object) -> dict:
     out = json.loads(terminal(args, ctx))
+    assert "exec.environment" in ctx.state.extra, out
     rig.current = backend_of(ctx)
     return out
 
@@ -205,7 +216,7 @@ def test_close_leaves_nothing_behind(rig: Rig) -> None:
     finally:
         ctx.state.close()
     assert rig.gone(backend) == []
-    if rig.name != DOCKER:                      # a removed container has no processes to look at
+    if rig.name in (LOCAL, SSH):                # a removed container or instance has no processes to look at
         assert settle(rig, f"sleep {n}") == 0
 
 

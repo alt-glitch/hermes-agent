@@ -36,8 +36,9 @@ class Singularity:
         self._cli, self.instance, self._env, self.scratch = cli, instance, dict(env), scratch_dir()
 
     def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
-        return _spawn.run([self._cli, "exec", f"instance://{self.instance}", "bash", "-c", wrapped], cwd="/",
-                          env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
+        # --cleanenv: the client's own environment (a host TMPDIR, HOME) must not leak into the instance
+        argv = [self._cli, "exec", "--cleanenv", f"instance://{self.instance}", "bash", "-c", wrapped]
+        return _spawn.run(argv, cwd="/", env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> _spawn.Finished:
