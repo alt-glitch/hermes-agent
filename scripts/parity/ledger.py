@@ -365,13 +365,16 @@ def _fixes_section(repo: Path) -> list[str]:
     lines = ["## What broke before, tested here", "",
              "Fix commits in `main` per surface, and the share in clusters whose bug class a property test names.",
              "", "```"]
-    for surface, (tested, total) in sorted(fixes.bar(path).items()):
+    bars = fixes.bar(path)
+    all_tested, all_total = sum(t for t, _ in bars.values()), sum(n for _, n in bars.values())
+    for surface, (tested, total) in [("overall", (all_tested, all_total)), *sorted(bars.items())]:
         share = tested / total if total else 0.0
         filled = round(share * 24)
         drawn = "█" * filled + " " * (24 - filled)
         lines.append(f"{surface:<18} {share * 100:5.1f}%|{drawn}| {tested}/{total} fix commits")
     lines += ["```", "", "Largest untested clusters:", ""]
-    lines += [f"- {row}" for row in fixes.largest_untested(path, 10)]
+    lines += [f"- {surface}: `{cluster}`, {count} fix commits{f' (class {cls})' if cls else ''}"
+              for surface, cluster, count, cls in fixes.largest_untested(path, 10)]
     return [*lines, ""]
 
 

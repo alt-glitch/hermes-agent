@@ -33,6 +33,51 @@ proven rows over all rows not out by decision. Proven means a named comparison w
 does not prove its command. Built means it exists and nothing compares it. Rows declared by another lead
 (desktop, terminal) carry that lead's state, checked against the same results.
 
+## What broke before, tested here
+
+Fix commits in `main` per surface, and the share in clusters whose bug class a property test names.
+
+```
+overall              4.0%|█                       | 1307/32567 fix commits
+acp                  0.0%|                        | 0/275 fix commits
+browser-backends     7.9%|██                      | 35/445 fix commits
+cli                  7.9%|██                      | 123/1559 fix commits
+cli-flags            4.1%|█                       | 42/1016 fix commits
+config               9.5%|██                      | 103/1082 fix commits
+cron                11.8%|███                     | 130/1102 fix commits
+desktop              0.9%|                        | 69/7752 fix commits
+env                  2.0%|                        | 3/153 fix commits
+gateway-api          0.3%|                        | 1/395 fix commits
+installers           2.1%|█                       | 9/423 fix commits
+optional-skills      2.9%|█                       | 4/138 fix commits
+platforms            5.0%|█                       | 148/2951 fix commits
+plugin-hooks         8.5%|██                      | 18/211 fix commits
+plugins              0.9%|                        | 24/2622 fix commits
+pm                  13.2%|███                     | 64/484 fix commits
+providers            2.2%|█                       | 30/1390 fix commits
+signin              21.7%|█████                   | 153/705 fix commits
+skills               2.6%|█                       | 18/684 fix commits
+slash                2.9%|█                       | 19/654 fix commits
+speech               8.7%|██                      | 16/183 fix commits
+terminal             1.8%|                        | 65/3631 fix commits
+terminal-backends    4.3%|█                       | 24/564 fix commits
+tools                5.1%|█                       | 207/4094 fix commits
+toolsets             3.7%|█                       | 2/54 fix commits
+```
+
+Largest untested clusters:
+
+- desktop: `apps/desktop/src/app/chat`, 1072 fix commits
+- terminal: `cli`, 738 fix commits
+- cli-flags: `hermes_cli/main`, 681 fix commits
+- cli: `hermes_cli/main`, 670 fix commits
+- desktop: `apps/desktop/src/app/session`, 608 fix commits
+- desktop: `apps/desktop/electron/main`, 520 fix commits
+- desktop: `apps/desktop/src/plugins/hermes-bots`, 470 fix commits
+- terminal: `tui_gateway/server`, 441 fix commits
+- config: `hermes_cli/config`, 429 fix commits
+- platforms: `gateway/platforms/base`, 380 fix commits
+
 ## Gaps nobody owns
 
 Absent or built rows that no running lead's plan claims (suggested owner first).
