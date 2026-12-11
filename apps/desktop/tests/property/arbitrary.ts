@@ -32,6 +32,10 @@ export function valid(node: Node): fc.Arbitrary<unknown> {
       return fc.array(valid(node.item), { maxLength: Math.min(node.max, 5) })
     case 'nullable':
       return fc.option(valid(node.inner), { nil: null })
+    case 'unknown':
+      return fc.jsonValue()
+    case 'record':
+      return fc.dictionary(fc.string(), valid(node.value), { maxKeys: 5 })
     case 'union':
       return fc.oneof(...node.options.map(valid))
     case 'object': {
@@ -96,8 +100,11 @@ function sameType(node: Node, value: unknown): boolean {
       return Array.isArray(value)
     case 'nullable':
       return value === null || sameType(node.inner, value)
+    case 'unknown':
+      return true
     case 'union':
       return node.options.some(option => sameType(option, value))
+    case 'record':
     case 'object':
       return typeof value === 'object' && value !== null && !Array.isArray(value)
   }

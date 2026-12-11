@@ -119,7 +119,7 @@ class PoolRow:
     request_count: int = 0
     version: int = 0
     secret_fingerprint: str = ""
-    raw: Mapping[str, Any] = field(default_factory=dict, repr=False, compare=False)
+    raw: Mapping[str, object] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def is_oauth(self) -> bool:
@@ -129,7 +129,7 @@ class PoolRow:
         return dataclasses.replace(self, secret=secret)
 
 
-def parse_row(provider: str, raw: Mapping[str, Any]) -> PoolRow | None:
+def parse_row(provider: str, raw: Mapping[str, object]) -> PoolRow | None:
     row_id = _text(raw.get("id"))
     if not row_id:
         return None
@@ -154,14 +154,14 @@ class AuthSnapshot:
     """The store at one moment, immutable. `corrupt`: the file exists but does not decode; readers
     see an empty store and every writer refuses (`CorruptFile`) rather than replace it."""
 
-    data: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    data: Mapping[str, object] = field(default_factory=dict, repr=False)
     pools: Mapping[str, tuple[PoolRow, ...]] = field(default_factory=dict, repr=False)
     corrupt: bool = False
     lent: Lent = NOTHING_LENT          # what a profile's view holds from the root's store
     lender: Path | None = None         # the root's home, for a named profile
 
     @classmethod
-    def parse(cls, document: Mapping[str, Any], *, corrupt: bool = False, lent: Lent = NOTHING_LENT,
+    def parse(cls, document: Mapping[str, object], *, corrupt: bool = False, lent: Lent = NOTHING_LENT,
               lender: Path | None = None) -> AuthSnapshot:
         frozen = _freeze(normalized(dict(document)))
         pool = frozen.get("credential_pool")
@@ -175,7 +175,7 @@ class AuthSnapshot:
         """The login (*row_id* None) or the pool row is the root's, read through the profile."""
         return provider in (self.lent.logins if row_id is None else self.lent.pools)
 
-    def provider_state(self, provider: str) -> Mapping[str, Any] | None:
+    def provider_state(self, provider: str) -> Mapping[str, object] | None:
         providers = self.data.get("providers")
         state = providers.get(provider) if isinstance(providers, Mapping) else None
         return state if isinstance(state, Mapping) else None
@@ -213,7 +213,7 @@ def normalized(document: dict[str, Any]) -> dict[str, Any]:
     return {"version": STORE_VERSION, "providers": {}, **rest}
 
 
-def render(document: Mapping[str, Any]) -> str:
+def render(document: Mapping[str, object]) -> str:
     """The bytes `main`'s `atomic_json_write` gives: two-space indent, UTF-8 as is, no final newline;
     a lone surrogate (a non-UTF-8 path that was decoded) falls back to ASCII escapes for the file."""
     text = json.dumps(document, indent=2, ensure_ascii=False)
@@ -240,7 +240,7 @@ def pool_rows(document: dict[str, Any], provider: str) -> list[Any]:
     return rows
 
 
-def tidy_pool(document: dict[str, Any], provider: str, before: Mapping[str, Any]) -> None:
+def tidy_pool(document: dict[str, Any], provider: str, before: Mapping[str, object]) -> None:
     """Undo the empty list (and section) `pool_rows` made when nothing was put in it, so reading a
     pool that has no rows never writes the file. *before*: `{"section": bool, "rows": bool}` as found."""
     pool = document.get("credential_pool")
@@ -251,7 +251,7 @@ def tidy_pool(document: dict[str, Any], provider: str, before: Mapping[str, Any]
         del document["credential_pool"]
 
 
-def pool_shape(document: Mapping[str, Any], provider: str) -> dict[str, bool]:
+def pool_shape(document: Mapping[str, object], provider: str) -> dict[str, bool]:
     pool = document.get("credential_pool")
     return {"section": isinstance(pool, dict), "rows": isinstance(pool, dict) and isinstance(pool.get(provider), list)}
 

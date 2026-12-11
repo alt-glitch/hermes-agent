@@ -16,11 +16,13 @@ import {
   session,
   shell,
 } from 'electron'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir, release } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
-import { DEFAULT_PROFILE } from './backend.ts'
+import { DEFAULT_PROFILE } from '@hermes/desktop-ipc'
+import { s } from '@hermes/desktop-ipc'
+import type { JsonRecord } from '@hermes/desktop-ipc'
 import { ChildRegistry, nodeSpawner } from './children.ts'
 import { SSH_DEFAULTS } from './connections/ssh.ts'
 import { wireConnections } from './connections/wire.ts'
@@ -51,9 +53,9 @@ import { quitPrompt } from './quit-prompt.ts'
 import { Settings } from './settings.ts'
 import { parseArgs } from './startup.ts'
 import type { Startup } from './startup.ts'
-import { mechanismFor } from './update-mechanism.ts'
-import { updatePlan } from './update-plan.ts'
-import { Updater } from './updater.ts'
+import { mechanismFor } from './updates/mechanism.ts'
+import { updatePlan } from './updates/plan.ts'
+import { Updater } from './updates/updater.ts'
 import { KeepAwakeBlocker } from './keep-awake.ts'
 import { TrayMode } from './tray.ts'
 import { toggleDevTools, Windows } from './windows.ts'
@@ -61,8 +63,9 @@ import type { RendererSource } from './windows.ts'
 import { windowFeatures } from './windows/features.ts'
 import { workspaceFeatures } from './workspace/index.ts'
 import { supportOf, WindowLook } from './translucency.ts'
-import { systemProbe, UpdateGate } from './update-hold.ts'
-import { reportHandoff } from './update-report.ts'
+import { systemProbe, UpdateGate } from './updates/hold.ts'
+import { reportHandoff } from './updates/report.ts'
+import { readJson } from './json-file.ts'
 
 export interface Launches {
   /** Registers the handler for launches handed over by later starts (and macOS `open-url`). */
@@ -94,7 +97,7 @@ export async function start(
   if (config.ignored.length > 0) log.warn('config', 'config.yaml keys ignored', { keys: config.ignored })
   if (context.plan.switches.length > 0) {
     log.warn('launch', 'starting with remedies', {
-      switches: context.plan.switches.map(s => s.name),
+      switches: context.plan.switches.map(item => item.name),
       reason: context.plan.reason,
     })
   }
@@ -545,13 +548,6 @@ function exitNow(): void {
   app.exit(0)
 }
 
-function readStamp(path: string): { updateMechanism?: unknown; source?: unknown; commit?: unknown } | null {
-  try {
-    const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
-    return typeof value === 'object' && value !== null
-      ? (value as { updateMechanism?: unknown; source?: unknown; commit?: unknown })
-      : null
-  } catch {
-    return null
-  }
+function readStamp(path: string): JsonRecord | null {
+  return readJson(path, s.jsonObject)
 }

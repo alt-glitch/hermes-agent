@@ -21,7 +21,7 @@ from hermes.model.types import Purpose
 KEYS = ("fallback_providers", "fallback_model")
 
 
-def _mapping(value: Any) -> Mapping[str, Any]:
+def _mapping(value: Any) -> Mapping[str, object]:
     return value if isinstance(value, Mapping) else {}
 
 
@@ -45,13 +45,13 @@ def _problem(where: str, entry: Any) -> str | None:
     return f"{where}: missing {' and '.join(repr(k) for k in missing)}" if missing else None
 
 
-def dropped_entries(config: Mapping[str, Any]) -> list[str]:
+def dropped_entries(config: Mapping[str, object]) -> list[str]:
     """Declared entries the chain leaves out, and why (for `hermes fallback` and warnings)."""
     return [problem for key in KEYS for where, entry in _declared(key, config.get(key))
             if (problem := _problem(where, entry)) is not None]
 
 
-def _identity(entry: Mapping[str, Any]) -> tuple[str, str, str]:
+def _identity(entry: Mapping[str, object]) -> tuple[str, str, str]:
     try:
         provider = str(ProviderId.parse(str(entry.get("provider") or "").strip()))
     except ValueError:
@@ -60,7 +60,7 @@ def _identity(entry: Mapping[str, Any]) -> tuple[str, str, str]:
     return provider, str(entry.get("model") or "").strip().lower(), base_url
 
 
-def _entry_key(entry: Mapping[str, Any], environ: Mapping[str, str]) -> str:
+def _entry_key(entry: Mapping[str, object], environ: Mapping[str, str]) -> str:
     """An inline key, else the variable `key_env` (or `api_key_env`) names."""
     if inline := str(entry.get("api_key") or "").strip():
         return inline
@@ -68,14 +68,14 @@ def _entry_key(entry: Mapping[str, Any], environ: Mapping[str, str]) -> str:
     return environ.get(variable, "").strip() if variable else ""
 
 
-def _request(entry: Mapping[str, Any], agent: Mapping[str, Any], environ: Mapping[str, str],
-             config: Mapping[str, Any]) -> RouteRequest:
+def _request(entry: Mapping[str, object], agent: Mapping[str, object], environ: Mapping[str, str],
+             config: Mapping[str, object]) -> RouteRequest:
     section = {**entry, "model": str(entry.get("model") or "").strip(),
                "base_url": str(entry.get("base_url") or "").strip().rstrip("/")}
     return RouteRequest.from_section(section, agent, api_key=_entry_key(entry, environ), config=config)
 
 
-def fallback_chain(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[RouteRequest, ...]:
+def fallback_chain(config: Mapping[str, object], environ: Mapping[str, str]) -> tuple[RouteRequest, ...]:
     agent = _mapping(config.get("agent"))
     seen: set[tuple[str, str, str]] = set()
     chain: list[RouteRequest] = []
@@ -103,7 +103,7 @@ def scoped_chain(inherited: tuple[RouteRequest, ...], declared: Any, *, pinned: 
     return own or default
 
 
-def auxiliary_request(config: Mapping[str, Any], task: str, main: RouteRequest) -> RouteRequest:
+def auxiliary_request(config: Mapping[str, object], task: str, main: RouteRequest) -> RouteRequest:
     """The route of side task *task*, as `main` picks it (`agent/auxiliary_client.py`): `auxiliary.<task>`
     names a provider (its model, else that provider's side-task model, else the conversation's), or
     follows the conversation ("auto", "main" or nothing) with the conversation's own model. Only titles

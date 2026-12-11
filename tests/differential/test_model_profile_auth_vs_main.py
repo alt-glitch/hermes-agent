@@ -253,7 +253,7 @@ def new_keys(case: Path, providers: list[str], env: dict[str, str]) -> dict[str,
         except Exception:
             out[provider] = "error"
             continue
-        out[provider] = route.api_key.value
+        out[provider] = route.api_key.reveal()
     return out
 
 

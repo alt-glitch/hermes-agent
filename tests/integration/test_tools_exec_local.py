@@ -95,7 +95,7 @@ def test_background_poll_log_wait_and_one_completion(ctx: ToolContext) -> None:
     assert manage(ctx, action="poll", session_id=sid[5:11])["session_id"] == sid
     notice = next_completion(ctx.state, 10)
     assert notice is not None and notice.kind == "completion" and notice.session_id == sid
-    assert notice.text.startswith(f"[IMPORTANT: Background process {sid} completed normally (exit code 0).")
+    assert notice.text.startswith(f"Background process {sid} completed normally (exit code 0).")
     assert completions(ctx.state) == []
     log = manage(ctx, action="log", session_id=sid, offset=1, limit=1)
     assert (log["output"], log["total_lines"], log["showing"]) == ("line2", 3, "1 lines")
