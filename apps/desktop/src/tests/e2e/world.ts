@@ -10,7 +10,15 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -25,6 +33,8 @@ const PYTHON = join(REPO, '.venv', 'bin', 'python')
 export const HERMES = join(REPO, '.venv', 'bin', 'hermes')
 export const RENDERER = join(DESKTOP, 'dist', 'renderer', 'index.html')
 const TMP = process.env['DESKTOP_UI_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-ui/e2e'
+/** Redacted copies of the operator's real homes (`_refs/hermes-homes/README.md`); copied, never used in place. */
+export const REAL_HOMES = process.env['DESKTOP_UI_REAL_HOMES'] ?? '/home/dev/workspaces/_refs/hermes-homes'
 
 /** One step of the fake provider's script (see `tests/e2e/fake_provider.py`). */
 export type Step = Readonly<Record<string, unknown>>
@@ -61,7 +71,12 @@ export class World {
    *  home has no provider set up (the fake provider still runs, for the person to set up). */
   static async create(
     steps: readonly Step[],
-    options: { readonly aux?: string; readonly configured?: boolean } = {},
+    options: {
+      readonly aux?: string
+      readonly configured?: boolean
+      /** Start from a copy of this real home (a directory under `REAL_HOMES`), its model pointed at the fake. */
+      readonly home?: string
+    } = {},
   ): Promise<World> {
     mkdirSync(TMP, { recursive: true })
     const dir = mkdtempSync(join(TMP, 'w-'))
@@ -84,6 +99,10 @@ export class World {
     })
     const { port } = JSON.parse(line) as { port: number }
     const world = new World(dir, provider, port)
+    if (options.home !== undefined) {
+      world.#copyHome(join(REAL_HOMES, options.home))
+      return world
+    }
     mkdirSync(world.home, { recursive: true })
     if (options.configured === false) return world
     writeFileSync(
@@ -92,6 +111,31 @@ export class World {
     )
     writeFileSync(join(world.home, '.env'), 'OPENAI_API_KEY=sk-fake-key-for-tests\n')
     return world
+  }
+
+  /**
+   * A copy of a real home: its sessions, skills, memories and config as they are, minus the copied
+   * runtime marks (a gateway pid, the backend's endpoint) that name processes of another machine;
+   * its model set to the fake provider through the CLI, as a person would (`hermes config set`).
+   */
+  #copyHome(source: string): void {
+    const copied = spawnSync('cp', ['-a', source, this.home], { encoding: 'utf8' })
+    if (copied.status !== 0) throw new Error(`copy of ${source} failed: ${copied.stderr}`)
+    for (const mark of ['gateway.pid', join('rpc', 'endpoint.json')])
+      rmSync(join(this.home, mark), { force: true })
+    const set = (key: string, value: string): void => {
+      const result = spawnSync(HERMES, ['config', 'set', key, value], {
+        env: { ...process.env, HERMES_HOME: this.home, TZ: 'UTC' },
+        cwd: this.home,
+        encoding: 'utf8',
+        timeout: 60_000,
+      })
+      if (result.status !== 0) throw new Error(`config set ${key} failed: ${result.stderr}`)
+    }
+    set('model.provider', 'custom')
+    set('model.base_url', this.baseUrl)
+    set('model.default', 'fake-model')
+    appendFileSync(join(this.home, '.env'), '\nOPENAI_API_KEY=sk-fake-key-for-tests\n')
   }
 
   /** A conversation stored before the app starts: `hermes chat -q` (one provider step each). */
