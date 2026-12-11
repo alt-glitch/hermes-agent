@@ -2,7 +2,6 @@
 run and come back masked, the private-address and metadata floors refuse with `main`'s words, and a
 page's `confirm()` waits for the model's answer under `must_respond` (or is answered by the policy, or
 dismissed by the watchdog)."""
-from __future__ import annotations
 
 import json
 import subprocess
@@ -15,7 +14,7 @@ import pytest
 from tests.integration.test_tools_browser_exec import CHROME, LEAN, _ctx
 
 from hermes.tools.browser import browser_cdp, browser_dialog, browser_exec
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.types import ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), pytest.mark.skipif(not CHROME.is_file(), reason="no Chromium here")]
 CONFIRM_PAGE = "data:text/html,<title>dialogs</title><p>x</p>"

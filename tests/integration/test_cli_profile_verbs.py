@@ -5,8 +5,6 @@ unfinished here (a session store whose identity rows a delete or rename must set
 service, a clone, an `--auto` description, a launch model on a named endpoint).
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from pathlib import Path

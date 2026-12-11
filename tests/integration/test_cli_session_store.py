@@ -1,7 +1,5 @@
 """`hermes sessions` read forms against real homes, through the real `hermes` process."""
 
-from __future__ import annotations
-
 import json
 import sqlite3
 import subprocess

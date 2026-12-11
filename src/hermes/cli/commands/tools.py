@@ -6,8 +6,6 @@ profile's enabled plugins; plugins written for main's plugin contract are not lo
 toolsets are not listed, and the listing says which plugins those are.
 """
 
-from __future__ import annotations
-
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -29,7 +27,7 @@ def main(ctx: Context) -> int:
 
 
 def list_toolsets(ctx: Context) -> int:
-    from hermes.cli.commands._config_read import load
+    from hermes.cli.commands.config.read import load
     from hermes.tools.toolsets import Facts, list_text, platform_error
 
     p = load(ctx)

@@ -25,7 +25,6 @@ user is shown (`fence_reply`, `shown` for the stream); the stored reply keeps th
 The class shape is this build's own (the plugin API is not a contract); loading a provider by name
 (`memory.provider`) is the plugin host's job, which hands the instance to `SessionOptions.memory`.
 """
-from __future__ import annotations
 
 import json
 import logging
@@ -49,7 +48,7 @@ from hermes.tools import ToolContext, ToolSpec, ToolSurface
 
 if TYPE_CHECKING:
     from hermes.agent.events import Event, EventSink
-    from hermes.tools.types import ToolHooks
+    from hermes.tools.registry.types import ToolHooks
 
 logger = logging.getLogger(__name__)
 

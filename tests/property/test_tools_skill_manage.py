@@ -10,7 +10,6 @@
   it. Baseline: `main` resolves before it writes (held in review); the example is the symlinked
   `references/` directory it refuses too.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -24,10 +23,10 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.skills import load_catalog
-from hermes.tools.skills._settings import SkillSettings
-from hermes.tools.skills.manage import skill_manage
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.skills import load_catalog
+from hermes.tools.knowledge.skills.settings import SkillSettings
+from hermes.tools.knowledge.skills.manage import skill_manage
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 SETTINGS = settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])

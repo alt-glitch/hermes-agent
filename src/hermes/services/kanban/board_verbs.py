@@ -3,12 +3,10 @@ with `main`'s screens and exit codes. Filesystem only, so they work before any b
 they ignore `--board` (they name their board themselves).
 """
 
-from __future__ import annotations
-
 import sys
 
-from hermes.services.kanban._boards import BoardError, Boards, slug_of
-from hermes.services.kanban._read import Request
+from hermes.services.kanban.boards import BoardError, Boards, slug_of
+from hermes.services.kanban.listing import Request
 from hermes.services.kanban.verbs import Flags
 
 
@@ -32,7 +30,7 @@ def _slug(boards: Boards, raw: str | None, verb: str, *, must_exist: bool) -> st
 
 
 def _counts(boards: Boards, slug: str) -> dict[str, int]:
-    from hermes.services.kanban._read import _counts as counts
+    from hermes.services.kanban.listing import _counts as counts
 
     return counts(boards, slug)
 

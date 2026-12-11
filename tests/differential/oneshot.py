@@ -3,7 +3,6 @@ tree, and return what each printed and the chat requests each sent, normalized f
 (paths, port, dates, durations). `main` runs through `b.sh` (`HERMES_MAIN_BSH`, default the one
 beside `_refs`), this tree through its own `hermes` in the current interpreter's environment.
 """
-from __future__ import annotations
 
 import json
 import os

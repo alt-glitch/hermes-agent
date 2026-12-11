@@ -6,7 +6,6 @@ appended, each call once. `close_open` is the turn's one exit for open calls: a 
 started gets a "not run" result, a call that started gets "outcome unknown", whatever the exit
 path was. A result that arrives after that is refused (formal/turn_tool_pairing, design rule).
 """
-from __future__ import annotations
 
 import enum
 import uuid

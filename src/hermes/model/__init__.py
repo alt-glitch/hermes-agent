@@ -1,10 +1,10 @@
 """Calling a model.
 
-- `providers.toml` + `_catalog`: the provider table, parsed once into frozen `Provider` rows.
+- `providers.toml` + `provider_table`: the provider table, parsed once into frozen `Provider` rows.
 - `routing`: `resolve(RouteRequest, environ) -> Route`, the one resolver (main model, side tasks,
   fallback, subagents).
-- `_reasoning`: `Reasoning`, its parsing and clamping, and each chat-completions reasoning dialect.
-- `_cache`: prompt-cache marker placement per layout.
+- `reasoning`: `Reasoning`, its parsing and clamping, and each chat-completions reasoning dialect.
+- `cache_markers`: prompt-cache marker placement per layout.
 - `wire/`: per wire, a pure request builder and a stream accumulator; `build_request` dispatches;
   `repair` reshapes a refused request the way `main` retries it.
 - `client`: `complete(route, request, environ)`, one streaming HTTP call.
@@ -31,8 +31,8 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes.model._catalog import Catalog, Provider, Transport, catalog, providers
-    from hermes.model._reasoning import Reasoning, parse_reasoning
+    from hermes.model.provider_table import Catalog, Provider, Transport, catalog, providers
+    from hermes.model.reasoning import Reasoning, parse_reasoning
     from hermes.model.cache_tier import (
         CacheTier,
         KeepAlive,
@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from hermes.model.client import complete
     from hermes.model.context_probe import cached_windows, probe_context, remember_window
     from hermes.model.credentials import AuthSnapshot, AuthStore, Credential
-    from hermes.model.credentials.login._flow import Prompt as SignInPrompt
+    from hermes.model.credentials.login.flow import Prompt as SignInPrompt
     from hermes.model.credentials.seed import Sources as SignInSources
     from hermes.model.credentials.signin import Attempt as SignInAttempt
     from hermes.model.credentials.signin import Credential as PluginCredential
@@ -110,7 +110,7 @@ _WHERE = {
     "SignInProgress": "hermes.model.credentials.signin:Progress",
     "SignInState": "hermes.model.credentials.signin:State",
     "SignInFailure": "hermes.model.credentials.signin:Failure",
-    "SignInPrompt": "hermes.model.credentials.login._flow:Prompt",
+    "SignInPrompt": "hermes.model.credentials.login.flow:Prompt",
     "SignInUI": "hermes.model.credentials.signin",
     "PluginCredential": "hermes.model.credentials.signin:Credential",
     "plugin_flow": "hermes.model.credentials.signin",
@@ -142,14 +142,14 @@ _WHERE = {
     "KeepAlive": "hermes.model.cache_tier",
     "ModelError": "hermes.model.errors",
     "Notice": "hermes.model.recovery",
-    "Provider": "hermes.model._catalog",
-    "Catalog": "hermes.model._catalog",
-    "Transport": "hermes.model._catalog",
-    "catalog": "hermes.model._catalog",
+    "Provider": "hermes.model.provider_table",
+    "Catalog": "hermes.model.provider_table",
+    "Transport": "hermes.model.provider_table",
+    "catalog": "hermes.model.provider_table",
     "ProviderView": "hermes.model.views",
     "Purpose": "hermes.model.types",
     "Reason": "hermes.model.errors",
-    "Reasoning": "hermes.model._reasoning",
+    "Reasoning": "hermes.model.reasoning",
     "ReasoningDelta": "hermes.model.types",
     "Rebuilt": "hermes.model.recovery",
     "Refreshed": "hermes.model.recovery",
@@ -184,9 +184,9 @@ _WHERE = {
     "marker_ttl": "hermes.model.cache_tier",
     "models": "hermes.model.views",
     "next_tier": "hermes.model.cache_tier",
-    "parse_reasoning": "hermes.model._reasoning",
+    "parse_reasoning": "hermes.model.reasoning",
     "probe_context": "hermes.model.context_probe",
-    "providers": "hermes.model._catalog",
+    "providers": "hermes.model.provider_table",
     "remember_window": "hermes.model.context_probe",
     "repair": "hermes.model.wire",
     "resolve": "hermes.model.routing",
@@ -308,3 +308,21 @@ def __getattr__(name: str) -> object:
 
 def __dir__() -> list[str]:
     return sorted(__all__)
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += [
+    "cache_tier",
+    "cancel",
+    "client",
+    "context_probe",
+    "credentials",
+    "errors",
+    "fallback",
+    "metadata",
+    "recovery",
+    "routing",
+    "types",
+    "views",
+    "vision",
+    "wire",
+]

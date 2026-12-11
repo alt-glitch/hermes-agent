@@ -43,7 +43,7 @@ has() { command -v "$1" >/dev/null 2>&1; }
 
 # The libc of FILE from the first dynamic loader name in its first 64 KiB: `musl` when ld-musl-
 # comes first, `glibc` when ld-linux does, nothing when neither appears. The same rule as pm's
-# `libc_of_loader_bytes` (src/pm/_target.py), so the installer and pm agree on the target. Both
+# `libc_of_loader_bytes` (src/pm/artifacts/target.py), so the installer and pm agree on the target. Both
 # names use only [a-z-], so mapping every other byte to a newline keeps their offsets and order.
 detect_libc_of() {
     dd if="$1" bs=65536 count=1 2>/dev/null | LC_ALL=C tr -c 'a-z-' '\n' \
@@ -134,7 +134,7 @@ download() { # URL FILE
     fi
 }
 
-# The data root above a profile home, and the tool store pm uses (src/pm/_layout.py).
+# The data root above a profile home, and the tool store pm uses (src/pm/layout.py).
 data_root() {
     parent=$(dirname "$HERMES_HOME")
     if [ "$(basename "$parent")" = profiles ]; then dirname "$parent"; else printf '%s\n' "$HERMES_HOME"; fi

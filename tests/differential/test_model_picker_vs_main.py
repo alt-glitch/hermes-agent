@@ -6,7 +6,6 @@ lead's note in `plans/model.md`). `main`'s list comes from its own builder
 (`hermes_cli.inventory.build_model_options_payload(include_unconfigured=True)`, as the TUI asks for it),
 run offline on the same home through `scripts/model/_picker_probe_main.py`.
 """
-from __future__ import annotations
 
 import json
 import os

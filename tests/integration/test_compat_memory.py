@@ -3,8 +3,6 @@ switches and the CLI's toolsets), or an external provider this build does not lo
 real `hermes`; nothing is written.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from pathlib import Path

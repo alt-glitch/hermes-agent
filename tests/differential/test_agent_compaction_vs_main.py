@@ -22,7 +22,6 @@ Rows `main` reaches only through long or unusual conversations go through `main`
 through `compaction.compact`, on the same rows: the summarizer's request and the rows returned
 must be equal.
 """
-from __future__ import annotations
 
 import json
 import os

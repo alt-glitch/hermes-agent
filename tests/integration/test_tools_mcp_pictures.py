@@ -6,7 +6,6 @@ Where the conversation's route takes pictures (`ToolContext.pictures`) the resul
 How the parts reach the model per route is `test_agent_tool_images.py`'s; what `main` sends,
 `tests/differential/test_agent_tool_images_vs_main.py`'s.
 """
-from __future__ import annotations
 
 import base64
 import json

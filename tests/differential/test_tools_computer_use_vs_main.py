@@ -1,7 +1,6 @@
 """computer_use beside `main` on what runs without a display: the hard blocks (key combos and typed
 text refused before any approval), the approval prompt's one-line summary, and the verdict ladder read
 from cua-driver's structured result, for the same inputs."""
-from __future__ import annotations
 
 import json
 import os
@@ -12,8 +11,8 @@ from typing import Any
 import pytest
 from main_tree import launcher, requires_main
 
-from hermes.tools.computer_use._cua import Result
-from hermes.tools.computer_use.tool import _summary, _verdict, hard_block
+from hermes.tools.desktop.computer_use.cua import Result
+from hermes.tools.desktop.computer_use.handler import _summary, _verdict, hard_block
 
 pytestmark = [pytest.mark.platforms("linux"), requires_main]
 

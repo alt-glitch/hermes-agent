@@ -13,8 +13,6 @@ with argparse's own rules for root options: exact flags, `--flag=value`, unique 
 abbreviations, `-xVALUE` and short clusters, negative numbers and words with spaces as positionals.
 """
 
-from __future__ import annotations
-
 import re
 from typing import NamedTuple
 

@@ -6,7 +6,6 @@ token (and none of Hermes' secrets); a wake reaches the agent as the fixed notic
 bridge delivers it again; a wake carrying message content, or the wrong token, is refused; activity
 events wait for the bridge to drain them; the bridge stops when the gateway does.
 """
-from __future__ import annotations
 
 import json
 import os

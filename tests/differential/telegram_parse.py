@@ -12,7 +12,6 @@ A text Telegram refuses (an unescaped reserved character, an unclosed entity, an
 are left out: they depend only on the plain text and the entities here, so equal inputs get equal
 ones.
 """
-from __future__ import annotations
 
 import itertools
 import re

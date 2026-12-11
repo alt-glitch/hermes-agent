@@ -11,7 +11,6 @@ exactly once. A turn with images opens with `ImagesAttached` or `ImageNoted` eve
 of a conversation whose memory provider is unavailable opens with `MemoryUnavailable`. A sink
 ignores kinds it does not know: kinds are added, never changed.
 """
-from __future__ import annotations
 
 import enum
 from collections.abc import Callable, Mapping

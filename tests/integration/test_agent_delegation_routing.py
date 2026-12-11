@@ -1,7 +1,6 @@
 """A child route that cannot be resolved refuses the call before any child exists, in `main`'s
 words (`agent/subagents/config.py:439-453`), through a real `Session`. The resolver's own reason in
 the middle is `hermes.model`'s; `main`'s differs (its resolver), so only the framing is `main`'s."""
-from __future__ import annotations
 
 import json
 from pathlib import Path

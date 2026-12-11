@@ -1,7 +1,5 @@
 """The REPL as a slash-command host (`hermes.slash.Host`)."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping, MutableSequence, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any

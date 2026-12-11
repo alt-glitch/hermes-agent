@@ -1,7 +1,6 @@
 """A real route store for the GD-03 properties: `state.db` in a temporary home and the gateway's
 `Router` over it, so a property judges the conversation a chat resolves to (its session id and
 label), not the key string the chat would ask for."""
-from __future__ import annotations
 
 import datetime
 import tempfile
@@ -9,7 +8,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from hermes.gateway._routing import Router, entry, new_session_id, origin
+from hermes.gateway.inbound.routing import Router, entry, new_session_id, origin
 from hermes.gateway.keys import KeyPolicy, session_key
 from hermes.gateway.types import ChatRef, Sender
 from hermes.store.routes import Routes

@@ -5,7 +5,6 @@ A child is opened on the parent's thread, in task order, and run on whatever thr
 gives it. Nobody can answer its questions (`ask` is None); it can be steered and stopped while it
 runs; its row ends `agent_close`.
 """
-from __future__ import annotations
 
 import os
 import secrets
@@ -17,9 +16,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent._images import DEFAULT_CAPTION, Part, data_url, durable
+from hermes.agent.images import DEFAULT_CAPTION, Part, data_url, durable
 from hermes.agent.delegation import entries, schema
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.live import TaskLog
 from hermes.agent.delegation.routing import ChildRoute
 from hermes.agent.delegation.spec import ChildSpec
@@ -33,7 +32,7 @@ from hermes.model import Catalog, Route
 from hermes.tools import Provisioner
 
 if TYPE_CHECKING:
-    from hermes.agent._hooks import Fired
+    from hermes.agent.plugin_hooks import Fired
     from hermes.agent.memory import Memory
     from hermes.agent.session import Session, SessionOptions
 
@@ -105,7 +104,7 @@ def system_block(family: Family) -> str:
 
 def _context_files(family: Family) -> str:
     """The workspace's project files (SOUL.md is the parent's identity, never the child's)."""
-    from hermes.agent.prompt import _context_files as context_files
+    from hermes.agent.prompt import context_files as context_files
     from hermes.agent.prompt.facts import Facts
     from hermes.agent.prompt.types import PromptInputs
     from hermes.core.clock import Instant

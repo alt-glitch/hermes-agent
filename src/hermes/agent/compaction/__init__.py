@@ -1,34 +1,34 @@
 """Context compaction: when a conversation nears its model's window, the older rows are summarized
 by the model and replaced, in place, by the summary; the newest rows stay verbatim.
 
-- `_policy`: `CompactionPolicy` (`compression.*` and the window parsed once) and the token
+- `policy`: `CompactionPolicy` (`compression.*` and the window parsed once) and the token
   estimators (`rough`, `rough_rows`, `row_price`, `request_tokens`); `texts.json` holds the wording.
-- `_rows`: what a row is to compaction (real user turn, summary carrier, visible role), redaction
+- `row_kinds`: what a row is to compaction (real user turn, summary carrier, visible role), redaction
   and the elision marker.
-- `_plan`: the pure planner: the head, the old tool results to stub, the window `[start, end)`.
-- `_stubs`: one-line tool-result stubs and the archive of originals under `cache/pruned/`.
-- `_sample`: the summarizer's input held to 160,000 characters (evenly spaced runs of records).
-- `_skills`: `[SKILL_PRUNED: ...]` markers for skills leaving the context, the skill rule, protected bodies.
-- `_media`: which pictures a compaction keeps, and the learned per-picture token price.
-- `_summary`: the summarizer request (typed turns, fresh or updating form), the grounding and the
+- `cut_plan`: the pure planner: the head, the old tool results to stub, the window `[start, end)`.
+- `stubs`: one-line tool-result stubs and the archive of originals under `cache/pruned/`.
+- `summary_input`: the summarizer's input held to 160,000 characters (evenly spaced runs of records).
+- `skills`: `[SKILL_PRUNED: ...]` markers for skills leaving the context, the skill rule, protected bodies.
+- `media`: which pictures a compaction keeps, and the learned per-picture token price.
+- `summary`: the summarizer request (typed turns, fresh or updating form), the grounding and the
   mechanical sections of its reply, and the deterministic fallback summary.
-- `_assemble`: saving originals and building the new rows with the summary placed.
-- `_compact`: one attempt end to end (`compact`), its `Result`.
-- `_guard`: when an automatic compaction may run (`Gauge`, `Guard`).
+- `assembly`: saving originals and building the new rows with the summary placed.
+- `attempt`: one attempt end to end (`compact`), its `Result`.
+- `guard`: when an automatic compaction may run (`Gauge`, `Guard`).
 
-Names are imported on first use (PEP 562): the trigger reads `_policy` and `_guard` on every turn; the
-engine (`_compact` and what it needs) loads when a compaction runs.
+Names are imported on first use (PEP 562): the trigger reads `policy` and `guard` on every turn; the
+engine (`attempt` and what it needs) loads when a compaction runs.
 """
 
 import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes.agent.compaction._compact import Outcome, Place, Result, Summarize, SummaryFailed, compact
-    from hermes.agent.compaction._guard import Gauge, Guard
-    from hermes.agent.compaction._media import image_cost, learn
-    from hermes.agent.compaction._plan import Window, plan
-    from hermes.agent.compaction._policy import (
+    from hermes.agent.compaction.attempt import Outcome, Place, Result, Summarize, SummaryFailed, compact
+    from hermes.agent.compaction.guard import Gauge, Guard
+    from hermes.agent.compaction.media import image_cost, learn
+    from hermes.agent.compaction.cut_plan import Window, plan
+    from hermes.agent.compaction.policy import (
         CompactionPolicy,
         request_tokens,
         rough,
@@ -37,29 +37,29 @@ if TYPE_CHECKING:
         stated_window,
         texts,
     )
-    from hermes.agent.compaction._rows import is_carrier
+    from hermes.agent.compaction.row_kinds import is_carrier
 
 _LAZY: dict[str, tuple[str, str]] = {
-    "CompactionPolicy": ("hermes.agent.compaction._policy", "CompactionPolicy"),
-    "Gauge": ("hermes.agent.compaction._guard", "Gauge"),
-    "Guard": ("hermes.agent.compaction._guard", "Guard"),
-    "Outcome": ("hermes.agent.compaction._compact", "Outcome"),
-    "Place": ("hermes.agent.compaction._compact", "Place"),
-    "Result": ("hermes.agent.compaction._compact", "Result"),
-    "Summarize": ("hermes.agent.compaction._compact", "Summarize"),
-    "SummaryFailed": ("hermes.agent.compaction._compact", "SummaryFailed"),
-    "Window": ("hermes.agent.compaction._plan", "Window"),
-    "compact": ("hermes.agent.compaction._compact", "compact"),
-    "image_cost": ("hermes.agent.compaction._media", "image_cost"),
-    "is_carrier": ("hermes.agent.compaction._rows", "is_carrier"),
-    "learn": ("hermes.agent.compaction._media", "learn"),
-    "plan": ("hermes.agent.compaction._plan", "plan"),
-    "request_tokens": ("hermes.agent.compaction._policy", "request_tokens"),
-    "rough": ("hermes.agent.compaction._policy", "rough"),
-    "rough_rows": ("hermes.agent.compaction._policy", "rough_rows"),
-    "row_price": ("hermes.agent.compaction._policy", "row_price"),
-    "stated_window": ("hermes.agent.compaction._policy", "stated_window"),
-    "texts": ("hermes.agent.compaction._policy", "texts"),
+    "CompactionPolicy": ("hermes.agent.compaction.policy", "CompactionPolicy"),
+    "Gauge": ("hermes.agent.compaction.guard", "Gauge"),
+    "Guard": ("hermes.agent.compaction.guard", "Guard"),
+    "Outcome": ("hermes.agent.compaction.attempt", "Outcome"),
+    "Place": ("hermes.agent.compaction.attempt", "Place"),
+    "Result": ("hermes.agent.compaction.attempt", "Result"),
+    "Summarize": ("hermes.agent.compaction.attempt", "Summarize"),
+    "SummaryFailed": ("hermes.agent.compaction.attempt", "SummaryFailed"),
+    "Window": ("hermes.agent.compaction.cut_plan", "Window"),
+    "compact": ("hermes.agent.compaction.attempt", "compact"),
+    "image_cost": ("hermes.agent.compaction.media", "image_cost"),
+    "is_carrier": ("hermes.agent.compaction.row_kinds", "is_carrier"),
+    "learn": ("hermes.agent.compaction.media", "learn"),
+    "plan": ("hermes.agent.compaction.cut_plan", "plan"),
+    "request_tokens": ("hermes.agent.compaction.policy", "request_tokens"),
+    "rough": ("hermes.agent.compaction.policy", "rough"),
+    "rough_rows": ("hermes.agent.compaction.policy", "rough_rows"),
+    "row_price": ("hermes.agent.compaction.policy", "row_price"),
+    "stated_window": ("hermes.agent.compaction.policy", "stated_window"),
+    "texts": ("hermes.agent.compaction.policy", "texts"),
 }
 
 

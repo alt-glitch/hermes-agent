@@ -20,8 +20,6 @@ Patched, and why (true externals only):
 The last line is REPRODUCED: <invariants> (exit 0) or NOT REPRODUCED: <invariants> (exit 1).
 """
 
-from __future__ import annotations
-
 import logging
 import os
 import signal

@@ -8,8 +8,6 @@ its palette although they run in the terminal (captured from main's palette,
 `contracts/tui/palette-rows/`).
 """
 
-from __future__ import annotations
-
 import enum
 import json
 from collections.abc import Mapping

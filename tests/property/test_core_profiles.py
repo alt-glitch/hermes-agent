@@ -7,8 +7,6 @@ After every step a profile directory exists only if the model says the name is a
 delete is unfinished.
 """
 
-from __future__ import annotations
-
 import errno
 import os
 import shutil

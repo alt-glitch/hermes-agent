@@ -12,7 +12,6 @@ A resumed conversation starts the memory count at its stored user turns modulo t
 `main` hydrates it on the first turn of a process. A counter restarts when its review is due
 whether or not the review then runs (the turn may end unanswered), as in `main`.
 """
-from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass

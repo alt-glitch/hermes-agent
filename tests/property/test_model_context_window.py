@@ -5,7 +5,6 @@ Counterexample from `main`: `glm-5-20250101` resolved to `glm-5.2` (1,048,576; g
 `grok-4-20260101` to `grok-4.20` (1,000,000; grok-4 is 256,000): `.` was turned into `-` and matched as a
 substring of the date. Mixed-case keys (`deepseek-ai/DeepSeek-V3.2`) could never match a lowered id.
 """
-from __future__ import annotations
 
 import tomllib
 from importlib import resources

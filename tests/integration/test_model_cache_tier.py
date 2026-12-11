@@ -8,7 +8,6 @@ taken by running `main`'s own `adaptive_start_tier` / `record_cache_response` /
 `maybe_upgrade_cache_tier(now=)` with its clock injected (`_refs/tmp/model-wire/scripts/capture_tier.py`).
 It also holds `main`'s request with the 1h tier on four routes that carry markers.
 """
-from __future__ import annotations
 
 import json
 import re

@@ -10,7 +10,6 @@ the Spotify plugin's tools call (`/v1/...`), on one port.
 
 Every request is recorded in `requests` (method, path, query, form or JSON body, bearer).
 """
-from __future__ import annotations
 
 import base64
 import hashlib

@@ -6,7 +6,6 @@ A project is snapshotted before the first change of each model response that tou
 `write_file` and `patch` (the project the file belongs to) and by a `terminal` command that looks
 destructive (the directory it runs in). A snapshot that finds nothing changed is skipped.
 """
-from __future__ import annotations
 
 import re
 import threading

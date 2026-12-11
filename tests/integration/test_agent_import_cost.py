@@ -18,10 +18,10 @@ import pytest
 
 # Loaded by a session only when the feature is used.
 DEFERRED = (
-    "hermes.agent.checkpoints.store", "hermes.agent.checkpoints.maintenance", "hermes.agent.checkpoints._git",
+    "hermes.agent.checkpoints.store", "hermes.agent.checkpoints.maintenance", "hermes.agent.checkpoints.shadow_git",
     "hermes.agent.review.fork", "hermes.agent.delegation.calls", "hermes.agent.delegation.child",
-    "hermes.agent.delegation.control", "hermes.agent.compaction._compact", "hermes.agent.compaction._assemble",
-    "hermes.agent.compaction._summary", "hermes.agent.oneshot",
+    "hermes.agent.delegation.control", "hermes.agent.compaction.attempt", "hermes.agent.compaction.assembly",
+    "hermes.agent.compaction.summary", "hermes.agent.oneshot",
 )
 
 
@@ -46,7 +46,7 @@ def test_a_session_does_not_load_what_only_a_used_feature_needs(statement: str) 
 
 def test_the_checkpoints_commands_do_not_load_the_conversation_loop() -> None:
     loaded = _loaded_after("from hermes.agent.checkpoints import status, prune, CheckpointPolicy")
-    assert "hermes.agent.session" not in loaded and "hermes.agent._turn" not in loaded
+    assert "hermes.agent.session" not in loaded and "hermes.agent.turn" not in loaded
 
 
 @pytest.mark.parametrize("package", ["hermes.agent", "hermes.agent.checkpoints", "hermes.agent.compaction",

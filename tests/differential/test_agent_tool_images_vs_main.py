@@ -15,7 +15,6 @@ call is not, its transport differs on purpose, see `test_tools_vision_vs_main.py
   the row is the JSON text naming the cached file, the attachment line and the picture. The cached
   file's name is random on both sides, so it is normalized.
 """
-from __future__ import annotations
 
 import difflib
 import json

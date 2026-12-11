@@ -4,7 +4,6 @@
 The bytes and hook calls themselves are judged against `main` in
 `tests/differential/test_agent_memory_provider_vs_main.py`; these cover what that driver cannot see: the
 stream a host prints, a provider that raises in the new hooks, and the order of the end of a session."""
-from __future__ import annotations
 
 import json
 import sqlite3

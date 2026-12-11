@@ -6,7 +6,6 @@ each run observed (event order, usage timing, id shapes, no key) is written unde
 
 Run: `HERMES_LIVE=1 HERMES_LIVE_EVIDENCE=<dir> agent.sh .venv/bin/pytest tests/integration/test_agent_live.py`.
 """
-from __future__ import annotations
 
 import json
 import os

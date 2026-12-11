@@ -12,8 +12,6 @@ Values only: the context-local slot they are bound in, together with the home, t
 and the terminal policy, is `hermes.core.home.Binding`.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple, cast

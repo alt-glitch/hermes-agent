@@ -47,3 +47,6 @@ def __dir__() -> list[str]:
 
 
 __all__ = ["BackgroundReview", "Cadence", "Due", "Lookup", "Phrase", "ReviewSaved"]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += ["background", "cadence", "fork", "notices", "runner"]

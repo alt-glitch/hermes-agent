@@ -1,8 +1,6 @@
 """`hermes` against `main` across homes and profiles: the same argv, environment and home through
 both trees, exit code and output compared."""
 
-from __future__ import annotations
-
 import os
 import re
 import subprocess

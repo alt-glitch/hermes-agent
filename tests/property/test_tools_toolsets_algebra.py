@@ -14,7 +14,6 @@
 - `hermes tools enable|disable X` then reading the platform back gives the set before with X added or
   removed (173a5c6290: a saved composite no longer re-enables what was unchecked).
 """
-from __future__ import annotations
 
 import json
 import tempfile

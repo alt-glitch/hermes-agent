@@ -16,7 +16,6 @@ zero to three pictures a row, some files swept or changed since, any replay wind
 Broken variants shown to fail it: `_refs/tmp/agent2/img/broken/` (an in-place rebuild; a newest-`keep`
 window without batches).
 """
-from __future__ import annotations
 
 import copy
 import hashlib
@@ -29,7 +28,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.agent import Transcript
-from hermes.agent._images import durable, frontier, native_parts, replay, retain
+from hermes.agent.images import durable, frontier, native_parts, replay, retain
 from hermes.core.home import Home
 
 PNG = b"\x89PNG\r\n\x1a\n"

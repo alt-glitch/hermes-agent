@@ -10,7 +10,6 @@ leaves a "Get answer" button on the reply token and arrives when tapped; a pictu
 and a picture the model names is offered to LINE at the public URL, which serves it; a rejected
 token keeps LINE down and says why.
 """
-from __future__ import annotations
 
 import json
 import sys

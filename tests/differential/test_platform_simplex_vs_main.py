@@ -13,7 +13,6 @@ text and files, in which conversation, and where a reply is sent.
 
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
-from __future__ import annotations
 
 import json
 import random

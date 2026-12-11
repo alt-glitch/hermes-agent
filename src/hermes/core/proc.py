@@ -26,8 +26,6 @@ A pid is a number the kernel hands out again, so a pid alone never says who hold
   held lease's, so a superseded holder's late write is refused.
 """
 
-from __future__ import annotations
-
 import contextlib
 import enum
 import functools

@@ -6,7 +6,6 @@ error JSON and an optional `Retry-After`. `text` posts an inbound SMS to a webho
 does: form-encoded, signed with `X-Twilio-Signature` (base64 HMAC-SHA1 of the URL followed by the
 sorted field names and values, keyed by the auth token).
 """
-from __future__ import annotations
 
 import base64
 import hashlib

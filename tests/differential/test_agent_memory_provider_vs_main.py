@@ -13,7 +13,6 @@ arguments (rows as role, words, tool names; session ids normalized).
 One difference is intended (REASONS.md): `main`'s gateway-hosted `-z` exits without ending the
 provider's session, so a one-shot here also hears `on_session_end` and `shutdown` when it ends.
 """
-from __future__ import annotations
 
 import contextlib
 import io

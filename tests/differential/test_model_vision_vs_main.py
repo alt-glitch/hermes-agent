@@ -8,7 +8,6 @@ up to three models that see and three that do not are taken from `main`'s cache,
 catalog has not caught up with, OpenCode `-vision` previews) and config overrides. `native` must be
 exactly where this tree answers True.
 """
-from __future__ import annotations
 
 import json
 import os

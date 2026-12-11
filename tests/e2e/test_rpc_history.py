@@ -2,7 +2,6 @@
 rewinding history (`sessions.rewind`, `history.rewound`), a failed turn's stored notice
 (`display_kind`), history after compactions (each message once), a tool line's preview, and the
 launch options a client hands a new conversation."""
-from __future__ import annotations
 
 import subprocess
 import sys

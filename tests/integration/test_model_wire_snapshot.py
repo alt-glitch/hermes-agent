@@ -7,7 +7,6 @@ onto what goes over the network (body, headers, timeouts) and compared with the 
 `hermes.model.build_request` produces for the same conversation, provider, model, endpoint and
 reasoning setting. Run this file as a script for the `MATCH: n of 113` line.
 """
-from __future__ import annotations
 
 import dataclasses
 import json

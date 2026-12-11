@@ -6,7 +6,6 @@ stripped), even when Twilio posts the same message again; a post that is not sig
 refused and never reaches the agent; a reply Twilio refuses for a burst (429) still arrives once,
 after the wait; without the public webhook URL the platform refuses to start and says why.
 """
-from __future__ import annotations
 
 import sys
 import time

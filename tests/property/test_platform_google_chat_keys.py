@@ -13,7 +13,6 @@ gateway's durable ledger under the same `(chat, message, edit)` key, whatever it
 message without a name (a relay's) is keyed by its Pub/Sub id, which a redelivery keeps. A message the
 sink did not admit is counted out of its thread again, so its redelivery reads the same chat.
 """
-from __future__ import annotations
 
 import tempfile
 from pathlib import Path
@@ -24,7 +23,7 @@ from hypothesis import strategies as st
 from tests.property.routes_world import conversations
 
 from hermes.gateway import KeyPolicy
-from hermes.gateway.platforms.google_chat._inbound import Message, ThreadCounts, translate
+from hermes.gateway.platforms.google_chat.inbound import Message, ThreadCounts, translate
 
 IDS = st.text(alphabet="Ab1:%/-_", min_size=1, max_size=8)
 CONVERSATION = st.tuples(IDS, st.sampled_from(["DIRECT_MESSAGE", "SPACE"]), st.one_of(st.none(), IDS), IDS)
