@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
-from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.credentials import (
     SPECS,
     AuthSnapshot,
@@ -31,6 +30,7 @@ from hermes.model.credentials import (
     credential_for,
     grant,
 )
+from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.routing import RouteError, RouteRequest, resolve
 from hermes.model.types import Route
 

@@ -17,14 +17,14 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.images import Mode, decide
 from hermes.agent.delegation import control, entries, frames
-from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.child import Child, Family, knob, new_subagent_id, open_child, section, system_block
 from hermes.agent.delegation.live import LiveLogs, TaskLog
 from hermes.agent.delegation.routing import ChildRoute, Unroutable, child_route
 from hermes.agent.delegation.tasks import Refused, Task, parse
+from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
+from hermes.agent.images import Mode, decide
 from hermes.agent.notices import Notice
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool

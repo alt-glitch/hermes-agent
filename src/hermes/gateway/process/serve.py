@@ -322,7 +322,8 @@ def _watchdog(environ: Mapping[str, str], process: Process) -> asyncio.Task[None
 
 def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     """The whole process: claim, serve, exit code."""
-    from hermes.gateway.process import fleet, host as _host
+    from hermes.gateway.process import fleet
+    from hermes.gateway.process import host as _host
 
     own = profile_environ(home, environ)
     tree, _user = load_config(home, own, quiet=True)

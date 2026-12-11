@@ -10,18 +10,18 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 
-from pm.errors import InstallError
+from pm.artifacts.packages import PACKAGES, Role, closure, get
+from pm.artifacts.target import Target
+from pm.disk.lease import Lease
+from pm.disk.receipt import Receipt
+from pm.disk.store import StoreState
 from pm.environments.generation import Family
 from pm.environments.install import Session, selected_tools, tool_env_of
-from pm.layout import Layout
-from pm.disk.lease import Lease
-from pm.artifacts.packages import PACKAGES, Role, closure, get
-from pm.disk.receipt import Receipt
 from pm.environments.state import InstallState, normalize
-from pm.disk.store import StoreState
-from pm.artifacts.target import Target
 from pm.environments.venv import build as build_venv
 from pm.environments.venv import child_env, inputs_digest
+from pm.errors import InstallError
+from pm.layout import Layout
 
 _TEST_GROUPS = ("dev", "test")
 _DEVELOPER_TOOLS = ("just",)

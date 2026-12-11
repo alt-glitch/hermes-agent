@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.agent.images import durable
-from hermes.agent.turn import Limits
 from hermes.agent.memory import Memory, joining
 from hermes.agent.memory import exposed as memory_exposed
 from hermes.agent.prompt.build import Extras
@@ -21,6 +20,7 @@ from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
 from hermes.agent.transcript import RowMeta
+from hermes.agent.turn import Limits
 from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective

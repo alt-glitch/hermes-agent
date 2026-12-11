@@ -12,9 +12,9 @@ from hermes.core.endpoint import Endpoint
 from hermes.core.secret import Secret  # the kernel's: never printed, logged or pickled; `reveal()` on the wire
 
 if TYPE_CHECKING:
+    from hermes.model.credentials import Credential
     from hermes.model.provider_table import Provider
     from hermes.model.reasoning import Reasoning
-    from hermes.model.credentials import Credential
 
 
 class ApiMode(enum.StrEnum):

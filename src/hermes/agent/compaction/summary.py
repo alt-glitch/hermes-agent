@@ -30,9 +30,9 @@ from hermes.agent.compaction.row_kinds import (
     text_of,
     with_prefix,
 )
-from hermes.agent.compaction.summary_input import bound, sample
 from hermes.agent.compaction.skills import MAX_MARKERS, as_typed, loaded_by_scaffold, marked, reinject, view_names
 from hermes.agent.compaction.stubs import is_demoted, summarize_result, view_failed
+from hermes.agent.compaction.summary_input import bound, sample
 
 _THINK = re.compile(r"<(think|thinking|reasoning|thought|REASONING_SCRATCHPAD)>.*?</\1>\s*", re.DOTALL | re.IGNORECASE)
 _MEDIA = re.compile(r"MEDIA:\S+")

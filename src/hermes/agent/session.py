@@ -22,12 +22,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
-from hermes.agent import compacting, notice_delivery, images as _images, setup as _open, context_usage, failures
-from hermes.agent.compacting import Compaction
-from hermes.agent.plugin_hooks import Fired
-from hermes.agent.redirect import Live
-from hermes.agent.turn import Turn, run_turn
+from hermes.agent import compacting, context_usage, failures, notice_delivery
+from hermes.agent import images as _images
+from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
+from hermes.agent.compacting import Compaction
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.spec import ChildSpec
@@ -56,14 +55,17 @@ from hermes.agent.notices import (
     render,
     user_typed,
 )
+from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
+from hermes.agent.redirect import Live
 from hermes.agent.review.background import BackgroundReview
 from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
+from hermes.agent.turn import Turn, run_turn
 from hermes.core import ids
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire

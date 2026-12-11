@@ -2,8 +2,8 @@
 
 from typing import TYPE_CHECKING, BinaryIO
 
-from hermes.rpc.acp.verbs import Agent, LazyApp
 from hermes.rpc.acp.jsonrpc import Peer
+from hermes.rpc.acp.verbs import Agent, LazyApp
 
 if TYPE_CHECKING:
     from hermes.core.home import Home

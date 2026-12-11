@@ -17,10 +17,12 @@ from typing import Any
 
 from hermes.core.redact import Mode, Redacted, Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
-from hermes.tools.browser import harness, settings as _settings, screenshot, session as _state
+from hermes.tools.browser import harness, screenshot
+from hermes.tools.browser import session as _state
+from hermes.tools.browser import settings as _settings
 from hermes.tools.browser.local import LaunchError
-from hermes.tools.browser.settings import BROWSER_USE, Settings
 from hermes.tools.browser.session import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserState, Kind
+from hermes.tools.browser.settings import BROWSER_USE, Settings
 from hermes.tools.browser.urls import CODE_URL, Gate
 from hermes.tools.net import UrlPolicy, WebsitePolicy
 from hermes.tools.registry.types import Status, ToolContext, ToolOutcome

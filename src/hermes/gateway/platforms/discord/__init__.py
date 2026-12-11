@@ -33,12 +33,10 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
-from hermes.gateway.platforms.discord import commands as _commands, uploads
+from hermes.gateway.platforms.discord import commands as _commands
+from hermes.gateway.platforms.discord import uploads
 from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
 from hermes.gateway.platforms.discord.format import render, strip_mention, thread_name
-from hermes.gateway.platforms.discord.policy import Policy, Route, Seen
-from hermes.gateway.platforms.discord.rest import API, Rest, refusal
 from hermes.gateway.platforms.discord.gateway_socket import (
     DIRECT_MESSAGES,
     GUILD_MEMBERS,
@@ -48,6 +46,9 @@ from hermes.gateway.platforms.discord.gateway_socket import (
     TOKEN_REJECTED,
     Socket,
 )
+from hermes.gateway.platforms.discord.policy import Policy, Route, Seen
+from hermes.gateway.platforms.discord.rest import API, Rest, refusal
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
 from hermes.gateway.types import (
     AdapterCaps,
     Button,

@@ -16,15 +16,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.images import DEFAULT_CAPTION, Part, data_url, durable
 from hermes.agent.delegation import entries, schema
-from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.live import TaskLog
 from hermes.agent.delegation.routing import ChildRoute
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.delegation.tasks import Task
+from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.watch import STALE_GRACE, Activity, Clock, Ending, Monotonic, Verdict, watch
 from hermes.agent.events import EndReason, Event, SteersLanded, TurnResult, UsageReported
+from hermes.agent.images import DEFAULT_CAPTION, Part, data_url, durable
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool

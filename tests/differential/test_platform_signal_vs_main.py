@@ -28,8 +28,8 @@ from typing import Any
 from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
-from hermes.gateway.platforms.signal.markup import to_signal
 from hermes.gateway.platforms.signal.inbound import Memory, Policy, translate
+from hermes.gateway.platforms.signal.markup import to_signal
 
 CORPUS = [
     "Sure! I've set a reminder for 5 p.m. tomorrow.",

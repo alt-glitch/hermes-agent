@@ -24,8 +24,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from hermes.core.home import Home
-from hermes.gateway.listener.server import Request
 from hermes.gateway.config import PlatformSettings
+from hermes.gateway.listener.server import Request
 from hermes.gateway.platforms.webhook import create
 from hermes.gateway.types import Inbound
 

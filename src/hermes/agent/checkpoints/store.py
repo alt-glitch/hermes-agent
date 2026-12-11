@@ -26,6 +26,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent.checkpoints.limits import Limits
+from hermes.agent.checkpoints.retention import Pruner
 from hermes.agent.checkpoints.shadow_git import (
     INDEXES,
     LEDGERS,
@@ -39,8 +41,6 @@ from hermes.agent.checkpoints.shadow_git import (
     project_hash,
     ref_name,
 )
-from hermes.agent.checkpoints.retention import Pruner
-from hermes.agent.checkpoints.limits import Limits
 from hermes.core.fs import MISSING, FileLock, LockTimeout, read_json, write_json
 
 if TYPE_CHECKING:

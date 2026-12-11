@@ -11,6 +11,8 @@ import base64
 import binascii
 from dataclasses import dataclass, field
 
+from hermes.tools.approval.detect.lexer import Cmd, Limits, Script, Word, parse, static_print
+from hermes.tools.approval.detect.patterns import lazy
 from hermes.tools.approval.detect.rules.launch import (
     LAUNCHERS,
     READ_TOOLS,
@@ -23,8 +25,6 @@ from hermes.tools.approval.detect.rules.launch import (
     su_code,
     tmux_code,
 )
-from hermes.tools.approval.detect.lexer import Cmd, Limits, Script, Word, parse, static_print
-from hermes.tools.approval.detect.patterns import lazy
 
 SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "fish", "csh", "tcsh", "yash", "posh"})
 POWERSHELLS = frozenset({"powershell", "powershell.exe", "pwsh", "pwsh.exe"})
