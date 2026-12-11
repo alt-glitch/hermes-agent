@@ -1,15 +1,22 @@
 """`hermes kanban init`, `claim`, `heartbeat`, `set-model`, `edit` and `promote`, with `main`'s words and exit codes
 (`hermes_cli/kanban.py` `_cmd_init`, `_cmd_claim`, `_cmd_heartbeat`, `_cmd_set_model`, `_cmd_edit`, `_cmd_promote`)."""
 
+import datetime
 import json
 import os
+import re
 
+from hermes.core.clock import zone_or_host
+from hermes.core.ids import TaskId
 from hermes.core.json import JsonValue
+from hermes.core.units import EpochSeconds, epoch_seconds
+from hermes.services.kanban import settings
 from hermes.services.kanban._read import Request, _open
 from hermes.services.kanban.dispatcher import claimer
 from hermes.services.kanban.reads import _on_disk
 from hermes.services.kanban.spawn import WorkerRefused, workspace_for
-from hermes.services.kanban.verbs import Board, Flags, _err, _id, _metadata, _now, _run
+from hermes.services.kanban.verbs import Board, Flags, _bulk, _commented, _err, _id, _metadata, _now, _run
+from hermes.store.kanban import park_deadline
 from hermes.store.kanban_claims import ClaimWriter
 from hermes.store.kanban_transaction import KanbanRefused
 from hermes.store.kanban_workflow import RunId
@@ -176,6 +183,60 @@ def _promote(board: Board, flags: Flags, request: Request) -> int:
     return 1 if failed else 0
 
 
+def _deadline(reason: str | None, until: str | None, request: Request) -> EpochSeconds | None:
+    """The park's wake time: `--until` beats a `SCHEDULED_UNTIL=<ISO 8601>` marker in the reason; an instant
+    without offset is read in the configured Hermes timezone (`timezone`, `HERMES_TIMEZONE`), else this
+    machine's. Raises `ValueError` before any write, so a park meant to be timed never silently is not."""
+    tree = settings.effective(request.home, request.environ)
+    named = request.environ.get("HERMES_TIMEZONE") or (tree or {}).get("timezone")
+    zone, _ = zone_or_host(named if isinstance(named, str) else None, environ=request.environ)
+    text = (until or "").strip()
+    if text:
+        try:
+            moment = datetime.datetime.fromisoformat(text)
+        except ValueError:
+            moment = None
+        if moment is None:
+            raise ValueError(f"unparseable until {text!r}: expected ISO8601, e.g. 2026-10-14T09:30:00+03:00")
+        return epoch_seconds((moment if moment.tzinfo else moment.replace(tzinfo=zone)).timestamp())
+    if reason and "SCHEDULED_UNTIL" in reason:
+        found = park_deadline(reason, zone)
+        if found is None:
+            raise ValueError(
+                f"unreadable SCHEDULED_UNTIL marker {_marker_token(reason)!r}: expected SCHEDULED_UNTIL=<ISO8601>, "
+                "e.g. SCHEDULED_UNTIL=2026-10-14T09:30:00+03:00"
+            )
+        return epoch_seconds(found)
+    return None
+
+
+def _marker_token(reason: str) -> str:
+    rest = reason[reason.index("SCHEDULED_UNTIL") + len("SCHEDULED_UNTIL") :].lstrip(" =:")
+    return re.split(r"[\s,;]", rest.strip(), maxsplit=1)[0].strip("`'\"()[]<>")
+
+
+def _schedule(board: Board, flags: Flags, request: Request) -> int:
+    words = flags.words("reason")
+    reason = " ".join(words).strip() if words else None
+    try:
+        deadline = _deadline(reason, flags.text("until"), request)
+    except ValueError as error:
+        return _err(f"kanban schedule: {error}")
+    suffix = f": {reason}" if reason else ""
+    ids = [flags.text("task_id") or "", *flags.words("ids")]
+
+    def park(task: TaskId) -> bool:
+        return board.writer.schedule(task, reason, deadline, _own_run(task), _now())
+
+    op = _commented(board, reason, request.profile, "SCHEDULED", park)
+    return _bulk(ids, op, lambda raw: f"Scheduled {raw}{suffix}", lambda raw: f"cannot schedule {raw}")
+
+
+def schedule_command(request: Request) -> int:
+    """`hermes kanban schedule`."""
+    return _run(request, lambda board, flags: _schedule(board, flags, request))
+
+
 def promote_command(request: Request) -> int:
     """`hermes kanban promote`."""
     return _run(request, lambda board, flags: _promote(board, flags, request))
@@ -187,5 +248,6 @@ __all__ = [
     "heartbeat_command",
     "init_command",
     "promote_command",
+    "schedule_command",
     "set_model_command",
 ]

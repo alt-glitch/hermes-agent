@@ -185,6 +185,15 @@ def _steps(ids: dict[str, str]) -> list[list[str]]:
         [*k, "claim", "t_00000000"],
         [*k, "claim", h],
         [*k, "init"],
+        [*k, "schedule", g, "waiting", "for", "x"],
+        [*k, "schedule", g],
+        [*k, "unblock", g],
+        [*k, "schedule", g, "SCHEDULED_UNTIL=2099-01-01T00:00:00Z", "later"],
+        [*k, "schedule", c, "--until", "2099-01-01T09:30"],
+        [*k, "schedule", h, "--until", "nonsense"],
+        [*k, "schedule", e, "SCHEDULED_UNTIL=bad"],
+        [*k, "schedule", "t_00000000", "--ids", e],
+        [*k, "show", g, "--json"],
         [*k, "list"],
     ]
 

@@ -107,8 +107,8 @@ def rule(move: Move) -> Rule:
             return Rule(Actor.OPERATOR, frozenset({S.BLOCKED, S.SCHEDULED}), Landing.RESUME)
         case Move.RECOVER:
             return Rule(Actor.KERNEL, frozenset({S.BLOCKED}), Landing.RESUME)
-        case Move.SCHEDULE:
-            return Rule(Actor.OPERATOR, frozenset({S.TRIAGE, S.TODO, S.READY}), Landing.FIXED, S.SCHEDULED)
+        case Move.SCHEDULE:  # a person or the holder parks it until a time (`main`'s `schedule_task` sources)
+            return Rule(Actor.OPERATOR, frozenset({S.TODO, S.READY, S.RUNNING, S.BLOCKED}), Landing.FIXED, S.SCHEDULED)
         case Move.WAKE:
             return Rule(Actor.KERNEL, frozenset({S.SCHEDULED}), Landing.PARENTS)
         case Move.ARCHIVE:

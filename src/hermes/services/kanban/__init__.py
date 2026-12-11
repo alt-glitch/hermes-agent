@@ -170,6 +170,7 @@ heartbeat_command = _change("heartbeat")
 set_model_command = _change("set_model")
 edit_command = _change("edit")
 promote_command = _change("promote")
+schedule_command = _change("schedule")
 dispatch_command = _dispatching("dispatch")
 daemon_command = _dispatching("daemon")
 stats_command = _read_verb("stats")
@@ -217,6 +218,7 @@ __all__ = [
     "reassign_command",
     "reclaim_command",
     "runs_command",
+    "schedule_command",
     "set_model_command",
     "show_command",
     "stats_command",

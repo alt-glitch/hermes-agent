@@ -278,6 +278,7 @@ NODES = (
         A('--kind', choices=['capability', 'dependency', 'needs_input', 'transient'], help="Typed block reason. 'dependency' waits in todo (auto-promoted when parents finish, no human); 'needs_input'/'capability' go to blocked for a human; 'transient' marks a maybe-flaky failure. Repeated same-kind re-blocks after unblock route the task to triage to break unblock loops. Omit for a generic block."),
     )),
     C(('kanban', 'schedule'),
+      handler='hermes.services.kanban:schedule_command',
       help='Park one or more tasks in Scheduled (waiting on time, not human input)',
       arguments=(
         A('task_id'),

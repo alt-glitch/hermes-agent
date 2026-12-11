@@ -585,6 +585,35 @@ class BoardWriter:
 
         return write(self.db, now, change)
 
+    def schedule(
+        self, task: TaskId, reason: str | None, until: EpochSeconds | None, run: RunId | None, now: EpochSeconds
+    ) -> bool:
+        """Park a task in `scheduled` (waiting on time, not a person; never dispatched) until `until`, when
+        the dispatcher's `settle` wakes it (None: only `unblock` ends the park). A running task's run ends
+        `scheduled`; False when the task is in no status that parks (or runs another run than `run`)."""
+
+        def change(tx: Transaction) -> bool:
+            row = tx.find(task)
+            if row is None or row.status not in rule(Move.SCHEDULE).sources:
+                return False
+            if run is not None and row.current_run_id != run:
+                return False
+            deadline = None if until is None else int(until)
+            tx.move(
+                task,
+                Move.SCHEDULE,
+                sets=", claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, scheduled_until = ?",
+                args=(deadline,),
+            )
+            ended = tx.end_run(task, "scheduled", status="scheduled", summary=reason)
+            if ended is None and reason:
+                ended = synthesize_run(tx, task, "scheduled", reason, None)
+            extra: dict[str, object] = {"scheduled_until": deadline} if deadline is not None else {}
+            tx.event(task, "scheduled", {"reason": reason, **extra}, ended)
+            return True
+
+        return write(self.db, now, change)
+
     def set_workspace(self, task: TaskId, path: str, now: EpochSeconds) -> None:
         """Record where a claimed task's worker works (`main`'s `set_workspace_path`: the column only)."""
         write(
