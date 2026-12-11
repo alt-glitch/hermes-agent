@@ -17,6 +17,7 @@ from hermes.cli.context import NotBuilt
 
 WRAPPER = re.compile(r"hermes -p (\S+)")
 MIGRATE = "hermes gateway migrate --multiplex"
+HEAD = 8192  # characters: a wrapper names its profile near the top, and ~/.local/bin also holds big binaries
 
 
 def profiles(r: Report, f: Facts) -> None:
@@ -71,7 +72,8 @@ def _orphans(r: Report, f: Facts) -> None:
         try:
             if not wrapper.is_file():
                 continue
-            found = WRAPPER.search(wrapper.read_text(encoding="utf-8-sig"))
+            with wrapper.open(encoding="utf-8-sig") as handle:
+                found = WRAPPER.search(handle.read(HEAD))
         except (OSError, UnicodeDecodeError):
             continue  # a binary or unreadable file is not a wrapper
         if found is None or _exists(f, found.group(1)):
