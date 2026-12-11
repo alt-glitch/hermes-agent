@@ -19,11 +19,13 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
+from hermes.core.units import ByteCount
 from hermes.tools.exec import _shell, _spawn
 from hermes.tools.exec.backends._base import (
     BackendError,
     Capabilities,
     FileJob,
+    SandboxFile,
     blocking,
     fetch_through,
     put_through,
@@ -71,10 +73,10 @@ class ModalDirect:
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
 
-    def put(self, data: bytes, path: str) -> None:
+    def put(self, data: bytes, path: SandboxFile) -> None:
         put_through(self, data, path)
 
-    def fetch(self, path: str, max_bytes: int) -> bytes:
+    def fetch(self, path: SandboxFile, max_bytes: ByteCount) -> bytes:
         return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:
@@ -122,10 +124,10 @@ class ModalManaged:
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
 
-    def put(self, data: bytes, path: str) -> None:
+    def put(self, data: bytes, path: SandboxFile) -> None:
         put_through(self, data, path)
 
-    def fetch(self, path: str, max_bytes: int) -> bytes:
+    def fetch(self, path: SandboxFile, max_bytes: ByteCount) -> bytes:
         return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:

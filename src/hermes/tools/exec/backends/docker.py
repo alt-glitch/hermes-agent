@@ -14,12 +14,14 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.units import ByteCount
 from hermes.tools.exec import _spawn
 from hermes.tools.exec.backends._base import (
     BackendDegraded,
     BackendError,
     Capabilities,
     FileJob,
+    SandboxFile,
     fetch_through,
     put_through,
     run_recorded,
@@ -69,10 +71,10 @@ class Docker:
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
 
-    def put(self, data: bytes, path: str) -> None:
+    def put(self, data: bytes, path: SandboxFile) -> None:
         put_through(self, data, path)
 
-    def fetch(self, path: str, max_bytes: int) -> bytes:
+    def fetch(self, path: SandboxFile, max_bytes: ByteCount) -> bytes:
         return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:

@@ -8,11 +8,13 @@ import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.units import ByteCount
 from hermes.tools.exec import _shell, _spawn
 from hermes.tools.exec.backends._base import (
     BackendError,
     Capabilities,
     FileJob,
+    SandboxFile,
     blocking,
     fetch_through,
     run_recorded,
@@ -58,12 +60,12 @@ class Daytona:
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
 
-    def put(self, data: bytes, path: str) -> None:
+    def put(self, data: bytes, path: SandboxFile) -> None:
         parent = path.rsplit("/", 1)[0] or "/"
         self._sandbox.process.exec(f"mkdir -p -- {shlex.quote(parent)}")
         self._sandbox.fs.upload_file(data, path)
 
-    def fetch(self, path: str, max_bytes: int) -> bytes:
+    def fetch(self, path: SandboxFile, max_bytes: ByteCount) -> bytes:
         return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:

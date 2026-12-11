@@ -5,8 +5,9 @@ import os
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
+from hermes.core.units import ByteCount
 from hermes.tools.exec import _spawn
-from hermes.tools.exec.backends._base import Capabilities, FileFetchError
+from hermes.tools.exec.backends._base import Capabilities, FileFetchError, SandboxFile
 
 if TYPE_CHECKING:
     from hermes.tools.exec._environment import Setup
@@ -68,14 +69,14 @@ class Local:
         return LocalJob(_spawn.spawn([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/", env=env,
                                      stdin=_spawn.Stdin.PTY if pty else _spawn.Stdin.NULL))
 
-    def put(self, data: bytes, path: str) -> None:
+    def put(self, data: bytes, path: SandboxFile) -> None:
         os.makedirs(os.path.dirname(path) or "/", exist_ok=True)
         part = f"{path}.hermes-{os.getpid()}"
         with open(part, "wb") as handle:
             handle.write(data)
         os.replace(part, path)
 
-    def fetch(self, path: str, max_bytes: int) -> bytes:
+    def fetch(self, path: SandboxFile, max_bytes: ByteCount) -> bytes:
         try:
             if not os.path.isfile(path):
                 raise FileFetchError(f"could not read {path!r} in the sandbox (missing, not a regular file, or "

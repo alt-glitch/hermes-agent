@@ -11,11 +11,13 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
+from hermes.core.units import ByteCount
 from hermes.tools.exec import _shell, _spawn
 from hermes.tools.exec.backends._base import (
     BackendError,
     Capabilities,
     FileJob,
+    SandboxFile,
     blocking,
     fetch_through,
     run_recorded,
@@ -60,10 +62,10 @@ class Vercel:
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)
 
-    def put(self, data: bytes, path: str) -> None:
+    def put(self, data: bytes, path: SandboxFile) -> None:
         self._sandbox.write_files([{"path": path, "content": data}])
 
-    def fetch(self, path: str, max_bytes: int) -> bytes:
+    def fetch(self, path: SandboxFile, max_bytes: ByteCount) -> bytes:
         return fetch_through(self, path, max_bytes)
 
     def close(self) -> None:

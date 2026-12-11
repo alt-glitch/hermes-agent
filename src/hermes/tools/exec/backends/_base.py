@@ -9,10 +9,14 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, NewType, Protocol
 
+from hermes.core.units import ByteCount
 from hermes.tools.exec import _shell
 from hermes.tools.exec._spawn import Finished
+
+SandboxFile = NewType("SandboxFile", str)
+"""An absolute path inside the environment (not the host's): what `Backend.put` and `Backend.fetch` take."""
 
 
 class BackendError(Exception):
@@ -87,11 +91,11 @@ class Backend(Protocol):
 
     def start(self, script: str, *, cwd: str, pty: bool) -> Job: ...
 
-    def put(self, data: bytes, path: str) -> None:
+    def put(self, data: bytes, path: SandboxFile) -> None:
         """Write *data* to the absolute *path* inside the environment, byte for byte (parents made)."""
         ...
 
-    def fetch(self, path: str, max_bytes: int) -> bytes:
+    def fetch(self, path: SandboxFile, max_bytes: ByteCount) -> bytes:
         """The bytes of the regular file at the absolute *path* inside the environment. Raises
         `FileFetchError` when it is missing, not a file, unreadable or longer than *max_bytes*."""
         ...
@@ -241,7 +245,7 @@ def blocking(call: Callable[[], tuple[bytes, int]], timeout: float, stop: Callab
 _FILE_TIMEOUT = 300.0
 
 
-def put_through(backend: Backend, data: bytes, path: str) -> None:
+def put_through(backend: Backend, data: bytes, path: SandboxFile) -> None:
     """`Backend.put` over the command channel: base64 on standard input, written beside the target
     and renamed over it."""
     import base64
@@ -254,7 +258,7 @@ def put_through(backend: Backend, data: bytes, path: str) -> None:
         raise BackendError(f"could not write {path!r}: {done.output.decode('utf-8', 'replace').strip()[-300:]}")
 
 
-def fetch_through(backend: Backend, path: str, max_bytes: int) -> bytes:
+def fetch_through(backend: Backend, path: SandboxFile, max_bytes: ByteCount) -> bytes:
     """`Backend.fetch` over the command channel: base64 between two markers, read at most one byte
     past *max_bytes* inside the environment (so /dev/zero cannot flood the host), as `main` does."""
     import base64
