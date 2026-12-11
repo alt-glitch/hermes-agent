@@ -50,21 +50,21 @@ class Peek:
         except sqlite3.Error, InvalidId:  # a file another writer left odd is no answer, never an error
             return empty
 
-    def head(self, session_id: str) -> SessionHead | None:
-        return self._ask(lambda conn: _head(conn, session_id), None)
+    def head(self, session: SessionId) -> SessionHead | None:
+        return self._ask(lambda conn: _head(conn, session), None)
 
-    def lineage(self, session_id: str) -> tuple[SessionId, ...]:
+    def lineage(self, session: SessionId) -> tuple[SessionId, ...]:
         """Every row of the session's conversation, oldest first."""
         rows = self._ask(lambda conn: conn.execute(
             f"WITH RECURSIVE {lineage.CONVERSATION} SELECT s.id FROM conversation c JOIN sessions s ON s.id = c.id"
-            " ORDER BY s.started_at, s.id", (session_id,)).fetchall(), [])
+            " ORDER BY s.started_at, s.id", (session,)).fetchall(), [])
         return tuple(stored_session_id(r[0]) for r in rows)
 
-    def resolve(self, name_or_id: str) -> SessionId | None:
-        """The live tip of the conversation an id, a unique id prefix or a chat's name names."""
-        if not name_or_id:
+    def resolve(self, text: str) -> SessionId | None:
+        """The live tip of the conversation *text* names: an id, a unique id prefix or a chat's name."""
+        if not text:
             return None
-        return self._ask(lambda conn: _resolve(conn, name_or_id), None)
+        return self._ask(lambda conn: _resolve(conn, text), None)
 
     def latest(self, sources: Sequence[str] = ()) -> SessionId | None:
         """The tip of the most recently active conversation (of *sources*, when given)."""
@@ -79,9 +79,9 @@ class Peek:
         return self._ask(read, None)
 
 
-def _head(conn: sqlite3.Connection, session_id: str) -> SessionHead | None:
+def _head(conn: sqlite3.Connection, session: SessionId) -> SessionHead | None:
     row = conn.execute("SELECT id, source, created_source, display_name, cwd, parent_session_id, started_at,"
-                       " model_config FROM sessions WHERE id = ?", (session_id,)).fetchone()
+                       " model_config FROM sessions WHERE id = ?", (session,)).fetchone()
     if row is None:
         return None
     sid, source, client, title, cwd, parent, started, config = row
@@ -100,11 +100,11 @@ def _delegated_from(raw: object) -> object:
     return None
 
 
-def _resolve(conn: sqlite3.Connection, name_or_id: str) -> SessionId | None:
-    found = resolve_id(conn, name_or_id)
+def _resolve(conn: sqlite3.Connection, text: str) -> SessionId | None:
+    found = resolve_id(conn, text)
     if found is None:
         row = conn.execute("SELECT id FROM sessions WHERE display_name = ? ORDER BY started_at DESC",
-                           (name_or_id,)).fetchone()
+                           (text,)).fetchone()
         found = row[0] if row else None
     if found is None:
         return None

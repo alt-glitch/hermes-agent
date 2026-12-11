@@ -7,7 +7,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-from hermes.core import proc
+from hermes.core import ids, proc
 from hermes.store.cron import Execution, Owner, in_flight
 
 DEFAULT_REASON = "cancelled on request (hermes cron cancel)"
@@ -27,7 +27,11 @@ def _owner_live(owner: Owner) -> bool:
 
 def live_execution(cron_dir: Path, job_id: str) -> Execution | None:
     """The job's newest claimed or running attempt whose owner is alive."""
-    return next((row for row in in_flight(cron_dir, job_id) if _owner_live(row.owner)), None)
+    try:
+        job = ids.job_id(job_id)
+    except ids.InvalidId:
+        return None   # no run can be booked under an id no job can have
+    return next((row for row in in_flight(cron_dir, job) if _owner_live(row.owner)), None)
 
 
 def request_cancel(cron_dir: Path, execution_id: str, reason: str | None) -> None:

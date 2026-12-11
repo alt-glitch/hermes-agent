@@ -201,7 +201,7 @@ _PLAN = Plan((Step("executions.table", _table_due, _create_table),
              lambda conn: None, 0, None)  # one table, `main`'s: the copy and the log line say what changed
 
 
-def in_flight(cron_dir: Path, job_id: str) -> list[Execution]:
+def in_flight(cron_dir: Path, job: JobId) -> list[Execution]:
     """The job's claimed or running attempts, newest claim first, read without opening the file for writing
     (nothing is created or upgraded; a missing, locked or foreign file reads as none)."""
     path = cron_dir / "executions.db"
@@ -214,7 +214,7 @@ def in_flight(cron_dir: Path, job_id: str) -> list[Execution]:
             columns = ", ".join(c if c in have else "NULL" for c in _COLUMNS.split(", "))
             return [_execution(r) for r in conn.execute(
                 f"SELECT {columns} FROM executions WHERE job_id = ? AND status IN ('claimed', 'running')"
-                " ORDER BY julianday(claimed_at) DESC, claimed_at DESC, id DESC", (job_id,))]
+                " ORDER BY julianday(claimed_at) DESC, claimed_at DESC, id DESC", (job,))]
     except sqlite3.Error, ValueError:
         return []
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from hermes_plugin import SessionFacts
 
+from hermes.core.ids import InvalidId, SessionId, stored_session_id
 from hermes.store.peek import Peek, SessionHead
 
 
@@ -17,11 +18,13 @@ class StoredSessions:
         self.peek = Peek(home_path)
 
     def get(self, session_id: str) -> SessionFacts | None:
-        head = self.peek.head(session_id)
+        session = _session(session_id)
+        head = None if session is None else self.peek.head(session)
         return None if head is None else _facts(head)
 
     def lineage(self, session_id: str) -> tuple[str, ...]:
-        return self.peek.lineage(session_id) or ((session_id,) if session_id else ())
+        session = _session(session_id)
+        return (self.peek.lineage(session) if session else ()) or ((session_id,) if session_id else ())
 
     def delegator(self, session_id: str) -> str:
         seen = {session_id}
@@ -36,6 +39,14 @@ class StoredSessions:
 
     def latest(self, sources: Sequence[str] = ()) -> str | None:
         return self.peek.latest(sources)
+
+
+def _session(text: str) -> SessionId | None:
+    """What plugin code named, as a stored session id (None: no session can have that id)."""
+    try:
+        return stored_session_id(text)
+    except InvalidId:
+        return None
 
 
 def _facts(head: SessionHead) -> SessionFacts:
