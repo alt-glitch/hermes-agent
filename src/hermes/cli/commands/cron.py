@@ -221,7 +221,9 @@ def cron_list(ctx: Context) -> int:
     except StoreError as error:
         print(_paint(str(error), RED))
         return 1
-    loaded = decode_all(entries, _zone(ctx))
+    # Which entries cannot run, and which fields were ignored, does not depend on the profile's zone
+    # (it only places offset-less times): UTC spares the listing the config read.
+    loaded = decode_all(entries, UTC)
     unreadable = {u.index: u for u in loaded.unreadable}
     problems = {job_id: job.problems for job_id, job in loaded.jobs.items() if job.problems}
     jobs = [view(r) for i, r in enumerate(entries) if isinstance(r, dict) and i not in unreadable]
