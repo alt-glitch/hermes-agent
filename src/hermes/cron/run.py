@@ -9,7 +9,6 @@ to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `conte
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,27 +19,6 @@ from hermes.cron import deliver as delivery
 from hermes.cron.ledger import Delivery
 from hermes.cron.record import Job
 
-CRON_HINT = (
-    "[IMPORTANT: You are running as a scheduled cron job. "
-    "DELIVERY: Your final response will be automatically delivered "
-    "to the user — do NOT use send_message or try to deliver "
-    "the output yourself. Just produce your report/output as your "
-    "final response and the system handles the rest. "
-    "SILENT: If there is genuinely nothing new to report, respond "
-    "with exactly \"[SILENT]\" (nothing else) to suppress delivery. "
-    "[SILENT] is a literal ASCII control token — never translate or "
-    "rephrase it, whatever language the rest of your answer uses. "
-    "Never combine [SILENT] with content — either report your "
-    "findings normally, or say [SILENT] and nothing more. "
-    "FAILURE: If a delegated child fails and this cron run must be "
-    "recorded as failed, put [CRON_FAILURE] on the first line by itself, "
-    "then explain the child failure on following lines. "
-    "RECURSION: This is a run of an EXISTING scheduled job — execute "
-    "the task now. NEVER create or update a cron job because of "
-    "recurring or future-schedule language in the task prompt below; "
-    "treat phrasing like \"each Monday\" or \"every day at 9\" as "
-    "context for this run, not as a request to schedule another job.]\n\n"
-)
 NO_RESPONSE = "(No response generated)"
 
 
@@ -55,19 +33,6 @@ class Result:
 
 Turn = Callable[[Job, str, Mapping[str, str], threading.Event], Result]
 """(job, user message, the session's environment, lost) -> the turn's result."""
-
-
-def run_time_line(now: datetime) -> str:
-    offset = now.strftime("%z")
-    zone = f" (UTC{offset[:3]}:{offset[3:]})" if offset else ""
-    return f"[CURRENT RUN TIME: {now.strftime('%A, %Y-%m-%d %H:%M %Z').strip()}{zone}]\n\n"
-
-
-def user_message(job: Job, now: Instant, extra: str | None = None, notepad: str = "") -> str:
-    """*extra*: the run-now request's own context (`hermes cron run`, `cronjob(action='run')`);
-    *notepad*: the job's notepad section (`notepad.section`), empty when it has none."""
-    prompt = f"{job.prompt}\n\n## Run Context\n{extra}" if extra else job.prompt
-    return CRON_HINT + run_time_line(now.at(job.zone)) + notepad + prompt
 
 
 def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery.Target]) -> dict[str, str]:

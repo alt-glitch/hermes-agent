@@ -6,17 +6,18 @@ the courier. Settings read here: `timezone` (and `HERMES_TIMEZONE`), `cron.catch
 """
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
 from hermes.core import clock, scalars
 from hermes.core.clock import Instant
+from hermes.core.config.store import Config as ProfileConfig
 from hermes.core.home import Home
 from hermes.cron import deliver as delivery
 from hermes.cron import jobs as jobfile
-from hermes.cron import notepad
+from hermes.cron import notepad, prompt, skills
 from hermes.cron import run as turns
 from hermes.cron.deliver import Courier
 from hermes.cron.ledger import Delivery, Execution, Status
@@ -52,13 +53,20 @@ class Work:
     config: Config
     courier: Courier | None
     turn: turns.Turn
+    profile: ProfileConfig = field(default_factory=lambda: ProfileConfig({}))
+
+    def message(self, job: Job, now: Instant, manual: bool) -> str:
+        load = skills.loader(self.home, self.profile, self.environ, job.name) if job.skills else None
+        parts = prompt.Parts(
+            prompt=job.prompt, now=now.at(job.zone), skills=tuple(load(name) for name in job.skills) if load else (),
+            notepad=notepad.section(self.home.path / "cron" / "notepad.db", job.id),
+            extra=job.manual_prompt if manual else None)
+        return prompt.message(parts)
 
     def run(self, job: Job, execution: Execution, lost: threading.Event) -> Outcome:
         now = Instant.now()
         targets = delivery.resolve(job, self.courier.homes() if self.courier else {})[0]
-        extra = job.manual_prompt if execution.scheduled is None else None
-        pad = notepad.section(self.home.path / "cron" / "notepad.db", job.id)
-        message = turns.user_message(job, now, extra, pad)
+        message = self.message(job, now, manual=execution.scheduled is None)
         try:
             result = self.turn(job, message, turns.session_environ(self.environ, job, targets), lost)
         except Exception as error:  # a failed setup is this run's failure, recorded like any other
@@ -85,7 +93,7 @@ def serve(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], couri
           stop: threading.Event, wake: threading.Event | None = None, turn: turns.Turn | None = None) -> None:
     """Run the profile's jobs until *stop* is set. Blocks; call it on a thread of its own."""
     sched, config = scheduler(home, environ, tree)
-    work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)))
+    work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)), ProfileConfig(tree))
     try:
         sched.serve(work.run, stop, wake, deliverer=work.deliver)
     finally:
