@@ -72,8 +72,9 @@
 }
 
 .classic-tab-close {
-  width: 0;
-  overflow: hidden;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
 }
 
 .classic-tab-new {

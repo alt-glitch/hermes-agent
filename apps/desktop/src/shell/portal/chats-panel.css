@@ -130,8 +130,9 @@
 }
 
 .portal-chat-row-actions {
-  width: 0;
-  overflow: hidden;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
 }
 
 .portal-machine-header {
@@ -189,8 +190,9 @@
 }
 
 .portal-agent-card-action {
-  width: 0;
-  overflow: hidden;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
 }
 
 .portal-agent-chats {
