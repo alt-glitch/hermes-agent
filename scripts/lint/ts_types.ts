@@ -36,12 +36,23 @@ const NOT_COUNTED = [
   /^packages\/wire\/src\/contract\.ts$/,
 ]
 
+/**
+ * The entrances of rule 2: the one function per kind of outside data that parses it. `JSON.parse`
+ * is counted everywhere else.
+ */
+const ENTRANCES: ReadonlySet<string> = new Set([
+  'packages/wire/src/client.ts', // the WebSocket and stdio wire
+  'packages/wire/src/json.ts', // any other JSON text: parseJson
+  'apps/desktop/ipc/boot.ts', // the boot facts in argv
+  'apps/tui/src/launch.ts', // the terminal UI's argv and environment
+])
+
 /** Problems: the baseline holds each area's count and a count may only go down. */
 const RATCHETED = [
   'casts',
   'asUnknownAs',
   'record',
-  'jsonParse',
+  'jsonParse', // outside ENTRANCES
   'any',
   'nonNull',
   'tsIgnore',
@@ -50,7 +61,7 @@ const RATCHETED = [
   'filesOver800',
 ] as const
 /** Reported for the reader; more is usually better (satisfies, never checks, brands). */
-const REPORTED = ['files', 'lines', 'satisfies', 'neverChecks', 'brands', 'optionalFields'] as const
+const REPORTED = ['justifiedCasts', 'files', 'lines', 'satisfies', 'neverChecks', 'brands', 'optionalFields'] as const
 type Metric = (typeof RATCHETED)[number] | (typeof REPORTED)[number]
 
 const CAUSES = [
@@ -298,6 +309,7 @@ function measure(): { counts: Record<Area, Counts>; casts: Cast[] } {
     lintDisable: 0,
     consoleLog: 0,
     filesOver800: 0,
+    justifiedCasts: 0,
     files: 0,
     lines: 0,
     satisfies: 0,
@@ -324,10 +336,14 @@ function measure(): { counts: Record<Area, Counts>; casts: Cast[] } {
     c.files += 1
     c.lines += lines
     if (lines > 800) c.filesOver800 += 1
-    c.jsonParse += count(code, /\bJSON\.parse\(/g)
+    if (!ENTRANCES.has(file)) c.jsonParse += count(code, /\bJSON\.parse\(/g)
     c.record += count(code, /\{\s*(?:readonly\s+)?\[\s*\w+\s*:\s*string\s*\]\s*:\s*unknown\s*;?\s*\}/g)
     c.tsIgnore += count(text, /@ts-(ignore|expect-error|nocheck)/g)
-    c.lintDisable += count(text, /(oxlint|eslint)-disable/g)
+    // A cast kept on purpose sits under a disable with a SAFETY reason: still a cast, not another disable.
+    const justified = count(text, /oxlint-disable-next-line typescript\/consistent-type-assertions -- SAFETY:/g)
+    c.casts += justified
+    c.justifiedCasts += justified
+    c.lintDisable += count(text, /(oxlint|eslint)-disable/g) - justified
     c.consoleLog += count(code, /\bconsole\.log\(/g)
     c.satisfies += count(code, /\bsatisfies\b/g)
     c.neverChecks += count(code, /:\s*never\s*=/g)

@@ -11,6 +11,7 @@
 import { BrowserWindow, screen } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron'
 import { pathToFileURL } from 'node:url'
+import { bootArgument } from '@hermes/desktop-ipc'
 import type {
   BootFacts,
   Caller,
@@ -20,7 +21,6 @@ import type {
   WindowKind,
   WindowRole,
 } from '@hermes/desktop-ipc'
-import { BOOT_ARG } from '../preload/boot-arg.ts'
 import { BROWSER_SIZE, cascaded, defaultBounds, restoredBounds } from './geometry.ts'
 import type { Bounds, Rect } from './geometry.ts'
 import { errorPageUrl } from './error-page.ts'
@@ -285,7 +285,7 @@ export class Windows {
         spellcheck: true,
         backgroundThrottling: !policy.background,
         autoplayPolicy: 'no-user-gesture-required',
-        additionalArguments: [`${BOOT_ARG}${encodeURIComponent(JSON.stringify(this.#deps.facts(role)))}`],
+        additionalArguments: [bootArgument(this.#deps.facts(role))],
       },
     })
     const id = window.id
