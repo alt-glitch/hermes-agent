@@ -53,7 +53,7 @@ from hermes.agent.oneshot import run as run_oneshot
 from hermes.agent.prompt.personality import UnknownPersonality
 from hermes.agent.prompt.personality import available as personalities
 from hermes.agent.questions import Ask, OpenQuestion, QuestionClosed, QuestionOpened
-from hermes.agent.session import Session, SessionBusy, SessionNotFound, SessionOptions
+from hermes.agent.session import Rewound, Session, SessionBusy, SessionNotFound, SessionOptions
 from hermes.agent.transcript import IllegalAppend, Transcript
 from hermes.model import ReasoningDelta, TextDelta
 from hermes.store import ChatColumns
@@ -79,7 +79,7 @@ __all__ = [
     "Decision", "EndReason", "Event", "EventSink", "IllegalAppend", "ImageNote", "ImageNoted",
     "ImagesAttached", "MessageStarted", "NoReply", "OpenQuestion",
     "Outcome", "Question", "QuestionClosed", "QuestionOpened", "ReasoningDelta", "Reply", "Restored",
-    "Retrying", "Rollback", "RouteChanged", "RowStored",
+    "Retrying", "Rewound", "Rollback", "RouteChanged", "RowStored",
     "Secret", "SecretReply", "Session", "SessionBusy", "SessionNotFound", "SessionOptions", "SteersLanded",
     "TextDelta",
     "ToolFinished", "ToolProgress", "ToolStarted", "Transcript", "TurnEnded", "TurnResult", "UnknownPersonality",

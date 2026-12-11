@@ -116,12 +116,14 @@ class SessionStore:
 
         return self.db.write(change)
 
-    def rewind(self, session_id: str, rows: int) -> int:
-        """Retire the newest *rows* active rows (an undo): they stay in the file, inactive, and the
-        session's counters are recounted over what is left. Returns how many were retired."""
+    def rewind(self, session_id: str, uid: str) -> int:
+        """Retire the active row stored under *uid* and every active row after it (an undo, a
+        retry, an edit): they stay in the file, inactive, and the session's counters are recounted
+        over what is left. Returns how many were retired (0 when no active row has that uid)."""
         def change(conn: sqlite3.Connection) -> int:
-            ids = [i for (i,) in conn.execute("SELECT id FROM messages WHERE session_id = ? AND active = 1"
-                                               " ORDER BY id DESC LIMIT ?", (session_id, rows))]
+            ids = [i for (i,) in conn.execute(
+                "SELECT id FROM messages WHERE session_id = ? AND active = 1 AND id >= (SELECT MIN(id) FROM messages"
+                " WHERE session_id = ? AND active = 1 AND message_uid = ?)", (session_id, session_id, uid))]
             if not ids:
                 return 0
             conn.execute(f"UPDATE messages SET active = 0 WHERE id IN ({','.join('?' * len(ids))})", ids)

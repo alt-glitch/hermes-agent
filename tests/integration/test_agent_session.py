@@ -370,3 +370,29 @@ def test_a_failed_turn_leaves_a_notice_shown_on_reopening_and_never_sent(tmp_pat
     assert stored[-1] == ("assistant", "Your request was not processed. Send it again if you still want me to "
                                        "carry it out.", "failed_turn")
     assert [m["role"] for m in sent] == ["user", "user"]
+
+
+def test_rewind_takes_back_what_there_is_or_through_a_message(tmp_path: Path) -> None:
+    """`/retry` and `/undo` take at most the turns there are; a client editing an earlier message
+    rewinds through it; a failed turn's notice leaves with its turn; the next request forgets them."""
+    refused = {"status": 400, "error": "Invalid request: the model refused the message format"}
+    steps = [{"text": "one"}, refused, {"text": "three"}, {"text": "again"}]
+    with provider(tmp_path, steps, "agent:\n  api_max_retries: 1\n") as (home, environ, log), \
+            Session.open(home, environ=environ, cwd=tmp_path) as session:
+        uids: list[str] = []
+
+        def sink(event: Event) -> None:
+            if isinstance(event, RowStored) and event.row.get("role") == "user":
+                uids.append(event.uid)
+
+        for text in ("first", "second", "third"):
+            session.run_turn(text, sink)
+        through = session.rewind(through=uids[1])
+        assert through is not None and (through.turns, through.text, through.uid) == (2, "second", uids[1])
+        assert session.rewind(5) is not None and session.rewind(1) is None
+        session.run_turn("fresh")
+        with sqlite3.connect(home.path / "state.db") as db:
+            live = db.execute("SELECT role, content FROM messages WHERE session_id = ? AND active = 1 ORDER BY id",
+                              (session.id,)).fetchall()
+    assert bodies(log)[-1]["messages"][1:] == [{"role": "user", "content": "fresh"}]
+    assert live == [("user", "fresh"), ("assistant", "again")]

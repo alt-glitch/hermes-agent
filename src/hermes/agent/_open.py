@@ -23,8 +23,9 @@ from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.home import Home
-from hermes.core.scalars import parse_bool, parse_int
+from hermes.core.scalars import parse_bool, parse_float, parse_int
 from hermes.model import (
+    ApiMode,
     AuthSnapshot,
     AuthStore,
     Caller,
@@ -106,10 +107,11 @@ def _route(config: Config, options: SessionOptions, environ: Mapping[str, str], 
     return resolve(_route_request(config, options), environ, auth=auth)
 
 
-def title(setup: Setup, text: str) -> tuple[str, Source] | None:
+def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, Source] | None:
     """`main`'s model title for *text*: one request to the `title_generation` side route, thinking
-    off, no tools; None when titling is switched off or the reply is not a title. Raises
-    `ModelError` and `RouteError` (a host logs them: the derived title stays)."""
+    off, no tools, its JSON schema, 512 tokens, the task's 30 s, streamed only where `main`'s side
+    client streams (Messages, Responses); None when titling is switched off or the reply is not a
+    title. Raises `ModelError` and `RouteError` (a host logs them: the derived title stays)."""
     from hermes.agent import titles
 
     section = config_section(setup.config, "auxiliary", "title_generation")
@@ -119,9 +121,10 @@ def title(setup: Setup, text: str) -> tuple[str, Source] | None:
     aux = replace(auxiliary_request(setup.config.data, "title_generation", main), reasoning=parse_reasoning("none"))
     route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read())
     language = str(section.get("language") or "").strip()
-    request = ChatRequest(titles.messages(text, language), (), max_tokens=titles.MAX_TOKENS,
-                          extra_body={"response_format": titles.RESPONSE_FORMAT})
-    reply = complete(route, request, setup.environ)
+    timeout = parse_float(section.get("timeout"), titles.TIMEOUT, lo=1.0)
+    request = ChatRequest(titles.messages(text, language), (), session_id=session_id, max_tokens=titles.MAX_TOKENS,
+                          timeout=timeout, response_format=titles.RESPONSE_FORMAT)
+    reply = complete(route, request, setup.environ, stream=route.api_mode is not ApiMode.CHAT)
     return titles.judge(reply.text, reply.reasoning or "")
 
 

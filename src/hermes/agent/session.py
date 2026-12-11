@@ -58,11 +58,22 @@ from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
-from hermes.model import Cancel, Reason
+from hermes.model import Cancel, Reason, Route
 from hermes.store import ChatColumns, SessionRecord
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class Rewound:
+    """What `Session.rewind` took back: how many user turns, the oldest one's text (for the
+    composer, or to send again), how many rows left the conversation, and that message's uid."""
+
+    turns: int
+    text: str
+    rows: int
+    uid: str
 
 
 class SessionNotFound(LookupError):
@@ -121,7 +132,7 @@ class Session:
     def __init__(self, setup: _open.Setup, session_id: str, cwd: Path, surface: ToolSurface,
                  transcript: Transcript, ask: Ask | None, compaction: Compaction) -> None:
         self.id = session_id
-        self.route = setup.route
+        self._route = setup.route
         self.surface = surface
         self.transcript = transcript
         self._setup = setup
@@ -251,7 +262,7 @@ class Session:
             result = run_turn(turn, message.content, uid, message.shown)
             self._close_failed(result, start)
             self.surface = turn.surface
-            self.route = self._caller.route
+            self._route = self._caller.route
         finally:
             result_steers = self._inbox.close()
             returned = tuple(text for text, _uid in live.returned) if (live := self._live) else ()
@@ -343,6 +354,12 @@ class Session:
         self.transcript.overlay = "\n\n".join(part for part in (self._context.strip(), self._personality) if part)
 
     @property
+    def route(self) -> Route:
+        """The route the conversation's model calls take (read-only; `/status`, pickers): the
+        primary, or the fallback the last turn ended on until the next turn restores the primary."""
+        return self._route
+
+    @property
     def cwd(self) -> Path:
         """The directory the conversation works in."""
         return self._cwd
@@ -353,7 +370,7 @@ class Session:
         `derived` for the greeting placeholder). None when titling is off or the reply is no title.
         Raises `ModelError`/`RouteError`. Safe from any thread; `titles.derive` is the instant
         title, without a model."""
-        return _open.title(self._setup, text)
+        return _open.title(self._setup, text, self.id)
 
     def interrupt(self, reason: str = "interrupted") -> bool:
         """Stop the running turn; False when no turn is running."""
@@ -361,20 +378,37 @@ class Session:
         return cancel.set(reason) if cancel is not None else False
 
     def undo(self, turns: int = 1) -> tuple[str, int] | None:
-        """Take back the newest *turns* user turns (`/undo`): they leave the transcript and become
-        inactive rows in the store. Returns the oldest removed user message (for the composer) and
-        how many rows went, or None when there are not that many user turns. Refused while a turn runs."""
-        if turns < 1 or not self._lock.acquire(blocking=False):
-            raise SessionBusy(self.id) if turns >= 1 else ValueError(f"cannot undo {turns} turns")
+        """Take back exactly the newest *turns* user turns (`/undo N`): the oldest removed message
+        (for the composer) and how many rows went, or None when there are not that many."""
+        if sum(map(_typed_by_user, self.transcript.messages)) < turns:
+            return None
+        rewound = self.rewind(turns)
+        return (rewound.text, rewound.rows) if rewound is not None else None
+
+    def rewind(self, turns: int = 1, *, through: str | None = None) -> Rewound | None:
+        """Take turns back (`/retry`, `/undo`, a client editing an earlier message): the newest
+        *turns* user turns, or as many as there are; with *through*, the user message stored under
+        that uid and everything after it. They leave the conversation and become inactive rows in
+        the store (with any notice after them). None when there is nothing to take back. Refused
+        (`SessionBusy`) while a turn runs."""
+        if turns < 1:
+            raise ValueError(f"cannot rewind {turns} turns")
+        if not self._lock.acquire(blocking=False):
+            raise SessionBusy(self.id)
         try:
-            rows = self.transcript.messages
+            rows, uids = self.transcript.messages, self.transcript.uids
             users = [i for i, row in enumerate(rows) if _typed_by_user(row)]
-            if len(users) < turns:
+            if through is not None:
+                start = next((n for n, i in enumerate(users) if uids[i] == through), None)
+                taken = users[start:] if start is not None else []
+            else:
+                taken = users[-turns:]
+            if not taken:
                 return None
-            cut = users[-turns]
-            self._setup.store.rewind(self.id, len(rows) - cut)
-            self.transcript.replace(self.transcript.system, rows[:cut], self.transcript.uids[:cut])
-            return str(_images.durable(rows[cut].get("content")) or ""), len(rows) - cut
+            cut = taken[0]
+            self._setup.store.rewind(self.id, uids[cut])
+            self.transcript.replace(self.transcript.system, rows[:cut], uids[:cut])
+            return Rewound(len(taken), str(_images.durable(rows[cut].get("content")) or ""), len(rows) - cut, uids[cut])
         finally:
             self._lock.release()
 
@@ -459,7 +493,7 @@ class Session:
         """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte
         plus the side question; tools denied; at most three requests). Nothing is stored or changed;
         callable while a turn runs. Raises `ModelError` when no answer could be had."""
-        return fork.side_question(self.route, self.surface, self.transcript.wire(), self._setup.environ, question)
+        return fork.side_question(self._route, self.surface, self.transcript.wire(), self._setup.environ, question)
 
     def on_completion(self, listener: Callable[[CompletionReady], None] | None) -> None:
         """Be told (from a delegation's thread) when a background result is waiting; None stops it."""
