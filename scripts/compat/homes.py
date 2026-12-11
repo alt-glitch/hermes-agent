@@ -16,6 +16,9 @@ Batteries:
           `config path` and `profile` after it (the sticky choice), and back to default.
   config  every `config.yaml*` generation in the profile (the `.bak` copies are a corpus of old
           config versions) is put in place in turn and `config check` / `config show` run on it.
+  sessions  stored history in use, per profile with sessions: `sessions export` of the most recent
+          session, `chat -Q --resume` of it and `--continue` (the prompt rebuilt from what `main` stored),
+          the model's `session_search` over the existing index, and a resumed long session compacted.
   turn    a one-shot turn against tests/e2e/fake_provider.py with the profile's model pointed at
           it (by the hermes under test's own `config set`), so the prompt assembly meets the home's
           memories, skills and SOUL files; each side runs in a network namespace with only loopback,
@@ -84,6 +87,7 @@ VOLATILE = ("logs/", "cache/", ".lock", "-wal", "-shm", ".pid", "__pycache__")
 UNBUILT = ("is not in this build", "not supported by this build")
 OFFLINE = ["unshare", "-rn", "--map-current-user"]
 FAKE_PROVIDER = Path(__file__).resolve().parents[2] / "tests" / "e2e" / "fake_provider.py"
+FAKE_PORT = 18431  # the fake provider's port inside each side's own network namespace (a stored session names it)
 
 
 @dataclass
@@ -170,6 +174,32 @@ _RULES = [
 ]
 
 
+# Differences with a name, removed before comparing (each is either `main` talking about its own install, or
+# a recorded intended difference). Applied to normalized text, so a stored run can be compared again
+# (`--recompare`) as rows are added. (name, pattern, replacement)
+NAMED: list[tuple[str, re.Pattern[str], str]] = [
+    # main's own install: a marker its updater left says its running gateways predate its code.
+    ("main-stale-update-banner", re.compile(
+        r"^\n?⚠ A previous `hermes update` pulled new code but did not restart running gateways\.\n"
+        r"(  .*\n){1,3}", re.M), ""),
+    # The one line the rewrite prints when it upgrades a file `main` wrote (config.yaml, state.db); `main`
+    # does the same upgrade silently (REASONS.md rows "config.yaml from an older main", "state.db from an
+    # older main").
+    ("upgrade-notice", re.compile(r"^\n?Upgraded (\S*config\.yaml from version|state\.db \(schema) .*\n?", re.M), ""),
+    # Where each side is installed (`config show`'s Install row).
+    ("install-path", re.compile(r"^(  Install: +).*$", re.M), r"\1<install>"),
+]
+
+
+def named(text: str) -> tuple[str, list[str]]:
+    hits = []
+    for name, pattern, repl in NAMED:
+        text, n = pattern.subn(repl, text)
+        if n:
+            hits.append(name)
+    return text, hits
+
+
 def normalize(text: str, side: Side) -> str:
     text = _ANSI.sub("", text)
     text = text.replace(str(side.home), "$HERMES_HOME").replace(str(side.cwd), "$CWD")
@@ -188,7 +218,7 @@ def verdict_of(code: int, text: str, allowed: set[int]) -> tuple[str, str]:
     lines = [line for line in text.splitlines() if line.strip()]
     if code == -1:
         return "timeout", ""
-    if "Traceback (most recent call last)" in text:
+    if re.search(r"^Traceback \(most recent call last\):$", text, re.M):  # not the words inside stored text
         return "traceback", (lines[-1] if lines else "")
     if any(mark in text for mark in UNBUILT):
         return "unbuilt", next((ln for ln in lines if any(m in ln for m in UNBUILT)), "")
@@ -234,7 +264,7 @@ class Battery:
         texts = []
         for side, (c, t, _) in zip(sides, runs, strict=True):
             body = f"exit {c}\n" + normalize(t, side)
-            texts.append(body)
+            texts.append(named(body)[0])
             out = self.scratch / "out" / side.name / self.name / profile / f"{slug(label)}.txt"
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(body)
@@ -358,44 +388,169 @@ def battery_turn(b: Battery, profiles: list[str]) -> None:
             for side in sides:
                 for db in profile_dir(side.home, profile).glob("state.db*"):
                     db.rename(db.with_name("compat-aside-" + db.name))
-        logs = [b.scratch / "turn" / side.name / b.name / f"{profile}.jsonl" for side in sides]
-        for log in logs:
-            log.parent.mkdir(parents=True, exist_ok=True)
-            log.unlink(missing_ok=True)
-        prefix = [*loopback_only(), sys.executable, str(Path(__file__).resolve()), "--turn-inside"]
+        run_turn(b, profile, "-z <turn>", ["-z", "Say hello."], [{"text": "Hello from the fake provider."}])
 
-        def turn(pair: tuple[Side, Path], profile: str = profile, prefix: list[str] = prefix) -> tuple[int, str, float]:
-            # A state dir of its own: main's one-shot starts a gateway, which must not meet the machine's
-            # per-user host-gateway record (another Hermes's gateway) or the other side's.
-            state = b.scratch / "state" / pair[0].name / b.name
-            state.mkdir(parents=True, exist_ok=True)
-            env = {"COMPAT_TURN_LOG": str(pair[1]), "XDG_STATE_HOME": str(state)}
+
+def run_turn(b: Battery, profile: str, label: str, argv: list[str], script: list[dict],
+             sets: list[tuple[str, str]] = (), every: bool = False) -> Result:
+    """*argv* on both sides inside their loopback namespaces, the profile's model pointed at a fake provider
+    playing *script*. Compared: the first request that carried tools (every one with *every*) and the exit."""
+    sides = [b.new] + ([b.main] if b.main else [])
+    name = slug([label])
+    logs = [b.scratch / "turn" / side.name / b.name / profile / f"{name}.jsonl" for side in sides]
+    for log in logs:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.unlink(missing_ok=True)
+    prefix = [*loopback_only(), sys.executable, str(Path(__file__).resolve()), "--turn-inside"]
+
+    def turn(pair: tuple[Side, Path]) -> tuple[int, str, float]:
+        # A state dir of its own: main's one-shot starts a gateway, which must not meet the machine's
+        # per-user host-gateway record (another Hermes's gateway) or the other side's.
+        state = b.scratch / "state" / pair[0].name / b.name
+        state.mkdir(parents=True, exist_ok=True)
+        env = {"COMPAT_TURN_LOG": str(pair[1]), "XDG_STATE_HOME": str(state), "COMPAT_TURN_ARGV": json.dumps(argv),
+               "COMPAT_TURN_SCRIPT": json.dumps(script), "COMPAT_TURN_SETS": json.dumps(list(sets))}
+        try:
+            return pair[0].run(profile, [], env, timeout=600, prefix=prefix)
+        finally:
+            stop_strays(pair[0].home)
+
+    with concurrent.futures.ThreadPoolExecutor(len(sides)) as pool:
+        runs = list(pool.map(turn, zip(sides, logs, strict=True)))
+    code, text, seconds = runs[0]
+    verdict, first = verdict_of(code, text, {0})
+    for private in {profile, *b.private} - {"default"}:
+        first = first.replace(private, "<profile>")
+    result = Result(b.name, profile, label, code, round(seconds, 3), verdict, first[:200])
+    bodies = [turn_bodies(log, side, every) for log, side in zip(logs, sides, strict=True)]
+    for side, (c, t, _), body in zip(sides, runs, bodies, strict=True):
+        out = b.scratch / "out" / side.name / b.name / profile / f"{name}.txt"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(f"exit {c}\n" + normalize(t, side) + "--- requests with tools ---\n" + body)
+    if b.main:
+        result.main_exit = runs[1][0]
+        result.same = bodies[0] == bodies[1] and code == runs[1][0]
+        if bodies[0] != bodies[1]:
+            diff = b.scratch / "diff" / b.name / profile / f"{name}-request.diff"
+            diff.parent.mkdir(parents=True, exist_ok=True)
+            diff.write_text("".join(difflib.unified_diff(
+                bodies[1].splitlines(True), bodies[0].splitlines(True), "main", "rewrite", n=2)))
+    b.results.append(result)
+    return result
+
+
+def session_facts(db: Path) -> dict[str, str]:
+    """From a copy's state.db (read only): the most recent session with messages, the one with the most
+    messages, and a search word that occurs in the most recent one's user messages (scratch use only)."""
+    import sqlite3
+    from collections import Counter
+
+    conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)
+    try:
+        rows = conn.execute("SELECT s.id, COUNT(m.id) AS n, MAX(m.timestamp) AS last FROM sessions s "
+                            "JOIN messages m ON m.session_id = s.id GROUP BY s.id ORDER BY last DESC").fetchall()
+        if not rows:
+            return {}
+        recent = rows[0][0]
+        longest = max(rows, key=lambda r: r[1])[0]
+        texts = [t for (t,) in conn.execute("SELECT content FROM messages WHERE session_id = ? AND role = 'user'",
+                                             (recent,)) if isinstance(t, str)]
+    finally:
+        conn.close()
+    words = Counter(w.lower() for t in texts for w in re.findall(r"[A-Za-z]{6,}", t))
+    return {"recent": recent, "longest": longest, "word": words.most_common(1)[0][0] if words else "hermes"}
+
+
+def relocate(db: Path, cwd: Path) -> None:
+    """Every session's recorded working folder becomes *cwd* and its model the fake provider's (on a scratch
+    copy only)."""
+    import sqlite3
+
+    runtime = {"provider": "custom", "base_url": f"http://127.0.0.1:{FAKE_PORT}/v1", "api_mode": "chat_completions",
+               "model": "fake-model", "fallback_active": False}
+    conn = sqlite3.connect(db)
+    try:
+        conn.execute("UPDATE sessions SET cwd = ? WHERE cwd IS NOT NULL", (str(cwd),))
+        for sid, raw in conn.execute("SELECT id, model_config FROM sessions").fetchall():
             try:
-                return pair[0].run(profile, [], env, timeout=400, prefix=prefix)
-            finally:
-                stop_strays(pair[0].home)
+                config = json.loads(raw) if raw else {}
+            except ValueError:
+                config = {}
+            config = config if isinstance(config, dict) else {}
+            config.update(gateway_runtime=runtime, provider="custom")
+            conn.execute("UPDATE sessions SET model = 'fake-model', model_config = ?, billing_provider = 'custom' "
+                         "WHERE id = ?", (json.dumps(config), sid))
+        # `main` freezes a local session's launch policy (folder, model, the whole config) in state_meta and
+        # resumes from it, not from config.yaml.
+        rows = conn.execute("SELECT key, value FROM state_meta WHERE key LIKE 'gateway.local_policy.v1:%'").fetchall()
+        for key, raw in rows:
+            try:
+                record = json.loads(raw)
+                policy = record["policy"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            policy["cwd"], policy["model"] = str(cwd), "fake-model"
+            # The frozen credentials name the home they were bound in: a copy is another home to `main`.
+            policy["config_secret_ref"] = policy["credential_ref"] = None
+            try:
+                terminal = json.loads(policy.get("terminal_json") or "{}")
+            except ValueError:
+                terminal = None
+            if isinstance(terminal, dict):
+                for name in [n for n in terminal if n.upper().endswith("CWD")]:
+                    terminal[name] = str(cwd)
+                policy["terminal_json"] = json.dumps(terminal)
+            for field, patch in (("config_json", "model"), ("request_json", None)):
+                try:
+                    inner = json.loads(policy.get(field) or "{}")
+                except ValueError:
+                    continue
+                if not isinstance(inner, dict):
+                    continue
+                if patch:
+                    inner[patch] = {"provider": "custom", "base_url": runtime["base_url"], "default": "fake-model",
+                                    "api_key": "fake-key", "api_mode": "chat_completions"}
+                else:
+                    inner.update(provider="custom", base_url=runtime["base_url"], model="fake-model", cwd=str(cwd))
+                policy[field] = json.dumps(inner)
+            conn.execute("UPDATE state_meta SET value = ? WHERE key = ?", (json.dumps(record), key))
+        conn.commit()
+    finally:
+        conn.close()
 
-        with concurrent.futures.ThreadPoolExecutor(len(sides)) as pool:
-            runs = list(pool.map(turn, zip(sides, logs, strict=True)))
-        code, text, seconds = runs[0]
-        verdict, first = verdict_of(code, text, {0})
-        if profile != "default":
-            first = first.replace(profile, "<profile>")
-        result = Result(b.name, profile, "-z <turn>", code, round(seconds, 3), verdict, first[:200])
-        bodies = [first_turn_body(log, side) for log, side in zip(logs, sides, strict=True)]
-        for side, (c, t, _), body in zip(sides, runs, bodies, strict=True):
-            out = b.scratch / "out" / side.name / b.name / profile / "turn.txt"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(f"exit {c}\n" + normalize(t, side) + "--- first request with tools ---\n" + body)
-        if b.main:
-            result.main_exit = runs[1][0]
-            result.same = bodies[0] == bodies[1] and code == runs[1][0]
-            if bodies[0] != bodies[1]:
-                diff = b.scratch / "diff" / b.name / profile / "turn-request.diff"
-                diff.parent.mkdir(parents=True, exist_ok=True)
-                diff.write_text("".join(difflib.unified_diff(
-                    bodies[1].splitlines(True), bodies[0].splitlines(True), "main", "rewrite", n=2)))
-        b.results.append(result)
+
+def battery_sessions(b: Battery, profiles: list[str]) -> None:
+    """Stored history written by `main`, used: resume the most recent session and continue it, `--continue`,
+    the model's `session_search` over the existing full-text index, `sessions export` of that session, and a
+    resumed long session pushed into compaction. Each case on both sides, the requests compared."""
+    for profile in profiles:
+        db = profile_dir(b.new.home, profile) / "state.db"
+        if is_shell(b.new.home, profile) or not db.exists():
+            continue
+        facts = session_facts(db)
+        if not facts:
+            continue
+        b.compare(profile, ["sessions", "export", "-", "--session-id", "<recent>"],
+                  ["sessions", "export", "-", "--session-id", facts["recent"]], {0})
+        # As stored: `main` restores the session's own model and provider (cdd0a26031) and refuses a turn
+        # whose recorded working folder is gone (2c27f97cb5); real sessions recorded another machine's paths.
+        run_turn(b, profile, "chat --resume <recent> (as stored)",
+                 ["chat", "-Q", "-q", "Continue.", "--resume", facts["recent"]], [{"text": "Continued."}])
+        # Then both sides on the fake model, in a folder that exists, so the rebuilt prompts can be compared:
+        # the sessions' recorded folder and model are rewritten on both copies (main refuses -m/--provider on
+        # a resume: the session keeps its launch policy).
+        for side in [b.new] + ([b.main] if b.main else []):
+            relocate(profile_dir(side.home, profile) / "state.db", side.cwd)
+        chat = ["chat", "-Q", "-q"]
+        run_turn(b, profile, "chat --resume <recent>", [*chat, "Continue.", "--resume", facts["recent"]],
+                 [{"text": "Continued."}])
+        run_turn(b, profile, "chat --continue", [*chat, "Continue.", "--continue"], [{"text": "Continued."}])
+        run_turn(b, profile, "session_search <word>", [*chat, "Search my sessions.", "--resume", facts["recent"]],
+                 [{"tool_calls": [{"name": "session_search", "arguments": {"query": facts["word"]}}]},
+                  {"text": "Found."}], every=True)
+        run_turn(b, profile, "compaction of <longest>", [*chat, "Continue.", "--resume", facts["longest"]],
+                 [{"text": "Continued."}], sets=[("model.context_length", "64000"),
+                                                 ("compression.threshold_tokens", "8000")], every=True)
 
 
 def stop_strays(home: Path) -> None:
@@ -423,22 +578,24 @@ def loopback_only() -> list[str]:
 
 
 def turn_inside(hermes: list[str]) -> int:
-    """Inside the namespace: start the fake provider, point the profile's model at it with the hermes
-    under test's own `config set`, run one `-z` turn, print its output."""
+    """Inside the namespace: start the fake provider with the script, point the profile's model at it with
+    the hermes under test's own `config set` (and any further sets), run the argv, print its output."""
     log = Path(os.environ["COMPAT_TURN_LOG"])
     script = log.with_suffix(".script.json")
-    script.write_text(json.dumps([{"text": "Hello from the fake provider."}]))
-    fake = subprocess.Popen([sys.executable, str(FAKE_PROVIDER), "--script", str(script), "--log", str(log)],
-                            stdout=subprocess.PIPE, text=True)
+    script.write_text(os.environ.get("COMPAT_TURN_SCRIPT") or json.dumps([{"text": "Hello from the fake provider."}]))
+    argv = json.loads(os.environ.get("COMPAT_TURN_ARGV") or '["-z", "Say hello."]')
+    sets = [tuple(pair) for pair in json.loads(os.environ.get("COMPAT_TURN_SETS") or "[]")]
+    fake = subprocess.Popen([sys.executable, str(FAKE_PROVIDER), "--script", str(script), "--log", str(log),
+                             "--port", str(FAKE_PORT)], stdout=subprocess.PIPE, text=True)
     try:
         assert fake.stdout is not None
         port = json.loads(fake.stdout.readline())["port"]
         for key, value in (("model.provider", "custom"), ("model.base_url", f"http://127.0.0.1:{port}/v1"),
-                           ("model.default", "fake-model"), ("model.api_key", "fake-key")):
+                           ("model.default", "fake-model"), ("model.api_key", "fake-key"), *sets):
             subprocess.run([*hermes, "config", "set", key, value], capture_output=True, timeout=120,
                            stdin=subprocess.DEVNULL)
-        done = subprocess.run([*hermes, "-z", "Say hello."], capture_output=True, text=True, errors="replace",
-                              timeout=360, stdin=subprocess.DEVNULL)
+        done = subprocess.run([*hermes, *argv], capture_output=True, text=True, errors="replace",
+                              timeout=540, stdin=subprocess.DEVNULL)
         sys.stdout.write(done.stdout)
         sys.stderr.write(done.stderr)
         return done.returncode
@@ -447,24 +604,29 @@ def turn_inside(hermes: list[str]) -> int:
         fake.wait()
 
 
-def first_turn_body(log: Path, side: Side) -> str:
-    """The first request that carried tools: its system prompt as plain lines, then the rest of the
-    body pretty-printed, with the side's home and working directory normalized."""
+def turn_bodies(log: Path, side: Side, every: bool) -> str:
+    """The first request that carried tools (or, *every*, each request in order: summaries too): its
+    system prompt as plain lines, then the rest of the body pretty-printed, with the side's home and
+    working directory and the session ids it minted normalized."""
     if not log.exists():
         return "<no request>\n"
+    out = []
     for line in log.read_text().splitlines():
         body = json.loads(line)["body"]
-        if not body.get("tools"):
+        if not body.get("tools") and not every:
             continue
         messages = body.get("messages") or []
         system = ""
         if messages and messages[0].get("role") == "system" and isinstance(messages[0].get("content"), str):
             system = messages[0]["content"]
             body = {**body, "messages": [{"role": "system", "content": "<below>"}, *messages[1:]]}
-        text = "--- system ---\n" + system + "\n--- body ---\n" + json.dumps(body, indent=1, sort_keys=True,
-                                                                           ensure_ascii=False) + "\n"
-        return text.replace(str(side.home), "$HERMES_HOME").replace(str(side.cwd), "$CWD")
-    return "<no request with tools>\n"
+        out.append("--- system ---\n" + system + "\n--- body ---\n" + json.dumps(body, indent=1, sort_keys=True,
+                                                                               ensure_ascii=False) + "\n")
+        if not every:
+            break
+    text = "".join(out) or "<no request with tools>\n"
+    text = text.replace(str(side.home), "$HERMES_HOME").replace(str(side.cwd), "$CWD")
+    return re.sub(r"\b\d{8}_\d{6}_[0-9a-f]{6}\b", "<sid>", text)
 
 
 def copy_home(fixture: Path, where: Path) -> Path:
@@ -498,6 +660,8 @@ def one_home(fixture: Path, args: argparse.Namespace) -> dict[str, object]:
     if "turn" in args.battery:
         b.set_aside_state = args.set_aside_state_db
         battery_turn(b, profiles)
+    if "sessions" in args.battery:
+        battery_sessions(b, profiles)
     report["results"] = [asdict(r) for r in b.results]
     (scratch / f"report-{fixture.name}.json").write_text(json.dumps(report, indent=1))
     if not args.keep:
@@ -563,9 +727,39 @@ def summarize(reports: list[dict[str, object]], compare: bool) -> int:
     return 0 if bad == 0 else 1
 
 
+def recompare(scratch: Path) -> int:
+    """Compare a stored run's outputs again with today's NAMED rows (no hermes is run); rewrite the report
+    and the diffs, print the summary."""
+    reports = json.loads((scratch / "report.json").read_text())
+    for report in reports:
+        for r in report["results"]:
+            if r["same"] is None or r["command"].startswith(("-z", "chat ", "session_search", "compaction",
+                                                             "config.yaml after")):
+                continue  # request bodies and files are compared at run time
+            key = re.sub(r"[^A-Za-z0-9.]+", "", r["command"])
+            files = [next((f for f in (scratch / "out" / side / report["home"] / r["profile"]).glob("*.txt")
+                           if re.sub(r"[^A-Za-z0-9.]+", "", f.stem) == key), None) for side in ("new", "main")]
+            if files[0] is None or files[1] is None:
+                continue
+            name = files[0].stem
+            texts = [named(f.read_text())[0] for f in files if f is not None]
+            r["same"] = texts[0] == texts[1]
+            diff = scratch / "diff" / report["home"] / r["profile"] / f"{name}.diff"
+            if r["same"]:
+                diff.unlink(missing_ok=True)
+            else:
+                diff.parent.mkdir(parents=True, exist_ok=True)
+                diff.write_text("".join(difflib.unified_diff(texts[1].splitlines(True), texts[0].splitlines(True),
+                                                             "main", "rewrite", n=2)))
+    (scratch / "report.json").write_text(json.dumps(reports, indent=1))
+    return summarize(reports, True)
+
+
 def main() -> int:
     if sys.argv[1:2] == ["--turn-inside"]:
         return turn_inside(sys.argv[2:])
+    if sys.argv[1:2] == ["--recompare"]:
+        return recompare(Path(sys.argv[2]))
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--fixtures", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
