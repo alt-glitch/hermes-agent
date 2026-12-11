@@ -2,9 +2,9 @@
 errors out. A request to Bedrock is signed here, over the exact bytes it sends.
 
 The stdlib client on purpose: a one-shot pays for every import before its first byte, and
-`httpx` alone costs ~80 ms to import against ~10 ms here. TLS uses certifi's bundle when it is
-installed (standalone Python builds ship without system CA paths); proxies come from the
-caller's environment, never for loopback.
+`httpx` alone costs ~80 ms to import against ~10 ms here. TLS trusts the machine's store (certifi's
+bundle only where the interpreter finds none); proxies come from the caller's environment, never
+for loopback.
 """
 from __future__ import annotations
 
@@ -231,10 +231,19 @@ def _proxy_for(endpoint: Endpoint, environ: Mapping[str, str]) -> Endpoint | Non
 
 
 def _tls():
+    """The machine's own trust store, as `main` trusts (`agent/ssl_verify.py`: the platform verifier,
+    which on Linux is OpenSSL's store), so a root only the OS trusts (a corporate proxy's) verifies.
+    certifi's bundle only where the interpreter finds no store at all."""
+    import os
     import ssl
 
+    context = ssl.create_default_context()
+    paths = ssl.get_default_verify_paths()
+    if os.name == "nt" or any(p and os.path.exists(p) for p in (paths.cafile, paths.capath)):
+        return context
     try:
         import certifi
     except ImportError:
-        return ssl.create_default_context()
-    return ssl.create_default_context(cafile=certifi.where())
+        return context
+    context.load_verify_locations(cafile=certifi.where())
+    return context
