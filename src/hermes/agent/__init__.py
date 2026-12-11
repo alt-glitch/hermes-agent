@@ -3,8 +3,11 @@
 - `session`: `Session` (open or resume, `run_turn`, `steer`, `interrupt`), `SessionOptions`.
 - `events`: what a host hears while a turn runs (`Event`), and `TurnResult` / `EndReason`.
 - `questions`: questions to the user from inside a turn (`Ask`, `OpenQuestion`, opened / closed).
+- `conversation/`: a user message as typed parts (`UserMessage`, `Typed`, `Relayed`, ...), the one
+  serializer to provider and stored text (`wire`), and the store's decoder (`rows`; `legacy`, the only
+  reader of text forms: `parse`, `find`, `recognise` are re-exported from there).
 - `notices`: the one envelope Hermes speaks to the model in mid-conversation (`Notice`, `render`,
-  `parse`, `neutralise`, `recognise`, `POLICY`).
+  `neutralise`, `POLICY`).
 - `transcript`: `Transcript`, the one owner of the one-result-per-tool-call rule.
 - `compaction/`: when and how older rows are summarized in place (`CompactionPolicy`, `compact`).
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
