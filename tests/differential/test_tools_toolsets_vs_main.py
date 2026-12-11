@@ -12,7 +12,9 @@ from the same file:
 - `hermes tools enable|disable NAMES --platform P` prints the same text and leaves the same
   `platform_toolsets`, `known_builtin_toolsets`, `known_plugin_toolsets`, `agent.disabled_toolsets` and
   MCP `tools` filters in config.yaml;
-- `hermes tools --summary` prints the same text with platform tokens set.
+- `hermes tools --summary` prints the same text with platform tokens set;
+- every toolset of the shipped table grants the same tools as `main`'s `resolve_toolset` (static view,
+  includes followed), one case per toolset.
 """
 
 import json
@@ -225,3 +227,27 @@ def test_summary_equals_main(tmp_path: Path) -> None:
     for case, want in zip(cases, theirs, strict=True):
         config = _load(tmp_path / "ours", case["yaml"])
         assert summary_text(table, config, case["env"].get, Facts()) == want["text"], case
+
+
+MEMBERS = r"""
+import json
+from tools.toolsets import resolve_toolset
+print(json.dumps({n: sorted(resolve_toolset(n, include_registry=False)) for n in json.loads(input())}))
+"""
+SHIPPED = Path(__file__).parents[2] / "src/hermes/tools/toolsets/table.json"
+TOOLSETS = sorted(json.loads(SHIPPED.read_text(encoding="utf-8"))["toolsets"])
+
+
+@pytest.fixture(scope="module")
+def main_members(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[str]]:
+    home = tmp_path_factory.mktemp("members")
+    env = {**os.environ, "BENCH_HOME": str(home), "BENCH_CWD": str(home)}
+    done = subprocess.run([str(launcher()), "python", "-c", MEMBERS], input=json.dumps(TOOLSETS), capture_output=True,
+                          text=True, env=env, timeout=600, check=False)
+    assert done.returncode == 0, done.stderr[-3000:]
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.parametrize("name", TOOLSETS)
+def test_toolset_grants_main_s_tools(name: str, main_members: dict[str, list[str]]) -> None:
+    assert sorted(Table.load().resolve(name, static=True)) == main_members[name]
