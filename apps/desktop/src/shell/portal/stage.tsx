@@ -12,6 +12,8 @@ import { useTabTitle } from '../../sessions/tab-title'
 import { agentName } from './chats-panel'
 import { Codicon } from '../../ui/icon'
 import { useCommands } from '../../commands/commands'
+import { hasPageView, PageHost } from '../../app/pages'
+import { OVERLAY_PAGES } from '../../app/routes'
 import './stage.css'
 
 const composer: ComposerSlot = props => <PortalComposer {...props} />
@@ -72,6 +74,10 @@ export const Stage = () => {
             key={route.session}
             route={route}
           />
+        </div>
+      ) : route.kind === 'page' && hasPageView(route.page) && !OVERLAY_PAGES.has(route.page) ? (
+        <div className="portal-stage-body">
+          <PageHost route={route} />
         </div>
       ) : (
         <div className="portal-stage-body">

@@ -338,15 +338,46 @@ export class FakeBackend {
         return { ok: true }
       case 'profiles.list':
         return {
+          // The default profile lives at the home's root, the others under `profiles/`; every
+          // profile runs the seed's model, as main's judge backend serves them.
           profiles: this.seed.profiles.map((p, i) => ({
             name: p.name,
-            path: `/home/user/.hermes/profiles/${p.name}`,
+            path: i === 0 ? '/home/user/.hermes' : `/home/user/.hermes/profiles/${p.name}`,
             active: i === 0,
-            model: null,
+            model: this.seed.currentModel.model,
             display_name: p.displayName ?? null,
             description: p.description ?? null,
           })),
           serving: profile,
+        }
+      case 'skills.list':
+        return {
+          skills: (this.seed.skills ?? []).map(skill =>
+            Object.assign(
+              { category: '', description: '', enabled: true, source: 'user', available: true },
+              skill,
+            ),
+          ),
+        }
+      case 'cron.list':
+        return {
+          jobs: (this.seed.cronJobs ?? []).map(job => ({
+            id: job.id,
+            name: job.name,
+            schedule: job.schedule,
+            prompt: job.prompt,
+            enabled: job.enabled,
+            next_run_at: job.nextRunAt === undefined ? null : seconds(job.nextRunAt),
+            last_run_at: job.lastRunAt === undefined ? null : seconds(job.lastRunAt),
+            last_status: null,
+            deliver: 'local',
+          })),
+        }
+      case 'kanban.board':
+        return {
+          board: 'default',
+          columns: ['triage', 'todo', 'scheduled', 'ready', 'running', 'blocked', 'review', 'done'],
+          tasks: [],
         }
       case 'sessions.list': {
         // main's stand-in ignores `archived` and answers the archive with the visible chats,
