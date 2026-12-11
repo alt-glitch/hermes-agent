@@ -413,8 +413,10 @@ def sign_in(provider: str, store: AuthStore, sources: Sources, console: Console,
 # Words -------------------------------------------------------------------------------------------
 
 
-def failure_of(error: BaseException, provider: str, home_name: str = "", *, in_profile: bool = False) -> Failure:
-    """`main`'s words for a sign-in that ended in *error*, as the terminal prints them."""
+def failure_of(error: BaseException, provider: str, home_name: str = "", *, in_profile: bool = False,
+               retry: str = "hermes auth add nous") -> Failure:
+    """`main`'s words for a sign-in that ended in *error*, as the terminal prints them. *retry*: the command
+    the Nous words tell the person to run again (`hermes portal` from setup and `hermes model --portal`)."""
     if isinstance(error, Cancelled | KeyboardInterrupt):
         return Failure("cancelled", "Login cancelled.")
     if isinstance(error, LoginFailed):
@@ -423,7 +425,7 @@ def failure_of(error: BaseException, provider: str, home_name: str = "", *, in_p
         from hermes.model.credentials.login import nous
 
         code = getattr(error, "code", "") or ("code_expired" if isinstance(error, nous.CodeExpired) else "")
-        return Failure(code or type(error).__name__, "\n".join(_nous_failure_lines(error, "hermes auth add nous")))
+        return Failure(code or type(error).__name__, "\n".join(_nous_failure_lines(error, retry)))
     if isinstance(error, NotSaved | Unfinished):
         return Failure("not_saved" if isinstance(error, NotSaved) else "unfinished", str(error))
     return Failure(type(error).__name__, str(error) or type(error).__name__)
