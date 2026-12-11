@@ -1,19 +1,26 @@
 /**
  * A composer draft as the user sees it: a run of text and chips in screen order. A chip is a
- * pasted block shown collapsed, or an attachment. It is found by its id, never by its label,
+ * pasted block shown collapsed, a slash command or `@` reference picked from a completion list, or
+ * an attachment. It is found by its id, never by its label,
  * and its content may arrive after it was placed (a file still being read); either way it
  * keeps its place (T23).
  *
  * Positions count one unit per character and one per chip.
  */
 
-export type ChipKind = 'paste' | 'file' | 'image' | 'url'
+/** `command` (a picked `/name`) and `ref` (a picked `@file:path`) stand in for their `text`. */
+export type ChipKind = 'paste' | 'command' | 'ref' | 'file' | 'image' | 'url'
+
+/** Chips that are words of the prompt: sent as their text, in their place. */
+const INLINE: ReadonlySet<ChipKind> = new Set(['paste', 'command', 'ref'])
+
+export const isInlineChip = (chip: Chip): boolean => INLINE.has(chip.kind)
 
 export interface Chip {
   readonly id: string
   readonly kind: ChipKind
   readonly label: string
-  /** The text a paste expands to; null for attachments and for a paste still landing. */
+  /** The text an inline chip stands for; null for attachments and for a paste still landing. */
   readonly text: string | null
   readonly status: 'reading' | 'ready' | 'failed'
   /** Where a ready attachment can be read from (an upload handle or URL). */
@@ -120,7 +127,7 @@ export const isLanding = (draft: Draft): boolean =>
   draft.segments.some(s => s.kind === 'chip' && s.chip.status === 'reading')
 
 export interface Outgoing {
-  /** The prompt text: on-screen text with every paste expanded in place. */
+  /** The prompt text: on-screen text with every inline chip expanded in place. */
   readonly text: string
   /** Attachments in on-screen order. */
   readonly attachments: readonly Chip[]
@@ -131,7 +138,7 @@ export const outgoing = (draft: Draft): Outgoing => {
   const attachments: Chip[] = []
   for (const segment of draft.segments) {
     if (segment.kind === 'text') text += segment.text
-    else if (segment.chip.kind === 'paste') text += segment.chip.text ?? ''
+    else if (isInlineChip(segment.chip)) text += segment.chip.text ?? ''
     else if (segment.chip.status === 'ready') attachments.push(segment.chip)
   }
   return { text, attachments }

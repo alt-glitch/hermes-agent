@@ -13,6 +13,7 @@ import { useStore } from '../core/react'
 import { NONE } from '../core/store'
 import { Codicon } from '../ui/icon'
 import './new-chat-picker.css'
+import { AgentOrb } from '../ui/agent-orb'
 
 const MACHINE = 'settings.gateway.webappHostTitle'
 const BLANK = '\u0000blank'
@@ -46,7 +47,7 @@ export const NewChatPicker = ({ agentName, anchor }: NewChatPickerProps) => {
         aria-label={`${label}: ${agentName(viewed)} · ${machine}`}
         className="portal-new-chat-target"
       >
-        <span aria-hidden className="portal-agent-avatar portal-agent-avatar-small" data-agent={viewed} />
+        <AgentOrb className="portal-agent-avatar portal-agent-avatar-small" profile={viewed} />
         <Codicon name="chevron-down" />
       </Select.Trigger>
       <Select.Portal>
@@ -72,11 +73,7 @@ export const NewChatPicker = ({ agentName, anchor }: NewChatPickerProps) => {
                 >
                   <span className="new-chat-option-check" />
                   <Select.ItemText>
-                    <span
-                      aria-hidden
-                      className="portal-agent-avatar new-chat-option-avatar"
-                      data-agent={name}
-                    />
+                    <AgentOrb className="portal-agent-avatar new-chat-option-avatar" profile={name} />
                     <span className="new-chat-option-name">{agentName(name)}</span>
                     <span className="new-chat-option-meta">{machine}</span>
                   </Select.ItemText>

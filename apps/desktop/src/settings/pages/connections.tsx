@@ -1,15 +1,11 @@
 /**
- * Providers (the accounts the agent signs in to) and Machines/Gateways (which backend this app
- * dials, `connections.*` over IPC).
- *
- * The wire has no method that lists sign-in providers and their status, so the Accounts page
- * shows the recommended sign-in and "connect another" with no connected accounts; the API-key
- * sub-page lists the keys `secrets.list` knows.
+ * Machines/Gateways: which backend this app dials (`connections.*` over IPC). "Save for next
+ * restart" makes the choice primary for the next launch and keeps this one on its target
+ * (`now: false`); "Save and reconnect" re-dials now.
  */
 
 import type { ResultOf } from '@hermes/desktop-ipc'
 import {
-  IconChevronDown,
   IconChevronRight,
   IconCloud,
   IconDeviceDesktop,
@@ -17,117 +13,14 @@ import {
   IconHelpCircle,
   IconServer,
   IconTerminal2,
-  IconUser,
   IconWorld,
 } from '@tabler/icons-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { useServices } from '../../app/services'
-import nousPortal from '../../onboarding/images/nous-portal.png'
-import { Button, Card } from '../blocks'
-import { subpageOf, tabDef } from '../catalog'
-import { PortalTabs } from '../portal/portal-tabs'
+import { Button } from '../blocks'
 import { SettingRow } from '../row'
-import { AppliesTo } from '../scope'
 import type { PageViewProps } from './views'
-
-/** Main's own copy for the recommended sign-in (not in the catalog). */
-const NOUS = {
-  name: 'Nous Portal',
-  pitch: 'One subscription, 300+ frontier models — the recommended way to run Hermes',
-} as const
-
-/** The recommended sign-in. Signing in needs a method the wire does not have yet. */
-const FeaturedProvider = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
-  const { t } = useServices()
-  return (
-    <button className="s-provider-card" type="button">
-      <span className="s-provider-copy">
-        <span className="s-block-title">
-          <img alt="" className="s-provider-logo" src={nousPortal} />
-          <span className="s-provider-name">{NOUS.name}</span>{' '}
-          <span className="s-provider-tag">
-            <span aria-hidden className="s-dither" />
-            {t.t('settings.localModels.recommended')}
-          </span>
-        </span>
-        <p>{NOUS.pitch}</p>
-      </span>
-      {shell === 'portal' ? (
-        <IconChevronRight aria-hidden className="s-provider-go" size={16} />
-      ) : (
-        <IconChevronRight className="s-provider-go" size={16} />
-      )}
-    </button>
-  )
-}
-
-const MoreProviders = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
-  const { t } = useServices()
-  return (
-    <button className="s-provider-more" type="button">
-      <span>{t.t('settings.providers.connectAnother')}</span>
-      {shell === 'portal' ? <IconChevronDown aria-hidden size={14} /> : <IconChevronDown size={14} />}
-    </button>
-  )
-}
-
-const Accounts = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
-  const { t } = useServices()
-  return (
-    <div className={shell === 'portal' ? 's-section' : 's-accounts'}>
-      <div className="s-section-head">
-        {shell === 'portal' ? (
-          <h3>{t.t('settings.providers.connectAccount')}</h3>
-        ) : (
-          <span className="s-block-title">
-            <IconUser size={16} /> {t.t('settings.providers.connectAccount')}
-          </span>
-        )}
-        <div className="s-section-aside">
-          <button className="s-text-button" type="button">
-            {t.t('settings.providers.haveApiKey')}
-          </button>
-        </div>
-        <p>{t.t('settings.providers.intro')}</p>
-      </div>
-      {shell === 'portal' ? (
-        <Card>
-          <div className="s-provider-featured">
-            <FeaturedProvider shell={shell} />
-          </div>
-          <div className="s-provider-actions">
-            <MoreProviders shell={shell} />
-          </div>
-        </Card>
-      ) : (
-        <>
-          <FeaturedProvider shell={shell} />
-          <MoreProviders shell={shell} />
-        </>
-      )}
-    </div>
-  )
-}
-
-export const ProvidersPage = ({ shell, page }: PageViewProps) => {
-  const { t } = useServices()
-  const def = tabDef('providers')
-  const current = subpageOf(def, page)?.id
-  const body = current === 'accounts' ? <Accounts shell={shell} /> : null
-  return shell === 'portal' ? (
-    <>
-      <PortalTabs def={def} page={page} title={t.t('settings.nav.providers')} />
-      <AppliesTo />
-      {body}
-    </>
-  ) : (
-    <>
-      <AppliesTo />
-      {body}
-    </>
-  )
-}
 
 type Connections = ResultOf<'connections.list'>
 type Kind = 'local' | 'remote' | 'cloud' | 'ssh'
@@ -208,7 +101,7 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
   if (shell === 'classic' && page !== null && page !== 'connection') return null
   const save = (reconnect: boolean) => {
     const target = view?.connections.find(connection => connection.kind === mode)
-    if (target !== undefined && reconnect) void bridge.invoke('connections.setPrimary', { id: target.id })
+    if (target !== undefined) void bridge.invoke('connections.setPrimary', { id: target.id, now: reconnect })
   }
   const portal = shell === 'portal'
   const cards: readonly {

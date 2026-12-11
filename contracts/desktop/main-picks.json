@@ -1,4 +1,45 @@
 {
+ "chat-search-classic": {
+  "matches": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "chat-search-portal": {
+  "open": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.6627592032309622
+  },
+  "matches": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.6627592032309622
+  }
+ },
+ "composer-at-classic": {
+  "open": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "composer-at-portal": {
+  "open": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "composer-slash-classic": {
+  "open": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "composer-slash-portal": {
+  "open": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
  "dialogs-classic": {
   "command-palette": {
    "search.hint": 0.2617428053636104,
@@ -629,6 +670,64 @@
   },
   "about": {
    "search.hint": 0.07199231465347111
+  }
+ },
+ "settings-pages-classic": {
+  "appearance-search": {
+   "search.hint": 0.19190555019304156
+  },
+  "advanced-search": {
+   "search.hint": 0.9570224457420409
+  },
+  "providers-keys": {
+   "search.hint": 0.7588422442786396
+  },
+  "providers-custom-endpoints": {
+   "search.hint": 0.7588422442786396
+  },
+  "model-auxiliary": {
+   "search.hint": 0.7588422442786396
+  },
+  "model-delegation": {
+   "search.hint": 0.7588422442786396
+  },
+  "model-moa": {
+   "search.hint": 0.7588422442786396
+  },
+  "appearance-theme": {
+   "search.hint": 0.898851542500779
+  },
+  "appearance-typography": {
+   "search.hint": 0.898851542500779
+  },
+  "appearance-window-layout": {
+   "search.hint": 0.898851542500779
+  },
+  "appearance-chat-display": {
+   "search.hint": 0.898851542500779
+  },
+  "appearance-pet": {
+   "search.hint": 0.8895876500755548
+  },
+  "keybinds-hud-gesture": {
+   "search.hint": 0.8895876500755548
+  },
+  "keybinds-screen-capture": {
+   "search.hint": 0.8895876500755548
+  },
+  "gateway-devices": {
+   "search.hint": 0.8895876500755548
+  },
+  "gateway-managed-updates": {
+   "search.hint": 0.8895876500755548
+  }
+ },
+ "settings-pages-portal": {
+  "appearance-search": {
+   "search.hint": 0.9570224457420409
+  },
+  "advanced-search": {
+   "search.hint": 0.8126537748612463
   }
  },
  "settings-portal": {

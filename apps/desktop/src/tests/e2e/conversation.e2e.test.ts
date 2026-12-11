@@ -39,13 +39,13 @@ export const guard = async (w: World, window: AppWindow, name: string, run: () =
   }
 }
 
-const textbox = (shell: string): string =>
-  shell === 'portal' ? 'textarea[aria-label="Message Hermes"]' : '[role="textbox"][contenteditable]'
+/** The message box, the same editor in both shells. */
+const TEXTBOX = '[data-composer-input]'
 
 /** Focus the composer, type `text` and press Enter. */
-export const sendPrompt = async (window: AppWindow, shell: string, text: string): Promise<void> => {
-  await window.waitFor(`!!document.querySelector(${JSON.stringify(textbox(shell))})`, 'the composer')
-  await window.eval(`document.querySelector(${JSON.stringify(textbox(shell))}).focus()`)
+export const sendPrompt = async (window: AppWindow, _shell: string, text: string): Promise<void> => {
+  await window.waitFor(`!!document.querySelector(${JSON.stringify(TEXTBOX)})`, 'the composer')
+  await window.eval(`document.querySelector(${JSON.stringify(TEXTBOX)}).focus()`)
   await window.type(text)
   await window.press('Enter')
 }

@@ -1,0 +1,64 @@
+{
+  "name": "settings-pages-portal",
+  "description": "Settings sub-pages and search boxes, portal shell.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/settings?tab=providers&pview=keys"
+    },
+    {
+      "do": "capture",
+      "name": "providers-keys",
+      "description": "Providers › API keys."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=providers&pview=custom-endpoints"
+    },
+    {
+      "do": "capture",
+      "name": "providers-custom-endpoints",
+      "description": "Providers › Custom endpoints."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:appearance"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Search appearance…"
+      },
+      "text": "font"
+    },
+    {
+      "do": "capture",
+      "name": "appearance-search",
+      "description": "Appearance filtered by \"font\"."
+    },
+    {
+      "do": "navigate",
+      "path": "/settings?tab=config:advanced"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Search advanced…"
+      },
+      "text": "quick"
+    },
+    {
+      "do": "capture",
+      "name": "advanced-search",
+      "description": "Advanced filtered by \"quick\"."
+    }
+  ]
+}

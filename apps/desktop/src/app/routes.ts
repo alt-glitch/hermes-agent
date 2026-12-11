@@ -4,6 +4,8 @@
  * deep links name, so they are kept exactly as they were.
  */
 
+import { isId, type SessionId } from '@hermes/wire'
+
 export const PAGES = [
   'settings',
   'command-center',
@@ -20,6 +22,7 @@ export const PAGES = [
   'starmap',
   'design-system',
   'move-to-cloud',
+  'kanban',
 ] as const
 
 export type Page = (typeof PAGES)[number]
@@ -44,7 +47,7 @@ export interface Owner {
 
 export type Route =
   | { readonly kind: 'new-chat' }
-  | { readonly kind: 'session'; readonly session: string; readonly owner: Owner | null }
+  | { readonly kind: 'session'; readonly session: SessionId; readonly owner: Owner | null }
   | { readonly kind: 'page'; readonly page: Page; readonly query: Readonly<Record<string, string>> }
   /** A path a plugin registered; shown by the plugin host. */
   | { readonly kind: 'extension'; readonly path: string }
@@ -74,13 +77,16 @@ export const parseRoute = (hash: string, extensions: ReadonlySet<string> = new S
   const legacy = /^\/sessions\/([^/]+)$/.exec(path)
   const id = legacy?.[1] ?? (path.startsWith('/') && !segment.includes('/') ? segment : '')
   if (id === '') return { kind: 'new-chat' }
-  let session: string
+  let decoded: string
   try {
-    session = decodeURIComponent(id)
+    decoded = decodeURIComponent(id)
   } catch {
     return { kind: 'new-chat' }
   }
-  return { kind: 'session', session, owner: ownerFrom(params) }
+  // A location is outside data: only text that can be a session id names one.
+  return isId('SessionId', decoded)
+    ? { kind: 'session', session: decoded, owner: ownerFrom(params) }
+    : { kind: 'new-chat' }
 }
 
 /** The hash path for a route (without `#`). */
@@ -95,7 +101,11 @@ export const formatRoute = (route: Route): string => {
       return query === '' ? `/${route.page}` : `/${route.page}?${query}`
     }
     case 'session': {
-      const base = `/${encodeURIComponent(route.session)}`
+      // A session named like a page (`settings`) or `new` keeps the long form, or it would print
+      // as that page and come back as one (T22: found by the any-hash property, `/sessions/settings`).
+      const id = encodeURIComponent(route.session)
+      const named = isPage(route.session) || route.session === 'new' || route.session === 'sessions'
+      const base = named ? `/sessions/${id}` : `/${id}`
       const owner = route.owner
       if (owner === null) return base
       if (owner.connection !== 'local')

@@ -1,0 +1,98 @@
+/* The composer's status stack card (main `status-stack`): one group per status, here the queue. */
+.composer-status {
+  margin: 0 0 6px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 10px;
+  background: var(--ui-chat-surface-background, var(--portal-surface-field));
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.composer-status-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.composer-status-trigger {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  color: var(--ui-text-secondary);
+  text-align: left;
+}
+
+.composer-status-trigger:hover {
+  color: var(--ui-text-primary);
+}
+
+.composer-status-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-status-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0 4px 4px;
+}
+
+.composer-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.composer-queue-row:hover {
+  background: var(--ui-row-hover-background);
+}
+
+.composer-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--ui-text-primary);
+}
+
+.composer-queue-note {
+  font-size: 10px;
+  color: var(--ui-text-tertiary);
+}
+
+.composer-queue-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.composer-queue-action {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--ui-text-secondary);
+}
+
+.composer-queue-action:hover {
+  background: var(--ui-row-hover-background);
+  color: var(--ui-text-primary);
+}
+
+.portal-composer > .composer-status {
+  grid-column: 1 / -1;
+}
+
+.classic-composer > .composer-status {
+  flex-basis: 100%;
+  margin-top: 6px;
+}
