@@ -25,7 +25,8 @@ export const Stage = () => {
   const route = useStore(location)
   const title = useTabTitle()
   const typed = useNewChatDraft()
-  const draft = useStore(useCommands().draftProfile)
+  const { draftProfile, newChat } = useCommands()
+  const draft = useStore(draftProfile)
   const agent = agentName(
     route.kind === 'session' ? (route.owner?.profile ?? backends.home()) : backends.home(),
   )
@@ -37,7 +38,13 @@ export const Stage = () => {
             <span className="portal-tab-title">
               {route.kind === 'session' ? title : (typed ?? t.t('sidebar.row.untitledPlaceholder'))}
             </span>
-            <button aria-label={t.t('common.close')} className="portal-tab-close" tabIndex={-1} type="button">
+            <button
+              aria-label={t.t('common.close')}
+              className="portal-tab-close"
+              onClick={() => newChat()}
+              tabIndex={-1}
+              type="button"
+            >
               <Codicon name="close" />
             </button>
           </div>
@@ -52,9 +59,11 @@ export const Stage = () => {
           >
             <Codicon name="layout-sidebar-left-off" />
           </button>
+          {/* The right sidebar (files, terminal, git, preview) is not built yet: drawn disabled. */}
           <button
             aria-label={t.t('titlebar.showRightSidebar')}
             className="portal-titlebar-button"
+            disabled
             type="button"
           >
             <Codicon name="layout-sidebar-right" />

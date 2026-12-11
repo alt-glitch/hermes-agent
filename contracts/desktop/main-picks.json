@@ -1,4 +1,45 @@
 {
+ "chat-search-classic": {
+  "matches": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "chat-search-portal": {
+  "open": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.6627592032309622
+  },
+  "matches": {
+   "composer.placeholder": 0.2617428053636104,
+   "search.hint": 0.6627592032309622
+  }
+ },
+ "composer-at-classic": {
+  "open": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "composer-at-portal": {
+  "open": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
+ "composer-slash-classic": {
+  "open": {
+   "search.hint": 0.2617428053636104,
+   "composer.placeholder": 0.8498548057395965,
+   "intro.seed": 0.9570224457420409
+  }
+ },
+ "composer-slash-portal": {
+  "open": {
+   "composer.placeholder": 0.2617428053636104
+  }
+ },
  "dialogs-classic": {
   "command-palette": {
    "search.hint": 0.2617428053636104,

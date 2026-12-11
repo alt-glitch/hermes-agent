@@ -437,7 +437,14 @@ const applyEvent = (t: Transcript, event: Event): Transcript => {
     case 'notice': {
       const key = `notice:${event.id}`
       if (t.extras.has(key) || t.removed.has(key)) return t
-      return liveExtra(t, { kind: 'notice', key, origin: 'server', level: event.level, text: event.text })
+      return liveExtra(t, {
+        kind: 'notice',
+        key,
+        origin: 'server',
+        level: event.level,
+        text: event.text,
+        command: null,
+      })
     }
     case 'history.rewound':
       return rewound(t, event)
@@ -530,13 +537,28 @@ export const refuse = (t: Transcript, request: RequestId): Transcript => {
   return { ...t, pending }
 }
 
-/** A line from this client, after the last row shown now. Idempotent per id. */
+/**
+ * A line from this client, after the last row shown now (a slash command's output names its
+ * `command`). Idempotent per id.
+ */
 export const notify = (
   t: Transcript,
-  notice: { readonly id: string; readonly level: NoticeLevel; readonly text: string },
+  notice: {
+    readonly id: string
+    readonly level: NoticeLevel
+    readonly text: string
+    readonly command?: string
+  },
 ): Transcript => {
   const key = `local:${notice.id}`
   if (t.extras.has(key)) return t
-  const row = { kind: 'notice', key, origin: 'client', level: notice.level, text: notice.text } as const
+  const row = {
+    kind: 'notice',
+    key,
+    origin: 'client',
+    level: notice.level,
+    text: notice.text,
+    command: notice.command ?? null,
+  } as const
   return withExtra(t, row, anchors(t).at(-1) ?? null)
 }

@@ -22,12 +22,12 @@ const has = (text: string): string => `document.body.innerText.includes(${JSON.s
 const idle = `!document.querySelector('[aria-label="Stop"]') && !document.querySelector('[aria-label="Stop the current run"]')`
 const busy = `!!document.querySelector('[aria-label="Stop"]')`
 
-const textbox = (shell: string): string =>
-  shell === 'portal' ? 'textarea[aria-label="Message Hermes"]' : '[role="textbox"][contenteditable]'
+/** The message box, the same editor in both shells. */
+const TEXTBOX = '[data-composer-input]'
 
 /** Type into the composer without pressing Enter. */
-const typeInto = async (window: AppWindow, shell: string, text: string): Promise<void> => {
-  await window.eval(`document.querySelector(${JSON.stringify(textbox(shell))}).focus()`)
+const typeInto = async (window: AppWindow, _shell: string, text: string): Promise<void> => {
+  await window.eval(`document.querySelector(${JSON.stringify(TEXTBOX)}).focus()`)
   await window.type(text)
 }
 

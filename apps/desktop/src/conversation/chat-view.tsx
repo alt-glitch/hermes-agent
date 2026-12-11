@@ -35,6 +35,8 @@ export interface ComposerProps {
   readonly live: LiveSession | null
   /** A question card is open on the chat: a send while it waits is queued. */
   readonly card: boolean
+  /** Run a server slash command typed here; its output shows in the chat. */
+  readonly onCommand: (line: string) => Promise<void>
 }
 
 /** The composer a shell draws. */
@@ -83,19 +85,23 @@ export const NewChat = ({
   readonly profile?: string | null
 }) => {
   const { conversations, navigate } = useServices()
+  const owner = profile === null ? null : { connection: 'local', profile }
   const onSend: Send = async (text, attachments) => {
     const live = await conversations.start(profile)
-    navigate({
-      kind: 'session',
-      session: live.id,
-      owner: profile === null ? null : { connection: 'local', profile },
-    })
+    navigate({ kind: 'session', session: live.id, owner })
     return sender(live, true)(text, attachments, null)
+  }
+  // A command on the landing opens a chat for its output, as main's does.
+  const onCommand = async (line: string): Promise<void> => {
+    const live = await conversations.start(profile)
+    navigate({ kind: 'session', session: live.id, owner })
+    const opened = await live.command(line)
+    if (opened !== null) navigate({ kind: 'session', session: opened, owner })
   }
   return (
     <>
       {landing}
-      {composer({ onSend, busy: false, onStop: () => undefined, live: null, card: false })}
+      {composer({ onSend, onCommand, busy: false, onStop: () => undefined, live: null, card: false })}
     </>
   )
 }
@@ -115,11 +121,19 @@ const SessionChat = ({
   const busy = useStore(busyStore)
   const stored = useStore(live.transcript, t => t.stored.size > 0 || t.header !== null)
   const card = useStore(live.transcript, t => prompts(t).length > 0)
+  const { navigate, route } = useServices()
+  const onCommand = async (line: string): Promise<void> => {
+    const opened = await live.command(line)
+    const here = route.get()
+    if (opened !== null && opened !== live.id)
+      navigate({ kind: 'session', session: opened, owner: here.kind === 'session' ? here.owner : null })
+  }
   return (
     <>
       <Thread density={density} header={header} live={live} />
       {composer({
         onSend: sender(live, !stored),
+        onCommand,
         busy,
         onStop: () => void live.interrupt().catch(() => undefined),
         live,

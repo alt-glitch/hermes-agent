@@ -91,6 +91,8 @@ export interface NoticeEntry {
   readonly origin: 'server' | 'client'
   readonly level: NoticeLevel
   readonly text: string
+  /** A slash command's output: the command as typed (`/help`); null for any other notice. */
+  readonly command: string | null
 }
 
 /** A row the stored transcript does not hold (yet), placed after the row it followed. */
@@ -214,6 +216,8 @@ export interface NoticeRow {
   readonly origin: 'server' | 'client'
   readonly level: NoticeLevel
   readonly text: string
+  /** A slash command's output: the command as typed (`/help`); null for any other notice. */
+  readonly command: string | null
 }
 
 /** Stored messages are missing here; reading the page before `before` fills it. */

@@ -32,12 +32,76 @@ import type {
 
 import configSchema from './config-schema.json' with { type: 'json' }
 import mainOauth from './main-oauth.json' with { type: 'json' }
+import slashRegistry from '../../../../src/hermes/slash/commands.json' with { type: 'json' }
 
 const EPOCH = 'judge-epoch'
 const ignore = (): void => undefined
 const SERVER_STREAM = ''
 
 const seconds = (iso: string): number => Date.parse(iso) / 1000
+
+/** The commands a client draws itself (`hermes.rpc.handlers._slash.CLIENT`). */
+const CLIENT_COMMANDS = new Set(['quit', 'new', 'clear', 'redraw', 'skin'])
+
+/**
+ * `commands.list` as the server answers it (`_slash.listed`): the registry's terminal commands in
+ * order, minus the ones the terminal UI hides, each with its own aliases.
+ */
+const slashListing = (skills: readonly { readonly name: string; readonly description?: string }[]) => {
+  const hidden = new Set<string>(slashRegistry.terminal_ui_hidden)
+  const listed = slashRegistry.commands.flatMap(row => {
+    const surfaces = 'surfaces' in row ? row.surfaces : 'all'
+    if (surfaces === 'gateway' || hidden.has(row.name)) return []
+    return [
+      {
+        name: row.name,
+        description: row.description,
+        aliases: ('aliases' in row ? row.aliases : []).filter(alias => !hidden.has(alias)),
+        args: 'args' in row ? row.args : '',
+        category: row.category,
+        runs: CLIENT_COMMANDS.has(row.name) ? 'client' : 'server',
+        shared: surfaces === 'all',
+      },
+    ]
+  })
+  const known = new Set(listed.flatMap(command => [command.name, ...command.aliases]))
+  const skillRows = skills
+    .filter(skill => !known.has(skill.name))
+    .map(skill => ({
+      name: skill.name,
+      description: skill.description ?? '',
+      aliases: [],
+      args: '',
+      category: 'Skills',
+      runs: 'server',
+      shared: true,
+    }))
+  return { commands: [...listed, ...skillRows] }
+}
+
+/** `files.complete` over the seed's files: entries of the one folder the prefix names. */
+const completePath = (files: readonly string[], base: string, prefix: string): string[] => {
+  const cut = prefix.lastIndexOf('/')
+  const shown = prefix.slice(0, cut + 1)
+  const partial = prefix.slice(cut + 1)
+  const folder = `${base.replace(/\/$/, '')}/${shown}`
+  const entries = new Set<string>()
+  for (const file of files) {
+    if (!file.startsWith(folder)) continue
+    const rest = file.slice(folder.length)
+    const slash = rest.indexOf('/')
+    entries.add(slash < 0 ? rest : rest.slice(0, slash + 1))
+  }
+  const fold = partial === partial.toLowerCase()
+  return [...entries]
+    .filter(
+      name =>
+        (fold ? name.toLowerCase() : name).startsWith(partial) &&
+        (partial.startsWith('.') || !name.startsWith('.')),
+    )
+    .toSorted((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+    .map(name => shown + name)
+}
 
 const noUsage: Usage = {
   input_tokens: 0,
@@ -318,6 +382,37 @@ export class FakeBackend {
     return this.configGet(Object.keys(changes))
   }
 
+  /**
+   * `sessions.search` as main's stand-in answers `/api/sessions/search` (both from the seed): the
+   * first message of each of the profile's chats whose text holds the query, newest chat first.
+   */
+  private search(profile: string, query: string): unknown[] {
+    const needle = query.trim().toLowerCase()
+    if (needle === '') return []
+    return [...this.sessions.values()]
+      .filter(s => this.profileOf(s) === profile && !(s.archived ?? false))
+      .toSorted((a, b) => seconds(b.updatedAt) - seconds(a.updatedAt))
+      .flatMap(session => {
+        for (const message of this.rowsOf(session)) {
+          if (message.role !== 'user' && message.role !== 'assistant') continue
+          const text = message.parts.flatMap(part => (part.kind === 'text' ? [part.text] : [])).join('\n')
+          const at = text.toLowerCase().indexOf(needle)
+          if (at < 0) continue
+          const snippet = `${text.slice(0, at)}>>>${text.slice(at, at + needle.length)}<<<${text.slice(at + needle.length)}`
+          return [
+            {
+              session: this.wireSession(session),
+              message: message.id,
+              role: message.role,
+              snippet,
+              at: message.created_at,
+            },
+          ]
+        }
+        return []
+      })
+  }
+
   private profileOf(session: SeedSession): string {
     return session.profile ?? this.seed.profiles[0]?.name ?? 'default'
   }
@@ -469,6 +564,8 @@ export class FakeBackend {
           )
         return { sessions: rows.map(s => this.wireSession(s)), next: null }
       }
+      case 'sessions.search':
+        return { hits: this.search(profile, typeof params['query'] === 'string' ? params['query'] : '') }
       case 'sessions.get':
         return this.wireSession(this.session(params['session']))
       case 'sessions.messages': {
@@ -494,6 +591,13 @@ export class FakeBackend {
         return this.configSet(params['changes'])
       case 'gateway.status':
         return { running: false, pid: null, platforms: [] }
+      case 'commands.list':
+        return slashListing(this.seed.skills ?? [])
+      case 'files.complete': {
+        const prefix = typeof params['prefix'] === 'string' ? params['prefix'] : ''
+        const cwd = typeof params['cwd'] === 'string' ? params['cwd'] : this.seed.cwd
+        return { items: completePath(Object.keys(this.seed.files ?? {}), cwd, prefix) }
+      }
       case 'memory.get':
         return { memory: '', user: '' }
       case 'secrets.list':

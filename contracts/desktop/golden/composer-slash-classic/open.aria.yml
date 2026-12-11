@@ -1,0 +1,150 @@
+- button "Hide sidebar"
+- button "Open settings"
+- button "Layout editor"
+- button "HUD mode"
+- button "Swap sidebar sides"
+- button "Show right sidebar"
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: /
+    - button "Close"
+  - button "New session tab"
+- img "Hermes Agent"
+- paragraph: Search the repo, edit files, run tests, open PRs. Tell me the goal and I'll handle the mechanical parts.
+- region "Approval needed"
+- button "Add context"
+- textbox "Message"
+- 'button "Model · Anthropic Account: claude-sonnet-5"':
+  - text: Sonnet 5
+  - img
+- 'button "Effort: Med"':
+  - text: Med
+  - img
+- button "Voice dictation"
+- button "Send"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- listbox:
+  - text: Session
+  - 'button "/new Start a new desktop chat (usage: /new [name])"'
+  - button "/history Show conversation history"
+  - 'button "/save Save the current transcript to JSON (usage: /save <json|md|html> [filename] [redact])"'
+  - button "/retry Retry the last message (resend to agent)"
+  - 'button "/undo Back up N user turns and re-prompt (default 1) (usage: /undo [N])"'
+  - 'button "/title Rename the current session (usage: /title [name])"'
+  - 'button "/handoff Hand off this session to a messaging platform (usage: /handoff <platform>)"'
+  - 'button "/branch Branch the latest message into a new chat (usage: /branch [--here] [name])"'
+  - 'button "/compress Compress this conversation context (usage: /compress [here [N] | focus topic | --preview|--dry-run])"'
+  - 'button "/rollback List or restore filesystem checkpoints (restores keep your hand-edits; --all overrides) (usage: /rollback [number] [--all])"'
+  - 'button "/backup State snapshots and shareable profile archives (snapshot, export, import) (usage: /backup [snapshot [list|create [label]|restore <id>|prune [N]] | export [profile] [-o out.tar.gz] | import <archive.tar.gz> [--name <name>]])"'
+  - button "/stop Stop the active turn and background processes"
+  - 'button "/pause Pause new work globally (emergency stop); ''/pause off'' resumes (usage: /pause [reason | off])"'
+  - 'button "/bg Run a prompt in a separate background session (usage: /bg <prompt>)"'
+  - 'button "/btw Ask a side question about this conversation without interrupting it (usage: /btw <question>)"'
+  - button "/agents Show active agents and running tasks"
+  - 'button "/journey Open the memory graph — skills + memories over time (usage: /journey [list|delete <id>|edit <id>])"'
+  - 'button "/queue Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts (usage: /queue [<prompt>|list|edit N <prompt>|rm N|move A B|clear])"'
+  - 'button "/steer Inject a message after the next tool call without interrupting (usage: /steer <prompt>)"'
+  - 'button "/goal Set a standing goal Hermes works on across turns until achieved (usage: /goal [text | -- <text> | draft <text> | show | add <criterion> | remove <N|all> | subgoals | gate add <cmd> | pause | resume | clear | status | wait <pid> | unwait])"'
+  - 'button "/refine Review this conversation now and save lessons to memory/skills (usage: /refine [focus instructions])"'
+  - 'button "/review Spawn an independent subagent to review the work just discussed (PR, code, docs) (usage: /review [review instructions])"'
+  - 'button "/loop Re-run a prompt on a recurring interval in this session (usage: /loop [interval] <prompt> [--times N] [--forever] [--later] [--until <condition>] | status | pause | resume | stop)"'
+  - 'button "/plan Write a markdown implementation plan to .hermes/plans/ without executing anything (usage: /plan [task])"'
+  - 'button "/moa Run one prompt through the default Mixture of Agents preset, then restore your model (usage: /moa <prompt>)"'
+  - button "/status Show current session status"
+  - 'button "/context Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput (usage: /context [all])"'
+  - 'button "/resume Resume a saved session (usage: /resume [name|id|number | all | full | search <query>])"'
+  - text: Info
+  - button "/whoami Show your slash command access (admin / user)"
+  - button "/profile Switch the active Hermes profile"
+  - 'button "/diff Show git changes in the working directory (usage: /diff [staged|all|session] [--stat] [path...])"'
+  - 'button "/help Show desktop slash commands (usage: /help [<page>|skills|<filter>])"'
+  - button "/palette Open the fuzzy command palette (also Ctrl+P)"
+  - 'button "/usage Show token usage and rate limits; `reset` redeems a banked Codex limit reset (usage: /usage [reset [--force]])"'
+  - 'button "/billing Your Nous balance and plan; `topup` adds credits, `upgrade` changes your plan (usage: /billing [topup|upgrade])"'
+  - button "/version Show Hermes Agent version"
+  - 'button "/debug Debug report (versions, config keys, error counts; no log text): shows the privacy notice; /debug upload shares links (usage: /debug [upload|nous upload|local])"'
+  - text: Configuration
+  - button "/config Show current configuration"
+  - 'button "/personality Set a predefined personality (usage: /personality [name])"'
+  - 'button "/timestamps Toggle [HH:MM] timestamps on messages and /history (usage: /timestamps [on|off|status])"'
+  - button "/yolo Toggle YOLO — auto-approve dangerous commands"
+  - 'button "/approvals Show or set the persistent dangerous-command approval mode (usage: /approvals [manual|smart|off])"'
+  - 'button "/reasoning Reasoning effort or display [<level> [--global]|show|hide|full|clamp] (usage: /reasoning [level|show|hide|full|clamp] [--global])"'
+  - 'button "/skin Switch desktop theme or cycle to the next one (usage: /skin [name])"'
+  - 'button "/wake Control the desktop wake-word listener [on|off|status] (usage: /wake [on|off|status])"'
+  - 'button "/autoprune Turn automatic pruning of old sessions on or off (usage: /autoprune [on|off|later|status])"'
+  - text: Tools & Skills
+  - button "/skills Review staged skill writes and approval mode"
+  - 'button "/memory Review pending memory writes / toggle the approval gate (usage: /memory [pending|approve|reject|approval] [id|on|off])"'
+  - button "/bundles List skill bundles (aliases /<name> for multiple skills)"
+  - 'button "/pet Toggle or adopt a petdex mascot (/pet, /pet list, /pet boba) (usage: /pet [toggle|list|scale <n>|hatch <description>|<slug>])"'
+  - 'button "/learn Learn a reusable skill from anything you describe (dirs, URLs, this chat, notes) (usage: /learn <what to learn from>)"'
+  - 'button "/init Generate or update AGENTS.md project instructions from a repo scan (usage: /init [notes])"'
+  - 'button "/suggestions Review suggested automations (accept/dismiss) (usage: /suggestions [accept|dismiss N | catalog])"'
+  - 'button "/blueprint Set up an automation from a blueprint template (usage: /blueprint [name] [slot=value ...])"'
+  - 'button "/browser Manage the agent browser [connect|disconnect|status] (usage: /browser [connect|disconnect|status])"'
+- region "Notifications"
+- region "Notifications"

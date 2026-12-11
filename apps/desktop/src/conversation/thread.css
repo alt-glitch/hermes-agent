@@ -560,3 +560,38 @@
   width: 20px;
   height: 20px;
 }
+
+/* A slash command's output (main `system-message.tsx`, its slash-status row). */
+.thread-command {
+  width: 60%;
+  max-width: 44rem;
+  align-self: center;
+  margin: 4px auto;
+  padding: 2px 8px;
+  color: color-mix(in srgb, var(--ui-text-secondary) 60%, transparent);
+  font-size: 0.6875rem;
+  line-height: 20px;
+  text-align: center;
+}
+
+.thread-command[data-multiline] {
+  text-align: left;
+}
+
+.thread-command-name {
+  font-family: var(--font-mono, monospace);
+}
+
+.thread-command-dot {
+  margin: 0 6px;
+  opacity: 0.6;
+}
+
+.thread-command-output {
+  white-space: pre-wrap;
+}
+
+.thread-command[data-multiline] .thread-command-output {
+  display: block;
+  margin-top: 2px;
+}

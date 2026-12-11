@@ -5,7 +5,14 @@
  */
 
 import type { Bridge } from '@hermes/desktop-ipc'
-import type { AttachmentId, ConfigSnapshot, ModelCatalog, Profiles, SessionPage } from '@hermes/wire'
+import type {
+  AttachmentId,
+  Commands,
+  ConfigSnapshot,
+  ModelCatalog,
+  Profiles,
+  SessionPage,
+} from '@hermes/wire'
 import { createContext, useContext } from 'react'
 
 import type { KeyValue } from '../core/kv'
@@ -16,6 +23,7 @@ import { createConversations, type Conversations } from '../session/conversation
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, type SettingsStore } from '../settings/store'
+import { DEFAULT_VIEW, type SessionView } from '../sessions/view'
 import { formatRoute, parseRoute, type Route } from './routes'
 
 /** What a window is given by its entry point. */
@@ -75,6 +83,12 @@ export interface Services extends WindowBasics {
   readonly profiles: Resource<Profiles>
   /** The chat list of one profile. */
   sessions(profile: string): Resource<SessionPage>
+  /** A profile's archived chats, read when the list is asked to show them. */
+  archivedSessions(profile: string): Resource<SessionPage>
+  /** How the chat lists are ordered and narrowed (the Filters menu). */
+  readonly sessionView: Store<SessionView>
+  /** The slash commands a profile's server offers (null: the window's own), read on first use. */
+  slashCommands(profile: string | null): Resource<Commands>
   readonly models: Resource<ModelCatalog>
   readonly config: Resource<ConfigSnapshot>
   /** Every conversation this window has open, followed while it lives. */
@@ -184,6 +198,29 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     return resource
   }
 
+  const archivedLists = new Map<string, Resource<SessionPage>>()
+  const archivedSessions = (profile: string): Resource<SessionPage> => {
+    let resource = archivedLists.get(profile)
+    if (resource === undefined) {
+      resource = createResource(async () =>
+        (await backends.client(profile)).call('sessions.list', { archived: true }),
+      )
+      archivedLists.set(profile, resource)
+    }
+    return resource
+  }
+
+  const commandLists = new Map<string, Resource<Commands>>()
+  const slashCommands = (profile: string | null): Resource<Commands> => {
+    const key = profile ?? backends.home()
+    let resource = commandLists.get(key)
+    if (resource === undefined) {
+      resource = createResource(async () => (await backends.client(key)).call('commands.list'))
+      commandLists.set(key, resource)
+    }
+    return resource
+  }
+
   const conversations = createConversations(backends, {
     clock: deps.clock,
     listChanged: profile => void sessions(profile).load(profile),
@@ -217,6 +254,9 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     backends,
     profiles,
     sessions,
+    archivedSessions,
+    sessionView: createStore<SessionView>(DEFAULT_VIEW),
+    slashCommands,
     models,
     config,
     conversations,

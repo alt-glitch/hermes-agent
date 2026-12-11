@@ -35,8 +35,7 @@ for (const shell of ['portal', 'classic'] as const) {
       switches: FAKE_MIC,
     })
     const mic = shell === 'portal' ? '[aria-label="Dictate"]' : '[aria-label="Voice dictation"]'
-    const input =
-      shell === 'portal' ? 'textarea[aria-label="Message Hermes"]' : '[role="textbox"][contenteditable]'
+    const input = '[data-composer-input]'
     await guard(w, window, `voice-${shell}`, async () => {
       await window.waitFor(`!!document.querySelector(${JSON.stringify(mic)})`, 'the mic')
       await window.click(mic)

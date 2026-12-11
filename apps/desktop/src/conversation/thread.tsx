@@ -366,6 +366,7 @@ const BlockView = ({
     case 'turn-end':
       return <TurnEndView error={block.error} outcome={block.outcome} />
     case 'notice': {
+      if (block.command !== null) return <CommandOutput command={block.command} output={block.text} />
       const review = reviewOf(block.text)
       if (review !== null) return <ReviewNote review={review} />
       return (
@@ -377,6 +378,31 @@ const BlockView = ({
     case 'gap':
       return <div aria-label={t.t('assistant.thread.showEarlier')} className="thread-gap" role="status" />
   }
+}
+
+/**
+ * A slash command's output, as main draws its slash-status row: the command in mono, centred with
+ * a one-line output after a dot, or above a multi-line output kept as written.
+ */
+const CommandOutput = ({ command, output }: { readonly command: string; readonly output: string }) => {
+  const text = output.trim()
+  const multiline = text.includes('\n')
+  return (
+    <div className="thread-command" data-multiline={multiline ? '' : undefined}>
+      <span className="thread-command-name">{command}</span>
+      {text !== '' &&
+        (multiline ? (
+          <span className="thread-command-output">{text}</span>
+        ) : (
+          <>
+            <span aria-hidden className="thread-command-dot">
+              ·
+            </span>
+            <span className="thread-command-output">{text}</span>
+          </>
+        ))}
+    </div>
+  )
 }
 
 const TurnEndView = ({ outcome, error }: { readonly outcome: string; readonly error: string | null }) => {
