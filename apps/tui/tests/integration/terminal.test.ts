@@ -272,6 +272,21 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, /❯ look at @notes-alpha\.md\s*\n● fake-model/)
   }, 60_000)
 
+  test('a dropped image path is attached and sent with the next message', async () => {
+    const { world, pty } = await start('image', [{ text: 'a tiny picture' }])
+    const png = join(world.work, 'shot one.png')
+    const pixel =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    writeFileSync(png, Buffer.from(pixel, 'base64'))
+    await waitFor(pty, '● ')
+    pty.write(`\x1b[200~'${png}'\x1b[201~`)
+    await waitFor(pty, '⧉ shot one.png')
+    await type(pty, 'what is this\r')
+    await waitFor(pty, 'a tiny picture')
+    const sent = await Bun.file(join(world.root, 'requests.jsonl')).text()
+    expect(sent).toContain('data:image/png;base64')
+  }, 60_000)
+
   test('the line fallback never draws a frame', async () => {
     const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
     worlds.push(world)

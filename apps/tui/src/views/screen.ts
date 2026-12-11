@@ -53,6 +53,8 @@ export interface ScreenInput {
   readonly placeholder: string
   /** Notices and command output since the last send, newest last. */
   readonly notices?: readonly { readonly level: 'info' | 'warning' | 'error'; readonly text: string }[]
+  /** Files attached to the next message, as `name · size`. */
+  readonly attachments?: readonly string[]
 }
 
 export interface Screen {
@@ -277,6 +279,16 @@ export function screen(input: ScreenInput): Screen {
       notes.push([sp(`  … ${lines.length - 12} more lines`, { fg: t.muted, italic: true })])
   }
 
+  const files: Line[] =
+    (input.attachments ?? []).length === 0
+      ? []
+      : [
+          [
+            sp('  ⧉ ', { fg: t.accent }),
+            sp(truncate((input.attachments ?? []).join('   '), width - 30), { fg: t.text }),
+            sp('  backspace removes', { fg: t.muted, dim: true }),
+          ],
+        ]
   const comp = composer(t, input.draft.units, input.draft.cursor, input.placeholder, width - 2)
   const pop: Line[] = input.completions
     .slice(0, 8)
@@ -297,6 +309,7 @@ export function screen(input: ScreenInput): Screen {
     ...queue,
     ...(act === null ? [] : [[], act]),
     ...pop,
+    ...files,
     ...comp.lines,
     ...footer,
   ]
@@ -318,7 +331,14 @@ export function screen(input: ScreenInput): Screen {
     })
   }
   const composerTop =
-    notes.length + header.length + height + card.length + queue.length + (act === null ? 0 : 2) + pop.length
+    notes.length +
+    header.length +
+    height +
+    card.length +
+    queue.length +
+    (act === null ? 0 : 2) +
+    pop.length +
+    files.length
   const cursor =
     input.picker === null && input.panel === undefined && prompt === undefined
       ? { row: composerTop + comp.cursor.row, col: comp.cursor.col }

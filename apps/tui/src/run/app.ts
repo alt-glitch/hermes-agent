@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import {
   newRequestId,
   parseId,
+  type Attachment,
   type Command,
   type Event,
   type MessageId,
@@ -92,6 +93,8 @@ export class TerminalApp {
   private everReady = false
   /** `@path` completions for the token being typed: the token they answer, and the entries. */
   private files: { readonly token: string; readonly items: readonly string[] } | null = null
+  /** Images attached to the next message (`attachments.add_path`), in the order added. */
+  private attached: Attachment[] = []
 
   constructor(
     private readonly launch: Launch,
@@ -271,7 +274,25 @@ export class TerminalApp {
 
   paste(text: string): void {
     if (this.overlay !== null) return
+    const path = imagePath(text)
+    if (path !== null) {
+      void this.attach(path)
+      return
+    }
     this.draft.paste(text)
+    this.render()
+  }
+
+  /** An image file on this machine attached to the next message. */
+  private async attach(path: string): Promise<void> {
+    const a = await this.backend.client.call('attachments.add_path', { path }).catch((error: unknown) => {
+      this.note(
+        'warning',
+        `could not attach ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      return null
+    })
+    if (a !== null) this.attached = [...this.attached, a]
     this.render()
   }
 
@@ -384,7 +405,8 @@ export class TerminalApp {
         break
       }
       case 'backspace':
-        this.draft.backspace()
+        if (this.draft.empty && this.attached.length > 0) this.attached = this.attached.slice(0, -1)
+        else this.draft.backspace()
         void this.refreshFiles()
         break
       case 'delete':
@@ -633,11 +655,14 @@ export class TerminalApp {
       return this.respond(clarify.id, { kind: 'clarify', answers: { [clarify.questions[0].id]: text } })
     const secret = this.session.prompts.find(p => p.kind === 'secret')
     if (secret !== undefined) return this.respond(secret.id, { kind: 'secret', value: text })
+    const sending = this.attached
+    this.attached = []
     await this.backend.client
       .call('turn.send', {
         session: this.session.id,
         request: newRequestId(),
         text,
+        ...(sending.length > 0 ? { attachments: sending.map(a => a.id) } : {}),
         mode: 'queue',
         create: this.create(),
       })
@@ -684,6 +709,12 @@ export class TerminalApp {
       case 'details': {
         const arg = line.trim().split(/\s+/)[1]
         return this.cycleDetails(arg === 'all' || arg === 'none' || arg === 'some' ? arg : undefined)
+      }
+      case 'image': {
+        const path = line.trim().slice('/image'.length).trim()
+        if (path === '') this.note('info', 'usage: /image PATH (or paste or drop an image file)')
+        else await this.attach(path.replace(/^~(?=\/)/, this.launch.userHome))
+        return this.render()
       }
       case 'logs': {
         const lines = this.backend.lines()
@@ -936,6 +967,10 @@ export class TerminalApp {
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
       placeholder: this.connection.s === 'ready' ? '' : 'starting Hermes…',
       notices: this.session.notices.slice(this.noticesFrom).slice(-3),
+      attachments: this.attached.map(
+        a =>
+          `${a.name} · ${a.size >= 1024 * 1024 ? `${(a.size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(a.size / 1024)} KB`}`,
+      ),
     })
     this.draw(s)
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {
@@ -947,4 +982,13 @@ export class TerminalApp {
       if (win.wantsOlder) void this.older()
     }
   }
+}
+
+const IMAGE = /\.(png|jpe?g|gif|webp|bmp|heic)$/i
+
+/** A paste that is one path to an image file (a drop from a file manager), unquoted; else null. */
+function imagePath(text: string): string | null {
+  const t = text.trim().replace(/^file:\/\//, '')
+  const unquoted = /^(['"]).*\1$/.test(t) ? t.slice(1, -1) : t.replace(/\\ /g, ' ')
+  return unquoted.includes('\n') || !unquoted.startsWith('/') || !IMAGE.test(unquoted) ? null : unquoted
 }
