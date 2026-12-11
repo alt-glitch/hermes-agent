@@ -61,13 +61,18 @@ def test_a_switch_written_as_a_word_reads_as_the_runtime_reads_it(tmp_path: Path
     assert marks(done.stdout) == ["disabled ✗", "disabled ✗", "disabled ✗"]
 
 
-def test_an_external_provider_is_refused_before_any_output(tmp_path: Path) -> None:
-    done, root = status(tmp_path, "memory:\n  provider: invented-provider\n")
-    assert (done.returncode, done.stdout) == (69, "")
-    assert "external memory provider" in done.stderr
-    (root / "config.yaml").write_text("_config_version: 57\n")
+def test_an_external_provider_is_named_and_said_not_to_run_here(tmp_path: Path) -> None:
+    """A profile whose memory provider is a plugin (a real home's shape): main reports it installed and
+    available; this build loads no memory provider plugin, so it names the provider, says its plugin is
+    not available here and that built-in memory runs, and lists the provider plugins it found."""
+    root = tmp_path / "h"
     plugin = root / "plugins" / "invented-memory"
     plugin.mkdir(parents=True)
     (plugin / "__init__.py").write_text("def register(ctx):\n    ctx.register_memory_provider(object())\n")
-    done, _ = status(tmp_path, "")
-    assert (done.returncode, done.stdout) == (69, "")
+    settings = "memory:\n  provider: invented-memory\n  invented-memory:\n    api_key: sk-invented-123456\n"
+    done, _ = status(tmp_path, settings)
+    assert done.returncode == 0, done.stderr
+    assert "  Provider:  invented-memory\n" in done.stdout
+    assert "sk-invented-123456" not in done.stdout
+    assert "  Plugin:    not available in this build ✗\n" in done.stdout
+    assert "    • invented-memory  (not loaded by this build) ← active\n" in done.stdout
