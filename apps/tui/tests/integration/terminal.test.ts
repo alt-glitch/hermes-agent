@@ -219,6 +219,35 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, /❯ back again/)
   }, 60_000)
 
+  test('Esc Esc on an empty composer takes the last message back to edit; its reply leaves', async () => {
+    const { pty } = await start('rewind', [{ text: 'an answer to the typo' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'hello wrold\r')
+    await waitFor(pty, 'an answer to the typo')
+    await Bun.sleep(300)
+    pty.write('\x1b')
+    await waitFor(pty, 'esc again to edit your last message')
+    pty.write('\x1b')
+    // The composer row (just above the status line) holds the message again, and the reply is gone.
+    await waitFor(pty, /❯ hello wrold\s*\n● fake-model/)
+    const deadline = Date.now() + 10_000
+    while ((await text(pty)).includes('an answer to the typo') && Date.now() < deadline) await Bun.sleep(50)
+    expect(await text(pty)).not.toContain('an answer to the typo')
+  }, 60_000)
+
+  test('after quitting, the last exchange stays on the normal screen', async () => {
+    const { pty } = await start('epilogue', [{ text: 'the reply that stays' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'say something\r')
+    await waitFor(pty, 'the reply that stays')
+    pty.write('\x04')
+    const deadline = Date.now() + 10_000
+    while (pty.exitCode === null && Date.now() < deadline) await Bun.sleep(50)
+    const after = await text(pty)
+    expect(after).toContain('❯ say something')
+    expect(after).toContain('the reply that stays')
+  }, 60_000)
+
   test('the line fallback never draws a frame', async () => {
     const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
     worlds.push(world)

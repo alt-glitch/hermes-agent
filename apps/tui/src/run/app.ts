@@ -11,12 +11,14 @@ import {
   parseId,
   type Command,
   type Event,
+  type MessageId,
   type NewSession,
   type Session,
   type SessionId,
 } from '@hermes/wire'
 import { Draft } from '../model/composer'
 import { History } from '../model/history'
+import { sanitize } from '../text/sanitize'
 import { SessionState } from '../state/session'
 import type { Launch } from '../launch'
 import { Viewport } from '../transcript/viewport'
@@ -333,12 +335,16 @@ export class TerminalApp {
       }
       case 'escape': {
         const now = Date.now()
-        if (busy && now - this.lastEsc < 500) void this.interrupt()
-        else if (!this.draft.empty && now - this.lastEsc < 500) {
+        const twice = now - this.lastEsc < 800
+        if (busy && twice) void this.interrupt()
+        else if (!this.draft.empty && twice) {
           this.history.add(this.draft.text())
           this.draft.clear()
+        } else if (!busy && this.draft.empty && this.stored) {
+          if (twice) void this.editPrevious()
+          else this.note('info', 'esc again to edit your last message')
         }
-        this.lastEsc = now
+        this.lastEsc = twice ? 0 : now
         break
       }
       case 'backspace':
@@ -406,6 +412,24 @@ export class TerminalApp {
     const text = await this.chrome.edit(this.draft.text())
     if (text !== null) this.draft.set(text.replace(/\n+$/, ''))
     else this.note('warning', 'the editor did not finish: set $VISUAL or $EDITOR')
+    this.render()
+  }
+
+  /** Esc Esc on an empty composer: the last message you sent, and everything after it, leaves the
+   * conversation and comes back into the composer to edit (`sessions.rewind`). */
+  private async editPrevious(): Promise<void> {
+    const store = this.session.store
+    let through: MessageId | undefined
+    for (let i = store.count - 1; i >= 0 && through === undefined; i--) {
+      const id = store.idAt(i)
+      if (id !== undefined && store.body(id)?.role === 'user') through = id
+    }
+    if (through === undefined) return
+    const r = await this.backend.client
+      .call('sessions.rewind', { session: this.session.id, through })
+      .catch(() => null)
+    if (r === null) this.note('warning', 'could not take the last message back')
+    else if (this.draft.empty) this.draft.set(r.text)
     this.render()
   }
 
@@ -482,6 +506,29 @@ export class TerminalApp {
 
   private note(level: 'info' | 'warning' | 'error', text: string): void {
     this.session.notices = [...this.session.notices, { level, text }]
+  }
+
+  /**
+   * The last exchange as plain lines, for the normal screen after exit (the alternate screen takes
+   * the conversation with it; the prompt kept it in scrollback): your last message and the replies
+   * after it, the reply's end kept when it is long.
+   */
+  epilogue(maxLines = 40): string {
+    const store = this.session.store
+    const said: string[] = []
+    for (let i = store.count - 1; i >= 0; i--) {
+      const id = store.idAt(i)
+      const m = id === undefined ? undefined : store.body(id)
+      if (m === undefined || (m.role !== 'user' && m.role !== 'assistant')) continue
+      const text = sanitize(m.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')).trim()
+      if (text === '') continue
+      said.unshift(m.role === 'user' ? `❯ ${text}` : text)
+      if (m.role === 'user') break
+    }
+    if (said.length === 0) return ''
+    const lines = said.join('\n\n').split('\n')
+    const kept = lines.length > maxLines ? [lines[0] ?? '', '…', ...lines.slice(-(maxLines - 2))] : lines
+    return `${kept.join('\n')}\n`
   }
 
   /** The text of the n-th newest assistant reply held in the transcript. */

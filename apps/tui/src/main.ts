@@ -113,8 +113,15 @@ async function main(): Promise<void> {
   const exit = (code: number): void => {
     app?.stop()
     backend.stop()
+    const last = code === 0 ? (app?.epilogue() ?? '') : ''
     renderer.destroy()
-    process.exit(code)
+    // The terminal is restored only once `closed` settles (OpenTUI's contract); then, on the normal
+    // screen, the last exchange stays in the scrollback after a quit.
+    void (async () => {
+      await Promise.race([renderer.closed, new Promise(done => setTimeout(done, 1000))]).catch(() => null)
+      if (last !== '') process.stdout.write(`\n${last}`)
+      process.exit(code)
+    })()
   }
   const draw = (s: Screen): void => {
     surface.rows = s.rows
