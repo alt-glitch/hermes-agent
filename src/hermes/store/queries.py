@@ -225,23 +225,27 @@ def _page_sql(q: SessionQuery, table: str | None) -> tuple[str, list[object]]:
     if table is not None:
         head += ", " + _hits(table, q.roles, scored=q.sort == "relevance")
         params += [_match_text(q.text, table), *q.roles]
-    head += (f", c(id, at, started_at, title) AS MATERIALIZED (SELECT r.id, COALESCE(ca.at, {lineage.freshest('r')}),"
+    # `c` stays a plain CTE: the planner folds it into the outer query, so a matched conversation is looked up by
+    # its primary key instead of the whole list being scanned once per match.
+    head += (f", c(id, at, started_at, title) AS (SELECT r.id, COALESCE(ca.at, {lineage.freshest('r')}),"
              f" r.started_at, r.title FROM sessions r LEFT JOIN lineage_chain_activity ca ON ca.root = r.id"
              f" WHERE {root_sql})")
     params += root_params
     where = [late_sql]
     params += late_params
     if table is None:
-        join = "LEFT JOIN (SELECT NULL AS root, NULL AS message, 0 AS n, NULL AS score) h ON 0"
+        source = "c LEFT JOIN (SELECT NULL AS id, NULL AS message, 0 AS n, NULL AS score) h ON 0"
     else:
-        join = "LEFT JOIN hits h ON h.root = c.id"
-        where.append("(h.root IS NOT NULL OR c.title LIKE ? ESCAPE '\\')")
+        head += (", cand(id, message, n, score) AS MATERIALIZED (SELECT root, message, n, score FROM hits UNION ALL"
+                 " SELECT r.id, NULL, 0, NULL FROM sessions r WHERE r.title LIKE ? ESCAPE '\\'"
+                 " AND r.id NOT IN (SELECT root FROM hits))")
         params.append(_like(q.text))
+        source = "cand h JOIN c ON c.id = h.id"
     if q.after is not None:
         k1, k2, ident = _decode(q.after, q)
         where.append(f"({first}, {second}, c.id) < (?, ?, ?)")
         params += [k1, k2, ident]
-    sql = (f"{head} SELECT c.id, {first}, {second}, h.message, h.n FROM c {join} WHERE {' AND '.join(where)}"
+    sql = (f"{head} SELECT c.id, {first}, {second}, h.message, h.n FROM {source} WHERE {' AND '.join(where)}"
            f" ORDER BY 2 DESC, 3 DESC, 1 DESC LIMIT ?")
     return sql, [*params, q.limit + 1]
 
