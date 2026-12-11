@@ -75,7 +75,7 @@ def main_extras(group: str) -> Path:
     wanted = MAIN_EXTRAS[group]
     digest = hashlib.sha256(repr(wanted).encode()).hexdigest()[:10]
     where = CHECKOUT.parent / "tmp" / "main-extras" / f"{group}-{digest}"
-    if where.is_dir():
+    if (where / "site").is_dir():
         return where
     python = venv() / "bin" / "python"
     building = where.with_name(where.name + ".building")
@@ -89,6 +89,7 @@ def main_extras(group: str) -> Path:
     subprocess.run(["uv", "pip", "install", "-q", "--python", str(python), "--target", str(building / "site"),
                     "-c", str(building / "constraints.txt"), "--override", str(building / "overrides.txt"), *wanted],
                    check=True, timeout=3000)
+    shutil.rmtree(where, ignore_errors=True)
     building.rename(where)
     return where
 
@@ -226,6 +227,10 @@ INSTALLED: dict[str, tuple[str, ...]] = {
 }
 
 
+# Piper's default noise makes each run's length differ (1.66 s and 1.54 s, then 1.63 s and 1.68 s, for one
+# text on one side): its duration is not compared; `piper-knobs-telegram` turns the noise off and compares it.
+RANDOM_LENGTH = frozenset({"piper"})
+
 # label -> why the rewrite differs on purpose.
 INTENDED: dict[str, str] = {
     "openai-keyless-local": "SPK-1: main's STT accepts a keyless private base_url (a local OpenAI-compatible "
@@ -295,7 +300,10 @@ def test_text_to_speech_as_main(tmp_path: Path) -> None:
                 home, out = tmp_path / side / label / "home", tmp_path / side / label / "out"
                 call = {**args, "output_path": args.get("output_path", str(out / "speech.mp3"))}
                 result = _normal(runner(home, config, env, call, INSTALLED.get(label, ())), out, home)
-                sides[side] = (result, _requests(vendor), _facts(result, out))
+                facts = _facts(result, out)
+                if facts is not None and label in RANDOM_LENGTH:
+                    facts.pop("seconds")
+                sides[side] = (result, _requests(vendor), facts)
             if label in INTENDED:
                 assert not sides["main"][0]["success"] and sides["ours"][0]["success"], label
                 assert sides["ours"][1][0]["headers"]["authorization"] == "Bearer not-needed"
