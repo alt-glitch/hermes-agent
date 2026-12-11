@@ -1,7 +1,7 @@
 {
  "meta": {
   "main": "770108ef16",
-  "results": "/home/dev/workspaces/_refs/tmp/gateway-parity/results-1 (run on e4115c6a771bc56e90a4ae9c32fa1d851354a5c7)",
+  "results": "/home/dev/workspaces/_refs/tmp/gateway-parity/results-2 (run on e4115c6a771bc56e90a4ae9c32fa1d851354a5c7)",
   "homes": "(no real-home report)"
  },
  "surfaces": {
@@ -41,8 +41,8 @@
    "built": 11
   },
   "config": {
-   "absent": 484,
-   "built": 492
+   "absent": 483,
+   "built": 493
   },
   "plugin-hooks": {
    "absent": 86
@@ -87,8 +87,8 @@
    "built": 16
   },
   "platforms": {
-   "proven": 111,
-   "built": 85,
+   "proven": 125,
+   "built": 71,
    "absent": 22
   },
   "pm": {
@@ -1556,7 +1556,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli",
@@ -1650,7 +1650,7 @@
    "evidence": [
     "tests/differential/test_gateway_takeover_from_main.py"
    ],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli",
@@ -8201,7 +8201,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -8651,7 +8651,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -8661,7 +8661,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -8671,7 +8671,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -8681,7 +8681,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -8691,7 +8691,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -8701,7 +8701,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -8711,7 +8711,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -8721,7 +8721,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -8731,7 +8731,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "hermes.gateway.commands:run"
+   "rewrite_where": "hermes.cli.commands.gateway_run:run"
   },
   {
    "surface": "cli-flags",
@@ -26144,10 +26144,10 @@
    "id": "display.background_process_notifications",
    "label": "default \"concise\"",
    "where": "hermes_cli/config_defaults.py",
-   "state": "absent",
+   "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/core/config/table.py"
   },
   {
    "surface": "config",
@@ -36281,7 +36281,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/serve.py:200"
+   "rewrite_where": "src/hermes/gateway/process/serve.py:207"
   },
   {
    "surface": "env",
@@ -37581,7 +37581,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/serve.py:332"
+   "rewrite_where": "src/hermes/gateway/process/serve.py:339"
   },
   {
    "surface": "env",
@@ -40539,7 +40539,7 @@
    "state": "built",
    "owner": "platforms",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:304"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:449"
   },
   {
    "surface": "plugins",
@@ -41918,7 +41918,7 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/host.py:427"
+   "rewrite_where": "src/hermes/gateway/process/host.py:431"
   },
   {
    "surface": "gateway-api",
@@ -44254,7 +44254,7 @@
    "evidence": [
     "tests/differential/test_gateway_telegram_render_vs_main.py"
    ],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:304"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:449"
   },
   {
    "surface": "platforms",
@@ -44264,67 +44264,79 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "telegram:delete",
    "label": "deletes sent messages",
    "where": "plugins/platforms/telegram/adapter.py:3729",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:delete]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "telegram:drafts",
    "label": "streams a reply as a draft",
    "where": "plugins/platforms/telegram/adapter.py:3743",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:drafts]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "telegram:edit",
    "label": "edits sent messages (streaming previews)",
    "where": "plugins/platforms/telegram/adapter.py:3542",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:edit]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "telegram:inbound:audio",
    "label": "receives audio messages",
    "where": "plugins/platforms/telegram/adapter.py:5637",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:inbound:audio]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:407"
   },
   {
    "surface": "platforms",
    "id": "telegram:inbound:document",
    "label": "receives document messages",
    "where": "plugins/platforms/telegram/adapter.py:5640",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:inbound:document]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:407"
   },
   {
    "surface": "platforms",
    "id": "telegram:inbound:image",
    "label": "receives image messages",
    "where": "plugins/platforms/telegram/adapter.py:5636",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:inbound:image]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:407"
   },
   {
    "surface": "platforms",
@@ -44344,27 +44356,31 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:407"
   },
   {
    "surface": "platforms",
    "id": "telegram:inbound:video",
    "label": "receives video messages",
    "where": "plugins/platforms/telegram/adapter.py:5636",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:inbound:video]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:407"
   },
   {
    "surface": "platforms",
    "id": "telegram:inbound:voice",
    "label": "receives voice messages",
    "where": "plugins/platforms/telegram/adapter.py:5637",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:291"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:inbound:voice]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:407"
   },
   {
    "surface": "platforms",
@@ -44381,50 +44397,60 @@
    "id": "telegram:outbound:document",
    "label": "sends documents natively",
    "where": "plugins/platforms/telegram/adapter.py:4959",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:outbound:document]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "telegram:outbound:image",
    "label": "sends images natively",
    "where": "plugins/platforms/telegram/adapter.py:5005",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:outbound:image]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "telegram:outbound:video",
    "label": "sends video natively",
    "where": "plugins/platforms/telegram/adapter.py:4971",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:outbound:video]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "telegram:outbound:voice",
    "label": "sends voice/audio natively",
    "where": "plugins/platforms/telegram/adapter.py:4833",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:outbound:voice]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "telegram:reactions",
    "label": "reacts to messages",
    "where": "plugins/platforms/telegram/adapter.py:6498",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:reactions]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
@@ -44434,17 +44460,19 @@
    "state": "built",
    "owner": "gateway",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
    "id": "telegram:typing",
    "label": "shows a typing indicator",
    "where": "plugins/platforms/telegram/adapter.py:5142",
-   "state": "built",
+   "state": "proven",
    "owner": "gateway",
-   "evidence": [],
-   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:61"
+   "evidence": [
+    "tests/differential/test_platform_capabilities_vs_main.py::test_capability[telegram:typing]"
+   ],
+   "rewrite_where": "src/hermes/gateway/platforms/telegram/__init__.py:95"
   },
   {
    "surface": "platforms",
@@ -63815,6 +63843,11 @@
    "surface": "env",
    "id": "DISCORD_IGNORE_NO_MENTION",
    "where": "src/hermes/gateway/platforms/discord/policy.py:107"
+  },
+  {
+   "surface": "env",
+   "id": "HERMES_BACKGROUND_NOTIFICATIONS",
+   "where": "src/hermes/gateway/delivery/render.py:43"
   },
   {
    "surface": "env",
