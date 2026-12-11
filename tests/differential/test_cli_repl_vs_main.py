@@ -269,7 +269,7 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
                  # the build label (a dirty worktree, commits carried past upstream) and the rule around it
                  (re.compile(r"^╭─.*Hermes Agent.*╮$", re.M), "╭─ $BUILD ─╮")]
     if "session" in names:
-        subs += [(re.compile(r"local-[0-9a-f]{64}"), "$SESSION"),
+        subs += [(re.compile(r"local-(?:\n?[0-9a-f]){64}"), "$SESSION"),   # also an id the terminal wrapped
                  (re.compile(r"\b\d{8}_\d{6}_[0-9a-f]{6}\b"), "$SESSION"),
                  (re.compile(r"(Session:\s+)[0-9a-f]{8}\b"), r"\1$SID"),
                  # the banner's session cell, padded to the id's length (ids differ in format)

@@ -3,7 +3,7 @@ the user's message once the turn's first row is stored, then the model's title (
 side call) once the turn has been answered, off the chat's thread. Each of the first three user
 turns tries until a model title or the user's own (`/title`) holds; the store keeps the higher
 authority (`derived` < `llm` < `user`). The chrome reads the title back from `state.db` as `main`'s
-does (polled at most every 1.5 s on a repaint), so a new title shows on the next repaint after that.
+does (polled at most every 1.5 s on a repaint), so a new title shows on the first repaint after that.
 """
 
 from __future__ import annotations

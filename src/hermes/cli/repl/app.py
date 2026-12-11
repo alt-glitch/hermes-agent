@@ -50,6 +50,7 @@ class _Turn:
     calls: dict[str, float] = field(default_factory=dict)   # tool call id -> when it started
     rows: list[Mapping[str, Any]] = field(default_factory=list)
     anchor: int | None = None                               # tokens of the turn's first model call
+    priced: int = 0                                         # rows the anchor covers
     asked: float = 0.0                                      # when the current model call was sent
     redirected: list[str] = field(default_factory=list)     # text that interrupted this turn
     text: str = ""                                          # what the user sent
@@ -735,7 +736,8 @@ class Repl:
         meter.outputs.append(usage.completion_tokens)
         if turn.anchor is None:
             turn.anchor = usage.prompt_tokens + usage.completion_tokens
-            turn.rows = turn.rows[:1]   # the anchor prices the request: rows stored before it
+            # the anchor prices the rows stored so far and the reply it counted (stored before or after it)
+            turn.priced = len(turn.rows) + (0 if any(row.get("role") == "assistant" for row in turn.rows) else 1)
         meter.context, meter.estimated = usage.prompt_tokens, False   # the turn's own count, until it ends
         meter.prompt = usage.prompt_tokens
 
@@ -778,7 +780,7 @@ class Repl:
         if turn.anchor is None:
             meter.context = meter.context or 0
             return
-        later = turn.rows[2:]
+        later = turn.rows[turn.priced:]
         meter.context = turn.anchor + sum((len(str(dict(row))) + 3) // 4 for row in later)
         meter.estimated = bool(later)
 
