@@ -25,7 +25,6 @@ from hypothesis import strategies as st
 
 from hermes.model import ChatRequest, Reasoning, RouteRequest, build_request, resolve
 from hermes.model.wire.anthropic import Accumulator
-from hermes.model.wire.sse import Decoder
 
 IDS = st.sampled_from(["a", "a.b", "a_b", "call_1", "x|y", " c ", "toolu_01", "a b"])
 TEXT = st.sampled_from(["", " ", "\n", "hi", "list files", "done."])
@@ -224,12 +223,15 @@ def _fold(events: list[dict[str, Any]]) -> Any:
 def test_a_stream_split_anywhere_folds_to_the_same_turn(stream: tuple[list[dict[str, Any]], str],
                                                         cuts: list[int]) -> None:
     events, wire = stream
+    import httpx
+
+    from hermes.model.client import _sse
+
     raw = wire.encode()
-    decoder = Decoder()
-    decoded: list[dict[str, Any]] = []
-    for piece in [raw[a:b] for a, b in zip([0, *sorted(cuts)], [*sorted(cuts), len(raw)], strict=True)]:
-        decoded.extend(decoder.feed(piece))
-    decoded.extend(decoder.close())
+    pieces = [raw[a:b] for a, b in zip([0, *sorted(cuts)], [*sorted(cuts), len(raw)], strict=True)]
+    # The client's reading of a streamed reply, its body arriving in these pieces.
+    response = httpx.Response(200, headers={"content-type": "text/event-stream"}, content=iter(pieces))
+    decoded = list(_sse(response))
     assert decoded == events
     assert _fold(decoded) == _fold(events)
     turn = _fold(events)
