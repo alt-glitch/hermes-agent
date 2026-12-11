@@ -71,8 +71,8 @@ def _needs(declared: Arg | Sub) -> list[object]:
         values: list[object] = [[sample]]
         if nargs == "*" and positional:
             values.append([])
-        if "default" not in o or o.get("default") is None:
-            values.append(None)
+        if not positional and o.get("default") is None and not o.get("required"):
+            values.append(None)   # a positional list is [] or filled; an option left out is its default
         return values
     values = [sample]
     optional = not positional or nargs == "?"

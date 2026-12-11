@@ -1,6 +1,23 @@
 """`hermes tools`: its command paths, in the order its help lists them."""
 
-from hermes.cli.spec import A, C, S
+from typing import Annotated
+
+from hermes.cli.spec import A, Args, C, S
+
+
+class ToolsList(Args):
+    platform: Annotated[str, A('--platform', default='cli', help='Platform to show (default: cli)')]
+
+
+class ToolsDisable(Args):
+    names: Annotated[list[str], A('names', nargs='+', help='Toolset name (e.g. web) or MCP tool in server:tool form', metavar='NAME')]
+    platform: Annotated[str, A('--platform', default='cli', help='Platform to apply to (default: cli)')]
+
+
+class ToolsEnable(Args):
+    names: Annotated[list[str], A('names', nargs='+', help='Toolset name or MCP tool in server:tool form', metavar='NAME')]
+    platform: Annotated[str, A('--platform', default='cli', help='Platform to apply to (default: cli)')]
+
 
 NODES = (
     C(('tools',),
@@ -14,23 +31,18 @@ NODES = (
     C(('tools', 'list'),
       handler='hermes.cli.commands.tools:list_toolsets',
       help='Show all tools and their enabled/disabled status',
-      arguments=(
-        A('--platform', default='cli', help='Platform to show (default: cli)'),
-    )),
+      arguments=ToolsList,
+    ),
     C(('tools', 'disable'),
       handler='hermes.cli.commands.tools:disable',
       help='Disable toolsets or MCP tools',
-      arguments=(
-        A('names', nargs='+', help='Toolset name (e.g. web) or MCP tool in server:tool form', metavar='NAME'),
-        A('--platform', default='cli', help='Platform to apply to (default: cli)'),
-    )),
+      arguments=ToolsDisable,
+    ),
     C(('tools', 'enable'),
       handler='hermes.cli.commands.tools:enable',
       help='Enable toolsets or MCP tools',
-      arguments=(
-        A('names', nargs='+', help='Toolset name or MCP tool in server:tool form', metavar='NAME'),
-        A('--platform', default='cli', help='Platform to apply to (default: cli)'),
-    )),
+      arguments=ToolsEnable,
+    ),
     C(('tools', 'post-setup'),
       help="Run a provider's post-setup install hook (npm/pip/binary)",
       description='Run the install/bootstrap hook a tool backend declares — the\nsame step `hermes tools` runs after you pick a provider that\nneeds extra dependencies (browser Chromium, Lightpanda, cua-driver,\nKittenTTS/Piper, ddgs, xAI, Codex). Stable,\nnon-interactive target the dashboard spawns to drive backend\nsetup. Keys: chromium, lightpanda, cua_driver, kittentts,\npiper, ddgs, xai_grok, openai_codex.',

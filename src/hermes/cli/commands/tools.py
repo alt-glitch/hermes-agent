@@ -7,8 +7,6 @@ profile's enabled plugins; plugins written for main's plugin contract are not lo
 toolsets are not listed, and the listing says which plugins those are.
 """
 
-from __future__ import annotations
-
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +14,7 @@ from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.cli.table.tools import ToolsDisable, ToolsEnable, ToolsList
 
 NO_TERMINAL = ("Error: 'hermes tools' requires an interactive terminal.\n"
                "It cannot be run through a pipe or non-interactive subprocess.\n"
@@ -29,13 +28,13 @@ def main(ctx: Context) -> int:
     raise NotBuilt("hermes tools (the interactive configuration)")
 
 
-def list_toolsets(ctx: Context) -> int:
+def list_toolsets(ctx: Context[ToolsList]) -> int:
     from hermes.cli.commands._config_read import load
     from hermes.tools.toolsets import Facts, list_text, platform_error
 
     p = load(ctx)
     table = plugin_table(ctx)
-    platform = str(ctx.args.platform)
+    platform = ctx.args.platform
     if (error := platform_error(table, platform, color=p.color)) is not None:
         sys.stdout.write(error + "\n")
         return 0   # main prints the error and returns None
@@ -46,15 +45,15 @@ def list_toolsets(ctx: Context) -> int:
     return 0
 
 
-def enable(ctx: Context) -> int:
+def enable(ctx: Context[ToolsEnable]) -> int:
     return _change(ctx, enable=True)
 
 
-def disable(ctx: Context) -> int:
+def disable(ctx: Context[ToolsDisable]) -> int:
     return _change(ctx, enable=False)
 
 
-def _change(ctx: Context, *, enable: bool) -> int:
+def _change(ctx: Context[ToolsEnable] | Context[ToolsDisable], *, enable: bool) -> int:
     """`hermes tools enable|disable NAME... [--platform P]`: one locked write of the keys `main` writes
     (`hermes.tools.toolsets.change`); names it refuses are said first, then what it did. Exit 0 as `main`
     (`tools_disable_enable_command` returns None), also after refusing an unknown platform."""
@@ -64,16 +63,16 @@ def _change(ctx: Context, *, enable: bool) -> int:
 
     p = load(ctx)
     table = plugin_table(ctx)
-    platform = str(ctx.args.platform)
+    platform = ctx.args.platform
     if (error := platform_error(table, platform, color=p.color)) is not None:
         sys.stdout.write(error + "\n")
         return 0
-    sys.stdout.write(change(ConfigStore(ctx.home.path), table, platform, [str(n) for n in ctx.args.names],
+    sys.stdout.write(change(ConfigStore(ctx.home.path), table, platform, ctx.args.names,
                             enable=enable, facts=Facts.read(ctx.home.path, p.env), color=p.color))
     return 0
 
 
-def plugin_table(ctx: Context) -> Any:
+def plugin_table(ctx: Context[object]) -> Any:
     """The toolset table with the bundled plugin toolsets and the profile's enabled plugins' toolsets."""
     from hermes.plugins import Plugins, has_any, plugin_toolsets
     from hermes.tools.toolsets import Table
@@ -86,7 +85,7 @@ def plugin_table(ctx: Context) -> Any:
     return Table.load(plugins=(*table.plugins, *extra)) if extra else table
 
 
-def previous_api_plugins(ctx: Context) -> list[str]:
+def previous_api_plugins(ctx: Context[object]) -> list[str]:
     from hermes.plugins import Plugins, State, has_any
 
     if not has_any(ctx.home):
