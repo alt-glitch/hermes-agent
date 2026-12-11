@@ -24,11 +24,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import ids
+from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.gateway.api.client_ids import BadSessionId, client_session_id
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
-from hermes.rpc.types import RequestId, SessionId, TurnId
+from hermes.rpc.types import RequestId, SessionId, TurnId, Usage
 
 if TYPE_CHECKING:
     from hermes.gateway.process.runtime import Runtime
@@ -55,7 +56,7 @@ class ApiSettings:
     max_runs: int = 10
 
     @classmethod
-    def parse(cls, tree: Mapping[str, Any], environ: Mapping[str, str], *, profile: str = "default"
+    def parse(cls, tree: JsonMapping, environ: Mapping[str, str], *, profile: str = "default"
               ) -> ApiSettings | None:
         """None without a usable key. The advertised model is `model_name`, else the profile's
         name (a named profile), else `hermes-agent`, as `main` names it."""
@@ -151,7 +152,7 @@ class Api:
             case _:
                 return Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
 
-    def _detailed(self) -> dict[str, Any]:
+    def _detailed(self) -> JsonObject:
         """`main`'s `/health/detailed` record: readiness checks, the gateway state file's facts, this
         listener's counters."""
         import os
@@ -164,18 +165,18 @@ class Api:
         state = state if isinstance(state, dict) else {}
         disk = shutil.disk_usage(home.path)
         found = state.get("platforms")
-        platforms: dict[str, Any] = found if isinstance(found, dict) else {}
-        connected = sorted(name for name, entry in platforms.items()
-                           if isinstance(entry, dict) and entry.get("state") == "connected")
-        checks = {"state_db": "ok", "session_store": "ok", "config": "ok", "model": "ok",
-                  "disk": {"used_percent": round(100 * disk.used / disk.total, 1) if disk.total else 0.0,
-                           "free_bytes": disk.free},
-                  "gateway": {"state": state.get("gateway_state", "running"), "connected_platforms": connected,
-                              "platforms": platforms},
-                  "background_queues": {"active_api_runs": self.active, "process_completions": 0,
-                                        "active_delegations": 0}}
-        api = {"host": self.settings.host, "port": self.settings.port, "active_runs": self.active,
-               "stored_runs": len(self.runs.runs)}
+        platforms: JsonObject = found if isinstance(found, dict) else {}
+        connected: list[JsonValue] = [*sorted(name for name, entry in platforms.items()
+                                              if isinstance(entry, dict) and entry.get("state") == "connected")]
+        disk_check: JsonObject = {"used_percent": round(100 * disk.used / disk.total, 1) if disk.total else 0.0,
+                                  "free_bytes": disk.free}
+        checks: JsonObject = {
+            "state_db": "ok", "session_store": "ok", "config": "ok", "model": "ok", "disk": disk_check,
+            "gateway": {"state": state.get("gateway_state", "running"), "connected_platforms": connected,
+                        "platforms": platforms},
+            "background_queues": {"active_api_runs": self.active, "process_completions": 0, "active_delegations": 0}}
+        api: JsonObject = {"host": self.settings.host, "port": self.settings.port, "active_runs": self.active,
+                           "stored_runs": len(self.runs.runs)}
         return {"status": "ok", "readiness": {"status": "ready", "checks": checks}, "platform": "hermes-agent",
                 "version": _version(), "gateway_state": state.get("gateway_state", "running"), "platforms": platforms,
                 "api_server": api, "active_agents": int(state.get("active_agents", 0) or 0),
@@ -206,7 +207,7 @@ class Api:
 
     # --- chat completions ------------------------------------------------------------------------
 
-    async def _chat(self, request: Request, body: dict[str, Any]) -> Response | Stream:
+    async def _chat(self, request: Request, body: JsonObject) -> Response | Stream:
         messages = body.get("messages")
         if not isinstance(messages, list) or not messages:
             return _json(400, _error("messages is required", "invalid_request_error", None))
@@ -250,7 +251,7 @@ class Api:
                      headers)
 
     def _completion(self, content: str, usage: Mapping[str, int], finish: str, ident: str | None = None
-                    ) -> dict[str, Any]:
+                    ) -> JsonObject:
         return {"id": ident or _chunk_id(), "object": "chat.completion", "created": int(time.time()),
                 "model": self.settings.model, "choices": [{"index": 0, "message": {"role": "assistant",
                                                                                    "content": content},
@@ -260,7 +261,7 @@ class Api:
     def _chat_stream(self, session: SessionId, turn: Turn, ident: str) -> Stream:
         created, model = int(time.time()), self.settings.model
 
-        def chunk(delta: dict[str, Any], finish: str | None = None, **extra: Any) -> bytes:
+        def chunk(delta: JsonObject, finish: str | None = None, **extra: Any) -> bytes:
             body = {"id": ident, "object": "chat.completion.chunk", "created": created, "model": model,
                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish}], **extra}
             return f"data: {json.dumps(body)}\n\n".encode()
@@ -281,7 +282,7 @@ class Api:
                         yield _named("hermes.tool.progress", {"tool": turn.tools[call], "toolCallId": call,
                                                               "status": "completed"})
                     case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
-                        extra: dict[str, Any] = {"usage": _usage(usage)}
+                        extra: JsonObject = {"usage": dict(_usage(usage))}
                         if outcome == "failed":
                             extra["error"] = {"message": error or "error", "type": "agent_error"}
                         yield chunk({}, "error" if outcome == "failed" else "stop", **extra)
@@ -293,7 +294,7 @@ class Api:
 
     # --- responses -----------------------------------------------------------------------------
 
-    async def _responses(self, request: Request, body: dict[str, Any]) -> Response | Stream:
+    async def _responses(self, request: Request, body: JsonObject) -> Response | Stream:
         text = _input_text(body.get("input"))
         if not text:
             return _json(400, _error("input is required", "invalid_request_error", None))
@@ -314,8 +315,8 @@ class Api:
         return _json(200, result, (("X-Hermes-Session-Id", session),))
 
     def _response(self, response_id: str, text: str, usage: Mapping[str, int], status: str,
-                  error: str | None = None) -> dict[str, Any]:
-        result: dict[str, Any] = {
+                  error: str | None = None) -> JsonObject:
+        result: JsonObject = {
             "id": response_id, "object": "response", "status": status, "created_at": int(time.time()),
             "model": self.settings.model,
             "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]}],
@@ -329,7 +330,7 @@ class Api:
         created, item = int(time.time()), "msg_" + uuid.uuid4().hex[:24]
         seq = iter(range(1_000_000))
 
-        def event(name: str, data: dict[str, Any]) -> bytes:
+        def event(name: str, data: JsonObject) -> bytes:
             return _named(name, {"type": name, **data, "sequence_number": next(seq)})
 
         async def frames() -> AsyncGenerator[bytes]:
@@ -449,7 +450,7 @@ def _json(status: int, value: Any, headers: tuple[tuple[str, str], ...] = ()) ->
                     (("Content-Type", "application/json; charset=utf-8"), *SECURITY, *headers))
 
 
-def _error(message: str, kind: str, code: str | None) -> dict[str, Any]:
+def _error(message: str, kind: str, code: str | None) -> JsonObject:
     return {"error": {"message": message, "type": kind, "param": None, "code": code}}
 
 
@@ -457,7 +458,7 @@ def _not_found(response_id: str) -> Response:
     return _json(404, _error(f"Response not found: {response_id}", "invalid_request_error", None))
 
 
-def _named(name: str, data: Mapping[str, Any]) -> bytes:
+def _named(name: str, data: JsonMapping) -> bytes:
     return f"event: {name}\ndata: {json.dumps(dict(data))}\n\n".encode()
 
 
@@ -465,9 +466,9 @@ def _chunk_id() -> str:
     return "chatcmpl-" + uuid.uuid4().hex[:29]
 
 
-def _usage(usage: Any) -> dict[str, int]:
-    prompt = int(getattr(usage, "input_tokens", 0) or 0)
-    completion = int(getattr(usage, "output_tokens", 0) or 0)
+def _usage(usage: Usage | None) -> dict[str, int]:
+    prompt = usage.input_tokens if usage is not None else 0
+    completion = usage.output_tokens if usage is not None else 0
     return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
 
 
