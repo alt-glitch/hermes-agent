@@ -7,16 +7,24 @@ Every rule yields ``Hit`` spans over the raw text; the engine merges and masks t
 from __future__ import annotations
 
 import base64
-import json
 import bisect
+import json
 import re
 from collections.abc import Iterable, Iterator
 from typing import NamedTuple
 
 from hermes.core.redact import views
 from hermes.core.redact.vocab import (
-    BLOCK_TEXT, DSN_PW_PLACEHOLDER, is_mask, is_sensitive_url_param, is_userinfo_placeholder, label_of, literal_gate, rx,
-    token_is_benign, vendor_matcher,
+    BLOCK_TEXT,
+    DSN_PW_PLACEHOLDER,
+    is_mask,
+    is_sensitive_url_param,
+    is_userinfo_placeholder,
+    label_of,
+    literal_gate,
+    rx,
+    token_is_benign,
+    vendor_matcher,
 )
 
 PHONE, PARTIAL, FULL, EXACT, BLOCK = 1, 2, 3, 4, 5
