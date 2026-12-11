@@ -42,6 +42,12 @@ export type RowKey = string
 export interface Run {
   readonly ids: readonly MessageId[]
   readonly start: boolean
+  /**
+   * The reset generation (`Transcript.generation`) in which this client last learned this order.
+   * A rewind is announced on the stream; a reset that skipped frames may have skipped one, so a
+   * stretch read after that reset outranks a run learned before it.
+   */
+  readonly seen: number
 }
 
 /** Streamed text. `length` counts code points, the unit of the wire's delta offsets. */
@@ -106,6 +112,8 @@ export interface PendingPrompt {
   readonly order: number
   /** When the user pressed Enter (seconds since the epoch), if the caller said. */
   readonly at: number | null
+  /** The server's receipt came back: it holds the prompt (stored, queued or running) from then on. */
+  readonly admitted: boolean
 }
 
 /** The running turn as the server's live state holds it. */
@@ -138,6 +146,13 @@ export interface Transcript {
   readonly ended: ReadonlySet<TurnId>
   readonly header: Session | null
   readonly nextOrder: number
+  /**
+   * Stored messages a rewind took back, and the client rows that left with them: a page or a
+   * replay read before the rewind never brings one back (T3).
+   */
+  readonly removed: ReadonlySet<RowKey>
+  /** How many resets this transcript applied: a page records it when it is read. */
+  readonly generation: number
 }
 
 export interface AttachmentView {
@@ -220,6 +235,11 @@ export interface Status {
 /** The `before` to pass to `sessions.messages`; null: the newest page. */
 export interface PageRequest {
   readonly before: MessageId | null
+}
+
+/** A page as it was asked for: its cursor and the reset generation the transcript was in then. */
+export interface PageRead extends PageRequest {
+  readonly generation: number
 }
 
 export interface Paging {

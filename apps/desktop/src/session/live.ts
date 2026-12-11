@@ -75,8 +75,9 @@ export const openSession = (
   let reading: Promise<void> | null = null
 
   const read = async (before: MessageId | null): Promise<void> => {
+    const generation = store.get().generation
     const page = await client.call('sessions.messages', { session: id, before, limit: PAGE })
-    store.update(t => receivePage(t, { before }, page))
+    store.update(t => receivePage(t, { before, generation }, page))
   }
 
   /** Read pages until nothing the stream announced is missing. */
