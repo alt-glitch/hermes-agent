@@ -15,6 +15,7 @@
     "mdast-util-math": "3.0.0",
     "micromark-extension-gfm": "3.0.0",
     "micromark-extension-math": "3.1.0",
+    "pixelarticons": "2.4.2",
     "radix-ui": "1.7.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
