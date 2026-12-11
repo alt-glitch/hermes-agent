@@ -148,3 +148,17 @@ def test_the_docker_backend_runs_the_script_in_its_container(tmp_path: Path, ima
         assert failing["status"] == "error" and failing["error"] == "Script exited with code 4"
     finally:
         ctx.state.close()
+
+
+def test_a_deleted_working_directory_is_named_in_the_result(tmp_path: Path) -> None:
+    """main dc3949bac1: when the conversation's directory is gone, the script runs elsewhere and the result
+    says where, so relative paths are not silently read and written in another place."""
+    ctx = _ctx(tmp_path)
+    ctx.cwd.rmdir()
+    out = _run(ctx, "import os\nprint(os.getcwd())")
+    try:
+        assert out["status"] == "success", out
+        assert f"Working directory {ctx.cwd} no longer exists" in out["cwd_fallback"]
+        assert out["output"].strip() in out["cwd_fallback"]
+    finally:
+        ctx.state.close()
