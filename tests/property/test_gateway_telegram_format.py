@@ -23,8 +23,7 @@ from hypothesis import strategies as st
 from hermes.core.secret import Secret
 from hermes.core.text import utf16_len
 from hermes.gateway.delivery.writes import Lane
-from hermes.gateway.platforms.telegram import TelegramAdapter
-from hermes.gateway.platforms.telegram.bot_api import Bot
+from hermes.gateway.platforms.telegram import TelegramAdapter, build
 from hermes.gateway.platforms.telegram.markup import to_html, to_plain
 
 ALLOWED = {"b": set(), "i": set(), "s": set(), "code": {"class"}, "pre": set(), "a": {"href"},
@@ -95,6 +94,6 @@ def test_html_is_valid_and_keeps_the_text(source: str) -> None:
 @settings(max_examples=200, deadline=None)
 @given(st.lists(TOKENS, min_size=200, max_size=1500).map("".join))
 def test_every_cut_part_fits_once_rendered(source: str) -> None:
-    lane = Lane(TelegramAdapter(Bot(Secret("0:x"), "http://127.0.0.1:9")))
+    lane = Lane(TelegramAdapter(build(Secret("0:x"), "http://127.0.0.1:9", None)))
     for part in lane.cut(source):
         assert utf16_len(to_html(part)) <= 4096

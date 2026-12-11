@@ -265,3 +265,18 @@ def test_a_session_id_that_could_name_a_file_outside_the_sessions_directory_is_r
         assert status == 400, named
         assert json.loads(body) == {"error": {"message": message, "type": "invalid_request_error"}}
     assert model_calls(log) == []
+
+
+def test_an_agent_error_is_masked_before_it_leaves_the_api(api) -> None:
+    """`main` dbbd1d0f48 (security): a turn's error text crosses the HTTP boundary only after secret redaction, in
+    the plain reply, its `X-Hermes-Error` header and the streamed final chunk alike."""
+    secret = "sk-proj-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6"
+    client, _log = api([{"status": 400, "error": f"bad request for key {secret}"}] * 8)
+    status, headers, body = client.call("POST", "/v1/chat/completions", {
+        "messages": [{"role": "user", "content": "hi"}]})
+    seen = body.decode() + json.dumps(dict(headers))
+    assert status == 200 and "The model call failed" in seen
+    status, _headers, body = client.call("POST", "/v1/chat/completions", {
+        "stream": True, "messages": [{"role": "user", "content": "hi again"}]})
+    seen += body.decode()
+    assert "error" in seen and secret not in seen, seen

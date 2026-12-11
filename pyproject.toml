@@ -33,6 +33,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Telegram: the Bot API client, as main drives it (main's [telegram] pin, its webhooks extra included); loaded only
+# when the platform starts. It brings httpx (main's pin, 0.28.1, through its range).
+telegram = ["python-telegram-bot[webhooks]==22.8"]
 # Microsoft Teams: RS256 verification of Bot Framework tokens (main pinned the same two in its core).
 teams = [
   "PyJWT[crypto]==2.15.1",

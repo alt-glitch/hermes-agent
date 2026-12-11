@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject
 from hermes.store import lineage, skill_turns
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
@@ -75,6 +76,20 @@ class SessionStore:
     def append(self, session_id: str, message: MessageRecord, usage: UsageDelta | None = None) -> int:
         """One row, and the usage of the model call that produced it, in one transaction."""
         return self.db.write(lambda conn: _insert_message(conn, session_id, message, usage))
+
+    def append_once(self, session: SessionId, message: MessageRecord) -> int | None:
+        """*message* (its `uid` set) unless the session already holds a row with that uid, in one transaction:
+        the row id, or None when it was there. For a write a retry may repeat (a routine's delivery)."""
+        if not message.uid:
+            raise ValueError("append_once needs the message's uid")
+
+        def insert(conn: sqlite3.Connection) -> int | None:
+            if conn.execute("SELECT 1 FROM messages WHERE session_id = ? AND message_uid = ?",
+                            (session, message.uid)).fetchone() is not None:
+                return None
+            return _insert_message(conn, session, message, None)
+
+        return self.db.write(insert)
 
     def replace_active(self, session_id: str, rows: Sequence[MessageRecord], system_prompt: str,
                        tool_surface: str) -> None:

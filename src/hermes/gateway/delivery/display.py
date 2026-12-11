@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.scalars import parse_bool
+from hermes.gateway.delivery.render import ProcessNotices, process_notices
 
 GLOBAL: Mapping[str, Any] = {
     "tool_progress": "all", "tool_progress_grouping": "accumulate", "show_reasoning": False,
@@ -45,9 +46,12 @@ class Display:
     show_reasoning: bool = False
     suppress_warnings: bool = False     # warnings about a turn (a retried model call) stay out of the chat
     progress_notices: bool = False      # `compression.progress_notices`: compaction lines reach the chat
+    processes: ProcessNotices = "concise"   # `display.background_process_notifications`
 
 
-def resolve(user: Mapping[str, Any], platform: str, tier: str, overrides: Mapping[str, Any]) -> Display:
+def resolve(user: Mapping[str, Any], platform: str, tier: str, overrides: Mapping[str, Any],
+            environ: Mapping[str, str] | None = None) -> Display:
+    """*environ*: the profile's variables (`HERMES_BACKGROUND_NOTIFICATIONS`)."""
     display = _map(user.get("display"))
     own = _map(_map(display.get("platforms")).get(platform))
     legacy = _map(display.get("tool_progress_overrides"))
@@ -79,6 +83,7 @@ def resolve(user: Mapping[str, Any], platform: str, tier: str, overrides: Mappin
         show_reasoning=parse_bool(value("show_reasoning"), default=False),
         suppress_warnings=parse_bool(value("suppress_warning_notifications"), default=False),
         progress_notices=parse_bool(_map(user.get("compression")).get("progress_notices"), default=False),
+        processes=process_notices(display, environ or {}),
     )
 
 

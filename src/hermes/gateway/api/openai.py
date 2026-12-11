@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import ids
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
-from hermes.gateway.api.client_ids import BadSessionId, client_session_id
+from hermes.gateway.api.client_ids import BadSessionId, agent_error, client_session_id
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Send
@@ -246,7 +246,7 @@ class Api:
         headers: tuple[tuple[str, str], ...] = (("X-Hermes-Session-Id", session),)
         if outcome == "failed":
             headers += (("X-Hermes-Completed", "false"), ("X-Hermes-Partial", "false"),
-                        ("X-Hermes-Error", error or "error"))
+                        ("X-Hermes-Error", _header_text(error or "error")))
         return _json(200, self._completion(content, usage, "error" if outcome == "failed" else "stop", completion),
                      headers)
 
@@ -282,6 +282,7 @@ class Api:
                         yield _named("hermes.tool.progress", {"tool": turn.tools[call], "toolCallId": call,
                                                               "status": "completed"})
                     case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
+                        error = agent_error(error)
                         extra: JsonObject = {"usage": dict(_usage(usage))}
                         if outcome == "failed":
                             extra["error"] = {"message": error or "error", "type": "agent_error"}
@@ -345,6 +346,7 @@ class Api:
                         yield event("response.output_text.delta", {"item_id": item, "output_index": 0,
                                                                    "content_index": 0, "delta": text, "logprobs": []})
                     case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
+                        error = agent_error(error)
                         text = "".join(turn.texts).strip()
                         yield event("response.output_text.done", {"item_id": item, "output_index": 0,
                                                                   "content_index": 0, "text": text, "logprobs": []})
@@ -431,7 +433,7 @@ class Api:
     async def _wait(self, turn: Turn) -> tuple[str, str | None, dict[str, int]]:
         async for event in self._events(turn):
             if isinstance(event, ev.TurnFinished):
-                return event.outcome, event.error, _usage(event.usage)
+                return event.outcome, agent_error(event.error), _usage(event.usage)
         return "failed", "the turn ended without an answer", _usage(None)
 
     def _sse(self, session: SessionId, turn: Turn, frames: AsyncGenerator[bytes]) -> Stream:
@@ -448,6 +450,12 @@ class Api:
 def _json(status: int, value: Any, headers: tuple[tuple[str, str], ...] = ()) -> Response:
     return Response(status, json.dumps(value).encode(),
                     (("Content-Type", "application/json; charset=utf-8"), *SECURITY, *headers))
+
+
+def _header_text(text: str) -> str:
+    """A turn's error as one header line: `main`'s 200-character cut; a line break (which no header may hold, and
+    which made the server drop the whole answer) becomes a space."""
+    return " ".join(text.split())[:200]
 
 
 def _error(message: str, kind: str, code: str | None) -> JsonObject:

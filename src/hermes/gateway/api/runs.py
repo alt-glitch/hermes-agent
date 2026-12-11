@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import ids
+from hermes.gateway.api.client_ids import agent_error
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.types import SessionId
@@ -100,6 +101,7 @@ class Runs:
                 case ev.TextDelta(text=text):
                     run.emit("message.delta", delta=text)
                 case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
+                    error = agent_error(error)
                     totals = _usage(usage)
                     run.usage = {"input_tokens": totals["prompt_tokens"], "output_tokens": totals["completion_tokens"],
                                  "total_tokens": totals["total_tokens"]}

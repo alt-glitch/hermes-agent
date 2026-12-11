@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.proc import ProcessId
+    from hermes.gateway.process.serve import Upgrade
 
 
 class Invocation(Protocol):
@@ -31,13 +32,15 @@ class Invocation(Protocol):
     def args(self) -> Any: ...
 
 
-def run(ctx: Invocation) -> int:
+def run(ctx: Invocation, upgrade: Upgrade | None = None) -> int:
+    """`hermes gateway run`; *upgrade*: how a served profile's config.yaml is brought to this build's schema."""
     from hermes.gateway.process.serve import Options
     from hermes.gateway.process.serve import run as serve
 
     args = ctx.args
     options = Options(replace=bool(getattr(args, "replace", False)), verbosity=int(getattr(args, "verbose", 0) or 0),
-                      quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)))
+                      quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)),
+                      upgrade=upgrade)
     return serve(ctx.home, ctx.environ, options)
 
 

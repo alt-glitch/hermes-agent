@@ -10,7 +10,7 @@ from hermes.gateway.adapter import PlatformSpec
 SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="telegram", label="Telegram", factory="hermes.gateway.platforms.telegram:create",
                  env_prefix="TELEGRAM", env=("TELEGRAM_BOT_TOKEN",), allowlist_silences_pairing=True,
-                 reactions=("👀", "👍", "👎"),
+                 reactions=("👀", "👍", "👎"), extra="telegram",
                  display={"tool_progress": "off", "busy_ack_detail": False}),
     PlatformSpec(name="slack", label="Slack", factory="hermes.gateway.platforms.slack:create", env_prefix="SLACK",
                  env=("SLACK_BOT_TOKEN",), allowlist_silences_pairing=True, tier="medium", lock_env="SLACK_APP_TOKEN",

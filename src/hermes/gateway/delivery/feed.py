@@ -24,9 +24,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from hermes.core.background import Process
 from hermes.core.ids import SessionId
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
+from hermes.gateway.delivery import render
 from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.inbound import media
@@ -197,6 +199,8 @@ class Feed:
                 await self._finished(turn, outcome, error)
             case ev.Notice(level=level, text=text):
                 await self._notice(level, text)
+            case ev.ProcessChanged(process=process):
+                await self._process(process)
             case _:
                 pass
 
@@ -388,6 +392,17 @@ class Feed:
         if level != "info" and display.suppress_warnings:
             return
         await self._line(served, text)
+
+    async def _process(self, process: Process) -> None:
+        """A background process of this session ended: the chat its latest turn answered is told, by the
+        platform's `display.background_process_notifications` (`main`'s process watcher). One the model is told
+        about (`notify`) is reported by the model's own turn, so the chat gets no separate line."""
+        served = self.last
+        if served is None or not process.finished or process.notify:
+            return
+        text = render.process_finished(process, self.runtime.display(served.target.chat.platform).processes)
+        if text:
+            await self._line(served, text)
 
     async def _line(self, served: Served, text: str) -> None:
         await Reply(served.lane, ReplyTarget(served.target.chat), key=f"notice:{time.monotonic_ns()}").show(
