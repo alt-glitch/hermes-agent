@@ -10,11 +10,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 from hermes.slash.reply import Call, Reply
 
 if TYPE_CHECKING:
+    from hermes.agent import ContextBreakdown
+    from hermes.core.i18n import Strings
     from hermes.store.catalog import SessionRow
 
 _STAMP = "%Y-%m-%d %H:%M"
@@ -228,3 +230,81 @@ def compact_duration(seconds: float) -> str:
         rest = int(minutes % 60)
         return f"{int(hours)}h {rest}m" if rest else f"{int(hours)}h"
     return f"{hours / 24:.1f}d"
+
+
+# --- /context --------------------------------------------------------------------------------------
+
+@runtime_checkable
+class Breakdowns(Protocol):
+    """A host whose conversation can price its context window (`Session.context_breakdown`); None
+    before a conversation is open."""
+
+    def context_breakdown(self) -> ContextBreakdown | None: ...
+
+
+# category id -> its cell in the grid and its row; declaration order is display order (`main`'s
+# `agent/context_breakdown.py` `_CATEGORIES`).
+_GLYPHS = {"system_prompt": "■", "tool_definitions": "▣", "rules": "▩", "skills": "▤", "mcp": "▥",
+           "subagent_definitions": "▦", "memory": "▧", "conversation": "▨"}
+_FREE = "·"
+_COLUMNS, _ROWS = 20, 5    # 100 cells: one per percent of the window
+_SOURCES = frozenset({"local_estimate", "provider_usage", "provider_usage_plus_estimate"})
+
+
+def context(call: Call) -> Reply:
+    """`/context`: a 5x20 grid of the window (a cell per percent), the estimated tokens per category,
+    the window's occupancy and where that number comes from, in `main`'s words. `/context all` (the
+    per-skill and per-toolset costs) is not in this build."""
+    from hermes.slash.dispatch import not_built
+
+    t = call.host.strings
+    if call.args.strip().lower() in ("all", "full", "details"):
+        return not_built("context all")
+    host = call.host
+    try:
+        found = host.context_breakdown() if isinstance(host, Breakdowns) else None
+    except Exception as error:  # a report: a failure is said, never raised into the chat
+        return Reply.say(f"  {t('cli.context.compute_failed', error=str(error))}")
+    if found is None:
+        return Reply.say(f"  {t('cli.shared.no_active_agent')}")
+    body = [*_grid(found), "", *_category_lines(found, t)]
+    if found.context_max > 0:
+        mark = "~" if found.estimated else ""
+        body += ["", t("gateway.context.window_line", mark=mark, used=f"{found.context_used:,}",
+                       max=f"{found.context_max:,}", pct=found.context_percent)]
+        source = t(f"gateway.context.source.{found.source}") if found.source in _SOURCES else found.source
+        body.append(t("gateway.context.source_line", source=source))
+    body += ["", t("gateway.context.hint_all")]
+    return Reply.say("", f"  {t('cli.context.header', model=found.model)}", "", *(f"  {line}" for line in body), "")
+
+
+def _grid(found: ContextBreakdown) -> list[str]:
+    total = _COLUMNS * _ROWS
+    cells: list[str] = []
+    if found.context_max > 0:
+        for category in found.categories:
+            # a category that holds anything is never invisible
+            n = round(category.tokens / found.context_max * total) or (1 if category.tokens > 0 else 0)
+            cells += [_GLYPHS.get(category.id, "▪")] * n
+        cells = cells[:total]
+    cells += [_FREE] * (total - len(cells))
+    return [" ".join(cells[row * _COLUMNS:(row + 1) * _COLUMNS]) for row in range(_ROWS)]
+
+
+def _category_lines(found: ContextBreakdown, t: Strings) -> list[str]:
+    lines = [t("gateway.context.category_header")]
+    if not found.categories:
+        return [*lines, t("gateway.context.no_data_yet")]
+    denominator = found.context_max or found.estimated_total
+    free_label = t("gateway.context.free_space")
+    labels = {c.id: t(f"gateway.context.category.{c.id}") for c in found.categories}
+    width = max(len(free_label), *(len(label) for label in labels.values()))
+    for category in found.categories:
+        share = category.tokens / denominator * 100 if denominator else 0.0
+        lines.append(t("gateway.context.category_row", glyph=_GLYPHS.get(category.id, "▪"),
+                       label=f"{labels[category.id]:<{width}}", tokens=f"{category.tokens:>9,}", pct=f"{share:>5.1f}"))
+    if found.context_max > 0:
+        free = max(0, found.context_max - found.estimated_total)
+        lines.append(t("gateway.context.category_row", glyph=_FREE, label=f"{free_label:<{width}}",
+                       tokens=f"{free:>9,}", pct=f"{free / found.context_max * 100:>5.1f}"))
+    return lines

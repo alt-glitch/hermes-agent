@@ -37,7 +37,9 @@ SCENARIOS: dict[str, Scenario] = {
 # Not built yet: what each needs (plans/cli.md).
 WAITING = {"slash-toolsets": "main's toolset table (descriptions, tool counts, composites, plugin toolsets) is not in "
                              "hermes.tools yet",
-           "slash-context": "the context breakdown (main's agent/context_breakdown.py) is not built"}
+           "slash-context": "agent: Session.context_breakdown prices the system prompt 22 and the conversation 20 "
+                            "tokens below main's estimate, and lists no context files (main's `Context files` block: "
+                            "SOUL.md ~167 tokens); the layout is main's (plans/agent.md 'From cli (run 4)')"}
 
 
 # Lines whose row `main` does not fix, compared as present once each, not by position. `/retry` prints
