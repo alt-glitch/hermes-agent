@@ -4,6 +4,10 @@
  * line fallback instead and never draws a frame.
  */
 
+import { spawnSync } from 'node:child_process'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   createCliRenderer,
   Renderable,
@@ -129,6 +133,35 @@ async function main(): Promise<void> {
       title: t => renderer.setTerminalTitle(t),
       notify: m => void renderer.triggerNotification(m, 'Hermes'),
       copy: t => renderer.copyToClipboardOSC52(t),
+      suspend: () => {
+        if (process.platform === 'win32') return
+        void (async () => {
+          await renderer.suspend()
+          process.once('SIGCONT', () => {
+            void (async () => {
+              await renderer.resume()
+              app?.render()
+            })()
+          })
+          // The whole job: under `hermes` the launcher waits on this process, and a shell sees a job stop
+          // only when all of it has stopped.
+          process.kill(0, 'SIGTSTP')
+        })()
+      },
+      edit: async text => {
+        const file = join(tmpdir(), `hermes-draft-${process.pid}.md`)
+        writeFileSync(file, text, { mode: 0o600 })
+        await renderer.suspend()
+        const editor = process.env['VISUAL'] ?? process.env['EDITOR'] ?? 'vi'
+        // `sh -c` so an editor with arguments (`code -w`) works; the file is an argument, never spliced in.
+        const run = spawnSync('sh', ['-c', `${editor} "$1"`, 'sh', file], { stdio: 'inherit' })
+        await renderer.resume()
+        try {
+          return run.status === 0 ? readFileSync(file, 'utf8') : null
+        } finally {
+          rmSync(file, { force: true })
+        }
+      },
     },
   )
   renderer.keyInput.on('keypress', (e: KeyEvent) =>

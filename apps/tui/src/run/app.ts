@@ -46,6 +46,7 @@ type Overlay =
       /** The last exchange of each conversation looked at, fetched once (null while it loads). */
       readonly previews: Map<string, Preview | null>
     }
+  | { readonly kind: 'history'; filter: string; index: number }
   | {
       readonly kind: 'models'
       readonly all: readonly { label: string; detail: string; provider: string; model: string }[]
@@ -98,7 +99,11 @@ export class TerminalApp {
       readonly title: (text: string) => void
       readonly notify: (text: string) => void
       readonly copy: (text: string) => boolean
-    } = { title: () => {}, notify: () => {}, copy: () => false },
+      /** Stop the process as a shell's job (Ctrl+Z); the terminal is restored first and taken back on `fg`. */
+      readonly suspend: () => void
+      /** The draft in `$VISUAL`/`$EDITOR`; the edited text, or null when the editor failed. */
+      readonly edit: (text: string) => Promise<string | null>
+    } = { title: () => {}, notify: () => {}, copy: () => false, suspend: () => {}, edit: async () => null },
   ) {
     this.session = new SessionState(newLocalSessionId())
     this.viewport = this.makeViewport()
@@ -254,6 +259,10 @@ export class TerminalApp {
     const okey = optionsKey(this.look)
     const busy = this.session.turn.kind === 'running'
     const matches = this.matches()
+    if (k.text === '\x1f') {
+      this.draft.undo() // Ctrl+_ (readline's undo); Ctrl+Z suspends
+      return this.render()
+    }
     if (k.ctrl) {
       switch (k.name) {
         case 'c':
@@ -283,8 +292,15 @@ export class TerminalApp {
           this.draft.deleteWordBack()
           break
         case 'z':
-          this.draft.undo()
+          return this.chrome.suspend()
+        case 'r':
+          this.overlay = { kind: 'history', filter: this.draft.text(), index: 0 }
           break
+        case 'o':
+          return this.cycleDetails()
+        case 'g':
+          void this.editDraft()
+          return
         case 'y':
           this.draft.redo()
           break
@@ -370,6 +386,26 @@ export class TerminalApp {
           this.completion = 0
         }
     }
+    this.render()
+  }
+
+  /** Tool results folded to three lines, shown whole, or not at all (Ctrl+O, `/details`). */
+  private cycleDetails(to?: 'some' | 'all' | 'none'): void {
+    const order = { some: 3, all: 100_000, none: 0 } as const
+    const now = this.look.toolLines === 3 ? 'some' : this.look.toolLines === 0 ? 'none' : 'all'
+    const next = to ?? (now === 'some' ? 'all' : now === 'all' ? 'none' : 'some')
+    this.look = { ...this.look, toolLines: order[next] }
+    this.note(
+      'info',
+      `details: ${next === 'some' ? 'tool results folded to 3 lines' : next === 'all' ? 'tool results in full' : 'tool results hidden'}`,
+    )
+    this.render()
+  }
+
+  private async editDraft(): Promise<void> {
+    const text = await this.chrome.edit(this.draft.text())
+    if (text !== null) this.draft.set(text.replace(/\n+$/, ''))
+    else this.note('warning', 'the editor did not finish: set $VISUAL or $EDITOR')
     this.render()
   }
 
@@ -527,6 +563,10 @@ export class TerminalApp {
         this.note(ok ? 'info' : 'warning', ok ? `copied ${text.length} characters` : 'nothing to copy')
         return this.render()
       }
+      case 'details': {
+        const arg = line.trim().split(/\s+/)[1]
+        return this.cycleDetails(arg === 'all' || arg === 'none' || arg === 'some' ? arg : undefined)
+      }
       case 'compact':
         this.look = { ...this.look, density: this.look.density === 'compact' ? 'comfortable' : 'compact' }
         return this.render()
@@ -664,6 +704,8 @@ export class TerminalApp {
     if (o === null) return []
     const f = o.filter.toLowerCase()
     if (o.kind === 'models') return o.all.filter(x => `${x.label} ${x.detail}`.toLowerCase().includes(f))
+    if (o.kind === 'history')
+      return this.history.search(o.filter).map(h => ({ label: h.replace(/\s+/g, ' '), detail: '' }))
     return this.sessionsShown(o).map(x => ({ label: x.session.title ?? x.session.preview, detail: '' }))
   }
 
@@ -692,7 +734,10 @@ export class TerminalApp {
     this.overlay = null
     if (o === null) return
     const f = o.filter.toLowerCase()
-    if (o.kind === 'sessions') {
+    if (o.kind === 'history') {
+      const pick = this.history.search(o.filter)[o.index]
+      if (pick !== undefined) this.draft.set(pick)
+    } else if (o.kind === 'sessions') {
       const s = this.sessionsShown(o)[o.index]
       if (s !== undefined) await this.open(s.session.id)
     } else {
@@ -718,7 +763,13 @@ export class TerminalApp {
     const picker: Picker | null =
       o === null || o.kind === 'sessions'
         ? null
-        : { title: 'model', items: this.visible(), index: o.index, filter: o.filter, style: 'popup' }
+        : {
+            title: o.kind === 'history' ? 'history  ·  enter puts it in the composer' : 'model',
+            items: this.visible(),
+            index: o.index,
+            filter: o.filter,
+            style: 'popup',
+          }
     const panel =
       o?.kind === 'sessions'
         ? (height: number) => {

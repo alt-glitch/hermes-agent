@@ -165,6 +165,60 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, /· .+/)
   }, 60_000)
 
+  test('Ctrl+R finds an earlier prompt and Enter puts it in the composer', async () => {
+    const { pty } = await start('history', [{ text: 'first reply' }, { text: 'second reply' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'remember the walrus protocol\r')
+    await waitFor(pty, 'first reply')
+    await type(pty, 'something else\r')
+    await waitFor(pty, 'second reply')
+    pty.write('\x12')
+    await waitFor(pty, 'history')
+    await type(pty, 'walrus')
+    await waitFor(pty, /▸ remember the walrus protocol/)
+    pty.write('\r')
+    await waitFor(pty, /❯ remember the walrus protocol\s*\n.*● /s)
+  }, 60_000)
+
+  test('Ctrl+O shows tool results whole, then hides them, then folds them again', async () => {
+    const { pty } = await start('details', [{ text: 'unused' }])
+    await waitFor(pty, '● ')
+    pty.write('\x0f')
+    await waitFor(pty, 'details: tool results in full')
+    pty.write('\x0f')
+    await waitFor(pty, 'details: tool results hidden')
+    await type(pty, '/details some\r')
+    await waitFor(pty, 'details: tool results folded to 3 lines')
+  }, 60_000)
+
+  test('Ctrl+G edits the draft in $EDITOR and brings the text back', async () => {
+    const { pty } = await start('editor', [{ text: 'unused' }], {
+      EDITOR: join(REPO, 'apps', 'tui', 'tests', 'fixtures', 'editor.sh'),
+    })
+    await waitFor(pty, '● ')
+    await type(pty, 'draft before')
+    pty.write('\x07')
+    await waitFor(pty, /❯ draft before, then the editor/)
+  }, 60_000)
+
+  test('Ctrl+Z stops the UI as a shell job; fg brings it back', async () => {
+    const world = await makeWorld('term-suspend', [{ text: 'unused' }], '')
+    worlds.push(world)
+    const launch = launchFor('new', world, [], [100, 30])
+    // An interactive shell with job control, as a person runs it: the UI is its foreground job.
+    const pty = new Pty({ ...launch, argv: ['bash', '--norc', '--noprofile', '-i'] })
+    ptys.push(pty)
+    await Bun.sleep(300)
+    await type(pty, `${NEW.map(a => `'${a}'`).join(' ')}\r`)
+    await waitFor(pty, '● ')
+    pty.write('\x1a')
+    await waitFor(pty, 'Stopped')
+    await type(pty, 'fg\r')
+    await waitFor(pty, '● ')
+    await type(pty, 'back again')
+    await waitFor(pty, /❯ back again/)
+  }, 60_000)
+
   test('the line fallback never draws a frame', async () => {
     const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
     worlds.push(world)
