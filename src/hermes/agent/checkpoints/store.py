@@ -371,9 +371,7 @@ class CheckpointStore:
         the present tree. *safe* (whole tree only) keeps every file the agent did not write last.
         Raises `CheckpointError`."""
         with self.locked():
-            work = self._checked(workdir, commit)
-            if file is not None:
-                _check_file(file, work)
+            work = self._checked(workdir, commit, file)
             listed = self.git.run(["ls-tree", "-r", "-z", commit], work)
             if not listed.ok:
                 raise CheckpointError(f"Could not inspect checkpoint: {listed.err}")
@@ -473,7 +471,7 @@ class CheckpointStore:
         finally:
             lock.release()
 
-    def _checked(self, workdir: Path, commit: str) -> Path:
+    def _checked(self, workdir: Path, commit: str, file: str | None = None) -> Path:
         if not commit or not commit.strip():
             raise CheckpointError("Empty commit hash")
         if commit.startswith("-"):
@@ -481,6 +479,8 @@ class CheckpointStore:
         if not _HASH.match(commit):
             raise CheckpointError(f"Invalid commit hash (expected 4-64 hex characters): {commit!r}")
         work = workdir.expanduser().resolve()
+        if file is not None:
+            _check_file(file, work)
         if not (self.store / "HEAD").exists():
             raise CheckpointError("No checkpoints exist for this directory")
         if not self.git.run(["cat-file", "-t", commit], work).ok:
