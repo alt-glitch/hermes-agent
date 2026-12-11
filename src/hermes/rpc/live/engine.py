@@ -54,6 +54,7 @@ from hermes.agent import (
     ToolProgress,
     ToolStarted,
     UsageReported,
+    local_chat,
     titles,
 )
 from hermes.model import context_window
@@ -249,6 +250,8 @@ class AgentEngine:
                               yolo=create.yolo, checkpoints=create.checkpoints, pass_session_id=create.pass_session_id,
                               accept_hooks=create.accept_hooks, ignore_rules=create.ignore_rules,
                               ignore_user_config=create.ignore_user_config)
+        if source == "cli":  # bare `hermes`'s terminal UI: filed as `main` files a chat at this terminal
+            options = local_chat(options, key, filed_as="local")
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
         session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
                                ask=_ask)

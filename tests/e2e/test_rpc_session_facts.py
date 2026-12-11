@@ -97,3 +97,22 @@ def test_first_uses_of_the_agent_stack_at_once_never_deadlock(stdio: Any) -> Non
         replies = peer.replies
         peer.pump(lambda replies=replies, idents=idents: all(ident in replies for ident in idents), timeout=60)
         assert [("result" in replies[ident]) for ident in idents] == [True] * len(names)
+
+
+def test_a_conversation_from_the_terminal_ui_is_filed_as_mains_local_chat(stdio: Any) -> None:
+    """Bare `hermes` opens the terminal UI, which asks for `source: cli` and mints a `local-` id: the row is
+    `main`'s REPL chat (`plans/cli.md` item 2), not a `tui` row."""
+    import os
+    import sqlite3
+
+    peer, log = stdio([{"text": "Hello there."}])
+    home = Path(log).parent / "home"
+    sid = "local-" + "ab" * 32
+    create = {"source": "cli", "cwd": str(home)}
+    peer.call("session.follow", {"session": sid})
+    peer.call("turn.send", {"session": sid, "request": "r1", "text": "hi", "create": create})
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    with sqlite3.connect(home / "state.db") as conn:
+        row = conn.execute("SELECT source, created_source, user_id, session_key, chat_id, chat_type, cwd"
+                           " FROM sessions WHERE id = ?", (sid,)).fetchone()
+    assert row == ("local", "cli", f"uid:{os.getuid()}", f"agent:main:local:dm:{sid}", sid, "dm", str(home))

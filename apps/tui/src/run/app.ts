@@ -8,7 +8,6 @@ import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   newRequestId,
-  newSessionId,
   parseId,
   type Command,
   type Event,
@@ -56,6 +55,19 @@ type Overlay =
 
 const PAGE = 200
 
+/**
+ * A new conversation's id as `main` names a chat at this terminal: `local-` and 64 hex digits. With
+ * `source: cli` the server files it as `main`'s prompt did (`local` / `cli`, its chat columns).
+ */
+function newLocalSessionId(): SessionId {
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(32)), b =>
+    b.toString(16).padStart(2, '0'),
+  ).join('')
+  const id = parseId('SessionId', `local-${hex}`)
+  if (id === null) throw new Error('a local session id did not parse')
+  return id
+}
+
 export class TerminalApp {
   private session: SessionState
   private viewport: Viewport
@@ -88,7 +100,7 @@ export class TerminalApp {
       readonly copy: (text: string) => boolean
     } = { title: () => {}, notify: () => {}, copy: () => false },
   ) {
-    this.session = new SessionState(newSessionId())
+    this.session = new SessionState(newLocalSessionId())
     this.viewport = this.makeViewport()
     this.history = new History(join(launch.home, '.hermes_history'))
   }
@@ -146,7 +158,7 @@ export class TerminalApp {
   }
 
   private create(): NewSession {
-    return { source: 'tui', cwd: this.launch.cwd }
+    return { source: 'cli', cwd: this.launch.cwd }
   }
 
   /** Open a stored session: its newest page, then follow its stream. */
@@ -501,7 +513,7 @@ export class TerminalApp {
       case 'clear':
         this.unfollow?.()
         this.unfollow = null
-        this.session = new SessionState(newSessionId())
+        this.session = new SessionState(newLocalSessionId())
         this.viewport = this.makeViewport()
         this.stored = false
         this.unfollow = await this.backend.client
