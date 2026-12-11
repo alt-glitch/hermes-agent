@@ -6,7 +6,7 @@ each other relatively and two profiles holding different copies never share a mo
 runs once, after the import. Both run through `_call.call` under `plugins.load_timeout_seconds`; any
 failure leaves the activation `FAILED` with the stage and reason, and nothing of the plugin is called.
 
-    NOT_LOADED -> LOADING -> ACTIVE | FAILED;  ACTIVE -> CLOSED
+    NOT_LOADED -> LOADING -> ACTIVE | FAILED;  ACTIVE -> FAILED | CLOSED;  FAILED -> CLOSED
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ class Phase(enum.StrEnum):
 _TRANSITIONS = {
     Phase.NOT_LOADED: {Phase.LOADING, Phase.CLOSED},
     Phase.LOADING: {Phase.ACTIVE, Phase.FAILED},
-    Phase.ACTIVE: {Phase.CLOSED},
+    Phase.ACTIVE: {Phase.CLOSED, Phase.FAILED},   # a later module of the plugin fails to import
     Phase.FAILED: {Phase.CLOSED},
     Phase.CLOSED: set(),
 }
@@ -63,7 +63,15 @@ class Unavailable(Exception):
 
 
 def package_name(plugin_id: str, root: Path) -> str:
-    digest = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:8]
+    """Unique per directory *and* per installed copy: an update swaps in a new directory (a new inode), so a
+    process that activates the plugin again imports the new code under a new name instead of finding the old
+    module in `sys.modules`."""
+    try:
+        stat, manifest = root.stat(), (root / "plugin.toml").stat()
+        identity = f"{root.resolve()}\0{stat.st_dev}:{stat.st_ino}\0{manifest.st_mtime_ns}:{manifest.st_size}"
+    except OSError:
+        identity = str(root)
+    digest = hashlib.sha256(identity.encode()).hexdigest()[:10]
     return f"{NAMESPACE}.{plugin_id.replace('-', '_')}_{digest}"
 
 
@@ -114,9 +122,18 @@ class Activation:
         return None
 
     def resolve(self, ref: Ref) -> Callable[..., Any]:
-        """The callable *ref* names, importing the plugin first if needed."""
+        """The callable *ref* names, importing the plugin first if needed. A module of the plugin that fails
+        to import fails the whole activation: retrying would run (or hang in) the same code again."""
         self.ensure()
-        return self._attribute(ref)
+        try:
+            return self._attribute(ref)
+        except Unavailable as missing:
+            if missing.stage == "import":
+                with self._lock:
+                    if self.phase is Phase.ACTIVE:
+                        self._move(Phase.FAILED)
+                        self.failure = missing
+            raise
 
     def _attribute(self, ref: Ref) -> Callable[..., Any]:
         module_name = f"{self.package}.{ref.module}"

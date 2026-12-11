@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.fs import read_json, write_json
 from hermes.plugins import _discover, _fetch, _records
 from hermes.plugins._fetch import FetchError, Source
 from hermes.plugins._records import CatalogPin, Record
@@ -85,13 +86,23 @@ def install(home: Home, source: Source, *, force: bool = False, catalog: Catalog
                                 f"`hermes plugins update {manifest.id}`)")
         record = Record(source.recorded, revision, pinned, source.subdir, catalog)
         step("staged")
+        intent = _intent(root, manifest.id)
+        write_json(intent, record.to_json())
         _swap(root, tree, target, step)
         step("swapped")
         _records.put(root, manifest.id, record)
+        intent.unlink(missing_ok=True)
         step("recorded")
         return Installed(manifest.id, manifest, record, replaced)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+
+
+def _intent(root: Path, plugin_id: str) -> Path:
+    """The record an install is about to publish, written before its tree moves into place, so a crash between
+    the move and the record is finished by `repair` instead of leaving a tree Hermes does not know it put there.
+    It lives in the plugins folder, never in the plugin's tree, so no repository can ship one."""
+    return root / f".intent-{plugin_id}.json"
 
 
 def _swap(root: Path, tree: Path, target: Path, step: Step) -> None:
@@ -217,14 +228,34 @@ def _safe_id(plugin_id: str) -> bool:
 
 
 def repair(home: Home) -> list[str]:
-    """Finish what a crash interrupted: an update whose new tree never arrived gets its old one back; every
-    other staging folder is deleted; a record row without a directory is dropped. Idempotent."""
+    """Finish what a crash interrupted, idempotently: an update whose new tree never arrived gets its old one
+    back; an install whose tree arrived gets its record; every other staging folder and intent is deleted; a
+    record row without a directory is dropped."""
     root = _discover.plugins_root(home)
     done: list[str] = []
     try:
         names = sorted(os.listdir(root))
     except OSError:
         return done
+    restored = _restore_aside(root, names, done)
+    for name in names:
+        if not (name.startswith(".intent-") and name.endswith(".json")):
+            continue
+        plugin_id = name.removeprefix(".intent-").removesuffix(".json")
+        record = Record.parse(read_json(root / name))
+        if record is not None and plugin_id not in restored and _safe_id(plugin_id) and (root / plugin_id).is_dir():
+            _records.put(root, plugin_id, record)
+            done.append(f"recorded {plugin_id}")
+        (root / name).unlink(missing_ok=True)
+    for plugin_id in list(_records.read(root)):
+        if not (root / plugin_id).is_dir():
+            _records.drop(root, plugin_id)
+            done.append(f"dropped the record of {plugin_id}")
+    return done
+
+
+def _restore_aside(root: Path, names: list[str], done: list[str]) -> set[str]:
+    restored: set[str] = set()
     for name in names:
         path = root / name
         if not name.startswith(_discover.STAGING_PREFIXES) or not path.is_dir():
@@ -233,11 +264,8 @@ def repair(home: Home) -> list[str]:
             plugin_id = name.removeprefix(".remove-").rsplit("-", 1)[0]
             if _safe_id(plugin_id) and not (root / plugin_id).exists() and plugin_id in _records.read(root):
                 os.replace(path / "tree", root / plugin_id)
+                restored.add(plugin_id)
                 done.append(f"restored {plugin_id}")
         shutil.rmtree(path, ignore_errors=True)
         done.append(f"removed {name}")
-    for plugin_id in list(_records.read(root)):
-        if not (root / plugin_id).is_dir():
-            _records.drop(root, plugin_id)
-            done.append(f"dropped the record of {plugin_id}")
-    return done
+    return restored
