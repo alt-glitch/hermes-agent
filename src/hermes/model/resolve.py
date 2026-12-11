@@ -144,6 +144,8 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
     if row is None:
         raise RouteError(RouteProblem.UNSUPPORTED, f"provider {provider!r} is not served by this build",
                          provider=provider)
+    if row.transport is not None:  # code, not an endpoint: `main` stored `process://<id>` as its base_url
+        return row, row.base_url
     base_url = request.base_url or (environ.get(row.base_url_env, "").strip() if row.base_url_env else "") \
         or row.base_url
     if not base_url and provider == "custom" and Purpose(request.purpose) is Purpose.AUXILIARY:
