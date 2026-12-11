@@ -1,15 +1,14 @@
-"""The kanban verbs that change a board, against `main` on the same board: `main` builds a board (one task per
-shape the verbs act on), each side gets a copy, every step runs on both, and stdout, stderr and the exit code
-must be equal (ids a step mints and stored times masked); at the end the boards themselves (tasks, links,
-comments, events with their payloads, runs) and `board.json` must be equal. The verbs: `hermes kanban` (bare: its help page), `hermes kanban boards` (bare: the boards
-list), `hermes kanban list`,
-`hermes kanban comment`, `hermes kanban assign`, `hermes kanban link`, `hermes kanban unlink`, `hermes kanban
-unblock`, `hermes kanban archive`, `hermes kanban create`, `hermes kanban complete`, `hermes kanban block`, `hermes
-kanban runs`, `hermes kanban reclaim`, `hermes kanban reassign`, `hermes kanban boards show`, `hermes kanban boards
-switch`, `hermes kanban boards rename`, `hermes kanban boards set-default-workdir`, `hermes kanban set-model`,
-`hermes kanban edit`, `hermes kanban promote`, `hermes kanban heartbeat`, `hermes kanban claim`, `hermes kanban
-init`, `hermes kanban schedule`, `hermes kanban show`, `hermes kanban daemon` (without `--force`: the deprecation
-`main` prints) and `hermes kanban dispatch` (`--dry-run`).
+"""The kanban verbs that change a board, against `main` on the same board: `main` builds a board (one task per shape
+the verbs act on), each side gets a copy, every step runs on both, and stdout, stderr and the exit code must be equal
+(ids a step mints and stored times masked); at the end the boards themselves (tasks, links, comments, events with
+their payloads, runs) and `board.json` must be equal. The verbs: `hermes kanban` (bare: its help page), `hermes kanban
+boards` (bare: the boards list), `hermes kanban list`, `hermes kanban comment`, `hermes kanban assign`, `hermes kanban
+link`, `hermes kanban unlink`, `hermes kanban unblock`, `hermes kanban archive`, `hermes kanban create`, `hermes
+kanban complete`, `hermes kanban block`, `hermes kanban runs`, `hermes kanban reclaim`, `hermes kanban reassign`,
+`hermes kanban boards show`, `hermes kanban boards switch`, `hermes kanban boards rename`, `hermes kanban boards
+set-default-workdir`, `hermes kanban set-model`, `hermes kanban edit`, `hermes kanban promote`, `hermes kanban
+heartbeat`, `hermes kanban claim`, `hermes kanban init`, `hermes kanban schedule`, `hermes kanban show`, `hermes
+kanban daemon` (without `--force`: the deprecation `main` prints) and `hermes kanban dispatch` (`--dry-run`).
 
 The same steps plus copies of the real homes: `_refs/tmp/services-kanban/judge/judge_verbs.py`. Needs
 `HERMES_MAIN`. Intended differences (rows in `contracts/intended/REASONS.md`) are not exercised here.
