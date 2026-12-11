@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import introCopy from '../../assets/intro-copy.jsonl' with { type: 'text' }
 import { PageHost } from '../../app/pages'
+import { useTabTitle } from '../../sessions/tab-title'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { ComposerProps } from '../../composer/portal-composer'
 import { NewChat, OpenChat, type ComposerSlot } from '../../conversation/chat-view'
@@ -222,6 +223,7 @@ export const ClassicShell = () => {
   const { t, bridge, route: location } = useServices()
   const route = useStore(location)
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
+  const tabTitle = useTabTitle()
   return (
     <div className="classic-shell" data-shell="classic">
       <Titlebar />
@@ -230,9 +232,9 @@ export const ClassicShell = () => {
       <div className="classic-workspace">
         <div className="classic-tabs">
           <div role="tablist">
-            <div aria-label="New session" aria-selected className="classic-tab" role="tab" tabIndex={0}>
+            <div aria-label={tabTitle} aria-selected className="classic-tab" role="tab" tabIndex={0}>
               <span aria-hidden className="classic-tab-dot" />
-              <span className="classic-tab-title">New session</span>
+              <span className="classic-tab-title">{tabTitle}</span>
               <button
                 aria-label={t.t('common.close')}
                 className="classic-tab-close"
