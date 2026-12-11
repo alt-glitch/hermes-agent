@@ -31,6 +31,8 @@ export class Pty {
   readonly started = performance.now()
   firstOutputAt: number | null = null
   exitCode: number | null = null
+  /** OSC strings the program wrote that are not drawn (title, program status, resume), in order. */
+  readonly oscs: { readonly code: number; readonly data: string }[] = []
 
   constructor(launch: Launch) {
     this.term = new Terminal({
@@ -39,6 +41,11 @@ export class Pty {
       allowProposedApi: true,
       scrollback: 5000,
     })
+    for (const code of [0, 1, 2, 52, 7501, 7577])
+      this.term.parser.registerOscHandler(code, data => {
+        this.oscs.push({ code, data })
+        return false // the emulator still handles the ones it knows (the title)
+      })
     this.term.loadAddon(new Unicode11Addon())
     this.term.unicode.activeVersion = '11'
     this.proc = Bun.spawn([...launch.argv], {
@@ -95,6 +102,15 @@ export class Pty {
       styled.push(line === undefined ? '' : styleRow(line, this.term.cols))
     }
     return { text, styled }
+  }
+
+  /** Every line the emulator holds, scrollback first, and whether the alternate screen is up. */
+  async everything(): Promise<{ lines: string[]; alternate: boolean }> {
+    await this.flush()
+    const buffer = this.term.buffer.active
+    const lines: string[] = []
+    for (let y = 0; y < buffer.length; y++) lines.push(buffer.getLine(y)?.translateToString(true) ?? '')
+    return { lines, alternate: buffer.type === 'alternate' }
   }
 
   /** The cursor's row and column, when the program shows it. */

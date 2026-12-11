@@ -34,6 +34,7 @@ export function launchFor(
   world: World,
   args: readonly string[],
   size: readonly [number, number],
+  extraEnv: Readonly<Record<string, string>> = {},
 ): Launch {
   const [cols, rows] = size
   if (target === 'main') {
@@ -56,6 +57,11 @@ export function launchFor(
       HERMES_HOME: world.home,
       HERMES_PYTHON: join(REPO, '.venv', 'bin', 'python'),
       HERMES_CWD: world.work,
+      // A stand-in backend for a check (e.g. one serving a registry not merged yet), as JSON argv.
+      ...(process.env['HERMES_TUI_BACKEND'] === undefined
+        ? {}
+        : { HERMES_TUI_BACKEND: process.env['HERMES_TUI_BACKEND'] }),
+      ...extraEnv,
     },
     cwd: world.work,
     cols,

@@ -504,7 +504,8 @@ export function renderMarkdown(source: string, theme: Theme, width: number): Lin
   const out: Line[] = []
   for (const r of blocksLines(parse(source), theme)) {
     const first = textWidth(r.first.map(s => s.text).join(''))
-    const wrapped = wrap(r.body, Math.max(1, width - first))
+    // main's markdown wraps its own lines: no space carried over an edge (resize/01).
+    const wrapped = wrap(r.body, Math.max(1, width - first), { edgeSpace: false })
     wrapped.forEach((w, n) => out.push([...(n === 0 ? r.first : r.rest), ...w.spans]))
   }
   return out

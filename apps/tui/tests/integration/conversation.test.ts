@@ -2,7 +2,8 @@
  * The real UI (the built bundle, under Node) in a pseudo-terminal against the real backend
  * (`python -m hermes.rpc --stdio` from this tree) with `tests/e2e/fake_provider.py` as the model:
  * a tool turn, a clarifying question answered from the keyboard, an interrupt, a resumed session,
- * a resize mid-stream. What is asserted is what a user sees on the screen.
+ * a resize mid-stream, `/new` and deleting a stored session. What is asserted is what a user sees
+ * on the screen.
  */
 
 import { afterEach, describe, expect, test } from 'bun:test'
@@ -88,11 +89,13 @@ describe('the terminal UI against the real backend', () => {
     await Bun.sleep(100)
     pty.write('\r')
     await waitFor(pty, 'Blue it is.')
-    const requests = (await Bun.file(join(world.root, 'requests.jsonl')).text()).split('\n').filter(Boolean)
-    const last = JSON.parse(requests.at(-1) ?? '{}') as {
-      body: { messages: { role: string; content: string }[] }
-    }
-    expect(JSON.stringify(last.body.messages)).toContain('blue')
+    // The agent's requests carry tools; the backend's title request does not.
+    const requests = (await Bun.file(join(world.root, 'requests.jsonl')).text())
+      .split('\n')
+      .filter(Boolean)
+      .map(line => JSON.parse(line) as { body: { tools?: unknown[]; messages: unknown[] } })
+      .filter(request => (request.body.tools ?? []).length > 0)
+    expect(JSON.stringify(requests.at(-1)?.body.messages)).toContain('blue')
   }, 60_000)
 
   test('Ctrl+C while a reply streams stops it and the next turn runs', async () => {
@@ -136,5 +139,49 @@ describe('the terminal UI against the real backend', () => {
       .split(/\s+/)
       .filter(w => /^word\d+$/.test(w))
     expect(shown).toEqual(Array.from({ length: 40 }, (_, i) => `word${i}`))
+  }, 60_000)
+
+  test('/new asks first; the ended session is deleted from the switcher with d, d', async () => {
+    const { pty } = await start('new-delete', [{ text: 'First answer.' }])
+    await waitFor(pty, READY)
+    await type(pty, 'hello\r')
+    await waitFor(pty, '─ ready │')
+    await waitFor(pty, 'First answer.')
+    await type(pty, '/new\r')
+    await waitFor(pty, 'Start a new session?')
+    pty.write('n')
+    await Bun.sleep(300)
+    let text = await screenText(pty)
+    expect(text).not.toContain('Start a new session?')
+    expect(text).toContain('First answer.')
+    await type(pty, '/new\r')
+    await waitFor(pty, '▸ No, keep going')
+    pty.write('\x1b[B')
+    await Bun.sleep(100)
+    pty.write('\r')
+    text = await waitFor(pty, 'new session started')
+    expect(text).not.toContain('First answer.')
+    pty.write('\x18') // Ctrl+X: the session switcher
+    text = await waitFor(pty, '1 resumable')
+    expect(text).toMatch(/today +2 msgs +\S/)
+    pty.write('\x1b[B')
+    await waitFor(pty, 'd delete')
+    // An armed delete is taken back by any other key, which does nothing else.
+    pty.write('d')
+    await waitFor(pty, 'press d again to delete')
+    pty.write('x')
+    await Bun.sleep(300)
+    text = await screenText(pty)
+    expect(text).not.toContain('press d again')
+    expect(text).toContain('1 resumable')
+    pty.write('d')
+    await waitFor(pty, 'press d again to delete')
+    pty.write('d')
+    await waitFor(pty, '0 resumable')
+    // Read again from the store: the session is gone.
+    pty.write('\x1b')
+    await Bun.sleep(400)
+    pty.write('\x18')
+    await waitFor(pty, '0 resumable')
   }, 60_000)
 })

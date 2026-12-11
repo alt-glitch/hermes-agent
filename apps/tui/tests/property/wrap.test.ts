@@ -51,6 +51,9 @@ function styleAt(all: readonly Span[]): (string | null | undefined)[] {
   )
 }
 
+const wrapped = (line: string, width: number, edgeSpace = true): string[] =>
+  wrap([{ text: line, style: {} }], width, { edgeSpace }).map(l => l.spans.map(s => s.text).join(''))
+
 describe('wrap', () => {
   test('lines plus what was dropped are the input, every line fits, no cluster split', () => {
     fc.assert(
@@ -88,6 +91,15 @@ describe('wrap', () => {
       }),
       { numRuns: 1000 },
     )
+  })
+
+  test("Ink's rule: a word ending exactly at the edge carries the space after it to the next line", () => {
+    // main's palette: `… (usage:` fills the line, ` /queue […]` starts the next one.
+    expect(wrapped('fill me /queue xy', 7)).toEqual(['fill me', ' /queue', ' xy'])
+    // wrap-ansi with trim:false: the carried space keeps a line when the word cannot sit beside it.
+    expect(wrapped('ab cd', 2)).toEqual(['ab', ' ', 'cd'])
+    expect(wrapped('ab cd', 2, false)).toEqual(['ab', 'cd'])
+    expect(wrapped('ab c', 3)).toEqual(['ab', 'c'])
   })
 
   test('counterexample: a wide character in a one-cell line gets a line of its own', () => {

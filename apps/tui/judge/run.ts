@@ -23,6 +23,20 @@ import { Pty, type Screen } from './terminal'
 import { makeWorld, REPO, type World } from './world'
 
 const GOLDEN = join(REPO, 'contracts', 'tui')
+/**
+ * A screen the rewrite draws differently from main on purpose (a defect of main's, with the reason
+ * in contracts/intended/REASONS.md) is compared with `contracts/intended/tui/<same path>`; the
+ * golden file stays what main showed.
+ */
+const INTENDED = join(REPO, 'contracts', 'intended', 'tui')
+
+/** The file a screen is compared with: the intended one when it exists, else main's golden. */
+function expected(scenario: string, file: string): { dir: string; intended: boolean } {
+  const intended = join(INTENDED, scenario)
+  return existsSync(join(intended, `${file}.txt`))
+    ? { dir: intended, intended: true }
+    : { dir: join(GOLDEN, scenario), intended: false }
+}
 
 export interface Kept {
   readonly scenario: string
@@ -159,12 +173,17 @@ function render(screen: Screen, styled: boolean): string {
  * A golden file under today's normalization rules (rules only ever grow, and each is idempotent on
  * text it already rewrote), so adding a rule does not need a new capture.
  */
-function renormalize(golden: string, styled = false): string {
+function renormalize(golden: string, styled = false, plain = ''): string {
+  const plainRows = plain.split('\n')
   return golden
     .split('\n')
-    .map(row => {
+    .map((row, y) => {
       if (!styled) return normalize(row).trimEnd()
-      return row.startsWith('{~}') ? `{~}${normalize(row.slice(3)).trimEnd()}` : row
+      if (row.startsWith('{~}')) return `{~}${normalize(row.slice(3)).trimEnd()}`
+      // A rule added since the capture may touch a row kept with its colours: compare it as text.
+      const text = plainRows[y] ?? ''
+      const now = normalize(text).trimEnd()
+      return now === text.trimEnd() ? row : `{~}${now}`
     })
     .join('\n')
 }
@@ -267,6 +286,7 @@ async function check(target: TargetName, only: string | undefined, out: string |
   let matched = 0
   let styled = 0
   let tails = 0
+  let intendedCount = 0
   for (const scenario of selected(only)) {
     const kept = await drive(target, scenario)
     for (const k of kept) {
@@ -281,23 +301,27 @@ async function check(target: TargetName, only: string | undefined, out: string |
         process.stdout.write(`${k.step.racy ? 'RACY   ' : 'MISSING'} ${name}: ${k.error?.split('\n')[0]}\n`)
         continue
       }
+      const want = expected(scenario.name, k.file)
+      const wantText = renormalize(readFileSync(join(want.dir, `${k.file}.txt`), 'utf8'))
       const text = render(k.screen, false)
       const style = render(k.screen, true)
-      const textOk = text === renormalize(readFileSync(goldenText, 'utf8'))
+      const textOk = text === wantText
       const styleOk =
-        style === renormalize(readFileSync(join(GOLDEN, scenario.name, `${k.file}.styled.txt`), 'utf8'), true)
-      const tailOk = textOk || below(text) === below(renormalize(readFileSync(goldenText, 'utf8')))
+        style ===
+        renormalize(
+          readFileSync(join(want.dir, `${k.file}.styled.txt`), 'utf8'),
+          true,
+          readFileSync(join(want.dir, `${k.file}.txt`), 'utf8'),
+        )
+      const tailOk = textOk || below(text) === below(wantText)
+      if (want.intended && !k.step.racy) intendedCount += 1
       if (!k.step.racy && textOk) matched += 1
       if (!k.step.racy && textOk && styleOk) styled += 1
       if (!k.step.racy && tailOk) tails += 1
       const verdict = k.step.racy ? 'RACY   ' : textOk ? 'MATCH  ' : 'DIFF   '
-      const note = textOk
-        ? styleOk
-          ? ''
-          : ' (colors differ)'
-        : tailOk
-          ? ' (same below the session panel)'
-          : ''
+      const note =
+        (want.intended ? ' [intended]' : '') +
+        (textOk ? (styleOk ? '' : ' (colors differ)') : tailOk ? ' (same below the session panel)' : '')
       process.stdout.write(`${verdict} ${name}${note}\n`)
       if (out !== undefined) {
         const dir = join(out, scenario.name)
@@ -308,7 +332,7 @@ async function check(target: TargetName, only: string | undefined, out: string |
     }
   }
   process.stdout.write(
-    `MATCH: ${matched} of ${counted} (with colors: ${styled}; same below the session panel: ${tails})\n`,
+    `MATCH: ${matched} of ${counted} (with colors: ${styled}; same below the session panel: ${tails}; ${intendedCount} compared to an intended difference)\n`,
   )
   return matched === counted ? 0 : 1
 }

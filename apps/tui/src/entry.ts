@@ -26,7 +26,10 @@ function main(): void {
     process.exitCode = 2
     return
   }
-  const terminal = new Terminal({ stdin: process.stdin, stdout: process.stdout })
+  const terminal = new Terminal(
+    { stdin: process.stdin, stdout: process.stdout },
+    { inline: launch.inline, clearOnExit: launch.native },
+  )
   let app: App | null = null
   const backend = new Backend(
     {
@@ -49,8 +52,9 @@ function main(): void {
     ['SIGINT', 130],
   ] as const) {
     process.on(signal, () => {
-      backend.stop()
-      exit(code)
+      // An interrupt from the keyboard is the user ending Hermes; a hang-up or kill is not.
+      if (app === null) exit(code)
+      else app.stop(code, signal === 'SIGINT')
     })
   }
   // The backend's start (~150 ms of Python) overlaps the first paint.

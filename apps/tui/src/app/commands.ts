@@ -4,8 +4,11 @@
  * name, in one table. Every other line goes to `commands.run` and its output is shown as a note.
  */
 
-import { newRequestId, RpcError, type SessionId } from '@hermes/wire'
+import { newRequestId, RpcError, type ProviderEntry, type SessionId } from '@hermes/wire'
+import { busy } from '../model/turn'
 import { helpSections } from '../view/help'
+import type { SwitcherRow } from '../view/overlays'
+import { skinned } from '../view/skin'
 import { DARK, LIGHT } from '../view/theme'
 import type { App } from './app'
 
@@ -25,16 +28,25 @@ async function setConfig(app: App, key: string, value: string): Promise<boolean>
   }
 }
 
-async function modelPicker(app: App): Promise<void> {
+/** main's reasoning ladder for step 3, then its two non-levels. */
+const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+
+/**
+ * The model picker (main's three steps): a provider, one of its models, a reasoning effort; then
+ * `/model <id> --provider <p> [--reasoning <level>] --session|--global`. ^g toggles the scope, Esc
+ * steps back, q closes.
+ */
+async function modelPicker(app: App, scope: 'session' | 'global' = 'session', at?: string): Promise<void> {
   const catalog = await app.backend.client.call('models.list')
   const current = catalog.current
-  const rows = catalog.providers.map(
+  const providers = catalog.providers
+  const rows = providers.map(
     p =>
       `${current?.provider === p.id ? '*' : p.configured ? '●' : '○'} ${p.name} · ${p.configured ? `${p.models.length} model${p.models.length === 1 ? '' : 's'}` : '(no key)'}`,
   )
   const selected = Math.max(
     0,
-    catalog.providers.findIndex(p => p.id === current?.provider),
+    providers.findIndex(p => p.id === (at ?? current?.provider)),
   )
   app.picker = {
     kind: 'model',
@@ -46,34 +58,116 @@ async function modelPicker(app: App): Promise<void> {
       '',
     ],
     rows,
-    values: catalog.providers.map(p => `/model ${p.models[0]?.id ?? ''} --provider ${p.id}`),
+    values: [],
+    actions: providers.map(p => () => modelStep(app, p, app.picker?.scope ?? scope)),
     hint: '↑/↓ select · Enter choose · ^d disconnect · Esc clear/back · q close',
     selected,
+    slots: true,
+    scope,
   }
 }
 
-async function sessionPicker(app: App): Promise<void> {
+function modelStep(app: App, provider: ProviderEntry, scope: 'session' | 'global'): void {
+  const models = provider.models
+  app.picker = {
+    kind: 'model',
+    title: 'Select model (step 2/3)',
+    subtitle: [`${provider.name} · Esc back`, 'type to filter · ↑/↓ select', ''],
+    rows: models.map(m => m.id),
+    values: [],
+    actions: models.map(m => () => effortStep(app, provider, m.id, app.picker?.scope ?? scope)),
+    back: () => modelPicker(app, app.picker?.scope ?? scope, provider.id),
+    hint: '↑/↓ select · Enter next · Esc clear/back · q close',
+    selected: 0,
+    slots: true,
+    scope,
+  }
+}
+
+function effortStep(app: App, provider: ProviderEntry, model: string, scope: 'session' | 'global'): void {
+  const choices = [...EFFORTS, 'none (disable reasoning)', 'Keep current effort']
+  const run = (effort: string | null) => async (): Promise<void> => {
+    const chosen = app.picker?.scope ?? scope
+    app.picker = null
+    const reasoning = effort === null ? '' : ` --reasoning ${effort}`
+    await serverCommand(app, `/model ${model} --provider ${provider.id}${reasoning} --${chosen}`)
+  }
+  app.picker = {
+    kind: 'model',
+    title: 'Reasoning effort (step 3/3)',
+    subtitle: [`${model} · applies with the switch (same scope) · Esc back`],
+    rows: choices,
+    values: [],
+    actions: [...EFFORTS.map(effort => run(effort)), run('none'), run(null)],
+    back: () => modelStep(app, provider, app.picker?.scope ?? scope),
+    hint: '↑/↓ select · Enter switch · Esc back · q close',
+    selected: 0,
+    scope,
+  }
+}
+
+async function sessionPicker(app: App, selected = 1): Promise<void> {
   const page = await app.backend.client.call('sessions.list', { limit: 50 })
   const now = Date.now() / 1000
   const age = (at: number): string => {
+    if (at <= 0) return ''
     const days = Math.floor((now - at) / 86400)
     return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days}d ago`
   }
+  // Live: the session this UI shows (main also counts its daemon's other sessions; there is none).
+  const live: SwitcherRow = {
+    kind: 'live',
+    number: ' 1.',
+    id: 'current',
+    status: busy(app.turn) ? '▶ working' : '✓ idle',
+    model: app.facts.model ?? '',
+    title: app.facts.title ?? '(untitled)',
+  }
+  const stored = page.sessions.filter(s => s.id !== app.session)
+  const rows: SwitcherRow[] = [
+    {
+      kind: 'new',
+      number: ' +',
+      id: 'new',
+      status: '✎ draft',
+      model: 'current/default',
+      title: 'Start a new live session',
+    },
+    live,
+    // A stored row's columns are its start, its message count and its title (main's history rows).
+    ...stored.map((s, i) => ({
+      kind: 'stored' as const,
+      number: ` ${i + 2}.`,
+      id: s.id,
+      status: age(s.started_at),
+      model: `${s.message_count} msgs`,
+      title: s.title || s.preview || '(untitled)',
+    })),
+  ]
   app.picker = {
     kind: 'sessions',
     title: 'Sessions',
-    subtitle: [`${page.sessions.length} resumable`],
-    rows: page.sessions.map(
-      s =>
-        `${s.id === app.session ? 'current   ' : s.id.slice(-8).padEnd(10)} ${age(s.last_active_at).padEnd(10)} ${(s.model ?? '').padEnd(17).slice(0, 17)} ${s.title ?? (s.preview || '(untitled)')}`,
-    ),
-    values: page.sessions.map(s => `/resume ${s.id}`),
-    hint: '↑↓ move · Enter resume · Esc close',
-    selected: Math.max(
-      0,
-      page.sessions.findIndex(s => s.id === app.session),
-    ),
+    subtitle: [],
+    rows: rows.map(r => r.title),
+    values: ['/new', '', ...stored.map(s => `/resume ${s.id}`)],
+    hint: '',
+    selected: Math.min(selected, rows.length - 1),
+    switcher: { counts: `1 live · ${stored.length} resumable`, rows, armed: null },
   }
+}
+
+/**
+ * The switcher's second `d` on a stored row: the session is deleted and the list read again, the
+ * cursor kept where it was or on the last row (main's two-press history delete).
+ */
+export async function deleteStored(app: App, id: string): Promise<void> {
+  const at = app.picker?.selected ?? 1
+  try {
+    await app.backend.client.call('sessions.delete', { session: id as SessionId })
+  } catch (error) {
+    say(app, `error: ${error instanceof RpcError ? error.message : String(error)}`)
+  }
+  if (app.picker?.kind === 'sessions') await sessionPicker(app, at)
 }
 
 async function skillsHub(app: App): Promise<void> {
@@ -94,14 +188,50 @@ async function skillsHub(app: App): Promise<void> {
   }
 }
 
+/** A category's skills; Enter inspects one, Esc goes back to the hub. */
+async function skillList(app: App, category: string, selected: number): Promise<void> {
+  const { skills } = await app.backend.client.call('skills.list')
+  const names = skills.filter(s => s.category === category && s.available).map(s => s.name)
+  app.picker = {
+    kind: 'skill-list',
+    title: category,
+    subtitle: [`${names.length} skill(s)`],
+    rows: names,
+    values: [],
+    actions: names.map((name, i) => () => inspectSkill(app, category, name, i)),
+    back: () => skillsHub(app),
+    hint: '↑/↓ select · Enter open · 1-9,0 quick · Esc back · q close',
+    selected,
+  }
+}
+
+/**
+ * main's inspect view: the skill's name and category, then what the skills hub knows about it
+ * (main asks the remote hub; this build has none to ask, as main offline shows nothing more).
+ */
+function inspectSkill(app: App, category: string, name: string, at: number): void {
+  const back = (): Promise<void> => skillList(app, category, at)
+  app.picker = {
+    kind: 'skill-list',
+    title: name,
+    subtitle: [category],
+    rows: [],
+    values: [],
+    actions: [],
+    back,
+    hint: 'i reinspect · x reinstall · Enter/Esc back · q close',
+    selected: 0,
+  }
+}
+
 const LOCAL: Readonly<Record<string, Handler>> = {
   help: app => {
     app.transcript.note('panel', app.theme.helpHeader, helpSections(app.commands))
   },
   quit: app => app.quit(),
   exit: app => app.quit(),
-  new: app => app.newConversation(),
-  clear: app => app.newConversation(),
+  new: app => app.startOver(true),
+  clear: app => app.startOver(false),
   redraw: () => undefined,
   theme: async (app, args) => {
     const value = args.trim().toLowerCase()
@@ -116,7 +246,7 @@ const LOCAL: Readonly<Record<string, Handler>> = {
       return
     }
     if (!(await setConfig(app, 'display.tui_theme', value))) return
-    app.theme = value === 'light' ? LIGHT : DARK
+    app.theme = skinned(value === 'light' ? LIGHT : DARK, app.theme.skin)
     say(app, `theme → ${value}`)
   },
   skin: async (app, args) => {
@@ -127,7 +257,10 @@ const LOCAL: Readonly<Record<string, Handler>> = {
       say(app, `skin: ${typeof current === 'string' && current !== '' ? current : 'default'}`)
       return
     }
-    if (await setConfig(app, 'display.skin', value)) say(app, `skin → ${value}`)
+    if (!(await setConfig(app, 'display.skin', value))) return
+    // Every surface repaints in the new skin; an unknown name paints the default look, as main's.
+    app.theme = skinned(app.theme.name === 'light' ? LIGHT : DARK, value)
+    say(app, `skin → ${value}`)
   },
   model: async (app, args) => {
     if (args.trim() === '') {
@@ -152,17 +285,7 @@ const LOCAL: Readonly<Record<string, Handler>> = {
     }
     const category = /^category (.+)$/.exec(rest)?.[1]
     if (category !== undefined) {
-      const { skills } = await app.backend.client.call('skills.list')
-      const names = skills.filter(s => s.category === category && s.available).map(s => s.name)
-      app.picker = {
-        kind: 'skill-list',
-        title: category,
-        subtitle: [`${names.length} skill(s)`],
-        rows: names,
-        values: names.map(name => `/skills view ${name}`),
-        hint: '↑/↓ select · Enter open · 1-9,0 quick · Esc back · q close',
-        selected: 0,
-      }
+      await skillList(app, category, 0)
       return
     }
     await serverCommand(app, `/skills ${rest}`)
@@ -185,6 +308,11 @@ async function serverCommand(app: App, line: string): Promise<void> {
 }
 
 /** Run a slash line: echo it, then the local handler or the backend's. */
+/** A command this UI runs itself, by name (Enter runs a fully typed one as typed). */
+export function isLocalCommand(name: string): boolean {
+  return Object.hasOwn(LOCAL, name.toLowerCase().replaceAll('_', '-'))
+}
+
 export async function runSlash(app: App, line: string, options: { echo?: boolean } = {}): Promise<void> {
   if (options.echo !== false) app.transcript.note('slash', line)
   const [word = '', ...rest] = line.slice(1).split(' ')

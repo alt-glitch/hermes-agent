@@ -25,7 +25,6 @@ export interface IntroFacts {
   readonly systemPromptChars: number
 }
 
-const NAME = 'Hermes Agent'
 const TAGLINE = 'Nous Research · Messenger of the Digital Gods'
 const TAG_MID = 'Messenger of the Digital Gods'
 const TAG_TINY = 'Nous Research'
@@ -33,6 +32,8 @@ const TAG_TINY = 'Nous Research'
 function slot(theme: Theme, n: number | undefined): string {
   return [theme.primary, theme.accent, theme.border, theme.muted][n ?? 3] ?? theme.muted
 }
+
+const lineWidth = (line: Line): number => textWidth(line.map(span => span.text).join(''))
 
 const clip = (s: string, w: number): string => (w <= 0 ? '' : textWidth(s) > w ? truncate(s, w) : s)
 
@@ -55,25 +56,23 @@ const plain = (text: string, style: Style = {}): Span => ({ text, style })
 /** The banner for a terminal `cols` wide (`cols - 2` usable). */
 export function banner(cols: number, theme: Theme): Line[] {
   const width = cols - 2
-  const logoWidth = Math.max(...LOGO.map(textWidth))
+  const logo: readonly Line[] =
+    theme.logo ?? LOGO.map((row, i) => [plain(row, { fg: slot(theme, LOGO_ROWS[i]) })])
+  const logoWidth = Math.max(...logo.map(lineWidth))
   if (width < 34) return []
   if (width >= logoWidth + 2) {
-    return [
-      ...LOGO.map((row, i) => [plain(row, { fg: slot(theme, LOGO_ROWS[i]) })]),
-      [plain(`☤ ${TAGLINE}`, { fg: theme.muted })],
-      [],
-    ]
+    return [...logo, [plain(`☤ ${TAGLINE}`, { fg: theme.muted })], []]
   }
   if (width >= 58) {
     const w = Math.max(28, width - 4)
     return [
-      [plain(ruleIn(NAME, w), { fg: theme.primary })],
+      [plain(ruleIn(theme.agentName, w), { fg: theme.primary })],
       [plain(centerIn(TAGLINE, w), { fg: theme.muted })],
       [plain('─'.repeat(w), { fg: theme.primary })],
       [],
     ]
   }
-  const name = width >= 52 ? NAME : 'Hermes'
+  const name = width >= 52 ? theme.agentName : 'Hermes'
   const tag = width >= 64 ? TAGLINE : width >= 46 ? TAG_MID : TAG_TINY
   return [
     [plain(`☤ ${name}`, { fg: theme.primary, bold: true })],
@@ -109,7 +108,7 @@ function toolRows(theme: Theme, sets: readonly Toolset[], width: number): Line[]
 function infoColumn(theme: Theme, facts: IntroFacts, width: number, wide: boolean): Line[] {
   const rows: Line[] = []
   if (wide) {
-    const header = `${NAME}${facts.version === null ? '' : ` ${facts.version}`}`
+    const header = `${theme.agentName}${facts.version === null ? '' : ` ${facts.version}`}`
     rows.push([plain(centerIn(header, width).trimEnd(), { fg: theme.primary, bold: true })], [])
   } else {
     rows.push(...identity(theme, facts, width), [])
@@ -166,17 +165,16 @@ function identity(theme: Theme, facts: IntroFacts, width: number): Line[] {
 /** The session panel, `width` cells wide (the transcript's content width). */
 export function sessionPanel(theme: Theme, facts: IntroFacts, width: number): Line[] {
   const cols = Math.max(20, width)
-  const art = Math.max(...CADUCEUS.map(textWidth))
+  const heroArt: readonly Line[] =
+    theme.hero ?? CADUCEUS.map((row, i) => [plain(row, { fg: slot(theme, CADUCEUS_ROWS[i]) })])
+  const art = Math.max(...heroArt.map(lineWidth))
   const leftW = Math.min(art + 4, Math.floor(cols * 0.4))
   const wide = cols >= 90 && leftW + 40 < cols
   const w = Math.max(20, wide ? cols - leftW - 14 : cols - 12)
   const inner = width - 2 - 4
   let body: Line[]
   if (wide) {
-    const hero: Line[] = [
-      ...CADUCEUS.map((row, i) => [plain(row, { fg: slot(theme, CADUCEUS_ROWS[i]) })]),
-      ...identity(theme, facts, leftW),
-    ]
+    const hero: Line[] = [...heroArt, ...identity(theme, facts, leftW)]
     const info = infoColumn(theme, facts, w, true)
     body = Array.from({ length: Math.max(hero.length, info.length) }, (_, i) => {
       const left = hero[i] ?? []

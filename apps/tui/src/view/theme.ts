@@ -4,6 +4,8 @@
  * the whole table.
  */
 
+import type { Line } from '../text/styled'
+
 export interface Theme {
   readonly name: string
   readonly primary: string
@@ -32,7 +34,14 @@ export interface Theme {
   readonly diffRemoved: string
   readonly diffAddedWord: string
   readonly diffRemovedWord: string
-  /** Glyphs a skin can change. */
+  readonly selectionBg: string
+  /** The skin laid over this palette (`default`: none). */
+  readonly skin: string
+  /** What a skin can change besides colours: the name, glyphs, the help title, the art. */
+  readonly agentName: string
+  /** The banner logo and the panel's hero art, or null for Hermes's own. */
+  readonly logo: readonly Line[] | null
+  readonly hero: readonly Line[] | null
   readonly promptGlyph: string
   readonly toolGlyph: string
   readonly helpHeader: string
@@ -66,6 +75,11 @@ export const DARK: Theme = {
   diffRemoved: '#ffdcdc',
   diffAddedWord: '#248a3d',
   diffRemovedWord: '#cf222e',
+  selectionBg: '#3a3a55',
+  skin: 'default',
+  agentName: 'Hermes Agent',
+  logo: null,
+  hero: null,
   promptGlyph: '❯',
   toolGlyph: '┊',
   helpHeader: '(^_^)? Available Commands',
@@ -96,4 +110,5 @@ export const LIGHT: Theme = {
   diffRemoved: '#f0c8c8',
   diffAddedWord: '#1b5e20',
   diffRemovedWord: '#b71c1c',
+  selectionBg: '#d4e4f7',
 }
