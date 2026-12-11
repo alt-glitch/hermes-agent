@@ -487,12 +487,12 @@ def test_a_resumed_long_session_is_measured_by_mains_usage_anchor(tmp_path: Path
 
 def test_switch_moves_the_next_request_to_the_new_route(tmp_path: Path) -> None:
     """`/model`: `Session.switch(route)` takes effect from the next request; the rows already sent stay."""
-    with provider(tmp_path, [{"text": "one"}, {"text": "two"}]) as (home, environ, log):
-        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
-            session.run_turn("first")
-            session.switch(dataclasses.replace(session.route, model="switched-model"))
-            assert session.route.model == "switched-model"
-            session.run_turn("second")
+    with (provider(tmp_path, [{"text": "one"}, {"text": "two"}]) as (home, environ, log),
+          Session.open(home, environ=environ, cwd=tmp_path / "work") as session):
+        session.run_turn("first")
+        session.switch(dataclasses.replace(session.route, model="switched-model"))
+        assert session.route.model == "switched-model"
+        session.run_turn("second")
     sent = [body for body in bodies(log) if "tools" in body]
     assert [body["model"] for body in sent] == ["fake-model", "switched-model"]
     assert sent[1]["messages"][:len(sent[0]["messages"])] == sent[0]["messages"]

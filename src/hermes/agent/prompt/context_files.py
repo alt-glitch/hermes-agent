@@ -348,7 +348,7 @@ def sources(facts: Facts, soul: Path | None, *, user_authored: bool = True) -> t
             status = _empty(path)
         elif winner in (None, kind):
             winner = kind
-            status = _verdict(content, len(f"## {label}\n\n{content}"), cap)
+            status = _verdict(content, f"## {label}\n\n{content}", cap)
         else:
             status = Status.SHADOWED
         out.append(ContextFile(label, path, len(content), rough(content), status))
@@ -357,6 +357,6 @@ def sources(facts: Facts, soul: Path | None, *, user_authored: bool = True) -> t
             content = (read_text(soul, facts) or "").strip()
         except (OSError, UnicodeDecodeError):
             content = ""
-        status = _verdict(content, len(content), cap, user_authored=user_authored) if content else _empty(soul)
+        status = _verdict(content, content, cap, user_authored=user_authored) if content else _empty(soul)
         out.append(ContextFile("SOUL.md", soul, len(content), rough(content), status))
     return tuple(out)

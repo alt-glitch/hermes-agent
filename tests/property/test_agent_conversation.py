@@ -176,7 +176,8 @@ def test_c6_a_carrier_this_build_writes_is_read_back_as_the_same_summary(
     read = legacy.carrier(text, role)
     assert read is not None and read.raw == text and wire.carrier(read) == text
     # `main` reads everything after the restating frame as the request (the row it sat ahead of included).
-    after = f"{summary.restated}\n\n{summary.prior}" if summary.restated and layout is Layout.AHEAD else summary.restated
+    ahead = summary.restated and layout is Layout.AHEAD
+    after = f"{summary.restated}\n\n{summary.prior}" if ahead else summary.restated
     assert read.body == summary.body and read.restated == after
     # A restated request after the end line reads as kept text after it, as `main` reads it.
     assert read.layout is summary.layout or (summary.restated and read.layout is Layout.AHEAD)
