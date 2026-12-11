@@ -181,7 +181,47 @@ def test_profiles_create_rename_delete_leave_the_others_alone(client: Client, ho
     assert (home / "profiles" / "keep" / "memories" / "MEMORY.md").read_text() == "mine"
     assert [p["name"] for p in client.ok("profiles.list")["profiles"]] == ["default", "keep"]
     assert client.fails("profiles.delete", {"name": "default"}) == "invalid_params"
-    assert client.fails("profiles.create", {"name": "x", "clone_from": "keep"}) == "unsupported"
+    assert client.fails("profiles.create", {"name": "x", "clone_from": "nobody"}) == "not_found"
+
+
+def _tree(folder: Path) -> dict[str, tuple[int, bytes]]:
+    """Every file below *folder*: its mode and bytes."""
+    return {str(p.relative_to(folder)): (p.stat().st_mode & 0o777, p.read_bytes())
+            for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def test_a_clone_through_rpc_leaves_the_bots_behind_as_profile_create_clone_does(client: Client, home: Path) -> None:
+    from hermes.core.config.migrations import CONFIG_VERSION
+
+    client.ok("profiles.create", {"name": "src"})
+    source = home / "profiles" / "src"
+    (source / "config.yaml").write_text(f"_config_version: {CONFIG_VERSION}\nmodel:\n  provider: openrouter\n"
+                                        "  default: m1\nplatforms:\n  telegram:\n    enabled: true\n"
+                                        "display:\n  skin: mono\n")
+    (source / ".env").write_text("OPENROUTER_API_KEY=sk-or-1\nTELEGRAM_BOT_TOKEN=123:abc\n"
+                                 "TELEGRAM_ALLOWED_USERS=42\n")
+    (source / "SOUL.md").write_text("I am the source.\n")
+    (source / "skills" / "notes" / "jot").mkdir(parents=True)
+    (source / "skills" / "notes" / "jot" / "SKILL.md").write_text("---\nname: jot\n---\nJot it down.\n")
+
+    made = client.ok("profiles.create", {"name": "viarpc", "clone_from": "src"})
+    assert made["name"] == "viarpc" and made["model"] == "m1"
+    clone = home / "profiles" / "viarpc"
+    assert (clone / ".env").read_text() == "OPENROUTER_API_KEY=sk-or-1\n"
+    config = (clone / "config.yaml").read_text()
+    assert "telegram" not in config and "platforms" not in config and "skin: mono" in config
+    assert (clone / "SOUL.md").read_text() == "I am the source.\n"
+    assert (clone / "skills" / "notes" / "jot" / "SKILL.md").exists()
+    assert client.fails("profiles.create", {"name": "viarpc", "clone_from": "src"}) == "conflict"
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
+    env.update(HERMES_HOME=str(home), TZ="UTC", HERMES_BUNDLED_SKILLS=str(home / "no-bundled-skills"))
+    done = subprocess.run([str(Path(sys.executable).parent / "hermes"), "profile", "create", "viacli",
+                           "--clone-from", "src", "--no-alias"], env=env, cwd=home, capture_output=True, text=True,
+                          timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Messaging channels were NOT cloned (telegram)" in done.stdout
+    assert _tree(clone) == _tree(home / "profiles" / "viacli")
 
 
 def _skill(home: Path, category: str, name: str, description: str) -> None:

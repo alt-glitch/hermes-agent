@@ -9,12 +9,9 @@ while the source home runs that platform, or when the key is a policy key; a fre
 source to ask, treats every such key as a channel key.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any
 
 _OWNERS = (
     ("MSGRAPH_WEBHOOK_", "msgraph_webhook"), ("WECOM_CALLBACK_", "wecom_callback"),
@@ -37,6 +34,9 @@ _SHARED = {"email": ("EMAIL_", frozenset({"EMAIL_ADDRESS", "EMAIL_IMAP_HOST", "E
 _OWNER_KEYS = ("multiplex_profiles", "profile_routes")  # the multiplexer's own settings
 _STATE = frozenset({"platforms", "pairing", "whatsapp", "gateway", "channel_directory.json", "channel_aliases.json"})
 _ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
+
+type Tree = Mapping[str, object]
+"""A parsed config.yaml (`hermes.core.config.yaml.parse`)."""
 
 
 def platform_of(key: str, running: frozenset[str] | None = None) -> str | None:
@@ -78,11 +78,11 @@ def env_keys(raw: bytes) -> Iterator[str]:
             yield match.group(1)
 
 
-def running(tree: Mapping[str, Any], env: Mapping[str, str]) -> frozenset[str]:
+def running(tree: Tree, env: Mapping[str, str]) -> frozenset[str]:
     """The shared-prefix platforms a home runs: switched on in its config.yaml (either nesting), or,
     with no switch there, every enabling key set (non-blank) in its `.env`."""
     found = set()
-    gateway: Mapping[str, Any] = tree["gateway"] if isinstance(tree.get("gateway"), dict) else {}
+    gateway = _section(tree, "gateway")
     for pid, (_, enabling) in _SHARED.items():
         switch = None
         for section in (tree.get("platforms"), gateway.get("platforms")):
@@ -95,10 +95,10 @@ def running(tree: Mapping[str, Any], env: Mapping[str, str]) -> frozenset[str]:
     return frozenset(found)
 
 
-def config_paths(tree: Mapping[str, Any]) -> list[tuple[str, ...]]:
+def config_paths(tree: Tree) -> list[tuple[str, ...]]:
     """Where a config.yaml holds platform identity: `platforms`, each platform's own block and the
     multiplexer's settings, at the top and under `gateway`, in the old order."""
-    gateway: Mapping[str, Any] = tree["gateway"] if isinstance(tree.get("gateway"), dict) else {}
+    gateway = _section(tree, "gateway")
     paths: list[tuple[str, ...]] = [("platforms",)] if "platforms" in tree else []
     paths += [("gateway", "platforms")] if "platforms" in gateway else []
     for key in _OWNER_KEYS:
@@ -110,14 +110,12 @@ def config_paths(tree: Mapping[str, Any]) -> list[tuple[str, ...]]:
     return paths
 
 
-def configured(tree: Mapping[str, Any], env_raw: bytes, env: Mapping[str, str]) -> list[str]:
+def configured(tree: Tree, env_raw: bytes, env: Mapping[str, str]) -> list[str]:
     """The platforms a home has any channel setting for (what a channel-less clone leaves behind)."""
     active = running(tree, env)
     found = {p for k in env_keys(env_raw) if (p := platform_of(k, active)) not in (None, GATEWAY)}
     for path in config_paths(tree):
-        node: Any = tree
-        for part in path:
-            node = node[part]
+        node = tree.get(path[0]) if len(path) == 1 else _section(tree, path[0]).get(path[1])
         if path[-1] == "platforms" and isinstance(node, dict):
             found.update(str(k) for k in node)
         elif path[-1] in PLATFORMS:
@@ -133,3 +131,9 @@ def state_entries(home: Path) -> list[Path]:
         return sorted(e for e in home.iterdir() if e.name in _STATE or e.name.startswith(prefixes))
     except OSError:
         return []
+
+
+def _section(tree: Tree, key: str) -> Tree:
+    """The mapping under *key*, or an empty one when it is absent or not a mapping."""
+    node = tree.get(key)
+    return node if isinstance(node, dict) else {}
