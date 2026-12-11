@@ -32,7 +32,7 @@ def status(ctx: Context) -> int:
     settings = MemorySettings.parse(config.data)
     toolsets = platform_toolsets(Table.load(), config.data, "cli", include_default_mcp=False)
     tool = "memory" in toolsets and (settings.memory_enabled or settings.user_profile_enabled)
-    return show(settings, tool, _plugins(ctx), print)
+    return show(settings, tool, _plugins(ctx), lambda name: _install_hint(ctx, name), print)
 
 
 def setup(ctx: Context) -> int:

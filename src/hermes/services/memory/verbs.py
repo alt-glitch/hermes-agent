@@ -24,8 +24,15 @@ def _mark(enabled: bool) -> str:
     return "enabled ✓" if enabled else "disabled ✗"
 
 
-def status(settings: MemorySettings, memory_tool: bool, plugins: list[ProviderPlugin], say: Say) -> int:
-    """The built-in switches, the provider and its settings, and the provider plugins found."""
+def status(
+    settings: MemorySettings,
+    memory_tool: bool,
+    plugins: list[ProviderPlugin],
+    install_hint: Callable[[str], str | None],
+    say: Say,
+) -> int:
+    """The built-in switches, the provider and its settings, and the provider plugins found. A provider that is not
+    installed reads as in `main` (and how to install it); one that is installed says this build does not load it."""
     say("\nMemory status\n" + "─" * 40)
     say("  Built-in (MEMORY.md / USER.md):")
     say(f"    Memory injection:   {_mark(settings.memory_enabled)}")
@@ -37,8 +44,17 @@ def status(settings: MemorySettings, memory_tool: bool, plugins: list[ProviderPl
             say(f"\n  {settings.provider} config:")
             for key, value in settings.shown_settings:
                 say(f"    {key}: {value}")
-        say("\n  Plugin:    not available in this build ✗")
-        say(NOT_LOADED)
+        if any(p.name == settings.provider for p in plugins):
+            say("\n  Plugin:    not available in this build ✗")
+            say(NOT_LOADED)
+        else:
+            say("\n  Plugin:    NOT installed ✗")
+            hint = install_hint(settings.provider)
+            say(
+                f"  Install it with: {hint}"
+                if hint
+                else f"  Install the '{settings.provider}' memory plugin to ~/.hermes/plugins/"
+            )
     if plugins:
         say("\n  Installed plugins:")
         for plugin in plugins:
