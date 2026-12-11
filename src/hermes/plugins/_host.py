@@ -1,0 +1,174 @@
+"""`Plugins`: one profile's plugins in this process.
+
+`Plugins.open` reads what is on disk and in `config.yaml` (manifests, install records, the on/off
+lists) and imports nothing. Each enabled plugin gets an `Activation`, loaded the first time one of its
+handlers is called. Surfaces ask for contributions (`tool_specs`, `prompt_sections`, `hooks`, ...) from
+the binding modules, which turn declarations into rows of Hermes' own registries.
+"""
+
+from __future__ import annotations
+
+import enum
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from hermes.plugins import _discover, _records
+from hermes.plugins._discover import Found, Origin
+from hermes.plugins._records import Record
+
+if TYPE_CHECKING:
+    from hermes_plugin import Manifest
+
+    from hermes.core.config.store import ConfigStore
+    from hermes.core.home import Home
+    from hermes.plugins._handle import Complete, Emit
+    from hermes.plugins._load import Activation
+
+
+class State(enum.StrEnum):
+    ENABLED = "enabled"
+    DISABLED = "not enabled"
+    INVALID = "invalid"
+    PREVIOUS_API = "previous API"
+    NEWER_API = "needs newer Hermes"
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """A discovered plugin and what Hermes makes of it. `problems` says why it is not usable (or what it
+    declares that cannot be offered)."""
+
+    id: str
+    path: Path
+    origin: Origin
+    manifest: Manifest | None
+    state: State
+    problems: tuple[str, ...]
+    record: Record | None
+
+    @property
+    def usable(self) -> bool:
+        return self.state is State.ENABLED and self.manifest is not None
+
+
+@dataclass(frozen=True, slots=True)
+class Lists:
+    """`plugins.enabled` and `plugins.disabled` as the user wrote them; disabled wins (`main`'s rule)."""
+
+    enabled: tuple[str, ...]
+    disabled: tuple[str, ...]
+
+    @classmethod
+    def read(cls, user: Mapping[str, Any]) -> Lists:
+        section = user.get("plugins")
+        section = section if isinstance(section, dict) else {}
+        return cls(_names(section.get("enabled")), _names(section.get("disabled")))
+
+    def on(self, plugin_id: str) -> bool:
+        return plugin_id in self.enabled and plugin_id not in self.disabled
+
+
+def _names(raw: Any) -> tuple[str, ...]:
+    return tuple(v for v in raw if isinstance(v, str)) if isinstance(raw, list) else ()
+
+
+def state_of(found: Found, lists: Lists) -> tuple[State, tuple[str, ...]]:
+    from hermes_plugin import API_VERSION
+
+    if found.previous_api:
+        return State.PREVIOUS_API, found.problems
+    if found.manifest is None or found.problems:
+        return State.INVALID, found.problems
+    if not API_VERSION.loads(found.manifest.api):
+        return State.NEWER_API, (f"needs plugin API {found.manifest.api}; this Hermes offers {API_VERSION}: "
+                                 "update Hermes",)
+    return (State.ENABLED if lists.on(found.id) else State.DISABLED), ()
+
+
+class Plugins:
+    def __init__(self, home: Home, environ: Mapping[str, str], entries: tuple[Entry, ...], store: ConfigStore,
+                 *, emit: Emit | None = None, complete: Complete | None = None, load_timeout: float = 10.0,
+                 hook_timeout: float = 30.0) -> None:
+        self.home, self.environ, self.entries, self.store = home, environ, entries, store
+        self.emit, self.complete = emit, complete
+        self.load_timeout, self.hook_timeout = load_timeout, hook_timeout
+        self._activations: dict[str, Activation] = {}
+
+    @classmethod
+    def open(cls, home: Home, environ: Mapping[str, str] | None = None, *, cwd: Path | None = None,
+             emit: Emit | None = None, complete: Complete | None = None) -> Plugins:
+        from hermes.core.config.store import ConfigStore
+
+        environ = dict(os.environ if environ is None else environ)
+        store = ConfigStore(home.path)
+        user = store.user()
+        lists = Lists.read(user)
+        records = _records.read(_discover.plugins_root(home))
+        entries = []
+        for found in _discover.scan(home, environ, cwd):
+            state, problems = state_of(found, lists)
+            entries.append(Entry(found.id, found.path, found.origin, found.manifest, state, problems,
+                                 records.get(found.id)))
+        section = user.get("plugins")
+        section = section if isinstance(section, dict) else {}
+        return cls(home, environ, tuple(entries), store, emit=emit, complete=complete,
+                   load_timeout=_seconds(section.get("load_timeout_seconds"), 10.0),
+                   hook_timeout=_seconds(section.get("hook_callback_timeout"), 30.0))
+
+    @cached_property
+    def enabled(self) -> tuple[Entry, ...]:
+        return tuple(e for e in self.entries if e.usable)
+
+    def entry(self, plugin_id: str) -> Entry | None:
+        return next((e for e in self.entries if e.id == plugin_id), None)
+
+    def activation(self, plugin_id: str) -> Activation:
+        """The plugin's activation in this process (made on first ask; loaded on first use)."""
+        from hermes.plugins._handle import PluginHandle
+        from hermes.plugins._load import Activation
+
+        if plugin_id not in self._activations:
+            entry = self.entry(plugin_id)
+            if entry is None or entry.manifest is None or not entry.usable:
+                raise KeyError(plugin_id)
+            handle = PluginHandle(self.home, entry.manifest, entry.path, self.environ, user_config=self.store.user,
+                                  dotenv=self._dotenv, emit=self.emit, complete=self.complete)
+            self._activations[plugin_id] = Activation(handle, load_timeout=self.load_timeout)
+        return self._activations[plugin_id]
+
+    def _dotenv(self) -> Mapping[str, str]:
+        return self.store.env().raw
+
+    def call(self, plugin_id: str, ref: Any, *args: Any, deadline: float | None = None) -> Any:
+        """Call the plugin code *ref* names through the one boundary: the value, or `Failed`."""
+        from hermes.plugins._call import Failed, call
+        from hermes.plugins._load import Unavailable
+
+        activation = self.activation(plugin_id)
+        try:
+            fn = activation.resolve(ref)
+        except Unavailable as missing:
+            return Failed(f"{missing.stage}: {missing.reason}")
+        return call(fn, *args, deadline=deadline, stuck=activation.stuck, name=f"{plugin_id}:{ref}")
+
+    def close(self) -> None:
+        for activation in reversed(list(self._activations.values())):
+            activation.close()
+
+    def each_enabled(self, pick: Callable[[Manifest], tuple[Any, ...]]) -> list[tuple[Entry, Any]]:
+        """(entry, item) for every item *pick* finds in an enabled plugin's manifest, in plugin order."""
+        out = []
+        for entry in self.enabled:
+            assert entry.manifest is not None
+            out.extend((entry, item) for item in pick(entry.manifest))
+        return out
+
+
+def _seconds(raw: Any, default: float) -> float:
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and 0 <= raw <= 600:
+        return float(raw)
+    return default
