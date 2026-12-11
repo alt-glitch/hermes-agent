@@ -53,9 +53,12 @@ class Verdict:
 
 @dataclass(frozen=True)
 class Proofs:
-    """Tests a surface module maps to its rows mechanically: row id to test ids (`path` or `path::name`)."""
+    """Tests a surface module maps to its rows mechanically: row id to test ids (`path`, `path::name` or
+    `path::name[param]`). `failing`: rows a test itself declares as not yet equal to `main` (a pending list
+    the test asserts still differs), with that test as the evidence."""
 
     by_id: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    failing: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 def no_proofs(repo: Path, rows: Sequence[Row]) -> Proofs:
@@ -101,6 +104,12 @@ def read_tsv(path: Path) -> list[tuple[Row, dict[str, str]]]:
             (Row(*(rec[c] for c in COLUMNS)), {k: v for k, v in rec.items() if k not in COLUMNS and v})
             for rec in reader
         ]
+
+
+def main_ids(repo: Path, surface: str) -> frozenset[str]:
+    """The ids of `main`'s committed inventory for `surface` (empty before the first `--refresh-main`)."""
+    path = repo / "contracts/parity/main" / f"{surface}.tsv"
+    return frozenset(row.id for row, _extra in read_tsv(path)) if path.is_file() else frozenset()
 
 
 def _one_line(text: str) -> str:
