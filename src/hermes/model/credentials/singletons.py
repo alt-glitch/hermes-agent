@@ -216,9 +216,15 @@ def claude_code_path(sources: Sources) -> Path | None:
 
 
 def claude_code_login(sources: Sources) -> Mapping[str, Any] | None:
-    """Claude Code's OAuth record (`claudeAiOauth`), when external logins are adopted."""
-    path = claude_code_path(sources)
-    data = read_file_json(path) if path and sources.adopt_external else None
+    """Claude Code's OAuth record (`claudeAiOauth`), when external logins are adopted: from its file, or
+    from the macOS Keychain item when that is the fresher copy."""
+    if not sources.adopt_external or sources.user_home is None:
+        return None
+    from hermes.model.credentials.login.anthropic import claude_code_document
+    from hermes.model.credentials.oauth import Places
+
+    data = claude_code_document(Places(sources.home or sources.user_home, sources.user_home, dict(sources.environ),
+                                       sources.keychain))
     record = data.get("claudeAiOauth") if data else None
     return record if isinstance(record, Mapping) and record.get("accessToken") else None
 

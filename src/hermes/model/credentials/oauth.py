@@ -33,7 +33,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import urlencode
 
 from hermes.core.fs import MISSING, Corrupt, FileLock, read_json, write_secret
@@ -47,6 +47,9 @@ from hermes.model.credentials.store import (
     iso_now,
     pool_rows,
 )
+
+if TYPE_CHECKING:
+    from hermes.model.credentials.keychain import Keychain
 
 INTENT = "refresh_intent"
 AUTH_ERROR = "last_auth_error"
@@ -177,6 +180,7 @@ class Places:
     home: Path
     user_home: Path
     environ: Mapping[str, str] = field(default_factory=dict)
+    keychain: Keychain | None = None   # on macOS, where other programs keep logins
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +194,12 @@ class FileSite:
     owned: bool = False
     indent: int = 2
     sort_keys: bool = False
+    # Where the login may also live (the macOS Keychain): `load` reads the document in place of the file,
+    # `guard` says why a refresh must not spend this refresh token (its other copy cannot be updated),
+    # `mirror` writes the rotated pair to that copy after the file.
+    load: Callable[[Places], dict[str, Any] | None] | None = None
+    guard: Callable[[Places, str], str] | None = None
+    mirror: Callable[[Places, Tokens, str, float], None] | None = None
 
 
 Build = Callable[["RefreshSpec", Mapping[str, Any], str, str, float, Post], tuple[TokenRequest, ...]]
@@ -221,6 +231,9 @@ class RefreshSpec:
     defaults: Mapping[str, Any] = field(default_factory=dict)  # fields a refreshed login gains when missing
     mirror_keys: tuple[str, ...] = ()  # fields beside the pair the mirror rows carry too
     after: Callable[[str, Mapping[str, Any], Places, float], None] | None = None   # "commit" | "dead"
+    # A plugin's own refresh (no token endpoint of ours): called with the grant's record in place of the
+    # POST, under the same lock and intent record; it must not raise (a refusal is a `Refused`).
+    exchange: Callable[[Mapping[str, Any]], Tokens | Refused] | None = None
 
     def requests(self, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: float,
                  post: Post) -> tuple[TokenRequest, ...]:
@@ -317,7 +330,7 @@ def read_grant(document: Mapping[str, Any], ref: GrantRef, spec: RefreshSpec, pl
     site = site_of(spec, home, ref)
     if site is not None:
         path = site.locate(places) if places else None
-        data = read_file(path)
+        data = site.load(places) if site.load and places else read_file(path)
         access, refresh_token, expires = site.read(data) if data is not None else ("", "", None)
     else:
         pair = _pair(home, ref, spec)
@@ -445,7 +458,18 @@ def urllib_post(request: TokenRequest) -> TokenReply:
 
 
 def default_places(store: AuthStore) -> Places:
-    return Places(store.path.parent, Path(os.environ.get("HOME") or Path.home()), dict(os.environ))
+    return Places(store.path.parent, Path(os.environ.get("HOME") or Path.home()), dict(os.environ), system_keychain())
+
+
+def system_keychain() -> Keychain | None:
+    """The login Keychain on macOS (through `security`), else None."""
+    import sys
+
+    if sys.platform != "darwin":
+        return None
+    from hermes.model.credentials.keychain import Keychain
+
+    return Keychain()
 
 
 def _lock_path(path: Path) -> Path:
@@ -456,12 +480,13 @@ def _lock_path(path: Path) -> Path:
 
 def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force: bool = False,
             failed_access_token: str = "", clock: Callable[[], float] = time.time, timeout: float = 20.0,
-            user_agent: str = "hermes-cli", places: Places | None = None) -> Grant:
+            user_agent: str = "hermes-cli", places: Places | None = None, spec: RefreshSpec | None = None) -> Grant:
     """A live grant for *ref*: the stored one when it is fresh (or a peer already replaced the
     *failed_access_token* a request was refused with), else a refreshed one. Raises
     `SignInRequired` or `RefreshUnavailable`. Waits for a peer's refresh rather than racing it.
-    *places*: where file grants live (default: this store's home and the account's)."""
-    spec = specs().get(ref.provider)
+    *places*: where file grants live (default: this store's home and the account's). *spec*: a
+    plugin provider's (the built-in table's otherwise)."""
+    spec = spec or specs().get(ref.provider)
     if spec is None:
         raise SignInRequired(ref, "unsupported", f"{ref.provider} sign-ins are not refreshed by this build")
     places = places or default_places(store)
@@ -473,10 +498,12 @@ def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force:
             # now, after the profile's), so the rotated pair lands where every profile reads it.
             return refresh(holder, ref, post, force=force, failed_access_token=failed_access_token, clock=clock,
                            timeout=timeout, user_agent=user_agent,
-                           places=dataclasses.replace(places, home=holder.path.parent))
+                           places=dataclasses.replace(places, home=holder.path.parent), spec=spec)
         site = store.transact(lambda document: site_of(spec, _home(document, ref), ref))
         path = site.locate(places) if site else None
         if path is not None:
+            # A login only the Keychain holds has no folder yet; the refresh writes the file there anyway.
+            path.parent.mkdir(parents=True, exist_ok=True)
             held_locks.enter_context(FileLock(_lock_path(path), timeout=timeout + LOCK_TIMEOUT))
         return _refresh_locked(store, ref, spec, post, force, failed_access_token, clock, timeout, user_agent,
                                places, site, path)
@@ -497,15 +524,19 @@ def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Po
     if state is GrantState.LIVE and not force and held.access_token != failed:
         return held  # fresh, or a peer replaced the token the request was refused with
     try:
-        requests = spec.requests(home, held.refresh_token, user_agent, timeout, post)
+        requests = () if spec.exchange else spec.requests(home, held.refresh_token, user_agent, timeout, post)
     except (OSError, ValueError) as error:
         raise RefreshUnavailable(ref, "unreachable", f"The token endpoint could not be found: {error}") from error
+    if site is not None and site.guard is not None and (why := site.guard(places, held.refresh_token)):
+        raise RefreshUnavailable(ref, "refresh_blocked", why)
     store.transact(lambda document: _write_intent(document, ref, held.refresh_token, now), now=now)
-    outcome = _send(store, ref, spec, post, requests, now)
+    outcome = spec.exchange(home) if spec.exchange else _send(store, ref, spec, post, requests, now)
     now = clock()
     if isinstance(outcome, Tokens):
         if site is not None and path is not None:
             _write_file(site, path, outcome, now)
+            if site.mirror is not None:
+                site.mirror(places, outcome, held.refresh_token, now)
         store.transact(lambda document: _commit(document, ref, spec, outcome, now), now=now)
         committed = store.transact(lambda document: read_grant(document, ref, spec, places))
         assert committed is not None

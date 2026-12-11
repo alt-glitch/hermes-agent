@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hermes.model.credentials.login._flow import Console, json_body, query_url, reply_json
+from hermes.model.credentials.login._flow import Console, Prompt, json_body, query_url, reply_json
 from hermes.model.credentials.oauth import (
     FileSite,
     Places,
@@ -29,6 +29,7 @@ from hermes.model.credentials.oauth import (
     TokenRequest,
     Tokens,
     form_request,
+    read_file,
 )
 
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
@@ -89,6 +90,7 @@ def sign_in(console: Console, post: Post) -> dict[str, Any] | None:
             console.say("  (Browser opened automatically)")
         except Exception:
             pass
+    console.show(Prompt(url=url))
     console.say("\nAfter authorizing, you'll see a code. Paste it below.\n")
     try:
         pasted = console.ask("Authorization code: ").strip()
@@ -236,7 +238,80 @@ def _hermes_write(data: dict[str, Any], tokens: Tokens, now: float) -> None:
     )
 
 
-CLAUDE_CODE = FileSite(locate=claude_code_path, read=_claude_read, write=_claude_write)
+def _valid(record: Mapping[str, Any], now: float) -> bool:
+    """`main`'s `is_claude_code_token_valid`: unexpired with a minute to spare; no expiry = a managed key."""
+    expires = record.get("expiresAt")
+    if isinstance(expires, int | float) and not isinstance(expires, bool) and expires > 0:
+        return now * 1000 < expires - 60_000
+    return bool(record.get("accessToken"))
+
+
+def claude_code_document(places: Places) -> dict[str, Any] | None:
+    """Claude Code's login as `main` reads it: the Keychain item's and the file's, the only unexpired one
+    when one is, else the later `expiresAt` (Claude Code refreshes one copy and not the other)."""
+    import time
+
+    from hermes.model.credentials.keychain import Unreadable
+
+    path = claude_code_path(places)
+    on_file = read_file(path) if path else None
+    try:
+        item = places.keychain.find() if places.keychain is not None else None
+    except Unreadable:
+        item = None
+    in_keychain = dict(item.payload) if item is not None else None
+    docs = [d for d in (in_keychain, on_file) if isinstance(d, dict) and isinstance(d.get("claudeAiOauth"), Mapping)
+            and d["claudeAiOauth"].get("accessToken")]
+    if len(docs) < 2:
+        return docs[0] if docs else on_file
+    now = time.time()
+    first, second = (d["claudeAiOauth"] for d in docs)
+    if _valid(first, now) != _valid(second, now):
+        return docs[0] if _valid(first, now) else docs[1]
+    return docs[0] if (first.get("expiresAt") or 0) >= (second.get("expiresAt") or 0) else docs[1]
+
+
+def _keychain_guard(places: Places, refresh_token: str) -> str:
+    """Why spending *refresh_token* would strand Claude Code (`main`'s `claude_code_keychain_blocks_refresh`)."""
+    from hermes.model.credentials.keychain import Unreadable, command_line
+
+    if places.keychain is None:
+        return ""
+    try:
+        item = places.keychain.find()
+    except Unreadable as error:
+        path = claude_code_path(places)
+        data = read_file(path) if path else None
+        record = data.get("claudeAiOauth") if data else None
+        held = isinstance(record, Mapping) and record.get("refreshToken") == refresh_token
+        return f"Claude Code's Keychain item could not be read ({error}); refreshing would strand it." if held else ""
+    record = item.payload.get("claudeAiOauth") if item else None
+    if item is None or not (isinstance(record, Mapping) and record.get("refreshToken") == refresh_token):
+        return ""
+    long = len(command_line(item.account, item.payload).encode("utf-8")) + 512 > 4096
+    return "Claude Code's Keychain item is too large to update in place; refreshing would strand it." if long else ""
+
+
+def _keychain_mirror(places: Places, tokens: Tokens, spent: str, now: float) -> None:
+    """Put the rotated pair into the Keychain item that held the spent one, keeping its metadata."""
+    from hermes.model.credentials.keychain import Unreadable
+
+    if places.keychain is None:
+        return
+    try:
+        item = places.keychain.find()
+        record = item.payload.get("claudeAiOauth") if item else None
+        if item is None or not (isinstance(record, Mapping) and record.get("refreshToken") == spent):
+            return
+        payload = dict(item.payload)
+        _claude_write(payload, tokens, now)
+        places.keychain.update(item, payload)
+    except Unreadable:
+        return  # the file holds the rotated pair; Claude Code re-reads it there
+
+
+CLAUDE_CODE = FileSite(locate=claude_code_path, read=_claude_read, write=_claude_write, load=claude_code_document,
+                       guard=_keychain_guard, mirror=_keychain_mirror)
 HERMES_PKCE = FileSite(
     locate=lambda places: places.home / ".anthropic_oauth.json", read=_hermes_read, write=_hermes_write, owned=True
 )

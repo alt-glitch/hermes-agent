@@ -120,6 +120,7 @@ def sign_in(console: Console, post: Post, *, timeout: float, open_browser: bool,
         str(data["user_code"]),
         open_browser=open_browser and not console.remote and console.graphical,
         swallow=True,
+        expires_in=float(data.get("expires_in") or 0) or None,
     )
     console.say(f"Waiting for approval (polling every {max(1, interval)}s)...")
     payload = poll_device(
