@@ -27,6 +27,7 @@ from hermes.gateway._feed import Feed, Retarget, Say
 from hermes.gateway._ledger import Ledger
 from hermes.gateway._media import Transcriber
 from hermes.gateway._routing import Route, Router
+from hermes.gateway._supervise import Link
 from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, ReplyTarget, Sender
@@ -81,6 +82,7 @@ class Platform:
     lock_env: str | None = None
     reactions: tuple[str, str, str] | None = None   # (working, done, failed), when this platform shows them
     thread_follows: bool = False   # an unaddressed reply in a thread with a conversation is addressed
+    link: Link = field(default_factory=Link)   # the connection as the supervisor knows it
 
 
 @dataclass(slots=True)

@@ -1,11 +1,20 @@
-"""Keeping one adapter connected: the one reconnect loop and the one bot-token lock.
+"""Keeping one adapter connected: the one reconnect loop, the link state and the one bot-token lock.
 
 `supervise` takes the token lock (`hermes.core.proc` `Lease`: a kernel lock on a file that is never
 unlinked, so a dead holder frees it at once and two live processes can never both hold it, GD-13,
 `formal/gateway_delivery/TokenLockNew.tla`), connects, publishes the command menu and listens.
-A lost connection reconnects after a backoff that doubles from `FIRST_WAIT` to `MAX_WAIT` and
-resets once a connection lasted `STABLE`. `Fatal` (a rejected token, a missing package, the token
-held by another live gateway) leaves the platform down and says why in the log.
+A lost connection reconnects after a backoff (`Backoff`): it doubles from `first` to `ceiling`,
+each wait spread by `jitter` so twenty platforms that fail together do not retry together, and it
+starts again from `first` once a connection lasted `stable`. Every duration is on the loop's clock
+(monotonic), so a jump of the wall clock neither stalls nor hurries a retry. `Fatal` (a rejected
+token, a missing package, the token held by another live gateway) leaves the platform down and
+says why.
+
+The supervisor keeps the adapter's `Link`, what the rest of the gateway knows of the connection:
+its `LinkState` and why, and a generation that grows with every connection. A write lane reads it
+to tell a refusal caused by an outage (held until the link is back) from one the platform made.
+The log gets one line when the state changes (connected, retrying and why, reconnected, down for
+good), not one per retry (Home Assistant's update coordinator logs the same way).
 
 The lock lives per OS user, shared by every profile and every Hermes home:
 `$HERMES_GATEWAY_LOCK_DIR`, else `$XDG_STATE_HOME/hermes/gateway-locks`, else
@@ -19,10 +28,12 @@ nothing (a webhook listens on a port, which the OS already gives one holder).
 from __future__ import annotations
 
 import asyncio
+import enum
 import hashlib
 import logging
-import time
+import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.proc import Lease, acquire
@@ -31,9 +42,83 @@ from hermes.gateway.types import Identity
 
 log = logging.getLogger("hermes.gateway.supervise")
 
-FIRST_WAIT = 1.0
-MAX_WAIT = 60.0
-STABLE = 120.0
+
+@dataclass(frozen=True, slots=True)
+class Backoff:
+    """How long to wait before reconnecting, in seconds of the loop's clock."""
+
+    first: float = 1.0
+    ceiling: float = 60.0
+    stable: float = 120.0    # a connection that lasted this long starts the next backoff from `first`
+    jitter: float = 0.1      # each wait is spread by this fraction either way
+
+    def spread(self, wait: float, draw: float) -> float:
+        """*wait* moved by up to `jitter` of itself; *draw* in [0, 1)."""
+        return wait * (1 + self.jitter * (2 * draw - 1))
+
+
+BACKOFF = Backoff()
+
+
+class LinkState(enum.StrEnum):
+    """`gateway_state.json`'s platform states (`main`'s `platform_state`)."""
+
+    CONNECTING = "connecting"
+    CONNECTED = "connected"
+    RETRYING = "retrying"
+    FATAL = "fatal"
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformState:
+    """What `gateway_state.json` says of one platform: its state, and why while `retrying` (the
+    last error) or `fatal` (why it stays down)."""
+
+    state: LinkState
+    why: str | None = None
+
+    @property
+    def down(self) -> bool:
+        return self.state is LinkState.FATAL
+
+
+class Link:
+    """One adapter's connection as the gateway knows it (written by `supervise` only)."""
+
+    def __init__(self, *, up: bool = False) -> None:
+        self.state = LinkState.CONNECTED if up else LinkState.CONNECTING
+        self.reason: str | None = None
+        self.generation = 0
+        self._changed = asyncio.Event()
+
+    @property
+    def up(self) -> bool:
+        return self.state is LinkState.CONNECTED
+
+    def lost(self, generation: int) -> bool:
+        """The connection is down now, or dropped since *generation* (and maybe came back)."""
+        return not self.up or self.generation != generation
+
+    def change(self, state: LinkState, reason: str | None = None) -> None:
+        if state is LinkState.CONNECTED and self.state is not LinkState.CONNECTED:
+            self.generation += 1
+        self.state, self.reason = state, reason
+        self._changed.set()
+        self._changed = asyncio.Event()
+
+    async def wait_up(self, timeout: float) -> bool:
+        """Until the link is up (True), down for good or *timeout* seconds pass (False)."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while not self.up:
+            remaining = deadline - loop.time()
+            if self.state is LinkState.FATAL or remaining <= 0:
+                return False
+            try:
+                await asyncio.wait_for(self._changed.wait(), remaining)
+            except TimeoutError:
+                return False
+        return True
 
 
 def lock_dir(environ: Mapping[str, str]) -> Path:
@@ -55,44 +140,75 @@ def take_token(directory: Path, platform: str, token: str, what: str = "bot toke
                 "or give this profile its own bot")
 
 
+def why(error: BaseException) -> str:
+    """One line naming what failed (an exception's text alone can be empty)."""
+    text = str(error).strip()
+    return text.splitlines()[0] if text else type(error).__name__
+
+
 async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: str | None, locks: Path,
                     commands: Sequence[Command], connected: Callable[[Identity], None],
                     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-                    lock: str = "token") -> str | None:
+                    lock: str = "token", link: Link | None = None, backoff: Backoff = BACKOFF,
+                    draw: Callable[[], float] = random.random,
+                    changed: Callable[[LinkState, str | None], None] = lambda _state, _reason: None) -> str | None:
     """Run *adapter* until it is closed (returns None) or fails for good (returns why). *lock*:
     `token` (hold *token*'s lock before connecting), `identity` (hold the lock of the identity
-    `connect` finds before listening) or `none`."""
+    `connect` finds before listening) or `none`. *link* is kept current; *changed* hears each
+    change of its state."""
+    link = link if link is not None else Link()
     lease: Lease | None = None
-    wait = FIRST_WAIT
+
+    def move(state: LinkState, reason: str | None = None) -> None:
+        if state is not link.state or reason != link.reason:
+            link.change(state, reason)
+            changed(state, reason)
+
+    move(LinkState.CONNECTING)
+    loop = asyncio.get_running_loop()
+    wait, failures, began = backoff.first, 0, loop.time()
     try:
         if token and lock == "token":
             lease = await asyncio.to_thread(take_token, locks, name, token)
         while True:
-            began = time.monotonic()
+            up_at: float | None = None
             try:
                 identity = await adapter.connect()
                 if lock == "identity" and lease is None:
                     lease = await asyncio.to_thread(take_token, locks, name, f"identity:{identity.id}", "bot")
                 connected(identity)
-                log.info("%s connected as %s", name, identity.name or identity.id)
+                up_at = loop.time()
+                if failures:
+                    log.info("%s reconnected as %s after %d failed attempt(s), %.0f s down", name,
+                             identity.name or identity.id, failures, up_at - began)
+                else:
+                    log.info("%s connected as %s", name, identity.name or identity.id)
+                failures = 0
+                move(LinkState.CONNECTED)
                 try:
                     await adapter.register(commands)
                 except Exception:
                     log.warning("%s: could not publish the command menu", name, exc_info=True)
                 await adapter.listen(sink)
                 return None
-            except Fatal:
-                raise
-            except asyncio.CancelledError:
+            except (Fatal, asyncio.CancelledError):
                 raise
             except Exception as error:
-                if time.monotonic() - began > STABLE:
-                    wait = FIRST_WAIT
-                log.warning("%s disconnected (%s); reconnecting in %.0f s", name, error, wait)
-                await sleep(wait)
-                wait = min(wait * 2, MAX_WAIT)
+                if up_at is not None and loop.time() - up_at >= backoff.stable:
+                    wait = backoff.first
+                pause = backoff.spread(wait, draw())
+                if failures == 0:
+                    began = loop.time()
+                    log.warning("%s disconnected (%s); reconnecting in %.0f s", name, why(error), pause)
+                else:
+                    log.debug("%s: attempt %d failed (%s); next in %.1f s", name, failures + 1, why(error), pause)
+                failures += 1
+                move(LinkState.RETRYING, why(error))
+                await sleep(pause)
+                wait = min(wait * 2, backoff.ceiling)
     except Fatal as fatal:
         log.error("%s stays down: %s", name, fatal)
+        move(LinkState.FATAL, str(fatal))
         return str(fatal)
     finally:
         if lease is not None:
