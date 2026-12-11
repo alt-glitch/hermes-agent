@@ -1,0 +1,9 @@
+surface	id	label	where
+terminal-backends	daytona	Daytona cloud execution environment.	terminal_backends/backends.py:287
+terminal-backends	device	The ``device`` terminal backend: commands run on the user's own computer through the Desktop app.	terminal_backends/backends.py:288
+terminal-backends	docker	Docker execution environment for sandboxed command execution.	terminal_backends/backends.py:286
+terminal-backends	local	Local execution environment — spawn-per-call with session snapshot.	terminal_backends/backends.py:286
+terminal-backends	modal	Modal cloud execution environment using the native Modal SDK directly	terminal_backends/backends.py:286
+terminal-backends	singularity	Singularity/Apptainer terminal backend (left core: an installable plugin)	hermes_cli/left_core_migration/rows.py:200
+terminal-backends	ssh	SSH remote execution environment with ControlMaster connection persistence.	terminal_backends/backends.py:288
+terminal-backends	vercel_sandbox	Vercel Sandbox execution environment.	terminal_backends/backends.py:287

@@ -1,0 +1,31 @@
+{
+  "name": "hermes-desktop-transcript-bench",
+  "private": true,
+  "type": "module",
+  "description": "F4: main's transcript stack against t3code's techniques, same data, same look.",
+  "dependencies": {
+    "@legendapp/list": "3.9.0",
+    "@streamdown/code": "1.1.1",
+    "@streamdown/math": "1.0.3",
+    "@tailwindcss/typography": "0.5.20",
+    "@tailwindcss/vite": "4.3.3",
+    "@tanstack/react-virtual": "3.14.14",
+    "@vitejs/plugin-react": "6.0.3",
+    "hast-util-to-jsx-runtime": "2.3.6",
+    "katex": "0.19.0",
+    "playwright-core": "1.65.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "rehype-katex": "7.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0",
+    "remark-parse": "11.0.0",
+    "remark-rehype": "11.1.2",
+    "shiki": "4.5.0",
+    "streamdown": "2.7.0",
+    "tailwindcss": "4.3.3",
+    "unified": "11.0.5",
+    "use-stick-to-bottom": "1.1.6",
+    "vite": "8.3.4"
+  }
+}

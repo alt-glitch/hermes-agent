@@ -5,11 +5,10 @@
 
 import type { Session } from '@hermes/wire'
 import { IconSearch } from '@tabler/icons-react'
-import { useEffect, useReducer, useState } from 'react'
+import { useState } from 'react'
 
 import { useCommands } from '../../commands/commands'
 import { useServices } from '../../app/services'
-import type { ResourceState } from '../../core/latest'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { useOpenSession, useRowLive } from '../../sessions/open'
@@ -17,6 +16,7 @@ import { useListed } from '../../sessions/listed'
 import { showsState } from '../../sessions/view'
 import { FilterMenu } from '../../menus/filter-menu'
 import { useSessionSearch } from '../../sessions/search'
+import { useEveryProfileSessions } from '../../sessions/every-profile'
 import { sessionTitle } from '../../sessions/title'
 import type { Translator } from '../../i18n/load'
 import { groupByRecency, weekStart, type Bucket } from '../../sessions/date-groups'
@@ -24,9 +24,6 @@ import { SessionMenu } from '../../menus/session-menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './sidebar.css'
-
-const rows = (state: ResourceState<{ readonly sessions: readonly Session[] }>): readonly Session[] =>
-  state.value?.sessions ?? NONE
 
 const BUCKET_KEYS = {
   today: 'sidebar.dateDivider.today',
@@ -104,20 +101,11 @@ const SessionRow = ({
   )
 }
 
-/** Every profile's sessions, re-read when any list changes. */
-const useAllSessions = (profiles: readonly string[]): readonly Session[] => {
-  const services = useServices()
-  const [, changed] = useReducer((n: number) => n + 1, 0)
-  const key = profiles.join('\n')
-  useEffect(() => {
-    const stops = key.split('\n').map(profile => services.sessions(profile).state.subscribe(changed))
-    changed()
-    return () => stops.forEach(stop => stop())
-  }, [key, services])
-  return profiles
-    .flatMap(profile => rows(services.sessions(profile).state.get()))
+/** Every profile's sessions, the most recently active first. */
+const useAllSessions = (profiles: readonly string[]): readonly Session[] =>
+  useEveryProfileSessions(profiles)
+    .map(({ session }) => session)
     .toSorted((a, b) => b.last_active_at - a.last_active_at)
-}
 
 /** A search's rows in one "Results" section, in the order the search gave them. */
 const Results = ({

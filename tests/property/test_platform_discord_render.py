@@ -18,6 +18,7 @@ from pathlib import Path
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from hermes.core.secret import Secret
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.platforms.discord import DiscordAdapter
 from hermes.gateway.platforms.discord.chats import Chats, Joined
@@ -69,8 +70,8 @@ def _fences(text: str) -> int:
 
 
 def _adapter(tmp: Path) -> DiscordAdapter:
-    rest = Rest("token", "http://127.0.0.1:9")
-    return DiscordAdapter(rest, Socket("token", 0), Chats(rest), Joined(tmp / "threads.json"), Policy())
+    rest = Rest(Secret("token"), "http://127.0.0.1:9")
+    return DiscordAdapter(rest, Socket(Secret("token"), 0), Chats(rest), Joined(tmp / "threads.json"), Policy())
 
 
 @settings(max_examples=1500, deadline=None)

@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from email.message import Message
 from typing import Any
 
+from hermes.core.secret import Secret
+
 log = logging.getLogger("hermes.gateway.platforms.email")
 
 SMTP_TIMEOUT = 30
@@ -45,7 +47,7 @@ class Server:
 @dataclass(frozen=True, slots=True)
 class Account:
     address: str
-    password: str
+    password: Secret
     imap: Server
     smtp: Server
 
@@ -68,7 +70,7 @@ class Mailbox:
         try:
             if server.security == "starttls":
                 imap.starttls(ssl_context=server.context())
-            imap.login(self.account.address, self.account.password)
+            imap.login(self.account.address, self.account.password.reveal())
             self._identify(imap)
             imap.select("INBOX")
             yield imap
@@ -151,7 +153,7 @@ def smtp_session(account: Account) -> smtplib.SMTP:
     except OSError:
         smtp = _open(server, _IPv4SMTP, _IPv4SMTPSSL)
     try:
-        smtp.login(account.address, account.password)
+        smtp.login(account.address, account.password.reveal())
     except BaseException:
         smtp.close()
         raise
