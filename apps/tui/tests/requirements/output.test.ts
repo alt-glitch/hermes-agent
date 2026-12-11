@@ -5,7 +5,8 @@
  * about what a person sees, the screen too.
  */
 
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
+import { closeCores } from './cores'
 import { stacks, withProbe, type ProbeRun, type Stack } from './stacks'
 
 /** The last state of each DEC private mode the bytes set or reset (`CSI ? n h` / `CSI ? n l`). */
@@ -91,6 +92,8 @@ function row(id: string, what: string, body: () => Promise<void>): void {
   if (TODO.has(id)) test.todo(`${id} ${what}`)
   else test(`${id} ${what}`, body, 15_000)
 }
+
+afterAll(closeCores)
 
 describe.each(stacks())('output in $name', (stack: Stack) => {
   row('O01', 'every mode turned on is turned off at exit, mouse included (1e5ff4a577, d05497f812)', () =>

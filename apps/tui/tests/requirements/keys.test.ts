@@ -9,7 +9,8 @@
  * judged by the draft alone (a tmux limit, not an input one).
  */
 
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
+import { closeCores } from './cores'
 import { stacks, withProbe, type Stack } from './stacks'
 
 interface Row {
@@ -111,6 +112,8 @@ const ROWS: readonly Row[] = [
 
 /** Rows this tree's layer fails at this commit; each is fixed (and moved out of here) in `term/`. */
 const TODO = new Set<string>([])
+
+afterAll(closeCores)
 
 describe.each(stacks())('keys in $name', (stack: Stack) => {
   for (const row of ROWS) {

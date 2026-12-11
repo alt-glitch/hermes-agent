@@ -2,7 +2,7 @@
  * Terminal cores the requirement tests type into and read from: xterm.js headless (always),
  * Ghostty's core through `termctrl` (`HERMES_TERMCTRL`), WezTerm's mux server (`HERMES_WEZTERM`,
  * the `wezterm` binary; `wezterm-mux-server` beside it) and kitty under Xvfb (`HERMES_KITTY`, the
- * `kitty` binary; `xvfb-run` on PATH). Each runs one command in a pty of a given size.
+ * `kitty` binary; `Xvfb` on PATH). Each runs one command in a pty of a given size.
  *
  * xterm.js and Ghostty also hand over every byte the command wrote and how it ended; WezTerm and
  * kitty do not, so a stack on them puts a tap in front of the probe (`fronts.ts`).
@@ -213,6 +213,18 @@ function parseStatus(status: unknown): Exit | null {
   return { code: typeof code === 'number' ? code : null, signal: typeof signal === 'string' ? signal : null }
 }
 
+// ---- servers shared by every probe of a test process ---------------------------------------------
+
+/** WezTerm's mux server, Xvfb and kitty: started on first use, killed by `closeCores()`. */
+const servers: { readonly kill: () => void }[] = []
+
+/** Stop every server a core started (call from `afterAll`). */
+export function closeCores(): void {
+  for (const server of servers.splice(0)) server.kill()
+  WeztermMux.reset()
+  KittyServer.reset()
+}
+
 // ---- WezTerm's mux server (one per test process, a window per probe) -----------------------------
 
 class WeztermMux {
@@ -235,6 +247,10 @@ class WeztermMux {
     return WeztermMux.shared
   }
 
+  static reset(): void {
+    WeztermMux.shared = null
+  }
+
   private static async start(bin: string, size: Size): Promise<WeztermMux> {
     const mux = new WeztermMux(bin)
     writeFileSync(
@@ -253,7 +269,7 @@ class WeztermMux {
       stdout: 'ignore',
       stderr: 'ignore',
     })
-    process.once('exit', () => server.kill('SIGKILL'))
+    servers.push({ kill: () => server.kill('SIGKILL') })
     const until = Date.now() + 10_000
     while ((await mux.cli(['list'])).code !== 0) {
       if (Date.now() > until) throw new Error('wezterm-mux-server did not start')
@@ -311,10 +327,34 @@ class KittyServer {
     return KittyServer.shared
   }
 
+  static reset(): void {
+    KittyServer.shared = null
+  }
+
+  /** An X server of our own on the first display from :99 with no lock file (xvfb-run's way). */
+  private static async xvfb(): Promise<string> {
+    let n = 99
+    while (existsSync(`/tmp/.X${n}-lock`)) n++
+    const xvfb = Bun.spawn(['Xvfb', `:${n}`, '-screen', '0', '1600x1000x24', '-nolisten', 'tcp'], {
+      stdout: 'ignore',
+      stderr: 'ignore',
+    })
+    servers.push({ kill: () => xvfb.kill('SIGKILL') })
+    const until = Date.now() + 10_000
+    // The lock file, not the socket file: where /tmp/.X11-unix is not 1777 (WSL) Xvfb listens on
+    // the abstract socket only. kitty's own start-up wait covers the rest.
+    while (!existsSync(`/tmp/.X${n}-lock`)) {
+      if (Date.now() > until || xvfb.exitCode !== null) throw new Error('Xvfb did not start')
+      await Bun.sleep(50)
+    }
+    return `:${n}`
+  }
+
   private static async start(bin: string, size: Size): Promise<KittyServer> {
     const server = new KittyServer(bin)
     const env = {
       ...process.env,
+      DISPLAY: await KittyServer.xvfb(),
       HOME: server.dir,
       XDG_CONFIG_HOME: server.dir,
       XDG_CACHE_HOME: server.dir,
@@ -322,10 +362,6 @@ class KittyServer {
     }
     const proc = Bun.spawn(
       [
-        'xvfb-run',
-        '-a',
-        '-s',
-        '-screen 0 1600x1000x24',
         bin,
         '--config',
         'NONE',
@@ -349,7 +385,7 @@ class KittyServer {
       ],
       { env, stdout: 'ignore', stderr: 'ignore' },
     )
-    process.once('exit', () => proc.kill('SIGKILL'))
+    servers.push({ kill: () => proc.kill('SIGKILL') })
     const until = Date.now() + 20_000
     while ((await server.at(['ls'])).code !== 0) {
       if (Date.now() > until) throw new Error('kitty did not start under Xvfb')
@@ -407,7 +443,7 @@ export function availableCores(): CoreName[] {
   const cores: CoreName[] = ['xterm']
   if (binary(VARIABLES.ghostty) !== null) cores.push('ghostty')
   if (binary(VARIABLES.wezterm) !== null) cores.push('wezterm')
-  if (binary(VARIABLES.kitty) !== null && Bun.which('xvfb-run') !== null) cores.push('kitty')
+  if (binary(VARIABLES.kitty) !== null && Bun.which('Xvfb') !== null) cores.push('kitty')
   return cores
 }
 
