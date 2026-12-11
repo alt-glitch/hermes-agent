@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from hermes.core.fs import FileLock
-from hermes.services.update import EXIT_HELD, Run, Tree, check, update
+from hermes.services.update import EXIT_HELD, Run, Tree, check, hand_off, update
 
 _PM = """
 import pathlib, sys
@@ -180,3 +181,26 @@ def test_check_and_stable_channel(setup: tuple[Path, Path, Tree]) -> None:
     code, out = _update(tree, home, channel="stable")
     assert code == 0, out
     assert tree.head() == released  # v1.10.0 > v1.2.0, and never the unreleased tip
+
+
+def test_desktop_hand_off_waits_for_the_app_then_starts_it_again(setup: tuple[Path, Path, Tree]) -> None:
+    work, home, tree = setup
+    target = _commit(work, "ok", "second")
+    # The app is not this process's child (as in life: a zombie child would look alive to the wait).
+    app_pid = int(
+        subprocess.run(
+            ["sh", "-c", "sleep 0.5 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True, check=True
+        ).stdout
+    )
+    relaunched = home / "relaunched"
+    script = home / "app.sh"
+    script.write_text(f'#!/bin/sh\necho "$@" > {relaunched}\n')
+    script.chmod(0o755)
+    lines: list[str] = []
+    code = hand_off(_run(tree, home), app_pid, str(script), ("--after-update",), lines.append)
+    assert code == 0 and tree.head() == target, lines
+    for _ in range(100):
+        if relaunched.exists():
+            break
+        time.sleep(0.05)
+    assert relaunched.read_text().strip() == "--after-update"

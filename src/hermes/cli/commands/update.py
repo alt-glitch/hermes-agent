@@ -4,12 +4,14 @@ answers the metadata flags, refuses installs something else updates, and hands a
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.cli import install
+from hermes.core import fs
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -97,7 +99,13 @@ def main(ctx: Context) -> int:
         label=lambda: install.version(install.refresh(facts.root, home, environ))[0],
         argv=tuple(sys.argv[1:]),
     )
-    return service.update(run, _say)
+    if getattr(args, "desktop_handoff", False):
+        return service.hand_off(run, args.desktop_pid, args.relaunch, tuple(args.relaunch_arg or ()), _say)
+    code = service.update(run, _say)
+    if args.gateway:  # the chat's /update watches this file for the run's end (main's contract)
+        with contextlib.suppress(OSError):
+            fs.atomic_write(home.path / ".update_exit_code", str(code).encode())
+    return code
 
 
 def _say(line: str) -> None:
