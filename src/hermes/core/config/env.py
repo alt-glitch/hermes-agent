@@ -13,6 +13,7 @@ other byte of the file stays.
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Final
 
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Characters no .env value can hold: line breaks end the assignment (python-dotenv and
@@ -160,7 +161,7 @@ class EnvFile:
         line is appended. Earlier duplicates stay (later lines may expand them)."""
         if not NAME.fullmatch(name):
             raise ValueError(f"Invalid environment variable name: {name!r}")
-        line = f"{name}={quote(value)}"
+        line = f"{name}={quote(_clean(name, value))}"
         matches = [a for a in self._assignments if self._key(a.name) == self._key(name)]
         text = self.text
         if matches:
@@ -194,3 +195,15 @@ class EnvFile:
     def _replace(self, text: str) -> None:
         self.text = text
         self._assignments = _tokenize(text)
+
+
+_CREDENTIAL_SUFFIXES: Final = ("_API_KEY", "_TOKEN", "_SECRET", "_KEY")
+
+
+def _clean(name: str, value: str) -> str:
+    """What a write stores (`main` 0368a44b60): a credential loses every C0 control and DEL (a key
+    pasted with a NUL, a tab or a newline inside it); any other value loses only CR and LF."""
+    if name.upper().endswith(_CREDENTIAL_SUFFIXES):
+        return "".join(ch for ch in value if ord(ch) >= 32 and ord(ch) != 127)
+    return value.replace("\n", "").replace("\r", "")
+

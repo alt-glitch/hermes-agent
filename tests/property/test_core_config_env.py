@@ -64,8 +64,8 @@ def test_written_value_reads_back(text, name, value, env):
     last = next((a for a in reversed(doc.assignments) if a.name == name), None)
     doc.set(name, value)
     again = EnvFile(doc.text)
-    assert again.get(name) == value
-    assert again.resolve(env)[name] == value
+    assert again.get(name) == stored(name, value)
+    assert again.resolve(env)[name] == stored(name, value)
     assert {k: v for k, v in again.raw.items() if k != name} == {k: v for k, v in before.items() if k != name}
     if last is None:
         assert doc.text.startswith(text)
@@ -85,10 +85,36 @@ def test_delete_removes_only_that_name(text, name):
     assert again.raw == {k: v for k, v in before.items() if k != name}
 
 
-@given(names, st.sampled_from(["a\nb", "a\rb", "a\x00b", "a\x85b", "a b", "a b"]))
+CREDENTIAL = ("_API_KEY", "_TOKEN", "_SECRET", "_KEY")
+
+
+def stored(name: str, value: str) -> str:
+    """What a write keeps (main 0368a44b60): a credential's C0 controls and DEL go, any value's CR and LF go."""
+    if name.upper().endswith(CREDENTIAL):
+        return "".join(c for c in value if ord(c) >= 32 and ord(c) != 127)
+    return value.replace("\n", "").replace("\r", "")
+
+
+@given(names, st.sampled_from(["a\x00b", "a\x85b", "a\u2028b", "a\u2029b"]))
 def test_unwritable_values_are_refused(name, value):
+    if UNWRITABLE.search(stored(name, value)) is None:
+        return  # a credential's NUL is dropped, so nothing unwritable is left
     with pytest.raises(ValueError):
         EnvFile("").set(name, value)
+
+
+@given(st.sampled_from(["OPENAI_API_KEY", "GH_TOKEN", "X_SECRET", "SOME_KEY", "PLAIN", "HERMES_LANGUAGE"]),
+       st.text(st.characters(codec="ascii"), max_size=12))
+@example("OPENAI_API_KEY", "sk-\x00live\tkey\x7f\nnext\r")
+@example("PLAIN", "a\tb\nc")
+def test_a_written_value_loses_line_breaks_and_a_credential_its_controls(name, value):
+    """main 0368a44b60: a key pasted with a NUL, a tab or a newline inside it is stored without them; any
+    other value keeps its tabs and loses only CR and LF (one line per assignment)."""
+    if UNWRITABLE.search(stored(name, value)):
+        return  # refused (above)
+    doc = EnvFile("")
+    doc.set(name, value)
+    assert EnvFile(doc.text).get(name) == stored(name, value)
 
 
 @given(env_texts(), st.dictionaries(names, values, max_size=3))
