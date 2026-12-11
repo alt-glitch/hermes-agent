@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from hermes.agent.titles import Source
     from hermes.plugins import Plugins
     from hermes.tools import ToolHooks, ToolSpec
+    from hermes.tools.types import Guardian
 
 log = logging.getLogger(__name__)
 
@@ -186,6 +187,34 @@ def title(setup: Setup, text: str, session_id: str | None = None) -> tuple[str, 
     return titles.judge(reply.text, reply.reasoning or "")
 
 
+GUARDIAN_MAX_TOKENS = 16      # one word: APPROVE, DENY or ESCALATE
+SIDE_TIMEOUT = 30.0           # `main`'s side-task timeout when `auxiliary.<task>.timeout` is unset
+
+
+def guardian(setup: Setup) -> Guardian:
+    """`approvals.mode: smart`'s reviewer (`main`'s `approval/smart.py:_smart_approve`): one request to
+    the `approval` side route, temperature 0, 16 tokens, the task's timeout (30 s), thinking off unless
+    `auxiliary.approval` sets `reasoning_effort` or an `extra_body.reasoning`; the reply's text. Raises
+    on any failure, which the approval gate turns into asking a person."""
+
+    def review(system: str, user: str) -> str:
+        section = config_section(setup.config, "auxiliary", "approval")
+        aux = auxiliary_request(setup.config.data, "approval", _route_request(setup.config, setup.options))
+        extra = section.get("extra_body")
+        if section.get("reasoning_effort") in (None, "") and not (isinstance(extra, Mapping) and "reasoning" in extra):
+            aux = replace(aux, reasoning=parse_reasoning("none"))
+        route = resolve(aux, setup.environ, auth=AuthStore.at(setup.home.path).read(), table=setup.providers)
+        request = ChatRequest(({"role": "system", "content": system}, {"role": "user", "content": user}), (),
+                              max_tokens=GUARDIAN_MAX_TOKENS, temperature=0.0,
+                              timeout=parse_float(section.get("timeout"), SIDE_TIMEOUT, lo=1.0))
+        reply = complete(route, request, setup.environ, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
+        if not reply.text.strip():
+            log.warning("smart approval: the reviewer returned an empty answer (finish %s), escalating", reply.finish)
+        return reply.text
+
+    return review
+
+
 def config_section(config: Config, *path: str) -> Mapping[str, Any]:
     value = config.get(path)
     return value if isinstance(value, Mapping) else {}
@@ -306,7 +335,7 @@ def tool_context(setup: Setup, session_id: str, cwd: Path) -> ToolContext:
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
                        state=state, packages=setup.packages, oneshot=options.oneshot,
-                       hooks=_tool_hooks(setup),
+                       hooks=_tool_hooks(setup), guardian=guardian(setup),
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)
 
 
