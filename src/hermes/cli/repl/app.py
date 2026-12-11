@@ -397,8 +397,8 @@ class Repl:
         self._busy_input(text, BusyInput.QUEUE)
 
     def _on_ctrl_c(self, event: KeyPressEvent) -> None:
-        """Ctrl+C closes a confirmation; else an open question goes with the turn it belongs to
-        (the agent cancels it); else it stops the turn, clears the draft, or leaves."""
+        """Ctrl+C closes a confirmation; else it withdraws an open question (cancelled) and stops
+        its turn; else it stops the turn, clears the draft, or leaves."""
         if self.prompts.confirming is not None:
             self._close_confirm(event, self.prompts.cancel())
             return
