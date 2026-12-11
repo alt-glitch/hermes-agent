@@ -90,6 +90,8 @@ async def stop(running: Running) -> None:
         if feed.task is not None:
             feed.task.cancel()
     await asyncio.gather(*(f.task for f in runtime.feeds.values() if f.task is not None), return_exceptions=True)
+    if runtime.plugins is not None:
+        await asyncio.to_thread(runtime.plugins.close)
     runtime.ledger.close()
 
 
@@ -115,7 +117,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       tree=tree)
     forward.bind(runtime)
-    for spec in platforms.SPECS:
+    for spec in (*platforms.SPECS, *_plugin_platforms(home, environ, runtime)):
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix)
         if configured is None:
             continue
@@ -123,6 +125,24 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
         if served is not None:
             runtime.platforms[spec.name] = served
     return runtime
+
+
+def _plugin_platforms(home: Home, environ: Mapping[str, str], runtime: Runtime) -> tuple[Any, ...]:
+    """The profile's enabled plugins' platforms (`hermes.plugins`); none, at the cost of one listdir, when the
+    profile has no plugin folder. The plugins stay open for the runtime's life."""
+    from hermes.gateway import platforms
+    from hermes.plugins import Plugins, has_any
+
+    if not has_any(home):
+        return ()
+    from hermes.plugins._bind_gateway import platform_specs
+
+    plugins = Plugins.open(home, environ)
+    runtime.plugins = plugins
+    specs, clashes = platform_specs(plugins, frozenset(platforms.BY_NAME))
+    for clash in clashes:
+        log.warning("%s", clash)
+    return specs
 
 
 def _platform_of(source: str) -> str | None:

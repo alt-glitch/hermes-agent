@@ -47,6 +47,7 @@ from hermes.rpc.types import (
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.adapter import Adapter
+    from hermes.plugins import Plugins
     from hermes.rpc.host import App
 
 log = logging.getLogger("hermes.gateway")
@@ -131,6 +132,7 @@ class Runtime:
     transcribe: Transcriber | None = None
     tree: Mapping[str, Any] = field(default_factory=dict)
     restart: Callable[[ChatRef], None] | None = None
+    plugins: Plugins | None = None     # the profile's plugins, when it has any; closed with the runtime
     bursts: Bursts = field(init=False)
     commands: Commands = field(init=False)
 

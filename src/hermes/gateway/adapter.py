@@ -26,102 +26,17 @@ platform is configured, so a gateway with no platform imports no adapter.
 """
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
-from hermes.gateway.types import (
-    AdapterCaps,
-    ChatRef,
-    Identity,
-    Inbound,
-    MediaRef,
-    Outbound,
-    ReplyTarget,
-    SendResult,
-)
+from hermes_plugin.platform import Adapter, Command, Fatal, Sink
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.config import PlatformSettings
 
-
-type Sink = Callable[[Inbound], Awaitable[None]]
-"""Where an adapter hands each inbound; returns once it is durably admitted (or dropped)."""
-
-
-class Fatal(Exception):
-    """A failure retrying cannot fix: the adapter stays down until the config changes."""
-
-
-@dataclass(frozen=True, slots=True)
-class Command:
-    """A slash command as a platform's command menu shows it."""
-
-    name: str
-    description: str
-
-
-class Adapter(Protocol):
-    """One connection to one platform account (one bot)."""
-
-    @property
-    def caps(self) -> AdapterCaps: ...
-
-    async def connect(self) -> Identity:
-        """Check the credentials and learn who we are. Raises `Fatal` or a transient error."""
-        ...
-
-    async def listen(self, sink: Sink) -> None:
-        """Receive until `close` (return) or the connection is lost (raise)."""
-        ...
-
-    def render(self, text: str) -> str:
-        """Model Markdown as the platform's markup (pure; the gateway measures parts with it)."""
-        ...
-
-    async def send(self, out: Outbound) -> SendResult:
-        """Write one new message."""
-        ...
-
-    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
-        """Show *text* as the streaming draft *draft* of a reply not yet sent (only when
-        `caps.drafts`; a chat that cannot show drafts answers REFUSED and the gateway edits a sent
-        message instead). The final text is then sent with `send`."""
-        ...
-
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
-        """Replace the text of a message this adapter sent (only when `caps.edit`)."""
-        ...
-
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
-        """Remove a message this adapter sent (only when `caps.delete`)."""
-        ...
-
-    async def typing(self, chat: ChatRef) -> None:
-        """Show "typing..." once (the gateway repeats it every `caps.typing_every` seconds)."""
-        ...
-
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
-        """Set (or with None clear) the bot's reaction on a message (only when `caps.reactions`)."""
-        ...
-
-    async def fetch(self, media: MediaRef, limit: int) -> bytes:
-        """Download an inbound file, refusing more than *limit* bytes (`ValueError`)."""
-        ...
-
-    async def resolve(self, out: Outbound) -> SendResult:
-        """Settle an UNKNOWN write by its key: OK with the message it made, or REFUSED when it
-        never landed (only when `caps.resolves`)."""
-        ...
-
-    async def register(self, commands: Sequence[Command]) -> None:
-        """Publish the command menu, where the platform has one."""
-        ...
-
-    async def close(self) -> None:
-        """Stop listening and release the connection. Idempotent."""
-        ...
+__all__ = ["Adapter", "Command", "Factory", "Fatal", "PlatformSpec", "Sink"]
 
 
 type Factory = Callable[["PlatformSettings", "Home"], Adapter]
