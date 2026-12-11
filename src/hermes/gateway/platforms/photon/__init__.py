@@ -43,6 +43,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
 )
@@ -158,17 +159,17 @@ class PhotonAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("iMessage shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("iMessage messages are not edited here")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         with contextlib.suppress(NotSent, Lost):
             await self.sidecar.web.request("POST", "/typing", json_body={"spaceId": chat.chat_id, "state": "start"})
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         path, body = (("/react", {"spaceId": chat.chat_id, "messageId": message_id, "emoji": emoji}) if emoji
                       else ("/unreact", {"spaceId": chat.chat_id, "messageId": message_id}))
         with contextlib.suppress(NotSent, Lost):

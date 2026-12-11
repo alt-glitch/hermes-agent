@@ -45,6 +45,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
@@ -259,20 +260,20 @@ class MattermostAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Mattermost shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         answer = await write(self.web.request("PUT", f"/posts/{message_id}/patch", json_body={
             "message": render(out.text), "props": {"disable_mentions": True}}))
         result = _result(answer)
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
     async def typing(self, chat: ChatRef) -> None:
         with contextlib.suppress(NotSent, Lost):
             await self.web.request("POST", f"/users/{self.me.id}/typing", json_body={"channel_id": chat.chat_id})
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:

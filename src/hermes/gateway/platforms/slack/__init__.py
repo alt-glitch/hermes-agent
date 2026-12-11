@@ -55,6 +55,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
 )
@@ -315,14 +316,14 @@ class SlackAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Slack replies stream by edits")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         space, channel = await self._place(out.target.chat)
         text = to_mrkdwn(out.text)[:MAX_LEN]
         args: dict[str, Any] = {"channel": channel, "ts": message_id, "text": text} | self._blocks(out, text)
         result = await self._write("chat.update", space.token, args)
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         space, channel = await self._place(chat)
         return (await self._write("chat.delete", space.token, {"channel": channel, "ts": message_id})).outcome.value \
             == "ok"
@@ -344,7 +345,7 @@ class SlackAdapter:
         except (SlackError, NotSent, Lost) as error:
             log.debug("slack: the status line could not be set: %s", error)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         if not self.options.reactions:
             return
         space = await self._space_for(chat.chat_id, chat.scope_id)

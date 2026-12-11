@@ -60,6 +60,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
@@ -371,7 +372,7 @@ class DiscordAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Discord shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         body: dict[str, Any] = {"content": render(out.text), "allowed_mentions": self.policy.mentions.payload()}
         if out.buttons:
             body["components"] = components(out.buttons)
@@ -380,7 +381,7 @@ class DiscordAdapter:
         result = _result(answer)
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return await self._quiet_call("DELETE", f"/channels/{chat.chat_id}/messages/{message_id}")
 
     async def typing(self, chat: ChatRef) -> None:
@@ -389,7 +390,7 @@ class DiscordAdapter:
                 and chat.chat_type is ChatType.THREAD:
             await self.joined.mark(channel_id)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         """Set the bot's one reaction on a message (`main`'s 👀, then ✅ or ❌); an auto-thread's
         first message lives in the channel the thread was opened from."""
         if not self.policy.reactions:

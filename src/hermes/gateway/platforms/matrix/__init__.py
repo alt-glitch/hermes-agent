@@ -57,6 +57,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
@@ -456,7 +457,7 @@ class MatrixAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Matrix shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         fresh = _html.content(out.text, room_mentions=self.options.room_mentions)
         content: dict[str, Any] = {"msgtype": "m.text", "body": f"* {fresh['body']}", "m.new_content": fresh}
         if "m.mentions" in fresh:
@@ -473,14 +474,14 @@ class MatrixAdapter:
         result = await self._put(out.target.chat.chat_id, "m.room.message", content, "")
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return await self._quiet("PUT", f"{CLIENT}/rooms/{q(chat.chat_id)}/redact/{q(message_id)}/{txn()}", {})
 
     async def typing(self, chat: ChatRef) -> None:
         await self._quiet("PUT", f"{CLIENT}/rooms/{q(chat.chat_id)}/typing/{q(self.me)}",
                           {"typing": True, "timeout": TYPING_MS})
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         """The bot's one reaction on a message (`main`'s 👀, then ✅ or ❌): the new one is sent, the
         old one redacted five seconds later so the reply lands first."""
         if not self.options.reactions:

@@ -92,7 +92,7 @@ class Pending:
     key: str
     chat: ChatRef
     sender: Sender
-    message_id: str
+    message_id: PlatformMessageId
 
 
 class Forward:

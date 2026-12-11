@@ -47,6 +47,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
@@ -204,7 +205,7 @@ class LoopbackAdapter:
         self._emit({"op": "draft", "chat": target.chat.chat_id, "draft": draft, "text": text})
         return SendResult.ok(None)
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         if self.down:
             return SendResult.refused("loopback: not connected")
         shown = self.chat.messages.get(message_id)
@@ -217,7 +218,7 @@ class LoopbackAdapter:
         self._emit({"op": "edit", "chat": shown.chat, "message_id": message_id, "text": out.text})
         return decided if decided.outcome is Outcome.UNKNOWN else SendResult.ok(message_id)
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return self.chat.messages.pop(message_id, None) is not None
 
     async def typing(self, chat: ChatRef) -> None:
@@ -226,7 +227,7 @@ class LoopbackAdapter:
         self.chat.typing += 1
         self._emit({"op": "typing", "chat": chat.chat_id})
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         self.chat.reactions.append((message_id, emoji))
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:

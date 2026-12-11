@@ -46,6 +46,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
@@ -461,7 +462,7 @@ class BuzzAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Buzz shows no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         if not out.text:
             return SendResult.refused("Empty message")
         # `messages edit` takes the text literally (no stdin); `=` keeps a leading `-` from being a flag.
@@ -475,7 +476,7 @@ class BuzzAdapter:
         accepted = not isinstance(data, dict) or data.get("accepted", True)
         return SendResult.ok(message_id) if accepted else SendResult.refused("edit not accepted")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         ran = await self.cli.run("messages", "delete", "--event", message_id)
         data = ran.json({})
         if ran.ok and isinstance(data, dict) and data.get("event_id") and chat.chat_id in self.channels:
@@ -485,7 +486,7 @@ class BuzzAdapter:
     async def typing(self, chat: ChatRef) -> None:
         return None
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         if emoji:
             await self._react(message_id, emoji)
 

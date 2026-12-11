@@ -37,6 +37,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     OutFile,
+    PlatformMessageId,
     ReplyTarget,
     Sender,
     SendResult,
@@ -211,7 +212,7 @@ class TelegramAdapter:
         result = await self._write("sendMessageDraft", params, text)
         return SendResult.ok(None) if result.outcome.value == "ok" else result
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         params = {"chat_id": out.target.chat.chat_id, "message_id": int(message_id), "text": to_html(out.text),
                   "parse_mode": "HTML"}
         result = await self._write("editMessageText", params, out.text)
@@ -250,7 +251,7 @@ class TelegramAdapter:
             params["message_thread_id"] = int(chat.thread_id)
         return params
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return await self._quietly("deleteMessage", {"chat_id": chat.chat_id, "message_id": int(message_id)})
 
     async def typing(self, chat: ChatRef) -> None:
@@ -259,7 +260,7 @@ class TelegramAdapter:
             params["message_thread_id"] = int(chat.thread_id)
         await self._quietly("sendChatAction", params)
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         reaction = [{"type": "emoji", "emoji": emoji}] if emoji else []
         await self._quietly("setMessageReaction", {"chat_id": chat.chat_id, "message_id": int(message_id),
                                                    "reaction": reaction})
