@@ -15,13 +15,13 @@ handler table (`hermes.cli.slash.HANDLERS`).
 """
 
 from hermes.slash._config import save
-from hermes.slash.dispatch import HANDLERS, Handlers, answer, dispatch, not_built, split
+from hermes.slash.dispatch import HANDLERS, Handlers, answer, confirm_choice, dispatch, not_built, split
 from hermes.slash.registry import Busy, Registry, SlashCommand, Surface, normalize, registry
 from hermes.slash.reply import Call, Choice, Confirm, Effect, Host, Line, Queued, Reply, Span, Tone, indent
 from hermes.slash.session import relative_time
 
 __all__ = [
     "HANDLERS", "Busy", "Call", "Choice", "Confirm", "Effect", "Handlers", "Host", "Line", "Queued", "Registry",
-    "Reply", "SlashCommand", "Span", "Surface", "Tone", "answer", "dispatch", "indent", "normalize", "not_built",
-    "registry", "relative_time", "save", "split",
+    "Reply", "SlashCommand", "Span", "Surface", "Tone", "answer", "confirm_choice", "dispatch", "indent", "normalize",
+    "not_built", "registry", "relative_time", "save", "split",
 ]

@@ -83,9 +83,7 @@ def answer(confirm: Confirm, raw: str | None, host: Host, handlers: Handlers = H
     t, command = host.strings, confirm.command
     if raw is None or not raw.strip():
         return Reply.say(t("cli.modal.cancelled_no_input", command=command))
-    typed = raw.strip().lower()
-    keys = {choice.key for choice in confirm.choices}
-    choice = _CONFIRM_WORDS.get(typed) if _CONFIRM_WORDS.get(typed) in keys else typed if typed in keys else None
+    choice = confirm_choice(confirm, raw)
     if choice is None:
         return Reply.say(t("cli.modal.unrecognized_choice", raw=raw.strip(), command=command))
     if choice == "cancel":
@@ -102,9 +100,19 @@ def answer(confirm: Confirm, raw: str | None, host: Host, handlers: Handlers = H
     return before.then(dispatch(confirm.then, host, handlers))
 
 
-# What a typed answer means, besides the choice keys themselves (main's numbered modal rows).
-_CONFIRM_WORDS = {"1": "once", "o": "once", "y": "once", "yes": "once", "2": "always", "a": "always",
-                  "3": "cancel", "c": "cancel", "n": "cancel", "no": "cancel"}
+def confirm_choice(confirm: Confirm, raw: str) -> str | None:
+    """The choice key a typed answer names (`1`, `yes`, `always`, `nevermind`...), or None when it names
+    none of *confirm*'s choices: a surface with a highlighted row then takes that row, as main does."""
+    typed = raw.strip().lower()
+    keys = {choice.key for choice in confirm.choices}
+    word = _CONFIRM_WORDS.get(typed)
+    return word if word in keys else typed if typed in keys else None
+
+
+# What a typed answer means, besides the choice keys themselves (main's slash-confirm aliases).
+_CONFIRM_WORDS = {"1": "once", "once": "once", "approve": "once", "yes": "once", "y": "once", "ok": "once",
+                  "2": "always", "always": "always", "remember": "always",
+                  "3": "cancel", "cancel": "cancel", "nevermind": "cancel", "no": "cancel", "n": "cancel"}
 
 
 def _unregistered(word: str, host: Host) -> SlashCommand | Reply:

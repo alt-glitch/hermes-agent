@@ -136,14 +136,17 @@ class Prompts:
 
     def choose(self, typed: str = "", *, index: int | None = None) -> tuple[Confirm, str | None] | None:
         """Close the confirmation with an answer for `hermes.slash.answer`: choice *index*, else the
-        text typed (it wins over the highlighted row), else the highlighted choice's key."""
+        choice the typed text names (it wins over the highlighted row), else the highlighted choice."""
         state, self.confirming = self.confirming, None
         if state is None:
             return None
         choices = state.confirm.choices
         if index is not None:
             return state.confirm, choices[index].key if index < len(choices) else None
-        return state.confirm, typed.strip() or choices[state.selected].key
+        from hermes.slash import confirm_choice
+
+        return state.confirm, (confirm_choice(state.confirm, typed) if typed.strip() else None) or choices[
+            state.selected].key
 
     def cancel(self) -> tuple[Confirm, str] | None:
         state, self.confirming = self.confirming, None

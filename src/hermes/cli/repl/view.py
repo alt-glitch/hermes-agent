@@ -271,8 +271,13 @@ class View:
         return "\x1b[3J\x1b[2J\x1b[H" if self.color else ""
 
     def resumed_line(self, label: str, session_id: str, title: str, counts: str) -> str:
+        """Word-wrapped to the terminal, as main prints it through Rich; the id in bold."""
         title_part = f' "{title}"' if title else ""
-        return self._fg("ui_accent", f"{label} {self._style(BOLD, session_id)}{title_part} {counts}")
+        plain = f"{label} {session_id}{title_part} {counts}"
+        breaks = _breaks(plain, self.columns())
+        rows = "".join("\n" if i in breaks else ch for i, ch in enumerate(plain)).split("\n")
+        return "\n".join(self._fg("ui_accent", row.replace(session_id, self._style(BOLD, session_id), 1))
+                         for row in rows)
 
     @staticmethod
     def recap_entries(messages: Any, config: Mapping[str, Any]) -> tuple[list[tuple[str, str]], int]:
