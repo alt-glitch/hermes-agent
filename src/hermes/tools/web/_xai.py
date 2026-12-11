@@ -28,18 +28,15 @@ _NO_CREDS = "No xAI credentials found. Run `hermes auth` to sign in with xAI Gro
 
 
 def _login_token(s: WebSettings) -> str:
-    try:
-        store = json.loads((s.home / "auth.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return ""
-    if not isinstance(store, dict):
-        return ""
-    tokens = ((store.get("providers") or {}).get("xai-oauth") or {}).get("tokens") or {}
-    if token := str(tokens.get("access_token") or "").strip() if isinstance(tokens, dict) else "":
+    """The xAI login's token, else a pooled one; a named profile borrows the root's."""
+    from hermes.tools.net import logins
+
+    state = logins.login(s.home, "xai-oauth")
+    tokens = state.get("tokens") if state is not None else None
+    if token := str(tokens.get("access_token") or "").strip() if isinstance(tokens, Mapping) else "":
         return token
-    pool = (store.get("credential_pool") or {}).get("xai-oauth")
-    entries = [e for e in pool if isinstance(e, dict)] if isinstance(pool, list) else []
-    return next((str(e.get("access_token")).strip() for e in entries if str(e.get("access_token") or "").strip()), "")
+    rows = logins.pool(s.home, "xai-oauth")
+    return next((str(e.get("access_token")).strip() for e in rows if str(e.get("access_token") or "").strip()), "")
 
 
 def _pinned(url: str) -> bool:
