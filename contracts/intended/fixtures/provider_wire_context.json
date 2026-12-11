@@ -1,0 +1,85 @@
+{
+ "payloads": {
+  "exact": {
+   "model": "my-model",
+   "payload": {
+    "data": [
+     {
+      "id": "my-model",
+      "context_length": 131072
+     },
+     {
+      "id": "other",
+      "context_length": 8192
+     }
+    ]
+   },
+   "window": 131072,
+   "urls": []
+  },
+  "only-entry": {
+   "model": "alias",
+   "payload": {
+    "data": [
+     {
+      "id": "served-model",
+      "max_model_len": 32768
+     }
+    ]
+   },
+   "window": 32768,
+   "urls": []
+  },
+  "substring": {
+   "model": "qwen3",
+   "payload": {
+    "data": [
+     {
+      "id": "qwen3-coder-30b",
+      "n_ctx": 65536
+     },
+     {
+      "id": "llama",
+      "n_ctx": 4096
+     }
+    ]
+   },
+   "window": 65536,
+   "urls": []
+  },
+  "first-key-wins": {
+   "model": "m",
+   "payload": {
+    "data": [
+     {
+      "id": "m",
+      "max_input_tokens": 200000,
+      "context_length": 100000
+     }
+    ]
+   },
+   "window": 200000,
+   "urls": []
+  },
+  "unnamed": {
+   "model": "x",
+   "payload": {
+    "data": [
+     {
+      "id": "a"
+     },
+     {
+      "id": "b",
+      "context_length": 9
+     }
+    ]
+   },
+   "window": null,
+   "urls": []
+  }
+ },
+ "reads_rewrite_cache": {
+  "my-model@http://127.0.0.1:8080/v1": 131072,
+  "served@https://llm.example.com/v1": 32768
+ }
+}
