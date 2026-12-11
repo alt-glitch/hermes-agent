@@ -1,0 +1,7 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+@import 'katex/dist/katex.min.css';
+@source './';
+@source '../node_modules/streamdown/dist/*.js';
+html, body, #root { height: 100%; margin: 0; }
+.shiki { overflow-x: auto; padding: 0.75rem; border-radius: 0.5rem; }
