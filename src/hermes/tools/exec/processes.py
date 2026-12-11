@@ -176,7 +176,7 @@ class Processes:
                        started_at=epoch_seconds(proc.started), notify=proc.notify, heartbeat_s=launch.heartbeat,
                        persist=launch.persist, state=finished or Running(since=epoch_seconds(proc.started)),
                        output=Output(seen=seen, kept=len(held), tail=tail, tail_cut=cut, truncated=seen > len(held),
-                                     receipt=receipt), watch=watch)
+                                     receipt=receipt, read=proc.consumed), watch=watch)
 
     def _tell(self, proc: Proc) -> None:
         if self.observe is not None:
