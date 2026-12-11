@@ -21,6 +21,7 @@ from hermes.agent.compaction.skills import marker
 from hermes.agent.compaction.skills import rule as rule_text
 from hermes.agent.conversation.parts import Output, Stub, StubKind
 from hermes.core.ids import SessionId
+from hermes.core.json import JsonObject
 
 MIN_CHARS = 200                        # a result this short is never stubbed
 _REFS = re.compile(r"cache/pruned/([A-Za-z0-9_.-]+)")
@@ -162,11 +163,10 @@ def with_pointer(stub: Stub, ref: str, display: str) -> Stub:
     of a skill rule the stub carries."""
     pointer = pointer_text(ref, display)
     if not isinstance(stub.content, str):
-        content: str | tuple[Any, ...] = (*stub.content, {"type": "text", "text": pointer.strip(" —")})
-    else:
-        head, sep, rule = stub.content.partition(f"\n\n{rule_text()}")
-        content = f"{head}{pointer}{sep}{rule}"
-    return Stub(stub.kind, content, ref, stub.skills, stub.failed)
+        part: JsonObject = {"type": "text", "text": pointer.strip(" —")}
+        return Stub(stub.kind, (*stub.content, part), ref, stub.skills, stub.failed, stub.ruled)
+    head, sep, rule = stub.content.partition(f"\n\n{rule_text()}")
+    return Stub(stub.kind, f"{head}{pointer}{sep}{rule}", ref, stub.skills, stub.failed, stub.ruled)
 
 
 def has_pointer(entry: Entry) -> bool:
@@ -185,6 +185,12 @@ def demotable(entry: Entry) -> bool:
         and len(entry.content) > MIN_CHARS
 
 
+def named_in(text: str) -> set[str]:
+    """The `cache/pruned/<name>` archives *text* (a summary being written, a tool's output, a person's
+    words) names."""
+    return {f"cache/pruned/{name}" for name in _REFS.findall(text)}
+
+
 def refs(rows: Iterable[Entry]) -> set[str]:
     """The `cache/pruned/<name>` archives the rows point at: a stub's or a summary's own, and any a
     tool's output or a person's words name."""
@@ -198,7 +204,7 @@ def refs(rows: Iterable[Entry]) -> set[str]:
             continue
         content = entry.content
         text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, default=str)
-        found.update(f"cache/pruned/{name}" for name in _REFS.findall(text))
+        found.update(named_in(text))
     return found
 
 
