@@ -445,6 +445,9 @@ class Accumulator:
             return [ReasoningDelta(thought)]
         return []
 
+    def tool_names(self) -> tuple[str, ...]:
+        return tuple(block.name for block in self.blocks.values() if block.kind == "tool")
+
     def finish_turn(self) -> AssistantTurn:
         if self.stop is None:
             raise ModelError(Classified(Reason.incomplete_response, None, "Bedrock stream ended before messageStop"))

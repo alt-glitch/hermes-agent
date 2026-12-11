@@ -8,6 +8,12 @@ step; any other method gets a 404 and is recorded too.
     {"text": "hello"}                                        a streamed answer
     {"status": 429, "body": {...}, "headers": {"Retry-After": "1"}}
                                                              an HTTP error, body JSON (or text)
+    {"drop": "reset"}                                        the connection reset before any answer
+    {"drop": "empty"}                                        a 200 stream closed before any event
+    {"drop": "text", "text": "Half an ans"}                  that text streamed, then a clean close
+    {"drop": "text-reset", "text": "Half an ans"}            that text streamed, then a reset
+    {"drop": "tool", "text": "Let me"}                       text, a tool call's first argument bytes, a close
+    {"drop": "tool-reset", "text": "Let me"}                 the same, then a reset
 
 When the script runs out every chat request is answered with the last step again.
 """
@@ -51,7 +57,7 @@ def _credential(headers: Any) -> str:
 class Handler(BaseHTTPRequestHandler):
     script: Script
 
-    def log_message(self, *_args: Any) -> None:
+    def log_message(self, format: str, *_args: Any) -> None:
         pass
 
     def do_GET(self) -> None:
@@ -69,7 +75,8 @@ class Handler(BaseHTTPRequestHandler):
         self.script.record({"method": "POST", "path": self.path, "key": _credential(self.headers),
                             "model": body.get("model"), "turn": turn, "stream": bool(body.get("stream")),
                             "stream_options": "stream_options" in body,
-                            "status": step.get("status", 200),
+                            "status": step.get("status", 200), "drop": step.get("drop", ""),
+                            "tail": (body.get("messages") or [None])[-2:],
                             "at": time.time()})
         if "status" in step:
             raw = step.get("body", {"error": {"message": "error"}})
@@ -77,6 +84,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(int(step["status"]), data, step.get("headers") or {})
             return
         text, model = str(step.get("text", "done")), str(body.get("model") or "m")
+        if step.get("drop"):
+            self._drop(str(step["drop"]), text, model)
+            return
         if self.path.rstrip("/").endswith("/responses"):
             self._responses(text, model)
             return
@@ -110,6 +120,33 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
 
+
+    def _drop(self, how: str, text: str, model: str) -> None:
+        """Fail the stream as a network does: before any byte, before any event, or part-way."""
+        import socket
+        import struct
+
+        if how != "reset":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            base = {"id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1, "model": model}
+            chunks: list[dict[str, Any]] = [] if how == "empty" else [
+                {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}}]}]
+            if how.startswith("tool"):
+                call = {"index": 0, "id": "call_1", "type": "function",
+                        "function": {"name": "terminal", "arguments": "{\"comm"}}
+                chunks.append({**base, "choices": [{"index": 0, "delta": {"tool_calls": [call]}}]})
+            for chunk in chunks:
+                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+            self.wfile.flush()
+        if how == "reset" or how.endswith("-reset"):
+            # SO_LINGER 0: close sends RST, the reader sees a reset rather than a clean end
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            self.rfile.close()
+            self.wfile.close()
+            self.connection.close()
+        self.close_connection = True
 
     def _responses(self, text: str, model: str) -> None:
         """The OpenAI Responses stream of one text answer."""

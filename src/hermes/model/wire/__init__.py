@@ -27,6 +27,10 @@ class Accumulator(Protocol):
 
     def finish_turn(self) -> AssistantTurn: ...
 
+    def tool_names(self) -> tuple[str, ...]:
+        """The calls the stream has begun so far (named in a drop's warning)."""
+        ...
+
 
 def build_request(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpRequest:
     """The HTTP request *route* sends for *request*."""

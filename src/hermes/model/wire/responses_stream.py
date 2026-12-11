@@ -149,6 +149,10 @@ class Accumulator:
         if kind == "response.failed" or self.status in ("failed", "cancelled"):
             raise _stream_error(response, response.get("error"))
 
+    def tool_names(self) -> tuple[str, ...]:
+        return tuple(self.aliases.get(item.name, item.name) for item in self.items.values()
+                     if item.kind in ("function_call", "custom_tool_call"))
+
     def finish_turn(self) -> AssistantTurn:
         ordered = [self.items[i] for i in sorted(self.items)]
         finish = self._finish()

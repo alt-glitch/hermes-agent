@@ -461,6 +461,9 @@ class Accumulator:
         slot.arguments = args
         slot.signature = sig or slot.signature
 
+    def tool_names(self) -> tuple[str, ...]:
+        return tuple(slot.name for slot in self.slots.values())
+
     def finish_turn(self) -> AssistantTurn:
         finish = _FINISH.get(self.finish, Finish.OTHER)
         calls = tuple(ToolCall(s.id, s.name, canonical_arguments(s.arguments) or "{}") for s in self.slots.values())

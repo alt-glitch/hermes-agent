@@ -53,7 +53,7 @@ from hermes.model.credentials import (
 )
 from hermes.model.errors import Classified, ModelError, Reason
 from hermes.model.resolve import RouteError, RouteRequest, resolve
-from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, Route, Secret
+from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, Finish, Route, Secret, TextDelta
 
 R = Reason
 RATE_LIMIT_REASONS = frozenset({R.rate_limit, R.billing, R.upstream_rate_limit})
@@ -72,6 +72,9 @@ CYCLE_BASE, CYCLE_CAP = 15.0, 60.0
 PROBE_WINDOW = 60.0              # one non-streamed probe per minute after a 5xx kills a stream
 CHAIN_EXHAUSTED_COOLDOWN = 5.0
 LIVE_WAIT_CAP = 60.0
+STREAM_RETRIES = 2               # `HERMES_STREAM_RETRIES`: reopenings of a broken stream per attempt
+STREAM_RETRY_BASE, STREAM_RETRY_CAP = 1.0, 4.0
+MID_CALL_MARK = "\n\n⚠ Connection dropped mid tool-call; reconnecting…\n\n"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +97,17 @@ def _int(value: Any, default: int) -> int:
         return int(value) if value is not None and not isinstance(value, bool) else default
     except (TypeError, ValueError):
         return default
+
+
+def _kind(error: ModelError) -> str:
+    return _kind_of(error.stage, error.classified.message)
+
+
+def _kind_of(stage: str, message: str) -> str:
+    """The failure as `main`'s HTTP client names it in its status lines."""
+    if stage == "stream":
+        return "EmptyStreamError" if message.startswith("Provider returned an empty stream") else "ReadError"
+    return "APITimeoutError" if message == "Request timed out." else "APIConnectionError"
 
 
 def backoff(attempt: int, rng: random.Random, *, base: float = 2.0, cap: float = 60.0, jitter: float = 0.5) -> float:
@@ -125,6 +139,34 @@ class Waiting:
         if self.reason in (R.rate_limit, R.upstream_rate_limit):
             return f"⏱️ Rate limited. Waiting {self.delay:.1f}s (attempt {self.attempt + 1}/{self.attempts})..."
         return f"⏳ Retrying in {self.delay:.1f}s (attempt {self.attempt}/{self.attempts})..."
+
+
+@dataclass(frozen=True, slots=True)
+class Dropped(Waiting):
+    """The stream broke before any text was shown and is opened again (`main`'s in-stream retry,
+    shown only if the turn fails, as a backoff is)."""
+
+    provider: str = ""
+    kind: str = ""                     # the failure's name, as `main`'s client names it
+    after: float = 0.0                 # seconds into the attempt
+
+    def text(self, stop_hint: str = "") -> str:
+        return (f"⚠️ {self.provider or 'provider'} stream drop ({self.kind}) after {self.after:.1f}s "
+                f"— attempt {self.attempt}/{self.attempts} dropped, reconnecting")
+
+
+@dataclass(frozen=True, slots=True)
+class Rebuilt:
+    """The attempts on a transport failure are spent: a fresh connection and one more round of
+    attempts on the primary, after a short wait (`main`'s primary transport recovery)."""
+
+    provider: str
+    kind: str
+    delay: float
+
+    def text(self) -> str:
+        return (f"🔁 Transient {self.kind} on {self.provider} — rebuilt client, waiting {self.delay:.0f}s "
+                "before one last primary attempt.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,7 +240,7 @@ class Reshaped:
         return ""
 
 
-Notice = Waiting | Rotated | Refreshed | Reshaped | FellBack | Restored
+Notice = Waiting | Dropped | Rebuilt | Rotated | Refreshed | Reshaped | FellBack | Restored
 
 _FALLBACK_LABELS = {
     R.auth: "authentication failed", R.auth_permanent: "authentication permanently failed",
@@ -238,6 +280,11 @@ class _Attempt:
     auth_fallback: bool = False
     cycles: int = 0
     delivered: bool = False
+    shown: bool = False                                # text reached the reader's display
+    stream_retries: int = 0                            # in-stream reopenings in this attempt
+    rebuilt: bool = False                              # the primary's fresh round is spent
+    stage: str = ""                                    # where the last transport failure struck
+    started: float = 0.0
     request: ChatRequest | None = None                 # what the next attempt sends (a repair reshapes it)
     repaired: set[Reason] = field(default_factory=set)
 
@@ -294,13 +341,21 @@ class Caller:
         def delta(piece: Delta) -> None:
             attempt.delivered = True
             if on_delta is not None:
+                attempt.shown = attempt.shown or isinstance(piece, TextDelta)
                 on_delta(piece)
 
         while True:
+            attempt.started = self.clock()
             try:
                 return self._send(attempt.request or request, delta, cancel, attempt)
             except ModelError as error:
-                delay = self._recover(error, attempt, notify)
+                step = self._stream_step(error, attempt, notify, on_delta)
+                if isinstance(step, AssistantTurn):
+                    return step
+                if step is None:
+                    attempt.stream_retries = 0
+                    step = self._recover(error, attempt, notify)
+                delay = step
             if delay and self.wait(cancel, delay):
                 cancel.check()
 
@@ -316,6 +371,40 @@ class Caller:
             if isinstance(probe, ModelError):
                 raise probe from error
             return probe
+
+    def _stream_step(self, error: ModelError, attempt: _Attempt, notify: Callable[[Notice], None],
+                     on_delta: Callable[[Delta], None] | None) -> AssistantTurn | float | None:
+        """`main`'s in-stream recovery, before the ladder: once text is on the reader's screen a
+        resend would repeat it, so the text that arrived is the reply (a partial one the turn
+        continues from), unless a call was being written (reopen, marked, while reopenings last);
+        a stream that broke before any text is reopened up to `HERMES_STREAM_RETRIES` times."""
+        limit = _int(self.environ.get("HERMES_STREAM_RETRIES"), STREAM_RETRIES)
+        transient = error.stage == "stream" and error.classified.reason in (R.timeout, R.incomplete_response)
+        if attempt.shown and error.classified.reason not in COMPRESS_REASONS:
+            if not (error.tools and transient and attempt.stream_retries < limit):
+                return self._partial(error, on_delta)
+            if on_delta is not None:
+                on_delta(TextDelta(MID_CALL_MARK))
+            attempt.shown = attempt.delivered = False
+        elif not transient or attempt.stream_retries >= limit:
+            return None
+        attempt.delivered = False
+        attempt.stream_retries += 1
+        delay = min(STREAM_RETRY_BASE * 2 ** (attempt.stream_retries - 1), STREAM_RETRY_CAP)
+        notify(Dropped(error.classified.reason, delay, attempt.stream_retries, limit + 1, provider=self.route.provider,
+                       kind=_kind(error), after=max(0.0, self.clock() - attempt.started)))
+        return delay
+
+    def _partial(self, error: ModelError, on_delta: Callable[[Delta], None] | None) -> AssistantTurn:
+        text = error.text
+        if error.tools:
+            names = ", ".join(error.tools[:3]) + (f", +{len(error.tools) - 3} more" if len(error.tools) > 3 else "")
+            warning = (f"\n\n⚠ Stream stalled mid tool-call ({names}); the action was not executed. "
+                       "Ask me to retry if you want to continue.")
+            text += warning
+            if on_delta is not None:
+                on_delta(TextDelta(warning))
+        return AssistantTurn(text=text.strip(), tool_calls=(), finish=Finish.LENGTH, partial=True)
 
     def _probe(self, route: Route, request: ChatRequest, error: ModelError, attempt: _Attempt,
                cancel: Cancel) -> AssistantTurn | ModelError | None:
@@ -340,6 +429,7 @@ class Caller:
     def _recover(self, error: ModelError, attempt: _Attempt, notify: Callable[[Notice], None]) -> float:
         """The wait before the next attempt (the route may have changed), or raise to give up."""
         found = error.classified
+        attempt.stage = error.stage
         if (step := self._credential_step(found, attempt, notify)) is not None:
             return step
         attempt.retries += 1
@@ -353,8 +443,15 @@ class Caller:
                 return 0.0
             raise self._give_up(found, attempt)
         if attempt.retries >= self.policy.max_retries:
+            rebuild = self._rebuild_due(found, attempt)
+            # A socket that never opened tries the chain first: a fresh one on the same dead
+            # endpoint repeats the failure (`main`'s `rebuild_primary_before_fallback`).
+            if rebuild and not (attempt.stage == "connect" and self._index < len(self.chain)):
+                return self._rebuild(found, attempt, notify)
             if self._fall_back(found, attempt, notify):
                 return 0.0
+            if rebuild:
+                return self._rebuild(found, attempt, notify)
             return self._cycle(found, attempt, notify)
         return self._wait(found, attempt, notify)
 
@@ -385,6 +482,22 @@ class Caller:
         self.route, attempt.request = fixed.route, fixed.request
         notify(Reshaped(found.reason, fixed.note))
         return True
+
+    def _rebuild_due(self, found: Classified, attempt: _Attempt) -> bool:
+        """Once per call, on the primary, after a transport failure; not for aggregators that retry
+        on their side (OpenRouter, Nous outside its Messages wire)."""
+        route = self.route
+        aggregator = "openrouter.ai" in route.endpoint.host or (
+            route.provider == "nous" and route.api_mode is not ApiMode.ANTHROPIC)
+        return (not attempt.rebuilt and bool(attempt.stage) and found.status is None and found.reason is R.timeout
+                and not self.on_fallback and not aggregator)
+
+    def _rebuild(self, found: Classified, attempt: _Attempt, notify: Callable[[Notice], None]) -> float:
+        delay = float(min(3 + attempt.retries, 8))
+        attempt.rebuilt, attempt.retries, attempt.retried_429 = True, 0, False
+        self._index = 0
+        notify(Rebuilt(self.route.provider, _kind_of(attempt.stage, found.message), delay))
+        return delay
 
     def _wait(self, found: Classified, attempt: _Attempt, notify: Callable[[Notice], None]) -> float:
         if found.retry_after is not None:

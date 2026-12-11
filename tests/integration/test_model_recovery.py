@@ -47,7 +47,7 @@ class TokenEndpoint:
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *_args: Any) -> None:
+            def log_message(self, format: str, *_args: Any) -> None:
                 pass
 
             def do_POST(self) -> None:
@@ -155,3 +155,62 @@ def test_every_request_carries_its_own_routes_key_and_a_restore_is_the_primary(t
     owners = {"deepseek-flash": {"sk-key-one", "sk-key-two"}, "backup-model": {"sk-backup"}}
     for sent in (r for r in failing_provider.requests(log) if r["method"] == "POST"):
         assert sent["key"] in owners[sent["model"]], sent
+
+
+def _custom(provider: Any) -> Any:
+    url = f"http://127.0.0.1:{provider.server_address[1]}/v1"
+    return resolve(RouteRequest(provider="custom", model="m", base_url=url, api_key="sk-1"), {})
+
+
+def _stream_drop(tmp_path: Path, steps: list[dict[str, Any]], *, display: bool) -> tuple[Any, list[str], list, list]:
+    """One call through a stand-in whose first answer breaks as *steps* says; what was shown and sent."""
+    from hermes.model import TextDelta
+
+    log = tmp_path / "requests.jsonl"
+    provider = failing_provider.serve(steps, log)
+    shown: list[str] = []
+    notices: list[Any] = []
+    try:
+        caller = Caller(_custom(provider), {}, wait=lambda _c, _d: False)
+        on_delta = (lambda d: shown.append(d.text) if isinstance(d, TextDelta) else None) if display else None
+        reply = caller.complete(ChatRequest(MESSAGES, TOOLS), on_delta=on_delta, on_notice=notices.append)
+    finally:
+        provider.shutdown()
+        provider.server_close()
+    return reply, shown, failing_provider.requests(log), notices
+
+
+def test_text_on_screen_is_never_streamed_twice(tmp_path: Path) -> None:
+    """`main`: once text reached the reader a broken stream is not resent (it would repeat the text):
+    the text that arrived is a partial reply (finish LENGTH) the turn continues from."""
+    from hermes.model import Finish
+
+    reply, shown, sent, _ = _stream_drop(tmp_path, [{"drop": "text-reset", "text": "Half an ans"},
+                                                    {"text": "hello there"}], display=True)
+    assert len(sent) == 1 and shown == ["Half an ans"]
+    assert (reply.text, reply.finish, reply.partial, reply.tool_calls) == ("Half an ans", Finish.LENGTH, True, ())
+
+
+def test_a_stream_broken_before_any_text_is_reopened_after_a_second(tmp_path: Path) -> None:
+    from hermes.model import Dropped
+
+    reply, _, sent, notices = _stream_drop(tmp_path, [{"drop": "empty"}, {"text": "hello there"}], display=True)
+    assert len(sent) == 2 and reply.text == "hello there" and not reply.partial
+    assert [(type(n), n.delay, n.attempt, n.attempts) for n in notices] == [(Dropped, 1.0, 1, 3)]
+
+
+def test_a_call_broken_while_written_is_reopened_with_main_s_mark(tmp_path: Path) -> None:
+    reply, shown, sent, _ = _stream_drop(tmp_path, [{"drop": "tool-reset", "text": "Let me"},
+                                                    {"text": "hello there"}], display=True)
+    assert len(sent) == 2 and reply.text == "hello there"
+    assert shown == ["Let me", "\n\n⚠ Connection dropped mid tool-call; reconnecting…\n\n", "hello there"]
+
+
+def test_a_clean_close_mid_answer_is_a_partial_reply_whose_call_never_runs(tmp_path: Path) -> None:
+    """`main`'s clean-EOF rules: text and no finish is partial; an unclosed call is never dispatched."""
+    from hermes.model import Finish
+
+    reply, _, sent, _ = _stream_drop(tmp_path, [{"drop": "tool", "text": "Let me"}], display=False)
+    assert len(sent) == 1
+    assert (reply.text, reply.finish, reply.partial, reply.tool_calls, reply.truncated) == (
+        "Let me", Finish.LENGTH, True, (), ("call_1",))

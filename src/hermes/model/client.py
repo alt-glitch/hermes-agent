@@ -20,7 +20,7 @@ from hermes.core.endpoint import Endpoint
 from hermes.model import wire
 from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify
-from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route
+from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route, TextDelta
 from hermes.model.wire._sse import Decoder
 from hermes.model.wire.bedrock import converse_events
 
@@ -37,10 +37,18 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
         raise ValueError("a non-streamed call is built for the chat-completions and Converse wires only")
     accumulator = wire.accumulator(route, request)
     sent = wire.build_request(route, request, stream=stream)
-    for event in _post_events(route, sent, environ, cancel or Cancel(), stream=stream):
-        for delta in accumulator.feed(event):
-            if on_delta is not None:
-                on_delta(delta)
+    shown: list[str] = []
+    try:
+        for event in _post_events(route, sent, environ, cancel or Cancel(), stream=stream):
+            for delta in accumulator.feed(event):
+                if isinstance(delta, TextDelta):
+                    shown.append(delta.text)
+                if on_delta is not None:
+                    on_delta(delta)
+    except ModelError as error:
+        # What the reader already has, for the recovery that follows (an error event mid-stream too).
+        error.text, error.tools = "".join(shown), accumulator.tool_names()
+        raise
     return accumulator.finish_turn()
 
 
@@ -59,16 +67,19 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
     # The socket as connected: http.client drops `connection.sock` once a closing response is being
     # read (the response holds the socket then), so the cut must not look it up at cancel time.
     held: list[socket.socket] = []
+    stage = "connect"
     try:
         with cancel.on_cancel(lambda: _cut(held[0] if held else connection.sock)):
             try:
                 connection.request(request.method, _target(target, connection), data, headers)
+                stage = "request"
                 if connection.sock is not None:
                     held.append(connection.sock)
                 cancel.check()  # set between the connect and the hold: nothing would cut the read
                 response = connection.getresponse()
                 if response.status != 200:
                     raise ModelError(_http_error(response))
+                stage = "stream"
                 kind = response.getheader("content-type") or ""
                 if kind.startswith("application/vnd.amazon.eventstream"):
                     yield from _aws_events(response)
@@ -84,10 +95,18 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
                 cancel.check()
                 if isinstance(error, ModelError):
                     raise
-                raise ModelError(classify(None, f"{type(error).__name__}: {error}")) from error
+                raise ModelError(classify(None, _words(error, stage)), stage=stage) from error
         cancel.check()  # a cut connection can also read as a clean end of stream
     finally:
         connection.close()
+
+
+def _words(error: BaseException, stage: str) -> str:
+    """What the user is told: before an answer began, the words of `main`'s SDKs (`Connection
+    error.`, `Request timed out.`); part-way through a stream, the failure as it happened."""
+    if stage == "stream":
+        return f"{type(error).__name__}: {error}"
+    return "Request timed out." if isinstance(error, TimeoutError) else "Connection error."
 
 
 def _cut(sock: socket.socket | None) -> None:
@@ -144,7 +163,7 @@ def _sse(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
         try:
             chunk = response.read1(65536)
         except (OSError, http.client.HTTPException) as error:
-            raise ModelError(classify(None, f"stream interrupted: {error}")) from error
+            raise ModelError(classify(None, f"stream interrupted: {error}"), stage="stream") from error
         events = decoder.feed(chunk) if chunk else decoder.close()
         for event in events:
             yield _checked(event)
@@ -161,7 +180,7 @@ def _aws_events(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]]:
         try:
             chunk = response.read1(65536)
         except (OSError, http.client.HTTPException) as error:
-            raise ModelError(classify(None, f"stream interrupted: {error}")) from error
+            raise ModelError(classify(None, f"stream interrupted: {error}"), stage="stream") from error
         if not chunk:
             decoder.close()
             return

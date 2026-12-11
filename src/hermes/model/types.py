@@ -174,3 +174,6 @@ class AssistantTurn:
     # Opaque reasoning the provider wants back on the next request (Anthropic signed thinking blocks,
     # Responses encrypted reasoning items). Stored on the assistant row as `reasoning_details`.
     reasoning_details: tuple[Mapping[str, Any], ...] = ()
+    # The stream ended before the reply did (`main`'s partial-stream stub): `text` is what arrived,
+    # `finish` is LENGTH so the turn continues from it, and no call it was writing is dispatched.
+    partial: bool = False

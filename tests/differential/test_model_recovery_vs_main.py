@@ -62,6 +62,12 @@ SCENARIOS: dict[str, tuple[str, str, list[dict[str, Any]]]] = {
     "500 with a fallback: the attempts first": (PRIMARY + FALLBACK, ONE_KEY, [DOWN, DOWN, DOWN, OK]),
     "400 refusing stream_options: the same request without it": (PRIMARY, ONE_KEY, [
         {"status": 400, "body": {"error": {"message": "Unrecognized request argument supplied: stream_options"}}}, OK]),
+    "connection reset before an answer: backoff, then success": (PRIMARY, ONE_KEY, [{"drop": "reset"}, OK]),
+    "connection reset every time: the attempts, a fresh connection after 6 s, the attempts again, then the words": (
+        PRIMARY + NO_CYCLES, ONE_KEY, [{"drop": "reset"}]),
+    "a stream closed before any event: reopened after 1 s": (PRIMARY, ONE_KEY, [{"drop": "empty"}, OK]),
+    "a stream reset while a call is written: reopened after 1 s": (
+        PRIMARY, ONE_KEY, [{"drop": "tool-reset", "text": "Let me"}, OK]),
 }
 
 
