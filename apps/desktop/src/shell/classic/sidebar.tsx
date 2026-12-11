@@ -233,7 +233,7 @@ export const ClassicSidebar = () => {
       </div>
       <ul className="classic-nav">
         <li>
-          <button className="classic-nav-row" onClick={newChat} type="button">
+          <button className="classic-nav-row" onClick={() => newChat()} type="button">
             <Codicon name="robot" />
             <span className="classic-nav-label">{t.t('sidebar.nav.new-session')}</span>
             <kbd>Ctrl</kbd>

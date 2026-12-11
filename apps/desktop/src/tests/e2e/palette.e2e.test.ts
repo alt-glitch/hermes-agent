@@ -2,13 +2,15 @@
  * The command palette and the keyboard, in the real app against the real backend, in both shells:
  * Ctrl+K opens the palette, typing a chat's title and Enter opens that chat, a command row does
  * what it says (Keyboard shortcuts opens that settings page), and Ctrl+N from an open chat starts
- * an empty one with the keyboard in its composer.
+ * an empty one with the keyboard in its composer. In the portal, "New chat in" starts the chat
+ * with the agent picked.
  */
 
 import { afterEach, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 
-import { guard } from './conversation.e2e.test'
-import { World, type AppWindow } from './world'
+import { guard, sendPrompt } from './conversation.e2e.test'
+import { HERMES, World, type AppWindow } from './world'
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 const SHELLS = ['portal', 'classic'] as const
@@ -101,3 +103,40 @@ for (const shell of SHELLS) {
     })
   }, 120_000)
 }
+
+test('portal: New chat in another agent starts the chat with that agent', async () => {
+  const w = await World.create([{ text: 'Research answers.' }])
+  world = w
+  const made = spawnSync(HERMES, ['profile', 'create', 'research', '--clone'], {
+    env: { ...process.env, HERMES_HOME: w.home },
+    cwd: w.home,
+    encoding: 'utf8',
+    timeout: 60_000,
+  })
+  if (made.status !== 0) throw new Error(`profile create failed: ${made.stderr}`)
+  const window = await w.launch()
+  await guard(w, window, 'new-chat-in', async () => {
+    const trigger = `document.querySelector('[role="combobox"][aria-label^="New chat in"]')`
+    await window.waitFor(
+      `!!document.querySelector('[role="group"][aria-label^="Research"]')`,
+      'the Research agent',
+    )
+    await window.eval(`(${trigger}).focus()`)
+    await window.press('Enter')
+    const option = `[...document.querySelectorAll('[role="option"]')].find(o => o.getAttribute('aria-label')?.startsWith('Research'))`
+    await window.waitFor(`!!(${option})`, 'the Research option')
+    await window.eval(`(${option}).focus()`)
+    await window.press('Enter')
+    await window.waitFor(`!document.querySelector('[role="listbox"]')`, 'the picker to close')
+    await window.waitFor(
+      `(${trigger})?.getAttribute('aria-label').includes('Research')`,
+      'the picker naming Research',
+    )
+    await sendPrompt(window, 'portal', 'Ask the research agent')
+    await window.waitFor(`location.hash.includes('profile=research')`, 'the chat owned by Research')
+    await window.waitFor(
+      `document.querySelector('[role="group"][aria-label^="Research"]')?.innerText.includes('Ask the research agent')`,
+      'the chat listed under Research',
+    )
+  })
+}, 120_000)

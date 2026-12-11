@@ -42,11 +42,14 @@ interface PaletteState {
 
 export interface CommandLayer {
   readonly palette: ReadStore<PaletteState>
+  /** The agent (profile) the empty chat starts with; null: the window's own. */
+  readonly draftProfile: ReadStore<string | null>
   readonly context: CommandContext
   /** Run a command of `RUNS` by id; false when the table has none. */
   run(id: string): boolean
   runRow(row: PaletteRow): void
-  newChat(): void
+  /** An empty chat with `profile`'s agent; by default the agent of the chat on screen. */
+  newChat(profile?: string | null): void
   closePalette(): void
   backPalette(): void
 }
@@ -67,11 +70,16 @@ const whenRoute = (route: ReadStore<Route>, ready: (route: Route) => boolean, th
 
 export const createCommandLayer = (services: Services): CommandLayer => {
   const palette: Store<PaletteState> = createStore<PaletteState>({ open: false, page: 'root' })
+  const draftProfile = createStore<string | null>(null)
   const closePalette = () => palette.update(state => ({ ...state, open: false }))
   // An empty chat already on screen stays as it is (main keeps its intro and placeholder); the
   // keyboard goes to its composer either way.
-  const newChat = () => {
-    if (services.route.get().kind !== 'new-chat') services.navigate({ kind: 'new-chat' })
+  const newChat = (profile?: string | null) => {
+    const now = services.route.get()
+    const viewed = now.kind === 'session' ? (now.owner?.profile ?? null) : draftProfile.get()
+    const next = profile === undefined ? viewed : profile
+    draftProfile.set(next === services.backends.home() ? null : next)
+    if (now.kind !== 'new-chat') services.navigate({ kind: 'new-chat' })
     // After the route lands and the fresh composer has drawn.
     whenRoute(
       services.route,
@@ -81,7 +89,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
   }
   const context: CommandContext = {
     services,
-    newChat,
+    newChat: () => newChat(),
     focusComposer,
     togglePalette: () =>
       palette.update(state => {
@@ -98,6 +106,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
   }
   return {
     palette,
+    draftProfile,
     context,
     run,
     runRow: row => {

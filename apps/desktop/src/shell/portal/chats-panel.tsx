@@ -16,6 +16,7 @@ import type { Resource, ResourceState } from '../../core/latest'
 import type { Translator } from '../../i18n/load'
 import { SessionMenu } from '../../menus/session-menu'
 import { useCommands } from '../../commands/commands'
+import { NewChatPicker } from '../../menus/new-chat-picker'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './chats-panel.css'
@@ -215,10 +216,11 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const route = useStore(services.route)
   const machine = t.t(MACHINE)
   const home = backends.home()
-  const homeName = agentName(home)
   const pinned = usePinned(profiles.map(profile => profile.name))
   const [announcement, setAnnouncement] = useState<string | null>(null)
-  const { newChat } = useCommands()
+  const { newChat, draftProfile } = useCommands()
+  const draft = useStore(draftProfile) ?? home
+  const split = useRef<HTMLDivElement>(null)
   return (
     <Announce value={setAnnouncement}>
       <section className="portal-chats-panel">
@@ -231,11 +233,11 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             <Codicon name="search" />
           </button>
         </div>
-        <div className="portal-new-chat">
+        <div className="portal-new-chat" ref={split}>
           <button
             aria-label={t.t('sidebar.nav.new-session')}
             className="portal-new-chat-main"
-            onClick={newChat}
+            onClick={() => newChat()}
             type="button"
           >
             <Codicon name="comment" />
@@ -243,17 +245,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             <kbd aria-hidden>CTRL</kbd>
             <kbd aria-hidden>N</kbd>
           </button>
-          <button
-            aria-expanded={false}
-            aria-haspopup="listbox"
-            aria-label={`New chat in: ${homeName} · ${machine}`}
-            className="portal-new-chat-target"
-            role="combobox"
-            type="button"
-          >
-            <span aria-hidden className="portal-agent-avatar portal-agent-avatar-small" data-agent={home} />
-            <Codicon name="chevron-down" />
-          </button>
+          <NewChatPicker agentName={agentName} anchor={split} />
         </div>
         {pinned.length > 0 && (
           <section aria-label={t.t('sidebar.pinned')} className="portal-chats-section">
@@ -321,7 +313,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               key={profile.name}
               machine={machine}
               now={now}
-              openDraft={route.kind === 'new-chat' && profile.name === home}
+              openDraft={route.kind === 'new-chat' && profile.name === draft}
               profile={profile.name}
               resource={services.sessions(profile.name)}
             />
