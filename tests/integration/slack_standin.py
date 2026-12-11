@@ -192,10 +192,14 @@ class StandIn:
 
             def do_POST(self) -> None:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                path = urllib.parse.urlsplit(self.path).path
+                parts = urllib.parse.urlsplit(self.path)
+                path = parts.path
                 if path.startswith("/api/"):
                     token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
-                    status, answer, headers = standin._api(path[5:], token, _args(body, self.headers))
+                    # Slack reads a method's arguments from the query string as well as the body; the SDK sends
+                    # some there (files.completeUploadExternal).
+                    args = {**_args(parts.query.encode(), {}), **_args(body, self.headers)}
+                    status, answer, headers = standin._api(path[5:], token, args)
                     self._send(status, json.dumps(answer).encode(), "application/json", headers)
                 elif path.startswith("/upload/"):
                     with standin.lock:
@@ -253,10 +257,15 @@ class StandIn:
         pending, self._pending = self._pending, []
         for frame in pending:
             await socket.send(frame)
-        async for raw in socket:
-            with self.lock:
-                self.acks.append(json.loads(raw))
-                self.lock.notify_all()
+        try:
+            async for raw in socket:
+                with self.lock:
+                    self.acks.append(json.loads(raw))
+                    self.lock.notify_all()
+        finally:
+            # A closed connection takes no frames: what a test pushes next waits for the client's new one.
+            if self._socket is socket:
+                self._socket = None
 
     def _send(self, frame: str) -> None:
         if self._socket is None:

@@ -48,6 +48,10 @@ teams = [
   "PyJWT[crypto]==2.15.1",
   "cryptography==50.0.2",
 ]
+# Slack: the Web API client and the Socket Mode client (main's [slack] pins; aiohttp is in the base).
+slack = [
+  "slack-sdk==3.45.0",
+]
 # Google Chat: RS256 signing of the service-account assertion (main's extra was the gRPC Pub/Sub stack;
 # the REST APIs it called need only this; the pin is the teams extra's).
 google-chat = [
