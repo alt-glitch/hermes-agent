@@ -24,7 +24,6 @@ from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore, Unreadable
 from hermes.model import AuthStore, RouteError, RouteRequest, providers, resolve
 from hermes.plugins import Plugins, has_any, unloaded
-from hermes.plugins.providers import catalog
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -83,6 +82,8 @@ def _plugin_table(home: Home, environ: Mapping[str, str]) -> Any:
     providers (manifests only), as `hermes.agent.setup` builds it; None when the profile has no plugin."""
     if not has_any(home):
         return None
+    # Only a profile with plugins pays for the plugin provider catalog (3.5 ms of imports on every status).
+    from hermes.plugins.providers import catalog
 
     return catalog(Plugins.open(home, environ))[0]
 
