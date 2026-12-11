@@ -161,11 +161,9 @@ class Sessions:
             case "POST", []:
                 return self.create(request)
             case method, [raw, *rest]:
-                try:
-                    session = ids.session_id(raw)  # the path's id, parsed once: every route below takes the type
-                except ids.InvalidId:
-                    return _refuse(_missing(raw))  # text that cannot be an id names no session
-                return await self._one(request, method, session, rest)
+                # The path's id is taken as written: the file is the authority for which ids exist (a row `main`
+                # created may hold characters this tree would not mint); an unknown one is a 404 below.
+                return await self._one(request, method, ids.SessionId(raw), rest)
             case _:
                 return _NOT_FOUND
 
@@ -525,10 +523,7 @@ def _create(body: Mapping[str, Any], virtual_model: str) -> Create | Refusal:
         return Refusal(400, "Invalid session ID", "invalid_session_id")
     if len(ident) > MAX_ID:
         return Refusal(400, "Session ID too long", "invalid_session_id")
-    try:
-        parsed = ids.session_id(ident)
-    except ids.InvalidId:
-        return Refusal(400, "Invalid session ID", "invalid_session_id")
+    parsed = ids.SessionId(ident)  # `main`'s rule, checked above, is the API's rule
     prompt = body.get("system_prompt")
     if prompt is not None and not isinstance(prompt, str):
         return Refusal(400, "system_prompt must be a string", "invalid_system_prompt")
@@ -562,10 +557,7 @@ def _fork(body: Mapping[str, Any]) -> Fork | Refusal:
     ident = str(body.get("id") or body.get("session_id") or f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}").strip()
     if not ident or _CONTROL.search(ident) or _unsafe(ident) or len(ident) > MAX_ID:
         return Refusal(400, "Invalid session ID", "invalid_session_id")
-    try:
-        parsed = ids.session_id(ident)
-    except ids.InvalidId:
-        return Refusal(400, "Invalid session ID", "invalid_session_id")
+    parsed = ids.SessionId(ident)  # `main`'s rule, checked above, is the API's rule
     title = body.get("title")
     return Fork(parsed, None if title is None else str(title))
 
