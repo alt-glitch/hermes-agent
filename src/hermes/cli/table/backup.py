@@ -4,6 +4,7 @@ from hermes.cli.spec import A, C, T
 
 NODES = (
     C(('backup',),
+      handler='hermes.services.backup:backup_command',
       help='Back up Hermes home directory to a zip file',
       description='Create a zip archive of your entire Hermes configuration, skills, sessions, and data (excludes the hermes-agent codebase). Use --quick for a fast snapshot of just critical state files.',
       arguments=(

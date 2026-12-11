@@ -1,0 +1,113 @@
+"""Which board a command means, and what the board list shows.
+
+`<root>/kanban.db` is the `default` board; every other board is `<root>/kanban/boards/<slug>/` with
+a `board.json` (its identity marker: a directory without one is a stub, never a board). The current
+board is `--board`, else `HERMES_KANBAN_BOARD`, else `<root>/kanban/current`, each only while that
+board exists and is not archived, else `default`. `HERMES_KANBAN_DB` pins the file itself (what the
+dispatcher gives a worker) unless `--board` names one. `<root>` is `HERMES_KANBAN_HOME` or the data root
+above any profile: the board is shared by every profile on purpose.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+DEFAULT = "default"
+_SLUG = re.compile(r"[a-z0-9][a-z0-9\-_]{0,63}")
+
+
+class BoardError(ValueError):
+    """A slug that cannot name a board; the message is `main`'s."""
+
+
+def slug_of(raw: str | None) -> str | None:
+    text = (raw or "").strip().lower()
+    if not text:
+        return None
+    if not _SLUG.fullmatch(text):
+        raise BoardError(
+            f"invalid board slug {raw!r}: must be 1-64 chars, lowercase alphanumerics / hyphens / "
+            "underscores, not starting with '-' or '_'"
+        )
+    return text
+
+
+@dataclass(frozen=True)
+class Board:
+    slug: str
+    name: str
+    archived: bool = False
+    meta: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Boards:
+    root: Path
+    environ: Mapping[str, str]
+
+    @classmethod
+    def at(cls, data_root: Path, environ: Mapping[str, str]) -> Boards:
+        override = environ.get("HERMES_KANBAN_HOME", "").strip()
+        return cls(Path(override).expanduser() if override else data_root, environ)
+
+    def directory(self, slug: str) -> Path:
+        return self.root / "kanban" / "boards" / slug
+
+    def exists(self, slug: str) -> bool:
+        return slug == DEFAULT or (self.directory(slug) / "board.json").exists()
+
+    def board(self, slug: str) -> Board:
+        meta: dict[str, Any] = {
+            "name": " ".join(p.capitalize() for p in slug.replace("_", "-").split("-") if p) or slug
+        }
+        try:
+            raw = json.loads((self.directory(slug) / "board.json").read_text(encoding="utf-8-sig"))
+            if isinstance(raw, dict):
+                meta.update(raw)
+        except OSError, ValueError:
+            pass
+        return Board(slug, str(meta.get("name") or ""), bool(meta.get("archived")), meta)
+
+    def current(self, chosen: str | None = None) -> str:
+        """The board a command without `--board` means (`chosen`: the `--board` value, already valid)."""
+        for candidate in (chosen or "", self.environ.get("HERMES_KANBAN_BOARD", "")):
+            try:
+                slug = slug_of(candidate)
+            except BoardError:
+                continue
+            if slug and self.exists(slug) and not self.board(slug).archived:
+                return slug
+        try:
+            slug = slug_of((self.root / "kanban" / "current").read_text(encoding="utf-8-sig"))
+        except OSError, BoardError:
+            slug = None
+        return slug if slug and self.exists(slug) else DEFAULT
+
+    def database(self, slug: str, *, explicit: bool) -> Path:
+        pin = self.environ.get("HERMES_KANBAN_DB", "").strip()
+        if pin and not explicit:
+            return Path(pin).expanduser()
+        return self.root / "kanban.db" if slug == DEFAULT else self.directory(slug) / "kanban.db"
+
+    def listed(self, *, include_archived: bool) -> list[Board]:
+        """`default` first, then each board directory with a `board.json`, by name case-blind."""
+        found, seen = [self.board(DEFAULT)], {DEFAULT}
+        parent = self.root / "kanban" / "boards"
+        for child in sorted(parent.iterdir(), key=lambda p: p.name.lower()) if parent.is_dir() else ():
+            try:
+                slug = slug_of(child.name)
+            except BoardError:
+                continue
+            if not slug or slug in seen or not child.is_dir() or not (child / "board.json").exists():
+                continue
+            board = self.board(slug)
+            if board.archived and not include_archived:
+                continue
+            found.append(board)
+            seen.add(slug)
+        return found
