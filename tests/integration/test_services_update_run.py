@@ -129,10 +129,11 @@ def test_local_edits_ride_along_or_stay_in_the_stash(setup: tuple[Path, Path, Tr
     (work / "tracked.txt").write_text("upstream rewrote it\n")
     _commit(work, "ok", "third")
     code, out = _update(tree, home)
-    assert code == 0, out
+    assert code == 1, out  # partial: the code moved, the edits wait in the stash
     assert (tree.root / "tracked.txt").read_text() == "upstream rewrote it\n"
     assert "saved in git stash" in out
     assert "my edit" in _git(tree.root, "stash", "show", "-p")
+    assert "Update complete" not in out
 
 
 def test_one_update_at_a_time(setup: tuple[Path, Path, Tree]) -> None:

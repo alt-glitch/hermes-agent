@@ -148,7 +148,7 @@ def _move(run: Run, receipt: Receipt, target: Target, say: Say) -> int:
     say(f"→ Found {target.behind} new commit(s)")
     say("→ Pulling updates...")
     parked = _park(tree)
-    receipt.step(Phase.PARK, Outcome(True, "local edits parked in git stash" if parked else "nothing to park"))
+    receipt.step(Phase.PARK, Outcome(True, f"local edits parked in stash {parked}" if parked else "nothing to park"))
     moved = tree.git("merge", "--ff-only", "--quiet", target.sha)
     if moved.returncode != 0:
         receipt.step(Phase.MOVE, Outcome(False, moved.stderr.strip()))
@@ -169,13 +169,16 @@ def _move(run: Run, receipt: Receipt, target: Target, say: Say) -> int:
             say(f"  Repair with: cd {tree.root} && hermes pm install")
         return receipt.finish("failure", 1)
     say("✓ Code updated!")
-    _unpark(tree, parked, keep=run.keep_stash, say=say)
+    settled = _unpark(tree, parked, keep=run.keep_stash, say=say)
     if run.restart_gateway:
         restarted = _restart_gateway(run)
         if restarted is not None:
             receipt.step(Phase.RESTART, restarted)
             say(("  ✓ " if restarted.ok else "  ⚠ ") + restarted.detail)
     say("")
+    if not settled:
+        say(f"⚠ Updated ({before_label} → {run.label()}), but your local changes are still parked (see above).")
+        return receipt.finish("partial", 1)
     say(f"✓ Update complete! ({before_label} → {run.label()}) [{run.branch} @ {tree.short()}]")
     return receipt.finish("success", 0)
 
@@ -195,27 +198,38 @@ def _roll_back(run: Run, previous: str) -> Outcome:
     return run.tree.answers(run.environ) if installed.ok else installed
 
 
-def _park(tree: Tree) -> bool:
-    """Stash edits to tracked files (untracked files never block a fast-forward that keeps them)."""
-    dirty = tree.git("status", "--porcelain", "--untracked-files=no").stdout.strip()
-    if not dirty:
-        return False
-    return tree.git("stash", "push", "--quiet", "-m", f"hermes-update-autostash-{_now()}").returncode == 0
+def _park(tree: Tree) -> str | None:
+    """Stash edits to tracked files and return the stash commit (addressed by it, never `stash@{N}`, so a
+    stash the user makes meanwhile cannot shift it). Untracked files stay: a fast-forward keeps them or
+    refuses to overwrite them."""
+    if not tree.git("status", "--porcelain", "--untracked-files=no").stdout.strip():
+        return None
+    if tree.git("stash", "push", "--quiet", "-m", f"hermes-update-autostash-{_now()}").returncode != 0:
+        return None
+    return tree.git("rev-parse", "--verify", "--quiet", "refs/stash").stdout.strip() or None
 
 
-def _unpark(tree: Tree, parked: bool, *, keep: bool, say: Say) -> None:
-    if not parked:
-        return
+def _unpark(tree: Tree, parked: str | None, *, keep: bool, say: Say) -> bool:
+    """Put parked edits back; False when they stay parked (the run is then partial, never a success)."""
+    if parked is None:
+        return True
     if keep:
-        say("  ℹ Your local changes stay in git stash (stash@{0}): `git stash pop` brings them back.")  # noqa: RUF001
-        return
-    if tree.git("stash", "apply", "--quiet").returncode == 0:
-        tree.git("stash", "drop", "--quiet")
+        say(f"  ℹ Your local changes stay in git stash ({parked[:10]}): `git stash apply {parked[:10]}`.")  # noqa: RUF001
+        return True  # asked for: settled
+    if tree.git("stash", "apply", "--index", "--quiet", parked).returncode == 0:  # staged edits stay staged
+        _drop(tree, parked)
         say("  ✓ Restored your local changes")
-        return
+        return True
     tree.git("reset", "--hard", "--quiet", "HEAD")  # only the half-applied stash: the edits are in the stash
-    say("  ⚠ Your local changes conflict with the update; they are saved in git stash (stash@{0}).")
-    say(f"    Apply them by hand: cd {tree.root} && git stash pop")
+    say(f"  ⚠ Your local changes conflict with the update; they are saved in git stash ({parked[:10]}).")
+    say(f"    Apply them by hand: cd {tree.root} && git stash apply {parked[:10]}")
+    return False
+
+
+def _drop(tree: Tree, parked: str) -> None:
+    listed = tree.git("reflog", "--format=%H", "refs/stash").stdout.split()
+    if parked in listed:
+        tree.git("stash", "drop", "--quiet", f"stash@{{{listed.index(parked)}}}")
 
 
 def _restart_gateway(run: Run) -> Outcome | None:
