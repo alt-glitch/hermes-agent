@@ -47,7 +47,9 @@ def converse(tmp: Path, turns: list[list[dict]], resume: bool) -> list[dict]:
     try:
         (home_dir / "config.yaml").write_text(
             "model:\n  provider: custom\n  default: fake-model\n"
-            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            # the background review is a fork with requests of its own, not part of this chain
+            "auxiliary:\n  background_review:\n    enabled: false\n")
         environ = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp), "HERMES_HOME": str(home_dir)}
         home = Home.at(home_dir)
         session = Session.open(home, environ=environ, cwd=work, options=SessionOptions(source="cli"))
