@@ -11,7 +11,7 @@ import type { Frame } from '../term/screen'
 import type { Line } from '../text/styled'
 import { composer, scrollbar, statusRule, type StatusFacts } from '../view/chrome'
 import { banner, sessionPanel } from '../view/intro'
-import { approvalCard, clarifyPanel, palette, picker, switcher } from '../view/overlays'
+import { approvalCard, clarifyPanel, confirmBox, palette, picker, switcher } from '../view/overlays'
 import { queueStrip, shellGlyph } from '../view/queue'
 import { RowsView, spinnerFrame } from '../view/rows'
 import type { App } from './app'
@@ -102,6 +102,10 @@ function bottomZone(app: App, cols: number, now: number): Zone {
       typing: ui.typing,
     }
     lines.push([], ...clarifyPanel(theme, state, cols - 2), [], [], [], rule)
+    return { lines, cursor: null, composerAt: lines.length }
+  }
+  if (app.confirm !== null) {
+    lines.push([], ...confirmBox(theme, app.confirm, cols - 2), [], [], [], rule)
     return { lines, cursor: null, composerAt: lines.length }
   }
   if (app.picker !== null) {

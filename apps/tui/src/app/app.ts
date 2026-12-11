@@ -34,11 +34,11 @@ import type { Terminal } from '../term/terminal'
 import type { Backend, Connection } from '../wire/backend'
 import type { Line } from '../text/styled'
 import type { Toolset } from '../view/intro'
-import { approvalChoices, type PaletteRow, type SwitcherRow } from '../view/overlays'
+import { approvalChoices, type ConfirmState, type PaletteRow, type SwitcherRow } from '../view/overlays'
 import { skinned } from '../view/skin'
 import { DARK, LIGHT, type Theme } from '../view/theme'
-import { lookup, type Action, type Context } from './bindings'
-import { isLocalCommand, runSlash } from './commands'
+import { lookup, spec, type Action, type Context } from './bindings'
+import { deleteStored, isLocalCommand, runSlash } from './commands'
 import { editInEditor } from './editor'
 import { draw, drawInline } from './layout'
 import { offered, paletteItems, type Item } from './palette'
@@ -82,8 +82,14 @@ export interface Picker {
   readonly slots?: boolean
   /** The model picker's save scope (^g toggles it). */
   scope?: 'session' | 'global'
-  /** The session switcher's rows, drawn in its own columns. */
-  readonly switcher?: { readonly counts: string; readonly rows: readonly SwitcherRow[] }
+  /** The session switcher's rows, drawn in its own columns; `armed`: the stored row a `d` armed. */
+  readonly switcher?: { readonly counts: string; readonly rows: readonly SwitcherRow[]; armed: string | null }
+}
+
+/** main's danger confirmation in the prompt zone (`/new`, `/clear`): Enter, y or n answers. */
+export interface Confirm extends ConfirmState {
+  selected: 0 | 1
+  readonly run: () => void
 }
 
 const DEFAULT_CONTEXT = 256_000
@@ -123,6 +129,9 @@ export class App {
   private paletteItems: Item[] | null = null
   promptUi: PromptUi | null = null
   picker: Picker | null = null
+  confirm: Confirm | null = null
+  /** `approvals.destructive_slash_confirm` (and not `HERMES_TUI_NO_CONFIRM`): `/new` asks first. */
+  private confirmDestructive = true
   paletteSelected = 0
   scroll = 0
   lastTurnEnded: number | null = null
@@ -337,6 +346,7 @@ export class App {
           'display.bell_on_prompt',
           'display.busy_input_mode',
           'display.skin',
+          'approvals.destructive_slash_confirm',
         ],
       }),
     ])
@@ -377,6 +387,7 @@ export class App {
       }
       const theme = config.value.values['display.tui_theme']
       if (this.launch.theme === null && theme === 'light') this.theme = LIGHT
+      this.confirmDestructive = values['approvals.destructive_slash_confirm'] !== false
       const skin = values['display.skin']
       if (typeof skin === 'string' && skin !== '') this.theme = skinned(this.theme, skin)
       // `interrupt` is also what an unset key reads as (the config default every surface shares),
@@ -479,6 +490,7 @@ export class App {
     const prompt = this.prompts.current()
     if (prompt?.kind === 'approval') return 'approval'
     if (prompt?.kind === 'clarify') return 'clarify'
+    if (this.confirm !== null) return 'confirm'
     if (this.picker !== null) return 'picker'
     if (this.paletteRows().length > 0) return 'palette'
     return 'composer'
@@ -582,6 +594,13 @@ export class App {
 
   private key(key: Key): void {
     const context = this.context()
+    const armed = context === 'picker' ? (this.picker?.switcher?.armed ?? null) : null
+    if (armed !== null && this.picker?.switcher !== undefined) {
+      // Once armed, only a second `d` deletes; any other key takes the question back (main).
+      this.picker.switcher.armed = null
+      if (spec(key) === 'd') void deleteStored(this, armed).then(() => this.render())
+      return
+    }
     const action = lookup(context, key)
     if (action !== 'escape') this.escPrimed = false
     if (action !== null) {
@@ -622,7 +641,15 @@ export class App {
       ui.typing = (ui.typing ?? '') + text
       return
     }
-    if (context === 'picker') return
+    if (context === 'confirm') {
+      const answer = text.toLowerCase()
+      if (answer === 'y' || answer === 'n') this.answerConfirm(answer === 'y')
+      return
+    }
+    if (context === 'picker') {
+      this.armDelete(text)
+      return
+    }
     this.typeText(text, false)
   }
 
@@ -763,7 +790,8 @@ export class App {
       void this.answerClarify(true)
       return
     }
-    if (context === 'picker') {
+    if (context === 'confirm' || context === 'picker') {
+      this.confirm = null
       this.picker = null
       return
     }
@@ -782,6 +810,7 @@ export class App {
   private escape(context: Context): void {
     if (this.selection !== null) this.selection = null
     else if (context === 'composer' || context === 'palette') this.composerEscape()
+    else if (context === 'confirm') this.confirm = null
     else if (context === 'picker') {
       const back = this.picker?.back
       if (back === undefined) this.picker = null
@@ -835,6 +864,10 @@ export class App {
   }
 
   private vertical(context: Context, direction: -1 | 1): void {
+    if (context === 'confirm' && this.confirm !== null) {
+      this.confirm.selected = direction < 0 ? 0 : 1
+      return
+    }
     if (context === 'picker' && this.picker !== null) {
       const n = this.picker.rows.length
       this.picker.selected = (this.picker.selected + direction + n) % Math.max(1, n)
@@ -903,6 +936,10 @@ export class App {
     }
     if (context === 'picker') {
       void this.pick()
+      return
+    }
+    if (context === 'confirm') {
+      this.answerConfirm(this.confirm?.selected === 1)
       return
     }
     if (context === 'palette') {
@@ -1113,6 +1150,54 @@ export class App {
     this.exit(code)
   }
 
+  /** A `d` on a stored row of the session switcher arms its delete. */
+  private armDelete(text: string): void {
+    const open = this.picker?.switcher
+    const row = open?.rows[this.picker?.selected ?? -1]
+    if (open !== undefined && text.toLowerCase() === 'd' && row?.kind === 'stored') open.armed = row.id
+  }
+
+  private answerConfirm(yes: boolean): void {
+    const open = this.confirm
+    this.confirm = null
+    if (yes) open?.run()
+  }
+
+  /**
+   * `/new` (`fresh`) and `/clear`: main asks before it ends a conversation. `/new` during a turn
+   * starts the new session at once (the running one is not ended); `/clear` then refuses.
+   */
+  startOver(fresh: boolean): void {
+    if (busy(this.turn)) {
+      if (!fresh) {
+        this.transcript.note('system', 'interrupt the current turn before trying to switch sessions')
+        return
+      }
+      this.newConversation()
+      this.transcript.note(
+        'system',
+        'new session started · the previous one keeps running in the background (Ctrl+X to switch)',
+      )
+      return
+    }
+    const run = (): void => {
+      this.newConversation()
+      if (fresh) this.transcript.note('system', 'new session started')
+    }
+    if (!this.confirmDestructive || this.launch.noConfirm) {
+      run()
+      return
+    }
+    this.confirm = {
+      title: fresh ? 'Start a new session?' : 'Clear the current session?',
+      detail: 'This ends the current conversation and clears the transcript.',
+      cancelLabel: 'No, keep going',
+      confirmLabel: fresh ? 'Yes, start a new session' : 'Yes, clear the session',
+      selected: 0,
+      run,
+    }
+  }
+
   newConversation(): void {
     this.inputs.reset()
     this.speed.clear()
@@ -1124,7 +1209,8 @@ export class App {
     this.facts.title = null
     this.facts.usage = null
     this.facts.systemPromptChars = 0
-    this.lastTurnEnded = null
+    // The rule keeps the time since the last turn ended, and counts main's spare session again.
+    this.liveSessions = 1
     this.useSession(newSessionId())
     void this.boot()
   }

@@ -6,7 +6,7 @@
 
 import type { Key } from '../term/input'
 
-export type Context = 'composer' | 'palette' | 'approval' | 'clarify' | 'picker'
+export type Context = 'composer' | 'palette' | 'approval' | 'clarify' | 'confirm' | 'picker'
 
 export type Action =
   | 'submit'
@@ -52,7 +52,7 @@ export interface Binding {
   readonly action: Action
 }
 
-const ALL: readonly Context[] = ['composer', 'palette', 'approval', 'clarify', 'picker']
+const ALL: readonly Context[] = ['composer', 'palette', 'approval', 'clarify', 'confirm', 'picker']
 const TYPING: readonly Context[] = ['composer', 'palette']
 
 export const BINDINGS: readonly Binding[] = [
@@ -62,7 +62,7 @@ export const BINDINGS: readonly Binding[] = [
   { keys: ['pagedown'], when: ALL, action: 'page-down' },
   { keys: ['shift+up'], when: ALL, action: 'scroll-up' },
   { keys: ['shift+down'], when: ALL, action: 'scroll-down' },
-  { keys: ['enter'], when: ['composer', 'palette', 'approval', 'clarify', 'picker'], action: 'submit' },
+  { keys: ['enter'], when: ALL, action: 'submit' },
   { keys: ['shift+enter', 'ctrl+enter', 'alt+enter', 'ctrl+j'], when: TYPING, action: 'newline' },
   { keys: ['ctrl+d'], when: TYPING, action: 'eof' },
   { keys: ['ctrl+o'], when: TYPING, action: 'model-picker' },

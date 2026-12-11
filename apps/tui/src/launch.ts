@@ -29,6 +29,8 @@ export interface Launch {
   readonly inline: boolean
   /** Inside tmux, whose passthrough an OSC 52 copy needs. */
   readonly tmux: boolean
+  /** `HERMES_TUI_NO_CONFIRM`: `/new` and `/clear` do not ask first. */
+  readonly noConfirm: boolean
 }
 
 /** The launcher's OSC 7577 facts: the pane's token, its own pid, and the argv that brings this home back. */
@@ -126,6 +128,7 @@ export function parseLaunch(
     native: truthy(env['HERMES_TUI_NATIVE']),
     inline: truthy(env['HERMES_TUI_NATIVE']) || (toggle(env['HERMES_TUI_INLINE']) ?? termux(env)),
     tmux: (env['TMUX'] ?? '') !== '',
+    noConfirm: truthy(env['HERMES_TUI_NO_CONFIRM']),
   })
 }
 

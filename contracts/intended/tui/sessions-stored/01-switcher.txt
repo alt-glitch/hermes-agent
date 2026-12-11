@@ -22,7 +22,7 @@
  ║ 1 live · 1 resumable                                                                           ║┃
  ║    +   new        ✎ draft    current/default   Start a new live session                        ║┃
  ║ ▸  1.  current    ✓ idle     fake-model        (untitled)                                      ║┃
- ║    2.  20261211_0…today      fake-model        Fake title                                      ║┃
+ ║    2.  <sid>…today      2 msgs            Fake title                                      ║┃
  ║                                                                                                ║┃
  ║ Session row: Enter switch · Ctrl+D close                                                       ║┃
  ║ Select +new to type a prompt                                                                   ║

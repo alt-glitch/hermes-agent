@@ -74,6 +74,36 @@ export function approvalCard(theme: Theme, state: ApprovalState, width: number):
   return box(body, width, theme.warn)
 }
 
+export interface ConfirmState {
+  readonly title: string
+  readonly detail: string
+  readonly cancelLabel: string
+  readonly confirmLabel: string
+  /** 0: the cancel row, 1: the confirm row. */
+  readonly selected: 0 | 1
+}
+
+/** main's danger confirmation (`/new`, `/clear`): title, detail, cancel first, then confirm. */
+export function confirmBox(theme: Theme, state: ConfirmState, width: number): Line[] {
+  const inner = width - 4
+  const accent = theme.error
+  const choices: readonly (readonly [string, string])[] = [
+    [state.cancelLabel, theme.text],
+    [state.confirmLabel, theme.error],
+  ]
+  const body: Line[] = [
+    [s(truncate(`⚠ ${state.title}`, inner), { fg: accent, bold: true })],
+    [s(' '), s(truncate(state.detail, inner - 1), { fg: theme.text })],
+    ...choices.map(([label, color], i) =>
+      i === state.selected
+        ? [s('▸ ', { fg: accent }), s(label, { fg: color })]
+        : [s('  '), s(label, { fg: theme.muted })],
+    ),
+    [s(truncate('↑/↓ select · Enter confirm · Y/N quick · Esc cancel', inner), { fg: theme.muted })],
+  ]
+  return box(body, width, accent)
+}
+
 export interface ClarifyState {
   readonly prompt: ClarifyPrompt
   readonly question: number
@@ -211,6 +241,23 @@ export interface SwitcherRow {
   readonly title: string
 }
 
+/** A styled line cut to `cells`, the last span ending in `…` when it did not fit. */
+function cut(line: readonly Span[], cells: number): Span[] {
+  const out: Span[] = []
+  let left = cells
+  for (const part of line) {
+    const width = textWidth(part.text)
+    if (width <= left) {
+      out.push(part)
+      left -= width
+      continue
+    }
+    if (left > 0) out.push(s(truncate(part.text, left), part.style))
+    break
+  }
+  return out
+}
+
 const fit = (text: string, width: number): string =>
   textWidth(text) > width ? truncate(text, width) : padEnd(text, width)
 
@@ -221,7 +268,13 @@ const fit = (text: string, width: number): string =>
  */
 export function switcher(
   theme: Theme,
-  state: { readonly counts: string; readonly rows: readonly SwitcherRow[]; readonly selected: number },
+  state: {
+    readonly counts: string
+    readonly rows: readonly SwitcherRow[]
+    readonly selected: number
+    /** The stored row whose delete is armed: its title asks for the second `d`. */
+    readonly armed: string | null
+  },
   width: number,
 ): Line[] {
   const inner = width - 4
@@ -230,29 +283,90 @@ export function switcher(
     [s(state.counts, { fg: theme.muted })],
   ]
   state.rows.forEach((row, i) => {
-    const text = `${fit(row.number, 5)}${fit(row.id, 11)}${fit(row.status, 11)}${fit(row.model, 18)}${row.title}`
-    body.push(
-      i === state.selected
-        ? [
-            s('▸ ', { fg: theme.accent }),
-            s(truncate(text, inner - 2), { fg: theme.text, bold: true, bg: theme.completionCurrentBg }),
-          ]
-        : [s(truncate(`  ${text}`, inner), { fg: theme.muted })],
-    )
+    const head = `${fit(row.number, 5)}${fit(row.id, 11)}`
+    const middle = `${fit(row.status, 11)}${fit(row.model, 18)}`
+    const armed = row.kind === 'stored' && row.id === state.armed
+    const title = armed ? 'press d again to delete' : row.title
+    const room = Math.max(0, inner - 2 - textWidth(head + middle))
+    const bg = theme.completionCurrentBg
+    if (i === state.selected) {
+      // The selected row is drawn whole on the selection background: cursor, number and id bold,
+      // then the status and model columns, then the title bold (an armed delete in the label colour).
+      body.push([
+        s(truncate(`▸ ${head}`, inner), { fg: theme.text, bold: true, bg }),
+        s(truncate(middle, Math.max(0, inner - 2 - textWidth(head))), { fg: theme.text, bg }),
+        s(truncate(title, room), { fg: armed ? theme.label : theme.text, bold: true, bg }),
+      ])
+      return
+    }
+    // `+ new` and `current` name themselves in the label colour; the rest of a row is muted.
+    const named =
+      row.kind === 'stored'
+        ? [s(`  ${head}`, { fg: theme.muted })]
+        : row.kind === 'new'
+          ? [s('  '), s(head, { fg: theme.label })]
+          : [s(`  ${fit(row.number, 5)}`, { fg: theme.muted }), s(fit(row.id, 11), { fg: theme.label })]
+    body.push([
+      ...named,
+      s(truncate(middle, Math.max(0, inner - 2 - textWidth(head))), { fg: theme.muted }),
+      s(truncate(title, room), armed ? { fg: theme.label, bold: true } : { fg: theme.muted }),
+    ])
   })
   const kind = state.rows[state.selected]?.kind ?? 'new'
-  const footer =
+  // Footer lines as main marks them: a row kind's name in the label colour, keys in the accent.
+  const footer: (readonly [string, 'label' | 'key' | 'text'][])[] =
     kind === 'new'
-      ? ['New row: type prompt · Enter start · Tab model']
-      : [
-          kind === 'live' ? 'Session row: Enter switch · Ctrl+D close' : 'Resumable: Enter resume · d delete',
-          'Select +new to type a prompt',
+      ? [
+          [
+            ['New row: ', 'label'],
+            ['type prompt · ', 'text'],
+            ['Enter ', 'key'],
+            ['start · ', 'text'],
+            ['Tab ', 'key'],
+            ['model', 'text'],
+          ],
         ]
+      : [
+          kind === 'live'
+            ? [
+                ['Session row: ', 'label'],
+                ['Enter ', 'key'],
+                ['switch · ', 'text'],
+                ['Ctrl+D ', 'key'],
+                ['close', 'text'],
+              ]
+            : [
+                ['Resumable: ', 'label'],
+                ['Enter ', 'key'],
+                ['resume · ', 'text'],
+                ['d ', 'key'],
+                ['delete', 'text'],
+              ],
+          [
+            ['Select ', 'text'],
+            ['+new ', 'label'],
+            ['to type a prompt', 'text'],
+          ],
+        ]
+  footer.push([
+    ['↑↓ ', 'key'],
+    ['move · ', 'text'],
+    ['Ctrl+N ', 'key'],
+    ['new · ', 'text'],
+    ['Ctrl+R ', 'key'],
+    ['refresh · ', 'text'],
+    ['Esc ', 'key'],
+    ['close', 'text'],
+  ])
+  const colour = { label: theme.label, key: theme.accent, text: theme.muted }
   body.push(
     [],
-    ...[...footer, '↑↓ move · Ctrl+N new · Ctrl+R refresh · Esc close'].map(line => [
-      s(truncate(line, inner), { fg: theme.muted }),
-    ]),
+    ...footer.map(parts =>
+      cut(
+        parts.map(([text, role]) => s(text, { fg: colour[role] })),
+        inner,
+      ),
+    ),
   )
   return box(body, width, theme.border)
 }

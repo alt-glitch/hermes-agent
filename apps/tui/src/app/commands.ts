@@ -106,10 +106,11 @@ function effortStep(app: App, provider: ProviderEntry, model: string, scope: 'se
   }
 }
 
-async function sessionPicker(app: App): Promise<void> {
+async function sessionPicker(app: App, selected = 1): Promise<void> {
   const page = await app.backend.client.call('sessions.list', { limit: 50 })
   const now = Date.now() / 1000
   const age = (at: number): string => {
+    if (at <= 0) return ''
     const days = Math.floor((now - at) / 86400)
     return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days}d ago`
   }
@@ -133,13 +134,14 @@ async function sessionPicker(app: App): Promise<void> {
       title: 'Start a new live session',
     },
     live,
+    // A stored row's columns are its start, its message count and its title (main's history rows).
     ...stored.map((s, i) => ({
       kind: 'stored' as const,
       number: ` ${i + 2}.`,
       id: s.id,
-      status: age(s.last_active_at),
-      model: s.model ?? '',
-      title: s.title ?? (s.preview || '(untitled)'),
+      status: age(s.started_at),
+      model: `${s.message_count} msgs`,
+      title: s.title || s.preview || '(untitled)',
     })),
   ]
   app.picker = {
@@ -149,9 +151,23 @@ async function sessionPicker(app: App): Promise<void> {
     rows: rows.map(r => r.title),
     values: ['/new', '', ...stored.map(s => `/resume ${s.id}`)],
     hint: '',
-    selected: 1,
-    switcher: { counts: `1 live · ${stored.length} resumable`, rows },
+    selected: Math.min(selected, rows.length - 1),
+    switcher: { counts: `1 live · ${stored.length} resumable`, rows, armed: null },
   }
+}
+
+/**
+ * The switcher's second `d` on a stored row: the session is deleted and the list read again, the
+ * cursor kept where it was or on the last row (main's two-press history delete).
+ */
+export async function deleteStored(app: App, id: string): Promise<void> {
+  const at = app.picker?.selected ?? 1
+  try {
+    await app.backend.client.call('sessions.delete', { session: id as SessionId })
+  } catch (error) {
+    say(app, `error: ${error instanceof RpcError ? error.message : String(error)}`)
+  }
+  if (app.picker?.kind === 'sessions') await sessionPicker(app, at)
 }
 
 async function skillsHub(app: App): Promise<void> {
@@ -214,8 +230,8 @@ const LOCAL: Readonly<Record<string, Handler>> = {
   },
   quit: app => app.quit(),
   exit: app => app.quit(),
-  new: app => app.newConversation(),
-  clear: app => app.newConversation(),
+  new: app => app.startOver(true),
+  clear: app => app.startOver(false),
   redraw: () => undefined,
   theme: async (app, args) => {
     const value = args.trim().toLowerCase()
