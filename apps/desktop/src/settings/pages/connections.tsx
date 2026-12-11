@@ -9,6 +9,7 @@
 
 import type { ResultOf } from '@hermes/desktop-ipc'
 import {
+  IconChevronDown,
   IconChevronRight,
   IconCloud,
   IconDeviceDesktop,
@@ -21,7 +22,8 @@ import {
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { useServices } from '../../app/services'
-import { Button } from '../blocks'
+import nousPortal from '../../onboarding/images/nous-portal.png'
+import { Button, Card } from '../blocks'
 import { subpageOf, tabDef } from '../catalog'
 import { PortalTabs } from '../portal/portal-tabs'
 import { SettingRow } from '../row'
@@ -37,7 +39,7 @@ const NOUS = {
 const Accounts = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
   const { t } = useServices()
   return (
-    <div className="s-stack">
+    <div className={shell === 'portal' ? 's-section' : 's-stack'}>
       <div className="s-section-head">
         {shell === 'portal' ? (
           <h3>{t.t('settings.providers.connectAccount')}</h3>
@@ -53,17 +55,46 @@ const Accounts = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
         </div>
         <p>{t.t('settings.providers.intro')}</p>
       </div>
-      <button className="s-provider-card" type="button">
-        <span className="s-block-title">
-          {NOUS.name} <span className="s-pill">{t.t('settings.localModels.recommended')}</span>
-        </span>
-        <p>{NOUS.pitch}</p>
-        {shell === 'classic' && <IconChevronRight size={14} />}
-      </button>
-      <button className="s-provider-more" type="button">
-        <span>{t.t('settings.providers.connectAnother')}</span>
-        {shell === 'classic' && <IconChevronRight size={14} />}
-      </button>
+      {shell === 'portal' ? (
+        <Card>
+          <div className="s-provider-featured">
+            <button className="s-provider-card" type="button">
+              <span className="s-provider-copy">
+                <span className="s-block-title">
+                  <img alt="" className="s-provider-logo" src={nousPortal} />
+                  <span className="s-provider-name">{NOUS.name}</span>{' '}
+                  <span className="s-provider-tag">
+                    <span aria-hidden className="s-dither" />
+                    {t.t('settings.localModels.recommended')}
+                  </span>
+                </span>
+                <p>{NOUS.pitch}</p>
+              </span>
+              <IconChevronRight aria-hidden className="s-provider-go" size={16} />
+            </button>
+          </div>
+          <div className="s-provider-actions">
+            <button className="s-provider-more" type="button">
+              <span>{t.t('settings.providers.connectAnother')}</span>
+              <IconChevronDown aria-hidden size={14} />
+            </button>
+          </div>
+        </Card>
+      ) : (
+        <>
+          <button className="s-provider-card" type="button">
+            <span className="s-block-title">
+              {NOUS.name} <span className="s-pill">{t.t('settings.localModels.recommended')}</span>
+            </span>
+            <p>{NOUS.pitch}</p>
+            <IconChevronRight size={14} />
+          </button>
+          <button className="s-provider-more" type="button">
+            <span>{t.t('settings.providers.connectAnother')}</span>
+            <IconChevronRight size={14} />
+          </button>
+        </>
+      )}
     </div>
   )
 }

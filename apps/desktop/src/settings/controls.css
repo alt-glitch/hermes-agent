@@ -1022,6 +1022,98 @@
   color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
 }
 
+/* Portal Accounts card (providers-settings): the recommended sign-in on a brand tint, then the
+   action that lists every other provider. */
+
+:root[data-shell='portal'] .s-provider-featured {
+  margin-top: -8px;
+  padding-bottom: 4px;
+}
+
+:root[data-shell='portal'] .s-provider-card {
+  width: calc(100% + 48px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 -24px;
+  padding: 10px 24px;
+  border: 0;
+  border-radius: 0;
+  background: color-mix(in oklab, var(--color-primary) 6%, transparent);
+}
+
+.s-provider-copy {
+  display: block;
+  min-width: 0;
+}
+
+:root[data-shell='portal'] .s-provider-card .s-block-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.s-provider-logo {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 4px;
+}
+
+.s-provider-name {
+  font-weight: 600;
+}
+
+.s-provider-tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  background: var(--color-primary);
+  font-size: 10.24px;
+  font-weight: 600;
+  line-height: 15.36px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--portal-text-on-brand, var(--background));
+}
+
+.s-dither {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: repeating-conic-gradient(currentColor 0% 25%, transparent 0% 50%) 0 0 / 2px 2px;
+}
+
+:root[data-shell='portal'] .s-provider-card p {
+  margin-top: 4px;
+  line-height: 20px;
+}
+
+.s-provider-go {
+  flex: none;
+  color: var(--color-primary);
+}
+
+:root[data-shell='portal'] .s-provider-actions {
+  padding: 8px 0;
+}
+
+:root[data-shell='portal'] .s-provider-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ui-text-tertiary);
+}
+
 /* Usage */
 
 .s-toolbar-start {
@@ -1225,4 +1317,13 @@
 
 .s-after-rows {
   margin: 24px 0 12px;
+}
+
+:root[data-shell='portal'] .s-section-aside .s-text-button {
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-decoration: underline;
+  color: var(--ui-text-tertiary);
 }
