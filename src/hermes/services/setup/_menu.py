@@ -69,14 +69,23 @@ class Choice:
     searchable: bool = False
     back: bool = False
     description: str = ""
+    multi: bool = False  # a checklist: SPACE toggles, ENTER confirms the ticked rows
+    chosen: set[int] = field(default_factory=set)
     _search: _Search = field(default_factory=_Search)
 
     def hint(self) -> str:
         if self.searchable and self._search.active:
             text = f"  Search: {self._search.query}▎  BACKSPACE edit  Ctrl+U clear  ESC stop"
         else:
-            text = f"  ↑↓ navigate  ENTER/SPACE select  {'/ search  ' if self.searchable else ''}ESC cancel"
+            confirm = "SPACE toggle  ENTER confirm" if self.multi else "ENTER/SPACE select"
+            text = f"  ↑↓ navigate  {confirm}  {'/ search  ' if self.searchable else ''}ESC cancel"
         return text + ("  ← previous" if self.back else "")
+
+    def pick_many(self) -> frozenset[int] | Nav:
+        """The checklist: the ticked rows on ENTER, `BACK` or `CANCEL`."""
+        self.multi = True
+        outcome = self.pick()
+        return outcome if isinstance(outcome, Nav) else frozenset(self.chosen)
 
     def pick(self) -> int | Nav:
         if not sys.stdin.isatty():
@@ -140,6 +149,9 @@ class Choice:
             return (shown[(position - 1) % len(shown)], False)
         if key in (curses.KEY_DOWN, ord("j")) and shown:
             return (shown[(position + 1) % len(shown)], False)
+        if self.multi and key == ord(" "):
+            self.chosen.symmetric_difference_update({cursor})
+            return (cursor, False)
         if key in (*_ENTER, ord(" ")):
             return cursor if shown else None
         if key == curses.KEY_LEFT and self.back:
@@ -170,7 +182,10 @@ class Choice:
                 break
             here = index == cursor
             attr = curses.A_BOLD | (curses.color_pair(1) if curses.has_colors() else 0) if here else curses.A_NORMAL
-            prefix = f" {'→' if here else ' '} ({'●' if index == self.selected else '○'}) "
+            if self.multi:
+                prefix = f" {'→' if here else ' '} [{'✓' if index in self.chosen else ' '}] "
+            else:
+                prefix = f" {'→' if here else ' '} ({'●' if index == self.selected else '○'}) "
             _put(screen, y, 0, prefix + self.labels[index], cols, attr)
         screen.refresh()
         return start
