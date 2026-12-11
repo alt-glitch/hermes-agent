@@ -3,10 +3,11 @@ main and through new code in one home each (REPL in a pty, `chat -q`, resume and
 two kinds), then every `sessions` row compared column by column.
 
 A row is compared after normalization: ids become their order of first appearance (`S1`, `S2`, ...), times
-become `<time>` (or stay None), the run directory and the fake provider's port are replaced. Columns that
-depend on the install rather than on the chat (`tool_names`: the hash of the tool surface each build
-offers) are left out; columns the rewrite does not write yet are named in `OWED` with their owner, and are
-reported, not compared, so the comparison of everything else stays strict.
+become `<time>` (or stay None), the run directory and the fake provider's port are replaced. Two columns
+are left out (`LEFT_OUT`): `tool_names`, the hash of the tool surface each build offers, and
+`system_prompt_hash`, the hash of a prompt whose notices section differs on purpose (REASONS.md). Columns
+the rewrite does not write yet are named in `OWED` with their owner, and are reported, not compared, so the
+comparison of everything else stays strict.
 
 Not covered: rows a gateway, the TUI or the desktop make; `messages` rows (the REPL differential compares
 what the model received); compression continuations.
@@ -51,7 +52,11 @@ CASES: dict[str, tuple[tuple, ...]] = {
         ("ready", None), *SECOND, *EXIT))),
 }
 
-LEFT_OUT = {"tool_names": "the hash of the tool surface each build offers (tools lead's table, not the chat)"}
+LEFT_OUT = {
+    "tool_names": "the hash of the tool surface each build offers (tools lead's table, not the chat)",
+    "system_prompt_hash": "the hash of the prompt sent, whose notices section is intended to differ (REASONS.md, "
+                          "`sessions.system_prompt_hash` of a conversation at the terminal)",
+}
 # Columns main writes that the rewrite does not yet; reported by `test_owed_columns_are_still_owed`.
 OWED = {
     "runtime_revision": "main's gateway session authority counts its runtime claims (agent/store)",

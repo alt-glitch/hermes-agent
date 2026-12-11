@@ -159,15 +159,15 @@ def argv_for(rng: random.Random) -> list[str]:
     ])
 
 
-def run(argv: list[str], env: dict[str, str], new: bool) -> tuple[str, str, int]:
+def run(argv: list[str], env: dict[str, str], new: bool, stdin: str | None = None) -> tuple[str, str, int]:
     if new:
         command, cwd, env = [str(NEW), *argv], Path(__file__).resolve().parents[2], dict(env)
     else:
         base = environment()
         command, cwd = [str(hermes()), *argv], CHECKOUT
         env = dict(env, **{k: base[k] for k in ("PYTHONPATH", "__HERMES_ACTIVATED", "HERMES_RUNTIME_DIR")})
-    done = subprocess.run(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                          timeout=120, check=False)
+    done = subprocess.run(command, env=env, cwd=cwd, input=stdin, stdin=subprocess.DEVNULL if stdin is None else None,
+                          capture_output=True, text=True, timeout=120, check=False)
     return done.stdout, done.stderr, done.returncode
 
 
@@ -252,4 +252,74 @@ def test_sessions_changes_match_original(seed: int, tmp_path: Path) -> None:
     if results[0][0][2] == 69:  # a form this build does not have says so and changes nothing
         assert results[0][1] == store_state(base)
         pytest.skip(results[0][0][1].strip())
+    assert results[0] == results[1]
+
+
+# What a person (or a script) types at browse's prompt away from a terminal; never a valid number, which would
+# resume a conversation (a REPL against no model).
+ANSWERS = [None, "", "q\n", "quit\n", "abc\n", "0\n", "99\n", "-1\n", "abc\n0\n\n", " 1_000 \nexit\n"]
+
+
+@pytest.mark.parametrize("seed", range(int(os.environ.get("SESSIONS_DIFF_CASES", "40"))))
+def test_sessions_browse_matches_original(seed: int, tmp_path: Path) -> None:
+    """`sessions browse` with no terminal: `main`'s curses picker cannot start, so it prints its numbered list
+    and reads the choice from stdin. Rows, status tags, counts, the prompt and every refusal must match."""
+    rng = random.Random(20_000 + seed)
+    home = tmp_path / "h"
+    home.mkdir()
+    if rng.random() < 0.9:
+        build(rng, home, time.time())
+    scope = rng.choice([[], [], ["--all"], ["--source", rng.choice(["cli", "telegram", "local"])],
+                        ["--limit", rng.choice(["0", "1", "2", "-1"])], ["--all", "--limit", "3"]])
+    argv = ["sessions", "browse", *scope]
+    stdin, env = rng.choice(ANSWERS), case_env(tmp_path)
+    before = snapshot(tmp_path)
+    new = run(argv, env, new=True, stdin=stdin)
+    assert snapshot(tmp_path) == before, "new code wrote files"
+    assert new == run(argv, env, new=False, stdin=stdin)
+
+
+def archive_argv(rng: random.Random) -> list[str]:
+    broad = [["--newer-than", "400d"], ["--min-messages", "1"], ["--older-than", "1m"], ["--max-tokens", "0"]]
+    picks = rng.choice([
+        *broad, *broad, [], ["--source", rng.choice(SOURCES)], ["--title", rng.choice(["build", "a", "Q3", "nomatch"])],
+        ["--older-than", rng.choice(["1h", "2d", "1", "30m"])], ["--newer-than", rng.choice(["1h", "30d", "1w"])],
+        ["--min-messages", rng.choice(["0", "1", "2"])], ["--max-messages", "1"], ["--end-reason", "cli_close"],
+        ["--cwd", rng.choice(["/home/u/proj", "/srv/repo", "C:\\Users"])], ["--older-than", "nope"],
+        ["--after", "1h", "--before", "2h"], ["--source", "cli", "--older-than", "1h"],
+    ])
+    flags = rng.choice([["--yes"], ["--yes"], ["--dry-run"], [], ["-y", "--include-open"],
+                        ["--dry-run", "--include-open"]])
+    return ["sessions", "archive", *picks, *flags]
+
+
+def archive_state(home: Path) -> tuple[list[tuple], list[str], list[str]]:
+    if not (home / "state.db").exists():
+        return [], [], []
+    conn = sqlite3.connect(home / "state.db")
+    try:
+        sessions = conn.execute("SELECT id, archived, auto_archived, pinned, hidden, title, runtime_revision"
+                                " FROM sessions ORDER BY id").fetchall()
+        meta = [k for (k,) in conn.execute("SELECT key FROM state_meta WHERE key GLOB 'gateway.*' ORDER BY key")]
+    finally:
+        conn.close()
+    files = sorted(os.listdir(home / "sessions")) if (home / "sessions").is_dir() else []
+    return sessions, meta, files
+
+
+@pytest.mark.parametrize("seed", range(int(os.environ.get("SESSIONS_DIFF_CASES", "40"))))
+def test_sessions_archive_matches_original(seed: int, tmp_path: Path) -> None:
+    """`sessions archive`: the same selection, notes, listing, refusals and rows hidden, on two copies of one
+    home (no answer on stdin: an unconfirmed run changes nothing and exits 1)."""
+    rng = random.Random(30_000 + seed)
+    base = tmp_path / "base" / "h"
+    base.mkdir(parents=True)
+    if rng.random() < 0.95:
+        build(rng, base, time.time())
+    argv = archive_argv(rng)
+    results = []
+    for new in (True, False):
+        case = tmp_path / ("new" if new else "old")
+        shutil.copytree(base, case / "h")
+        results.append((run(argv, case_env(case), new), archive_state(case / "h")))
     assert results[0] == results[1]

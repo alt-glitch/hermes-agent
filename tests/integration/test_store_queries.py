@@ -5,12 +5,26 @@ Each test cites the `main` fix whose behaviour it holds (`plans/product.md`, "Fi
 """
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from hermes.plugins.runtime.sessions import StoredSessions
 from hermes.store.db import Database
-from hermes.store.queries import HasToolCalls, SessionQuery, query
+from hermes.store.queries import (
+    Delegated,
+    HasToolCalls,
+    Hidden,
+    MinMessages,
+    SessionQuery,
+    Sources,
+    Standalone,
+    Title,
+    count,
+    query,
+    select,
+)
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
@@ -70,3 +84,47 @@ def test_a_conversation_filter_reads_every_segment(db: Database) -> None:
     _create(db, "lone", 105.0, "no tools here")
     assert _ids(db, SessionQuery(filters=(HasToolCalls(),))) == ["c1"]
     assert _ids(db, SessionQuery(text="second")) == ["c1"]  # found in a later segment, listed as the conversation
+
+
+def _raw(db: Database, sql: str) -> None:
+    db.write(lambda conn: conn.execute(sql))
+
+
+def test_the_filters_every_list_asks_for_are_the_one_querys(db: Database) -> None:
+    """The rules each surface had in its own SQL (`plans/product.md`, round 2) are filters of the one query."""
+    for n, ident in enumerate(["plain", "titled", "delegated", "child", "local-tui", "hidden", "big"]):
+        _create(db, ident, 100.0 + n, f"message {ident}")
+    _raw(db, "UPDATE sessions SET title = 'Release 100% done' WHERE id = 'titled'")
+    _raw(db, """UPDATE sessions SET model_config = '{"_delegate_from": "plain"}', parent_session_id = 'plain'
+                WHERE id = 'delegated'""")
+    _raw(db, "UPDATE sessions SET parent_session_id = 'plain' WHERE id = 'child'")
+    _raw(db, "UPDATE sessions SET source = 'local', created_source = 'tui' WHERE id = 'local-tui'")
+    _raw(db, "UPDATE sessions SET hidden = 1 WHERE id = 'hidden'")
+    _raw(db, "UPDATE sessions SET message_count = 9 WHERE id = 'big'")
+    everything = ["big", "local-tui", "child", "delegated", "titled", "plain"]
+    assert _ids(db, SessionQuery()) == everything
+    assert _ids(db, SessionQuery(filters=(Title("100%"),))) == ["titled"]
+    assert _ids(db, SessionQuery(filters=(Title("100_"),))) == []
+    assert _ids(db, SessionQuery(filters=(Delegated(False),))) == ["big", "local-tui", "child", "titled", "plain"]
+    assert _ids(db, SessionQuery(filters=(Standalone(),))) == ["big", "local-tui", "titled", "plain"]
+    assert _ids(db, SessionQuery(filters=(Sources(("tui",)),))) == []
+    assert _ids(db, SessionQuery(filters=(Sources(("tui",), local=True),))) == ["local-tui"]
+    assert _ids(db, SessionQuery(filters=(Hidden(None),)))[:2] == ["big", "hidden"]
+    assert _ids(db, SessionQuery(filters=(MinMessages(5),))) == ["big"]
+    with_hidden = SessionQuery(filters=(Hidden(None),), limit=2, rows="segments")
+    pages = [db.read(lambda conn, k=k: select(conn, replace(with_hidden, offset=k))) for k in (0, 2, 4, 6)]
+    assert [list(page.ids) for page in pages] == [["big", "hidden"], ["local-tui", "child"],
+                                                  ["delegated", "titled"], ["plain"]]
+    assert [page.more for page in pages] == [True, True, True, False]
+    assert db.read(lambda conn: count(conn, SessionQuery(filters=(Standalone(),)))) == 4
+
+
+def test_a_plugin_reads_the_newest_conversation_through_the_query(db: Database, tmp_path: Path) -> None:
+    """`Plugin.sessions.latest` (hermes_plugin): every conversation, hidden and archived too, newest first."""
+    _create(db, "old", 100.0, "first")
+    _create(db, "new", 200.0, "second")
+    _raw(db, "UPDATE sessions SET hidden = 1, archived = 1 WHERE id = 'new'")
+    stored = StoredSessions(tmp_path)
+    assert stored.latest() == "new"
+    assert stored.latest(("cli",)) == "new"
+    assert stored.latest(("telegram",)) is None

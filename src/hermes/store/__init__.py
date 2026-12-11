@@ -4,6 +4,7 @@
 - `records`: typed rows (`SessionRecord`, `MessageRecord`, `UsageDelta`, `StoredSession`, `CompactionGuard`).
 - `sessions`: `SessionStore` over `state.db` (`open_state(home_path)`): create, append, load.
 - `session_dump`: whole sessions as stored (backups) and `SessionMatch`, the bulk verbs' selection.
+- `bulk`: what a bulk verb selects with its guards (archived, pinned, open rows), and the archive itself.
 - `catalog`: conversations as clients list, read, search, rename, delete and branch them.
 - `queries`: `SessionQuery` and `query`, the one listing and search of conversations every surface asks.
 - `admissions`: the request ledger: each user input is admitted once by its request id.
@@ -29,6 +30,7 @@ __all__ = [
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
     "admissions",
+    "bulk",
     "catalog",
     "cron",
     "db",

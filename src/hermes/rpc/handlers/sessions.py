@@ -15,7 +15,6 @@ from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import encode
 from hermes.rpc.types import (
     ConversationHit,
-    Cursor,
     Message,
     MessageId,
     MessageMatch,
@@ -26,7 +25,7 @@ from hermes.rpc.types import (
     SessionId,
     TitleMatch,
 )
-from hermes.store.queries import BadCursor, Match, SessionQuery
+from hermes.store.queries import Archived, BadCursor, Filter, Match, SessionQuery, Sources, Span, Title, pinned_first
 from hermes.store.queries import MessageMatch as StoredMessageMatch
 from hermes.store.queries import TitleMatch as StoredTitleMatch
 from hermes.store.queries import query as run
@@ -52,16 +51,19 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def list_sessions(call: Call[Services], params: m.ListSessions) -> m.SessionPage:
-    from hermes.store.catalog import PageKey
-
+    """Deprecated for `sessions.query` (kept while the two clients still call it): every pinned conversation,
+    then a page of the others, by the one session query (`queries.pinned_first`)."""
+    filters: list[Filter] = [Archived(params.archived)]
+    if params.sources:
+        filters.append(Sources(params.sources))
+    if params.title:
+        filters.append(Title(params.title))
+    q = SessionQuery(filters=tuple(filters), limit=_limit(params.limit), after=params.before)
     try:
-        after = PageKey.parse(params.before) if params.before else None
-    except ValueError:
+        rows, after = call.services.state.read(lambda conn: pinned_first(conn, q))
+    except BadCursor:
         raise Fail("invalid_params", "unknown cursor", path="$.before") from None
-    rows, key = call.services.catalog.page(limit=_limit(params.limit), after=after, archived=params.archived,
-                                           sources=params.sources, title=params.title)
-    return m.SessionPage(sessions=tuple(session_of(row) for row in rows),
-                         next=Cursor(key.to_text()) if key is not None else None)
+    return m.SessionPage(sessions=tuple(session_of(row) for row in rows), next=after)
 
 
 def query(call: Call[Services], params: SessionQuery) -> m.ConversationPage:
@@ -96,12 +98,25 @@ def _match(found: Match | None) -> SearchMatch | None:
 
 
 def search(call: Call[Services], params: m.SearchSessions) -> m.SearchResult:
-    if not params.query.strip():
+    """Deprecated for `sessions.query`: the conversations whose messages match, each with its newest matching
+    message, the matches marked `>>>`/`<<<` in the snippet (what this verb always sent)."""
+    if not params.query.strip() or not params.roles:
         return m.SearchResult(hits=())
-    hits = call.services.catalog.search(params.query, limit=_limit(params.limit), roles=params.roles)
+    q = SessionQuery(text=params.query, roles=params.roles, limit=_limit(params.limit),
+                     filters=(Archived(None), Sources((), exclude=True)))
+    page = call.services.state.read(lambda conn: run(conn, q))
     return m.SearchResult(hits=tuple(
-        SearchHit(session=session_of(hit.session), message=message_ref(hit.uid), role=_role(hit.role),
-                  snippet=hit.snippet, at=hit.timestamp) for hit in hits))
+        SearchHit(session=session_of(row.session), message=message_ref(found.message), role=_role(found.role),
+                  snippet=_marked(found.snippet, found.ranges), at=found.at)
+        for row in page.rows if isinstance(found := row.match, StoredMessageMatch) and found.message is not None))
+
+
+def _marked(snippet: str, ranges: tuple[Span, ...]) -> str:
+    out, at = [], 0
+    for span in ranges:
+        out += [snippet[at:span.start], ">>>", snippet[span.start:span.end], "<<<"]
+        at = span.end
+    return "".join([*out, snippet[at:]])
 
 
 def get(call: Call[Services], params: m.SessionRef) -> Session:

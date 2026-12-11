@@ -1,56 +1,55 @@
 """`hermes sessions`: the session history in this profile's `state.db`.
 
-Commands that only look (`list`, `stats`) open the file read-only: a profile that never chatted
-reports an empty history and keeps no `state.db`.
+Commands that only look (`list`, `stats`, `pinned`, `browse`, `export`) open the file read-only: a profile that
+never chatted reports an empty history and keeps no `state.db` (`access`).
 """
 
 import contextlib
+import json
 import os
 import sys
 import time
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from pathlib import Path
 
-from hermes.cli.context import NotBuilt
+from hermes.cli.commands.sessions import jsonl_export
+from hermes.cli.commands.sessions.access import (
+    confirm,
+    dim,
+    listing_scope,
+    not_found,
+    plugin_hooks,
+    with_reader,
+    with_store,
+)
+from hermes.cli.context import Context, NotBuilt
+from hermes.cli.table.sessions import (
+    Sessions,
+    SessionsDelete,
+    SessionsExport,
+    SessionsList,
+    SessionsPin,
+    SessionsPinned,
+    SessionsRename,
+    SessionsUnpin,
+)
+from hermes.slash import relative_time
+from hermes.store.sessions import ListedSession, SessionFilter, SessionReader, SessionStore, TitleRefused
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-    from pathlib import Path
 
-    from hermes.cli.context import Context
-    from hermes.cli.table.sessions import (
-        SessionsDelete,
-        SessionsExport,
-        SessionsList,
-        SessionsPin,
-        SessionsPinned,
-        SessionsRename,
-        SessionsUnpin,
-    )
-    from hermes.store.db import Database
-    from hermes.store.sessions import ListedSession, SessionReader, SessionStore
-
-
-def main(ctx: Context[object]) -> int:
+def main(ctx: Context[Sessions]) -> int:
     """Bare `hermes sessions`: the picker on a terminal, else the list."""
     if sys.stdin.isatty() and sys.stdout.isatty():
         raise NotBuilt("hermes sessions (the interactive picker)")
-    from hermes.cli.context import Context
-    from hermes.cli.table.sessions import SessionsList
-
     return list_sessions(Context(ctx.invocation, ctx.home, ctx.environ, SessionsList.defaults(), ctx.root))
 
 
 def list_sessions(ctx: Context[SessionsList]) -> int:
-    from hermes.store.sessions import AUTOMATED_SOURCES, SessionFilter
-
     args = ctx.args
-    source, show_all = args.source, args.all
     limit = args.limit
-    excluded = () if show_all else ("tool",) if source else AUTOMATED_SOURCES
-    admit = SessionFilter(sources=(source,) if source else None, exclude_sources=excluded,
-                          min_messages=0 if show_all or source else 1)
+    admit = listing_scope(args.source, args.all)
     probe = limit + 1 if limit > 0 else limit  # one row past the cap says whether the list was cut
-    found = _with_reader(ctx, "list", lambda reader: reader.list_conversations(admit, probe))
+    found = with_reader(ctx, "list", lambda reader: reader.list_conversations(admit, probe))
     if isinstance(found, int):
         return found
     truncated = 0 < limit < len(found)
@@ -64,13 +63,11 @@ def list_sessions(ctx: Context[SessionsList]) -> int:
     for line in render_list(rows, bool(needle), time.time()):
         print(line)
     if truncated:
-        print(_dim(f"  … more not shown (use --limit {limit * 2} to see more)", ctx.environ))
+        print(dim(f"  … more not shown (use --limit {limit * 2} to see more)", ctx.environ))
     return 0
 
 
 def stats(ctx: Context[object]) -> int:
-    from hermes.store.sessions import SessionFilter
-
     def report(reader: SessionReader) -> list[str]:
         lines = [f"Total sessions: {reader.count(SessionFilter(listable_only=False))}",
                  f"Total messages: {reader.message_total()}"]
@@ -83,7 +80,7 @@ def stats(ctx: Context[object]) -> int:
             lines.append(f"Database size: {path.stat().st_size / (1024 * 1024):.1f} MB")
         return lines
 
-    found = _with_reader(ctx, "stats", report, "Total sessions: 0\nTotal messages: 0")
+    found = with_reader(ctx, "stats", report, "Total sessions: 0\nTotal messages: 0")
     if isinstance(found, int):
         return found
     print("\n".join(found))
@@ -92,35 +89,8 @@ def stats(ctx: Context[object]) -> int:
 
 def export(ctx: Context[SessionsExport]) -> int:
     """`hermes sessions export`: a JSONL backup of one session, a selection, or every session."""
-    from hermes.cli.commands.sessions import jsonl_export
-
     jsonl_export.refuse_unbuilt(ctx.args)
-    return _with_reader(ctx, "export", lambda reader: jsonl_export.run(ctx, reader))
-
-
-def _with_reader[T](ctx: Context[object], action: str, use: Callable[[SessionReader], T],
-                    empty: str = "No sessions found.") -> T | int:
-    """*use* applied to a read-only reader; the exit code when there is nothing to read (*empty* said)."""
-    import sqlite3
-
-    from hermes.store.sessions import SessionReader, Unsupported, open_state_reader
-
-    try:
-        db: Database | None = open_state_reader(ctx.home.path)
-    except sqlite3.Error as error:
-        print("Could not open your session history database. "
-              "Run: hermes sessions repair to fix it (a backup is made first).")
-        print(f"Details: {error}")
-        return 1
-    if db is None:
-        print(empty)
-        return 0
-    try:
-        return use(SessionReader(db))
-    except Unsupported as missing:
-        raise NotBuilt(f"hermes sessions {action} over {missing}") from None
-    finally:
-        db.close()
+    return with_reader(ctx, "export", lambda reader: jsonl_export.run(ctx, reader))
 
 
 def _in_workspace(row: ListedSession, needle: str) -> bool:
@@ -141,8 +111,6 @@ def render_list(rows: list[ListedSession], filtering: bool, now: float) -> list[
         return (r.title or "—")[:n]
 
     def ago(r: ListedSession) -> str:
-        from hermes.slash import relative_time
-
         return relative_time(r.last_active, now)
 
     def src(r: ListedSession) -> str:  # "<created>→<current>" when the row moved surfaces
@@ -162,21 +130,11 @@ def render_list(rows: list[ListedSession], filtering: bool, now: float) -> list[
     return [header, "─" * rule, *(line(r) for r in rows)]
 
 
-def _dim(text: str, environ: Mapping[str, str]) -> str:
-    if environ.get("NO_COLOR") is not None or environ.get("TERM") == "dumb" or not sys.stdout.isatty():
-        return text
-    return f"\033[2m{text}\033[0m"
-
-
 def pinned(ctx: Context[SessionsPinned]) -> int:
-    import json
-
-    from hermes.store.sessions import SessionFilter
-
     as_json = ctx.args.json
     hint = "No pinned sessions. Pin one with: hermes sessions pin <session_id>"
-    rows = _with_reader(ctx, "pinned", lambda r: r.pinned(SessionFilter(exclude_sources=("tool",))),
-                        "[]" if as_json else hint)
+    rows = with_reader(ctx, "pinned", lambda r: r.pinned(SessionFilter(exclude_sources=("tool",))),
+                       "[]" if as_json else hint)
     if isinstance(rows, int):
         return rows
     if as_json:
@@ -186,8 +144,6 @@ def pinned(ctx: Context[SessionsPinned]) -> int:
     if not rows:
         print(hint)
         return 0
-    from hermes.slash import relative_time
-
     now = time.time()
     print(f"{'Title':<32} {'Last Active':<13} {'Src':<9} ID\n" + "─" * 100)
     for r in rows:
@@ -199,14 +155,12 @@ def pinned(ctx: Context[SessionsPinned]) -> int:
 # --- changes: rename, pin, delete ------------------------------------------------------------------
 
 def rename(ctx: Context[SessionsRename]) -> int:
-    from hermes.store.sessions import TitleRefused
-
     title = " ".join(ctx.args.title)
 
     def act(store: SessionStore) -> int:
         sid = store.resolve_id(ctx.args.session_id)
         if not sid:
-            return _not_found(ctx.args.session_id)
+            return not_found(ctx.args.session_id)
         if not title.strip():  # an empty title shows as "—"; a newline breaks the list's rows
             print("Error: title cannot be empty or whitespace-only.")
             return 1
@@ -215,14 +169,14 @@ def rename(ctx: Context[SessionsRename]) -> int:
             return 1
         try:
             if not store.rename(sid, title):
-                return _not_found(ctx.args.session_id)
+                return not_found(ctx.args.session_id)
         except TitleRefused as refused:
             print(f"Error: {refused}")
             return 1
         print(f"Session '{sid}' renamed to: {title}")
         return 0
 
-    return _with_store(ctx, "rename", act)
+    return with_store(ctx, "rename", act)
 
 
 def pin(ctx: Context[SessionsPin]) -> int:
@@ -243,89 +197,38 @@ def _pin(ctx: Context[SessionsPin] | Context[SessionsUnpin], pinning: bool) -> i
                 title = found[0] if found else None
                 print(f"{'Pinned' if pinning else 'Unpinned'} session '{sid}'.{f'  ({title})' if title else ''}")
             else:
-                failures += _not_found(raw)
+                failures += not_found(raw)
         return 1 if failures else 0
 
-    return _with_store(ctx, "pin" if pinning else "unpin", act)
+    return with_store(ctx, "pin" if pinning else "unpin", act)
 
 
 def delete(ctx: Context[SessionsDelete]) -> int:
     def act(store: SessionStore) -> int:
         sid = store.resolve_id(ctx.args.session_id)
         if not sid:
-            return _not_found(ctx.args.session_id)
-        blocker = store.delete_blocker(sid) or _plugin_hooks(ctx)
+            return not_found(ctx.args.session_id)
+        blocker = store.delete_blocker(sid) or plugin_hooks(ctx)
         if blocker:
             raise NotBuilt(f"hermes sessions delete of {blocker}")
         found = store.row(sid)
         note = " (this session is PINNED)" if found and found[1] else ""
         if not ctx.args.yes:
-            refused = _confirm(f"Delete session '{sid}'{note} and all its messages? [y/N] ")
+            refused = confirm(f"Delete session '{sid}'{note} and all its messages? [y/N] ")
             if refused is not None:
                 return refused
         elif note:
             print(f"Warning: deleting a pinned session '{sid}'.")
         if not store.delete(sid, time.time()):
-            return _not_found(ctx.args.session_id)
-        _remove_transcripts(ctx.home.path / "sessions", sid)
+            return not_found(ctx.args.session_id)
+        remove_transcripts(ctx.home.path / "sessions", sid)
         print(f"Deleted session '{sid}'.")
         return 0
 
-    return _with_store(ctx, "delete", act)
+    return with_store(ctx, "delete", act)
 
 
-def _with_store(ctx: Context[object], action: str, use: Callable[[SessionStore], int]) -> int:
-    import sqlite3
-
-    from hermes.store.sessions import SessionStore, Unsupported, open_state
-
-    try:
-        db = open_state(ctx.home.path)
-    except sqlite3.Error as error:
-        print("Could not open your session history database. "
-              "Run: hermes sessions repair to fix it (a backup is made first).")
-        print(f"Details: {error}")
-        return 1
-    try:
-        return use(SessionStore(db))
-    except Unsupported as missing:
-        raise NotBuilt(f"hermes sessions {action} of {missing}") from None
-    finally:
-        db.close()
-
-
-def _not_found(session_id: str) -> int:
-    print(f"No session '{session_id}'. Run: hermes sessions list to find the id.")
-    return 1
-
-
-def _confirm(prompt: str) -> int | None:
-    """None to go ahead; else the exit code after saying why not. No answer at all (stdin at its
-    end and not a terminal: cron, a wrapper) is not a no, and exits 1."""
-    try:
-        answer = input(prompt).strip().lower() in {"y", "yes"}
-    except EOFError:
-        print()
-        if not sys.stdin.isatty():
-            print("No answer on a non-interactive stdin; nothing was changed. Pass --yes to run it unattended.")
-            return 1
-        answer = False
-    except KeyboardInterrupt:
-        print("\nInterrupted; nothing was changed.")
-        return 130
-    if answer:
-        return None
-    print("Cancelled.")
-    return 0
-
-
-def _plugin_hooks(ctx: Context[object]) -> str | None:
-    """Installed plugins hear about deletes; this build has no plugin hooks yet."""
-    plugins = ctx.home.path / "plugins"
-    return "sessions in a profile with plugins" if plugins.is_dir() and any(plugins.iterdir()) else None
-
-
-def _remove_transcripts(directory: Path, session_id: str) -> None:
+def remove_transcripts(directory: Path, session_id: str) -> None:
     """The files a deleted session leaves under sessions/: its transcripts, its legacy snapshot and
     its request dumps (a snapshot can hold secrets in plain text)."""
     names = [f"{session_id}.json", f"{session_id}.jsonl", f"session_{session_id}.json"]

@@ -6,8 +6,6 @@ is the lineage root id (`hermes.store.lineage` derives it). Every verb here take
 lineage and answers for the conversation; its newest row is the tip, where the next turn runs.
 """
 
-import base64
-import binascii
 import json
 import sqlite3
 from collections.abc import Iterable, Sequence
@@ -91,38 +89,6 @@ class StoredMessage:
     display_kind: str | None = None    # `failed_turn`, `steer`, ...: how a client shows the row
 
 
-@dataclass(frozen=True, slots=True)
-class SearchHit:
-    session: SessionRow
-    uid: str
-    role: str
-    snippet: str
-    timestamp: float
-
-
-@dataclass(frozen=True, slots=True)
-class PageKey:
-    """The ordering values of the last row of a page; the next page starts strictly after it."""
-
-    activity: float | None
-    started_at: float
-    id: str
-
-    def to_text(self) -> str:
-        raw = json.dumps([self.activity, self.started_at, self.id], separators=(",", ":"))
-        return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
-
-    @classmethod
-    def parse(cls, text: str) -> PageKey:
-        try:
-            value = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)))
-        except (binascii.Error, ValueError) as error:
-            raise ValueError(f"not a page key: {text!r}") from error
-        match value:
-            case [None | int() | float() as activity, int() | float() as started, str() as ident] \
-                    if not isinstance(activity, bool) and not isinstance(started, bool):
-                return cls(None if activity is None else float(activity), float(started), ident)
-        raise ValueError(f"not a page key: {text!r}")
 
 
 def decode_content(raw: str | None) -> tuple[str | None, tuple[str, ...]]:
@@ -223,7 +189,6 @@ LEFT JOIN agg ON agg.root = r.id
 ORDER BY {{order}}
 """
 _BY_IDS = "SELECT value, key FROM json_each(?)"
-_LIST_ORDER = "r.pinned DESC, agg.activity DESC, r.started_at DESC, r.id DESC"
 _LINEAGE = "SELECT value FROM json_each(?)"  # bound to `_members(conn, root)`
 _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.tool_name,"
                     " m.reasoning, m.finish_reason, m.timestamp, m.display_kind")
@@ -305,55 +270,9 @@ def _stored_message(row: Sequence[Any]) -> StoredMessage:
                          reasoning, finish, timestamp, kind)
 
 
-def _page_sql(after: PageKey | None, limit: int, archived: bool, sources: tuple[str, ...],
-              title: str | None) -> tuple[str, list[Any]]:
-    """The roots of one list page: every conversation's root that passes the filters with its
-    activity (the freshest of its rows), every pinned one first, then the unpinned ones after the
-    key by a row-value comparison."""
-    where = "r.hidden = 0 AND r.archived = ?"
-    shown = sources or HIDDEN_SOURCES
-    where += f" AND r.source {'IN' if sources else 'NOT IN'} ({', '.join('?' * len(shown))})"
-    filters: list[Any] = [archived, *shown]
-    if title:
-        where += " AND r.title LIKE ? ESCAPE '\\'"
-        filters.append("%" + title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-    roots = (f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY}, listed(id, pinned, at, started_at) AS ("
-             f" SELECT r.id, r.pinned, COALESCE(ca.at, {lineage.freshest('r')}), r.started_at FROM sessions r"
-             f" LEFT JOIN lineage_chain_activity ca ON ca.root = r.id WHERE {lineage.listed_root('r')} AND {where}) ")
-    order = "ORDER BY at DESC, started_at DESC, id DESC"
-    if after is None:
-        seek, key = "", []
-    elif after.activity is None:
-        seek, key = " AND at IS NULL AND (started_at, id) < (?, ?)", [after.started_at, after.id]
-    else:
-        seek = " AND (at, started_at, id) < (?, ?, ?)"
-        key = [after.activity, after.started_at, after.id]
-    sql = f"SELECT * FROM (SELECT id, 0 FROM listed WHERE pinned = 0{seek} {order} LIMIT ?)"
-    if after is not None:
-        return roots + sql, [*filters, *key, limit + 1]
-    pinned = f"SELECT * FROM (SELECT id, 0 FROM listed WHERE pinned = 1 {order})"
-    return f"{roots}{pinned} UNION ALL {sql}", [*filters, limit + 1]
-
-
 class Catalog:
     def __init__(self, db: Database) -> None:
         self.db = db
-
-    def page(self, *, limit: int, after: PageKey | None, archived: bool, sources: tuple[str, ...],
-             title: str | None) -> tuple[list[SessionRow], PageKey | None]:
-        """One page of conversations, newest activity first. The first page (`after` None) leads
-        with every pinned conversation, then `limit` unpinned ones; later pages hold unpinned only."""
-        if limit < 1:
-            raise ValueError(f"limit must be at least 1, got {limit}")
-        page_sql, params = _page_sql(after, limit, archived, sources, title)
-        sql = _ROWS_SQL.format(page=page_sql, order=_LIST_ORDER)
-        rows = self.db.read(lambda conn: conn.execute(sql, params).fetchall())
-        listed = [_session_row(row) for row in rows]
-        pinned = sum(1 for row in listed if row.pinned) if after is None else 0
-        if len(listed) - pinned <= limit:
-            return listed, None
-        last = rows[pinned + limit - 1]
-        return listed[:pinned + limit], PageKey(last[-1], last[6], last[0])
 
     def get(self, session_id: str) -> SessionRow | None:
         def query(conn: sqlite3.Connection) -> SessionRow | None:
@@ -393,19 +312,6 @@ class Catalog:
             return [_stored_message(row) for row in reversed(rows[:limit])], len(rows) > limit
 
         return self.db.read(query)
-
-    def search(self, query: str, *, limit: int, roles: tuple[str, ...]) -> list[SearchHit]:
-        """Live messages matching every word of `query`, newest first. When no whole word matches,
-        a query of 3+ characters is retried as a substring through the trigram index (which leaves
-        out tool output and cron and subagent sessions)."""
-        words = fts_query(query)
-        if not words or not roles:
-            return []
-        hits = self.db.read(lambda conn: _search(conn, "messages_fts", words, limit, roles))
-        if not hits and len(query.strip()) >= 3:
-            phrase = '"' + query.strip().replace('"', '""') + '"'
-            hits = self.db.read(lambda conn: _search(conn, "messages_fts_trigram", phrase, limit, roles))
-        return hits
 
     def update(self, session_id: str, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
                archived: bool | None = None, model: str | None = None, provider: str | None = None) -> SessionRow:
@@ -520,20 +426,6 @@ class Catalog:
         row = self.db.read(lambda conn: conn.execute(
             "SELECT value FROM state_meta WHERE key = 'sessions_list_revision'").fetchone())
         return int(row[0]) if row else 0
-
-
-def _search(conn: sqlite3.Connection, table: str, match: str, limit: int, roles: tuple[str, ...]) -> list[SearchHit]:
-    marks = ", ".join("?" * len(roles))
-    rows = conn.execute(
-        f"WITH RECURSIVE {lineage.WALK}"
-        f" SELECT m.message_uid, m.role, snippet({table}, -1, '>>>', '<<<', '...', 16), m.timestamp, l.root"
-        f" FROM {table} JOIN messages m ON m.id = {table}.rowid JOIN lineage l ON l.id = m.session_id"
-        f" JOIN sessions r ON r.id = l.root"
-        f" WHERE {table} MATCH ? AND m.active = 1 AND m.role IN ({marks}) AND r.hidden = 0"
-        " ORDER BY m.id DESC LIMIT ?", (match, *roles, limit)).fetchall()
-    sessions = _rows_by_id(conn, {root for *_, root in rows})
-    return [SearchHit(sessions[root], uid, role, snippet.replace(CONTENT_JSON_PREFIX, ""), timestamp)
-            for uid, role, snippet, timestamp, root in rows]
 
 
 def _set(conn: sqlite3.Connection, session_id: str, values: dict[str, Any]) -> None:

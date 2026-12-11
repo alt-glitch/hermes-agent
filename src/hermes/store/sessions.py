@@ -14,12 +14,24 @@ import sqlite3
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from hermes.core.json import JsonObject
-from hermes.store import lineage, skill_turns
+from hermes.store import lineage, queries, skill_turns
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
+from hermes.store.queries import (
+    Archived,
+    Filter,
+    Hidden,
+    MinMessages,
+    Pinned,
+    SessionQuery,
+    Sort,
+    Sources,
+    Standalone,
+)
 from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
 from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
 from hermes.store.state_upgrade import plan as upgrade_plan
@@ -305,12 +317,8 @@ def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageR
 # A reader never creates or migrates the file; the commands that only look (`sessions list`, `stats`)
 # open it read-only so a profile that never chatted keeps no state.db.
 
-_RESET_END_REASONS = ("session_reset", "session_switch", "idle", "daily", "suspended", "resume_pending_expired")
 # Sources nobody types into (cron ticks, deliveries, tools, one-shots): hidden from human listings.
 AUTOMATED_SOURCES = ("cron", "webhook", "push", "kanban", "tool", "oneshot")
-# A label stored as `local` once the gateway owns the row, keyed by the surface that created it.
-_SURFACE_GROUPS = {"cli": ("cli",), "tui": ("tui",), "gui": ("desktop", "gui"), "desktop": ("desktop", "gui"),
-                   "acp": ("acp",)}
 _POLICY_LINEAGE = "gateway.local_policy.v1:"
 _PREVIEW_HEAD = 63
 _PREVIEW_MAX = 60
@@ -335,29 +343,10 @@ class Unsupported(Exception):
     """The file holds rows this store cannot read or change faithfully yet (named in the message)."""
 
 
-def _marker(alias: str, key: str) -> str:
-    column = f"{alias}.model_config"
-    return f"json_extract(CASE WHEN json_valid({column}) THEN {column} ELSE '{{}}' END, '$.{key}')"
-
-
-_RESETS = ", ".join(f"'{r}'" for r in _RESET_END_REASONS)
-# A conversation of its own: a root, a /branch fork or a reset continuation; never a subagent run
-# or a compression continuation. Continuation is one rule (`lineage`), so a listing, its tips and
-# its message floor cannot disagree on it. Needs `lineage.WALK` in the statement's WITH clause.
-_LISTABLE = (
-    f"{lineage.listed_root('s')}"
-    f" AND (s.parent_session_id IS NULL OR {_marker('s', '_branched_from')} IS NOT NULL"
-    " OR EXISTS (SELECT 1 FROM sessions p WHERE p.id = s.parent_session_id AND p.end_reason = 'branched'"
-    " AND s.started_at >= p.ended_at)"
-    f" OR {_marker('s', '_reset_from')} IS NOT NULL"
-    f" OR EXISTS (SELECT 1 FROM sessions p WHERE p.id = s.parent_session_id AND p.end_reason IN ({_RESETS})"
-    " AND s.session_key IS NOT NULL AND s.session_key != '' AND s.session_key = p.session_key))"
-    f" AND {_marker('s', '_delegate_from')} IS NULL")
-
-
 @dataclass(frozen=True, slots=True)
 class SessionFilter:
-    """Which conversations a listing or count admits. `sources=None` admits every source."""
+    """Which conversations a listing or count admits. `sources=None` admits every source. Read through the one
+    session query (`hermes.store.queries`): this is the command line's way of saying a `SessionQuery`."""
 
     sources: tuple[str, ...] | None = None
     exclude_sources: tuple[str, ...] = ()
@@ -365,35 +354,19 @@ class SessionFilter:
     include_archived: bool = False
     listable_only: bool = True
 
-    def where(self) -> tuple[str, list[object]]:
-        clauses: list[str] = ["s.hidden = 0"] if self.listable_only else []
-        params: list[object] = []
-        if self.listable_only:
-            clauses.append(_LISTABLE)
-        if self.sources:
-            clauses.append(_source_clause(self.sources, params))
+    def query(self, *, limit: int = 1, sort: Sort = "activity") -> SessionQuery:
+        """Listable only: one row per conversation of its own (`Standalone`), hidden rows left out; otherwise
+        every stored row, hidden ones too."""
+        filters: list[Filter] = [Standalone()] if self.listable_only else [Hidden(None)]
+        filters.append(Sources(self.sources, local=True) if self.sources else Sources((), exclude=True))
         if self.exclude_sources:
-            clauses.append(f"s.source NOT IN ({', '.join('?' * len(self.exclude_sources))})")
-            params.extend(self.exclude_sources)
+            filters.append(Sources(self.exclude_sources, exclude=True))
         if self.min_messages > 0:
-            clauses.append("(s.message_count >= ? OR EXISTS (SELECT 1 FROM lineage_walk l JOIN sessions x"
-                           " ON x.id = l.id WHERE l.root = s.id AND x.message_count >= ?))")  # a one-segment root is s
-            params += [self.min_messages, self.min_messages]
-        if not self.include_archived:
-            clauses.append("s.archived = 0")
-        return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
-
-
-def _source_clause(sources: tuple[str, ...], params: list[object]) -> str:
-    """A surface name also matches the gateway's `local` rows that surface created."""
-    created = sorted({c for s in sources for c in _SURFACE_GROUPS.get(s, ())})
-    if not created:
-        params.extend(sources)
-        return f"s.source IN ({', '.join('?' * len(sources))})"
-    live = sorted(set(sources) | set(created))
-    params.extend([*live, *created])
-    return (f"(s.source IN ({', '.join('?' * len(live))}) OR (s.source = 'local'"
-            f" AND s.created_source IN ({', '.join('?' * len(created))})))")
+            filters.append(MinMessages(self.min_messages))
+        if self.include_archived:
+            filters.append(Archived(None))
+        return SessionQuery(filters=tuple(filters), sort=sort, limit=limit,
+                            rows="conversations" if self.listable_only else "segments")
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,7 +393,7 @@ class ListedSession:
 
 _ROW = (f"SELECT s.id, s.source, s.created_source, s.title, s.end_reason, s.cwd, s.git_repo_root,"
         f" {lineage.freshest('s')}, s.message_count, s.pinned FROM sessions s")
-_WITH = f"WITH RECURSIVE {lineage.WALK} "  # what `SessionFilter.where` reads
+_NO_LIMIT = 2**62
 
 
 def open_state_reader(home_path: Path) -> Database | None:
@@ -469,12 +442,14 @@ class SessionReader:
         return self.db.read(lambda conn: _list(conn, admit, limit, by_start))
 
     def count(self, admit: SessionFilter) -> int:
-        where, params = admit.where()
-        sql = f"{_WITH}SELECT COUNT(*) FROM sessions s{where}"
-        return self.db.read(lambda conn: int(conn.execute(sql, params).fetchone()[0]))
+        return self.db.read(lambda conn: queries.count(conn, admit.query()))
 
     def message_total(self) -> int:
         return self.db.read(lambda conn: int(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]))
+
+    def last_turns(self, ids: Sequence[str]) -> dict[str, LastTurn]:
+        """How each session's newest stored message left its turn (one query; a session with none is EMPTY)."""
+        return self.db.read(lambda conn: last_turns(conn, ids))
 
     def pinned(self, admit: SessionFilter) -> list[ListedSession]:
         """Pinned conversations: the newest-started admitted one when it is pinned, then every pinned
@@ -506,15 +481,17 @@ class SessionReader:
 
 def _list(conn: sqlite3.Connection, admit: SessionFilter, limit: int, by_start: bool = False) -> list[ListedSession]:
     _refuse_local_lineages(conn)
-    where, params = admit.where()
-    if by_start:
-        sql = f"{_WITH}{_ROW}{where} ORDER BY s.started_at DESC, s.id DESC LIMIT ?"
-    else:  # a root by its conversation's activity, any other row by its own
-        sql = (f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY} {_ROW}"
-               f" LEFT JOIN lineage_chain_activity la ON la.root = s.id{where}"
-               f" ORDER BY COALESCE(la.at, {lineage.freshest('s')}) DESC, s.started_at DESC, s.id DESC LIMIT ?")
-    rows = conn.execute(sql, [*params, limit]).fetchall()
-    return [_listed(conn, row) for row in rows]
+    if limit == 0:
+        return []
+    q = admit.query(limit=limit if limit > 0 else _NO_LIMIT, sort="started" if by_start else "activity")
+    return _listed_rows(conn, queries.select(conn, q).ids)
+
+
+def _listed_rows(conn: sqlite3.Connection, ids: Sequence[str]) -> list[ListedSession]:
+    """The rows *ids* names, in that order, as a listing shows them."""
+    found = {row[0]: row for row in conn.execute(f"{_ROW} WHERE s.id IN (SELECT value FROM json_each(?))",
+                                                 (json.dumps(list(ids)),))}
+    return [_listed(conn, found[ident]) for ident in ids if ident in found]
 
 
 def _refuse_local_lineages(conn: sqlite3.Connection) -> None:
@@ -528,12 +505,10 @@ def _refuse_local_lineages(conn: sqlite3.Connection) -> None:
 
 def _pinned(conn: sqlite3.Connection, admit: SessionFilter) -> list[ListedSession]:
     _refuse_local_lineages(conn)
-    where, params = admit.where()
-    first = conn.execute(f"{_WITH}{_ROW}{where} ORDER BY s.started_at DESC LIMIT 1", params).fetchall()
-    keep = replace(admit, include_archived=True).where()
-    rows = conn.execute(f"{_WITH}{_ROW}{keep[0]} AND s.pinned = 1 ORDER BY s.started_at DESC", keep[1]).fetchall()
-    ordered = [r for r in dict((r[0], r) for r in [*first, *rows] if r[-1]).values()]  # first sighting wins
-    return [_listed(conn, row) for row in ordered]
+    first = queries.select(conn, admit.query(sort="started")).ids
+    keep = replace(admit, include_archived=True).query(limit=_NO_LIMIT, sort="started")
+    pinned = queries.select(conn, replace(keep, filters=(*keep.filters, Pinned()))).ids
+    return [row for row in _listed_rows(conn, list(dict.fromkeys([*first, *pinned]))) if row.pinned]
 
 
 def _listed(conn: sqlite3.Connection, row: tuple) -> ListedSession:
@@ -545,6 +520,39 @@ def _listed(conn: sqlite3.Connection, row: tuple) -> ListedSession:
         title = tip_title if tip_title is not None else _nearest_title(conn, chain[:-1], title)
     return ListedSession(chain[-1], source or "", created, title, preview(conn, chain[-1]), active, cwd, repo,
                          int(count or 0), bool(pinned))
+
+
+class LastTurn(StrEnum):
+    """What a session's newest message says about its last turn (`main`'s picker tags each row with it)."""
+
+    EMPTY = "empty"
+    COMPLETE = "complete"
+    INTERRUPTED = "interrupted"
+    ERROR = "error"
+
+
+_ERROR_FINISHES = frozenset({"error", "agent_error", "content_filter"})
+
+
+def last_turns(conn: sqlite3.Connection, ids: Sequence[str]) -> dict[str, LastTurn]:
+    """An error finish is ERROR; an interrupted finish, a trailing user or tool row, or an assistant row whose
+    tool calls never got results is INTERRUPTED; anything else COMPLETE (a picker must not alarm on a shape it
+    does not know)."""
+    found = dict.fromkeys(ids, LastTurn.EMPTY)
+    rows = conn.execute(
+        "SELECT m.session_id, m.role, m.tool_calls IS NOT NULL, m.finish_reason FROM messages m"
+        " JOIN (SELECT session_id, MAX(id) AS last FROM messages WHERE session_id IN"
+        " (SELECT value FROM json_each(?)) GROUP BY session_id) n ON m.id = n.last", (json.dumps(list(ids)),))
+    for sid, role, called, finish in rows:
+        finished = str(finish or "").strip().lower()
+        said = str(role or "").strip().lower()
+        if finished in _ERROR_FINISHES:
+            found[sid] = LastTurn.ERROR
+        elif finished == "interrupted" or said in ("user", "tool") or (said == "assistant" and called):
+            found[sid] = LastTurn.INTERRUPTED
+        else:
+            found[sid] = LastTurn.COMPLETE
+    return found
 
 
 def _compression_chain(conn: sqlite3.Connection, root: str) -> list[str]:
@@ -649,7 +657,7 @@ def clean_title(title: str | None) -> str | None:
     return cleaned
 
 
-def _lineage_of(conn: sqlite3.Connection, session_id: str) -> list[str]:
+def lineage_of(conn: sqlite3.Connection, session_id: str) -> list[str]:
     """*session_id* with every compression segment before and after it on its own line."""
     rows = conn.execute(
         "WITH RECURSIVE up(id) AS (SELECT ? UNION SELECT p.id FROM up JOIN sessions c ON c.id = up.id"
@@ -708,7 +716,7 @@ def _rename(conn: sqlite3.Connection, session_id: str, title: str | None) -> boo
 
 def _set_pinned(conn: sqlite3.Connection, session_id: str, pinned: bool) -> bool:
     """A pin keeps the whole compression line; pinning also unhides it (never a bot's canonical chat)."""
-    line = _lineage_of(conn, session_id)
+    line = lineage_of(conn, session_id)
     marks = ", ".join("?" * len(line))
     changed = conn.execute(f"UPDATE sessions SET pinned = ? WHERE id IN ({marks})", [int(pinned), *line]).rowcount
     if pinned:

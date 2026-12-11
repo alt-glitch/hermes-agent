@@ -300,6 +300,12 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
             # A turn that called no tool closes with `─ 2.3s · 7:02 AM` only when it took 2 s or more, in both
             # programs (`_MIN_TOOLLESS_SECONDS`): whether it shows depends on the machine's load, not the code.
             text = re.sub(r"\n─ \$T · \$TIME\n(?:\n)?", "\n", text)
+        if "durations" in names:
+            # The footer gives the cwd whatever room the fields leave, and pads the key hints to the right edge:
+            # both follow the printed widths of its clocks (`9s` or `12s`), which the load decides (both programs
+            # share the rule: `main`'s cli_modern_layout.py:350, chrome.status_line).
+            text = "\n".join(re.sub(r" {2,}", "  ", re.sub(r" · (?:…\S*|\$WORK)(?=  |$)", "", row)).rstrip()
+                             if row.startswith(" ☤ ") else row for row in text.split("\n"))
         return text
 
     return apply
