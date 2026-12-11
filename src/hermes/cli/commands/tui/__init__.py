@@ -1,5 +1,5 @@
-"""`hermes --tui` (also `--native`, `HERMES_TUI=1` and `display.interface: tui` on a terminal): the
-launcher of the terminal UI in `apps/tui`.
+"""Bare `hermes` on a terminal (and `--tui`, `--native`, accepted as the same): the launcher of the
+terminal UI in `apps/tui`.
 
 It settles before the UI starts what only it can say (the flags the UI cannot carry, the session
 `--resume`/`--continue` name, with main's errors), then runs `node <bundle>` with stdio inherited
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
 
 BUNDLE = Path("dist") / "hermes-tui.js"
+TERMINAL_BUNDLE = Path("dist") / "hermes-terminal.js"
 _TRUE = ("1", "true", "yes", "on")
 # Refused by main before anything starts (exit 2): dropping them would run the session on the
 # profile's own endpoint, credentials or effort.
@@ -44,41 +45,27 @@ _HANDOFFS = ("HERMES_TUI_RESUME", "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARG
 
 
 def wanted(ctx: Context) -> bool:
-    """Whether this chat launch is the terminal UI, in main's order: `--format stream-json` and an
-    ignored config without an explicit `--tui` stay classic; `--cli` wins; `--tui`/`--native` choose
-    it; without a terminal never; then `HERMES_TUI=1`, then `display.interface: tui`."""
+    """Whether this chat launch is the terminal UI. Bare `hermes` on a terminal is (plans/terminal.md: one
+    terminal UI); `--tui` and `--native` are accepted and mean the same. Classic stays for what the UI
+    does not carry yet: `--format stream-json`, `--cli`, `-q`, `--oneshot`, a launch without a terminal,
+    and the flags in `_NOT_CARRIED`/`_UNFORWARDED`; `--safe-mode`/`--ignore-user-config` without `--tui`."""
     args = ctx.args
-    explicit = bool(getattr(args, "tui", False))
+    explicit = bool(getattr(args, "tui", False)) or bool(getattr(args, "tui_native", False))
     if getattr(args, "output_format", "text") == "stream-json":
         return False
     if not explicit and (getattr(args, "safe_mode", False) or getattr(args, "ignore_user_config", False)):
         return False
     if getattr(args, "cli", False):
         return False
-    if explicit or getattr(args, "tui_native", False):
+    if explicit:
         return True
     try:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             return False
     except (AttributeError, ValueError, OSError):
         return False
-    if ctx.environ.get("HERMES_TUI") == "1":
-        return True
-    return not ctx.ignores_user_config and _interface(ctx.home.path, ctx.environ) == "tui"
-
-
-def _interface(home: Path, environ: Mapping[str, str]) -> str:
-    """`display.interface`. Most config files never name it, so the text is looked at before the
-    file is parsed: a bare `hermes` pays for the parse only when the key is there."""
-    try:
-        text = (home / "config.yaml").read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError):
-        return "cli"
-    if "interface" not in text:
-        return "cli"
-    value = _config(home, environ).get("display", {})
-    value = value.get("interface", "cli") if isinstance(value, dict) else "cli"
-    return value.strip().lower() if isinstance(value, str) else "cli"
+    carried = not any(getattr(args, dest, None) for dest in (*_NOT_CARRIED, *_UNFORWARDED))
+    return carried and ctx.environ.get("HERMES_TERMINAL") != "0"
 
 
 def _config(home: Path, environ: Mapping[str, str]) -> Mapping[str, Any]:
@@ -122,6 +109,9 @@ def main(ctx: Context) -> int:
                              "--provider openrouter --model anthropic/claude-sonnet-4\n")
             return 1
         raise NotBuilt("hermes --tui --safe-mode")
+    from hermes.cli.gateway_demand import ensure_behind
+
+    ensure_behind(ctx.home, ctx.environ)  # main ensures its gateway on every chat surface (plans/cli.md item 3)
     return _launch(ctx, session, dev=bool(getattr(args, "tui_dev", False)))
 
 
@@ -241,8 +231,10 @@ def _command(environ: Mapping[str, str], env: dict[str, str], *, dev: bool) -> l
             return None
         env["NODE_ENV"] = env.get("NODE_ENV") or "development"
         return [bun, "--no-install", str(checkout / "src" / "entry.ts")]
+    terminal = environ.get("HERMES_TERMINAL") != "0"  # the old `hermes-tui.js` only on request, until it goes
     custom = environ.get("HERMES_TUI_DIR")
-    candidates = ([Path(custom) / BUNDLE] if custom else []) + [checkout / BUNDLE]
+    name = TERMINAL_BUNDLE if terminal else BUNDLE
+    candidates = ([Path(custom) / name] if custom else []) + [checkout / name]
     bundle = next((path for path in candidates if path.is_file()), None)
     if bundle is None:
         raise NotBuilt("hermes --tui (building the TUI from source)")
@@ -253,7 +245,8 @@ def _command(environ: Mapping[str, str], env: dict[str, str], *, dev: bool) -> l
               "run `hermes --cli`.")
         return None
     env["NODE_ENV"] = env.get("NODE_ENV") or "production"
-    return [node, str(bundle)]
+    # OpenTUI's native core is reached through Node's FFI (Node >= 26.4; pm ships 26.12).
+    return [node, "--experimental-ffi", "--no-warnings", str(bundle)] if terminal else [node, str(bundle)]
 
 
 def _node(environ: Mapping[str, str], env: Mapping[str, str]) -> str | None:

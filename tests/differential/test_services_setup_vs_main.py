@@ -440,7 +440,8 @@ class Run:
 def _argv(side: str, args: Sequence[str]) -> list[str]:
     if side == "main":
         return ["unshare", "-rn", str(REFS / "b.sh"), str(MAIN_HERMES), *args]
-    return ["unshare", "-rn", str(REPO / ".venv/bin/hermes"), *args]
+    classic = ["--cli"] if not args or args[0].startswith("-") else []  # bare `hermes` opens the terminal UI here
+    return ["unshare", "-rn", str(REPO / ".venv/bin/hermes"), *classic, *args]
 
 
 def drive(side: str, home: Path, scenario: Scenario) -> Run:

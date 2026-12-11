@@ -1,8 +1,8 @@
-"""`hermes --tui` through the real process in a pseudo-terminal, with `fake_provider.py` as the model:
-the launcher starts the terminal UI (`apps/tui/dist/hermes-tui.js` on node), the UI's backend answers
-a message, and after the UI exits the launcher prints main's resume epilogue and removes the
-active-session file the UI wrote. A launch that names no usable session stops with main's error
-before the UI starts."""
+"""Bare `hermes` (and `--tui`) through the real process in a pseudo-terminal, with `fake_provider.py` as
+the model: the launcher starts the terminal UI (`apps/tui/dist/hermes-terminal.js` on node), the UI's
+backend answers a message, and after the UI exits the last exchange stays on the normal screen, the
+launcher prints main's resume epilogue and removes the active-session file the UI wrote. A launch
+that names no usable session stops with main's error before the UI starts."""
 
 import importlib.util
 import os
@@ -16,9 +16,10 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 NEW = Path(sys.executable).parent / "hermes"
-BUNDLE = HERE.parents[1] / "apps" / "tui" / "dist" / "hermes-tui.js"
+BUNDLE = HERE.parents[1] / "apps" / "tui" / "dist" / "hermes-terminal.js"
 ALT_SCREEN = b"\x1b[?1049h"
 PROMPT = "\u276f"  # the composer's glyph
+READY = "\u25cf "  # the status line's solid dot: the backend answered
 
 sys.path.insert(0, str(HERE))
 from repl_pty import Terminal  # noqa: E402
@@ -70,22 +71,21 @@ def world(tmp_path: Path):
 @needs_ui
 def test_a_message_through_the_ui_then_main_epilogue(world: World) -> None:
     with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
-        term.wait_for(lambda t: "Hermes Agent" in t.transcript() and PROMPT in t.transcript(), timeout=30,
-                      what="the UI's first frame")
+        term.wait_text(PROMPT, timeout=30)
         assert world.leftovers(), "the UI runs with an active-session file"
-        term.wait_text("ready", timeout=60)
+        term.wait_text(READY, timeout=60)
         term.type("Hi there")
         term.press("enter")
         term.wait_text("Hello from the fake model.", timeout=60)
         term.wait_text("Fake title", timeout=30)  # the turn is stored once the title lands
-        term.press("ctrl-c")
         term.press("ctrl-c")
         code = term.wait_exit(30)
         after = term.raw[term.raw.rfind(b"\x1b[?1049l"):].decode("utf-8", "replace").replace("\r\n", "\n")
     assert code in (0, 130), after
     sid = re.search(r"--resume (\S+)", after)
     assert sid, after
-    assert after.split("\n", 1)[1] == (
+    assert "\u276f Hi there\n\nHello from the fake model.\n" in after  # the last exchange stays
+    assert after.endswith(
         f"Resume this session with:\n  hermes --tui --resume {sid[1]}\n  hermes --tui -c \"Fake title\"\n\n"
         f"Session:        {sid[1]}\nTitle:          Fake title\nMessages:       2\n"
         "Tokens:         15 (in 10, out 5, cache 0, reasoning 0)\n")
@@ -125,23 +125,21 @@ def test_flags_the_ui_cannot_carry_are_refused_before_it_starts(world: World) ->
                               "TUI).\n")
 
 
-def test_without_a_terminal_the_ui_says_so(world: World) -> None:
+def test_without_a_terminal_the_ui_is_plain_lines(world: World) -> None:
     if not BUNDLE.is_file() or shutil.which("node") is None:
         pytest.skip("the TUI bundle is not built")
-    done = subprocess.run([str(NEW), "--tui"], env=world.env, cwd=world.work, stdin=subprocess.DEVNULL,
+    done = subprocess.run([str(NEW), "--tui"], env=world.env, cwd=world.work, input="Hi there\n",
                           capture_output=True, text=True, timeout=60, check=False)
-    assert (done.returncode, done.stdout + done.stderr) == (0, "hermes-tui: no TTY\n")
+    assert done.returncode == 0, done.stderr
+    assert "Hello from the fake model." in done.stdout and "\x1b" not in done.stdout
     assert world.leftovers() == []
 
 
 @needs_ui
-def test_display_interface_tui_chooses_the_ui_and_cli_overrides_it(world: World) -> None:
-    with (world.home / "config.yaml").open("a") as config:
-        config.write("display:\n  interface: tui\n")
+def test_bare_hermes_opens_the_ui_and_cli_keeps_the_classic_prompt(world: World) -> None:
     with Terminal.spawn([str(NEW)], env=world.env, cwd=world.work, columns=100, lines=30) as term:
-        term.wait_text("ready", timeout=60)
+        term.wait_text(READY, timeout=60)
         assert ALT_SCREEN in bytes(term.raw)
-        term.press("ctrl-c")
         term.press("ctrl-c")
         assert term.wait_exit(30) in (0, 130)
     with Terminal.spawn([str(NEW), "--cli"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
@@ -152,7 +150,7 @@ def test_display_interface_tui_chooses_the_ui_and_cli_overrides_it(world: World)
 @needs_ui
 def test_a_closed_terminal_leaves_no_active_session_file(world: World) -> None:
     with Terminal.spawn([str(NEW), "--tui"], env=world.env, cwd=world.work, columns=100, lines=30) as term:
-        term.wait_text("ready", timeout=60)
+        term.wait_text(READY, timeout=60)
         assert world.leftovers()
         launcher = term.proc
     # leaving the block hung up the terminal (SIGHUP to its process group)
