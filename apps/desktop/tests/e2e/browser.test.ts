@@ -157,6 +157,13 @@ describe('the in-app browser', () => {
     expect(await guest.eval('location.pathname')).toBe('/guest')
   })
 
+  test("the app page's own window.open opens nothing, not even the system browser (main 77ca6a6d12)", async () => {
+    const before = opened().length
+    expect(await main.page.eval(`String(window.open(${JSON.stringify(guestUrl('/from-app'))}))`)).toBe('null')
+    await Bun.sleep(1000)
+    expect(opened().slice(before)).toEqual([])
+  })
+
   test('a source or partition outside the rules gets no guest', async () => {
     const before = (await guestTargets()).length
     const asks: [Record<string, string>, string][] = [
