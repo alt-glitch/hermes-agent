@@ -8,7 +8,6 @@ resolves to that same SKILL.md; a shadowed or ambiguous copy is never listed und
 loads something else.
 """
 
-import argparse
 import contextlib
 import io
 import tempfile
@@ -19,6 +18,8 @@ from hypothesis import strategies as st
 
 from hermes.cli.commands import skills as cmd
 from hermes.cli.context import Context
+from hermes.cli.table import Root
+from hermes.cli.table.skills import SkillsList
 from hermes.core import home as homes
 from hermes.core.config.store import ConfigStore
 from hermes.tools.knowledge.skills.catalog import SkillEntry, load_catalog
@@ -44,7 +45,7 @@ def _listed_names(home: Path) -> list[str]:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         code = cmd.list_skills(Context(None, homes.resolve(environ, None), environ,  # ty: ignore[invalid-argument-type]
-                                       argparse.Namespace(source="all", enabled_only=False)))
+                                       SkillsList.of(source="all", enabled_only=False), Root.of()))
     assert code == 0
     cells = [line.split("│")[1].strip() for line in out.getvalue().splitlines() if line.startswith("│")]
     return [c for c in cells if c]

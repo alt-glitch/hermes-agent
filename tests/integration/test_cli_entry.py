@@ -108,7 +108,8 @@ def test_a_command_not_built_says_so_and_writes_nothing(argv: list[str] | str, w
         argv, what = found, "hermes " + " ".join(found)
     home = tmp_path / "home"
     home.mkdir()
-    proc = run(argv, home)
+    # A provider configured (a key in the environment), so a bare chat passes the first-run offer as main's does.
+    proc = run(argv, home, OPENROUTER_API_KEY="sk-or-test")
     assert (proc.returncode, proc.stdout) == (NOT_BUILT, "")
     assert proc.stderr == f"`{what}` is not in this build of Hermes yet.\n"
     assert list(home.iterdir()) == []

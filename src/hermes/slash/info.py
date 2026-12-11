@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config.views import ConfigRoot
 from hermes.slash.registry import Surface, registry
 from hermes.slash.reply import Call, Line, Reply, Span, Tone, indent
 
@@ -98,8 +99,8 @@ def _bundle_rows(call: Call) -> list[Line]:
 
 
 def _quick_rows(config: Mapping[str, Any], t: Strings) -> list[Line]:
-    quick = config.get("quick_commands")
-    if not isinstance(quick, Mapping) or not quick:
+    quick = ConfigRoot.of(config).quick_commands
+    if not quick:
         return []
     lines: list[Line] = [(), (Span("  ⚡ "), Span(t("cli.help.quick_commands"), Tone.BOLD),
                               Span(f" ({t('cli.help.n_configured', count=str(len(quick)))}):"))]

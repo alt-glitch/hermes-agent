@@ -9,6 +9,7 @@ otherwise the unknown-command lines. Handlers are imported only when chosen.
 import importlib
 from collections.abc import Callable, Mapping
 
+from hermes.core.config.views import ConfigRoot
 from hermes.slash.registry import SlashCommand, normalize, registry
 from hermes.slash.reply import Call, Confirm, Host, Reply, Span, Tone
 
@@ -135,8 +136,8 @@ def _plugin_command(word: str, args: str, host: Host) -> Reply | None:
 def _unregistered(word: str, host: Host) -> SlashCommand | Reply:
     """A skill or bundle command, else the command a unique prefix names, else why nothing ran."""
     typed = "/" + word.lower()
-    quick = host.config.get("quick_commands")
-    if isinstance(quick, Mapping) and (word in quick or word.lower() in quick):
+    quick = ConfigRoot.of(host.config).quick_commands
+    if word in quick or word.lower() in quick:
         return not_built(word)  # a quick command from config.yaml (exec or alias)
     extra: set[str] = set()
     if hasattr(host, "environ"):

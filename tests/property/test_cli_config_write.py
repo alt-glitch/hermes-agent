@@ -23,6 +23,7 @@ from hypothesis import strategies as st
 from hermes.cli.commands import config as read_cmd
 from hermes.cli.commands.config import write as write_cmd
 from hermes.cli.context import Context
+from hermes.cli.table import Root
 from hermes.core import home as homes
 from hermes.core.config import schema
 
@@ -45,7 +46,7 @@ def run(handler, home: Path, **args) -> tuple[int, str]:
     environ = {"HOME": str(home.parent), "HERMES_HOME": str(home)}
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-        code = handler(Context(None, homes.resolve(environ), environ, argparse.Namespace(**args)))
+        code = handler(Context(None, homes.resolve(environ), environ, argparse.Namespace(**args), Root.of()))
     return code, out.getvalue()
 
 

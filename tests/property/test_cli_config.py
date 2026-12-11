@@ -23,6 +23,7 @@ from hypothesis import strategies as st
 
 from hermes.cli.commands import config as cmd
 from hermes.cli.context import Context
+from hermes.cli.table import Root
 from hermes.core import home as homes
 
 NAMES = ["work", "ops", "dev-2", "q_1"]
@@ -33,7 +34,7 @@ def _run(handler, environ: dict[str, str], profile: str | None, **args) -> tuple
     home = homes.resolve(environ, profile)
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-        code = handler(Context(None, home, environ, argparse.Namespace(**args)))
+        code = handler(Context(None, home, environ, argparse.Namespace(**args), Root.of()))
     return code, out.getvalue()
 
 

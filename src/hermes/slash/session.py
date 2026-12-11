@@ -7,6 +7,7 @@ The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
+from hermes.core.config.views import DisplaySection
 from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, Span, Tone, indent
 
 if TYPE_CHECKING:
@@ -157,9 +158,7 @@ def _stamper(host: Host) -> Any:
     from datetime import datetime
 
     on = bool(host.setting("timestamps"))
-    display = host.config.get("display")
-    fmt = display.get("timestamp_format") if isinstance(display, Mapping) else None
-    fmt = fmt if isinstance(fmt, str) and fmt else "%H:%M"
+    fmt = DisplaySection.of(host.config).timestamp_format or "%H:%M"
 
     def stamp(row: Mapping[str, Any]) -> str:
         value = row.get("timestamp") if on else None
