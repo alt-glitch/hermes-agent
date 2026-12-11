@@ -7,7 +7,7 @@ the courier. Settings read here: `timezone` (and `HERMES_TIMEZONE`), `cron.catch
 import logging
 import sqlite3
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from pathlib import Path
@@ -79,6 +79,7 @@ class Work:
     turn: turns.Turn
     profile: ProfileConfig = field(default_factory=lambda: ProfileConfig({}))
     books: Books | None = None              # the execution ledger and the incidents; None in a dry run
+    clock: Callable[[], Instant] = Instant.now
     redactor: Redactor = field(default_factory=Redactor)
 
     def last_outcome(self, job_id: JobId) -> str | None:
@@ -118,7 +119,7 @@ class Work:
         return prompt.message(parts)
 
     def run(self, job: Job, execution: Execution, lost: threading.Event) -> Outcome:
-        now = Instant.now()
+        now = self.clock()
         if job.no_agent and job.script:
             result, doc = self._no_agent(job, job.script, now, lost)
         else:
@@ -199,7 +200,7 @@ class Work:
     def deliver(self, job: Job, outcome: Outcome) -> tuple[Delivery, tuple[str, ...]]:
         """The result to its targets; a failure to exactly one verdict (`failure.decide`): a silent
         re-run recorded in the job, a notice, or nothing because the user was already told."""
-        now = Instant.now()
+        now = self.clock()
         if outcome.status is Status.COMPLETED:
             self._recovered(job, now)
             got = turns.deliver(job, turns.Result(True, outcome.text), self.courier, self.config.wrap_response)
@@ -229,7 +230,7 @@ class Work:
                 got = turns.deliver(job, result, self.courier, self.config.wrap_response, notice=text)
                 if key is not None and self.books is not None and got.outcome in (Delivery.DELIVERED,
                                                                                   Delivery.NOT_CONFIGURED):
-                    self.books.incidents.alerted(key, Instant.now())
+                    self.books.incidents.alerted(key, self.clock())
                 return got.outcome, got.errors
 
     def _incident(self, job: Job, failed: Failure, now: Instant) -> Incident | None:

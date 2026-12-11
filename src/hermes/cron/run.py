@@ -163,8 +163,10 @@ def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_def
     else:
         text = delivery.wrap(job, notice or result.error or "the run failed", wrap_default)
     if not targets:
-        return Delivered(Delivery.FAILED if skipped else
-                         Delivery.SUPPRESSED if not job.wants_delivery else Delivery.NOT_CONFIGURED,
+        # A result for a `local` job is meant to stay in its document; a failure notice with nowhere
+        # to go was not sent, which `not_configured` says (never `suppressed`, the re-run's outcome).
+        quiet = result.ok and not job.wants_delivery
+        return Delivered(Delivery.FAILED if skipped else Delivery.SUPPRESSED if quiet else Delivery.NOT_CONFIGURED,
                          tuple(skipped))
     outcome, errors = delivery.send_all(courier, targets, text)
     return Delivered(outcome, (*skipped, *errors))
