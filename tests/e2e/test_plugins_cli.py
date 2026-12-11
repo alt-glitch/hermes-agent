@@ -63,7 +63,8 @@ def test_install_list_run_disable_remove(tmp_path: Path) -> None:
     source.mkdir()
     (source / "plugin.toml").write_text(MANIFEST)
     (source / "cli.py").write_text(CODE)
-    assert run(home, "plugins", "list").stdout == "No plugins installed.\nInstall with: hermes plugins install owner/repo\n"
+    empty = "No plugins installed.\nInstall with: hermes plugins install owner/repo\n"
+    assert run(home, "plugins", "list").stdout == empty
 
     installed = run(home, "plugins", "install", str(source))
     assert installed.returncode == 0, installed.stdout + installed.stderr
