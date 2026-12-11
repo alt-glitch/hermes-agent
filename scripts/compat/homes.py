@@ -291,6 +291,12 @@ class Battery:
         self.set_aside_state = False
         self.sessions_limit = 2
         self.keep_plugin_provider = False
+        # The config.yaml generations each profile came with, listed before any command runs: a backup an
+        # upgrade writes on one side (`config.yaml.bak-<utc>`) is not a generation the other side has.
+        self.generations = {profile: sorted(
+            p.name for p in profile_dir(new.home, profile).glob("config.yaml*")
+            if p.is_file() and not p.name.endswith((".lock", ".tmp")) and p.name != "config.yaml")
+            for profile in self.private}
 
     def compare(self, profile: str, label: list[str], argv: list[str], allowed: set[int],
                 env: dict[str, str] | None = None) -> Result:
@@ -366,9 +372,7 @@ def battery_config(b: Battery, profiles: list[str]) -> None:
     (as each side left them) are compared as data."""
     sides = [b.new] + ([b.main] if b.main else [])
     for profile in profiles:
-        generations = sorted(p.name for p in profile_dir(b.new.home, profile).glob("config.yaml*")
-                             if p.is_file() and not p.name.endswith((".lock", ".tmp")) and p.name != "config.yaml")
-        for gen in generations:
+        for gen in b.generations.get(profile, []):
             saved = []
             for side in sides:
                 where = profile_dir(side.home, profile)
