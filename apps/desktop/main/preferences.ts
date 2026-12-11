@@ -10,6 +10,7 @@
 import { randomBytes } from 'node:crypto'
 import { realpathSync, unwatchFile, watchFile } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
 import type { HandlersOf, PreferencesSnapshot, PreferencesWritten } from '@hermes/desktop-ipc'
 import type { preferencesChannels } from '../ipc/features/preferences.ts'
 import { readDoc, replaceDoc, withLock } from './shared-file.ts'
@@ -43,14 +44,14 @@ export function preferencesPath(rootHome: string): string {
 function snapshotOf(read: DocRead): PreferencesSnapshot {
   if (read.doc === null) return EMPTY
   const { generation, revision, values } = read.doc
-  const strings =
-    typeof values === 'object' && values !== null && !Array.isArray(values)
-      ? Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v === 'string'))
-      : {}
+  const strings = new Map<string, string>()
+  if (s.isRecord(values)) {
+    for (const [key, value] of Object.entries(values)) if (typeof value === 'string') strings.set(key, value)
+  }
   return {
     generation: typeof generation === 'string' ? generation : '',
-    revision: Number.isInteger(revision) ? (revision as number) : 0,
-    values: strings as Record<string, string>,
+    revision: typeof revision === 'number' && Number.isInteger(revision) ? revision : 0,
+    values: Object.fromEntries(strings),
   }
 }
 
