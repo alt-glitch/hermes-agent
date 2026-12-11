@@ -14,6 +14,7 @@
 
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { TokenSet } from './legacy.ts'
+import { errorMessage } from '../errors.ts'
 
 /** The token endpoint must answer inside the lock's stale limit (10 s), or the lock is broken. */
 const TOKEN_TIMEOUT_MS = 7000
@@ -248,6 +249,6 @@ export async function signIn(
   try {
     return { ok: true, set: await flow.redeem({ code, verifier, redirectUri }) }
   } catch (cause) {
-    return { ok: false, cancelled: false, message: `Sign-in failed: ${(cause as Error).message}` }
+    return { ok: false, cancelled: false, message: `Sign-in failed: ${errorMessage(cause)}` }
   }
 }

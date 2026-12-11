@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto'
 import { copyFileSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { errnoCode, errorMessage } from './errors.ts'
 
 export type Doc = Readonly<Record<string, unknown>>
 
@@ -47,8 +48,8 @@ export function readDoc(file: string): DocRead {
   try {
     raw = readFileSync(file, 'utf8')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { doc: null, corrupt: false }
-    throw new Error(`${basename(file)} is unreadable: ${(error as Error).message}`, { cause: error })
+    if (errnoCode(error) === 'ENOENT') return { doc: null, corrupt: false }
+    throw new Error(`${basename(file)} is unreadable: ${errorMessage(error)}`, { cause: error })
   }
   try {
     const parsed: unknown = JSON.parse(raw.replace(/^﻿/, ''))
@@ -91,7 +92,7 @@ export async function withLock<T>(
       await mkdir(lock)
       break
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      if (errnoCode(error) !== 'EEXIST') throw error
       breakIfStale(lock, timing.staleMs, now)
       if (now() > deadline) throw new StoreBusy(file)
       // oxlint-disable-next-line no-await-in-loop
@@ -110,7 +111,7 @@ export async function withLock<T>(
       await writeFile(owner, token, 'utf8')
     } catch (error) {
       // Broken as stale before we could sign it: it is someone else's now.
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new StoreBusy(file)
+      if (errnoCode(error) === 'ENOENT') throw new StoreBusy(file)
       throw error
     }
     return await body(stillOurs)

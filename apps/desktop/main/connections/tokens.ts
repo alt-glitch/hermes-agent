@@ -24,6 +24,7 @@ import type { LegacyTokens, TokenSet } from './legacy.ts'
 import { parseTokenSet } from './legacy.ts'
 import type { ConnectionId, Registry } from './registry.ts'
 import { normalizeUrl } from './registry.ts'
+import { errorMessage } from '../errors.ts'
 
 /** Whose sign-in: a saved connection (bound to its URL), or a URL alone. */
 export interface TokenKey {
@@ -176,7 +177,7 @@ export class TokenStore {
           next = await rotate(set)
         } catch (error) {
           // The POST went out: whatever it did to the token, it is not sent again.
-          throw new SignInAgain(`The sign-in could not be renewed: ${(error as Error).message}`, {
+          throw new SignInAgain(`The sign-in could not be renewed: ${errorMessage(error)}`, {
             cause: error,
           })
         }

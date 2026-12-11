@@ -17,6 +17,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { errnoCode } from './errors.ts'
 
 export const MARKER = '.hermes-update-in-progress'
 const STALE_WITHOUT_IDENTITY_MS = 20 * 60_000
@@ -77,7 +78,7 @@ const running = (pid: number): boolean => {
     return true
   } catch (error) {
     // EPERM: alive under another user.
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
+    return errnoCode(error) === 'EPERM'
   }
 }
 

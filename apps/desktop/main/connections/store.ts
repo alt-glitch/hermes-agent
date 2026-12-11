@@ -20,6 +20,7 @@ import { mergeRegistries, openSecrets, readLegacyRegistry, readLegacyTokens } fr
 import type { Registry } from './registry.ts'
 import { encodeRegistry, parseRegistry } from './registry.ts'
 import { TokenStore } from './tokens.ts'
+import { errorMessage } from '../errors.ts'
 
 export const CONNECTIONS_FILE = 'gateway-connections.json'
 export const TOKENS_FILE = 'gateway-connection-tokens.json'
@@ -68,7 +69,7 @@ export class ConnectionStore {
     try {
       return await this.#readFresh()
     } catch (error) {
-      this.#deps.log(`connections: ${(error as Error).message}; keeping the last known list`)
+      this.#deps.log(`connections: ${errorMessage(error)}; keeping the last known list`)
       return this.#cache?.registry ?? parseRegistry(null)
     }
   }
