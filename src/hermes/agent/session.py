@@ -50,12 +50,13 @@ from hermes.agent.events import (
     EndReason,
     Event,
     EventSink,
+    MemoryUnavailable,
     RowStored,
     TurnEnded,
     TurnResult,
     UsageReported,
 )
-from hermes.agent.memory import MemoryProvider, unfenced
+from hermes.agent.memory import MemoryProvider, fence_reply, shown, unfenced, watching
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
@@ -165,6 +166,7 @@ class Session:
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._users_before = sum(1 for row in transcript.messages if row.get("role") == "user")   # `main`'s count
         self._typed: str | None = None   # the last message as typed (a resumed session reads it back unfenced)
         self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
         self._ask = ask
@@ -174,7 +176,8 @@ class Session:
         child = setup.options.child
         self._delegations = Delegations(
             Family(setup.home, setup.environ, setup.config, setup.route, setup.options, cwd, session_id,
-                   child.depth if child else 0, setup.packages, self._fired), setup.store.db, self._completion_ready)
+                   child.depth if child else 0, setup.packages, self._fired, setup.memory), setup.store.db,
+            self._completion_ready)
         self._tools = replace(self._tools, delegate=self._delegations.handle)
         self._snapshots = None if child else Snapshots.of(
             setup.home, setup.environ, CheckpointPolicy.from_config(setup.config, flag=setup.options.checkpoints))
@@ -187,6 +190,8 @@ class Session:
             prior_turns=sum(map(_typed_by_user, transcript.messages)), window=compaction.policy.context_length,
             caller=lambda: _open.caller(setup, self._limits))
         self._memory = setup.memory
+        self._notices = (MemoryUnavailable(setup.options.memory.name, setup.memory_notice),) \
+            if setup.memory_notice and setup.options.memory is not None else ()
         if self._memory is not None:
             self._memory.session_id = session_id
             memory = self._memory
@@ -268,7 +273,8 @@ class Session:
         except SessionBusy:
             self._lock.release()
             raise
-        on_event = self._snapshots.watching(on_event or _ignore) if self._snapshots else on_event
+        on_event, self._notices = shown(on_event or _ignore, self._notices), ()
+        on_event = self._snapshots.watching(on_event) if self._snapshots else on_event
         on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
         emit = self._emit = _serialized(on_event)
         try:
@@ -278,7 +284,8 @@ class Session:
                       if self._ask is not None else None)
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
-                        tools=replace(self._tools, cancel=cancel, turn=self._turns), environ=self._setup.environ,
+                        tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns)),
+                        environ=self._setup.environ,
                         limits=self._limits, emit=emit, cancel=cancel,
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
                         if self._compaction.policy.enabled else None,
@@ -314,6 +321,7 @@ class Session:
         result = replace(result, unsent_steers=(*returned, *result_steers))
         if self._memory is not None and result.reason is EndReason.ANSWER:
             self._memory.turn_answered(text, result.text)
+        result = replace(result, text=fence_reply(result.text))
         emit(TurnEnded(result))
         self._hook_turn(text, result)
         return result
@@ -336,7 +344,8 @@ class Session:
         if previous is None:
             previous = next((unfenced(row["content"]) for row in reversed(self.transcript.messages)
                              if row.get("role") == "user" and isinstance(row.get("content"), str)), "")
-        return self._memory.turn_started(self._turns, text, model=self._caller.route.model, previous=previous)
+        return self._memory.turn_started(self._users_before + self._turns, text, model=self._caller.route.model,
+                                         previous=previous)
 
     def _hook_context(self, text: str) -> str:
         """Plugin `turn.start`: each hook's text, in plugin order (`main`'s `pre_llm_call` context)."""
@@ -650,7 +659,7 @@ class Session:
 
             self._setup.plugins.hooks().fire("session.end", SessionEnd(self.id, "closed"))
         if self._memory is not None:
-            self._memory.close()
+            self._memory.close(self.transcript.messages)
         with self._lock:
             self._caller.close()
             self._setup.store.db.close()

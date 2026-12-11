@@ -11,6 +11,7 @@ from functools import cache
 from typing import Any
 
 from hermes.agent.compaction._policy import texts
+from hermes.agent.memory import FENCE_OPEN, unfenced
 from hermes.core.redact import Mode, Redactor
 
 Row = Mapping[str, Any]
@@ -26,6 +27,14 @@ def _redactor() -> Redactor:
 def redact(text: str) -> str:
     """Strict: text that crosses into a summary persists and re-enters every later prompt."""
     return str(_redactor().redact(text, Mode(force=True, urls=True))) if text else ""
+
+
+def as_written(row: Row) -> Row:
+    """*row* without the recalled memory fenced onto a user's message (`hermes.agent.memory`)."""
+    content = row.get("content")
+    if row.get("role") != "user" or not isinstance(content, str) or FENCE_OPEN not in content:
+        return row
+    return {**row, "content": unfenced(content)}
 
 
 def text_of(row: Row) -> str:

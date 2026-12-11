@@ -61,6 +61,7 @@ class Source:
     session_id: str
     today: str
     skills: tuple[str, ...] = ()       # the skills leaving the context with these rows (`lost_skills`)
+    memory: str = ""                   # what the memory provider wants kept (`on_pre_compress`)
 
 
 def strip_think(text: str) -> str:
@@ -119,6 +120,7 @@ def request(source: Source, policy: CompactionPolicy) -> tuple[dict[str, Any], .
         user = s["source_update"].format(previous=bound(redact(source.previous)), content=s["pointer"])
     else:
         user = s["source_fresh"].format(content=s["pointer"])
+    user += memory_section(source.memory)
     reference = next((redact(_said(r).strip())[:400] for r in reversed(source.turns)
                       if is_real_user(r) and _said(r).strip()), "")
     if source.has_user and reference:
@@ -126,6 +128,18 @@ def request(source: Source, policy: CompactionPolicy) -> tuple[dict[str, Any], .
     records = [_record(row) for row in source.turns]
     typed = typed_turns(source.turns, records, sample(records))
     return ({"role": "system", "content": system}, *typed, {"role": "user", "content": user})
+
+
+def memory_section(context: str) -> str:
+    """The memory provider's text for the summarizer: masked, bounded, and quoted as one JSON string
+    so nothing in it reads as an instruction or closes its block."""
+    clean = redact(context.strip())
+    if not clean:
+        return ""
+    clean = elide_middle(clean, 4_000, 1_500) if len(clean) > 6_000 else clean
+    quoted = json.dumps(clean, ensure_ascii=False).replace("&", "\\u0026").replace("<", "\\u003c").replace(
+        ">", "\\u003e")
+    return texts()["summarizer"]["memory_section"].format(context=quoted)
 
 
 def _part(part: object) -> str:
