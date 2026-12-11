@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.model import Cancel
 from hermes.tools.mcp.client.lifecycle import Event, Lifecycle, Park, State
-from hermes.tools.mcp.client import (
+from hermes.tools.mcp.client.runtime import Runtime
+from hermes.tools.mcp.client.session import (
     Closed,
     Discovered,
     Live,
@@ -33,7 +34,6 @@ from hermes.tools.mcp.client import (
 )
 from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
-from hermes.tools.mcp.runtime import Runtime
 
 if TYPE_CHECKING:
     from hermes.tools.registry.types import ToolContext

@@ -22,9 +22,9 @@ from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.platforms.discord import DiscordAdapter
 from hermes.gateway.platforms.discord.chats import Chats, Joined
 from hermes.gateway.platforms.discord.format import render
+from hermes.gateway.platforms.discord.gateway_socket import Socket
 from hermes.gateway.platforms.discord.policy import Policy
 from hermes.gateway.platforms.discord.rest import Rest
-from hermes.gateway.platforms.discord.gateway_socket import Socket
 
 TOKENS = st.sampled_from(["word", " ", "\n", "**", "`", "```", "```py\n", "\n```\n", "> ", "# ", "- ", "|", "| a | b |",
                           "\n|---|---|\n", "| 1 | 2 |\n", "|:-:|", "\\|", "😀", "x2", "    return x\n", "\t"])

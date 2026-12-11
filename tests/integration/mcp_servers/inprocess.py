@@ -20,7 +20,7 @@ import anyio
 from mcp import types
 from mcp.shared.message import SessionMessage
 
-from hermes.tools.mcp.client import Closed, Refused
+from hermes.tools.mcp.client.session import Closed, Refused
 
 
 def tool(name: str, read_only: bool = False) -> dict[str, Any]:

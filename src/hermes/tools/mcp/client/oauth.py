@@ -372,9 +372,9 @@ def _sign_in(tokens: Tokens, auth: Any, done: threading.Event, error: list[str],
              linked: threading.Event) -> None:
     """Connect once with the interactive provider: the server's 401 starts the SDK's flow; the session is
     closed as soon as it is live (the hub connects on its own afterwards)."""
-    from hermes.tools.mcp import client
+    from hermes.tools.mcp.client import session as client
+    from hermes.tools.mcp.client.runtime import Runtime
     from hermes.tools.mcp.config import ServerConfig, Transport
-    from hermes.tools.mcp.runtime import Runtime
 
     runtime = Runtime(f"mcp-oauth-{tokens.server}")
     config = ServerConfig(name=tokens.server, transport=Transport.HTTP, url=tokens.url, oauth=True,

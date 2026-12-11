@@ -28,9 +28,9 @@ from hermes.tools.mcp import calls, schema
 from hermes.tools.mcp.client.connection import Connection, Discovered, Hooks
 from hermes.tools.mcp.client.elicitation import Sampler, elicit
 from hermes.tools.mcp.client.lifecycle import Park, State
-from hermes.tools.mcp.client import Opener
+from hermes.tools.mcp.client.runtime import Runtime
+from hermes.tools.mcp.client.session import Opener
 from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
-from hermes.tools.mcp.runtime import Runtime
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -139,7 +139,7 @@ class Hub:
         never a browser."""
         if not cfg.oauth:
             return None
-        from hermes.tools.mcp import oauth
+        from hermes.tools.mcp.client import oauth
 
         return oauth.provider(oauth.Tokens(self.home.path, cfg.name, cfg.url or ""), cfg.oauth_options)
 

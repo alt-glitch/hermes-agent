@@ -15,14 +15,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.model import Cancelled
-from hermes.tools.questions.types import Approval, ApprovalReply
 from hermes.tools.mcp import render
 from hermes.tools.mcp.client.connection import Connection, describe
 from hermes.tools.mcp.client.lifecycle import Park, State
-from hermes.tools.mcp.client import Closed, Refused, RpcError
-from hermes.tools.mcp.schema import Keys
+from hermes.tools.mcp.client.session import Closed, Refused, RpcError
 from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
+from hermes.tools.mcp.schema import Keys
+from hermes.tools.questions.types import Approval, ApprovalReply
 
 if TYPE_CHECKING:
     from hermes.tools.registry.types import ToolContext
@@ -299,7 +299,7 @@ def _auth(exc: Refused, target: Target, route: Route, args: Mapping[str, Any], c
     sign-in message."""
     server, cfg = target.server, route.config
     if cfg.oauth:
-        from hermes.tools.mcp.oauth import Tokens
+        from hermes.tools.mcp.client.oauth import Tokens
 
         if Tokens(route.home, server, cfg.url or "").present():
             conn.reconnect()

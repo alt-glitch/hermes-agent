@@ -14,11 +14,11 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools import desktop, registry
-from hermes.tools.registry import strict_schema
 from hermes.tools.browser import session
-from hermes.tools.specs import RenderContext
+from hermes.tools.registry import strict_schema
 from hermes.tools.registry.surface import _definition
 from hermes.tools.registry.types import ConversationState, Ref, SurfaceContext, ToolContext, resolve_ref
+from hermes.tools.specs import RenderContext
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "contracts/fixtures/prompt_surface/reachable/desktop.claude.json"

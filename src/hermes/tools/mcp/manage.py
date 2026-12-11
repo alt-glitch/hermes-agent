@@ -15,9 +15,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from hermes.tools.questions.types import Approval, ApprovalReply, Secret, SecretReply
 from hermes.tools.mcp import commands
 from hermes.tools.mcp.screening import problems
+from hermes.tools.questions.types import Approval, ApprovalReply, Secret, SecretReply
 
 if TYPE_CHECKING:
     from hermes.tools.mcp.hub import Hub
@@ -566,7 +566,7 @@ def _settle(ctx: ToolContext, name: str, secrets: Mapping[str, str], *, wait: fl
 
 
 def _authorize(op: _Operation, target: _Target, ctx: ToolContext) -> None:
-    from hermes.tools.mcp import oauth
+    from hermes.tools.mcp.client import oauth
 
     entry = commands.servers(ctx.home).get(target.name, {})
     try:

@@ -32,9 +32,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.model import Cancel, Cancelled
+from hermes.tools.mcp.client.runtime import Runtime
 from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
-from hermes.tools.mcp.runtime import Runtime
 
 if TYPE_CHECKING:
     import anyio
@@ -417,7 +417,7 @@ def explain(exc: BaseException, live: Live | None = None) -> BaseException:
     from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
     from pydantic import ValidationError
 
-    from hermes.tools.mcp.oauth import SignInNeeded
+    from hermes.tools.mcp.client.oauth import SignInNeeded
 
     exc = _leaf(exc)
     if isinstance(exc, (Closed, Refused, RpcError, TimeoutError, MissingCommand, Cancelled)):
@@ -502,7 +502,6 @@ def _stderr_log(plan: Plan) -> Any:
 def _leader(tag: str) -> Any:
     """Our child that carries *tag*: the stdio server the SDK just started (Linux; None elsewhere)."""
     from hermes.core.proc import ProcessId
-
     from hermes.tools.exec.spawn import TAG_VAR
 
     needle = f"\0{TAG_VAR}={tag}\0".encode()

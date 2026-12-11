@@ -14,8 +14,8 @@ from urllib.parse import urlsplit
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.mcp.screening import problems
 from hermes.tools.mcp.config import Context, ServerConfig, section, server, server_enabled
+from hermes.tools.mcp.screening import problems
 
 
 class NotConfigured(LookupError):
@@ -67,7 +67,7 @@ def add(home: Home, name: str, *, url: str | None = None, command: str | None = 
 
 def remove(home: Home, name: str) -> None:
     """Delete the entry and the server's OAuth token files."""
-    from hermes.tools.mcp.oauth import Tokens
+    from hermes.tools.mcp.client.oauth import Tokens
 
     def change(doc: Any) -> None:
         current = doc.data.get("mcp_servers")
@@ -96,7 +96,7 @@ def set_enabled(home: Home, name: str, enabled: bool) -> None:
 
 
 def logout(home: Home, name: str) -> None:
-    from hermes.tools.mcp.oauth import Tokens
+    from hermes.tools.mcp.client.oauth import Tokens
 
     Tokens(home.path, name).clear()
 
@@ -189,7 +189,7 @@ def launch(entry: Mapping[str, Any]) -> str:
 def probe(home: Home, cfg: ServerConfig, environ: Mapping[str, str], cwd: str,
           timeout: float | None = None) -> Probe:
     """Connect once, list the tools, close."""
-    from hermes.tools.mcp import oauth
+    from hermes.tools.mcp.client import oauth
     from hermes.tools.mcp.client.connection import Connection, Hooks
     from hermes.tools.mcp.client.lifecycle import State
 
@@ -238,7 +238,7 @@ def get(home: Home, name: str) -> dict[str, Any]:
 def login(home: Home, name: str) -> Any:
     """`hermes mcp login <name>`: start the browser sign-in; returns `Started` (`url` to open, `done`
     to wait on, `error` when it failed). Raises `NotConfigured`, or `ValueError` with the reason."""
-    from hermes.tools.mcp.oauth import authorize
+    from hermes.tools.mcp.client.oauth import authorize
 
     entry = _entry(home, name)
     return authorize(home.path, name, str(entry.get("url") or ""), entry.get("oauth"))

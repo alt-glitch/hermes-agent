@@ -18,8 +18,8 @@ import math
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.http_client import Reply
 from hermes.gateway.platforms.discord.rest import Rest, refusal
+from hermes.gateway.platforms.http_client import Reply
 
 VALUES = st.one_of(st.none(), st.booleans(), st.integers(), st.floats(allow_nan=True, allow_infinity=True),
                    st.text(max_size=12), st.sampled_from(["1e400", "inf", "-1", "0.25", "  3 ", "NaN"]),
