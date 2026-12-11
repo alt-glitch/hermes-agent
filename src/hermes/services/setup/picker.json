@@ -1,0 +1,1180 @@
+{
+ "rows": [
+  {
+   "kind": "single",
+   "slug": "nous"
+  },
+  {
+   "kind": "single",
+   "slug": "fireworks"
+  },
+  {
+   "kind": "single",
+   "slug": "openrouter"
+  },
+  {
+   "kind": "single",
+   "slug": "moa"
+  },
+  {
+   "kind": "single",
+   "slug": "novita"
+  },
+  {
+   "kind": "single",
+   "slug": "lmstudio"
+  },
+  {
+   "kind": "single",
+   "slug": "anthropic"
+  },
+  {
+   "kind": "group",
+   "group_id": "openai",
+   "label": "OpenAI",
+   "description": "ChatGPT/Codex subscription or direct OpenAI API",
+   "members": [
+    "openai-codex",
+    "openai-api"
+   ]
+  },
+  {
+   "kind": "group",
+   "group_id": "qwen",
+   "label": "Qwen",
+   "description": "Qwen Cloud / DashScope, Coding Plan, Token Plan & Qwen CLI OAuth",
+   "members": [
+    "alibaba",
+    "alibaba-cn",
+    "alibaba-coding-plan",
+    "alibaba-coding-plan-cn",
+    "alibaba-token-plan",
+    "alibaba-token-plan-cn",
+    "qwen-oauth"
+   ]
+  },
+  {
+   "kind": "group",
+   "group_id": "xai",
+   "label": "xAI Grok",
+   "description": "Direct API or SuperGrok / Premium+ OAuth",
+   "members": [
+    "xai",
+    "xai-oauth"
+   ]
+  },
+  {
+   "kind": "single",
+   "slug": "xiaomi"
+  },
+  {
+   "kind": "group",
+   "group_id": "tencent",
+   "label": "Tencent Hy",
+   "description": "Hy4 / Hy3 via TokenHub & TokenPlan",
+   "members": [
+    "tencent-tokenhub",
+    "tencent-tokenplan"
+   ]
+  },
+  {
+   "kind": "single",
+   "slug": "nvidia"
+  },
+  {
+   "kind": "single",
+   "slug": "huggingface"
+  },
+  {
+   "kind": "single",
+   "slug": "vertex"
+  },
+  {
+   "kind": "single",
+   "slug": "deepseek"
+  },
+  {
+   "kind": "single",
+   "slug": "zai"
+  },
+  {
+   "kind": "group",
+   "group_id": "kimi",
+   "label": "Kimi / Moonshot",
+   "description": "Coding Plan, Moonshot global & China endpoints",
+   "members": [
+    "kimi-coding",
+    "kimi-coding-cn"
+   ]
+  },
+  {
+   "kind": "single",
+   "slug": "stepfun"
+  },
+  {
+   "kind": "group",
+   "group_id": "minimax",
+   "label": "MiniMax",
+   "description": "Global, OAuth Coding Plan & China endpoints",
+   "members": [
+    "minimax",
+    "minimax-oauth",
+    "minimax-cn"
+   ]
+  },
+  {
+   "kind": "single",
+   "slug": "ollama-cloud"
+  },
+  {
+   "kind": "single",
+   "slug": "arcee"
+  },
+  {
+   "kind": "single",
+   "slug": "gmi"
+  },
+  {
+   "kind": "single",
+   "slug": "kilocode"
+  },
+  {
+   "kind": "group",
+   "group_id": "opencode",
+   "label": "OpenCode",
+   "description": "Zen pay-as-you-go or Go subscription",
+   "members": [
+    "opencode-zen",
+    "opencode-go"
+   ]
+  },
+  {
+   "kind": "single",
+   "slug": "bedrock"
+  },
+  {
+   "kind": "single",
+   "slug": "azure-foundry"
+  },
+  {
+   "kind": "single",
+   "slug": "ai-gateway"
+  },
+  {
+   "kind": "single",
+   "slug": "actual"
+  },
+  {
+   "kind": "single",
+   "slug": "commandcode"
+  },
+  {
+   "kind": "single",
+   "slug": "commandcode-anthropic"
+  },
+  {
+   "kind": "single",
+   "slug": "custom"
+  },
+  {
+   "kind": "single",
+   "slug": "deepinfra"
+  },
+  {
+   "kind": "single",
+   "slug": "meta-ai"
+  },
+  {
+   "kind": "single",
+   "slug": "nebius-token-factory"
+  },
+  {
+   "kind": "single",
+   "slug": "router"
+  },
+  {
+   "kind": "single",
+   "slug": "upstage"
+  }
+ ],
+ "efforts": [
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra"
+ ],
+ "providers": {
+  "actual": {
+   "label": "Actual Computer",
+   "desc": "Actual Computer - hosted inference via api.actual.inc, or local offline inference via model.base_url in config.yaml",
+   "name": "Actual Computer",
+   "keys": [
+    "ACTUAL_API_KEY"
+   ],
+   "base_url": "https://api.actual.inc/v1",
+   "base_url_env": "ACTUAL_BASE_URL",
+   "flow": "api_key",
+   "menu": [],
+   "menu_note": ""
+  },
+  "ai-gateway": {
+   "label": "Vercel AI Gateway",
+   "desc": "Vercel AI Gateway (Multi-model aggregator)",
+   "name": "Vercel AI Gateway",
+   "keys": [
+    "AI_GATEWAY_API_KEY"
+   ],
+   "base_url": "https://ai-gateway.vercel.sh/v1",
+   "base_url_env": "AI_GATEWAY_BASE_URL",
+   "flow": ""
+  },
+  "alibaba": {
+   "label": "Qwen Cloud",
+   "desc": "Qwen Cloud / DashScope (Qwen + multi-provider)",
+   "name": "Qwen Cloud",
+   "keys": [
+    "DASHSCOPE_API_KEY"
+   ],
+   "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+   "base_url_env": "DASHSCOPE_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "qwen3.8-max",
+    "qwen3.7-max",
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.6-flash",
+    "kimi-k2.5",
+    "qwen3.5-plus",
+    "qwen3-coder-plus",
+    "qwen3-coder-next",
+    "glm-5.2",
+    "glm-5",
+    "glm-4.7",
+    "deepseek-v4-pro",
+    "deepseek-v4-flash-0731",
+    "MiniMax-M2.5"
+   ],
+   "menu_note": "  Showing 15 curated models — use \"Enter custom model name\" for others."
+  },
+  "alibaba-cn": {
+   "label": "Alibaba Cloud DashScope (China)",
+   "desc": "Alibaba Cloud DashScope, mainland-China endpoint",
+   "name": "Alibaba Cloud DashScope (China)",
+   "keys": [
+    "DASHSCOPE_API_KEY"
+   ],
+   "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+   "base_url_env": "DASHSCOPE_CN_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "qwen3.8-max",
+    "qwen3.7-max",
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.6-flash",
+    "kimi-k2.5",
+    "qwen3.5-plus",
+    "qwen3-coder-plus",
+    "qwen3-coder-next",
+    "glm-5.2",
+    "glm-5",
+    "glm-4.7",
+    "deepseek-v4-pro",
+    "deepseek-v4-flash-0731",
+    "MiniMax-M2.5"
+   ],
+   "menu_note": "  Showing 15 curated models — use \"Enter custom model name\" for others."
+  },
+  "alibaba-coding-plan": {
+   "label": "Alibaba Cloud (Coding Plan)",
+   "desc": "Alibaba Cloud Coding Plan (Dedicated coding tier)",
+   "name": "Alibaba Cloud (Coding Plan)",
+   "keys": [
+    "ALIBABA_CODING_PLAN_API_KEY",
+    "DASHSCOPE_API_KEY"
+   ],
+   "base_url": "https://coding-intl.dashscope.aliyuncs.com/v1",
+   "base_url_env": "ALIBABA_CODING_PLAN_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.5-plus",
+    "qwen3-max-2026-01-23",
+    "qwen3-coder-plus",
+    "qwen3-coder-next",
+    "kimi-k2.5",
+    "glm-5",
+    "glm-4.7",
+    "MiniMax-M2.5"
+   ],
+   "menu_note": "  Showing 10 curated models — use \"Enter custom model name\" for others."
+  },
+  "alibaba-coding-plan-cn": {
+   "label": "Alibaba Cloud (Coding Plan, China)",
+   "desc": "Alibaba Cloud Coding Plan, mainland-China endpoint",
+   "name": "Alibaba Cloud (Coding Plan, China)",
+   "keys": [
+    "ALIBABA_CODING_PLAN_CN_API_KEY",
+    "ALIBABA_CODING_PLAN_API_KEY",
+    "DASHSCOPE_API_KEY"
+   ],
+   "base_url": "https://coding.dashscope.aliyuncs.com/v1",
+   "base_url_env": "ALIBABA_CODING_PLAN_CN_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.5-plus",
+    "qwen3-max-2026-01-23",
+    "qwen3-coder-plus",
+    "qwen3-coder-next",
+    "kimi-k2.5",
+    "glm-5",
+    "glm-4.7",
+    "MiniMax-M2.5"
+   ],
+   "menu_note": "  Showing 10 curated models — use \"Enter custom model name\" for others."
+  },
+  "alibaba-token-plan": {
+   "label": "Alibaba Cloud (Token Plan)",
+   "desc": "Alibaba Cloud Model Studio Token Plan (flat-token tier)",
+   "name": "Alibaba Cloud (Token Plan)",
+   "keys": [
+    "ALIBABA_TOKEN_PLAN_API_KEY"
+   ],
+   "base_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+   "base_url_env": "ALIBABA_TOKEN_PLAN_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "qwen3.8-max-0902",
+    "qwen3.7-max",
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.6-flash",
+    "deepseek-v4-pro",
+    "deepseek-v4-flash",
+    "deepseek-v3.2",
+    "kimi-k2.7-code",
+    "kimi-k2.6",
+    "kimi-k2.5",
+    "glm-5.2",
+    "glm-5.1",
+    "glm-5"
+   ],
+   "menu_note": "  Showing 14 curated models — use \"Enter custom model name\" for others."
+  },
+  "alibaba-token-plan-cn": {
+   "label": "Alibaba Cloud (Token Plan, China)",
+   "desc": "Alibaba Cloud Model Studio Token Plan, mainland-China endpoint",
+   "name": "Alibaba Cloud (Token Plan, China)",
+   "keys": [
+    "ALIBABA_TOKEN_PLAN_CN_API_KEY",
+    "ALIBABA_TOKEN_PLAN_API_KEY"
+   ],
+   "base_url": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+   "base_url_env": "ALIBABA_TOKEN_PLAN_CN_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "qwen3.8-max-0902",
+    "qwen3.7-max",
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.6-flash",
+    "deepseek-v4-pro",
+    "deepseek-v4-flash",
+    "deepseek-v3.2",
+    "kimi-k2.7-code",
+    "kimi-k2.6",
+    "kimi-k2.5",
+    "glm-5.2",
+    "glm-5.1",
+    "glm-5"
+   ],
+   "menu_note": "  Showing 14 curated models — use \"Enter custom model name\" for others."
+  },
+  "anthropic": {
+   "label": "Anthropic",
+   "desc": "Anthropic (Claude models via API key or Claude Code)",
+   "name": "Anthropic",
+   "keys": [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN"
+   ],
+   "base_url": "https://api.anthropic.com",
+   "base_url_env": "ANTHROPIC_BASE_URL",
+   "flow": ""
+  },
+  "arcee": {
+   "label": "Arcee AI",
+   "desc": "Arcee AI (Trinity models, direct API)",
+   "name": "Arcee AI",
+   "keys": [
+    "ARCEEAI_API_KEY"
+   ],
+   "base_url": "https://api.arcee.ai/api/v1",
+   "base_url_env": "ARCEE_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "trinity-large-thinking",
+    "trinity-large-preview",
+    "trinity-mini"
+   ],
+   "menu_note": "  Showing 3 curated models — use \"Enter custom model name\" for others."
+  },
+  "azure-foundry": {
+   "label": "Azure Foundry",
+   "desc": "Azure Foundry (OpenAI-style or Anthropic-style endpoint, your Azure AI deployment)",
+   "name": "Azure Foundry",
+   "keys": [
+    "AZURE_FOUNDRY_API_KEY"
+   ],
+   "base_url": "",
+   "base_url_env": "AZURE_FOUNDRY_BASE_URL",
+   "flow": ""
+  },
+  "bedrock": {
+   "label": "AWS Bedrock",
+   "desc": "AWS Bedrock (Claude, Nova, Llama, DeepSeek; IAM or API key)",
+   "name": "AWS Bedrock",
+   "keys": [],
+   "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+   "base_url_env": "BEDROCK_BASE_URL",
+   "flow": ""
+  },
+  "commandcode": {
+   "label": "CommandCode",
+   "desc": "CommandCode — 20+ models via OpenAI-compatible API",
+   "name": "CommandCode",
+   "keys": [
+    "COMMANDCODE_API_KEY"
+   ],
+   "base_url": "https://api.commandcode.ai/provider/v1",
+   "base_url_env": "COMMANDCODE_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "deepseek/deepseek-v4-pro",
+    "deepseek/deepseek-v4-flash",
+    "Qwen/Qwen3.7-Max",
+    "Qwen/Qwen3.6-Plus",
+    "moonshotai/Kimi-K2.6",
+    "zai-org/GLM-5.1",
+    "MiniMaxAI/MiniMax-M2.7",
+    "stepfun/Step-3.5-Flash",
+    "xiaomi/mimo-v2.5-pro",
+    "google/gemini-3.5-flash",
+    "gpt-5.5"
+   ],
+   "menu_note": "  Found 11 model(s) from CommandCode catalog"
+  },
+  "commandcode-anthropic": {
+   "label": "CommandCode (Anthropic)",
+   "desc": "CommandCode — Claude models via Anthropic Messages API",
+   "name": "CommandCode (Anthropic)",
+   "keys": [
+    "COMMANDCODE_API_KEY"
+   ],
+   "base_url": "https://api.commandcode.ai/provider/v1",
+   "base_url_env": "COMMANDCODE_ANTHROPIC_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "claude-sonnet-4-6",
+    "claude-opus-4-7",
+    "claude-haiku-4-5-20251001"
+   ],
+   "menu_note": "  Found 3 model(s) from CommandCode (Anthropic) catalog"
+  },
+  "custom": {
+   "label": "custom",
+   "desc": "custom (direct API)",
+   "name": "",
+   "keys": [],
+   "base_url": "",
+   "base_url_env": "",
+   "flow": ""
+  },
+  "deepinfra": {
+   "label": "DeepInfra",
+   "desc": "DeepInfra — 100+ open models, pay-per-use",
+   "name": "DeepInfra",
+   "keys": [
+    "DEEPINFRA_API_KEY"
+   ],
+   "base_url": "https://api.deepinfra.com/v1/openai",
+   "base_url_env": "DEEPINFRA_BASE_URL",
+   "flow": "api_key",
+   "menu": [],
+   "menu_note": ""
+  },
+  "deepseek": {
+   "label": "DeepSeek",
+   "desc": "DeepSeek (V3, R1, coder, direct API)",
+   "name": "DeepSeek",
+   "keys": [
+    "DEEPSEEK_API_KEY"
+   ],
+   "base_url": "https://api.deepseek.com/v1",
+   "base_url_env": "DEEPSEEK_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "deepseek-v4-pro",
+    "deepseek-flash"
+   ],
+   "menu_note": "  Found 2 model(s) from DeepSeek catalog"
+  },
+  "fireworks": {
+   "label": "Fireworks AI",
+   "desc": "Fireworks AI (OpenAI-compatible direct model API)",
+   "name": "Fireworks AI",
+   "keys": [
+    "FIREWORKS_API_KEY"
+   ],
+   "base_url": "https://api.fireworks.ai/inference/v1",
+   "base_url_env": "",
+   "flow": "api_key",
+   "menu": [
+    "accounts/fireworks/models/kimi-k2p6",
+    "accounts/fireworks/models/glm-5p2",
+    "accounts/fireworks/models/kimi-k2p7-code"
+   ],
+   "menu_note": "  Found 3 model(s) from Fireworks AI catalog"
+  },
+  "gmi": {
+   "label": "GMI Cloud",
+   "desc": "GMI Cloud (Multi-model direct API)",
+   "name": "GMI Cloud",
+   "keys": [
+    "GMI_API_KEY"
+   ],
+   "base_url": "https://api.gmi-serving.com/v1",
+   "base_url_env": "GMI_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "zai-org/GLM-5.1-FP8",
+    "deepseek-ai/DeepSeek-V3.2",
+    "moonshotai/Kimi-K2.5",
+    "google/gemini-3.1-flash-lite-preview",
+    "anthropic/claude-sonnet-5",
+    "anthropic/claude-sonnet-4.6",
+    "openai/gpt-5.4"
+   ],
+   "menu_note": "  Found 7 model(s) from GMI Cloud catalog"
+  },
+  "huggingface": {
+   "label": "Hugging Face",
+   "desc": "Hugging Face Inference Providers",
+   "name": "Hugging Face",
+   "keys": [
+    "HF_TOKEN"
+   ],
+   "base_url": "https://router.huggingface.co/v1",
+   "base_url_env": "HF_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "moonshotai/Kimi-K2.5",
+    "Qwen/Qwen3.5-397B-A17B",
+    "Qwen/Qwen3.5-35B-A3B",
+    "deepseek-ai/DeepSeek-V3.2",
+    "MiniMaxAI/MiniMax-M2.5",
+    "zai-org/GLM-5",
+    "XiaomiMiMo/MiMo-V2-Flash",
+    "moonshotai/Kimi-K2-Thinking",
+    "moonshotai/Kimi-K2.6"
+   ],
+   "menu_note": "  Showing 9 curated models — use \"Enter custom model name\" for others."
+  },
+  "kilocode": {
+   "label": "Kilo Code",
+   "desc": "Kilo Code (Kilo Gateway API)",
+   "name": "Kilo Code",
+   "keys": [
+    "KILOCODE_API_KEY"
+   ],
+   "base_url": "https://api.kilo.ai/api/gateway",
+   "base_url_env": "KILOCODE_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "anthropic/claude-opus-4.6",
+    "anthropic/claude-sonnet-4.6",
+    "openai/gpt-5.4",
+    "google/gemini-3-pro-preview",
+    "google/gemini-3-flash-preview"
+   ],
+   "menu_note": "  Showing 5 curated models — use \"Enter custom model name\" for others."
+  },
+  "kimi-coding": {
+   "label": "Kimi / Kimi Coding Plan",
+   "desc": "Kimi Coding Plan (api.kimi.com & Moonshot API)",
+   "name": "Kimi / Moonshot",
+   "keys": [
+    "KIMI_API_KEY",
+    "KIMI_CODING_API_KEY"
+   ],
+   "base_url": "https://api.moonshot.ai/v1",
+   "base_url_env": "KIMI_BASE_URL",
+   "flow": ""
+  },
+  "kimi-coding-cn": {
+   "label": "Kimi / Moonshot (China)",
+   "desc": "Kimi / Moonshot China (Domestic direct API)",
+   "name": "Kimi / Moonshot (China)",
+   "keys": [
+    "KIMI_CN_API_KEY"
+   ],
+   "base_url": "https://api.moonshot.cn/v1",
+   "base_url_env": "",
+   "flow": "api_key",
+   "menu": [
+    "kimi-k3",
+    "kimi-k2.7-code",
+    "kimi-k2.7-code-highspeed",
+    "kimi-k2.6",
+    "kimi-k2.5",
+    "kimi-k2-thinking",
+    "kimi-k2-turbo-preview",
+    "kimi-k2-0905-preview"
+   ],
+   "menu_note": "  Showing 8 curated models — use \"Enter custom model name\" for others."
+  },
+  "lmstudio": {
+   "label": "LM Studio",
+   "desc": "LM Studio (Local desktop app with built-in model server)",
+   "name": "LM Studio",
+   "keys": [
+    "LM_API_KEY"
+   ],
+   "base_url": "http://127.0.0.1:1234/v1",
+   "base_url_env": "LM_BASE_URL",
+   "flow": "api_key",
+   "menu": [],
+   "menu_note": ""
+  },
+  "meta-ai": {
+   "label": "Meta Model API",
+   "desc": "Meta Muse Spark family (Meta Superintelligence Labs)",
+   "name": "Meta Model API",
+   "keys": [
+    "MODEL_API_KEY",
+    "META_API_KEY",
+    "META_MODEL_API_KEY"
+   ],
+   "base_url": "https://api.meta.ai/v1",
+   "base_url_env": "META_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "muse-spark-1.2"
+   ],
+   "menu_note": "  Found 1 model(s) from Meta Model API catalog"
+  },
+  "minimax": {
+   "label": "MiniMax",
+   "desc": "MiniMax (Global direct API)",
+   "name": "MiniMax",
+   "keys": [
+    "MINIMAX_API_KEY"
+   ],
+   "base_url": "https://api.minimax.io/anthropic",
+   "base_url_env": "MINIMAX_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "MiniMax-M4",
+    "MiniMax-M3",
+    "MiniMax-M3.1-Flash",
+    "MiniMax-M2.7",
+    "MiniMax-M2.5",
+    "MiniMax-M2.1",
+    "MiniMax-M2"
+   ],
+   "menu_note": "  Showing 7 curated models — use \"Enter custom model name\" for others."
+  },
+  "minimax-cn": {
+   "label": "MiniMax (China)",
+   "desc": "MiniMax China (Domestic direct API)",
+   "name": "MiniMax (China)",
+   "keys": [
+    "MINIMAX_CN_API_KEY"
+   ],
+   "base_url": "https://api.minimaxi.com/anthropic",
+   "base_url_env": "MINIMAX_CN_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "MiniMax-M4",
+    "MiniMax-M3",
+    "MiniMax-M3.1-Flash",
+    "MiniMax-M2.7",
+    "MiniMax-M2.5",
+    "MiniMax-M2.1",
+    "MiniMax-M2"
+   ],
+   "menu_note": "  Showing 7 curated models — use \"Enter custom model name\" for others."
+  },
+  "minimax-oauth": {
+   "label": "MiniMax (OAuth)",
+   "desc": "MiniMax via OAuth browser login (Coding Plan, minimax.io)",
+   "name": "MiniMax (OAuth · minimax.io)",
+   "keys": [],
+   "base_url": "https://api.minimax.io/anthropic",
+   "base_url_env": "",
+   "flow": ""
+  },
+  "moa": {
+   "label": "Mixture of Agents",
+   "desc": "Mixture of Agents (named presets; aggregator acts after reference models)",
+   "name": "",
+   "keys": [],
+   "base_url": "",
+   "base_url_env": "",
+   "flow": ""
+  },
+  "nebius-token-factory": {
+   "label": "Nebius Token Factory",
+   "desc": "Nebius Token Factory — OpenAI-compatible inference",
+   "name": "Nebius Token Factory",
+   "keys": [
+    "NEBIUS_API_KEY",
+    "NEBIUS_TOKEN_FACTORY_API_KEY"
+   ],
+   "base_url": "https://api.tokenfactory.nebius.com/v1",
+   "base_url_env": "NEBIUS_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "Qwen/Qwen3.5-397B-A17B-fast",
+    "deepseek-ai/DeepSeek-V4-Pro",
+    "zai-org/GLM-5.1",
+    "moonshotai/Kimi-K2.5-fast",
+    "MiniMaxAI/MiniMax-M2.5-fast",
+    "deepseek-ai/DeepSeek-V3.2-fast",
+    "NousResearch/Hermes-4-70B",
+    "openai/gpt-oss-120b-fast",
+    "meta-llama/Llama-3.3-70B-Instruct"
+   ],
+   "menu_note": "  Found 9 model(s) from Nebius Token Factory catalog"
+  },
+  "nous": {
+   "label": "Nous Portal",
+   "desc": "Nous Portal (Everything your agent needs, 300+ models with bundled tool use)",
+   "name": "Nous Portal",
+   "keys": [],
+   "base_url": "https://inference-api.nousresearch.com/v1",
+   "base_url_env": "",
+   "flow": ""
+  },
+  "novita": {
+   "label": "NovitaAI",
+   "desc": "NovitaAI (Cloud: Model API, Agent Sandbox, GPU Cloud)",
+   "name": "NovitaAI",
+   "keys": [
+    "NOVITA_API_KEY"
+   ],
+   "base_url": "https://api.novita.ai/openai/v1",
+   "base_url_env": "NOVITA_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "moonshotai/kimi-k2.5",
+    "minimax/minimax-m2.7",
+    "zai-org/glm-5",
+    "deepseek/deepseek-v3-0324",
+    "deepseek/deepseek-r1-0528",
+    "qwen/qwen3-235b-a22b-fp8"
+   ],
+   "menu_note": "  Showing 6 curated models — use \"Enter custom model name\" for others."
+  },
+  "nvidia": {
+   "label": "NVIDIA NIM",
+   "desc": "NVIDIA NIM (Nemotron models via build.nvidia.com or local NIM)",
+   "name": "NVIDIA NIM",
+   "keys": [
+    "NVIDIA_API_KEY"
+   ],
+   "base_url": "https://integrate.api.nvidia.com/v1",
+   "base_url_env": "NVIDIA_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "nvidia/nemotron-3-super-120b-a12b",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "z-ai/glm-5.3",
+    "z-ai/glm-5.2",
+    "moonshotai/kimi-k2.6",
+    "minimaxai/minimax-m3"
+   ],
+   "menu_note": "  Showing 9 curated models — use \"Enter custom model name\" for others."
+  },
+  "ollama-cloud": {
+   "label": "Ollama Cloud",
+   "desc": "Ollama Cloud (Cloud-hosted open models, ollama.com)",
+   "name": "Ollama Cloud",
+   "keys": [
+    "OLLAMA_API_KEY"
+   ],
+   "base_url": "https://ollama.com/v1",
+   "base_url_env": "OLLAMA_BASE_URL",
+   "flow": "api_key",
+   "menu": [],
+   "menu_note": ""
+  },
+  "openai-api": {
+   "label": "OpenAI API",
+   "desc": "OpenAI API (api.openai.com, API key)",
+   "name": "OpenAI API",
+   "keys": [
+    "OPENAI_API_KEY"
+   ],
+   "base_url": "https://api.openai.com/v1",
+   "base_url_env": "OPENAI_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-6.1-sol",
+    "gpt-6.1-sol-pro",
+    "gpt-6-sol",
+    "gpt-6-sol-pro",
+    "gpt-6-luna",
+    "gpt-6-luna-pro",
+    "gpt-5.6-sol",
+    "gpt-5.6-sol-pro",
+    "gpt-5.6-terra",
+    "gpt-5.6-terra-pro",
+    "gpt-5.6-luna",
+    "gpt-5.6-luna-pro",
+    "gpt-5.5",
+    "gpt-5.5-pro",
+    "gpt-5.4",
+    "gpt-5.4-mini",
+    "gpt-5.4-nano",
+    "gpt-5-mini",
+    "gpt-5.3-codex",
+    "gpt-4.1",
+    "gpt-4o",
+    "gpt-4o-mini"
+   ],
+   "menu_note": "  Showing 24 curated models — use \"Enter custom model name\" for others."
+  },
+  "openai-codex": {
+   "label": "ChatGPT or Codex Subscription",
+   "desc": "ChatGPT or Codex Subscription (Sign in with your ChatGPT account, uses Codex models)",
+   "name": "OpenAI Codex",
+   "keys": [],
+   "base_url": "https://chatgpt.com/backend-api/codex",
+   "base_url_env": "",
+   "flow": ""
+  },
+  "opencode-go": {
+   "label": "OpenCode Go",
+   "desc": "OpenCode Go (Open models subscription)",
+   "name": "OpenCode Go",
+   "keys": [
+    "OPENCODE_GO_API_KEY"
+   ],
+   "base_url": "https://opencode.ai/zen/go/v1",
+   "base_url_env": "OPENCODE_GO_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "kimi-k3",
+    "kimi-k2.7-code",
+    "kimi-k2.6",
+    "kimi-k2.5",
+    "gpt-5.6-luna",
+    "grok-4.5",
+    "glm-5.3",
+    "glm-5.3-flash",
+    "glm-5.2",
+    "glm-5.1",
+    "glm-5",
+    "mimo-v2.5-pro",
+    "mimo-v2.5",
+    "mimo-v2-pro",
+    "mimo-v2-omni",
+    "minimax-m3",
+    "minimax-m2.7",
+    "minimax-m2.5",
+    "deepseek-v4-pro",
+    "deepseek-v4-flash",
+    "qwen3.8-max",
+    "qwen3.7-max",
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.5-plus",
+    "hy3",
+    "hy3-preview",
+    "muse-spark-1.2-contributor",
+    "muse-spark-1.3-contributor"
+   ],
+   "menu_note": "  Showing 29 curated models — use \"Enter custom model name\" for others."
+  },
+  "opencode-zen": {
+   "label": "OpenCode Zen",
+   "desc": "OpenCode Zen (Curated models, pay-as-you-go)",
+   "name": "OpenCode Zen",
+   "keys": [
+    "OPENCODE_ZEN_API_KEY"
+   ],
+   "base_url": "https://opencode.ai/zen/v1",
+   "base_url_env": "OPENCODE_ZEN_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "x-preview-f-free",
+    "kimi-k3",
+    "kimi-k2.5",
+    "kimi-k2.6",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-5.5",
+    "gpt-5.5-pro",
+    "gpt-5.4-pro",
+    "gpt-5.4",
+    "gpt-5.4-mini",
+    "gpt-5.4-nano",
+    "gpt-5.3-codex",
+    "gpt-5.3-codex-spark",
+    "gpt-5.2",
+    "gpt-5.2-codex",
+    "gpt-5.1",
+    "gpt-5.1-codex",
+    "gpt-5.1-codex-max",
+    "gpt-5.1-codex-mini",
+    "gpt-5",
+    "gpt-5-codex",
+    "gpt-5-nano",
+    "claude-fable-5",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-opus-4-8",
+    "claude-opus-4-7",
+    "claude-opus-4-6",
+    "claude-opus-4-5",
+    "claude-sonnet-4-6",
+    "claude-sonnet-4-5",
+    "claude-sonnet-4",
+    "claude-haiku-4-5",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-pro",
+    "gemini-3-flash",
+    "grok-4.6",
+    "grok-4.5",
+    "grok-build-0.1",
+    "muse-spark-1.2",
+    "minimax-m3",
+    "minimax-m2.7",
+    "minimax-m2.5",
+    "glm-5.3",
+    "glm-5.3-flash",
+    "glm-5.2",
+    "glm-5.1",
+    "glm-5",
+    "kimi-k2.7-code",
+    "deepseek-v4-pro",
+    "deepseek-v4-flash",
+    "qwen3.6-plus",
+    "qwen3.5-plus",
+    "big-pickle",
+    "mimo-v2.5-free",
+    "nemotron-3-ultra-free",
+    "nemotron-3.5-lightning-free",
+    "muse-spark-1.2-contributor-free",
+    "muse-spark-1.3-contributor-free"
+   ],
+   "menu_note": "  Showing 65 curated models — use \"Enter custom model name\" for others."
+  },
+  "openrouter": {
+   "label": "OpenRouter",
+   "desc": "OpenRouter (Pay-per-use API aggregator)",
+   "name": "OpenRouter",
+   "keys": [
+    "OPENROUTER_API_KEY"
+   ],
+   "base_url": "https://openrouter.ai/api/v1",
+   "base_url_env": "",
+   "flow": "openrouter",
+   "api_mode": "chat_completions",
+   "hint": [
+    "Get one at: https://openrouter.ai/keys",
+    ""
+   ]
+  },
+  "qwen-oauth": {
+   "label": "Qwen OAuth (Portal)",
+   "desc": "Qwen OAuth (Discontinued; existing Qwen CLI login only)",
+   "name": "Qwen OAuth",
+   "keys": [],
+   "base_url": "https://portal.qwen.ai/v1",
+   "base_url_env": "",
+   "flow": ""
+  },
+  "router": {
+   "label": "Ramp Router",
+   "desc": "Ramp Router (router.com) — routes each request to the cheapest model that clears your quality bar",
+   "name": "Ramp Router",
+   "keys": [
+    "RAMP_ROUTER_API_KEY",
+    "ROUTER_API_KEY"
+   ],
+   "base_url": "https://api.router.com/v1",
+   "base_url_env": "RAMP_ROUTER_BASE_URL",
+   "flow": "api_key",
+   "menu": [],
+   "menu_note": ""
+  },
+  "stepfun": {
+   "label": "StepFun Step Plan",
+   "desc": "StepFun Step Plan (Agent / coding models via Step Plan API)",
+   "name": "StepFun Step Plan",
+   "keys": [
+    "STEPFUN_API_KEY"
+   ],
+   "base_url": "https://api.stepfun.ai/step_plan/v1",
+   "base_url_env": "STEPFUN_BASE_URL",
+   "flow": ""
+  },
+  "tencent-tokenhub": {
+   "label": "Tencent TokenHub",
+   "desc": "Tencent TokenHub (Hy4 preview via tokenhub.tencentmaas.com)",
+   "name": "Tencent TokenHub",
+   "keys": [
+    "TOKENHUB_API_KEY"
+   ],
+   "base_url": "https://tokenhub.tencentmaas.com/v1",
+   "base_url_env": "TOKENHUB_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "hy4-preview",
+    "hy3",
+    "hy3-preview"
+   ],
+   "menu_note": "  Showing 3 curated models — use \"Enter custom model name\" for others."
+  },
+  "tencent-tokenplan": {
+   "label": "Tencent TokenPlan",
+   "desc": "Tencent TokenPlan (Hy4 preview via api.lkeap.cloud.tencent.com, Anthropic Messages)",
+   "name": "Tencent TokenPlan",
+   "keys": [
+    "TOKENPLAN_API_KEY"
+   ],
+   "base_url": "https://api.lkeap.cloud.tencent.com/plan/anthropic",
+   "base_url_env": "TOKENPLAN_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "hy4-preview",
+    "hy3",
+    "hy3-preview"
+   ],
+   "menu_note": "  Showing 3 curated models — use \"Enter custom model name\" for others."
+  },
+  "upstage": {
+   "label": "Upstage Solar",
+   "desc": "Upstage (Solar API)",
+   "name": "Upstage Solar",
+   "keys": [
+    "UPSTAGE_API_KEY"
+   ],
+   "base_url": "https://api.upstage.ai/v1",
+   "base_url_env": "UPSTAGE_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "solar-pro3"
+   ],
+   "menu_note": "  Found 1 model(s) from Upstage Solar catalog"
+  },
+  "vertex": {
+   "label": "Google Vertex AI",
+   "desc": "Google Vertex AI (Gemini via GCP; OAuth2 service account or ADC, GCP billing/quotas)",
+   "name": "Google Vertex AI",
+   "keys": [],
+   "base_url": "",
+   "base_url_env": "",
+   "flow": ""
+  },
+  "xai": {
+   "label": "xAI",
+   "desc": "xAI Grok (Direct API)",
+   "name": "xAI",
+   "keys": [
+    "XAI_API_KEY"
+   ],
+   "base_url": "https://api.x.ai/v1",
+   "base_url_env": "XAI_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "grok-4.6",
+    "grok-composer-2.5-fast",
+    "grok-build-0.1",
+    "grok-4.5",
+    "grok-4.3",
+    "grok-4.20-0309-reasoning",
+    "grok-4.20-0309-non-reasoning",
+    "grok-4.20-multi-agent-0309"
+   ],
+   "menu_note": "  Showing 8 curated models — use \"Enter custom model name\" for others."
+  },
+  "xai-oauth": {
+   "label": "xAI Grok OAuth (SuperGrok / Premium+)",
+   "desc": "xAI Grok OAuth (SuperGrok / Premium+ subscription)",
+   "name": "xAI Grok OAuth (SuperGrok / Premium+)",
+   "keys": [],
+   "base_url": "https://cli-chat-proxy.grok.com/v1",
+   "base_url_env": "",
+   "flow": ""
+  },
+  "xiaomi": {
+   "label": "Xiaomi MiMo",
+   "desc": "Xiaomi MiMo (MiMo-V2.5 and V2 models: pro, omni, flash)",
+   "name": "Xiaomi MiMo",
+   "keys": [
+    "XIAOMI_API_KEY"
+   ],
+   "base_url": "https://api.xiaomimimo.com/v1",
+   "base_url_env": "XIAOMI_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "mimo-v2.6-pro",
+    "mimo-v2.6-flash",
+    "mimo-v2.6-pro-ultraspeed",
+    "mimo-v2.5-pro",
+    "mimo-v2.5",
+    "mimo-v2-pro",
+    "mimo-v2-omni",
+    "mimo-v2-flash"
+   ],
+   "menu_note": "  Showing 8 curated models — use \"Enter custom model name\" for others."
+  },
+  "zai": {
+   "label": "Z.AI / GLM",
+   "desc": "Z.AI / GLM (Zhipu direct API)",
+   "name": "Z.AI / GLM",
+   "keys": [
+    "GLM_API_KEY",
+    "ZAI_API_KEY",
+    "Z_AI_API_KEY"
+   ],
+   "base_url": "https://api.z.ai/api/paas/v4",
+   "base_url_env": "GLM_BASE_URL",
+   "flow": "api_key",
+   "menu": [
+    "glm-5.3",
+    "glm-5.3-flash",
+    "glm-5.2",
+    "glm-5.1",
+    "glm-5",
+    "glm-5v-turbo",
+    "glm-5-turbo",
+    "glm-4.7",
+    "glm-4.5",
+    "glm-4.5-flash"
+   ],
+   "menu_note": "  Showing 10 curated models — use \"Enter custom model name\" for others."
+  }
+ }
+}
