@@ -14,7 +14,8 @@
 # e2e/fixtures.ts needs: dist/electron-main.mjs and dist/index.html). The copy is a source checkout of
 # main, so the app takes main's own first backend rung (HERMES_DESKTOP_HERMES_ROOT = the copy, as the
 # fixtures set it) with the frozen baseline environment's interpreter (HERMES_DESKTOP_PYTHON), and
-# RealSessionBuilder's `uv run --active` finds the same environment (VIRTUAL_ENV). Each test gets its
+# RealSessionBuilder's `uv run --active` finds the same environment (VIRTUAL_ENV); the core lane's harness
+# strips every HERMES_* and VIRTUAL_ENV and takes the interpreter from HERMES_E2E_PYTHON. Each test gets its
 # own sandbox HOME and HERMES_HOME (main's fixtures); the runner gets a scratch HOME and TMPDIR per run.
 # Playwright runs under Xvfb with one worker (MAIN_E2E_WORKERS to change).
 #
@@ -86,7 +87,7 @@ for lane in "${lanes[@]}"; do
     config=e2e/core/playwright.config.ts specs=("${core[@]}") prefix=core/
   fi
   set +e
-  HOME=$RUN/home TMPDIR=$TMP HERMES_DESKTOP_PYTHON=$VENV/bin/python VIRTUAL_ENV=$VENV \
+  HOME=$RUN/home TMPDIR=$TMP HERMES_DESKTOP_PYTHON=$VENV/bin/python HERMES_E2E_PYTHON=$VENV/bin/python VIRTUAL_ENV=$VENV \
     PLAYWRIGHT_JSON_OUTPUT_NAME=$RUN/results-$lane.json \
     in_main "$COPY/apps/desktop" xvfb-run -a -s '-screen 0 1440x1000x24' \
     pnpm exec playwright test --config="$config" --workers="$WORKERS" --reporter=list,json \

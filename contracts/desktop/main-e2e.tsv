@@ -1,6 +1,19 @@
 spec	title	result	seconds	commit
+batch-clarify.spec.ts	renders and answers a one-entry batch like the 2+ case	pass	2.1	770108ef16
+batch-clarify.spec.ts	renders exactly one card and completes via per-question locks	pass	4.3	770108ef16
 chat.spec.ts	offers stop, steer, and queue actions while busy	fail	6.3	770108ef16
 chat.spec.ts	screenshot of chat with messages	pass	0.8	770108ef16
 chat.spec.ts	send a message and receive a response	pass	5.4	770108ef16
+correction-session-switch.spec.ts	keeps a live correction in place and does not duplicate its original prompt after switching sessions	fail	69.6	770108ef16
+correction-session-switch.spec.ts	keeps an inference-time correction visible through a warm session switch	pass	35.9	770108ef16
+group-approval-click-submits.spec.ts	clicking an approval choice in a group room submits it (#91706)	fail	57.2	770108ef16
 hidden-history-messages.spec.ts	live verify-on-stop continuations stay out of the transcript	fail	89.2	770108ef16
 hidden-history-messages.spec.ts	resume hides real context-compaction handoffs	pass	43.6	770108ef16
+image-attachment-resume.spec.ts	renders a persisted attachment as a thumbnail on first open and after a cold reload	fail	36.7	770108ef16
+interim-messages.spec.ts	all interim texts survive alongside the final response	fail	19.7	770108ef16
+interim-messages.spec.ts	settled transcript converges to stored history as a single turn message	fail	21.0	770108ef16
+large-session-resume.spec.ts	cold resume keeps background inference attached without duplicate messages	fail	71.5	770108ef16
+large-session-resume.spec.ts	cold resume of an unchanged session has one user row and bounded transcript paints	pass	49.9	770108ef16
+large-session-resume.spec.ts	fast resume keeps background inference attached without duplicate messages	pass	76.6	770108ef16
+legacy-desktop-history.spec.ts	pre-cutover Desktop conversations remain visible and open across profiles	fail	82.1	770108ef16
+warm-resume-jitter.spec.ts	tab reactivation preserves the mounted transcript without repainting	fail	4.9	770108ef16
