@@ -5,18 +5,18 @@
  */
 
 import type { Session } from '@hermes/wire'
-import { createContext, useContext, useEffect, useReducer, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { useSessionSearch, type Found } from '../../sessions/search'
+import { useEveryProfileSessions } from '../../sessions/every-profile'
 import { useListed } from '../../sessions/listed'
 import { showsState } from '../../sessions/view'
 import { FilterMenu } from '../../menus/filter-menu'
 import { sessionTitle } from '../../sessions/title'
 import { useOpenSession, useRowLive } from '../../sessions/open'
-import type { ResourceState } from '../../core/latest'
 import type { Translator } from '../../i18n/load'
 import { SessionMenu } from '../../menus/session-menu'
 import { useCommands } from '../../commands/commands'
@@ -32,9 +32,6 @@ const MACHINE = 'settings.gateway.webappHostTitle'
 /** How the app names a profile: the default profile is the agent "Hermes". */
 export const agentName = (profile: string): string =>
   profile === 'default' ? 'Hermes' : profile.charAt(0).toUpperCase() + profile.slice(1)
-
-const rows = (state: ResourceState<{ readonly sessions: readonly Session[] }>): readonly Session[] =>
-  state.value?.sessions ?? NONE
 
 /** Where a row says what the list's live region announces (one polite region per list). */
 const Announce = createContext<(text: string) => void>(() => undefined)
@@ -222,38 +219,9 @@ const AgentGroup = ({
   )
 }
 
-/** Every profile's loaded chats, for the search's instant matches; re-read when a list changes. */
-const useLoaded = (profiles: readonly string[]): readonly Found[] => {
-  const services = useServices()
-  const [, changed] = useReducer((n: number) => n + 1, 0)
-  const key = profiles.join('\n')
-  useEffect(() => {
-    const stops = key.split('\n').map(profile => services.sessions(profile).state.subscribe(changed))
-    changed()
-    return () => stops.forEach(stop => stop())
-  }, [key, services])
-  return profiles.flatMap(profile =>
-    rows(services.sessions(profile).state.get()).map(session => ({ profile, session })),
-  )
-}
-
-/** Every profile's pinned chats, re-read whenever any profile's list changes. */
-const usePinned = (profiles: readonly string[]): readonly { session: Session; profile: string }[] => {
-  const services = useServices()
-  const [, changed] = useReducer((n: number) => n + 1, 0)
-  const key = profiles.join('\n')
-  useEffect(() => {
-    const stops = key.split('\n').map(profile => services.sessions(profile).state.subscribe(changed))
-    // A list may have loaded between the render and this subscription.
-    changed()
-    return () => stops.forEach(stop => stop())
-  }, [key, services])
-  return profiles.flatMap(profile =>
-    rows(services.sessions(profile).state.get())
-      .filter(session => session.pinned)
-      .map(session => ({ session, profile })),
-  )
-}
+/** Every profile's pinned chats. */
+const usePinned = (profiles: readonly string[]): readonly Found[] =>
+  useEveryProfileSessions(profiles).filter(({ session }) => session.pinned)
 
 export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const services = useServices()
@@ -270,7 +238,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const names = profiles.map(profile => profile.name)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const loaded = useLoaded(names)
+  const loaded = useEveryProfileSessions(names)
   const search = useSessionSearch(names, loaded, query)
   const searching = query.trim() !== ''
   const foundFor = (profile: string): readonly Session[] | null =>
