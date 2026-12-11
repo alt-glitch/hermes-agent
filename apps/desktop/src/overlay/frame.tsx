@@ -83,12 +83,13 @@ export const OverlayFrame = ({
   return (
     <div
       className="overlay-backdrop"
+      data-overlay-surface=""
       onClick={event => {
         if (event.target === event.currentTarget) close()
       }}
       role="presentation"
     >
-      <div className="overlay-card" data-surface={surface}>
+      <div className="overlay-card" data-glass-raised="" data-surface={surface}>
         <div className="overlay-card-band">
           <div className="overlay-card-tools">
             {actions}

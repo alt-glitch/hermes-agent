@@ -16,6 +16,7 @@ import { Toggle } from '../controls'
 import { useConfigValue } from '../fields'
 import { useDesktopSettings, usePrefFlag, usePrefText } from '../machine'
 import { SettingRow } from '../row'
+import { TranslucencyRows } from './translucency-row'
 import './appearance-pages.css'
 
 const THEME_KEY = 'hermes-desktop-mode-v1'
@@ -522,9 +523,6 @@ const WindowLayoutPage = () => {
     </div>
   )
 }
-
-/** Window translucency, where the machine can show it (filled in by `translucency.tsx`). */
-const TranslucencyRows = () => null
 
 // ---- Chat display ----
 

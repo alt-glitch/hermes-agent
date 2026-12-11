@@ -1,0 +1,111 @@
+/* Window glass (Settings > Appearance > Window translucency: Glass), main's `[data-hermes-glass]`
+   rules. `appearance/translucency.ts` marks <html> in a chat window on a glass-capable machine;
+   the platform material composites below the page, which normally buries it under opaque fills.
+
+   One painter: <body> paints the tint once, keeping `--translucency-glass-keep` of the chrome
+   colour, and the field tokens (chat, sidebar, editor surface) go transparent. The field surfaces
+   nest, so thinning the tokens themselves would stack the tint once per layer; with one painter
+   the field reads the same on every screen. Raised content (overlay cards, the settings dialog)
+   stays near-opaque; anything that masks its siblings declares `data-glass-opaque` and keeps its
+   fill. The selectors carry `html` so they outweigh the token sets (`:root[data-shell][data-theme]`)
+   whatever order the sheets load in. */
+
+html:root[data-shell][data-hermes-glass] {
+  background-color: transparent;
+  --ui-chat-surface-background: transparent;
+  --ui-sidebar-surface-background: transparent;
+  --ui-editor-surface-background: transparent;
+  --ui-terminal-surface-background: var(--ui-bg-chrome);
+}
+
+html:root[data-shell][data-hermes-glass] body {
+  background: color-mix(in srgb, var(--ui-bg-chrome) var(--translucency-glass-keep, 100%), transparent);
+}
+
+/* Sidebar scope (the Finder shape): glass left of the rail's edge, the opaque chrome right of it.
+   A hard stop, so nothing smears across the seam; right to left mirrors it. */
+html:root[data-shell][data-hermes-glass][data-hermes-glass-scope='sidebar'] body {
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--ui-bg-chrome) var(--translucency-glass-keep, 100%), transparent)
+      var(--glass-rail-edge, 0px),
+    var(--ui-bg-chrome) var(--glass-rail-edge, 0px)
+  );
+}
+
+html:root[data-shell][data-hermes-glass][data-hermes-glass-scope='sidebar'][dir='rtl'] body {
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--ui-bg-chrome) var(--translucency-glass-keep, 100%), transparent)
+      var(--glass-rail-edge, 0px),
+    var(--ui-bg-chrome) var(--glass-rail-edge, 0px)
+  );
+}
+
+/* The portal's canvas is its own colour: <body> paints that mix instead (main `color.css`). */
+html:root[data-shell='portal'][data-hermes-glass] body {
+  background: color-mix(
+    in srgb,
+    var(--portal-surface-canvas) var(--translucency-glass-keep, 100%),
+    transparent
+  );
+}
+
+html:root[data-shell='portal'][data-hermes-glass][data-hermes-glass-scope='sidebar'] body {
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--portal-surface-canvas) var(--translucency-glass-keep, 100%), transparent)
+      var(--glass-rail-edge, 0px),
+    var(--portal-surface-canvas) var(--glass-rail-edge, 0px)
+  );
+}
+
+html:root[data-shell='portal'][data-hermes-glass][data-hermes-glass-scope='sidebar'][dir='rtl'] body {
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--portal-surface-canvas) var(--translucency-glass-keep, 100%), transparent)
+      var(--glass-rail-edge, 0px),
+    var(--portal-surface-canvas) var(--glass-rail-edge, 0px)
+  );
+}
+
+/* The shells' full-window painters sit between <body> and every surface: cleared, so <body> is
+   the window's only field paint. */
+html:root[data-shell][data-hermes-glass] [data-glass-shell] {
+  background: transparent;
+}
+
+/* A surface that masks its siblings keeps its fill: see-through, it reads as text through text. */
+html:root[data-shell][data-hermes-glass] [data-glass-opaque] {
+  --ui-chat-surface-background: var(--ui-bg-chrome);
+  --ui-editor-surface-background: var(--ui-bg-chrome);
+  --ui-sidebar-surface-background: var(--ui-bg-sidebar);
+}
+
+/* Content raised above the field stays near-opaque, never thinner than the field itself. */
+html:root[data-shell][data-hermes-glass] [data-glass-raised] {
+  --ui-chat-surface-background: color-mix(
+    in srgb,
+    var(--ui-bg-chrome) max(94%, var(--translucency-glass-keep, 100%)),
+    transparent
+  );
+  --ui-sidebar-surface-background: color-mix(
+    in srgb,
+    var(--ui-bg-sidebar) max(94%, var(--translucency-glass-keep, 100%)),
+    transparent
+  );
+  --ui-editor-surface-background: var(--ui-bg-chrome);
+}
+
+/* The status bar spans the rail and the content column: under the sidebar scope it belongs to the
+   opaque column across the full width, so the seam never cuts an item on it. */
+html:root[data-shell][data-hermes-glass][data-hermes-glass-scope='sidebar'] [data-glass-statusbar] {
+  background: var(--ui-bg-chrome);
+}
+
+/* Clear mode fades the whole window, so an overlay's text and the covered transcript blend: the
+   scrim works harder while it is on. */
+html:root[data-shell][data-hermes-clear] [data-overlay-surface] {
+  background-color: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(0.5rem);
+}

@@ -369,7 +369,7 @@ const StatusBar = () => {
     return value === 'manual' || value === 'off' ? value : 'smart'
   })
   return (
-    <footer className="classic-status-bar">
+    <footer className="classic-status-bar" data-glass-statusbar="">
       {/* The terminal pane, the folder picker and the update panel are not built yet: drawn disabled. */}
       <button className="classic-status-item" disabled type="button">
         <IconTerminal2 size={12} />
@@ -416,7 +416,12 @@ const ClassicFrame = () => {
   const { newChat } = useCommands()
   return (
     <CompletionHost.Provider value={completionHost}>
-      <div className="classic-shell" data-shell="classic" data-sidebar={sidebarShown ? undefined : 'hidden'}>
+      <div
+        className="classic-shell"
+        data-glass-shell=""
+        data-shell="classic"
+        data-sidebar={sidebarShown ? undefined : 'hidden'}
+      >
         {overlay === null && <Titlebar />}
         <ClassicSidebar />
         <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />

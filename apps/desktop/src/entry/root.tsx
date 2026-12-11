@@ -7,6 +7,7 @@ import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { App } from '../app/app'
+import { followTranslucency } from '../appearance/translucency'
 import {
   createServices,
   createWindow,
@@ -22,6 +23,7 @@ import { useStore } from '../core/react'
 import type { ReadStore } from '../core/store'
 import { IconShell } from '../ui/pixel-icon'
 import '../ui/base.css'
+import '../ui/glass.css'
 
 export const hashLocation = (target: Window): AppDeps['location'] => ({
   read: () => target.location.hash,
@@ -66,6 +68,15 @@ export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> 
   }
   paint()
   basics.look.subscribe(paint)
+  followTranslucency({
+    bridge: deps.bridge,
+    root,
+    prefs: basics.prefs,
+    appearance: {
+      get: () => basics.look.get().theme,
+      subscribe: listener => basics.look.subscribe(listener),
+    },
+  })
   const speak = (): void => {
     const locale = basics.translator.get().locale
     root.lang = locale

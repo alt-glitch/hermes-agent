@@ -26,7 +26,7 @@ export const PortalShell = () => {
   return (
     <Commands>
       <CompletionHost.Provider value={completionHost}>
-        <div className="portal-shell" data-shell="portal">
+        <div className="portal-shell" data-glass-shell="" data-shell="portal">
           <Rail />
           {overlay === null && (
             <div className="portal-frame">

@@ -237,8 +237,8 @@ export const CommandCenter = ({ section }: { readonly section: CommandSection })
   const [period, setPeriod] = useState<UsagePeriod>(30)
   const label = t.t(`commandCenter.sections.${section}`)
   return (
-    <div className="sc-backdrop">
-      <div className="sc-dialog">
+    <div className="sc-backdrop" data-overlay-surface="">
+      <div className="sc-dialog" data-glass-raised="">
         <div className="sc-close-row">
           <button
             aria-label={t.t('commandCenter.close')}

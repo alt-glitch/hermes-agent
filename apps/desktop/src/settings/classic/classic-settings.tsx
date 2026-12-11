@@ -189,8 +189,8 @@ export const ClassicSettings = ({ place }: { readonly place: SettingsPlace }) =>
   const def = tabDef(tab)
   return (
     <>
-      <div className="sc-backdrop">
-        <div className="sc-dialog">
+      <div className="sc-backdrop" data-overlay-surface="">
+        <div className="sc-dialog" data-glass-raised="">
           <div className="sc-close-row">
             <button
               aria-label={t.t('settings.closeSettings')}
@@ -215,7 +215,7 @@ export const ClassicSettings = ({ place }: { readonly place: SettingsPlace }) =>
         </div>
       </div>
       <div className="sc-search-pill">
-        <button className="sc-search" type="button">
+        <button className="sc-search" data-glass-opaque="" type="button">
           <IconSearch size={12} />
           <span className="sc-search-text">{t.t('settings.search.pill')}</span>
           <span aria-label="Ctrl K" className="sc-search-keys">

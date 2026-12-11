@@ -323,7 +323,7 @@ export const ClassicSidebar = () => {
   // "All profiles" lists the window's own agent's chats (one list per server today).
   const shownProfile = selected ?? services.backends.home()
   return (
-    <div className="classic-sidebar">
+    <div className="classic-sidebar" data-glass-rail="">
       <div className="classic-sidebar-tabs">
         <div role="tablist">
           <button aria-selected className="classic-sidebar-tab" role="tab" type="button">

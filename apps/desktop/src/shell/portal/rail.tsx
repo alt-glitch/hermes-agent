@@ -114,7 +114,12 @@ export const Rail = () => {
   ]
 
   return (
-    <nav aria-label={t.t('updates.appName')} className="portal-rail" data-collapsed={collapsed}>
+    <nav
+      aria-label={t.t('updates.appName')}
+      className="portal-rail"
+      data-collapsed={collapsed}
+      data-glass-rail=""
+    >
       <div className="portal-nav-header">
         <button
           aria-expanded={!collapsed}

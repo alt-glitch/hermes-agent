@@ -20,6 +20,7 @@ import { SettingRow } from '../row'
 import { PageSearchField, Searchable, usePageSearch } from '../page-search'
 import { APPEARANCE_SEARCH, searchEntries } from '../search'
 import { AppearanceSubpage } from './appearance-pages'
+import { TranslucencyRows } from './translucency-row'
 import type { PageViewProps } from './views'
 import './appearance.css'
 
@@ -495,6 +496,7 @@ const PortalReading = () => {
         title={t.t('settings.sections.advanced')}
       >
         <PreferenceRows />
+        <TranslucencyRows />
       </Disclosure>
     </Section>
   )
