@@ -246,6 +246,9 @@ export const record = <T>(value: Schema<T>): Schema<{ readonly [key: string]: T 
   },
 })
 
+/** Any JSON object, its fields unread: the start of a decoder that reads them one by one. */
+export const jsonObject: Schema<JsonRecord> = record(unknown)
+
 /** The items of an array that `item` accepts; the others are dropped (files another build wrote). */
 export const someOf = <T>(item: Schema<T>): Schema<readonly T[]> => ({
   node: { type: 'array', item: item.node, max: Number.MAX_SAFE_INTEGER },

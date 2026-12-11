@@ -9,6 +9,7 @@
  */
 
 import type { UpdateStatus } from '@hermes/desktop-ipc'
+import { s } from '@hermes/desktop-ipc'
 import type { Logger } from './log.ts'
 import type { UpdateMechanism } from './updater.ts'
 
@@ -32,15 +33,13 @@ export interface HandoffDeps {
 /** `hermes update --check --json`: `{"available": bool, "current": str, "latest": str | null}`. */
 export function parseCheck(stdout: string): { available: boolean; latest: string | null } | null {
   const line = stdout.trim().split('\n').at(-1) ?? ''
-  try {
-    const value = JSON.parse(line) as Record<string, unknown>
-    if (typeof value['available'] !== 'boolean') return null
-    return {
-      available: value['available'],
-      latest: typeof value['latest'] === 'string' ? value['latest'] : null,
-    }
-  } catch {
-    return null
+  const parsed = s.parseJsonText(s.jsonObject, line)
+  if (!parsed.ok) return null
+  const value = parsed.value
+  if (typeof value['available'] !== 'boolean') return null
+  return {
+    available: value['available'],
+    latest: typeof value['latest'] === 'string' ? value['latest'] : null,
   }
 }
 

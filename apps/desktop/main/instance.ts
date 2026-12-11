@@ -16,6 +16,7 @@
 import { createHash } from 'node:crypto'
 import { createConnection, createServer } from 'node:net'
 import type { Server, Socket } from 'node:net'
+import { s } from '@hermes/desktop-ipc'
 
 export interface Launch {
   readonly argv: readonly string[]
@@ -73,17 +74,11 @@ export class InstanceLock {
   }
 }
 
+const LAUNCH: s.Schema<Launch> = s.looseObject({ argv: s.array(s.string()), cwd: s.string() })
+
 function parseLaunch(line: string): Launch | null {
-  try {
-    const value: unknown = JSON.parse(line)
-    if (typeof value !== 'object' || value === null) return null
-    const { argv, cwd } = value as Record<string, unknown>
-    if (!Array.isArray(argv) || !argv.every(a => typeof a === 'string') || typeof cwd !== 'string')
-      return null
-    return { argv: argv as string[], cwd }
-  } catch {
-    return null
-  }
+  const parsed = s.parseJsonText(LAUNCH, line)
+  return parsed.ok ? parsed.value : null
 }
 
 const listen = (address: string): Promise<Server | 'taken'> =>
