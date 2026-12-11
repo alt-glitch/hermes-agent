@@ -1,14 +1,19 @@
-"""The ACP verbs, each a translation onto the wire's own verbs (`hermes.rpc.handlers`) and services.
+"""The ACP verbs: the SDK's `Agent` interface, each verb a translation onto the wire's own verbs
+(`hermes.rpc.handlers`) and services.
 
 A session the editor opens (`session/new`) gets its id here and is created by its first prompt,
 as every session is (`turn.send` with `create`); until then only this process knows it. A session
 the editor loads, resumes or forks is the stored conversation; the editor may hold any id of it
 (a compression tip), and every update is addressed to the id it holds.
 
+The services are synchronous (threads, SQLite); every verb that reaches them runs that part on a
+worker thread, so the event loop keeps reading the editor (a `session/cancel` during a prompt).
+
 Errors keep the shape editors already handle: `{"code": -32603, "message": "Internal error",
 "data": {"details": "not_found"}}` for a session this process does not hold.
 """
 
+import asyncio
 import threading
 import time
 import uuid
@@ -17,23 +22,70 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+import acp
+from acp.agent.connection import AgentSideConnection
+from acp.connection import StreamDirection, StreamEvent
+from acp.schema import (
+    AgentCapabilities,
+    AuthenticateResponse,
+    ClientCapabilities,
+    ForkSessionResponse,
+    HttpMcpServer,
+    Implementation,
+    InitializeResponse,
+    ListSessionsResponse,
+    LoadSessionResponse,
+    McpServerStdio,
+    NewSessionResponse,
+    PromptCapabilities,
+    PromptResponse,
+    ResumeSessionResponse,
+    SessionCapabilities,
+    SessionConfigOptionSelect,
+    SessionForkCapabilities,
+    SessionListCapabilities,
+    SessionModelState,
+    SessionModeState,
+    SessionResumeCapabilities,
+    SetSessionConfigOptionResponse,
+    SetSessionModelResponse,
+    SetSessionModeResponse,
+    SseMcpServer,
+)
+
 from hermes.rpc import methods as m
 from hermes.rpc.acp import prompts, questions
 from hermes.rpc.acp import sessions as _session
-from hermes.rpc.acp.jsonrpc import Peer, RpcError
-from hermes.rpc.acp.turn import Turn
+from hermes.rpc.acp.turn import Turn, Update
 from hermes.rpc.server import Call, Connection, Fail
-from hermes.rpc.types import Answer, ModelChoice, PromptId, RequestId, SessionId, TurnId
+from hermes.rpc.types import Answer, Cursor, ModelChoice, PromptId, RequestId, SessionId, TurnId
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.rpc.assembly import App, Services
 
-type Json = Any
+type McpServers = list[HttpMcpServer | SseMcpServer | McpServerStdio] | None
 
-PROTOCOL_VERSION = 1
 LIST_PAGE = 50
 SOURCE = "acp"
+SHUTDOWN_GRACE = 5.0
+"""Seconds the prompts still running when the editor hangs up get to end after their interrupt."""
+
+
+async def off_loop[**P, R](fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
+    """*fn* on a worker thread; a service's refusal becomes the error editors handle."""
+    try:
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    except Fail as failure:
+        raise acp.RequestError.internal_error({"details": failure.kind}) from None
+
+
+def not_found() -> acp.RequestError:
+    return acp.RequestError.internal_error({"details": "not_found"})
+
+
+def invalid() -> acp.RequestError:
+    return acp.RequestError.internal_error({"details": "invalid_params"})
 
 
 @dataclass(eq=False)
@@ -52,44 +104,47 @@ class Held:
     """Its prompts still running (an editor may send the next before the last ends: it queues)."""
 
 
+@dataclass(frozen=True, slots=True)
+class Fields:
+    """What new, load, resume and fork answer besides the id."""
+
+    models: SessionModelState | None
+    modes: SessionModeState
+    config_options: list[SessionConfigOptionSelect]
+    meta: dict[str, Any]
+
+
 class Agent:
-    def __init__(self, home: Home, peer: Peer, app: Callable[[], App]) -> None:
-        self.home, self.peer, self._app = home, peer, app
+    """The SDK's `Agent` for one editor connection."""
+
+    def __init__(self, home: Home, app: Callable[[], App]) -> None:
+        self.home, self._app = home, app
+        self._conn: AgentSideConnection | None = None
         self._held: dict[str, Held] = {}
         self._lock = threading.Lock()
         self._form = False
+        self._prompts: set[asyncio.Task[Any]] = set()
         self._connection = Connection(send=lambda text: None, client="acp", ready=True)
-        self.requests: dict[str, Callable[[Json], Json]] = {
-            "initialize": self.initialize, "authenticate": self.authenticate, "session/new": self.new,
-            "session/load": self.load, "session/resume": self.load, "session/fork": self.fork,
-            "session/list": self.list, "session/prompt": self.prompt, "session/set_model": self.set_model,
-            "session/set_mode": self.set_mode, "session/set_config_option": self.set_config_option,
-        }
 
-    # Dispatch.
+    def on_connect(self, conn: acp.Client) -> None:
+        assert isinstance(conn, AgentSideConnection)
+        self._conn = conn
 
-    def on_request(self, method: str, params: Json) -> Json:
-        handler = self.requests.get(method)
-        if handler is None:
-            raise RpcError.method_not_found(method)
-        try:
-            return handler(params if isinstance(params, dict) else {})
-        except Fail as failure:
-            raise RpcError.internal(failure.kind) from None
-        except prompts.Unsupported as error:
-            raise RpcError.invalid_params(str(error)) from None
+    def observe(self, event: StreamEvent) -> None:
+        """`initialize`'s raw capabilities: the SDK's `ClientCapabilities` has no `elicitation`."""
+        if event.direction is StreamDirection.INCOMING and event.message.get("method") == "initialize":
+            self._form = questions.form_elicitation(event.message.get("params"))
 
-    def on_notification(self, method: str, params: Json) -> None:
-        if method == "session/cancel" and isinstance(params, dict):
-            held = self._held.get(str(params.get("sessionId")))
-            for turn in self._running(held) if held is not None else ():
-                turn.cancel()
-
-    def close(self) -> None:
-        """The editor is gone: stop the turns its prompts started."""
+    async def aclose(self) -> None:
+        """The editor is gone: interrupt the turns its prompts started, give them a moment to end,
+        then drop what is left of the connection."""
         for held in list(self._held.values()):
             for turn in self._running(held):
-                turn.cancel()
+                await turn.cancel()
+        if self._prompts:
+            await asyncio.wait(self._prompts, timeout=SHUTDOWN_GRACE)
+        if self._conn is not None:
+            await self._conn.close()
 
     def _running(self, held: Held) -> tuple[Turn, ...]:
         with self._lock:
@@ -97,42 +152,84 @@ class Agent:
 
     # Connection.
 
-    def initialize(self, params: Json) -> Json:
-        self._form = questions.form_elicitation(params)
-        return {"protocolVersion": PROTOCOL_VERSION,
-                "agentCapabilities": {"loadSession": True, "promptCapabilities": {"image": False},
-                                      "sessionCapabilities": {"fork": {}, "list": {}, "resume": {}}},
-                "agentInfo": {"name": "hermes-agent", "version": _session.version()},
-                "authMethods": _session.auth_methods(self.home)}
+    async def initialize(self, protocol_version: int, client_capabilities: ClientCapabilities | None = None,
+                         client_info: Implementation | None = None, **kwargs: Any) -> InitializeResponse:
+        methods = await off_loop(_session.auth_methods, self.home)
+        return InitializeResponse(
+            protocol_version=acp.PROTOCOL_VERSION,
+            agent_capabilities=AgentCapabilities(
+                load_session=True, prompt_capabilities=PromptCapabilities(image=False),
+                session_capabilities=SessionCapabilities(fork=SessionForkCapabilities(), list=SessionListCapabilities(),
+                                                         resume=SessionResumeCapabilities())),
+            agent_info=Implementation(name="hermes-agent", version=_session.version()),
+            auth_methods=methods)
 
-    def authenticate(self, params: Json) -> Json:
-        method = str(params.get("methodId") or "").strip().lower()
-        provider = _session.provider(self.home)
+    async def authenticate(self, method_id: str, **kwargs: Any) -> AuthenticateResponse | None:
+        method = method_id.strip().lower()
+        provider = await off_loop(_session.provider, self.home)
         if provider and method in (_session.SETUP_METHOD, provider):
-            return {}
+            return AuthenticateResponse()
         return None
+
+    async def close_session(self, session_id: str, **kwargs: Any) -> None:
+        raise acp.RequestError.method_not_found("session/close")
+
+    async def ext_method(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        raise acp.RequestError.method_not_found(f"_{method}")
+
+    async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
+        return None
+
+    async def cancel(self, session_id: str, **kwargs: Any) -> None:
+        held = self._held.get(session_id)
+        for turn in self._running(held) if held is not None else ():
+            await turn.cancel()
 
     # Opening sessions.
 
-    def new(self, params: Json) -> Json:
+    async def new_session(self, cwd: str, mcp_servers: McpServers = None, **kwargs: Any) -> NewSessionResponse:
         key = _mint()
-        held = Held(editor_id=key, key=key, cwd=_session.local_cwd(params.get("cwd")))
+        held = Held(editor_id=key, key=key, cwd=_session.local_cwd(cwd))
         with self._lock:
             self._held[key] = held
-        return {"sessionId": key, **self._fields(held)}
+        fields = await off_loop(self._fields, held)
+        return NewSessionResponse(session_id=key, models=fields.models, modes=fields.modes,
+                                  config_options=list(fields.config_options), field_meta=fields.meta)
 
-    def load(self, params: Json) -> Json:
+    async def load_session(self, cwd: str, session_id: str, mcp_servers: McpServers = None,
+                           **kwargs: Any) -> LoadSessionResponse:
+        fields = await self._replayed(session_id, cwd)
+        return LoadSessionResponse(models=fields.models, modes=fields.modes,
+                                   config_options=list(fields.config_options), field_meta=fields.meta)
+
+    async def resume_session(self, cwd: str, session_id: str, mcp_servers: McpServers = None,
+                             **kwargs: Any) -> ResumeSessionResponse:
+        fields = await self._replayed(session_id, cwd)
+        return ResumeSessionResponse(models=fields.models, modes=fields.modes,
+                                     config_options=list(fields.config_options), field_meta=fields.meta)
+
+    async def _replayed(self, editor_id: str, cwd: str) -> Fields:
         """`session/load` and `session/resume`: replay the transcript as updates, then answer."""
-        editor_id = str(params.get("sessionId") or "")
-        held = self._attach(editor_id, params.get("cwd"))
-        for update in _session.replay(self._services(), held.key):
-            self.peer.notify("session/update", {"sessionId": editor_id, "update": update})
-        return self._fields(held)
 
-    def fork(self, params: Json) -> Json:
+        def read() -> tuple[list[Update], Fields]:
+            held = self._attach(editor_id, cwd)
+            return list(_session.replay(self._services(), held.key)), self._fields(held)
+
+        updates, fields = await off_loop(read)
+        for update in updates:
+            await self._client().session_update(session_id=editor_id, update=update)
+        return fields
+
+    async def fork_session(self, cwd: str, session_id: str, mcp_servers: McpServers = None,
+                           **kwargs: Any) -> ForkSessionResponse:
+        held, fields = await off_loop(self._fork, session_id, cwd)
+        return ForkSessionResponse(session_id=held.editor_id, models=fields.models, modes=fields.modes,
+                                   config_options=list(fields.config_options), field_meta=fields.meta)
+
+    def _fork(self, editor_id: str, cwd: str) -> tuple[Held, Fields]:
         from hermes.rpc.handlers import sessions
 
-        parent = self._held_or_stored(str(params.get("sessionId") or ""), params.get("cwd"))
+        parent = self._held_or_stored(editor_id, cwd)
         services = self._services()
         child = _mint()
         sessions.branch(self._call(services), m.BranchSession(session=parent.key, request=RequestId(uuid.uuid4().hex),
@@ -140,77 +237,87 @@ class Agent:
         held = Held(editor_id=child, key=child, cwd=parent.cwd, mode=parent.mode, reasoning=parent.reasoning)
         with self._lock:
             self._held[child] = held
-        return {"sessionId": child, **self._fields(held)}
+        return held, self._fields(held)
 
-    def _attach(self, editor_id: str, cwd: Json) -> Held:
+    def _attach(self, editor_id: str, cwd: str) -> Held:
         held = self._held.get(editor_id)
         if held is not None:
             return held
         row = self._services().catalog.get(editor_id)
         if row is None:
-            raise RpcError.internal("not_found")
+            raise not_found()
         held = Held(editor_id=editor_id, key=SessionId(row.id), cwd=row.cwd or _session.local_cwd(cwd))
         with self._lock:
             return self._held.setdefault(editor_id, held)
 
-    def _held_or_stored(self, editor_id: str, cwd: Json) -> Held:
+    def _held_or_stored(self, editor_id: str, cwd: str) -> Held:
         held = self._held.get(editor_id)
         if held is not None and self._services().catalog.get(held.key) is None:
-            raise RpcError.internal("not_found")  # nothing stored yet to copy
+            raise not_found()  # nothing stored yet to copy
         return held or self._attach(editor_id, cwd)
 
-    def list(self, params: Json) -> Json:
+    async def list_sessions(self, cursor: str | None = None, cwd: str | None = None,
+                            **kwargs: Any) -> ListSessionsResponse:
+        return await off_loop(self._list, cursor, cwd)
+
+    def _list(self, cursor: str | None, cwd: str | None) -> ListSessionsResponse:
         from hermes.rpc.handlers import sessions
 
         services = self._services()
-        cursor, cwd = params.get("cursor"), params.get("cwd")
         try:
             page = sessions.list_sessions(self._call(services), m.ListSessions(
-                limit=LIST_PAGE, before=cursor if isinstance(cursor, str) and cursor else None, sources=(SOURCE,)))
+                limit=LIST_PAGE, before=Cursor(cursor) if cursor else None, sources=(SOURCE,)))
         except Fail:
-            return {"sessions": []}
-        wanted = _session.same_dir(cwd) if isinstance(cwd, str) and cwd else None
+            return ListSessionsResponse(sessions=[])
+        wanted = _session.same_dir(cwd) if cwd else None
         rows = [_session.info(s) for s in page.sessions if s.message_count > 0
                 and (wanted is None or _session.same_dir(s.cwd or ".") == wanted)]
-        return {"sessions": rows, **({"nextCursor": page.next} if page.next else {})}
+        return ListSessionsResponse(sessions=rows, next_cursor=page.next or None)
 
     # Settings.
 
-    def set_model(self, params: Json) -> Json:
-        held = self._held_session(params)
-        choice = _session.parse_choice(str(params.get("modelId") or ""), self._current(held))
-        if choice is None:
-            raise RpcError.internal("invalid_params")
-        self._pick(held, choice)
-        return {}
+    async def set_session_model(self, model_id: str, session_id: str, **kwargs: Any) -> SetSessionModelResponse:
+        held = self._held_session(session_id)
 
-    def set_mode(self, params: Json) -> Json:
-        held = self._held_session(params)
-        mode = params.get("modeId")
-        if mode not in _session.MODES:
-            raise RpcError.internal("invalid_params")
-        held.mode = str(mode)
-        return {}
+        def pick() -> None:
+            choice = _session.parse_choice(model_id, self._current(held))
+            if choice is None:
+                raise invalid()
+            self._pick(held, choice)
 
-    def set_config_option(self, params: Json) -> Json:
-        held = self._held_session(params)
-        option, value = params.get("configId"), params.get("value")
+        await off_loop(pick)
+        return SetSessionModelResponse()
+
+    async def set_session_mode(self, mode_id: str, session_id: str, **kwargs: Any) -> SetSessionModeResponse:
+        held = self._held_session(session_id)
+        if mode_id not in _session.MODES:
+            raise invalid()
+        held.mode = mode_id
+        return SetSessionModeResponse()
+
+    async def set_config_option(self, config_id: str, session_id: str, value: str | bool,
+                                **kwargs: Any) -> SetSessionConfigOptionResponse:
+        held = self._held_session(session_id)
+        options = await off_loop(self._set_option, held, config_id, value)
+        return SetSessionConfigOptionResponse(config_options=list(options))
+
+    def _set_option(self, held: Held, option: str, value: str | bool) -> list[SessionConfigOptionSelect]:
         if option == _session.EDIT_POLICY_OPTION:
             mode = _session.POLICY_TO_MODE.get(str(value))
             if mode is None:
-                raise RpcError.internal("invalid_params")
+                raise invalid()
             held.mode = mode
         elif option == "model":
             choice = _session.parse_choice(value, self._current(held)) if isinstance(value, str) else None
             if choice is None:
-                raise RpcError.internal("invalid_params")
+                raise invalid()
             self._pick(held, choice)
         elif option == _session.REASONING_OPTION:
             if value not in _session.REASONING_LEVELS:
-                raise RpcError.internal("invalid_params")
+                raise invalid()
             held.reasoning = str(value)
         # Another id is accepted, so an editor's own settings writes do not fail.
-        return {"configOptions": _session.config_options(held.mode, self._current(held), held.reasoning)}
+        return _session.config_options(held.mode, self._current(held), held.reasoning)
 
     def _pick(self, held: Held, choice: ModelChoice) -> None:
         from hermes.rpc.handlers import sessions
@@ -223,12 +330,25 @@ class Agent:
 
     # Prompts.
 
-    def prompt(self, params: Json) -> Json:
+    async def prompt(self, prompt: list[prompts.Block], session_id: str, message_id: str | None = None,
+                     **kwargs: Any) -> PromptResponse:
+        held = self._held_session(session_id)
+        try:
+            text = await off_loop(prompts.prompt_text, prompt)
+        except prompts.Unsupported as error:
+            raise acp.RequestError.invalid_params({"details": str(error)}) from None
+        task = asyncio.current_task()
+        assert task is not None
+        self._prompts.add(task)
+        try:
+            return await self._prompt(held, text)
+        finally:
+            self._prompts.discard(task)
+
+    async def _prompt(self, held: Held, text: str) -> PromptResponse:
         from hermes.rpc.handlers import turns
 
-        held = self._held_session(params)
-        text = prompts.prompt_text(params.get("prompt"))
-        services = self._services()
+        services = await off_loop(self._services)
         call, key = self._call(services), held.key
 
         def respond(prompt: PromptId, answer: Answer) -> bool:
@@ -241,40 +361,37 @@ class Agent:
             return turns.unqueue(call, m.Unqueue(session=key, request=request)).removed
 
         request = RequestId(uuid.uuid4().hex)
-        row = services.catalog.get(key)
-        turn = Turn(self.peer, held.editor_id, request, self._form, respond, interrupt, take_back,
-                    title=row.title if row is not None else None)
+        row = await off_loop(services.catalog.get, key)
+        turn = Turn(self._client(), held.editor_id, request, self._form, respond, interrupt, take_back,
+                    asyncio.get_running_loop(), title=row.title if row is not None else None)
         with self._lock:
             held.turns.add(turn)
         services.streams.follow(key, turn, None, None)
         try:
             create = None if row else m.NewSession(source=SOURCE, cwd=held.cwd, model=held.model)
-            turn.sent(turns.send(call, m.Send(session=key, request=request, text=text, create=create)))
-            ending = turn.follow()
+            send = m.Send(session=key, request=request, text=text, create=create)
+            await turn.sent(await off_loop(turns.send, call, send))
+            ending = await turn.follow()
         finally:
             services.streams.unfollow(key, turn)
             with self._lock:
                 held.turns.discard(turn)
         if ending.outcome == "failed":
-            raise RpcError(-32603, "Internal error", {"details": "admitted_turn_failed", "error": ending.error})
-        usage = _session.usage(services.catalog.get(key))
-        return {"stopReason": "cancelled" if ending.outcome == "interrupted" else "end_turn",
-                **({"usage": usage} if usage else {})}
+            raise acp.RequestError.internal_error({"details": "admitted_turn_failed", "error": ending.error})
+        usage = _session.usage(await off_loop(services.catalog.get, key))
+        return PromptResponse(stop_reason="cancelled" if ending.outcome == "interrupted" else "end_turn", usage=usage)
 
     # Shared.
 
-    def _fields(self, held: Held) -> dict[str, Json]:
-        """What new, load, resume and fork answer besides the id: the model picker, the modes, the
-        composer's pickers, and where the editor's id sits in the conversation's lineage."""
+    def _fields(self, held: Held) -> Fields:
+        """The model picker, the modes, the composer's pickers, and where the editor's id sits in
+        the conversation's lineage."""
         current = self._current(held)
         row = self._services().catalog.get(held.key)
-        fields: dict[str, Json] = {}
-        if current is not None:
-            fields["models"] = _session.models(current)
-        fields["modes"] = _session.modes(held.mode)
-        fields["configOptions"] = _session.config_options(held.mode, current, held.reasoning)
-        fields["_meta"] = {"hermes": {"sessionProvenance": _session.provenance(held.editor_id, held.key, row)}}
-        return fields
+        return Fields(models=_session.models(current) if current is not None else None,
+                      modes=_session.modes(held.mode),
+                      config_options=_session.config_options(held.mode, current, held.reasoning),
+                      meta={"hermes": {"sessionProvenance": _session.provenance(held.editor_id, held.key, row)}})
 
     def _current(self, held: Held) -> ModelChoice | None:
         row = self._services().catalog.get(held.key)
@@ -285,11 +402,15 @@ class Agent:
         route = _session.route(self.home)
         return None if route is None else ModelChoice(provider=route.provider, model=route.model)
 
-    def _held_session(self, params: Json) -> Held:
-        held = self._held.get(str(params.get("sessionId") or ""))
+    def _held_session(self, session_id: str) -> Held:
+        held = self._held.get(session_id)
         if held is None:
-            raise RpcError.internal("not_found")
+            raise not_found()
         return held
+
+    def _client(self) -> AgentSideConnection:
+        assert self._conn is not None, "the SDK connects the agent before it dispatches a verb"
+        return self._conn
 
     def _services(self) -> Services:
         return self._app().services
@@ -321,7 +442,8 @@ class LazyApp:
                 try:
                     self._app = start(self.home)
                 except Exception as error:
-                    raise RpcError.internal(f"the server could not start: {error}") from error
+                    raise acp.RequestError.internal_error(
+                        {"details": f"the server could not start: {error}"}) from error
             return self._app
 
     def close(self) -> None:

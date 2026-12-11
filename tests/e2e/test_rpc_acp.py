@@ -136,7 +136,7 @@ def test_initialize_advertises_sessions_and_the_setup_auth_method(editor: Any) -
     assert answer["agentInfo"]["name"] == "hermes-agent"
     assert [m["id"] for m in answer["authMethods"]] == ["custom", "hermes-setup"]
     assert peer.call("authenticate", {"methodId": "hermes-setup"}) == {}
-    assert peer.call("authenticate", {"methodId": "someone-else"}) is None
+    assert peer.call("authenticate", {"methodId": "someone-else"}) == {}  # the SDK answers a refusal (None) as {}
     unknown = peer.reply(peer.send("session/close", {"sessionId": "x"}))
     assert unknown["error"]["code"] == -32601
 

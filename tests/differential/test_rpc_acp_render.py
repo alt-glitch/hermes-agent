@@ -10,9 +10,12 @@ import json
 from typing import Any
 
 import pytest
+from acp.schema import RequestPermissionRequest, SessionNotification
+from acp.utils import serialize_params
 from baseline import requires_baseline, run_baseline
 
 from hermes.rpc.acp import questions, sessions, tool_calls
+from hermes.rpc.acp.turn import Update
 from hermes.rpc.types import (
     ApprovalPrompt,
     ClarifyPrompt,
@@ -86,6 +89,19 @@ FINISHES = [
     ("read_file", "not json at all", {"path": "x"}, False),
     ("process", "plain", {"action": "poll"}, False),
 ]
+
+
+def wire(update: Update) -> dict[str, Any]:
+    """An update as the SDK puts it on the wire (the serialization `main`'s side goes through)."""
+    return serialize_params(SessionNotification(session_id="S", update=update))["update"]
+
+
+def card(question: questions.Question) -> dict[str, Any]:
+    assert isinstance(question, questions.Card)
+    return serialize_params(RequestPermissionRequest(session_id="S", tool_call=question.tool_call,
+                                                     options=list(question.options)))
+
+
 # Cases whose difference is deliberate, with the reason.
 KNOWN: dict[str, str] = {}
 
@@ -138,7 +154,7 @@ def test_a_running_tool_card_matches_main(main: dict[str, Any], index: int) -> N
     name, args = STARTS[index]
     if f"start:{name}" in KNOWN:
         pytest.skip(KNOWN[f"start:{name}"])
-    assert tool_calls.started(f"c{index}", name, args) == main["starts"][index]
+    assert wire(tool_calls.started(f"c{index}", name, args)) == main["starts"][index]
 
 
 @requires_baseline
@@ -147,23 +163,24 @@ def test_a_finished_tool_card_matches_main(main: dict[str, Any], index: int) -> 
     name, result, args, is_error = FINISHES[index]
     if f"finish:{name}:{index - next(i for i, f in enumerate(FINISHES) if f[0] == name)}" in KNOWN:
         pytest.skip("known difference")
-    assert tool_calls.finished(f"c{index}", name, result, args, is_error=is_error) == main["finishes"][index]
+    assert wire(tool_calls.finished(f"c{index}", name, result, args, is_error=is_error)) == main["finishes"][index]
 
 
 @requires_baseline
 def test_the_plan_panel_matches_main(main: dict[str, Any]) -> None:
-    assert tool_calls.plan(main["todo"]) == main["plan"]
+    panel = tool_calls.plan(main["todo"])
+    assert panel is not None and wire(panel) == main["plan"]
 
 
 @requires_baseline
 def test_an_approval_card_matches_main(main: dict[str, Any]) -> None:
     prompt = ApprovalPrompt(id=PromptId("p1"), turn=TurnId("t"), call=None, title="recursive delete",
                             detail="rm -rf /tmp/x")
-    question = questions.approval("S", prompt)
+    shown = card(questions.approval(prompt))
     expected = main["approval"]
-    card = question.params["toolCall"]["toolCallId"]
-    assert card.startswith("perm-check-")
-    assert question.params == expected | {"toolCall": expected["toolCall"] | {"toolCallId": card}}
+    ident = shown["toolCall"]["toolCallId"]
+    assert ident.startswith("perm-check-")
+    assert shown == expected | {"toolCall": expected["toolCall"] | {"toolCallId": ident}}
 
 
 @requires_baseline
@@ -171,9 +188,9 @@ def test_a_clarifying_question_matches_main_as_a_form_and_as_a_card(main: dict[s
     prompt = ClarifyPrompt(id=PromptId("p1"), turn=TurnId("t"),
                            questions=(ClarifyQuestion(id="q0", question="Which?", choices=("a", "b")),))
     (form,) = questions.clarify("S", prompt, form=True)
-    (card,) = questions.clarify("S", prompt, form=False)
-    assert form.params == main["form"]
-    assert card.params == main["card"]
+    (asked,) = questions.clarify("S", prompt, form=False)
+    assert isinstance(form, questions.Form) and form.params == main["form"]
+    assert card(asked) == main["card"]
 
 
 @requires_baseline
@@ -187,4 +204,4 @@ def test_a_replayed_transcript_matches_main(main: dict[str, Any]) -> None:
             ToolResultPart(call=ToolCallId("call_1"), name="terminal", content=TERMINAL_OK),)),
         Message(id=MessageId("b"), role="assistant", parts=(TextPart(text="The tool printed hi."),), created_at=0),
     ]
-    assert list(sessions.updates_of(messages)) == main["replay"]
+    assert [wire(u) for u in sessions.updates_of(messages)] == main["replay"]

@@ -8,6 +8,26 @@ from datetime import UTC, datetime
 from importlib import metadata
 from typing import TYPE_CHECKING, Any
 
+from acp.schema import (
+    AgentMessageChunk,
+    AgentPlanUpdate,
+    AgentThoughtChunk,
+    AuthMethodAgent,
+    ModelInfo,
+    SessionConfigOptionSelect,
+    SessionConfigSelectOption,
+    SessionInfo,
+    SessionMode,
+    SessionModelState,
+    SessionModeState,
+    TerminalAuthMethod,
+    TextContentBlock,
+    ToolCallProgress,
+    ToolCallStart,
+    Usage,
+    UserMessageChunk,
+)
+
 from hermes.rpc.acp import tool_calls
 from hermes.rpc.types import (
     Message,
@@ -76,16 +96,18 @@ def provider(home: Home) -> str | None:
     return found.provider.strip().lower() if found is not None and found.api_key.reveal().strip() else None
 
 
-def auth_methods(home: Home) -> list[Json]:
+def auth_methods(home: Home) -> list[AuthMethodAgent | TerminalAuthMethod]:
     """A fresh install has no credentials, so the terminal setup is always offered; a configured
     provider is offered first."""
-    methods: list[Json] = []
+    methods: list[AuthMethodAgent | TerminalAuthMethod] = []
     if (name := provider(home)) is not None:
-        methods.append({"description": f"Authenticate Hermes using the currently configured {name} runtime "
-                                       "credentials.", "id": name, "name": f"{name} runtime credentials"})
-    methods.append({"args": ["--setup"], "description": "Open Hermes' interactive model/provider setup in a terminal. "
-                    "Use this when Hermes has not been configured on this machine yet.", "id": SETUP_METHOD,
-                    "name": "Configure Hermes provider", "type": "terminal"})
+        methods.append(AuthMethodAgent(
+            id=name, name=f"{name} runtime credentials",
+            description=f"Authenticate Hermes using the currently configured {name} runtime credentials."))
+    methods.append(TerminalAuthMethod(
+        id=SETUP_METHOD, name="Configure Hermes provider", type="terminal", args=["--setup"],
+        description="Open Hermes' interactive model/provider setup in a terminal. "
+                    "Use this when Hermes has not been configured on this machine yet."))
     return methods
 
 
@@ -118,12 +140,13 @@ def same_dir(cwd: str) -> str:
 # Records.
 
 
-def info(session: Session) -> dict[str, Json]:
+def info(session: Session) -> SessionInfo:
     """A `session/list` row."""
     leaf = os.path.basename((session.cwd or "").rstrip("/\\"))
     title = (session.title or "").strip() or session.preview.strip() or leaf or "New thread"
-    return {"cwd": session.cwd or ".", "sessionId": session.id, "title": title,
-            "updatedAt": datetime.fromtimestamp(session.last_active_at or session.started_at, tz=UTC).isoformat()}
+    return SessionInfo(cwd=session.cwd or ".", session_id=session.id, title=title,
+                       updated_at=datetime.fromtimestamp(session.last_active_at or session.started_at,
+                                                         tz=UTC).isoformat())
 
 
 def parse_choice(text: str, current: ModelChoice | None) -> ModelChoice | None:
@@ -141,22 +164,24 @@ def choice_id(choice: ModelChoice) -> str:
     return f"{choice.provider}:{choice.model}" if choice.provider else choice.model
 
 
-def models(current: ModelChoice) -> dict[str, Json]:
+def models(current: ModelChoice) -> SessionModelState:
     """The picker: the current model only, until the wire serves a model catalog (`models.list`)."""
-    return {"availableModels": [{"modelId": choice_id(current), "name": current.model}],
-            "currentModelId": choice_id(current)}
+    return SessionModelState(available_models=[ModelInfo(model_id=choice_id(current), name=current.model)],
+                             current_model_id=choice_id(current))
 
 
-def modes(mode: str) -> dict[str, Json]:
-    return {"availableModes": [{"description": text, "id": key, "name": name}
-                               for key, (_policy, name, text) in MODES.items()], "currentModeId": mode}
+def modes(mode: str) -> SessionModeState:
+    return SessionModeState(available_modes=[SessionMode(description=text, id=key, name=name)
+                                             for key, (_policy, name, text) in MODES.items()], current_mode_id=mode)
 
 
-def config_options(mode: str, current: ModelChoice | None, reasoning: str) -> list[Json]:
+def config_options(mode: str, current: ModelChoice | None, reasoning: str) -> list[SessionConfigOptionSelect]:
     """The composer's pickers (Zed draws them only from these): edits, model, reasoning effort."""
-    def select(key: str, name: str, category: str, value: str, choices: list[tuple[str, str]]) -> Json:
-        return {"currentValue": value, "options": [{"name": n, "value": v} for v, n in choices],
-                "category": category, "id": key, "name": name, "type": "select"}
+    def select(key: str, name: str, category: str, value: str,
+               choices: list[tuple[str, str]]) -> SessionConfigOptionSelect:
+        return SessionConfigOptionSelect(current_value=value,
+                                         options=[SessionConfigSelectOption(name=n, value=v) for v, n in choices],
+                                         category=category, id=key, name=name, type="select")
 
     options = [select(EDIT_POLICY_OPTION, "Edits", "mode", MODES[mode][0],
                       [(policy, name) for policy, name, _text in MODES.values()])]
@@ -179,39 +204,38 @@ def provenance(editor_id: str, key: SessionId, row: SessionRow | None) -> dict[s
     return found
 
 
-def usage(row: SessionRow | None) -> dict[str, Json] | None:
+def usage(row: SessionRow | None) -> Usage | None:
     """The session's counters, as a prompt's reply carries them."""
     if row is None:
         return None
-    figures: dict[str, Json] = {"inputTokens": row.input_tokens, "outputTokens": row.output_tokens,
-                                "totalTokens": row.input_tokens + row.output_tokens}
-    if row.reasoning_tokens:
-        figures["thoughtTokens"] = row.reasoning_tokens
-    if row.cache_read_tokens:
-        figures["cachedReadTokens"] = row.cache_read_tokens
-    return figures
+    return Usage(input_tokens=row.input_tokens, output_tokens=row.output_tokens,
+                 total_tokens=row.input_tokens + row.output_tokens, thought_tokens=row.reasoning_tokens or None,
+                 cached_read_tokens=row.cache_read_tokens or None)
 
 
 # The transcript.
 
 
-def replay(services: Services, key: SessionId) -> Iterator[dict[str, Json]]:
+type Replayed = UserMessageChunk | AgentMessageChunk | AgentThoughtChunk | ToolCallStart | ToolCallProgress | AgentPlanUpdate
+
+
+def replay(services: Services, key: SessionId) -> Iterator[Replayed]:
     """The stored transcript as the updates that draw it."""
     return updates_of(_transcript(services, key))
 
 
-def updates_of(messages: Iterable[Message]) -> Iterator[dict[str, Json]]:
+def updates_of(messages: Iterable[Message]) -> Iterator[Replayed]:
     """What the user said, the model's thoughts and replies, and each tool call with its result."""
     calls: dict[str, tuple[str, dict[str, Any]]] = {}
     for message in messages:
         for part in message.parts:
             match part:
                 case TextPart() if message.role == "user" and part.text:
-                    yield {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": part.text}}
+                    yield UserMessageChunk(session_update="user_message_chunk", content=_text(part.text))
                 case TextPart() if message.role == "assistant" and part.text:
-                    yield {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part.text}}
+                    yield AgentMessageChunk(session_update="agent_message_chunk", content=_text(part.text))
                 case ReasoningPart() if part.text:
-                    yield {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": part.text}}
+                    yield AgentThoughtChunk(session_update="agent_thought_chunk", content=_text(part.text))
                 case ToolCallPart():
                     args = tool_calls.arguments_of(part.arguments)
                     calls[part.call] = (part.name or "unknown_tool", args)
@@ -225,6 +249,10 @@ def updates_of(messages: Iterable[Message]) -> Iterator[dict[str, Json]]:
                         yield panel
                 case _:
                     pass
+
+
+def _text(text: str) -> TextContentBlock:
+    return TextContentBlock(type="text", text=text)
 
 
 def _transcript(services: Services, key: SessionId) -> list[Message]:
