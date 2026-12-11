@@ -34,7 +34,7 @@ export const CreateProfileDialog = ({
   /** Creates the profile; resolves when the server has it. */
   readonly onCreate: (name: string) => Promise<void>
 }) => {
-  const { t, look } = useServices()
+  const { t } = useServices()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -83,7 +83,7 @@ export const CreateProfileDialog = ({
             className="app-dialog-input"
             disabled={busy}
             onChange={event => setName(slug(event.currentTarget.value))}
-            placeholder={look.get().shell === 'portal' ? 'my-agent' : 'my-profile'}
+            placeholder={t.shell === 'portal' ? 'my-agent' : 'my-profile'}
             value={name}
           />
           <span className="profile-field-hint" data-error={invalid}>

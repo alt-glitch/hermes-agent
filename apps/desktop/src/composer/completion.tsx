@@ -107,6 +107,7 @@ export const useCompletion = (input: {
 
   const commandsResource = slashCommands(profile)
   const commands = useStore(commandsResource.state, s => s.value?.commands ?? NO_COMMANDS)
+  const commandsStatus = useStore(commandsResource.state, s => s.status)
   const wantsCommands = trigger?.kind === 'slash'
   useEffect(() => {
     if (wantsCommands && commandsResource.state.get().status === 'idle')
@@ -140,7 +141,7 @@ export const useCompletion = (input: {
   }, [t, trigger, commands, pathState, pathScope])
   const loading =
     trigger?.kind === 'slash'
-      ? commandsResource.state.get().status !== 'ready' && commands.length === 0
+      ? commandsStatus !== 'ready' && commands.length === 0
       : pathScope !== null && pathState.status === 'loading'
 
   const [active, setActive] = useState(0)

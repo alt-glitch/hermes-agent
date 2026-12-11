@@ -53,7 +53,7 @@ export const RenameDialog = ({
   readonly current: string
   readonly onRename: (title: string) => Promise<void>
 }) => {
-  const { t, look } = useServices()
+  const { t } = useServices()
   const [value, setValue] = useState(current)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -82,7 +82,7 @@ export const RenameDialog = ({
   return (
     <DialogFrame onOpenChange={onOpenChange} open={open} title={title}>
       <input
-        aria-label={look.get().shell === 'portal' ? title : undefined}
+        aria-label={t.shell === 'portal' ? title : undefined}
         className="app-dialog-input"
         disabled={busy}
         onChange={event => setValue(event.currentTarget.value)}
