@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.core.home import Home
+from hermes.core.json import JsonMapping, JsonObject, as_object
 from hermes.core.proc import ProcessId
 from hermes.core.redact import Mode, Redactor
 from hermes.model import ReasoningDelta, TextDelta
@@ -91,21 +92,21 @@ class MemoryProvider:
         """Why `is_available` is false, in a sentence the user is shown ("" when there is no hint)."""
         return ""
 
-    def initialize(self, session_id: str, **kwargs: Any) -> None:
+    def initialize(self, session_id: str, **kwargs: object) -> None:
         """Once, when a conversation opens with this provider (`platform`, `cwd`, `model`)."""
 
     def system_prompt_block(self) -> str:
         return ""
 
-    def tool_schemas(self) -> Sequence[Mapping[str, Any]]:
+    def tool_schemas(self) -> Sequence[JsonMapping]:
         """`{"name", "description", "parameters"}` each (the wrapped `{"type": "function", ...}` form is
         accepted too)."""
         return ()
 
-    def handle_tool_call(self, name: str, args: Mapping[str, Any], **kwargs: Any) -> str:
+    def handle_tool_call(self, name: str, args: JsonMapping, **kwargs: object) -> str:
         raise NotImplementedError(name)
 
-    def on_turn_start(self, turn: int, message: str, **kwargs: Any) -> None:
+    def on_turn_start(self, turn: int, message: str, **kwargs: object) -> None:
         """`model`, `previous_message`."""
 
     def prefetch(self, query: str, *, session_id: str = "") -> str:
@@ -117,19 +118,19 @@ class MemoryProvider:
     def sync_turn(self, user: str, assistant: str, *, session_id: str = "") -> None:
         pass
 
-    def on_memory_write(self, action: str, target: str, content: str, metadata: Mapping[str, Any]) -> None:
+    def on_memory_write(self, action: str, target: str, content: str, metadata: JsonMapping) -> None:
         """A committed built-in memory write: *action* add / replace / remove, *target* memory or user.
         *metadata*: `write_origin`, `execution_context`, `session_id`, `platform`, `tool_name`,
         `task_id`, `tool_call_id`, and `old_text` / `previous_content` where an entry changed."""
 
-    def on_pre_compress(self, messages: Sequence[Mapping[str, Any]]) -> str:
+    def on_pre_compress(self, messages: Sequence[JsonMapping]) -> str:
         """The rows about to be compacted; what to keep from them, for the summarizer ("" for nothing)."""
         return ""
 
     def on_delegation(self, task: str, result: str, *, child_session_id: str = "") -> None:
         """A delegated child finished *task* with *result*."""
 
-    def on_session_end(self, messages: Sequence[Mapping[str, Any]]) -> None:
+    def on_session_end(self, messages: Sequence[JsonMapping]) -> None:
         """The conversation is over (or its rows left with a compaction): extract what is worth keeping."""
 
     def shutdown(self) -> None:
@@ -193,7 +194,7 @@ def joining(provider: MemoryProvider | None, home: Home) -> tuple[MemoryProvider
         return provider, ""
     me, told, path = ProcessId.current(), [False], home.path / "state" / _NOTICES
 
-    def mark(notices: dict[str, Any]) -> None:
+    def mark(notices: JsonObject) -> None:
         try:
             told[0] = ProcessId.parse(notices.get(provider.name)) == me
         except (TypeError, ValueError, KeyError):
@@ -258,12 +259,12 @@ class Memory:
         """*surface* with the provider's tools after its own (a name already there is skipped)."""
         tools, specs = list(surface.tools), dict(surface.specs)
         for raw in self._guarded("tool_schemas", lambda: tuple(self.provider.tool_schemas()), ()):
-            schema = _schema(raw)
-            if schema is None or schema["name"] in surface.names or schema["name"] in _CORE_TOOLS_GUARD \
-                    or schema["name"] in specs:
+            named = _schema(raw)
+            if named is None or named[0] in surface.names or named[0] in _CORE_TOOLS_GUARD or named[0] in specs:
                 continue
+            name, schema = named
             tools.append({"type": "function", "function": schema})
-            specs[schema["name"]] = ToolSpec(schema["name"], "memory", schema, handler=self._handler(schema["name"]))
+            specs[name] = ToolSpec(name, "memory", schema, handler=self._handler(name))
         return replace(surface, tools=tuple(tools), specs=MappingProxyType(specs))
 
     def _handler(self, name: str) -> Callable[[dict[str, Any], ToolContext], str]:
@@ -305,7 +306,7 @@ class Memory:
         """*ctx* whose committed `memory` tool writes are mirrored to the provider."""
         return replace(ctx, hooks=_Mirror(self, ctx.hooks))
 
-    def mirror(self, result: str, args: Mapping[str, Any], call_id: str) -> None:
+    def mirror(self, result: str, args: JsonMapping, call_id: str) -> None:
         """`on_memory_write` for each change a built-in `memory` call committed (*result* is its JSON)."""
         try:
             outcome = json.loads(result)
@@ -332,13 +333,13 @@ class Memory:
             self._guarded("on_memory_write", lambda a=action, c=content, m=metadata: self.provider.on_memory_write(
                 a, target, c, m), None)
 
-    def _provenance(self, call_id: str) -> dict[str, Any]:
+    def _provenance(self, call_id: str) -> JsonObject:
         fields = {"write_origin": "assistant_tool", "execution_context": "foreground", "session_id": self.session_id,
                   "platform": self.platform, "tool_name": "memory", "task_id": self.session_id,
                   "tool_call_id": call_id}
         return {key: value for key, value in fields.items() if value}
 
-    def pre_compress(self, rows: Sequence[Mapping[str, Any]]) -> str:
+    def pre_compress(self, rows: Sequence[JsonMapping]) -> str:
         """What the provider wants the summary of *rows* to keep ("" for nothing)."""
         given = self.scrubbed(conversation(rows))
         text = self._guarded("on_pre_compress", lambda: self.provider.on_pre_compress(given), "")
@@ -349,12 +350,12 @@ class Memory:
         self._guarded("on_delegation", lambda: self.provider.on_delegation(
             task, result, child_session_id=child_session_id), None)
 
-    def ended(self, rows: Sequence[Mapping[str, Any]]) -> None:
+    def ended(self, rows: Sequence[JsonMapping]) -> None:
         """`on_session_end` with *rows* (the conversation's, or those a compaction took away)."""
         given = self.scrubbed(conversation(rows))
         self._guarded("on_session_end", lambda: self.provider.on_session_end(given), None)
 
-    def close(self, rows: Sequence[Mapping[str, Any]], timeout: float = 10.0) -> None:
+    def close(self, rows: Sequence[JsonMapping], timeout: float = 10.0) -> None:
         """Let the background work finish (bounded), tell the provider the conversation ended, then
         shut it down. Once."""
         if self._closed:
@@ -376,14 +377,14 @@ def watching(memory: Memory | None, ctx: ToolContext) -> ToolContext:
     return ctx if memory is None else memory.watching(ctx)
 
 
-def conversation(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def conversation(rows: Sequence[JsonMapping]) -> list[JsonObject]:
     """The rows as a provider is given them: a user's message as they wrote it (no recall fenced on)."""
     out = []
     for row in rows:
-        row = dict(row)
-        if row.get("role") == "user" and isinstance(row.get("content"), str):
-            row["content"] = unfenced(row["content"])
-        out.append(row)
+        copy, content = dict(row), row.get("content")
+        if row.get("role") == "user" and isinstance(content, str):
+            copy["content"] = unfenced(content)
+        out.append(copy)
     return out
 
 
@@ -407,7 +408,7 @@ class _Mirror:
         return self.inner.after(session_id, call_id, name, args, result, status, duration_ms)
 
 
-def _entry(outcome: Mapping[str, Any], field: str | None, n: int | None, *, after: bool = False) -> str:
+def _entry(outcome: JsonMapping, field: str | None, n: int | None, *, after: bool = False) -> str:
     """The entry an operation changed, as the store reported it: before the change, or (*after*) a
     patch's result. *n* is the operation's number in a batch."""
     if field is None:
@@ -433,14 +434,14 @@ def _walk(value: Any, fix: Callable[[str], str]) -> Any:
     return value
 
 
-def _schema(raw: object) -> dict[str, Any] | None:
-    if not isinstance(raw, Mapping):
-        return None
-    if raw.get("type") == "function" and isinstance(raw.get("function"), Mapping):
-        raw = raw["function"]
-    assert isinstance(raw, Mapping)
-    name = raw.get("name")
-    return dict(raw) if isinstance(name, str) and name else None
+def _schema(raw: object) -> tuple[str, JsonObject] | None:
+    """A provider's tool schema (bare or in its `{"type": "function"}` wrapper) and its name; None when
+    it names no tool."""
+    schema = as_object(raw)
+    if schema is not None and schema.get("type") == "function":
+        schema = as_object(schema.get("function"))
+    name = schema.get("name") if schema is not None else None
+    return (name, dict(schema)) if schema is not None and isinstance(name, str) and name else None
 
 
 # --- what the user is shown --------------------------------------------------------------------
