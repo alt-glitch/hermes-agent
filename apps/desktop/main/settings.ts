@@ -18,7 +18,7 @@
  */
 
 import { isAbsolute, join, resolve } from 'node:path'
-import { PROFILE_ID_PATTERN } from '@hermes/desktop-ipc'
+import { isProfileId, s } from '@hermes/desktop-ipc'
 import type { DesktopSettings, KeepAwake, ProfileId } from '@hermes/desktop-ipc'
 import { JsonFile } from './json-file.ts'
 import type { Raw } from './json-file.ts'
@@ -37,10 +37,13 @@ export interface WindowGeometry {
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const ZOOM_LIMIT = 9
-const KEEP_AWAKE: ReadonlySet<unknown> = new Set<KeepAwake>(['off', 'while-working', 'always'])
+const KEEP_AWAKE = ['off', 'while-working', 'always'] as const satisfies readonly KeepAwake[]
 
 const flag = (name: string, fallback: boolean) => ({
-  decode: (raw: Raw): boolean => (typeof raw[name] === 'boolean' ? (raw[name] as boolean) : fallback),
+  decode: (raw: Raw): boolean => {
+    const value = raw[name]
+    return typeof value === 'boolean' ? value : fallback
+  },
   encode: (value: boolean): Raw => ({ [name]: value }),
 })
 
@@ -60,7 +63,10 @@ export class Settings {
   constructor(userData: string) {
     this.#minimizeToTray = new JsonFile(join(userData, 'minimize-to-tray.json'), flag('enabled', false))
     this.#keepAwake = new JsonFile(join(userData, 'keep-awake.json'), {
-      decode: raw => (KEEP_AWAKE.has(raw['mode']) ? (raw['mode'] as KeepAwake) : 'off'),
+      decode: (raw): KeepAwake => {
+        const mode = raw['mode']
+        return s.isOneOf(KEEP_AWAKE, mode) ? mode : 'off'
+      },
       encode: mode => ({ mode }),
     })
     this.#zoom = new JsonFile(join(userData, 'zoom-state.json'), {
@@ -92,7 +98,7 @@ export class Settings {
     this.activeProfile = new JsonFile(join(userData, 'active-profile.json'), {
       decode: raw => {
         const profile = typeof raw['profile'] === 'string' ? raw['profile'].trim() : ''
-        return PROFILE_ID_PATTERN.test(profile) ? (profile as ProfileId) : null
+        return isProfileId(profile) ? profile : null
       },
       encode: profile => ({ profile: profile ?? undefined }),
     })

@@ -14,6 +14,7 @@
  */
 
 import { join } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
 import type { Doc } from '../shared-file.ts'
 import { isObject, readLoose } from '../shared-file.ts'
 import type { ConnectionId, Entry, Registry } from './registry.ts'
@@ -28,6 +29,7 @@ import {
   parseSsh,
   uniqueLabel,
 } from './registry.ts'
+import { textOf } from '../json-file.ts'
 
 /** Opens a keychain-sealed secret; '' when it cannot. */
 export type Decrypt = (secret: Doc) => string
@@ -106,13 +108,13 @@ function v1Entry(registry: Registry, block: Doc, kind: 'remote' | 'cloud' | 'ssh
   if (url === '') return null
   const label = uniqueLabel(hostLabel(url) ?? (kind === 'cloud' ? 'Hermes Cloud' : 'Remote gateway'), labels)
   const token = isObject(block['token']) ? block['token'] : null
-  const rest: Record<string, unknown> = {}
-  if (isObject(block['headers'])) rest['headers'] = block['headers']
+  const rest = new Map<string, unknown>()
+  if (isObject(block['headers'])) rest.set('headers', block['headers'])
   for (const field of kind === 'cloud' ? ['name', 'org'] : []) {
-    if (typeof block[field] === 'string' && block[field] !== '') rest[field] = block[field]
+    if (typeof block[field] === 'string' && block[field] !== '') rest.set(field, block[field])
   }
   const authMode = block['authMode'] === 'oauth' || (kind === 'cloud' && token === null) ? 'oauth' : 'token'
-  return { kind, id: idForLabel(label, ids), label, rest, url, authMode, token }
+  return { kind, id: idForLabel(label, ids), label, rest: Object.fromEntries(rest), url, authMode, token }
 }
 
 /** The v1 global route, when the registry does not have it, added and made primary. */
@@ -147,27 +149,32 @@ const sameUrl = (a: string, b: string): boolean => {
 /** Every sealed token or header opened with `decrypt`; one that will not open stays sealed. */
 export function openSecrets(registry: Registry, decrypt: Decrypt): { registry: Registry; notices: Notice[] } {
   const notices: Notice[] = []
-  const open = (secret: unknown, id: string, field: string): unknown => {
-    if (!isObject(secret) || secret['encoding'] === 'plain') return secret
+  const openDoc = (secret: Doc, id: string, field: string): Doc => {
+    if (secret['encoding'] === 'plain') return secret
     const value = decrypt(secret)
     if (value !== '') return { encoding: 'plain', value }
     notices.push({ connectionId: id, field, reason: 'undecryptable' })
     return secret
   }
+  const open = (secret: unknown, id: string, field: string): unknown =>
+    isObject(secret) ? openDoc(secret, id, field) : secret
   const openMap = (map: unknown, id: string, field: string): unknown =>
     isObject(map)
-      ? Object.fromEntries(Object.entries(map).map(([name, s]) => [name, open(s, id, `${field}.${name}`)]))
+      ? Object.fromEntries(
+          Object.entries(map).map(([name, secret]) => [name, open(secret, id, `${field}.${name}`)]),
+        )
       : map
   const connections = registry.connections.map((entry): Entry => {
-    const rest: Record<string, unknown> = { ...entry.rest }
+    const opened = new Map(Object.entries(entry.rest))
     for (const field of ['headers', 'ownerTokens']) {
-      if (rest[field] !== undefined) rest[field] = openMap(rest[field], entry.id, field)
+      const value = opened.get(field)
+      if (value !== undefined) opened.set(field, openMap(value, entry.id, field))
     }
-    if (entry.kind === 'ssh' && rest['token'] !== undefined)
-      rest['token'] = open(rest['token'], entry.id, 'token')
+    const token = opened.get('token')
+    if (entry.kind === 'ssh' && token !== undefined) opened.set('token', open(token, entry.id, 'token'))
+    const rest = Object.fromEntries(opened)
     if (entry.kind === 'remote' || entry.kind === 'cloud') {
-      const token = entry.token === null ? null : (open(entry.token, entry.id, 'token') as Doc)
-      return { ...entry, rest, token }
+      return { ...entry, rest, token: entry.token === null ? null : openDoc(entry.token, entry.id, 'token') }
     }
     return { ...entry, rest }
   })
@@ -176,12 +183,12 @@ export function openSecrets(registry: Registry, decrypt: Decrypt): { registry: R
     const entry = item['entry']
     if (!isObject(entry)) return item
     const id = `quarantined.${index}`
-    const opened: Record<string, unknown> = { ...entry }
-    if (entry['token'] !== undefined) opened['token'] = open(entry['token'], id, 'token')
+    const opened = new Map(Object.entries(entry))
+    if (entry['token'] !== undefined) opened.set('token', open(entry['token'], id, 'token'))
     for (const field of ['headers', 'ownerTokens']) {
-      if (entry[field] !== undefined) opened[field] = openMap(entry[field], id, field)
+      if (entry[field] !== undefined) opened.set(field, openMap(entry[field], id, field))
     }
-    return { ...item, entry: opened }
+    return { ...item, entry: Object.fromEntries(opened) }
   })
   return { registry: { ...registry, connections, quarantined }, notices }
 }
@@ -193,7 +200,7 @@ export function readLegacyTokens(userData: string, decrypt: Decrypt): LegacyToke
   const sealed: Record<string, Doc> = {}
   for (const [url, envelope] of Object.entries(doc)) {
     if (!isObject(envelope)) continue
-    const text = envelope['encoding'] === 'plain' ? String(envelope['value'] ?? '') : decrypt(envelope)
+    const text = envelope['encoding'] === 'plain' ? textOf(envelope['value']) : decrypt(envelope)
     const set = parseTokenSet(safeJson(text))
     if (set === null) sealed[url] = envelope
     else sets[url] = set
@@ -202,11 +209,8 @@ export function readLegacyTokens(userData: string, decrypt: Decrypt): LegacyToke
 }
 
 const safeJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
+  const parsed = s.parseJsonText(s.unknown, text)
+  return parsed.ok ? parsed.value : null
 }
 
 /** A stored token set (camelCase), or null when it has no access token. */

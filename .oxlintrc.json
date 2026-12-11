@@ -77,21 +77,6 @@
       }
     },
     {
-      // Until its own slice lands (plans/types-ts.md, slice 6).
-      "files": ["apps/desktop/main/**", "apps/desktop/preload/**", "apps/desktop/packaging/**", "apps/desktop/scripts/**"],
-      "rules": {
-        "typescript/consistent-type-assertions": "off",
-        "typescript/no-restricted-types": "off",
-        "typescript/switch-exhaustiveness-check": "off",
-        "typescript/no-base-to-string": "off",
-        "typescript/no-unnecessary-type-assertion": "off",
-        "typescript/unbound-method": "off",
-        "typescript/no-meaningless-void-operator": "off",
-        "typescript/no-unnecessary-boolean-literal-compare": "off",
-        "typescript/no-unnecessary-type-conversion": "off"
-      }
-    },
-    {
       "files": ["**/tests/**", "**/test/**", "**/*.test.ts", "apps/tui/judge/**", "apps/desktop/src/judge/**"],
       "rules": {
         "no-console": "off",

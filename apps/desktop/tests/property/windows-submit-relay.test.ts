@@ -52,10 +52,10 @@ describe('quick-entry submit relay', () => {
         const relay = new SubmitRelay({
           timers: {
             set: fire => {
-              timers.set(nextTimer, fire)
-              return nextTimer++
+              const id = nextTimer++
+              timers.set(id, fire)
+              return () => void timers.delete(id)
             },
-            clear: handle => void timers.delete(handle as number),
           },
           timeoutMs: 15_000,
           onSuccess: () => void (successes += 1),
