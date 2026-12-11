@@ -21,6 +21,7 @@ import { PageHost } from '../../app/pages'
 import { useTabTitle } from '../../sessions/tab-title'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { BusyAction } from '../../composer/busy'
+import { useDictation } from '../../composer/dictation'
 import { QueuePanel } from '../../composer/queue-panel'
 import { useSendRoute } from '../../composer/use-send-route'
 import { NewChat, OpenChat, type ComposerProps, type ComposerSlot } from '../../conversation/chat-view'
@@ -171,6 +172,21 @@ const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
       }
     }
   }
+  const typed = (): string => (box.current?.innerText ?? '').trim()
+  const joined = (words: string): string => (typed() === '' ? words : `${typed()} ${words}`)
+  const dictation = useDictation({
+    text: words => edit(joined(words)),
+    send: words => {
+      edit(joined(words))
+      submit(route.enter)
+    },
+  })
+  const micLabel =
+    dictation.status === 'recording'
+      ? t.t('composer.stopDictation')
+      : dictation.status === 'transcribing'
+        ? t.t('composer.transcribingDictation')
+        : t.t('composer.voiceDictation')
   const edit = (words: string): void => {
     if (box.current === null) return
     box.current.textContent = words
@@ -222,7 +238,16 @@ const Composer = ({ onSend, busy, onStop, live, card }: ComposerProps) => {
         <span>{effortShort(effort)}</span>
         <IconChevronDown size={12} />
       </EffortMenu>
-      <button aria-label={t.t('composer.voiceDictation')} className="classic-composer-icon" type="button">
+      <button
+        aria-label={micLabel}
+        aria-pressed={dictation.status === 'recording'}
+        className="classic-composer-icon"
+        data-dictation={dictation.status}
+        disabled={dictation.status === 'transcribing'}
+        onClick={dictation.toggle}
+        title={micLabel}
+        type="button"
+      >
         <IconMicrophone aria-hidden size={14} />
       </button>
       {route.steer && route.enter !== 'steer' && (

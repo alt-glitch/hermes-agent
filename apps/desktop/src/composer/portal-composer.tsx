@@ -15,6 +15,7 @@ import { Codicon } from '../ui/icon'
 import type { ComposerProps } from '../conversation/chat-view'
 import { AttachMenu, AttachmentStrip, dropHandlers, useAttachments } from './attachments'
 import type { BusyAction } from './busy'
+import { DictationStrip, useDictation } from './dictation'
 import { QueuePanel } from './queue-panel'
 import { useSendRoute } from './use-send-route'
 import './portal-composer.css'
@@ -52,12 +53,12 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
   const placeholder = t.list('composer.portalPlaceholders', { agent })[0] ?? ''
   const model = current === null ? null : modelParts(current.model)
   const route = useSendRoute({ busy, card, text, files: attachments.list.length })
-  const submit = (mode: BusyAction | null): void => {
+  const submit = (mode: BusyAction | null, words = text): void => {
     if (mode === 'stop') {
       onStop()
       return
     }
-    const outgoing = text.trim()
+    const outgoing = words.trim()
     const files = attachments.list
     if (outgoing === '' && files.length === 0) return
     setText('')
@@ -68,6 +69,18 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
     box.current?.focus()
   }
 
+  const joined = (words: string): string => (text.trim() === '' ? words : `${text.trimEnd()} ${words}`)
+  const dictation = useDictation({
+    text: words => setText(joined(words)),
+    send: words => submit(route.enter, joined(words)),
+  })
+  const micLabel =
+    dictation.status === 'recording'
+      ? t.t('composer.stopDictation')
+      : dictation.status === 'transcribing'
+        ? t.t('composer.transcribingDictation')
+        : t.t('composer.dictate')
+
   return (
     <div className="portal-composer" {...dropHandlers(attachments)}>
       {live !== null && <QueuePanel busy={busy} live={live} onEdit={words => setText(words)} />}
@@ -77,27 +90,31 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
         className="portal-composer-add"
         onLink={url => setText(typed => (typed === '' ? url : `${typed} ${url}`))}
       />
-      <div className="portal-composer-field">
-        {text === '' && (
-          <span aria-hidden className="portal-composer-placeholder">
-            {placeholder}
-          </span>
-        )}
-        <textarea
-          aria-label={t.t('composer.messageHermes')}
-          className="portal-composer-input"
-          data-composer-input
-          onChange={event => setText(event.currentTarget.value)}
-          onKeyDown={event => {
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-            event.preventDefault()
-            submit(route.enter)
-          }}
-          ref={box}
-          rows={1}
-          value={text}
-        />
-      </div>
+      {dictation.status === 'idle' ? (
+        <div className="portal-composer-field">
+          {text === '' && (
+            <span aria-hidden className="portal-composer-placeholder">
+              {placeholder}
+            </span>
+          )}
+          <textarea
+            aria-label={t.t('composer.messageHermes')}
+            className="portal-composer-input"
+            data-composer-input
+            onChange={event => setText(event.currentTarget.value)}
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              submit(route.enter)
+            }}
+            ref={box}
+            rows={1}
+            value={text}
+          />
+        </div>
+      ) : (
+        <DictationStrip dictation={dictation} />
+      )}
       <div className="portal-composer-tools">
         {current !== null && model !== null && (
           <ModelMenu
@@ -114,8 +131,16 @@ export const PortalComposer = ({ onSend, busy, onStop, live, card }: ComposerPro
           {effortShort(effort)}
           <Codicon name="chevron-down" />
         </EffortMenu>
-        <button aria-label={t.t('composer.dictate')} className="portal-composer-icon" type="button">
-          <Codicon name="mic" />
+        <button
+          aria-label={micLabel}
+          aria-pressed={dictation.status === 'recording'}
+          className="portal-composer-icon portal-composer-mic"
+          disabled={dictation.status === 'transcribing'}
+          onClick={dictation.toggle}
+          title={micLabel}
+          type="button"
+        >
+          <Codicon name={dictation.status === 'recording' ? 'debug-stop' : 'mic'} />
         </button>
         <button
           aria-label={t.t('composer.voiceOptions')}
