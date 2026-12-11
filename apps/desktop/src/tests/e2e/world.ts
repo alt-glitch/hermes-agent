@@ -22,7 +22,7 @@ const DESKTOP = join(import.meta.dir, '..', '..', '..')
 const REPO = join(DESKTOP, '..', '..')
 const ELECTRON = join(DESKTOP, 'node_modules', 'electron', 'dist', 'electron')
 const PYTHON = join(REPO, '.venv', 'bin', 'python')
-const HERMES = join(REPO, '.venv', 'bin', 'hermes')
+export const HERMES = join(REPO, '.venv', 'bin', 'hermes')
 export const RENDERER = join(DESKTOP, 'dist', 'renderer', 'index.html')
 const TMP = process.env['DESKTOP_UI_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-ui/e2e'
 
@@ -41,19 +41,26 @@ export class World {
   readonly dir: string
   readonly home: string
   readonly userData: string
+  /** The fake provider's OpenAI-compatible base URL. */
+  readonly baseUrl: string
   readonly #provider: ChildProcess
   readonly #apps: ChildProcess[] = []
   output = ''
 
-  private constructor(dir: string, provider: ChildProcess) {
+  private constructor(dir: string, provider: ChildProcess, port: number) {
     this.dir = dir
+    this.baseUrl = `http://127.0.0.1:${port}/v1`
     this.home = join(dir, 'home')
     this.userData = join(dir, 'user-data')
     this.#provider = provider
   }
 
-  /** A fresh home whose model is the fake provider playing `steps`. */
-  static async create(steps: readonly Step[], options: { readonly aux?: string } = {}): Promise<World> {
+  /** A fresh home whose model is the fake provider playing `steps`; with `configured: false` the
+   *  home has no provider set up (the fake provider still runs, for the person to set up). */
+  static async create(
+    steps: readonly Step[],
+    options: { readonly aux?: string; readonly configured?: boolean } = {},
+  ): Promise<World> {
     mkdirSync(TMP, { recursive: true })
     const dir = mkdtempSync(join(TMP, 'w-'))
     const script = join(dir, 'steps.json')
@@ -74,8 +81,9 @@ export class World {
       provider.once('exit', code => reject(new Error(`fake provider exited ${code}`)))
     })
     const { port } = JSON.parse(line) as { port: number }
-    const world = new World(dir, provider)
+    const world = new World(dir, provider, port)
     mkdirSync(world.home, { recursive: true })
+    if (options.configured === false) return world
     writeFileSync(
       join(world.home, 'config.yaml'),
       `model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:${port}/v1\n`,
