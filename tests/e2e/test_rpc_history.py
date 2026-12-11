@@ -150,3 +150,21 @@ def test_history_after_compactions_shows_each_message_once(measured: Any, tmp_pa
     rows = peer.call("sessions.messages", {"session": "cmp", "limit": 500})["messages"]
     results = [m["parts"][0]["content"] for m in rows if m["role"] == "tool"]
     assert len(results) == turns and all(r.startswith('{"output": "line') for r in results)  # as first stored
+
+
+def test_a_redirect_keeps_the_cut_replys_identity(stdio: Any) -> None:
+    """Identity is carried: the reply a redirect cut is stored under the id its `message.started`
+    announced, so a client merging by id retires the streamed copy instead of showing it twice."""
+    peer, _log = stdio([{"text": "A slow answer that streams one word at a time for a while.", "chunk_delay": 0.3},
+                        {"text": "Answer to the second."}])
+    peer.call("session.follow", {"session": "rd"})
+    peer.call("turn.send", {"session": "rd", "request": "rd-1", "text": "first", "create": {}})
+    peer.until("text.delta")
+    receipt = peer.call("turn.send", {"session": "rd", "request": "rd-2", "text": "second", "mode": "interrupt"})
+    assert receipt["status"] == "redirected"
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
+    started = [e["event"]["message"] for e in peer.events if e["event"]["kind"] == "message.started"]
+    committed = [e["event"]["message"]["id"] for e in peer.events if e["event"]["kind"] == "message.committed"
+                 and e["event"]["message"]["role"] == "assistant"]
+    assert len(started) == 2 and started == committed
+    assert _ids(peer, "rd") == ["rd-1", started[0], "rd-2", started[1]]
