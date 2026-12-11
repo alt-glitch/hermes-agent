@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from hermes.core.units import Seconds
 from hermes.tools.exec import spawn
 from hermes.tools.exec.code import runner
 
@@ -128,7 +129,7 @@ class Kernel:
                 frames.append({"t": "done", "status": "protocol-error"})
             del self._out[:end]
 
-    def run(self, code: str, *, timeout: float, cancelled: Callable[[], bool],
+    def run(self, code: str, *, timeout: Seconds, cancelled: Callable[[], bool],
             dispatch: Callable[[str, Any], str]) -> Settled:
         self.drain()
         self.count += 1

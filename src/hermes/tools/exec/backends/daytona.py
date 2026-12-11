@@ -7,7 +7,8 @@ import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from hermes.core.units import ByteCount
+from hermes.core import units
+from hermes.core.units import ByteCount, Seconds
 from hermes.tools.exec import shell, spawn
 from hermes.tools.exec.backends.contract import (
     BackendError,
@@ -36,11 +37,11 @@ class Daytona:
         self._client_api, self._stopped = client, stopped
         self._sandbox, self._persistent, self.home, self.scratch = sandbox, persistent, home, scratch_dir()
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: str, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
-    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
+    def _client(self, wrapped: str, timeout: Seconds, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         def call() -> tuple[bytes, int]:
             self._sandbox.refresh_data()
             if self._sandbox.state in self._stopped:
@@ -54,7 +55,7 @@ class Daytona:
             done = self._sandbox.process.exec("bash -c " + shlex.quote(shell.both(command)),
                                               timeout=int(timeout) + 10)
             return str(done.result or "").encode(), int(done.exit_code)
-        return blocking(call, timeout + 15, stop)
+        return blocking(call, units.seconds(timeout + 15), stop)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)

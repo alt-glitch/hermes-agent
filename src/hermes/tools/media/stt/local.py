@@ -14,6 +14,7 @@ from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 from typing import Any
 
+from hermes.core import units
 from hermes.core.scalars import parse_bool, parse_float, parse_int
 from hermes.tools.exec import child_environ
 from hermes.tools.exec.spawn import run
@@ -152,7 +153,8 @@ def whisper_command(job: Job) -> Transcript:
                 return Transcript.failed(problem or "conversion failed")
             command = template.format(input_path=shlex.quote(wav), output_dir=shlex.quote(work),
                                       language=shlex.quote(language), model=shlex.quote(job.model))
-            done = run(shlex.split(command), cwd=work, env=child_environ(job.settings.environ), timeout=300,
+            done = run(shlex.split(command), cwd=work, env=child_environ(job.settings.environ),
+                       timeout=units.seconds(300),
                        stop=lambda: job.cancel.is_set, merge=False)
             if done.returncode != 0:
                 detail = (done.stderr.decode("utf-8", "replace").strip() or done.output.decode("utf-8", "replace")

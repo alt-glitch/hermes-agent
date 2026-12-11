@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from hermes.core import units
 from hermes.tools.exec import child_environ
 from hermes.tools.exec.spawn import run
 from hermes.tools.media.tts import command_providers
@@ -51,7 +52,8 @@ def _piper_voice(call: Call, name: str, voices: Path) -> str:
     if cached.exists() and (voices / f"{name}.onnx.json").exists():
         return str(cached)
     done = run([sys.executable, "-m", "piper.download_voices", name, "--download-dir", str(voices)], cwd=str(voices),
-               env=child_environ(call.environ), timeout=300, stop=lambda: call.cancel.is_set, merge=False)
+               env=child_environ(call.environ), timeout=units.seconds(300), stop=lambda: call.cancel.is_set,
+               merge=False)
     if done.timed_out:
         raise RuntimeError(f"Piper voice download timed out after 300s for '{name}'")
     if done.returncode != 0:
@@ -105,7 +107,7 @@ def speak_neutts(call: Call, text: str, out: str) -> str:
             "--ref-audio", own.get("ref_audio", "") or str(_SAMPLES / "jo.wav"),
             "--ref-text", own.get("ref_text", "") or str(_SAMPLES / "jo.txt"),
             "--model", own.get("model", "neuphonic/neutts-air-q4-gguf"), "--device", own.get("device", "cpu")]
-    done = run(argv, cwd=tempfile.gettempdir(), env=child_environ(call.environ), timeout=120,
+    done = run(argv, cwd=tempfile.gettempdir(), env=child_environ(call.environ), timeout=units.seconds(120),
                stop=lambda: call.cancel.is_set, merge=False)
     if done.returncode != 0:
         lines = [line for line in done.stderr.decode("utf-8", "replace").strip().splitlines()

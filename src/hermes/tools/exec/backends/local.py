@@ -4,7 +4,7 @@ import os
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from hermes.core.units import ByteCount
+from hermes.core.units import ByteCount, Seconds
 from hermes.tools.exec import spawn
 from hermes.tools.exec.backends.contract import Capabilities, FileFetchError, SandboxFile
 
@@ -55,7 +55,7 @@ class Local:
     def __init__(self, *, bash: str, env: Mapping[str, str], scratch: str, home: str) -> None:
         self._bash, self._env, self.scratch, self.home = bash, dict(env), scratch, home
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: str, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         return spawn.run([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/", env=self._env,
                           timeout=timeout, stop=stop, stdin=stdin)

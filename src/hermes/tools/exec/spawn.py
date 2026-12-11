@@ -28,6 +28,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from hermes.core.proc import START_TOLERANCE_TICKS, TICKS_PER_SECOND, ProcessId, send_signal
+from hermes.core.units import Seconds
 
 TAG_VAR = "HERMES_EXEC_TAG"
 GRACE_S = 2.0
@@ -87,7 +88,7 @@ class Child:
         """The leader's exit status once it has exited (negative: killed by that signal)."""
         return self._popen.poll()
 
-    def wait(self, timeout: float | None = None) -> int | None:
+    def wait(self, timeout: Seconds | None = None) -> int | None:
         try:
             return self._popen.wait(timeout)
         except subprocess.TimeoutExpired:
@@ -196,7 +197,7 @@ def read_some(fd: int) -> bytes | None:
     return chunk or None
 
 
-def run(argv: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float,
+def run(argv: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: Seconds,
         stop: Callable[[], bool] = _never, stdin: bytes | None = None, merge: bool = True,
         max_lines: int | None = None, grace: float = GRACE_S) -> Finished:
     """Run *argv* to its end, the deadline (exit 124), *stop* (exit 130) or *max_lines* stdout lines

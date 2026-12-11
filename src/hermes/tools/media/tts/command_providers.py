@@ -16,6 +16,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from hermes.core import units
+
 if TYPE_CHECKING:
     from hermes.model import Cancel
 
@@ -157,7 +159,7 @@ def run_command(command: str, entry: Mapping[str, Any], environ: Mapping[str, st
                     bufs[key.fd] += chunk
                     quiet_until = time.monotonic() + idle
         stalled = bool(sel.get_map())
-        code = None if stalled else child.wait(max(0.0, quiet_until - time.monotonic()))
+        code = None if stalled else child.wait(units.seconds(max(0.0, quiet_until - time.monotonic())))
     finally:
         sel.close()
     if code is None:

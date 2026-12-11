@@ -17,8 +17,8 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from hermes.core import fs
-from hermes.core.units import ByteCount
+from hermes.core import fs, units
+from hermes.core.units import ByteCount, Seconds
 from hermes.tools.exec import shell, spawn
 from hermes.tools.exec.backends.contract import (
     BackendError,
@@ -51,7 +51,7 @@ class ModalDirect:
     def __init__(self, sandbox: Any, *, snapshots: Callable[[str], None] | None) -> None:
         self._sandbox, self._snapshots, self.scratch = sandbox, snapshots, scratch_dir()
 
-    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
+    def _client(self, wrapped: str, timeout: Seconds, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         def call() -> tuple[bytes, int]:
             proc = self._sandbox.exec("bash", "-c", shell.both(wrapped), timeout=int(timeout) + 10)
             if stdin is not None:           # in drained pieces: the legacy server path holds 2 MB at most
@@ -63,9 +63,9 @@ class ModalDirect:
             out = proc.stdout.read()
             proc.wait()
             return (out.encode() if isinstance(out, str) else out), int(proc.returncode)
-        return blocking(call, timeout + 15, stop)
+        return blocking(call, units.seconds(timeout + 15), stop)
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: str, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
@@ -95,28 +95,29 @@ class ModalManaged:
         self._origin, self._token, self._sandbox, self._persistent = origin, token, sandbox, persistent
         self.scratch = scratch_dir()
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: str, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         return run_recorded(lambda wrapped, limit, halt, feed: self._client(wrapped, cwd, limit, halt, feed),
                             self.scratch, script, timeout, stop, stdin)
 
-    def _client(self, wrapped: str, cwd: str, timeout: float, stop: Callable[[], bool],
+    def _client(self, wrapped: str, cwd: str, timeout: Seconds, stop: Callable[[], bool],
                 stdin: bytes | None) -> spawn.Finished:
         exec_id = str(uuid.uuid4())
         body: dict[str, Any] = {"execId": exec_id, "command": "bash -c " + shlex.quote(shell.both(wrapped)),
                                 "cwd": cwd, "timeoutMs": int(timeout * 1000)}
         if stdin is not None:
             body["stdinData"] = stdin.decode("utf-8", "replace")
-        state = _request(self._origin, self._token, "POST", f"/v1/sandboxes/{self._sandbox}/execs", body, 10)
+        state = _request(self._origin, self._token, "POST", f"/v1/sandboxes/{self._sandbox}/execs", body,
+                         units.seconds(10))
         until = time.monotonic() + timeout + 10
         while state.get("status") not in _FINAL:
             if stop() or time.monotonic() >= until:
                 _request(self._origin, self._token, "POST", f"/v1/sandboxes/{self._sandbox}/execs/{exec_id}/cancel",
-                         {}, 5, quiet=True)
+                         {}, units.seconds(5), quiet=True)
                 return spawn.Finished(b"", b"", 130 if stop() else 124, timed_out=not stop(), interrupted=stop())
             time.sleep(0.25)
             state = _request(self._origin, self._token, "GET", f"/v1/sandboxes/{self._sandbox}/execs/{exec_id}",
-                             None, 10)
+                             None, units.seconds(10))
         code = int(state.get("returncode", 1))
         return spawn.Finished(str(state.get("output") or "").encode(), b"", code, timed_out=code == 124)
 
@@ -131,10 +132,10 @@ class ModalManaged:
 
     def close(self) -> None:
         _request(self._origin, self._token, "POST", f"/v1/sandboxes/{self._sandbox}/terminate",
-                 {"snapshotBeforeTerminate": self._persistent}, 60, quiet=True)
+                 {"snapshotBeforeTerminate": self._persistent}, units.seconds(60), quiet=True)
 
 
-def _request(origin: str, token: str, method: str, path: str, body: dict[str, Any] | None, timeout: float,
+def _request(origin: str, token: str, method: str, path: str, body: dict[str, Any] | None, timeout: Seconds,
              *, quiet: bool = False, headers: Mapping[str, str] | None = None) -> dict[str, Any]:
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(origin + path, data=data, method=method, headers={
@@ -169,7 +170,7 @@ def _managed(policy: TerminalPolicy, setup: Setup) -> ModalManaged:
                             "idleTimeoutMs": max(300_000, policy.timeout * 1000),
                             "persistentFilesystem": policy.container_persistent, "logicalKey": _task(policy, setup),
                             "diskMiB": policy.container_disk}
-    created = _request(origin, token, "POST", "/v1/sandboxes", body, 60,
+    created = _request(origin, token, "POST", "/v1/sandboxes", body, units.seconds(60),
                        headers={"x-idempotency-key": str(uuid.uuid4())})
     if not isinstance(created.get("id"), str) or not created["id"]:
         raise BackendError("Managed Modal create did not return a sandbox id")

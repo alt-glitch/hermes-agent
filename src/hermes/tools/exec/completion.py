@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core.background import Finished, Process, ProcId, StopSource
+from hermes.core.units import Seconds
 
 if TYPE_CHECKING:
     from hermes.tools.exec.processes import Processes
@@ -42,7 +43,7 @@ class Completion:
     def get(self) -> Finished | None:
         return self._outcome
 
-    def wait(self, timeout: float | None) -> Finished | None:
+    def wait(self, timeout: Seconds | None) -> Finished | None:
         self._done.wait(timeout)
         return self._outcome
 
@@ -89,7 +90,7 @@ def completions(state: ConversationState) -> list[Notice]:
     return procs.drain() if procs is not None else []
 
 
-def next_completion(state: ConversationState, timeout: float | None) -> Notice | None:
+def next_completion(state: ConversationState, timeout: Seconds | None) -> Notice | None:
     """Block until the next notice arrives (None after *timeout* seconds, or at once when the
     conversation has no background process)."""
     procs = _processes(state)

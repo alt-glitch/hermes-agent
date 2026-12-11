@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.core import units
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool, parse_int
 from hermes.tools.exec import environment, guards, shell
@@ -227,7 +228,7 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
     marker = shell.new_marker()
     script = shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env)
     with env.lock:
-        done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set)
+        done = env.backend.run(script, cwd=cwd, timeout=units.seconds(timeout), stop=lambda: ctx.cancel.is_set)
         ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if ended and not request.workdir:
             env.cwd = ended

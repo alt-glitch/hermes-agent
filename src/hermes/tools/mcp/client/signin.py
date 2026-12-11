@@ -13,7 +13,7 @@ import anyio
 from mcp.shared.auth import AuthorizationCodeResult
 
 from hermes.tools.mcp.client import session
-from hermes.tools.mcp.client.attempt import Plan
+from hermes.tools.mcp.client.attempt import Http, Plan
 from hermes.tools.mcp.client.oauth import Provider, provider
 from hermes.tools.mcp.client.runtime import Runtime
 from hermes.tools.mcp.client.tokens import SignInNeeded, Tokens
@@ -88,7 +88,7 @@ def _sign_in(tokens: Tokens, auth: Provider, done: threading.Event, error: list[
     config = ServerConfig(name=tokens.server, transport=Transport.HTTP, url=tokens.url, oauth=True,
                           connect_timeout=wait)
     try:
-        session.connect(Plan(config, auth=auth), runtime, wait=wait).close()
+        session.connect(Plan(config, Http(auth=auth)), runtime, wait=wait).close()
     except Exception as exc:
         if not tokens.present() or not linked.is_set():
             error.append(str(session.explain(exc)) or type(exc).__name__)

@@ -10,6 +10,7 @@ import os
 import sys
 from typing import Any
 
+from hermes.core import units
 from hermes.model import Cancel
 from hermes.tools.exec import child_environ
 from hermes.tools.exec.spawn import run
@@ -54,7 +55,8 @@ def search(s: WebSettings, query: str, limit: int, cancel: Cancel | None = None)
     request = json.dumps({"query": query, "limit": max(1, int(limit))}).encode()
     stop = cancel or Cancel()
     try:
-        done = run([sys.executable, "-I", "-c", _WORKER], cwd=str(s.home), env=env, timeout=TIMEOUT_S, stdin=request,
+        done = run([sys.executable, "-I", "-c", _WORKER], cwd=str(s.home), env=env, timeout=units.seconds(TIMEOUT_S),
+                   stdin=request,
                    merge=False, stop=lambda: stop.is_set)
     except OSError as error:
         return shp.search_fail(f"DuckDuckGo search failed: {error}")

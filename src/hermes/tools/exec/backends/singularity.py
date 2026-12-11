@@ -8,7 +8,8 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from hermes.core.units import ByteCount
+from hermes.core import units
+from hermes.core.units import ByteCount, Seconds
 from hermes.tools.exec import spawn
 from hermes.tools.exec.backends.contract import (
     BackendError,
@@ -36,12 +37,12 @@ class Singularity:
     def __init__(self, cli: str, instance: str, env: Mapping[str, str]) -> None:
         self._cli, self.instance, self._env, self.scratch = cli, instance, dict(env), scratch_dir()
 
-    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
+    def _client(self, wrapped: str, timeout: Seconds, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         # --cleanenv: the client's own environment (a host TMPDIR, HOME) must not leak into the instance
         argv = [self._cli, "exec", "--cleanenv", f"instance://{self.instance}", "bash", "-c", wrapped]
-        return spawn.run(argv, cwd="/", env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
+        return spawn.run(argv, cwd="/", env=self._env, timeout=units.seconds(timeout + 5), stop=stop, stdin=stdin)
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: str, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         started = time.monotonic()
         done = run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
@@ -60,7 +61,7 @@ class Singularity:
 
     def close(self) -> None:
         with contextlib.suppress(OSError):
-            spawn.run([self._cli, "instance", "stop", self.instance], cwd="/", env=self._env, timeout=60)
+            spawn.run([self._cli, "instance", "stop", self.instance], cwd="/", env=self._env, timeout=units.seconds(60))
 
 
 def create(policy: TerminalPolicy, setup: Setup) -> Singularity:
@@ -77,7 +78,7 @@ def create(policy: TerminalPolicy, setup: Setup) -> Singularity:
         argv += ["--memory", f"{policy.container_memory}M"]
     if policy.container_cpu > 0:
         argv += ["--cpus", str(policy.container_cpu)]
-    done = spawn.run([*argv, policy.singularity_image, name], cwd="/", env=setup.environ, timeout=900)
+    done = spawn.run([*argv, policy.singularity_image, name], cwd="/", env=setup.environ, timeout=units.seconds(900))
     if done.returncode != 0:
         raise BackendError(f"{cli.rsplit('/', 1)[-1]} instance start failed: "
                            f"{done.output.decode('utf-8', 'replace').strip()[-800:]}")

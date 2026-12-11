@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.views import PluginsSection
 from hermes.core.fs import update_json
-from hermes.core.json import JsonMapping, JsonObject
+from hermes.core.json import JsonMapping, JsonObject, as_object
 from hermes.tools import toolsets
 from hermes.tools.mcp import calls, schema
 from hermes.tools.mcp.client.attempt import Opener
@@ -61,6 +61,12 @@ class Offer:
 
     specs: tuple[ToolSpec, ...]
     late: Callable[[], tuple[ToolSpec, ...]]
+
+
+def _read_only(tool: JsonMapping) -> bool:
+    """The tool says it only reads (`annotations.readOnlyHint`)."""
+    annotations = as_object(tool.get("annotations")) or {}
+    return annotations.get("readOnlyHint") is True
 
 
 def _whole(config: Any) -> object:
@@ -338,8 +344,7 @@ class Hub:
     def _write_cache(self, cfg: ServerConfig, discovered: Discovered) -> None:
         tools = [{"name": t.get("name"), "description": t.get("description") or "",
                   "inputSchema": t.get("inputSchema") or {},
-                  **({"annotations": {"readOnlyHint": True}} if (t.get("annotations") or {}).get("readOnlyHint") is True
-                     else {})} for t in discovered.tools]
+                  **({"annotations": {"readOnlyHint": True}} if _read_only(t) else {})} for t in discovered.tools]
         utility = [{"schema": dict(u.schema), "handler_key": u.tool} for u in schema.utility_schemas(
             cfg.name, discovered.capabilities, resources=cfg.tools.resources, prompts=cfg.tools.prompts)]
         entry = {"fingerprint": cfg.fingerprint, "tools": tools, "utility_tools": utility,

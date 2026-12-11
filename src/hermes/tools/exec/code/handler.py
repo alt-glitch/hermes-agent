@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.core import units
 from hermes.tools.exec.code import calls as _calls
 from hermes.tools.exec.code import kernel as _kernel
 from hermes.tools.exec.code import output, remote
@@ -171,7 +172,8 @@ def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Ca
     spec = _kernel.Spec(_python(mode, ctx.environ), cwd, mode, calls.tools)
     try:
         kernel, reused, state_reset = _kernel_for(ctx, spec, settings, reset)
-        settled = kernel.run(code, timeout=settings.timeout, cancelled=lambda: ctx.cancel.is_set, dispatch=calls)
+        settled = kernel.run(code, timeout=units.seconds(settings.timeout), cancelled=lambda: ctx.cancel.is_set,
+                             dispatch=calls)
     except OSError as exc:
         _close(ctx.state.extra)
         return json.loads(_failure(str(exc), made=calls.made, duration=round(time.monotonic() - started, 2)))
@@ -239,7 +241,7 @@ def _run_remote(code: str, ctx: ToolContext, terminal: Any, settings: Settings, 
         if not remote.has_python(env.backend):
             return _failure(f"Python 3 is not available in the {terminal.backend} terminal environment. Install Python "
                             "to use execute_code with remote backends.")
-        ran = remote.run(env.backend, code, calls.tools, calls, timeout=settings.timeout,
+        ran = remote.run(env.backend, code, calls.tools, calls, timeout=units.seconds(settings.timeout),
                           cwd=env.cwd or env.default_cwd, cancelled=lambda: ctx.cancel.is_set)
     except (BackendError, ImportError, OSError) as exc:
         return _failure(str(exc), made=calls.made, duration=round(time.monotonic() - started, 2))

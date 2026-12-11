@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core import units
 from hermes.core.background import (
     Finished,
     Signalled,
@@ -213,7 +214,7 @@ def _wait(procs: Processes, target: Proc | _Receipt, args: Mapping[str, Any], ct
         else None
     window = min(timeout, cap) if timeout else cap
     if isinstance(target, Proc):
-        procs.wait(target, window, lambda: ctx.cancel.is_set)
+        procs.wait(target, units.seconds(window), lambda: ctx.cancel.is_set)
     if not isinstance(target, Proc) or not target.running:
         if isinstance(target, Proc):
             target.consumed = True

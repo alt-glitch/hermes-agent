@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.core import platform
+from hermes.core import platform, units
 from hermes.tools.media.tts.settings import FALLBACK_MAX_CHARS, positive_int, section
 
 if TYPE_CHECKING:   # the spawn machinery loads when a tool first runs, not when availability is asked
@@ -41,7 +41,7 @@ class Tool:
     def run(self, args: Sequence[str], timeout: float = 30.0) -> Finished:
         from hermes.tools.exec.spawn import run
 
-        return run([self.path, *args], cwd=tempfile.gettempdir(), env=self.environ, timeout=timeout,
+        return run([self.path, *args], cwd=tempfile.gettempdir(), env=self.environ, timeout=units.seconds(timeout),
                    stop=lambda: self.cancel.is_set, merge=False)
 
 

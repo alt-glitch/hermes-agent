@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from hermes.core import platform
+from hermes.core import platform, units
 from hermes.core.background import Process
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.core.scalars import parse_bool
@@ -59,7 +59,8 @@ class Environment:
     def prepare(self) -> None:
         """Make a remote backend's scratch directory (owner-only: snapshots may hold secrets)."""
         if not self.backend.caps.host_files:
-            done = self.backend.run(f"mkdir -p -m 700 {shlex.quote(self.backend.scratch)}", cwd="/", timeout=30,
+            done = self.backend.run(f"mkdir -p -m 700 {shlex.quote(self.backend.scratch)}", cwd="/",
+                                    timeout=units.seconds(30),
                                     stop=lambda: False)
             if done.returncode != 0:
                 raise BackendError(f"could not make the scratch directory {self.backend.scratch}: "
@@ -70,7 +71,7 @@ class Environment:
         try:
             if not self.backend.caps.host_files:
                 with contextlib.suppress(BackendError, OSError):
-                    self.backend.run(f"rm -rf {shlex.quote(self.backend.scratch)}", cwd="/", timeout=30,
+                    self.backend.run(f"rm -rf {shlex.quote(self.backend.scratch)}", cwd="/", timeout=units.seconds(30),
                                      stop=lambda: False)
         finally:
             try:

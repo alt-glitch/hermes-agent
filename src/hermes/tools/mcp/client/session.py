@@ -29,7 +29,8 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Callable, Mapping
 from importlib.metadata import PackageNotFoundError, version
-from typing import TYPE_CHECKING, Any, TextIO
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, TextIO, assert_never
 
 import anyio
 import httpx2
@@ -41,6 +42,7 @@ from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
 from pydantic import ValidationError
 
 from hermes.core import tls
+from hermes.core.json import JsonMapping, JsonObject, as_object
 from hermes.core.proc import ProcessId
 from hermes.model import Cancel, Cancelled
 from hermes.tools.exec.spawn import TAG_VAR, _members, _signal
@@ -51,16 +53,17 @@ from hermes.tools.mcp.client.attempt import (
     STDERR_CAP,
     Closed,
     Discovered,
+    Http,
     MissingCommand,
     Opener,
     Plan,
     Refused,
     RpcError,
+    Stdio,
 )
 from hermes.tools.mcp.client.runtime import Runtime
 from hermes.tools.mcp.client.tokens import SignInNeeded, Tokens
 from hermes.tools.mcp.config import ServerConfig
-from hermes.tools.mcp.config import Transport as Kind
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -93,8 +96,8 @@ class Live:
         self._ended = concurrent.futures.Future[None]()
         self._task: concurrent.futures.Future[None] | None = None
 
-    def request(self, method: str, params: Mapping[str, Any] | None, *, timeout: float,
-                cancel: Cancel | None = None, progress: Callable[[str], None] | None = None) -> Any:
+    def request(self, method: str, params: JsonMapping | None, *, timeout: float,
+                cancel: Cancel | None = None, progress: Callable[[str], None] | None = None) -> JsonObject:
         """The `result` of *method* as plain data. Raises `RpcError`, `Closed`, `Refused`, `TimeoutError`
         or `Cancelled`."""
         session = self.session
@@ -279,7 +282,7 @@ async def _negotiate(session: ClientSession, live: Live) -> None:
 async def _discover(session: ClientSession) -> Discovered:
     caps = session.server_capabilities
     capabilities = caps.model_dump(by_alias=True, mode="json", exclude_unset=True) if caps is not None else {}
-    tools: list[Mapping[str, Any]] = []
+    tools: list[JsonMapping] = []
     if caps is None or caps.tools is not None:
         cursor: str | None = None
         for _ in range(MAX_PAGES):
@@ -328,18 +331,18 @@ def _callbacks(live: Live) -> dict[str, Any]:
     return out
 
 
-async def _send(session: ClientSession, method: str, params: Mapping[str, Any] | None, timeout: float,
-                progress: Callable[[str], None] | None, live: Live) -> Any:
+async def _send(session: ClientSession, method: str, params: JsonMapping | None, timeout: float,
+                progress: Callable[[str], None] | None, live: Live) -> JsonObject:
     if live._done is not None and live._done.is_set():
         # The transport ended before this request left (the loop saw the end first): it cannot have run.
         raise Closed(f"MCP server '{live.plan.config.name}' is not connected", in_flight=False)
     p = dict(params or {})
-    cursor = types.PaginatedRequestParams(cursor=p["cursor"]) if p.get("cursor") else None
+    cursor = types.PaginatedRequestParams(cursor=str(p["cursor"])) if p.get("cursor") else None
     request: Any
     match method:
         case "tools/call":
             request, kind = types.CallToolRequest(params=types.CallToolRequestParams(
-                name=str(p["name"]), arguments=dict(p.get("arguments") or {}))), types.CallToolResult
+                name=str(p["name"]), arguments=as_object(p.get("arguments")) or {})), types.CallToolResult
         case "tools/list":
             return (await session.list_tools(params=cursor)).model_dump(by_alias=True, mode="json", exclude_unset=True)
         case "resources/list":
@@ -350,7 +353,7 @@ async def _send(session: ClientSession, method: str, params: Mapping[str, Any] |
         case "prompts/list":
             request, kind = types.ListPromptsRequest(params=cursor), types.ListPromptsResult
         case "prompts/get":
-            arguments = {str(k): str(v) for k, v in dict(p.get("arguments") or {}).items()}
+            arguments = {str(k): str(v) for k, v in (as_object(p.get("arguments")) or {}).items()}
             request, kind = types.GetPromptRequest(params=types.GetPromptRequestParams(
                 name=str(p["name"]), arguments=arguments)), types.GetPromptResult
         case "ping":
@@ -416,20 +419,23 @@ def explain(exc: BaseException, live: Live | None = None) -> BaseException:
 @contextlib.asynccontextmanager
 async def open_transport(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
     """The configured transport's stream pair: the child's stdio, Streamable HTTP or legacy SSE."""
-    if plan.config.transport is Kind.STDIO:
-        async with _stdio(plan) as streams:
-            yield streams
-    else:
-        async with _http(plan, live) as streams:
-            yield streams
+    match plan.channel:
+        case Stdio() as child:
+            async with _stdio(plan, child) as streams:
+                yield streams
+        case Http() as remote:
+            async with _http(plan, remote, live) as streams:
+                yield streams
+        case _:
+            assert_never(plan.channel)
 
 
 @contextlib.asynccontextmanager
-async def _stdio(plan: Plan) -> AsyncGenerator[tuple[Any, Any]]:
+async def _stdio(plan: Plan, child: Stdio) -> AsyncGenerator[tuple[Any, Any]]:
     tag = uuid.uuid4().hex
-    params = StdioServerParameters(command=plan.argv[0], args=list(plan.argv[1:]), env={**plan.env, TAG_VAR: tag},
-                                   cwd=plan.cwd, encoding_error_handler="replace")
-    errlog = _stderr_log(plan)
+    params = StdioServerParameters(command=child.argv[0], args=list(child.argv[1:]), env={**plan.env, TAG_VAR: tag},
+                                   cwd=child.cwd, encoding_error_handler="replace")
+    errlog = _stderr_log(plan.config.name, child.stderr_log)
     leader = None
     try:
         async with stdio_client(params, errlog=errlog or sys.stderr) as streams:
@@ -442,10 +448,9 @@ async def _stdio(plan: Plan) -> AsyncGenerator[tuple[Any, Any]]:
             errlog.close()
 
 
-def _stderr_log(plan: Plan) -> TextIO | None:
+def _stderr_log(server: str, path: Path | None) -> TextIO | None:
     """`logs/mcp-stderr.log`, opened for appending, with one header line naming the server; rotated
     once at 2 MiB. None (the child's stderr goes to ours) when it cannot be opened."""
-    path = plan.stderr_log
     if path is None:
         return None
     try:
@@ -453,7 +458,7 @@ def _stderr_log(plan: Plan) -> TextIO | None:
         if path.exists() and path.stat().st_size > STDERR_CAP:
             path.replace(path.with_suffix(".log.1"))
         handle = path.open("a", encoding="utf-8")
-        handle.write(f"[{plan.config.name}] --- started {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
+        handle.write(f"[{server}] --- started {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
         handle.flush()
         return handle
     except OSError:
@@ -507,7 +512,7 @@ def _reap(leader: ProcessId | None, tag: str, grace: float = 1.0) -> None:
 
 
 @contextlib.asynccontextmanager
-async def _http(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
+async def _http(plan: Plan, remote: Http, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
     cfg = plan.config
     url = cfg.url or ""
     timeout = httpx2.Timeout(min(cfg.connect_timeout, 60.0), read=max(MIN_READ_TIMEOUT, cfg.timeout))
@@ -522,8 +527,8 @@ async def _http(plan: Plan, live: Live) -> AsyncGenerator[tuple[Any, Any]]:
                                   timeout=timeout, auth=auth, verify=_tls(cfg, plan.env),
                                   event_hooks={"response": [record]})
 
-    auth = oauth.provider(plan.auth, cfg.oauth_options) if isinstance(plan.auth, Tokens) else plan.auth
-    if plan.sse:
+    auth = oauth.provider(remote.auth, cfg.oauth_options) if isinstance(remote.auth, Tokens) else remote.auth
+    if remote.sse:
         async with sse_client(url, timeout=min(cfg.connect_timeout, 60.0), sse_read_timeout=timeout.read or 300.0,
                               httpx_client_factory=client, auth=auth) as streams:
             yield streams

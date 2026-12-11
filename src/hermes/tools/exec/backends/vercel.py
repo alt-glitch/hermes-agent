@@ -9,8 +9,8 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from hermes.core import fs
-from hermes.core.units import ByteCount
+from hermes.core import fs, units
+from hermes.core.units import ByteCount, Seconds
 from hermes.tools.exec import shell, spawn
 from hermes.tools.exec.backends.contract import (
     BackendError,
@@ -41,11 +41,11 @@ class Vercel:
         self._sandbox, self._workspace, self._keep, self.scratch = sandbox, workspace, keep, scratch_dir()
         self.home = home or workspace
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: str, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
-    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
+    def _client(self, wrapped: str, timeout: Seconds, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         def call() -> tuple[bytes, int]:
             command = wrapped
             if stdin is not None:           # the SDK's run_command takes no input: staged as an owner-only file
@@ -56,7 +56,7 @@ class Vercel:
             output = done.output() if callable(getattr(done, "output", None)) else done
             text = output.decode("utf-8", "replace") if isinstance(output, bytes) else str(output or "")
             return text.encode(), int(getattr(done, "exit_code", 1))
-        return blocking(call, timeout + 15, stop)
+        return blocking(call, units.seconds(timeout + 15), stop)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)

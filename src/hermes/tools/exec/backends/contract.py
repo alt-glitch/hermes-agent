@@ -10,7 +10,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, NewType, Protocol
 
-from hermes.core.units import ByteCount
+from hermes.core import units
+from hermes.core.units import ByteCount, Seconds
 from hermes.tools.exec import shell
 from hermes.tools.exec.spawn import Finished
 
@@ -83,7 +84,7 @@ class Backend(Protocol):
     scratch: str                # a writable directory inside the environment (snapshots, job files)
     home: str                   # where `~` and a relative default cwd point inside the environment
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: str, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> Finished:
         """Run a bash script to its end or the deadline; stdout and stderr merged."""
         ...
@@ -113,17 +114,17 @@ def scratch_dir() -> str:
     return f"/tmp/hermes-{uuid.uuid4().hex[:12]}"
 
 
-Exec = Callable[[str, float, Callable[[], bool], bytes | None], Finished]
+Exec = Callable[[str, Seconds, Callable[[], bool], bytes | None], Finished]
 
 
-def run_recorded(call: Exec, scratch: str, script: str, timeout: float, stop: Callable[[], bool],
+def run_recorded(call: Exec, scratch: str, script: str, timeout: Seconds, stop: Callable[[], bool],
                  stdin: bytes | None) -> Finished:
     """Run *script* through a client (`call(wrapped, timeout, stop, stdin)`) whose death does not
     reach the far side, and when it was interrupted or timed out end it there over a second call."""
     pidfile = f"{scratch}/run-{uuid.uuid4().hex[:12]}.pid"
     done = call(shell.recorded(script, timeout, pidfile), timeout, stop, stdin)
     if done.interrupted or done.timed_out:
-        call(shell.stop_recorded(pidfile), _POLL_TIMEOUT, lambda: False, None)
+        call(shell.stop_recorded(pidfile), units.seconds(_POLL_TIMEOUT), lambda: False, None)
     return done
 
 
@@ -142,7 +143,7 @@ class FileJob:
                   f"if command -v setsid >/dev/null 2>&1; then nohup setsid bash -c {shlex.quote(body)} "
                   f">/dev/null 2>&1 & else nohup bash -c {shlex.quote(body)} >/dev/null 2>&1 & fi; "
                   f"echo $! > {self._pidf}; cat {self._pidf}")
-        done = backend.run(launch, cwd=cwd, timeout=_POLL_TIMEOUT, stop=lambda: False)
+        done = backend.run(launch, cwd=cwd, timeout=units.seconds(_POLL_TIMEOUT), stop=lambda: False)
         text = done.output.decode("utf-8", "replace").strip()
         if done.returncode != 0 or not text.splitlines() or not text.splitlines()[-1].isdigit():
             raise BackendError(f"could not start the process: {text[-500:] or done.returncode}")
@@ -159,7 +160,7 @@ class FileJob:
         sep = b"\0HERMES-LOG:"
         done = self._backend.run(f"cat {self._exitf} 2>/dev/null; printf '\\0HERMES-LOG:'; "
                                  f"tail -c +{self._offset + 1} {self._log} 2>/dev/null", cwd="/",
-                                 timeout=_POLL_TIMEOUT, stop=lambda: False)
+                                 timeout=units.seconds(_POLL_TIMEOUT), stop=lambda: False)
         status, found, out = done.output.partition(sep)
         if not found:
             self._misses += 1
@@ -182,7 +183,7 @@ class FileJob:
         script = (f"kill -TERM -- -{pid} 2>/dev/null || kill -TERM {pid} 2>/dev/null; sleep {max(0.0, grace):.1f}; "
                   f"kill -KILL -- -{pid} 2>/dev/null; kill -KILL {pid} 2>/dev/null; sleep 0.2; "
                   f"kill -0 {pid} 2>/dev/null && echo alive || echo gone")
-        done = self._backend.run(script, cwd="/", timeout=_POLL_TIMEOUT + grace, stop=lambda: False)
+        done = self._backend.run(script, cwd="/", timeout=units.seconds(_POLL_TIMEOUT + grace), stop=lambda: False)
         return done.output.decode("utf-8", "replace").strip().endswith("gone")
 
     def write(self, data: bytes) -> int:
@@ -213,7 +214,7 @@ def sdk(packages: object, extra: str, module: str) -> object:
         raise BackendMissing(f"No module named '{module}'") from exc
 
 
-def blocking(call: Callable[[], tuple[bytes, int]], timeout: float, stop: Callable[[], bool]) -> Finished:
+def blocking(call: Callable[[], tuple[bytes, int]], timeout: Seconds, stop: Callable[[], bool]) -> Finished:
     """Run an SDK call that cannot be interrupted on a worker, answering at the deadline or *stop*
     (the remote command ends itself at its own deadline, see `_shell.under_deadline`)."""
     import threading
@@ -251,9 +252,10 @@ def put_through(backend: Backend, data: bytes, path: SandboxFile) -> None:
 
     q, part = shlex.quote(path), shlex.quote(f"{path}.hermes-{uuid.uuid4().hex[:8]}")
     script = f'mkdir -p -- "$(dirname -- {q})" && base64 -d > {part} && mv -f -- {part} {q}'
-    done = backend.run(script, cwd="/", timeout=_FILE_TIMEOUT, stop=lambda: False, stdin=base64.b64encode(data))
+    done = backend.run(script, cwd="/", timeout=units.seconds(_FILE_TIMEOUT), stop=lambda: False,
+                       stdin=base64.b64encode(data))
     if done.returncode != 0:
-        backend.run(f"rm -f -- {part}", cwd="/", timeout=_POLL_TIMEOUT, stop=lambda: False)
+        backend.run(f"rm -f -- {part}", cwd="/", timeout=units.seconds(_POLL_TIMEOUT), stop=lambda: False)
         raise BackendError(f"could not write {path!r}: {done.output.decode('utf-8', 'replace').strip()[-300:]}")
 
 
@@ -265,7 +267,7 @@ def fetch_through(backend: Backend, path: SandboxFile, max_bytes: ByteCount) -> 
 
     q, mark = shlex.quote(path), f"__HERMES_FETCH_{uuid.uuid4().hex[:12]}__"
     done = backend.run(f"[ -f {q} ] && [ -r {q} ] || exit 3; echo {mark}; head -c {max_bytes + 1} < {q} | base64; "
-                       f"echo {mark}", cwd="/", timeout=_FILE_TIMEOUT, stop=lambda: False)
+                       f"echo {mark}", cwd="/", timeout=units.seconds(_FILE_TIMEOUT), stop=lambda: False)
     text = done.output.decode("ascii", "replace")
     first, last = text.find(mark), text.rfind(mark)
     if done.returncode != 0 or first == -1 or last <= first:

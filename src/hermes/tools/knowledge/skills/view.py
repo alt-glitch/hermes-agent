@@ -9,6 +9,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from hermes.core import units
 from hermes.core.config.env import EnvFile
 from hermes.core.paths import is_within
 from hermes.tools.knowledge.skills.settings import SkillSettings
@@ -240,7 +241,7 @@ def _shell_snippet(command: str, cwd: Path, timeout: int, environ: Mapping[str, 
 
     try:
         code, stdout, stderr, late = run_text(["bash", "-c", command], cwd=str(cwd), env=child_environ(environ),
-                                              timeout=max(1, int(timeout)), merge=False)
+                                              timeout=units.seconds(max(1, int(timeout))), merge=False)
     except FileNotFoundError:
         return "[inline-shell error: bash not found]"
     except OSError as exc:

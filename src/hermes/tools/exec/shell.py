@@ -9,6 +9,8 @@ restores and enters: what a background process changes stays its own."""
 import shlex
 import uuid
 
+from hermes.core.units import Seconds
+
 _PRELUDE = ('export AI_AGENT="${AI_AGENT:-hermes-agent}" HERMES_AGENT="${HERMES_AGENT:-true}"\n'
             'export GIT_PAGER="${GIT_PAGER:-cat}" PAGER="${PAGER:-cat}"')
 
@@ -61,7 +63,7 @@ def split_marker(output: str, marker: str) -> tuple[str | None, str]:
         output[:first if start == -1 else start] + output[len(output) if end == -1 else end + 1:]
 
 
-def under_deadline(script: str, timeout: float) -> str:
+def under_deadline(script: str, timeout: Seconds) -> str:
     """For an environment we can only reach through a client: the command ends itself at the
     deadline (`timeout` signals its process group), so a killed client does not leave it running."""
     secs = max(1, int(timeout + 0.999))
@@ -70,7 +72,7 @@ def under_deadline(script: str, timeout: float) -> str:
             f"else exec bash -c {q}; fi")
 
 
-def recorded(script: str, timeout: float, pidfile: str) -> str:
+def recorded(script: str, timeout: Seconds, pidfile: str) -> str:
     """`under_deadline` for a client whose death does not reach the far side (killing `docker exec`
     or `ssh` leaves the command running there): the command's process group is written to *pidfile*
     while it runs, so `stop_recorded`, sent over another connection, can end it. A stop that lands
@@ -99,6 +101,6 @@ def both(script: str) -> str:
     return "{ " + script + "\n} 2>&1"
 
 
-def merged(script: str, timeout: float) -> str:
+def merged(script: str, timeout: Seconds) -> str:
     """`under_deadline` with stderr folded into stdout, for clients that return the two apart."""
     return "{ " + under_deadline(script, timeout) + "\n} 2>&1"

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.json import JsonMapping
 from hermes.tools.mcp.client.tokens import Tokens
 from hermes.tools.mcp.config import ServerConfig
 
@@ -65,25 +66,40 @@ class MissingCommand(OSError):
 class Discovered:
     """What one successful connect learned."""
 
-    tools: tuple[Mapping[str, Any], ...]
-    capabilities: Mapping[str, Any]
+    tools: tuple[JsonMapping, ...]
+    capabilities: JsonMapping
     instructions: str = ""
-    server_info: Mapping[str, Any] = field(default_factory=dict)
+    server_info: JsonMapping = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class Stdio:
+    """A child process: the resolved command and its arguments (empty when a test's opener stands in), where
+    it runs, and the file its stderr goes to (None: ours)."""
+
+    argv: tuple[str, ...] = ()
+    cwd: str = "/"
+    stderr_log: Path | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Http:
+    """A server at a URL: the legacy HTTP+SSE pair instead of Streamable HTTP (*sse*), and its credentials: the
+    token files (a hub: refresh only), an httpx2 `Auth`, or none."""
+
+    sse: bool = False
+    auth: Tokens | httpx2.Auth | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Plan:
-    """One connect attempt: what to open and who hears from the server."""
+    """One connect attempt: what to open (*channel*) and who hears from the server."""
 
     config: ServerConfig
-    argv: tuple[str, ...] = ()                 # stdio: the resolved command and its arguments
+    channel: Stdio | Http = Stdio()
     env: Mapping[str, str] = field(default_factory=dict)   # stdio: the child's; HTTP: the profile's (TLS)
-    cwd: str = "/"
-    stderr_log: Path | None = None
-    sse: bool = False                          # the legacy HTTP+SSE pair instead of Streamable HTTP
-    auth: Tokens | httpx2.Auth | None = None  # the token files (a hub: refresh only), or an httpx2 `Auth`
-    elicit: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None     # blocking; None: not offered
-    sample: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None     # blocking; None: not offered
+    elicit: Callable[[JsonMapping], JsonMapping] | None = None     # blocking; None: not offered
+    sample: Callable[[JsonMapping], JsonMapping] | None = None     # blocking; None: not offered
     changed: Callable[[], None] = lambda: None                                 # tools/list_changed
     ended: Callable[[Live, BaseException], None] = lambda _l, _e: None      # a live session ended
 

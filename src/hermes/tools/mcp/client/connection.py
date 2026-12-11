@@ -22,11 +22,13 @@ from hermes.model import Cancel
 from hermes.tools.mcp.client.attempt import (
     Closed,
     Discovered,
+    Http,
     MissingCommand,
     Opener,
     Plan,
     Refused,
     RpcError,
+    Stdio,
     falls_back_to_sse,
     missing,
     sdk,
@@ -395,21 +397,21 @@ class Connection:
     def _plan(self, cfg: ServerConfig) -> Plan:
         elicit = (lambda params: self.hooks.elicit(self, params)) if cfg.elicitation else None
         sample = (lambda params: self.hooks.sample(self, params)) if self.sampling and cfg.sampling.enabled else None
-        common: dict[str, Any] = {"elicit": elicit, "sample": sample, "stderr_log": self.stderr_log,
-                                  "changed": self._list_changed, "ended": self._on_closed}
+        common: dict[str, Any] = {"elicit": elicit, "sample": sample, "changed": self._list_changed,
+                                  "ended": self._on_closed}
         if cfg.transport is not Kind.STDIO:
-            return Plan(cfg, env=self.environ, sse=self._sse, auth=self.hooks.auth(cfg), **common)
+            return Plan(cfg, Http(self._sse, self.hooks.auth(cfg)), env=self.environ, **common)
 
         env = stdio_env(self.environ, cfg.env)
         cwd = cfg.cwd or self.cwd
         if self._transports is not None:
-            return Plan(cfg, env=env, cwd=cwd, **common)
+            return Plan(cfg, Stdio(cwd=cwd, stderr_log=self.stderr_log), env=env, **common)
 
         command = cfg.command or ""
         resolved = which(command, Search.for_child(env), cwd=cwd)
         if resolved is None:
             raise missing(command)
-        return Plan(cfg, argv=(resolved, *cfg.args), env=env, cwd=cwd, **common)
+        return Plan(cfg, Stdio((resolved, *cfg.args), cwd, self.stderr_log), env=env, **common)
 
     def _handshake(self, plan: Plan) -> Live:
         wait = max(1.0, self.config.connect_timeout) * 2

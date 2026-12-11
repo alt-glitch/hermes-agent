@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from hermes.core import units
 from hermes.core.proc import ProcessId, send_signal
 from hermes.tools.browser import screenshot
 from hermes.tools.browser.local import browser_environ
@@ -134,7 +135,7 @@ def daemon_of(env: Mapping[str, str]) -> Daemon:
 
 def execute(ctx: ToolContext, env: Mapping[str, str], code: str, timeout: float, activate: str) -> Finished:
     """One run of *code* (fed on stdin, never argv). A deadline or an interrupt kills the run's tree."""
-    return run(screenshot.command(sys.executable, activate), cwd=str(ctx.cwd), env=env, timeout=timeout,
+    return run(screenshot.command(sys.executable, activate), cwd=str(ctx.cwd), env=env, timeout=units.seconds(timeout),
                stop=lambda: ctx.cancel.is_set, stdin=code.encode(), merge=False)
 
 

@@ -13,11 +13,16 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from hermes.core import units
+from hermes.core.units import Seconds
 from hermes.tools.exec.backends import Backend, BackendError
 from hermes.tools.exec.code import runner
 from hermes.tools.exec.spawn import Finished
 
 _POLL_S = 0.1
+
+
+SETUP_TIMEOUT = units.seconds(30)
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +31,8 @@ class Ran:
     exit_code: int
 
 
-def _checked(backend: Backend, script: str, what: str, stdin: bytes | None = None, timeout: float = 30) -> Finished:
+def _checked(backend: Backend, script: str, what: str, stdin: bytes | None = None,
+             timeout: Seconds = SETUP_TIMEOUT) -> Finished:
     done = backend.run(script, cwd="/", timeout=timeout, stop=lambda: False, stdin=stdin)
     if done.returncode != 0:
         raise BackendError(f"{what} failed: {done.output.decode('utf-8', 'replace')!r}")
@@ -45,10 +51,12 @@ def _serve(backend: Backend, rpc: str, token: str, answer: Callable[[str, object
     quoted = shlex.quote(rpc)
     while not stop.is_set():
         try:
-            listing = backend.run(f"ls -1 {quoted}/req_* 2>/dev/null || true", cwd="/", timeout=10, stop=stop.is_set)
+            listing = backend.run(f"ls -1 {quoted}/req_* 2>/dev/null || true", cwd="/", timeout=units.seconds(10),
+                                  stop=stop.is_set)
             names = sorted(n for n in listing.output.decode("utf-8", "replace").split() if not n.endswith(".tmp"))
             for name in names:
-                body = backend.run(f"cat {shlex.quote(name)}; rm -f {shlex.quote(name)}", cwd="/", timeout=10,
+                body = backend.run(f"cat {shlex.quote(name)}; rm -f {shlex.quote(name)}", cwd="/",
+                                   timeout=units.seconds(10),
                                    stop=lambda: False).output.decode("utf-8", "replace")
                 try:
                     request = json.loads(body)
@@ -66,11 +74,12 @@ def _serve(backend: Backend, rpc: str, token: str, answer: Callable[[str, object
 
 
 def has_python(backend: Backend) -> bool:
-    done = backend.run("command -v python3 >/dev/null 2>&1 && echo OK", cwd="/", timeout=15, stop=lambda: False)
+    done = backend.run("command -v python3 >/dev/null 2>&1 && echo OK", cwd="/", timeout=units.seconds(15),
+                       stop=lambda: False)
     return b"OK" in done.output
 
 
-def run(backend: Backend, code: str, tools: frozenset[str], answer: Callable[[str, object], str], *, timeout: float,
+def run(backend: Backend, code: str, tools: frozenset[str], answer: Callable[[str, object], str], *, timeout: Seconds,
         cwd: str, cancelled: Callable[[], bool]) -> Ran:
     """Run *code* once; raises `BackendError` when the sandbox cannot be set up."""
     base = f"{backend.scratch.rstrip('/') or '/tmp'}/hermes_exec_{uuid.uuid4().hex[:12]}"
@@ -78,7 +87,7 @@ def run(backend: Backend, code: str, tools: frozenset[str], answer: Callable[[st
     server: threading.Thread | None = None
     try:
         _checked(backend, f"umask 077 && mkdir -p {shlex.quote(rpc)} && chmod 700 {shlex.quote(base)} "
-                          f"{shlex.quote(rpc)}", "remote sandbox setup", timeout=10)
+                          f"{shlex.quote(rpc)}", "remote sandbox setup", timeout=units.seconds(10))
         _ship(backend, f"{base}/hermes_tools.py", runner.tools_module(tools, "files"))
         _ship(backend, f"{base}/script.py", code)
         _ship(backend, f"{base}/sandbox.env", "".join(
@@ -97,4 +106,4 @@ def run(backend: Backend, code: str, tools: frozenset[str], answer: Callable[[st
         if server is not None:
             server.join(timeout=5)
         with contextlib.suppress(Exception):  # a sandbox that is gone took the directory with it
-            backend.run(f"rm -rf {shlex.quote(base)}", cwd="/", timeout=15, stop=lambda: False)
+            backend.run(f"rm -rf {shlex.quote(base)}", cwd="/", timeout=units.seconds(15), stop=lambda: False)

@@ -12,7 +12,7 @@ import tomllib
 from collections.abc import Callable
 from typing import Any
 
-from hermes.core import platform
+from hermes.core import platform, units
 from hermes.tools.exec import child_environ, run_text
 from hermes.tools.registry.types import ToolContext
 
@@ -89,7 +89,7 @@ def _node_check(path: str, ctx: ToolContext) -> dict[str, Any]:
         return {"status": "skipped", "message": "node not available (Hermes-managed Node not installed)"}
     try:
         code, out, _, late = run_text([node, "--check", path], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
-                                      timeout=30)
+                                      timeout=units.seconds(30))
     except OSError as exc:
         code, out, late = 127, str(exc), False
     if late:

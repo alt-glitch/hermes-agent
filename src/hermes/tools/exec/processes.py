@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hermes.core import fs
+from hermes.core import fs, units
 from hermes.core.background import (
     TAIL_CHARS,
     Finished,
@@ -45,7 +45,7 @@ from hermes.core.background import (
     termination_source,
 )
 from hermes.core.proc import ProcessId
-from hermes.core.units import EpochSeconds, epoch_seconds
+from hermes.core.units import EpochSeconds, Seconds, epoch_seconds
 from hermes.tools.exec.backends.contract import Backend, BackendError, Job
 from hermes.tools.exec.completion import Completion, Notice
 
@@ -250,12 +250,12 @@ class Processes:
     def _publish(self, proc: Proc, state: Finished) -> None:
         proc.completion.set_once(state)
 
-    def wait(self, proc: Proc, timeout: float, stop: Callable[[], bool]) -> Finished | None:
+    def wait(self, proc: Proc, timeout: Seconds, stop: Callable[[], bool]) -> Finished | None:
         until = time.monotonic() + timeout
         while (outcome := self.settle(proc)) is None:
             if stop() or time.monotonic() >= until:
                 return None
-            proc.completion.wait(min(0.1, max(0.0, until - time.monotonic())))
+            proc.completion.wait(units.seconds(min(0.1, max(0.0, until - time.monotonic()))))
         return outcome
 
     def kill(self, proc: Proc, stopped_by: StopSource = "model") -> list[int] | None:
@@ -292,7 +292,7 @@ class Processes:
             self._inbox.clear()
         return notices
 
-    def next(self, timeout: float | None) -> Notice | None:
+    def next(self, timeout: Seconds | None) -> Notice | None:
         until = None if timeout is None else time.monotonic() + timeout
         with self._arrived:
             while True:

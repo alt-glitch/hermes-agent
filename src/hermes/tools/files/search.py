@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.core import platform
+from hermes.core import platform, units
 from hermes.core.scalars import parse_int
 from hermes.tools.exec import child_environ, run_bounded, run_text
 from hermes.tools.files.paths import dumps, error, expand, nt_namespace_error, read_block_error, redact_file_text
@@ -62,7 +62,7 @@ def _prune_globs() -> list[str]:
 def _rows(rg: str, words: list[str], q: Query, ctx: ToolContext, fetch: int) -> tuple[int, list[str], str]:
     code, out, err = run_bounded([rg, *words, "--", q.path], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
                                  max_lines=fetch,
-                                 timeout=60)
+                                 timeout=units.seconds(60))
     return code, out, err
 
 
@@ -119,10 +119,10 @@ def _gitignored(paths: list[str], root: str, ctx: ToolContext) -> set[str]:
     base = [git, "-c", "core.fsmonitor=false", "-C", root]
     env = child_environ(ctx.environ)
     try:
-        if run_text([*base, "rev-parse", "--is-inside-work-tree"], cwd=str(ctx.cwd), env=env, timeout=10,
+        if run_text([*base, "rev-parse", "--is-inside-work-tree"], cwd=str(ctx.cwd), env=env, timeout=units.seconds(10),
                     merge=False)[0] != 0:
             return set()
-        out = run_text([*base, "check-ignore", "--stdin"], cwd=str(ctx.cwd), env=env, timeout=10,
+        out = run_text([*base, "check-ignore", "--stdin"], cwd=str(ctx.cwd), env=env, timeout=units.seconds(10),
                        stdin="\n".join(paths).encode(), merge=False)[1]
     except OSError:
         return set()
@@ -170,7 +170,7 @@ def _zero_hint(rg: str, q: Query, ctx: ToolContext) -> str | None:
         extra = _prune_globs() if flags[0] == "--hidden" else []
         words = [*flags, "--count-matches", *(["--glob", q.glob] if q.glob else []), *extra, "-e", q.pattern]
         _, lines, _ = run_bounded([rg, *words, "--", q.path], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
-                                  max_lines=50, timeout=30, keep_stderr=False)
+                                  max_lines=50, timeout=units.seconds(30), keep_stderr=False)
         hits = [(p, int(n)) for p, _, n in (ln.rpartition(":") for ln in lines) if n.isdigit()]
         if total := sum(n for _, n in hits):
             paths = ", ".join(p for p, _ in hits[:5]) + (f" (+{len(hits) - 5} more)" if len(hits) > 5 else "")
@@ -219,7 +219,7 @@ def _complete(rg: str, q: Query, raw: dict[str, Any], out: dict[str, Any], ctx: 
     words = ["--hidden", "--no-ignore", "--count", "--with-filename", *(["--glob", q.glob] if q.glob else []),
              *_prune_globs(), "-e", q.pattern]
     code, lines, _ = run_bounded([rg, *words, "--", q.path], cwd=str(ctx.cwd), env=child_environ(ctx.environ),
-                                 max_lines=1000, timeout=30, keep_stderr=False)
+                                 max_lines=1000, timeout=units.seconds(30), keep_stderr=False)
     if code not in (0, 1) or len(lines) >= 1000:
         note += ". Hidden and gitignored files were not verified."
     else:

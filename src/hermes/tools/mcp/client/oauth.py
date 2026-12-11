@@ -18,6 +18,7 @@ import httpx2
 from mcp.client.auth import OAuthClientProvider
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthMetadata, OAuthToken
 
+from hermes.core.json import as_str
 from hermes.tools.mcp.client.tokens import SKEW, SignInNeeded, Tokens
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ class Storage:
         data = self.tokens.stored()
         if not data or not data.get("access_token"):
             return None
-        self.issuer = self.issuer or data.get("hermes_issuer")
+        self.issuer = self.issuer or as_str(data.get("hermes_issuer"))
         fields = {k: v for k, v in data.items() if k in OAuthToken.model_fields}
         expires = data.get("expires_at")
         if isinstance(expires, (int, float)):

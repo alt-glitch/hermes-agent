@@ -13,7 +13,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core.units import ByteCount
+from hermes.core import units
+from hermes.core.units import ByteCount, Seconds
 from hermes.tools.exec import shell, spawn
 from hermes.tools.exec.backends.contract import (
     BackendDegraded,
@@ -46,23 +47,23 @@ class Docker:
         self.caps = Capabilities(isolated=isolated, host_files=False, pty=False, stdin=False)
         self.home, self.scratch = home, scratch_dir()
 
-    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
+    def _client(self, wrapped: str, timeout: Seconds, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         forwarded = [a for name in self._forward if name in self._env for a in ("-e", name)]
         # stderr folded into stdout inside the container: `docker exec` relays the two apart, so read back on
         # one pipe here their order is a race ("echo a; echo b >&2" came back "b\na"; main's does too)
         argv = [self._docker, "exec", *(["-i"] if stdin is not None else []), *forwarded, self.container,
                 "bash", "-c", shell.both(wrapped)]
-        return spawn.run(argv, cwd="/", env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
+        return spawn.run(argv, cwd="/", env=self._env, timeout=units.seconds(timeout + 5), stop=stop, stdin=stdin)
 
-    def _exec(self, script: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
+    def _exec(self, script: str, timeout: Seconds, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
-    def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
+    def run(self, script: str, *, cwd: str, timeout: Seconds, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         started = time.monotonic()
         done = self._exec(script, timeout, stop, stdin)
         if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE):
-            if _call([self._docker, "start", self.container], self._env, 30)[0] != 0:
+            if _call([self._docker, "start", self.container], self._env, units.seconds(30))[0] != 0:
                 raise BackendDegraded(f"the Docker container {self.container[:12]} is gone")
             done = self._exec(script, timeout, stop, stdin)
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
@@ -80,10 +81,10 @@ class Docker:
 
     def close(self) -> None:
         if not self._keep:
-            _call([self._docker, "rm", "-f", "-v", self.container], self._env, 60)
+            _call([self._docker, "rm", "-f", "-v", self.container], self._env, units.seconds(60))
 
 
-def _call(argv: list[str], env: Mapping[str, str], timeout: float) -> tuple[int, str]:
+def _call(argv: list[str], env: Mapping[str, str], timeout: Seconds) -> tuple[int, str]:
     try:
         done = spawn.run(argv, cwd="/", env=env, timeout=timeout)
     except OSError as exc:
@@ -102,7 +103,7 @@ def _labels(policy: TerminalPolicy, setup: Setup) -> list[tuple[str, str]]:
 
 
 def _ready(binary: str, env: Mapping[str, str]) -> None:
-    code, out = _call([binary, "version", "--format", "{{.Server.Version}}"], env, 10)
+    code, out = _call([binary, "version", "--format", "{{.Server.Version}}"], env, units.seconds(10))
     if code == 124:
         raise BackendDegraded("Docker daemon is not responding. Ensure Docker is running and try again.")
     if code != 0:
@@ -112,23 +113,25 @@ def _ready(binary: str, env: Mapping[str, str]) -> None:
 
 def _existing(binary: str, env: Mapping[str, str], labels: list[tuple[str, str]], policy: TerminalPolicy) -> str | None:
     filters = [a for k, v in labels for a in ("--filter", f"label={k}={v}")]
-    code, out = _call([binary, "ps", "-a", *filters, "--format", "{{.ID}}\t{{.State}}"], env, 30)
+    code, out = _call([binary, "ps", "-a", *filters, "--format", "{{.ID}}\t{{.State}}"], env, units.seconds(30))
     rows = [line.split("\t") for line in out.splitlines() if "\t" in line] if code == 0 else []
     rows.sort(key=lambda row: row[1] != "running")
     for cid, state in rows:
-        mode = _call([binary, "inspect", "-f", "{{.HostConfig.NetworkMode}}|{{.Config.Image}}", cid], env, 30)[1]
+        mode = _call([binary, "inspect", "-f", "{{.HostConfig.NetworkMode}}|{{.Config.Image}}", cid], env,
+                     units.seconds(30))[1]
         network, _, image = mode.partition("|")
         if (not policy.docker_network and network != "none") or image != policy.docker_image:
-            _call([binary, "rm", "-f", "-v", cid], env, 60)
+            _call([binary, "rm", "-f", "-v", cid], env, units.seconds(60))
             continue
-        if state == "running" or _call([binary, "start", cid], env, 60)[0] == 0:
+        if state == "running" or _call([binary, "start", cid], env, units.seconds(60))[0] == 0:
             return cid
     return None
 
 
 def _run_argv(binary: str, policy: TerminalPolicy, setup: Setup, labels: list[tuple[str, str]], cwd: str,
               env: Mapping[str, str]) -> list[str]:
-    entry = _call([binary, "image", "inspect", policy.docker_image, "--format", "{{json .Config.Entrypoint}}"], env, 30)
+    entry = _call([binary, "image", "inspect", policy.docker_image, "--format", "{{json .Config.Entrypoint}}"], env,
+                  units.seconds(30))
     s6 = entry[0] == 0 and '"/init"' in entry[1]
     argv = [binary, "run", "-d", *([] if s6 or policy.docker_snap_compat else ["--init"]),
             "--name", f"hermes-{uuid.uuid4().hex[:8]}", *[a for k, v in labels for a in ("--label", f"{k}={v}")],
@@ -176,7 +179,7 @@ def create(policy: TerminalPolicy, setup: Setup) -> Docker:
     cwd = "/workspace" if policy.docker_mount_cwd_to_workspace else "/root"
     container = _existing(binary, env, labels, policy)
     if container is None:
-        code, out = _call(_run_argv(binary, policy, setup, labels, cwd, env), env, 600)
+        code, out = _call(_run_argv(binary, policy, setup, labels, cwd, env), env, units.seconds(600))
         if code != 0:
             raise BackendError(f"docker run failed: {out[-800:]}")
         container = out.splitlines()[-1].strip()

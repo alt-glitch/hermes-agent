@@ -13,12 +13,11 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from hermes.core.fs import FileLock, write_secret
+from hermes.core.json import JsonMapping, JsonObject, as_object
 
 logger = logging.getLogger(__name__)
 
@@ -38,15 +37,15 @@ def token_dir(home: Path) -> Path:
     return home / "mcp-tokens"
 
 
-def _read(path: Path) -> dict[str, Any] | None:
+def _read(path: Path) -> JsonObject | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
+    return as_object(data)
 
 
-def _write(path: Path, data: Mapping[str, Any]) -> None:
+def _write(path: Path, data: JsonMapping) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with contextlib.suppress(OSError):
         path.parent.chmod(0o700)
@@ -64,7 +63,7 @@ class Tokens:
     def path(self, suffix: str = ".json") -> Path:
         return token_dir(self.home) / f"{safe_name(self.server)}{suffix}"
 
-    def stored(self) -> dict[str, Any] | None:
+    def stored(self) -> JsonObject | None:
         return _read(self.path())
 
     def present(self) -> bool:
@@ -77,24 +76,24 @@ class Tokens:
         expires = token.get("expires_at")
         return bool(token.get("refresh_token")) and isinstance(expires, (int, float)) and expires - SKEW < time.time()
 
-    def save(self, token: Mapping[str, Any], *, issuer: Any = None) -> None:
-        data = {k: v for k, v in token.items() if v is not None}
-        if isinstance(data.get("expires_in"), (int, float)):
-            data["expires_at"] = time.time() + float(data["expires_in"])
+    def save(self, token: JsonMapping, *, issuer: object = None) -> None:
+        data: JsonObject = {k: v for k, v in token.items() if v is not None}
+        if isinstance(lasts := data.get("expires_in"), int | float):
+            data["expires_at"] = time.time() + float(lasts)
         if issuer:
             data["hermes_issuer"] = str(issuer)
         _write(self.path(), data)
 
-    def client(self) -> dict[str, Any] | None:
+    def client(self) -> JsonObject | None:
         return _read(self.path(".client.json"))
 
-    def save_client(self, client: Mapping[str, Any]) -> None:
+    def save_client(self, client: JsonMapping) -> None:
         _write(self.path(".client.json"), client)
 
-    def meta(self) -> dict[str, Any] | None:
+    def meta(self) -> JsonObject | None:
         return _read(self.path(".meta.json"))
 
-    def save_meta(self, meta: Mapping[str, Any]) -> None:
+    def save_meta(self, meta: JsonMapping) -> None:
         _write(self.path(".meta.json"), meta)
 
     def clear(self) -> None:
