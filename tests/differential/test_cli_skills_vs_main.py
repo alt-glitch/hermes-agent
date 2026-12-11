@@ -127,7 +127,7 @@ EDITS = ["same", "same", "text", "added", "removed", "binary", "long-line", "gon
 
 def build_bundled(rng: random.Random, case: Path) -> None:
     """A stock bundle and the home's copies of it, some edited, with the manifest a sync writes."""
-    from hermes.tools.skills.sync import dir_hash
+    from hermes.tools.skills.sync import tree_hash
 
     bundled, skills = case / "bundled", case / "h" / "skills"
     lines = []
@@ -137,7 +137,7 @@ def build_bundled(rng: random.Random, case: Path) -> None:
         write(stock / "references" / "notes.md", "a note\n")
         (stock / "assets").mkdir(parents=True, exist_ok=True)
         (stock / "assets" / "blob.bin").write_bytes(b"\x00\x01")
-        lines.append(f"{name}:{dir_hash(stock)}\n")
+        lines.append(f"{name}:{tree_hash(stock)}\n")
         edit = rng.choice(EDITS)
         if edit == "gone":
             continue
