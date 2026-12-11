@@ -78,7 +78,8 @@ def rewrite_slash(repo: Path) -> list[Row]:
     from hermes.slash.registry import Surface as Where
     from hermes.slash.registry import registry
 
-    gateway_own = _match_cases(repo / _SRC / "gateway/_commands.py")
+    gateway_own = {name for path in (repo / _SRC / "gateway").rglob("*.py")
+                   if 'case "sethome"' in path.read_text(encoding="utf-8") for name in _match_cases(path)}
     answered = {"cli": set(TERMINAL), "gateway": set(SHARED) | gateway_own, "desktop": set(SHARED)}
     rows = []
     for cmd in registry().commands:

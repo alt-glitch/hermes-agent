@@ -298,6 +298,7 @@ def main() -> int:
     ap.add_argument("--main", type=Path, help="main's checkout (only needed with --refresh-main)")
     ap.add_argument("--refresh-main", action="store_true", help="re-extract main's inventory")
     ap.add_argument("--results", type=Path, help="the shards directory (or one pytest log) of the latest full run")
+    ap.add_argument("--results-commit", default="", help="the commit the run tested (default: RUN in --results)")
     ap.add_argument("--homes", type=Path, action="append", default=[], help="compat homes report.json (repeatable)")
     ap.add_argument("--plans", type=Path, default=PLANS, help="the leads' plans, for ownership")
     ap.add_argument("--check", action="store_true", help="ratchet only: exit 1 if a proven row is no longer proven")
@@ -315,7 +316,7 @@ def main() -> int:
         problems = check_structure(REPO, surfaces, main_inv, declared) + declared.stale
         print("\n".join(problems) or f"ratchet holds ({time.monotonic() - started:.1f}s)")
         return 1 if problems else 0
-    results = Results.load(args.results, REPO) if args.results else None
+    results = Results.load(args.results, REPO, args.results_commit) if args.results else None
     cli_ids = {r.id for r in main_inv.get("cli", []) + main_inv.get("cli-flags", [])}
     verdicts, additions = judge(REPO, surfaces, main_inv, declared, results, homes_evidence(args.homes, cli_ids))
     lost = ratchet(REPO, verdicts, write=not args.check, accept_loss=args.accept_loss)
@@ -326,7 +327,8 @@ def main() -> int:
     stamp = REPO / MAIN_DIR / "SOURCE"
     source = stamp.read_text(encoding="utf-8").split()[-1] if stamp.is_file() else "?"
     homes = f"and real-home reports {', '.join(map(str, args.homes))}" if args.homes else "(no real-home report)"
-    meta = {"main": source, "results": str(args.results), "homes": homes}
+    tested = f" (run on {results.commit})" if results and results.commit else ""
+    meta = {"main": source, "results": f"{args.results}{tested}", "homes": homes}
     fixes = _fixes_section(REPO)
     (REPO / "PARITY.md").write_text(render(verdicts, additions, gaps, meta, fixes), encoding="utf-8")
     (REPO / "PARITY.json").write_text(json.dumps(_as_json(verdicts, additions, gaps, meta), indent=1) + "\n",

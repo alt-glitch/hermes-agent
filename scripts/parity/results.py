@@ -14,6 +14,7 @@ import ast
 import enum
 import functools
 import re
+import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,11 +39,15 @@ class Results:
     skipped: list[tuple[str, int, str]] = field(default_factory=list)
     passed: set[str] | None = None  # JUnit only
     totals: str = ""
+    commit: str = ""  # the commit the run tested: skip lines are read against its test files
 
     @classmethod
-    def load(cls, path: Path, repo: Path) -> Results:
+    def load(cls, path: Path, repo: Path, commit: str = "") -> Results:
         logs = sorted(path.glob("shard-*.log")) if path.is_dir() else [path]
-        out = cls(str(path))
+        stamp = path / "RUN" if path.is_dir() else None
+        if not commit and stamp is not None and stamp.is_file():
+            commit = stamp.read_text(encoding="utf-8").split()[0]
+        out = cls(str(path), commit=commit)
         for log in logs:
             for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
                 if m := _FAILED.match(line):
@@ -56,8 +61,12 @@ class Results:
             out.passed = set()
             for xml in xmls:
                 for case in ET.parse(xml).getroot().iter("testcase"):
-                    if not any(child.tag in ("failure", "error", "skipped") for child in case):
-                        out.passed.add(_nodeid(repo, case.get("classname", ""), case.get("name", "")))
+                    nodeid = _nodeid(repo, case.get("classname", ""), case.get("name", ""))
+                    tags = {child.tag for child in case}
+                    if tags & {"failure", "error"}:
+                        out.failed.add(nodeid)
+                    elif "skipped" not in tags:
+                        out.passed.add(nodeid)
         return out
 
     def outcome(self, repo: Path, test_id: str) -> Outcome:
@@ -69,7 +78,9 @@ class Results:
             return Outcome.FAILED
         if self.passed is not None:
             return Outcome.PASSED if any(_reaches(test_id, p) for p in self.passed) else Outcome.NOT_RUN
-        functions = _functions(repo / file)
+        functions = _functions_at(repo, self.commit, file) if self.commit else _functions(repo / file)
+        if not functions or (name and name.split("[")[0] not in functions):
+            return Outcome.NOT_RUN  # the test did not exist in the commit the run tested
         for skip_file, line, _reason in self.skipped:
             if skip_file != file:
                 continue
@@ -100,10 +111,19 @@ def _nodeid(repo: Path, classname: str, name: str) -> str:
 @functools.cache
 def _functions(path: Path) -> dict[str, tuple[int, int]]:
     """Top-level and class-level functions of a test file -> (first line incl. decorators, last line)."""
-    if not path.is_file():
-        return {}
+    return _spans(path.read_text(encoding="utf-8", errors="replace")) if path.is_file() else {}
+
+
+@functools.cache
+def _functions_at(repo: Path, commit: str, file: str) -> dict[str, tuple[int, int]]:
+    shown = subprocess.run(["git", "-C", str(repo), "show", f"{commit}:{file}"], capture_output=True, text=True,
+                           check=False)
+    return _spans(shown.stdout) if shown.returncode == 0 else {}
+
+
+def _spans(text: str) -> dict[str, tuple[int, int]]:
     spans: dict[str, tuple[int, int]] = {}
-    tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    tree = ast.parse(text)
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             first = min([d.lineno for d in node.decorator_list] + [node.lineno])

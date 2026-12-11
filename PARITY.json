@@ -1,7 +1,7 @@
 {
  "meta": {
   "main": "770108ef16",
-  "results": "/home/dev/workspaces/_refs/tmp/shards",
+  "results": "/home/dev/workspaces/_refs/tmp/shards (run on 02ae2bd8ae)",
   "homes": "(no real-home report)"
  },
  "surfaces": {
@@ -46,8 +46,8 @@
    "absent": 86
   },
   "env": {
-   "built": 371,
-   "absent": 317,
+   "built": 372,
+   "absent": 316,
    "out by decision": 2
   },
   "skills": {
@@ -32288,7 +32288,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/__init__.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -32328,7 +32328,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:77"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:76"
   },
   {
    "surface": "env",
@@ -32338,7 +32338,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:65"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:64"
   },
   {
    "surface": "env",
@@ -32348,7 +32348,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:78"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:77"
   },
   {
    "surface": "env",
@@ -32358,7 +32358,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/api/openai.py:73"
+   "rewrite_where": "src/hermes/gateway/api/openai.py:72"
   },
   {
    "surface": "env",
@@ -32458,7 +32458,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/aws_auth.py:151"
+   "rewrite_where": "src/hermes/model/aws_auth.py:150"
   },
   {
    "surface": "env",
@@ -32478,7 +32478,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/aws_auth.py:157"
+   "rewrite_where": "src/hermes/model/aws_auth.py:156"
   },
   {
    "surface": "env",
@@ -32538,7 +32538,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/handlers/exec.py:141"
+   "rewrite_where": "src/hermes/tools/browser/handlers/exec.py:142"
   },
   {
    "surface": "env",
@@ -32548,7 +32548,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/harness.py:62"
+   "rewrite_where": "src/hermes/tools/browser/harness.py:61"
   },
   {
    "surface": "env",
@@ -32558,7 +32558,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/harness.py:105"
+   "rewrite_where": "src/hermes/tools/browser/harness.py:104"
   },
   {
    "surface": "env",
@@ -32578,7 +32578,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/harness.py:105"
+   "rewrite_where": "src/hermes/tools/browser/harness.py:104"
   },
   {
    "surface": "env",
@@ -32648,7 +32648,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/credentials/login/flow.py:113"
+   "rewrite_where": "src/hermes/model/credentials/login/flow.py:111"
   },
   {
    "surface": "env",
@@ -32668,7 +32668,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/cloud.py"
+   "rewrite_where": "src/hermes/tools/browser/settings.py"
   },
   {
    "surface": "env",
@@ -32688,7 +32688,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/cloud.py"
+   "rewrite_where": "src/hermes/tools/browser/settings.py"
   },
   {
    "surface": "env",
@@ -32718,7 +32718,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/handlers/exec.py"
+   "rewrite_where": "src/hermes/tools/browser/settings.py"
   },
   {
    "surface": "env",
@@ -32728,7 +32728,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/harness.py:62"
+   "rewrite_where": "src/hermes/tools/browser/harness.py:61"
   },
   {
    "surface": "env",
@@ -32748,7 +32748,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/harness.py:121"
+   "rewrite_where": "src/hermes/tools/browser/harness.py:120"
   },
   {
    "surface": "env",
@@ -32798,7 +32798,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/handlers/exec.py:114"
+   "rewrite_where": "src/hermes/tools/browser/handlers/exec.py:115"
   },
   {
    "surface": "env",
@@ -32808,7 +32808,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/handlers/exec.py:114"
+   "rewrite_where": "src/hermes/tools/browser/handlers/exec.py:115"
   },
   {
    "surface": "env",
@@ -32818,7 +32818,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/harness.py:133"
+   "rewrite_where": "src/hermes/tools/browser/harness.py:132"
   },
   {
    "surface": "env",
@@ -33078,7 +33078,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -33168,7 +33168,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -33188,7 +33188,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/policy.py:238"
+   "rewrite_where": "src/hermes/tools/exec/policy.py:237"
   },
   {
    "surface": "env",
@@ -33208,7 +33208,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/image/providers.py:185"
+   "rewrite_where": "src/hermes/tools/media/image/providers.py:184"
   },
   {
    "surface": "env",
@@ -33218,7 +33218,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -33308,7 +33308,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/desktop/computer_use/cua.py:107"
+   "rewrite_where": "src/hermes/tools/browser/local.py:190"
   },
   {
    "surface": "env",
@@ -33338,7 +33338,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/write.py:305"
+   "rewrite_where": "src/hermes/cli/commands/config/write.py:303"
   },
   {
    "surface": "env",
@@ -33388,7 +33388,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/status/facts.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -33398,7 +33398,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/status/facts.py"
+   "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
   },
   {
    "surface": "env",
@@ -33418,7 +33418,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/status/facts.py"
+   "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
   },
   {
    "surface": "env",
@@ -33428,7 +33428,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/status/facts.py"
+   "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
   },
   {
    "surface": "env",
@@ -33478,7 +33478,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/web/keyless.py"
+   "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
   {
    "surface": "env",
@@ -33488,7 +33488,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/specs/image_capabilities.py:49"
+   "rewrite_where": "src/hermes/tools/specs/image_capabilities.py:48"
   },
   {
    "surface": "env",
@@ -33578,7 +33578,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/inbound/access.py"
+   "rewrite_where": "src/hermes/cli/commands/profile/channels.py"
   },
   {
    "surface": "env",
@@ -33608,7 +33608,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/__init__.py:326"
+   "rewrite_where": "src/hermes/cli/commands/profile/__init__.py:324"
   },
   {
    "surface": "env",
@@ -33738,7 +33738,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/tts/command_providers.py"
+   "rewrite_where": "src/hermes/tools/media/tts/vendors.py"
   },
   {
    "surface": "env",
@@ -33758,7 +33758,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/artifacts/upstream.py:72"
+   "rewrite_where": "src/pm/artifacts/upstream.py:70"
   },
   {
    "surface": "env",
@@ -33938,7 +33938,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/artifacts/upstream.py:72"
+   "rewrite_where": "src/pm/artifacts/upstream.py:70"
   },
   {
    "surface": "env",
@@ -34058,7 +34058,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -34108,7 +34108,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/tts/command_providers.py"
+   "rewrite_where": "src/hermes/tools/media/tts/vendors.py"
   },
   {
    "surface": "env",
@@ -34198,7 +34198,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/net/ssrf.py:170"
+   "rewrite_where": "src/hermes/tools/net/ssrf.py:169"
   },
   {
    "surface": "env",
@@ -34368,7 +34368,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/archive.py:473"
+   "rewrite_where": "src/hermes/cli/commands/profile/archive.py:471"
   },
   {
    "surface": "env",
@@ -34388,7 +34388,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/desktop/computer_use/cua.py:77"
+   "rewrite_where": "src/hermes/tools/desktop/computer_use/cua.py:76"
   },
   {
    "surface": "env",
@@ -34438,7 +34438,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/credentials/login/nous.py:103"
+   "rewrite_where": "src/hermes/model/credentials/login/nous.py:101"
   },
   {
    "surface": "env",
@@ -34488,7 +34488,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/home.py:722"
+   "rewrite_where": "src/hermes/core/home.py:720"
   },
   {
    "surface": "env",
@@ -34518,7 +34518,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/repl/consent.py:73"
+   "rewrite_where": "src/hermes/cli/repl/consent.py:71"
   },
   {
    "surface": "env",
@@ -34598,7 +34598,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/agent/prompt/tail.py:76"
+   "rewrite_where": "src/hermes/agent/prompt/tail.py:75"
   },
   {
    "surface": "env",
@@ -34618,7 +34618,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/container.py:64"
+   "rewrite_where": "src/hermes/cli/container.py:62"
   },
   {
    "surface": "env",
@@ -34708,7 +34708,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/api.py:51"
+   "rewrite_where": "src/pm/api.py:49"
   },
   {
    "surface": "env",
@@ -34728,7 +34728,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/policy.py:165"
+   "rewrite_where": "src/hermes/tools/exec/policy.py:164"
   },
   {
    "surface": "env",
@@ -34738,7 +34738,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/memory.py:68"
+   "rewrite_where": "src/hermes/cli/commands/memory.py:66"
   },
   {
    "surface": "env",
@@ -34748,7 +34748,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/agent/prompt/environment.py:57"
+   "rewrite_where": "src/hermes/agent/prompt/environment.py:56"
   },
   {
    "surface": "env",
@@ -34758,7 +34758,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/agent/prompt/personality.py:63"
+   "rewrite_where": "src/hermes/agent/prompt/personality.py:62"
   },
   {
    "surface": "env",
@@ -34848,7 +34848,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/supervisor.py:40"
+   "rewrite_where": "src/hermes/cli/commands/profile/__init__.py:128"
   },
   {
    "surface": "env",
@@ -34928,7 +34928,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/layout.py:61"
+   "rewrite_where": "src/pm/layout.py:59"
   },
   {
    "surface": "env",
@@ -34948,7 +34948,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/status/facts.py:164"
+   "rewrite_where": "src/hermes/cli/commands/doctor/home.py:230"
   },
   {
    "surface": "env",
@@ -34968,7 +34968,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/context.py:50"
+   "rewrite_where": "src/hermes/cli/context.py:48"
   },
   {
    "surface": "env",
@@ -34988,7 +34988,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/status/__init__.py:131"
+   "rewrite_where": "src/hermes/cli/commands/status/__init__.py:129"
   },
   {
    "surface": "env",
@@ -34998,7 +34998,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/install.py:436"
+   "rewrite_where": "src/hermes/cli/install.py:434"
   },
   {
    "surface": "env",
@@ -35018,7 +35018,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/knowledge/skills/view.py:205"
+   "rewrite_where": "src/hermes/tools/knowledge/skills/view.py:204"
   },
   {
    "surface": "env",
@@ -35048,7 +35048,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/knowledge/skills/settings.py:72"
+   "rewrite_where": "src/hermes/tools/knowledge/skills/settings.py:71"
   },
   {
    "surface": "env",
@@ -35068,7 +35068,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/services/kanban/boards.py:93"
+   "rewrite_where": "src/hermes/services/kanban/boards.py:91"
   },
   {
    "surface": "env",
@@ -35098,7 +35098,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/rpc/handlers/automation.py:181"
+   "rewrite_where": "src/hermes/rpc/handlers/automation.py:180"
   },
   {
    "surface": "env",
@@ -35138,7 +35138,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/agent/prompt/guidance.py:44"
+   "rewrite_where": "src/hermes/agent/prompt/guidance.py:43"
   },
   {
    "surface": "env",
@@ -35188,7 +35188,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/code/runner.py:122"
+   "rewrite_where": "src/hermes/tools/exec/code/runner.py:121"
   },
   {
    "surface": "env",
@@ -35208,7 +35208,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/i18n.py:64"
+   "rewrite_where": "src/hermes/core/i18n.py:62"
   },
   {
    "surface": "env",
@@ -35228,7 +35228,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/install.py:392"
+   "rewrite_where": "src/hermes/cli/install.py:390"
   },
   {
    "surface": "env",
@@ -35238,7 +35238,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/read.py:221"
+   "rewrite_where": "src/hermes/cli/commands/config/read.py:219"
   },
   {
    "surface": "env",
@@ -35268,7 +35268,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:161"
+   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:159"
   },
   {
    "surface": "env",
@@ -35328,7 +35328,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:121"
+   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:119"
   },
   {
    "surface": "env",
@@ -35378,7 +35378,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:264"
+   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:262"
   },
   {
    "surface": "env",
@@ -35388,7 +35388,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/repl/consent.py:73"
+   "rewrite_where": "src/hermes/cli/repl/consent.py:71"
   },
   {
    "surface": "env",
@@ -35428,7 +35428,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/routing.py:200"
+   "rewrite_where": "src/hermes/model/routing.py:199"
   },
   {
    "surface": "env",
@@ -35438,7 +35438,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/routing.py:204"
+   "rewrite_where": "src/hermes/model/routing.py:203"
   },
   {
    "surface": "env",
@@ -35548,7 +35548,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:371"
+   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:369"
   },
   {
    "surface": "env",
@@ -35578,7 +35578,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/credentials/login/nous.py:217"
+   "rewrite_where": "src/hermes/model/credentials/login/nous.py:215"
   },
   {
    "surface": "env",
@@ -35598,7 +35598,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/services/kanban/__init__.py:40"
+   "rewrite_where": "src/hermes/services/kanban/__init__.py:38"
   },
   {
    "surface": "env",
@@ -35628,7 +35628,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/credentials/login/qwen.py:34"
+   "rewrite_where": "src/hermes/model/credentials/login/qwen.py:32"
   },
   {
    "surface": "env",
@@ -35638,7 +35638,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/read.py:246"
+   "rewrite_where": "src/hermes/cli/commands/config/read.py:244"
   },
   {
    "surface": "env",
@@ -35658,7 +35658,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/install.py:528"
+   "rewrite_where": "src/hermes/cli/install.py:526"
   },
   {
    "surface": "env",
@@ -35678,7 +35678,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/code/runner.py:84"
+   "rewrite_where": "src/hermes/tools/exec/code/runner.py:83"
   },
   {
    "surface": "env",
@@ -35708,7 +35708,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/rpc/__main__.py:70"
+   "rewrite_where": "src/hermes/rpc/__main__.py:69"
   },
   {
    "surface": "env",
@@ -35718,7 +35718,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/layout.py:65"
+   "rewrite_where": "src/pm/layout.py:63"
   },
   {
    "surface": "env",
@@ -35728,7 +35728,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/entry.py:167"
+   "rewrite_where": "src/hermes/cli/entry.py:165"
   },
   {
    "surface": "env",
@@ -35798,7 +35798,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:371"
+   "rewrite_where": "src/hermes/cli/commands/config/__init__.py:369"
   },
   {
    "surface": "env",
@@ -35828,7 +35828,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/credentials/login/nous.py:521"
+   "rewrite_where": "src/hermes/model/credentials/login/nous.py:519"
   },
   {
    "surface": "env",
@@ -35848,7 +35848,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/agent/prompt/facts.py:50"
+   "rewrite_where": "src/hermes/agent/prompt/facts.py:49"
   },
   {
    "surface": "env",
@@ -35868,7 +35868,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/archive.py:473"
+   "rewrite_where": "src/hermes/cli/commands/profile/archive.py:471"
   },
   {
    "surface": "env",
@@ -35898,7 +35898,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/entry.py:167"
+   "rewrite_where": "src/hermes/cli/entry.py:165"
   },
   {
    "surface": "env",
@@ -36088,7 +36088,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cron/host.py:39"
+   "rewrite_where": "src/hermes/cron/host.py:38"
   },
   {
    "surface": "env",
@@ -36098,7 +36098,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:67"
+   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:65"
   },
   {
    "surface": "env",
@@ -36128,7 +36128,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:109"
+   "rewrite_where": "src/hermes/cli/commands/tui/__init__.py:107"
   },
   {
    "surface": "env",
@@ -36158,7 +36158,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/create.py:137"
+   "rewrite_where": "src/hermes/cli/commands/profile/create.py:135"
   },
   {
    "surface": "env",
@@ -36398,7 +36398,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/desktop/computer_use/handler.py:140"
+   "rewrite_where": "src/hermes/tools/approval/policy.py:88"
   },
   {
    "surface": "env",
@@ -36448,7 +36448,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/layout.py:28"
+   "rewrite_where": "src/pm/layout.py:26"
   },
   {
    "surface": "env",
@@ -36478,7 +36478,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/serve.py:342"
+   "rewrite_where": "src/hermes/cli/entry.py:167"
   },
   {
    "surface": "env",
@@ -36588,7 +36588,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/web/keyless.py"
+   "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
   {
    "surface": "env",
@@ -36598,7 +36598,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -36768,7 +36768,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/layout.py:26"
+   "rewrite_where": "src/pm/layout.py:24"
   },
   {
    "surface": "env",
@@ -36778,7 +36778,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/credentials/login/codex.py:268"
+   "rewrite_where": "src/hermes/model/credentials/login/codex.py:266"
   },
   {
    "surface": "env",
@@ -37012,7 +37012,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/image/providers.py:213"
+   "rewrite_where": "src/hermes/tools/media/image/providers.py:212"
   },
   {
    "surface": "env",
@@ -37022,7 +37022,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/tts/command_providers.py"
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py"
   },
   {
    "surface": "env",
@@ -37042,7 +37042,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/tts/command_providers.py"
+   "rewrite_where": "src/hermes/tools/media/tts/settings.py"
   },
   {
    "surface": "env",
@@ -37172,7 +37172,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/serve.py:180"
+   "rewrite_where": "src/hermes/gateway/process/serve.py:179"
   },
   {
    "surface": "env",
@@ -37202,7 +37202,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/credentials/login/nous.py:198"
+   "rewrite_where": "src/hermes/model/credentials/login/nous.py:196"
   },
   {
    "surface": "env",
@@ -37212,7 +37212,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/credentials/login/nous.py:217"
+   "rewrite_where": "src/hermes/model/credentials/login/nous.py:215"
   },
   {
    "surface": "env",
@@ -37222,7 +37222,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/stdio.py:61"
+   "rewrite_where": "src/hermes/cli/stdio.py:59"
   },
   {
    "surface": "env",
@@ -37242,7 +37242,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -37302,7 +37302,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/routing.py:370"
+   "rewrite_where": "src/hermes/model/routing.py:373"
   },
   {
    "surface": "env",
@@ -37312,7 +37312,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/routing.py:367"
+   "rewrite_where": "src/hermes/model/routing.py:366"
   },
   {
    "surface": "env",
@@ -37322,7 +37322,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -37342,7 +37342,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -37372,7 +37372,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/routing.py:271"
+   "rewrite_where": "src/hermes/model/routing.py:270"
   },
   {
    "surface": "env",
@@ -37452,7 +37452,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/web/keyless.py"
+   "rewrite_where": "src/hermes/tools/web/vendors.py"
   },
   {
    "surface": "env",
@@ -37472,7 +37472,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/environments/bundle.py:149"
+   "rewrite_where": "src/hermes/cli/container.py:79"
   },
   {
    "surface": "env",
@@ -37482,7 +37482,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/host.py:314"
+   "rewrite_where": "src/hermes/cli/commands/doctor/home.py:100"
   },
   {
    "surface": "env",
@@ -37579,10 +37579,10 @@
    "id": "POLICY",
    "label": "POLICY",
    "where": "scripts/releases/stable.py:1287",
-   "state": "absent",
+   "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": ""
+   "rewrite_where": "src/hermes/agent/session.py"
   },
   {
    "surface": "env",
@@ -37602,7 +37602,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/platform.py:145"
+   "rewrite_where": "src/hermes/core/platform.py:143"
   },
   {
    "surface": "env",
@@ -37612,7 +37612,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/artifacts/target.py:108"
+   "rewrite_where": "src/pm/artifacts/target.py:106"
   },
   {
    "surface": "env",
@@ -37712,7 +37712,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/stdio.py:24"
+   "rewrite_where": "src/hermes/cli/stdio.py:22"
   },
   {
    "surface": "env",
@@ -37722,7 +37722,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/code/kernel.py:58"
+   "rewrite_where": "src/hermes/tools/exec/code/kernel.py:57"
   },
   {
    "surface": "env",
@@ -37742,7 +37742,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/stdio.py:23"
+   "rewrite_where": "src/hermes/cli/stdio.py:21"
   },
   {
    "surface": "env",
@@ -38032,7 +38032,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/host.py:334"
+   "rewrite_where": "src/hermes/cli/commands/doctor/host.py:332"
   },
   {
    "surface": "env",
@@ -38052,7 +38052,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/profile/__init__.py"
+   "rewrite_where": "src/hermes/cli/commands/config/keys.py"
   },
   {
    "surface": "env",
@@ -38162,7 +38162,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/artifacts/download.py:40"
+   "rewrite_where": "src/pm/artifacts/download.py:38"
   },
   {
    "surface": "env",
@@ -38212,7 +38212,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/stt/cloud.py"
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py"
   },
   {
    "surface": "env",
@@ -38242,7 +38242,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/stt/cloud.py"
+   "rewrite_where": "src/hermes/tools/media/stt/settings.py"
   },
   {
    "surface": "env",
@@ -38262,7 +38262,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/approval/policy.py:90"
+   "rewrite_where": "src/hermes/tools/approval/policy.py:89"
   },
   {
    "surface": "env",
@@ -38272,7 +38272,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/core/home.py:741"
+   "rewrite_where": "src/hermes/core/home.py:739"
   },
   {
    "surface": "env",
@@ -38382,7 +38382,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/status/__init__.py:176"
+   "rewrite_where": "src/hermes/cli/commands/cron.py:40"
   },
   {
    "surface": "env",
@@ -38412,7 +38412,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:155"
+   "rewrite_where": "src/hermes/slash/reports.py:153"
   },
   {
    "surface": "env",
@@ -38452,7 +38452,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:142"
+   "rewrite_where": "src/hermes/slash/reports.py:140"
   },
   {
    "surface": "env",
@@ -38482,7 +38482,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:153"
+   "rewrite_where": "src/hermes/slash/reports.py:151"
   },
   {
    "surface": "env",
@@ -38492,7 +38492,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:153"
+   "rewrite_where": "src/hermes/slash/reports.py:151"
   },
   {
    "surface": "env",
@@ -38502,7 +38502,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:152"
+   "rewrite_where": "src/hermes/slash/reports.py:150"
   },
   {
    "surface": "env",
@@ -38512,7 +38512,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/slash/reports.py:144"
+   "rewrite_where": "src/hermes/slash/reports.py:142"
   },
   {
    "surface": "env",
@@ -38562,7 +38562,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/artifacts/target.py:76"
+   "rewrite_where": "src/hermes/core/platform.py:143"
   },
   {
    "surface": "env",
@@ -38582,7 +38582,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/environment.py:96"
+   "rewrite_where": "src/hermes/tools/exec/environment.py:95"
   },
   {
    "surface": "env",
@@ -38602,7 +38602,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/backends/modal.py:123"
+   "rewrite_where": "src/hermes/tools/exec/backends/modal.py:122"
   },
   {
    "surface": "env",
@@ -38612,7 +38612,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/backends/modal.py:122"
+   "rewrite_where": "src/hermes/tools/exec/backends/modal.py:121"
   },
   {
    "surface": "env",
@@ -38632,7 +38632,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/policy.py:208"
+   "rewrite_where": "src/hermes/tools/exec/policy.py:207"
   },
   {
    "surface": "env",
@@ -38692,7 +38692,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/container.py:120"
+   "rewrite_where": "src/hermes/cli/container.py:118"
   },
   {
    "surface": "env",
@@ -38722,7 +38722,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/model/aws_auth.py:193"
+   "rewrite_where": "src/hermes/model/aws_auth.py:192"
   },
   {
    "surface": "env",
@@ -38732,7 +38732,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/layout.py:96"
+   "rewrite_where": "src/pm/layout.py:94"
   },
   {
    "surface": "env",
@@ -38742,7 +38742,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/exec/policy.py:254"
+   "rewrite_where": "src/hermes/tools/exec/policy.py:253"
   },
   {
    "surface": "env",
@@ -38772,7 +38772,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/pm/environments/venv.py"
+   "rewrite_where": "src/hermes/tools/exec/child_env.py"
   },
   {
    "surface": "env",
@@ -38782,7 +38782,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/config/write.py:306"
+   "rewrite_where": "src/hermes/cli/commands/config/write.py:304"
   },
   {
    "surface": "env",
@@ -38822,7 +38822,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/serve.py:310"
+   "rewrite_where": "src/hermes/gateway/process/serve.py:309"
   },
   {
    "surface": "env",
@@ -38852,7 +38852,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/desktop/computer_use/cua.py:106"
+   "rewrite_where": "src/hermes/tools/browser/local.py:190"
   },
   {
    "surface": "env",
@@ -38912,7 +38912,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/desktop/computer_use/cua.py:105"
+   "rewrite_where": "src/hermes/tools/desktop/computer_use/cua.py:104"
   },
   {
    "surface": "env",
@@ -38932,7 +38932,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/toolsets/platforms.py:41"
+   "rewrite_where": "src/hermes/tools/toolsets/platforms.py:40"
   },
   {
    "surface": "env",
@@ -38952,7 +38952,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/media/image/providers.py:232"
+   "rewrite_where": "src/hermes/tools/media/image/providers.py:231"
   },
   {
    "surface": "env",
@@ -39002,7 +39002,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/service/systemd.py:39"
+   "rewrite_where": "src/hermes/tools/browser/harness.py:63"
   },
   {
    "surface": "env",
@@ -39022,7 +39022,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/browser/harness.py:89"
+   "rewrite_where": "src/hermes/tools/browser/harness.py:88"
   },
   {
    "surface": "env",
@@ -39032,7 +39032,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/tools/desktop/computer_use/cua.py:106"
+   "rewrite_where": "src/hermes/tools/desktop/computer_use/cua.py:105"
   },
   {
    "surface": "env",
@@ -39042,7 +39042,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/gateway/process/supervisor.py:42"
+   "rewrite_where": "src/hermes/cli/commands/profile/__init__.py:131"
   },
   {
    "surface": "env",
@@ -39082,7 +39082,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/network.py"
+   "rewrite_where": "src/hermes/cli/commands/dump.py"
   },
   {
    "surface": "env",
@@ -39092,7 +39092,7 @@
    "state": "built",
    "owner": "core",
    "evidence": [],
-   "rewrite_where": "src/hermes/cli/commands/doctor/host.py:337"
+   "rewrite_where": "src/hermes/cli/commands/doctor/host.py:335"
   },
   {
    "surface": "env",
@@ -42097,77 +42097,77 @@
   {
    "surface": "env",
    "id": "AWS_ACCESS_KEY_ID",
-   "where": "src/hermes/model/aws_auth.py:153"
+   "where": "src/hermes/model/aws_auth.py:152"
   },
   {
    "surface": "env",
    "id": "AWS_DEFAULT_PROFILE",
-   "where": "src/hermes/model/aws_auth.py:157"
+   "where": "src/hermes/model/aws_auth.py:156"
   },
   {
    "surface": "env",
    "id": "AWS_SECRET_ACCESS_KEY",
-   "where": "src/hermes/model/aws_auth.py:153"
+   "where": "src/hermes/model/aws_auth.py:152"
   },
   {
    "surface": "env",
    "id": "AWS_SECURITY_TOKEN",
-   "where": "src/hermes/model/aws_auth.py:155"
+   "where": "src/hermes/model/aws_auth.py:154"
   },
   {
    "surface": "env",
    "id": "AWS_SESSION_TOKEN",
-   "where": "src/hermes/model/aws_auth.py:155"
+   "where": "src/hermes/model/aws_auth.py:154"
   },
   {
    "surface": "env",
    "id": "COLORTERM",
-   "where": "src/hermes/cli/repl/display/banner.py:173"
+   "where": "src/hermes/cli/repl/display/banner.py:171"
   },
   {
    "surface": "env",
    "id": "COLUMNS",
-   "where": "src/hermes/cli/box_table.py:27"
+   "where": "src/hermes/cli/box_table.py:25"
   },
   {
    "surface": "env",
    "id": "DEEPINFRA_API_KEY",
-   "where": "src/hermes/tools/media/image/providers.py:176"
+   "where": "src/hermes/tools/media/image/providers.py:175"
   },
   {
    "surface": "env",
    "id": "DEEPINFRA_BASE_URL",
-   "where": "src/hermes/tools/media/image/providers.py:181"
+   "where": "src/hermes/tools/media/image/providers.py:180"
   },
   {
    "surface": "env",
    "id": "DISCORD_COMMAND_SYNC_POLICY",
-   "where": "src/hermes/gateway/platforms/discord/policy.py:98"
+   "where": "src/hermes/gateway/platforms/discord/policy.py:97"
   },
   {
    "surface": "env",
    "id": "DISCORD_FREE_RESPONSE_CHANNELS",
-   "where": "src/hermes/gateway/platforms/discord/policy.py:102"
+   "where": "src/hermes/gateway/platforms/discord/policy.py:101"
   },
   {
    "surface": "env",
    "id": "DISCORD_IGNORE_NO_MENTION",
-   "where": "src/hermes/gateway/platforms/discord/policy.py:108"
+   "where": "src/hermes/gateway/platforms/discord/policy.py:107"
   },
   {
    "surface": "env",
    "id": "HERMES_BUNDLED_SKILLS",
-   "where": "src/hermes/tools/knowledge/skills/sync.py:70"
+   "where": "src/hermes/tools/knowledge/skills/sync.py:69"
   },
   {
    "surface": "env",
    "id": "HERMES_CHECKPOINT_TIMEOUT",
-   "where": "src/hermes/agent/checkpoints/shadow_git.py:78"
+   "where": "src/hermes/agent/checkpoints/shadow_git.py:77"
   },
   {
    "surface": "env",
    "id": "HERMES_CODEX_BASE_URL",
-   "where": "src/hermes/model/credentials/login/codex.py:62"
+   "where": "src/hermes/model/credentials/login/codex.py:60"
   },
   {
    "surface": "env",
@@ -42177,7 +42177,7 @@
   {
    "surface": "env",
    "id": "HERMES_CRON_AUTO_DELIVER_PLATFORM",
-   "where": "src/hermes/agent/prompt/tail.py:79"
+   "where": "src/hermes/agent/prompt/tail.py:78"
   },
   {
    "surface": "env",
@@ -42187,132 +42187,132 @@
   {
    "surface": "env",
    "id": "HERMES_CRON_SESSION",
-   "where": "src/hermes/tools/knowledge/skills/records.py:151"
+   "where": "src/hermes/tools/knowledge/skills/records.py:150"
   },
   {
    "surface": "env",
    "id": "HERMES_DELEGATED_CHILD_CONTEXT",
-   "where": "src/hermes/agent/prompt/guidance.py:44"
+   "where": "src/hermes/agent/prompt/guidance.py:43"
   },
   {
    "surface": "env",
    "id": "HERMES_DISCORD_TEXT_BATCH_DELAY_SECONDS",
-   "where": "src/hermes/gateway/platforms/discord/policy.py:117"
+   "where": "src/hermes/gateway/platforms/discord/policy.py:116"
   },
   {
    "surface": "env",
    "id": "HERMES_DISCORD_TEXT_BATCH_SPLIT_DELAY_SECONDS",
-   "where": "src/hermes/gateway/platforms/discord/policy.py:118"
+   "where": "src/hermes/gateway/platforms/discord/policy.py:117"
   },
   {
    "surface": "env",
    "id": "HERMES_OPTIONAL_SKILLS",
-   "where": "src/hermes/cli/commands/skills/check.py:63"
+   "where": "src/hermes/cli/commands/skills/check.py:61"
   },
   {
    "surface": "env",
    "id": "HERMES_PM_NO_SYNC",
-   "where": "src/pm/environments/boot.py:109"
+   "where": "src/pm/environments/boot.py:107"
   },
   {
    "surface": "env",
    "id": "HERMES_PM_RELEASE_AGE_DAYS",
-   "where": "src/pm/artifacts/upstream.py:37"
+   "where": "src/pm/artifacts/upstream.py:35"
   },
   {
    "surface": "env",
    "id": "HERMES_SCRATCH_DIR",
-   "where": "src/hermes/cli/commands/doctor/home.py:184"
+   "where": "src/hermes/cli/commands/doctor/home.py:182"
   },
   {
    "surface": "env",
    "id": "HERMES_SESSION_CHAT_ID",
-   "where": "src/hermes/cron/tool/summary.py:181"
+   "where": "src/hermes/cron/tool/summary.py:180"
   },
   {
    "surface": "env",
    "id": "HERMES_SESSION_CHAT_NAME",
-   "where": "src/hermes/cron/tool/summary.py:191"
+   "where": "src/hermes/cron/tool/summary.py:190"
   },
   {
    "surface": "env",
    "id": "HERMES_SESSION_MESSAGE_ID",
-   "where": "src/hermes/cron/tool/summary.py:187"
+   "where": "src/hermes/cron/tool/summary.py:186"
   },
   {
    "surface": "env",
    "id": "HERMES_SESSION_SCOPE_ID",
-   "where": "src/hermes/cron/tool/summary.py:193"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_SESSION_THREAD_ID",
-   "where": "src/hermes/cron/tool/summary.py:184"
-  },
-  {
-   "surface": "env",
-   "id": "HERMES_SESSION_USER_ID",
    "where": "src/hermes/cron/tool/summary.py:192"
   },
   {
    "surface": "env",
+   "id": "HERMES_SESSION_THREAD_ID",
+   "where": "src/hermes/cron/tool/summary.py:183"
+  },
+  {
+   "surface": "env",
+   "id": "HERMES_SESSION_USER_ID",
+   "where": "src/hermes/cron/tool/summary.py:191"
+  },
+  {
+   "surface": "env",
    "id": "HERMES_STREAM_RETRIES",
-   "where": "src/hermes/model/recovery.py:383"
+   "where": "src/hermes/model/recovery.py:385"
   },
   {
    "surface": "env",
    "id": "HERMES_UPDATE_ID",
-   "where": "src/pm/disk/receipt.py:48"
+   "where": "src/pm/disk/receipt.py:46"
   },
   {
    "surface": "env",
    "id": "KREA_IMAGE_MODEL",
-   "where": "src/hermes/tools/media/image/krea.py:103"
+   "where": "src/hermes/tools/media/image/krea.py:102"
   },
   {
    "surface": "env",
    "id": "KUBERNETES_SERVICE_HOST",
-   "where": "src/hermes/core/platform.py:163"
+   "where": "src/hermes/core/platform.py:161"
   },
   {
    "surface": "env",
    "id": "META_IMAGE_MODEL",
-   "where": "src/hermes/tools/media/image/providers.py:214"
+   "where": "src/hermes/tools/media/image/providers.py:213"
   },
   {
    "surface": "env",
    "id": "MODAL_GATEWAY_URL",
-   "where": "src/hermes/tools/exec/backends/modal.py:120"
+   "where": "src/hermes/tools/exec/backends/modal.py:119"
   },
   {
    "surface": "env",
    "id": "MODAL_TOKEN_ID",
-   "where": "src/hermes/tools/exec/policy.py:209"
+   "where": "src/hermes/tools/exec/policy.py:208"
   },
   {
    "surface": "env",
    "id": "MODAL_TOKEN_SECRET",
-   "where": "src/hermes/tools/exec/policy.py:209"
+   "where": "src/hermes/tools/exec/policy.py:208"
   },
   {
    "surface": "env",
    "id": "NODE_ENV",
-   "where": "src/hermes/cli/commands/tui/__init__.py:244"
+   "where": "src/hermes/cli/commands/tui/__init__.py:242"
   },
   {
    "surface": "env",
    "id": "OPENAI_IMAGE_MODEL",
-   "where": "src/hermes/tools/media/image/codex.py:65"
+   "where": "src/hermes/tools/media/image/codex.py:64"
   },
   {
    "surface": "env",
    "id": "PROCESSOR_ARCHITECTURE",
-   "where": "src/pm/artifacts/target.py:108"
+   "where": "src/pm/artifacts/target.py:106"
   },
   {
    "surface": "env",
    "id": "TERMINAL_SSH_PERSISTENT",
-   "where": "src/hermes/tools/exec/policy.py:123"
+   "where": "src/hermes/tools/exec/policy.py:122"
   },
   {
    "surface": "plugins",
@@ -45224,11 +45224,6 @@
   {
    "surface": "env",
    "id": "USERPROFILE",
-   "suggested_owner": "core"
-  },
-  {
-   "surface": "env",
-   "id": "UV_CACHE_DIR",
    "suggested_owner": "core"
   },
   {
