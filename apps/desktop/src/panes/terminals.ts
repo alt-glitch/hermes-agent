@@ -173,7 +173,7 @@ export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Termi
     // The pane fitted the screen while the shell was starting.
     const now = screen.size()
     if (now.cols !== size.cols || now.rows !== size.rows)
-      bridge.send('terminal.resize', { id: answer.id, ...now })
+      bridge.send('terminal.resize', { id: answer.id, cols: now.cols, rows: now.rows })
   }
 
   return {
@@ -190,7 +190,8 @@ export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Termi
       })
       screen.onResize(size => {
         const life = lifeOf(id)
-        if (life?.kind === 'running') bridge.send('terminal.resize', { id: life.pty, ...size })
+        if (life?.kind === 'running')
+          bridge.send('terminal.resize', { id: life.pty, cols: size.cols, rows: size.rows })
       })
       state.update(current => ({
         tabs: [...current.tabs, { id, title: 'Terminal', life: { kind: 'starting' } }],

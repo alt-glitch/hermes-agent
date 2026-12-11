@@ -33,4 +33,9 @@ export interface PaneScreen extends Screen {
   /** Fits the grid to the slot (after the pane or the window changed size). */
   fit(): void
   focus(): void
+  /** The selected text, '' when nothing is selected. */
+  selection(): string
+  selectAll(): void
+  /** Types `text` into the shell as a paste (bracketed when the shell asks for that). */
+  paste(text: string): void
 }

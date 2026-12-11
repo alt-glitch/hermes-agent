@@ -210,7 +210,7 @@ export const createScreen = (options: ScreenOptions): PaneScreen => {
     write: data => term.write(data),
     size: (): Size => ({ cols: term.cols, rows: term.rows }),
     onInput: listener => void term.onData(listener),
-    onResize: listener => void term.onResize(listener),
+    onResize: listener => void term.onResize(({ cols, rows }) => listener({ cols, rows })),
     attach: slot => {
       slot.append(host)
       if (!opened) {
@@ -225,6 +225,9 @@ export const createScreen = (options: ScreenOptions): PaneScreen => {
     detach: () => host.remove(),
     fit,
     focus: () => term.focus(),
+    selection: () => term.getSelection(),
+    selectAll: () => term.selectAll(),
+    paste: text => term.paste(text),
     dispose: () => {
       stopLook()
       term.dispose()

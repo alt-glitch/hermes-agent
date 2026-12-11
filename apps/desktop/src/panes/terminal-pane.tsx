@@ -3,9 +3,10 @@
  * and `TerminalInstance`, the portal's horizontal rail; markup and class lists from main). Every
  * open tab stays mounted, stacked, so its screen keeps its size; only the active one is visible.
  * A tab closes from the shell (`exit`), a middle click, Ctrl/Cmd+click, or its right-click menu.
+ * A right click on the screen offers Copy, Paste and Select all.
  */
 
-import { useEffect, useRef, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
@@ -156,7 +157,7 @@ const TerminalRailItem = ({
 
 /** One tab's screen: moved into this slot while it is mounted, fitted whenever the slot resizes. */
 const TerminalScreen = ({ active, id }: { readonly active: boolean; readonly id: number }) => {
-  const { panes } = useServices()
+  const { t, panes, bridge } = useServices()
   const slot = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const screen = panes.terminals.screen(id)
@@ -176,13 +177,37 @@ const TerminalScreen = ({ active, id }: { readonly active: boolean; readonly id:
     screen?.fit()
     screen?.focus()
   }, [panes, id, active])
+  // Read when the menu opens: xterm's selection is not the page's, so no menu could see it.
+  const [selected, setSelected] = useState('')
+  const screen = () => panes.terminals.screen(id)
+  const paste = async (): Promise<void> => {
+    const text = await bridge.invoke('clipboard.readText')
+    screen()?.focus()
+    if (text !== '') screen()?.paste(text)
+  }
   return (
-    <div
-      className={cn(INSTANCE_CLASS, active ? 'visible' : 'pointer-events-none invisible')}
-      data-slot="terminal-instance"
-      data-terminal=""
-    >
-      <div className={HOST_CLASS} data-xterm-host="" ref={slot} />
-    </div>
+    <ContextMenu onOpenChange={open => setSelected(open ? (screen()?.selection() ?? '') : '')}>
+      <ContextMenuTrigger asChild>
+        <div
+          className={cn(INSTANCE_CLASS, active ? 'visible' : 'pointer-events-none invisible')}
+          data-slot="terminal-instance"
+          data-terminal=""
+        >
+          <div className={HOST_CLASS} data-xterm-host="" ref={slot} />
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuItem
+          disabled={selected === ''}
+          onSelect={() => bridge.send('clipboard.writeText', { text: selected })}
+        >
+          {t.t('common.copy')}
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => void paste()}>{t.t('contextMenu.edit.paste')}</ContextMenuItem>
+        <ContextMenuItem onSelect={() => screen()?.selectAll()}>
+          {t.t('contextMenu.edit.selectAll')}
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
