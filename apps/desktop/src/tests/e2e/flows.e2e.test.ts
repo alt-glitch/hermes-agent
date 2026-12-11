@@ -72,6 +72,24 @@ run(
   w => w.seed('What was stored?'),
 )
 
+run(
+  'branch a stored chat from a reply into a new chat',
+  [{ text: 'The stored answer.' }],
+  async (_w, window) => {
+    await openRow(window, 'What was stored?')
+    await window.waitFor(has('The stored answer.'), 'the stored reply')
+    const before = await window.eval<string>('location.hash')
+    await press(window, 'Branch in new chat')
+    await window.waitFor(
+      `location.hash !== ${JSON.stringify(before)} && /^#\\/\\d{8}_/.test(location.hash)`,
+      'the branch opened',
+    )
+    await window.waitFor(has('The stored answer.'), 'the reply in the branch')
+    expect(await window.eval<boolean>(has('What was stored?'))).toBe(true)
+  },
+  w => w.seed('What was stored?'),
+)
+
 for (const shell of SHELLS) {
   test(`${shell}: resume after the app restarts`, async () => {
     const w = await World.create([{ text: 'Kept across restarts.' }], { aux: 'Restart chat' })

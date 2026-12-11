@@ -7,6 +7,8 @@
  * line and stays as it is (main `turn-work-fold.tsx`).
  */
 
+import type { MessageId } from '@hermes/wire'
+
 import type { AttachmentView, Row, RowKey, Status, ToolView } from '../transcript/types'
 
 export type Item =
@@ -39,6 +41,8 @@ export interface ResponseBlock {
   readonly at: number | null
   /** The text a Copy takes: the answer, or every text. */
   readonly copy: string
+  /** Its last stored message: a branch from here copies the chat through it. */
+  readonly through: MessageId | null
   /** This window saw its turn run (not read back from history): main shows how long it took. */
   readonly timed: boolean
 }
@@ -102,6 +106,7 @@ export const project = (
       seconds: at !== null && from !== null ? Math.max(0, Math.round(at - from)) : null,
       at,
       copy: texts.at(-1) ?? '',
+      through: (open.rows.findLast(row => row.state === 'stored')?.key ?? null) as MessageId | null,
       timed: running || open.rows.some(row => live.has(row.key)),
     })
     open = null

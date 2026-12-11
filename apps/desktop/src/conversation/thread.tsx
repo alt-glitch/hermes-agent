@@ -5,7 +5,7 @@
  * Everything drawn comes from the session's transcript through `project`.
  */
 
-import type { Prompt } from '@hermes/wire'
+import type { MessageId, Prompt } from '@hermes/wire'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../app/services'
@@ -206,7 +206,8 @@ const action = (label: string, icon: string, run?: () => void, disabled?: boolea
 )
 
 const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live: boolean }) => {
-  const { t, clock } = useServices()
+  const { t, clock, bridge } = useServices()
+  const branch = useContext(BranchFrom)
   return (
     <div className="response-footer">
       <div className="response-footer-row">
@@ -218,11 +219,10 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
             <time className="response-time">
               {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale, clock())}
             </time>
-            {action(t.t('assistant.thread.branchNewChat'), 'git-branch')}
-            {action(t.t('assistant.thread.copy'), 'copy', () => {
-              const { hermes } = window as unknown as { hermes?: { send(ch: string, p: unknown): void } }
-              hermes?.send('clipboard.writeText', { text: block.copy })
-            })}
+            {action(t.t('assistant.thread.branchNewChat'), 'git-branch', () => branch(block.through), live)}
+            {action(t.t('assistant.thread.copy'), 'copy', () =>
+              bridge.send('clipboard.writeText', { text: block.copy }),
+            )}
             {action(t.t('assistant.thread.readAloud'), 'unmute')}
             {action(t.t('assistant.thread.refresh'), 'refresh', undefined, live)}
           </div>
@@ -368,6 +368,9 @@ const TurnEndView = ({ outcome, error }: { readonly outcome: string; readonly er
 
 const AskedCalls = createContext<ReadonlySet<string>>(new Set())
 
+/** Branch the open chat into a new one through a message, and open it. */
+const BranchFrom = createContext<(through: MessageId | null) => void>(() => undefined)
+
 /** When this window saw each tool call start and finish (the wire carries no tool timings). */
 export interface Timings {
   readonly started: ReadonlyMap<string, number>
@@ -404,7 +407,18 @@ export const AgentChip = ({ name, profile }: { readonly name: string; readonly p
 )
 
 export const Thread = ({ live, header }: { readonly live: LiveSession; readonly header?: ReactNode }) => {
-  const { t } = useServices()
+  const { t, route, navigate } = useServices()
+  const branch = useMemo(
+    () => (through: MessageId | null) => {
+      const here = route.get()
+      const owner = here.kind === 'session' ? here.owner : null
+      void live
+        .branch(through)
+        .then(session => navigate({ kind: 'session', session, owner }))
+        .catch(() => undefined)
+    },
+    [live, navigate, route],
+  )
   const rowsStore = useMemo(() => derive(live.transcript, thread), [live])
   const statusStore = useMemo(() => derive(live.transcript, shownStatus), [live])
   const rows = useStore(rowsStore)
@@ -431,11 +445,13 @@ export const Thread = ({ live, header }: { readonly live: LiveSession; readonly 
       <div className="thread-scroll" ref={scroller}>
         {header}
         <div className="thread-body">
-          <AskedCalls value={asked}>
-            {blocks.map(block => (
-              <BlockView block={block} key={block.key} onStop={stop} timings={timings} />
-            ))}
-          </AskedCalls>
+          <BranchFrom value={branch}>
+            <AskedCalls value={asked}>
+              {blocks.map(block => (
+                <BlockView block={block} key={block.key} onStop={stop} timings={timings} />
+              ))}
+            </AskedCalls>
+          </BranchFrom>
           {awaiting && (
             <div className="response" data-live>
               <div className="response-body">

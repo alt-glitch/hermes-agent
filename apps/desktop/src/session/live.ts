@@ -15,6 +15,7 @@
 import {
   RpcError,
   newRequestId,
+  newSessionId,
   type Attachment,
   type Answer,
   type BusyMode,
@@ -39,6 +40,8 @@ export interface LiveSession {
   send(prompt: Outgoing): Promise<Receipt | { readonly refused: string }>
   interrupt(): Promise<void>
   respond(prompt: PromptId, answer: Answer): Promise<boolean>
+  /** A new chat holding this one's messages through `through` (all when null); its id. */
+  branch(through: MessageId | null): Promise<SessionId>
   /** Read the next older page, if any. */
   older(): Promise<void>
   close(): void
@@ -139,6 +142,15 @@ export const openSession = (
     },
     respond: async (prompt, answer) =>
       (await client.call('turn.respond', { session: id, prompt, answer })).accepted,
+    branch: async through =>
+      (
+        await client.call('sessions.branch', {
+          session: id,
+          request: newRequestId(),
+          new_session: newSessionId(),
+          through,
+        })
+      ).id,
     older: async () => {
       const t = store.get()
       const next = paging(t).next
