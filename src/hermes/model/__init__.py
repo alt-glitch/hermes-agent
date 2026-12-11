@@ -31,8 +31,6 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes.model.provider_table import Catalog, Provider, Transport, catalog, providers
-    from hermes.model.reasoning import Reasoning, parse_reasoning
     from hermes.model.cache_tier import (
         CacheTier,
         KeepAlive,
@@ -60,6 +58,8 @@ if TYPE_CHECKING:
     from hermes.model.errors import CALLER_STEPS, Action, Classified, ModelError, Reason, classify
     from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
     from hermes.model.metadata import context_window
+    from hermes.model.provider_table import Catalog, Provider, Transport, catalog, providers
+    from hermes.model.reasoning import Reasoning, parse_reasoning
     from hermes.model.recovery import (
         Caller,
         Dropped,

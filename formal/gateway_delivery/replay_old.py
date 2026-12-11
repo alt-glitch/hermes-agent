@@ -206,6 +206,7 @@ async def case_inbound() -> bool:
 async def case_outbound() -> bool:
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, MagicMock
+
     from gateway.platforms.base_chunking import chunk_markdown_message
     from gateway.stream_consumer import GatewayStreamConsumer, StreamConsumerConfig
 

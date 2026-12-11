@@ -13,8 +13,8 @@ import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes.tools.media.vision.in_conversation import MAX_SIDE, embed, reserve
     from hermes.tools.media.vision.handler import analyze, side_model, vision_analyze
+    from hermes.tools.media.vision.in_conversation import MAX_SIDE, embed, reserve
 
 _LAZY = {"MAX_SIDE": "in_conversation", "embed": "in_conversation", "reserve": "in_conversation", "analyze": "handler",
          "side_model": "handler", "vision_analyze": "handler"}

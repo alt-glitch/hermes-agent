@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.core import fs, paths, proc
 from hermes.core.home import Home, ProfileStore
-from hermes.services.backup import archive, restore, exclusions, snapshot, sqlite
+from hermes.services.backup import archive, exclusions, restore, snapshot, sqlite
 
 if TYPE_CHECKING:
     from hermes.services.backup import keep_host

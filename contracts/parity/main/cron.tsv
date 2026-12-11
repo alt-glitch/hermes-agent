@@ -1,0 +1,54 @@
+surface	id	label	where
+cron	deliver:<platform>	a platform's home channel (deliver='slack')	cron/scheduler_delivery.py:650
+cron	deliver:<platform>:<chat_id>:<thread_id>	deliver='telegram:-1001234567890:17585'	cron/scheduler_delivery.py:650
+cron	deliver:all	deliver='all'	cron/scheduler_delivery.py:650
+cron	deliver:bot-chat	deliver='bot-chat'	cron/scheduler_delivery.py:650
+cron	deliver:bot-chat:<profile>	deliver='bot-chat:<profile>'	cron/scheduler_delivery.py:650
+cron	deliver:inbox	deliver='inbox'	cron/scheduler_delivery.py:650
+cron	deliver:local	deliver='local'	cron/scheduler_delivery.py:650
+cron	deliver:origin	the chat the job was created from (the default)	cron/scheduler_delivery.py:650
+cron	deliver:room:<room_id>	deliver='room:<room_id>'	cron/scheduler_delivery.py:650
+cron	option:attach_to_session	True = the job's delivery is CONTINUABLE — the user can reply and the agent has the brief in context (threads on thread-capable platforms, mirrored into the DM elsewhere)	tools/cronjob_tools.py:1269
+cron	option:catch_up	Runs missed while the machine was off: true = run once on return, false = skip	tools/cronjob_tools.py:1225
+cron	option:context_from	Optional job ID(s) whose most recent completed output is injected as context each run — chains jobs (A collects, B processes)	tools/cronjob_tools.py:1247
+cron	option:continuity	True = each run sees the job's own previous output, so it can dedupe and continue where it left off (scouts, monitors, incremental digests)	tools/cronjob_tools.py:1252
+cron	option:deliver	Where the job's output is POSTED as a one-way message (the job itself always runs in a fresh session with no chat context)	tools/cronjob_tools.py:1212
+cron	option:enabled_toolsets	Optional toolset names to restrict the job's agent to (e.g	tools/cronjob_tools.py:1256
+cron	option:failure_deliver	Optional override target for FAILURE notices only (same grammar as deliver)	tools/cronjob_tools.py:1216
+cron	option:monitor	Optional change-detector that gates the agent: an http(s) URL (fetched each tick) or a script path (same rules as `script`, run each tick) — cheap, no LLM	tools/cronjob_tools.py:1238
+cron	option:name	Optional human-friendly name	tools/cronjob_tools.py:1204
+cron	option:no_agent	True = no LLM: the scheduler runs `script` (required) on schedule and delivers its stdout verbatim; empty stdout sends nothing (watchdog pattern)	tools/cronjob_tools.py:1242
+cron	option:paused	Create only: persist disabled atomically	tools/cronjob_tools.py:1181
+cron	option:paused_reason	Create only: auditable reason; requires paused=true.	tools/cronjob_tools.py:1182
+cron	option:pinned	For create/update	tools/cronjob_tools.py:1191
+cron	option:prompt	For create/update: the full self-contained prompt (when it runs goes in 'schedule'; data windows like 'since yesterday' stay here; paired with any skills as the task instruction)	tools/cronjob_tools.py:1195
+cron	option:repeat	Optional repeat count	tools/cronjob_tools.py:1208
+cron	option:schedule	REQUIRED for create	tools/cronjob_tools.py:1199
+cron	option:script	Optional script run each tick; stdout is injected into the agent's prompt as context (with no_agent=True the script IS the job)	tools/cronjob_tools.py:1234
+cron	option:skills	Optional ordered skill names loaded before the cron prompt	tools/cronjob_tools.py:1220
+cron	option:timezone	Optional IANA zone (e.g	tools/cronjob_tools.py:1265
+cron	option:workdir	Optional absolute existing path to run the job from: injects that directory's AGENTS.md/context files and anchors terminal/file tools there	tools/cronjob_tools.py:1261
+cron	option:wrap_response	Per-job override for the 'Cronjob Response: <name>' header and 'To stop or manage this job...' footer around delivered output	tools/cronjob_tools.py:1229
+cron	schedule:cron	cron schedules (e.g. 'every monday 9am')	cron/jobs.py:788
+cron	schedule:cron:0 9 * * *	schedule '0 9 * * *' (cron)	cron/jobs.py:788
+cron	schedule:cron:every day at 9am	schedule 'every day at 9am' (cron)	cron/jobs.py:788
+cron	schedule:cron:every monday 9am	schedule 'every monday 9am' (cron)	cron/jobs.py:788
+cron	schedule:cron:weekdays at 9am	schedule 'weekdays at 9am' (cron)	cron/jobs.py:788
+cron	schedule:interval	interval schedules (e.g. '30m')	cron/jobs.py:788
+cron	schedule:interval:30m	schedule '30m' (interval)	cron/jobs.py:788
+cron	schedule:interval:every 2h	schedule 'every 2h' (interval)	cron/jobs.py:788
+cron	schedule:interval:every hour	schedule 'every hour' (interval)	cron/jobs.py:788
+cron	schedule:once	once schedules (e.g. 'in 30m')	cron/jobs.py:788
+cron	schedule:once:2026-06-01T09:00:00	schedule '2026-06-01T09:00:00' (once)	cron/jobs.py:788
+cron	schedule:once:in 2h	schedule 'in 2h' (once)	cron/jobs.py:788
+cron	schedule:once:in 30m	schedule 'in 30m' (once)	cron/jobs.py:788
+cron	tool:cancel	cronjob_manage action=cancel	tools/cronjob_tools.py:1058
+cron	tool:create	cronjob_manage action=create	tools/cronjob_tools.py:698
+cron	tool:list	cronjob_manage action=list	tools/cronjob_tools.py:783
+cron	tool:pause	cronjob_manage action=pause	tools/cronjob_tools.py:1075
+cron	tool:remove	cronjob_manage action=remove	tools/cronjob_tools.py:794
+cron	tool:resume	cronjob_manage action=resume	tools/cronjob_tools.py:1076
+cron	tool:run	cronjob_manage action=run	tools/cronjob_tools.py:816
+cron	tool:run_now	cronjob_manage action=run_now	tools/cronjob_tools.py:816
+cron	tool:trigger	cronjob_manage action=trigger	tools/cronjob_tools.py:816
+cron	tool:update	cronjob_manage action=update	tools/cronjob_tools.py:1033

@@ -177,8 +177,10 @@ def test_export_matches_original(seed: int, tmp_path: Path) -> None:
     db_before = (home / "state.db").read_bytes() if (home / "state.db").exists() else None
     home_before = files(home)
     new = run(argv, env, work, new=True)
-    assert {k: v for k, v in files(home).items() if not k.endswith(("-wal", "-shm"))} == home_before, \
-        "new code wrote into the home"
+    # Left out: SQLite's sidecars, and the kernel's copy of the last config.yaml that parsed (`main` keeps it
+    # too on every read of a new content, de2d6a1b93).
+    assert {k: v for k, v in files(home).items() if not k.endswith(("-wal", "-shm"))
+            and not k.startswith("backups/config/config.yaml.good.")} == home_before, "new code wrote into the home"
     new_files = take(out, work)
     if new[2] == 69:  # a form this build does not have says so and writes nothing
         assert new_files == [{}, {}]

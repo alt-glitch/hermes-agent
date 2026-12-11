@@ -14,6 +14,7 @@ from typing import Any
 
 from baseline import requires_baseline, run_baseline
 
+from hermes.core.secret import Secret
 from hermes.gateway import KeyPolicy, session_key
 from hermes.gateway.config import PlatformSettings
 from hermes.gateway.platforms.mattermost import MattermostAdapter
@@ -67,7 +68,7 @@ def test_posts_are_admitted_and_keyed_as_main() -> None:
     for case, want in zip(cases, expected, strict=True):
         settings = PlatformSettings(name="mattermost", extra={"free_response_channels": case["free"]},
                                     secrets={"MATTERMOST_REPLY_MODE": case["mode"]})
-        adapter = MattermostAdapter("http://127.0.0.1:9", "t", proxy=None, settings=settings)
+        adapter = MattermostAdapter("http://127.0.0.1:9", Secret("t"), proxy=None, settings=settings)
         adapter.me = Identity("botuserid", "hermes")
         got = asyncio.run(adapter._posted(case["event"]))
         assert (got is None) == (want is None), (case, want)

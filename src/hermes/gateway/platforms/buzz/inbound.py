@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 CHAT = 9
 KINDS = frozenset({CHAT, 45001, 45003})
@@ -267,9 +267,12 @@ def translate(channel_id: str, channel: Channel, event: dict[str, Any], me: Me, 
     links, text = relay_media(text, policy.relay)
     if links and not text:
         text = "(attachment)"
-    chat = ChatRef("buzz", channel_id, ChatType.DM if dm else ChatType.GROUP, thread_id=root_of(event), name=name)
-    return Seen(Inbound(chat=chat, sender=Sender(pubkey), message_id=event_id, text=text.strip(),
-                        at=float(_int(event.get("created_at"))), reply_to=parent,
+    root = root_of(event)
+    chat = ChatRef("buzz", ids.chat_id(channel_id), ChatType.DM if dm else ChatType.GROUP,
+                   thread_id=ids.thread_id(root) if root is not None else None, name=name)
+    return Seen(Inbound(chat=chat, sender=Sender(ids.user_id(pubkey)), message_id=ids.platform_message_id(event_id),
+                        text=text.strip(), at=float(_int(event.get("created_at"))),
+                        reply_to=ids.platform_message_id(parent) if parent is not None else None,
                         reply_text=quoted[1] if quoted else None, reply_own=own, media=_files(attachments, links)))
 
 

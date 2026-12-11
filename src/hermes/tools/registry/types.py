@@ -16,9 +16,9 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.json import JsonObject
     from hermes.model import Cancel
-    from hermes.tools.questions.types import Asker
-    from hermes.tools.mcp import Hub
     from hermes.tools.knowledge.skills.plugin_skills import PluginSkill
+    from hermes.tools.mcp import Hub
+    from hermes.tools.questions.types import Asker
 
 def _cancel() -> Cancel:
     # The model layer costs ~80 ms to import; a ToolContext is made long after start-up, the module is read at it.

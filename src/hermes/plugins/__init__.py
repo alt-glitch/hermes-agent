@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 # the rest of the host (or the SDK).
 _WHERE = {
     "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
+    "mcp_servers": "bindings.env",
     "Failed": "runtime.call", "CatalogEntry": "installation.catalog", "catalog_entry": "installation.catalog", "Origin": "runtime.discover",
     "has_any": "runtime.discover", "unloaded": "runtime.discover", "previous_api": "runtime.discover",
     "previous_api_notice": "runtime.discover", "FetchError": "installation.fetch", "Source": "installation.fetch", "Entry": "runtime.host",
@@ -52,6 +53,7 @@ __all__ = [
     "enable",
     "has_any",
     "install",
+    "mcp_servers",
     "plugin_toolsets",
     "previous_api",
     "previous_api_notice",
@@ -73,16 +75,17 @@ def __getattr__(name: str) -> Any:
 
 
 if TYPE_CHECKING:
+    from hermes.plugins.bindings.env import mcp_servers
     from hermes.plugins.bindings.prompt import prompt_sections
     from hermes.plugins.bindings.tools import plugin_toolsets, tool_specs
-    from hermes.plugins.runtime.call import Failed
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry
-    from hermes.plugins.runtime.discover import Origin, has_any, previous_api, previous_api_notice, unloaded
     from hermes.plugins.installation.fetch import FetchError, Source
-    from hermes.plugins.runtime.host import Entry, Lists, Plugins, State
-    from hermes.plugins.runtime.load import Phase, Unavailable
     from hermes.plugins.installation.ops import PluginOpError, disable, enable, install, remove, repair, update
     from hermes.plugins.installation.records import CatalogPin, Record
+    from hermes.plugins.runtime.call import Failed
+    from hermes.plugins.runtime.discover import Origin, has_any, previous_api, previous_api_notice, unloaded
+    from hermes.plugins.runtime.host import Entry, Lists, Plugins, State
+    from hermes.plugins.runtime.load import Phase, Unavailable
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["commands", "providers", "signin"]

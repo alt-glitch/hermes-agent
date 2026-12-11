@@ -14,9 +14,9 @@ from typing import Any
 import pytest
 from tests.integration.test_tools_browser_exec import CHROME, _ctx
 
-from hermes.tools.questions.types import ApprovalReply, NoReply, Outcome, Question, Reply, Secret, SecretReply
 from hermes.tools.browser import browser_exec, browser_vault
 from hermes.tools.browser.vault.store import VaultStore, totp
+from hermes.tools.questions.types import ApprovalReply, NoReply, Outcome, Question, Reply, Secret, SecretReply
 from hermes.tools.registry.types import ToolContext
 
 pytestmark = [pytest.mark.platforms("linux"), pytest.mark.skipif(not CHROME.is_file(), reason="no Chromium here")]

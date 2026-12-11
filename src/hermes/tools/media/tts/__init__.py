@@ -13,6 +13,7 @@
 
 from hermes.tools.media.tts.audio import Tool, find_tool, remove
 from hermes.tools.media.tts.command_providers import CommandFailed, render, run_command
+from hermes.tools.media.tts.handler import Spoken, Unspoken, speak, text_to_speech
 from hermes.tools.media.tts.settings import (
     AudioEndpoint,
     EndpointUnavailable,
@@ -26,7 +27,6 @@ from hermes.tools.media.tts.settings import (
     selection,
 )
 from hermes.tools.media.tts.spoken import THINK_TAG_NAMES, spoken_text, strip_reasoning
-from hermes.tools.media.tts.handler import Spoken, Unspoken, speak, text_to_speech
 
 __all__ = [
     "THINK_TAG_NAMES", "AudioEndpoint", "CommandFailed", "EndpointUnavailable", "Spoken", "Tool", "Unspoken",

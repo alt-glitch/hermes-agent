@@ -22,9 +22,9 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools.registry import dispatch
-from hermes.tools.questions.types import ClarifyReply, Question, Reply
 from hermes.tools.mcp import Hub
+from hermes.tools.questions.types import ClarifyReply, Question, Reply
+from hermes.tools.registry import dispatch
 from hermes.tools.registry.surface import ToolSurface, build
 from hermes.tools.registry.types import ConversationState, Status, SurfaceContext, ToolContext
 

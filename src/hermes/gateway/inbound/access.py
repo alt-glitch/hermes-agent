@@ -5,7 +5,8 @@ The order is `main`'s (`gateway/authz_mixin.py:881-950`):
 
 0. A trusted platform (its adapter authenticated the inbound: a signed webhook, a Graph
    notification, an A2A peer; `main` authorized these unconditionally, authz_mixin.py:888-890)
-   is allowed.
+   is allowed as an event source (`Verdict.EVENTS`), not as a person: its text is never a
+   command, a button press or the answer to an approval (the payload's author is not the user).
 1. A group or channel whose chat id is in `<P>_GROUP_ALLOWED_CHATS` (or `group_allowed_chats`) is
    allowed for everyone in it.
 2. No sender id: denied.
@@ -24,7 +25,6 @@ import enum
 import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.config import PlatformSettings
@@ -32,11 +32,12 @@ from hermes.gateway.types import ChatRef, Sender
 
 
 class Verdict(enum.Enum):
-    ALLOW = "allow"
+    ALLOW = "allow"     # a person the lists or pairing allow
+    EVENTS = "events"   # an authenticated event source: admitted as text only
     DENY = "deny"
 
 
-def id_list(value: Any) -> frozenset[str]:
+def id_list(value: object) -> frozenset[str]:
     """A list as users write it: CSV, a YAML list, or a JSON list in a string."""
     if value is None or value is False:
         return frozenset()
@@ -88,7 +89,7 @@ class Access:
 
     def decide(self, chat: ChatRef, sender: Sender) -> Verdict:
         if self.trusted:
-            return Verdict.ALLOW
+            return Verdict.EVENTS
         if not chat.is_dm and chat.chat_id in self.group_chats:
             return Verdict.ALLOW
         if not sender.id:

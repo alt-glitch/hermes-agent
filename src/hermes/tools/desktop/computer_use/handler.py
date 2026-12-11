@@ -22,8 +22,8 @@ from typing import Any
 
 from hermes.core import fs
 from hermes.core.scalars import parse_bool
-from hermes.tools.questions.types import Approval, ApprovalReply, NoReply
 from hermes.tools.desktop.computer_use.cua import Capture, Cua, DriverMissing, Element, Result, parse_keys
+from hermes.tools.questions.types import Approval, ApprovalReply, NoReply
 from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolContext, ToolOutcome
 
 _STATE = "computer_use"

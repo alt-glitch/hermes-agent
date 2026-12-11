@@ -15,7 +15,6 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-
 from hermes.tools.exec.terminal import terminal
 from hermes.tools.files.patch import patch
 from hermes.tools.files.read import read_file

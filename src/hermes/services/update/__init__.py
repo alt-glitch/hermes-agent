@@ -15,11 +15,11 @@ only): the bridge and the net run in a bare interpreter before this tree has an 
 """
 
 from hermes.services.update.bridge import main as bridge_main
-from hermes.services.update.update_check import check
-from hermes.services.update.handoff import hand_off
-from hermes.services.update.safety_net import main as handover_main
-from hermes.services.update.run import EXIT_HELD, Run, update
-from hermes.services.update.target import SourceError
 from hermes.services.update.checkout import Tree
+from hermes.services.update.handoff import hand_off
+from hermes.services.update.run import EXIT_HELD, Run, update
+from hermes.services.update.safety_net import main as handover_main
+from hermes.services.update.target import SourceError
+from hermes.services.update.update_check import check
 
 __all__ = ["EXIT_HELD", "Run", "SourceError", "Tree", "bridge_main", "check", "hand_off", "handover_main", "update"]

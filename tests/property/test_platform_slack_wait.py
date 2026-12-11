@@ -22,6 +22,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms.slack import SlackAdapter
 from hermes.gateway.platforms.slack.api import Api, SlackError
 from hermes.gateway.platforms.slack.inbound import Reader, Workspace
@@ -71,13 +72,13 @@ def test_a_rate_limit_always_waits_a_finite_bounded_time(server: str, header: st
     HEADER["value"] = header
     api = Api(server)
     with pytest.raises(SlackError) as refused:
-        asyncio.run(api.call("chat.postMessage", "xoxb-x", {"channel": "C1", "text": "hi"}))
+        asyncio.run(api.call("chat.postMessage", Secret("xoxb-x"), {"channel": "C1", "text": "hi"}))
     wait = refused.value.retry_after
     assert refused.value.code == "ratelimited" and wait is not None
     assert math.isfinite(wait.seconds) and 0 <= wait.seconds <= 3600
 
-    adapter = SlackAdapter(api, ["xoxb-x"], "xapp-x", Options())
-    adapter.reader = Reader(api, Options(), {"T1": Workspace("T1", "xoxb-x", "UBOT")}, adapter.memory)
+    adapter = SlackAdapter(api, [Secret("xoxb-x")], Secret("xapp-x"), Options())
+    adapter.reader = Reader(api, Options(), {"T1": Workspace("T1", Secret("xoxb-x"), "UBOT")}, adapter.memory)
     sent = asyncio.run(adapter.send(Outbound(ReplyTarget(ChatRef("slack", "C1", ChatType.GROUP, "1.1", "T1")),
                                              "hello")))
     assert sent.outcome.value == "refused" and sent.retry_after == wait and not sent.gone

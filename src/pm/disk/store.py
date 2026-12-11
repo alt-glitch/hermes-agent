@@ -20,7 +20,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from pm.errors import InstallError
+from pm.artifacts.lockfile import Pin
+from pm.artifacts.packages import Package, Unpack
+from pm.artifacts.target import Target
 from pm.disk.fs import (
     Corrupt,
     Missing,
@@ -35,9 +37,7 @@ from pm.disk.fs import (
     tree_digest,
 )
 from pm.disk.lease import Lease, LeaseRecord, acquire
-from pm.artifacts.lockfile import Pin
-from pm.artifacts.packages import Package, Unpack
-from pm.artifacts.target import Target
+from pm.errors import InstallError
 
 if TYPE_CHECKING:
     from pm.artifacts.download import Progress

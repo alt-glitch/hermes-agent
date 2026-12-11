@@ -19,7 +19,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.gateway.types import ChatRef, Sender
+from hermes.gateway.types import ChatRef, Sender, ids
 
 # Platforms whose chat ids are unique only within a workspace, so the key carries the workspace.
 # Discord's guild is left out on purpose: `main` never keyed it and its keys must keep matching.
@@ -115,4 +115,4 @@ def session_key(chat: ChatRef, sender: Sender, policy: KeyPolicy, profile: str) 
 
 def isolates_sender(chat: ChatRef, policy: KeyPolicy) -> bool:
     """Whether the sender's id is part of the conversation's identity."""
-    return address(chat, Sender("-"), policy).participant is not None
+    return address(chat, Sender(ids.user_id("-")), policy).participant is not None

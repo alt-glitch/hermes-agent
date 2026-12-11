@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.agent.images import durable
-from hermes.agent.turn import Limits
 from hermes.agent.memory import Memory
 from hermes.agent.memory import exposed as memory_exposed
 from hermes.agent.prompt.build import Extras
@@ -21,6 +20,7 @@ from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
 from hermes.agent.transcript import RowMeta
+from hermes.agent.turn import Limits
 from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
@@ -62,8 +62,8 @@ if TYPE_CHECKING:
     from hermes.core.json import JsonObject
     from hermes.plugins import Plugins
     from hermes.tools import ToolHooks, ToolSpec
-    from hermes.tools.mcp import Hub
     from hermes.tools.knowledge.skills.plugin_skills import PluginSkill
+    from hermes.tools.mcp import Hub
 
 log = logging.getLogger(__name__)
 
@@ -242,7 +242,7 @@ def _plugin_mcp(setup: Setup) -> dict[str, JsonObject]:
     folder, the secrets it names come from the profile's environment."""
     if setup.plugins is None:
         return {}
-    from hermes.plugins.bindings.env import mcp_servers
+    from hermes.plugins import mcp_servers
 
     out: dict[str, JsonObject] = {}
     for plugin_id, server in mcp_servers(setup.plugins):

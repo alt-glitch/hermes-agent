@@ -19,8 +19,8 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.exec import isolated, policy, unavailable
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.specs.terminal import terminal_available
 from hermes.tools.registry.types import ConversationState, NoProvisioner, SurfaceContext, ToolContext
+from hermes.tools.specs.terminal import terminal_available
 
 pytestmark = pytest.mark.platforms("linux")
 
