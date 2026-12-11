@@ -20,6 +20,7 @@ import { join } from 'node:path'
 import type * as NodePtyModule from 'node-pty'
 import type { IPty } from 'node-pty'
 import type { FromHost, ToHost } from './pty-protocol.ts'
+import { toHost } from './pty-protocol.ts'
 
 type NodePty = typeof NodePtyModule
 
@@ -28,25 +29,27 @@ interface Port {
   listen(handler: (message: ToHost) => void): void
 }
 
-interface ParentPort {
-  postMessage(message: unknown): void
-  on(event: 'message', listener: (event: { data: unknown }) => void): void
+/** A message from main, or nothing for one this host cannot read (it is dropped). */
+const receive = (handler: (message: ToHost) => void, data: unknown): void => {
+  const message = toHost.parse(data)
+  if (message.ok) handler(message.value)
 }
 
 function connect(): Port {
-  const parent = (process as unknown as { parentPort?: ParentPort }).parentPort
-  if (parent !== undefined) {
+  // Electron types it as always there; in a plain Node child (the tests) it is not.
+  const parent: Electron.ParentPort | null | undefined = process.parentPort
+  if (parent !== undefined && parent !== null) {
     return {
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Electron's parentPort, not a window
       post: message => parent.postMessage(message),
-      listen: handler => parent.on('message', event => handler(event.data as ToHost)),
+      listen: handler => parent.on('message', event => receive(handler, event.data)),
     }
   }
   // A plain Node child: losing the parent is the same as being told to stop.
   process.once('disconnect', () => stopAll())
   return {
     post: message => void process.send?.(message),
-    listen: handler => process.on('message', message => handler(message as ToHost)),
+    listen: handler => process.on('message', (message: unknown) => receive(handler, message)),
   }
 }
 
@@ -68,6 +71,7 @@ let pty: NodePty | null = null
 
 function load(): NodePty {
   const folder = process.argv[2] ?? join(__dirname, 'native', 'node-pty')
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: `require` returns `any`; this is node-pty's own folder, whose types are imported above.
   pty ??= createRequire(join(folder, 'package.json'))(folder) as NodePty
   return pty
 }

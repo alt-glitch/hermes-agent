@@ -322,9 +322,9 @@ class Processes:
         if not suppressed:
             proc.watch_strikes = 0
         proc.watch_last, proc.watch_hits = now, proc.watch_hits + 1
-        text = (f"[IMPORTANT: Background process {proc.id} matched watch pattern \"{pattern}\".\n"
+        text = (f"Background process {proc.id} matched watch pattern \"{pattern}\".\n"
                 f"Command: {command}\nMatched output:\n{output}"
-                + (f"\n({suppressed} earlier matches were suppressed by rate limit)" if suppressed else "") + "]")
+                + (f"\n({suppressed} earlier matches were suppressed by rate limit)" if suppressed else ""))
         self._post(Notice("watch_match", proc.id, text, f"Background Process Output: {short(command)}",
                           {"type": "watch_match", "session_id": proc.id, "pattern": pattern, "output": output,
                            "suppressed": suppressed}))
@@ -335,7 +335,7 @@ class Processes:
         proc.watch_off, proc.notify = True, True
         message = (f"Watch patterns disabled for process {proc.id} — {why}Falling back to notify_on_complete "
                    "semantics; you'll get exactly one notification when the process exits.")
-        self._post(Notice("watch_disabled", proc.id, f"[IMPORTANT: {message}]", message,
+        self._post(Notice("watch_disabled", proc.id, message, message,
                           {"type": "watch_disabled", "session_id": proc.id, "message": message}))
 
     def _beat(self, proc: Proc) -> None:
@@ -353,10 +353,10 @@ class Processes:
         proc.beat_total, proc.beat_seq = total, proc.beat_seq + 1
         shown, omitted = seen[-2000:], max(0, len(seen) - 2000)
         elapsed, command = time.time() - proc.started, self.redact_command(proc.launch.command)
-        body = (f"[Background process {proc.id} heartbeat #{proc.beat_seq} — still running after {age(elapsed)} "
+        body = (f"Background process {proc.id} heartbeat #{proc.beat_seq} — still running after {age(elapsed)} "
                 f"(next in {interval}s when there is new output; you will also be told when it exits).\n"
                 f"Command: {command}\nOutput since last heartbeat:\n"
-                + (f"...({omitted} earlier characters omitted)\n" if omitted else "") + f"{shown}]")
+                + (f"...({omitted} earlier characters omitted)\n" if omitted else "") + shown)
         self._post(Notice("heartbeat", proc.id, body, f"Background Process Output after {age(elapsed)}: "
                           f"{short(command)}", {"type": "heartbeat", "session_id": proc.id, "seq": proc.beat_seq,
                                                 "interval": interval, "elapsed": elapsed, "output": shown,
@@ -468,8 +468,8 @@ def completion_notice(proc: Proc, outcome: Outcome, text_seen: str, command: str
     sig = ", SIGTERM" if outcome.exit_code in (-15, 143) else ""
     shown = (f"...(first {cut} characters cut — process_manage(action=\"log\", session_id=\"{proc.id}\") has the "
              f"full output)\n{output}") if cut else output
-    text = (f"[IMPORTANT: Background process {proc.id} {status} (exit code {outcome.exit_code}{sig}).\n"
-            f"Command: {command}\nOutput:\n{shown}]")
+    text = (f"Background process {proc.id} {status} (exit code {outcome.exit_code}{sig}).\n"
+            f"Command: {command}\nOutput:\n{shown}")
     word = ("Terminated" if outcome.reason is Reason.KILLED else "Lost" if outcome.reason is Reason.LOST
             else "Finished" if outcome.exit_code == 0 else "Failed")
     detail = f" (exit {outcome.exit_code})" if outcome.reason is Reason.EXITED and outcome.exit_code != 0 else ""

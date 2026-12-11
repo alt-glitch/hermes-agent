@@ -90,7 +90,8 @@ function bottomZone(app: App, cols: number, now: number): Zone {
   const lines: Line[] = []
   const rule = statusRule(theme, statusFacts(app, now), cols, app.launch.userHome)
   if (prompt?.kind === 'approval' && ui !== null) {
-    lines.push(...approvalCard(theme, { prompt, selected: ui.selected }, cols - 2), rule)
+    // main keeps a blank row above the card and the composer's three rows under it.
+    lines.push([], ...approvalCard(theme, { prompt, selected: ui.selected }, cols - 2), [], [], [], rule)
     return { lines, cursor: null, composerAt: lines.length }
   }
   if (prompt?.kind === 'clarify' && ui !== null) {

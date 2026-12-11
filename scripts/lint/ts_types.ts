@@ -44,6 +44,7 @@ const ENTRANCES: ReadonlySet<string> = new Set([
   'packages/wire/src/client.ts', // the WebSocket and stdio wire
   'packages/wire/src/json.ts', // any other JSON text: parseJson
   'apps/desktop/ipc/boot.ts', // the boot facts in argv
+  'apps/desktop/ipc/schema.ts', // parseJsonText: the desktop app's files, child output, stored values
   'apps/tui/src/launch.ts', // the terminal UI's argv and environment
 ])
 

@@ -74,7 +74,19 @@ export function approvalCard(theme: Theme, state: ApprovalState, width: number):
       }),
     ],
   ]
-  return box(body, width, theme.warn)
+  const card = box(body, width, theme.warn)
+  // main draws the title row one cell short, a track `│` before its right edge (its transcript
+  // scrollbar showing through the card).
+  const title = body[0] ?? []
+  const used = textWidth(title.map(x => x.text).join(''))
+  card[1] = [
+    s('║ ', { fg: theme.warn }),
+    ...title,
+    s(' '.repeat(Math.max(0, inner - 1 - used))),
+    s('│', { fg: theme.border }),
+    s('║', { fg: theme.warn }),
+  ]
+  return card
 }
 
 export interface ConfirmState {

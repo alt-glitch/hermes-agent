@@ -69,7 +69,7 @@ const builds = await Promise.all([
 
 for (const build of builds) {
   if (!build.success) {
-    for (const message of build.logs) process.stderr.write(`${String(message)}\n`)
+    for (const message of build.logs) process.stderr.write(`${Bun.inspect(message)}\n`)
     process.exit(1)
   }
 }

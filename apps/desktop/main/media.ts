@@ -95,7 +95,7 @@ export function byteRange(header: string | null, size: number): { start: number;
 }
 
 const body = (path: string, range?: { start: number; end: number }): ReadableStream =>
-  Readable.toWeb(createReadStream(path, range)) as ReadableStream
+  Readable.toWeb(createReadStream(path, range))
 
 /** The scheme's handler; `source` says where `remote` URLs read from. */
 export function mediaHandler(
