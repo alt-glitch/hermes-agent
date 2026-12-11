@@ -42,6 +42,25 @@ teams = [
 google-chat = [
   "cryptography==50.0.2",
 ]
+# The speech engines, each imported only by the call that uses it, at main's pins and platform gates.
+# Edge TTS: the free default voice (a websocket client to Microsoft's service).
+edge-tts = ["edge-tts==7.3.1"]
+# NeuTTS caps Python below 3.14 upstream, so on this interpreter the extra is empty (main's marker).
+neutts = ["neutts[all]==1.4.1; python_version < '3.14'"]
+kittentts = [
+  "kittentts @ https://github.com/KittenML/KittenTTS/releases/download/0.8.1/kittentts-0.8.1-py3-none-any.whl ; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin') and sys_platform != 'android'",
+  # PyPI's misaki 0.9.4 caps Python below 3.13; main's fork is the same code with the cap at <3.15.
+  "misaki[en] @ git+https://github.com/NousResearch/misaki.git@f03fd2be7346952a83d3d4845c217fc7667f322d ; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin') and sys_platform != 'android'",
+  "soundfile==0.14.0; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin') and sys_platform != 'android'",
+]
+piper = [
+  "piper-tts==1.8.0; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or sys_platform != 'darwin') and sys_platform != 'android'",
+]
+# Local transcription. PyAV 19 breaks faster-whisper 1.2.1 (main #135245), so av stays at 18.1.0.
+stt-whisper = [
+  "faster-whisper==1.2.1; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or platform_system != 'Darwin') and sys_platform != 'android'",
+  "av==18.1.0; (platform_machine != 'ARM64' or sys_platform != 'win32') and (platform_machine != 'x86_64' or platform_system != 'Darwin') and sys_platform != 'android'",
+]
 
 [project.scripts]
 hermes = "hermes.cli.entry:main"
@@ -76,7 +95,12 @@ pm = ["lock.json", "artifact-mirror.json"]
 default-groups = []
 # browser-harness 0.1.13 pins pillow==12.3.0, below the release that fixes GHSA-8g5g-8vmr-9782
 # and the rest of the 13.0.0 advisory set; the image calls it makes did not change in 13.
-override-dependencies = ["pillow==13.0.0"]
+override-dependencies = [
+  "pillow==13.0.0",
+  # misaki[en] (the kittentts extra) lists spacy-curated-transformers, whose release that fits spacy 3.8
+  # caps Python below 3.14; only transformer spaCy models import it and KittenTTS builds none (main's override).
+  "spacy-curated-transformers; sys_platform == 'never'",
+]
 environments = ["python_version >= '3.14'"]
 # A dependency must be at least 3 days old when it is locked, so a malicious
 # release has time to be caught. certifi is exempt: a release that distrusts a
