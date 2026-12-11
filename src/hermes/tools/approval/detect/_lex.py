@@ -32,6 +32,7 @@ _ANSI_RE = lazy(r"\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|u([0-9A-Fa-f]{1,4})|U([0
                       re.DOTALL)
 _ANSI_NAMED = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
                "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+_LITERAL_HOME_RE = lazy(r"\$\{?(?:HERMES_HOME|hermes_home|HOME|home)\}?(?![A-Za-z0-9_])")
 _SEQ_RE = lazy(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])")
 
 
@@ -92,6 +93,7 @@ class Cmd:
     line_start: bool = False
     data: bool = False
     unterminated: bool = False
+    piped: bool = False        # a `|` comes before it, even with no command on its left
 
     @property
     def text(self) -> str:
@@ -160,6 +162,7 @@ class _Parser:
         self.pending: list[Heredoc] = []
         self.line_start = True
         self.pipe_from: Cmd | None = None
+        self.piped = False
         self.braces: list[Func | None] = []
         self.unterminated = False
 
@@ -215,6 +218,7 @@ class _Parser:
         if cmds and not cmds[-1].sep:
             cmds[-1].sep = op
         self.pipe_from = cmds[-1] if op in ("|", "|&") and cmds else None
+        self.piped = op in ("|", "|&")
         self.line_start = False
 
     def newline(self) -> None:
@@ -287,6 +291,7 @@ class _Parser:
         cmd = Cmd(self.script, start, line_start=self.line_start, data=data)
         if not data:
             cmd.prev, self.pipe_from = self.pipe_from, None
+            cmd.piped, self.piped = self.piped, False
         self.line_start = False
         return cmd
 
@@ -793,6 +798,8 @@ class _Parser:
         out: list[Word] = []
         for v in values:
             v = v.replace(_OPEN, "{").replace(_COMMA, ",").replace(_CLOSE, "}")
+            if "$" in v:  # `main` reads a literal '$HOME/.ssh' as the home it names
+                v = _LITERAL_HOME_RE.sub(lambda m: "~/.hermes" if "hermes" in m.group(0).lower() else "~", v)
             parts = [x for x in v.split(_SPLIT) if x] if _SPLIT in v else [v]
             for part in parts:
                 out.append(Word(raw, part, p.dynamic, p.quoted, p.glob, braced or len(parts) > 1,

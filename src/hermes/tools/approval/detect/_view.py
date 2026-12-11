@@ -17,11 +17,13 @@ from dataclasses import dataclass, field
 from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect._launch import (
     LAUNCHERS,
+    READ_TOOLS,
     bash_payload,
     cmd_payload,
     env_split,
     peel,
     powershell_payload,
+    read_tool_payload,
     su_code,
     tmux_code,
 )
@@ -130,6 +132,8 @@ def names_of(word: Word) -> tuple[frozenset[str], bool]:
     if word.dynamic and _DYNAMIC_RE.search(value):
         return frozenset(), True
     names = {value.rstrip("/").rsplit("/", 1)[-1].lower()}
+    if "," in value:  # PowerShell: `Clear-Disk,D:\x` runs Clear-Disk on an array
+        names.add(value.split(",", 1)[0].rsplit("/", 1)[-1].lower())
     if "\\" in word.raw:
         plain = word.raw.replace('"', "").replace("'", "")
         names.add(plain.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower())
@@ -217,8 +221,8 @@ class _Walker:
             for r in cmd.redirs:
                 doc = r.heredoc
                 if doc is not None and id(doc) not in self.code_docs and doc.body.strip():
-                    self.current = ""
-                    self.code(doc.body, cmd, depth, tier, inert or self.inert_body(cmd, doc.quoted))
+                    self.current = ""  # an unterminated body is never trusted to be data, as in `main`
+                    self.code(doc.body, cmd, depth, tier, inert or (doc.terminated and self.inert_body(cmd, doc.quoted)))
         for child in script.nested:
             self.script(child, depth, tier, inert)
 
@@ -275,8 +279,12 @@ class _Walker:
             split = env_split(peeled.code)
             self.view.env_strings.append(peeled.code)
             if split is not None:  # `env -S 'a b' c` runs as `env a b c`
-                return [Word("env", "env"), *(Word(w, w, dynamic=d, quoted=True) for w, d in split),
-                        *argv[peeled.rest:]]
+                words = [Word(w, w, dynamic=d, quoted=True) for w, d in split]
+                st = Stream([], [], [], 1, inert)
+                for w in words:
+                    _emit(st, w, False)
+                self.view.streams.append(st)
+                return [Word("env", "env"), *words, *argv[peeled.rest:]]
             self.code(" ".join([peeled.code, *values[peeled.rest:]]), cmd, depth, 1, inert)
             return None
         self.code(peeled.code, cmd, depth, 1, inert)
@@ -305,6 +313,8 @@ class _Walker:
             self.find_exec(cmd, argv, depth, inert)
         elif not names.isdisjoint(POWERSHELLS):
             code, encoded = powershell_payload(values)
+            if code is None and "-" in values[1:]:  # `pwsh -` reads its script from stdin
+                code = self.stdin(cmd)
             self.code(_utf16_b64(code) if encoded else code, cmd, depth, 1, inert)
         elif names & {"cmd", "cmd.exe"}:
             self.code(cmd_payload(values), cmd, depth, 1, inert)
@@ -313,6 +323,9 @@ class _Walker:
             self.code(" ".join(rest), cmd, depth, 1, inert)
         elif "tmux" in names:
             self.code(tmux_code(values), cmd, depth, 1, inert)
+        elif (tool := next((t for t in READ_TOOLS if t in names), None)) is not None:
+            found = read_tool_payload(tool, values[1:])  # `man -P CMD`, `rg --pre CMD`: run as code
+            self.code(found[1] if found else None, cmd, depth, 1, inert)
 
     def shell(self, cmd: Cmd, argv: list[Word], values: list[str], depth: int, inert: bool) -> None:
         found, idx = bash_payload(values)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 
 class Lazy:
@@ -36,7 +36,7 @@ class Lazy:
     def finditer(self, s: str) -> Iterator[re.Match[str]]:
         return self.rx.finditer(s)
 
-    def sub(self, repl: str, s: str) -> str:
+    def sub(self, repl: str | Callable[[re.Match[str]], str], s: str) -> str:
         return self.rx.sub(repl, s)
 
 

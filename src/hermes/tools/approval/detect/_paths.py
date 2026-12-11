@@ -129,11 +129,9 @@ def hermes_store_root(p: str) -> bool:
 
 
 def root_collapse(p: str) -> bool:
-    """`/`, `//`, `/.`, `/./..`, `/*`: a path whose every component is empty, `.` or `..`."""
-    if not p.startswith("/"):
-        return False
-    *head, last = p.split("/")
-    return all(c in ("", ".", "..") for c in head) and re.fullmatch(r"(?:\.\.?)?\**", last) is not None
+    """`/`, `//`, `/.`, `/./..`, `/*`: nothing but slashes, dots and globs after the root (as in
+    `main`, a run of dots fails closed)."""
+    return p.startswith("/") and not p.strip("/.*")
 
 
 def drive_root(p: str) -> bool:
@@ -146,18 +144,15 @@ def drive_root(p: str) -> bool:
 
 def system_dir(p: str) -> bool:
     """A protected system root (`/etc`, `/usr/`, `/var/*`, `/etc/../`) or the root itself."""
-    m = re.match(r"/+(" + "|".join(SYSTEM_DIRS) + r")(?=/|$)", p)
+    m = re.match(r"/+(" + "|".join(SYSTEM_DIRS) + r")(?=[/*.]|$)", p)
     if m is None:
         return False
     rest = p[m.end():]
-    if not rest:
-        return True
-    *head, last = rest.split("/")
-    return all(c in ("", ".", "..") for c in head) and last in ("", "*", ".", "..")
+    return not rest.strip("/.*")
 
 
 def home_dir(p: str) -> bool:
-    return p in ("~", "~/", "~/*", "~/.", "~/./")
+    return p.startswith("~") and not p[1:].strip("/.*")
 
 
 def raw_device(p: str) -> bool:

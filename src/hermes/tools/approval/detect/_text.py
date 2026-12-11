@@ -293,14 +293,29 @@ def openssl_to_shell(view: View) -> Hit | None:
     return in_streams(view, "openssl", test)
 
 
+def _glued(tok: str, name: str) -> str:
+    """What follows `name` inside its own token (`main` reads `tee/etc/x` as tee and a target)."""
+    t = tok.lower()
+    k = t.find(name)
+    while k >= 0 and not has(t[k:k + len(name)] + " ", name):
+        k = t.find(name, k + 1)
+    return t[k + len(name):] if k >= 0 and has(t, name) else ""
+
+
 def tee_sensitive(view: View) -> Hit | None:
-    return in_streams(view, "tee", lambda st, i: has(st.toks[i], "tee") and _later(
-        st, i, lambda t: _contains(t, paths.sensitive_target), "all"))
+    def target(t: str) -> bool:
+        return _contains(t, paths.sensitive_target)
+
+    return in_streams(view, "tee", lambda st, i: has(st.toks[i], "tee") and (
+        target(_glued(st.toks[i], "tee")) or _later(st, i, target, "all")))
 
 
 def tee_project(view: View) -> Hit | None:
-    return in_streams(view, "tee", lambda st, i: has(st.toks[i], "tee") and _later(
-        st, i, lambda t: re.search(r"(?:\.env(?:\.[^/\s\"'`]+)?|config\.yaml)$", _trim(t)) is not None, "all"))
+    def target(t: str) -> bool:
+        return re.search(r"(?:\.env(?:\.[^/\s\"'`]+)?|config\.yaml)$", _trim(t.strip("\"'"))) is not None
+
+    return in_streams(view, "tee", lambda st, i: has(st.toks[i], "tee") and (
+        target(_glued(st.toks[i], "tee")) or _later(st, i, target, "all")))
 
 
 def _contains(tok: str, test: object) -> bool:
@@ -318,7 +333,7 @@ def find_exec_rm(view: View) -> Hit | None:
     def test(st: Stream, i: int) -> bool:
         if not has(st.toks[i], "find"):
             return False
-        for j in after(st, i, "all"):
+        for j in (i, *after(st, i, "all")):
             t = st.toks[j]
             if (t.endswith("-exec") or t.endswith("-execdir")) and _next_is(
                     st, j, lambda u: re.match(r"(?:/\S*/)?rm(?![a-z0-9_])", u.lower()) is not None):
@@ -329,8 +344,11 @@ def find_exec_rm(view: View) -> Hit | None:
 
 
 def find_delete(view: View) -> Hit | None:
-    return in_streams(view, "find", lambda st, i: has(st.toks[i], "find") and _later(
-        st, i, lambda t: re.search(r"-delete(?![a-z0-9_])", t) is not None, "all"))
+    def delete(t: str) -> bool:
+        return re.search(r"-delete(?![a-z0-9_])", t) is not None
+
+    return in_streams(view, "find", lambda st, i: has(st.toks[i], "find") and (
+        delete(_glued(st.toks[i], "find")) or _later(st, i, delete, "all")))
 
 
 def pipe_tokens(st: Stream, j: int) -> int | None:

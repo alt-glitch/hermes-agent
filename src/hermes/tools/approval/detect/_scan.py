@@ -28,6 +28,8 @@ _MAX_CHARS, _MAX_SEPARATOR_FREE, _MAX_SEGMENTS = 128_000, 4_096, 25_000
 _ANSI_RE = lazy(r"\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[PX^_][^\x1b]*\x1b\\"
                 r"|[\x20-\x2f]+[\x30-\x7e]|[\x30-\x7e])|\x9b[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]"
                 r"|\x9d[^\x07\x9c\x9d]*(?:\x07|\x9c)|[\x80-\x9f]")
+_WINDOWS_RE = lazy("[A-Za-z]:\\\\|\\\\\\\\|[\u2028\u2029\x85]")
+_WINDOWS_LINES = str.maketrans({"\u2028": "\n", "\u2029": "\n", "\x85": "\n"})
 _CONTINUATION_RE = lazy(r"\\\r?\n")
 _EXPANSION_RE = lazy(r"\$\{[A-Za-z_]\w*\}")
 _ENV_EXPANSION_RE = lazy(r"(?:''|\"\")?\$\{[A-Za-z_]\w*\}(?:''|\"\")?")
@@ -80,11 +82,14 @@ def scan(command: str, *, protected: tuple[str | tuple[str, str], ...] = (), con
     snippet = command[:200]
     if _over_limits(command):
         return Scan((Finding(PARSER_LIMIT, True, False, snippet), Finding(PARSER_LIMIT, False, False, snippet)), False)
-    view = _view(command, context)
-    if view.limits.over:
+    views = [_view(command, context)]
+    if _WINDOWS_RE.search(command):
+        views.append(_view(command, context, windows=True))
+    if any(v.limits.over for v in views):
         return Scan((Finding(PARSER_LIMIT, True, False, snippet), Finding(PARSER_LIMIT, False, False, snippet)), False)
-    hard = _hardline(view, protected, context)
-    soft = _dangerous(view, context)
+    view = views[0]
+    hard = [f for v in views for f in _hardline(v, protected, context)]
+    soft = [f for v in views for f in _dangerous(v, context)]
     incomplete = _prompt_expansion(command)
     if incomplete and not soft:
         soft.append(Finding(SCAN_INCOMPLETE, False, False, snippet))
@@ -166,9 +171,15 @@ def _over_limits(command: str) -> bool:
     return sum(command.count(c) for c in ";&|\n") >= _MAX_SEGMENTS
 
 
-def _view(command: str, context: Context) -> View:
+def _view(command: str, context: Context, windows: bool = False) -> View:
+    """The command as bash reads it, or (`windows`) as cmd and PowerShell read it: a backslash
+    separates path parts and U+2028, U+2029 and NEL end lines."""
+    if windows:
+        command = command.translate(_WINDOWS_LINES)
     text = unicodedata.normalize("NFKC", _ANSI_RE.sub("", command).replace("\x00", ""))
-    text = _fold_homes(text, context)
+    text = _fold_homes(text.replace("\\\r\n", "\\\n"), context)  # `main` joins `\<CR><LF>` too
+    if windows:
+        text = text.replace("\\", "/")
     view = build(text, Limits(budget=8 * len(text) + 4096))
     view.raw = command
     return view

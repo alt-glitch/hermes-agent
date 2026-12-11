@@ -3,6 +3,7 @@ own lifecycle and stores, containers, git, sudo and package managers."""
 
 from __future__ import annotations
 
+import fnmatch
 import re
 
 from hermes.tools.approval.detect._rx import lazy
@@ -260,14 +261,20 @@ def credential_upload(view: View) -> Hit | None:
         return False
 
     def dynamic(ex: Exec) -> bool:
-        return ex.dynamic and any(_upload_value_args(ex.args, k) for k in range(len(ex.args)))
+        return any(_upload_value_args(ex.args, k) for k in range(len(ex.args)))
 
     hits = [in_streams(view, f, test) for f in ("curl", "wget")]
     best = next((h for h in hits if h), None)
-    for ex in view.unknown():
-        if not ex.inert and dynamic(ex):
+    for ex in view.execs:
+        if not ex.inert and (ex.dynamic or _glob_fetch(ex)) and dynamic(ex):
             best = first(best, (ex.tier, ex.cmd.text))
     return best
+
+
+def _glob_fetch(ex: Exec) -> bool:
+    """`/usr/bin/cur[l]`, `wge*`: a glob the shell may expand to curl or wget."""
+    return any(c in n for n in ex.names for c in "*?[") and any(
+        fnmatch.fnmatchcase(tool, n) for n in ex.names for tool in ("curl", "wget", "curl.exe", "wget.exe"))
 
 
 def _upload_value(st: Stream, j: int) -> bool:

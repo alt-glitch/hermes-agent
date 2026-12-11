@@ -22,27 +22,21 @@ _HERMES_VALUED = frozenset({"--profile", "-p", "--config", "--model", "-m", "--p
                             "--in", "--cpu-profile"})
 
 
-def _flag_run(st: Stream, i: int) -> list[int]:
-    """Indexes after `i` of `main`'s global-flag run: each flag may take one non-flag value."""
-    out: list[int] = []
+def _after_flags(st: Stream, i: int, test: Callable[[Stream, int], bool]) -> bool:
+    """Some word after token `i` and a run of `main`'s global flags (each may take one non-flag
+    value) passes `test(stream, index)`."""
     j = nxt(st, i)
     while j is not None:
-        out.append(j)
-        if not st.toks[j].startswith("-"):
-            return out
-        j = nxt(st, j)
-    return out
-
-
-def _after_flags(st: Stream, i: int, test: object) -> bool:
-    """Some token reachable past a global-flag run passes `test(stream, index)`."""
-    run = _flag_run(st, i)
-    for k, j in enumerate(run):
-        prev_flag = k > 0 and st.toks[run[k - 1]].startswith("-")
-        if (k == 0 or prev_flag or st.toks[run[k - 1]].startswith("-")) and callable(test) and test(st, j):
+        if test(st, j):
             return True
-        if not st.toks[j].startswith("-") and not prev_flag:
+        if not st.toks[j].startswith("-") or st.toks[j] == "-":
             return False
+        k = nxt(st, j)
+        if k is not None and not st.toks[k].startswith("-"):
+            if test(st, k):
+                return True
+            k = nxt(st, k)
+        j = k
     return False
 
 
@@ -76,7 +70,7 @@ def _valued(st: Stream, j: int, *flags: str) -> bool:
     for f in flags:
         if t.startswith(f + "=") and len(t) > len(f) + 1:
             return True
-        if t == f and nxt(st, j) is not None:
+        if t in (f, f + "=") and nxt(st, j) is not None:
             return True
     return False
 
@@ -307,7 +301,7 @@ def _inplace(view: View, prog: tuple[str, ...], flag: object, target: object) ->
 
 
 def _sed_i(t: str) -> bool:
-    return t.startswith("-") and not t.startswith("--") and "i" in t[1:].lower()
+    return t.startswith("-") and "i" in t[1:].lower()
 
 
 def _sed_long(t: str) -> bool:
@@ -379,7 +373,12 @@ def _git_tail(toks: list[str]) -> tuple[str, list[str]] | None:
             j += 2
         else:
             j += 1
-    return (toks[j].lower(), toks[j + 1:]) if j < n else None
+    if j >= n:
+        return None
+    sub, rest = toks[j].lower(), toks[j + 1:]
+    if (m := re.fullmatch(r"(push|reset|clean|branch)(-.+)", sub)) is not None:
+        return m.group(1), [m.group(2), *rest]  # `main` reads `branch-d-f` as branch then its flags
+    return sub, rest
 
 
 def _git(view: View, sub: str, test: Callable[[list[str]], bool]) -> Hit | None:
@@ -437,22 +436,17 @@ def git_branch_d(view: View) -> Hit | None:
 
 
 def _branch_flags(args: list[str], first_rx: str, then_rx: str) -> bool:
-    seen = False
-    for t in args:
-        if seen and re.match(then_rx, t, re.I):
-            return True
-        seen = seen or re.match(first_rx, t, re.I) is not None
-    return False
+    return re.search(first_rx + ".*?" + then_rx, " ".join(args), re.I) is not None
 
 
 def git_branch_long(view: View) -> Hit | None:
     return _git(view, "branch", lambda a: _branch_flags(
-        a, r"(?:-d|--delete)(?![a-z0-9_])", r"(?:-f|--force)(?![a-z0-9_])"))
+        a, r"(?:-d|--delete)\b", r"(?:-f|--force)\b"))
 
 
 def git_branch_force_first(view: View) -> Hit | None:
     return _git(view, "branch", lambda a: _branch_flags(
-        a, r"(?:-f|--force)(?![a-z0-9_])", r"(?:-d|--delete)(?![a-z0-9_])"))
+        a, r"(?:-f|--force)\b", r"(?:-d|--delete)\b"))
 
 
 def hermes_config_set(view: View) -> Hit | None:
@@ -480,7 +474,8 @@ def hermes_config_set(view: View) -> Hit | None:
             m += 2 if rest[m] in ("-p", "--profile") else 1
         return m < len(rest) and key.match(rest[m].lstrip("\"'")) is not None
 
-    names = ("hermes", "hermes.exe", "ai.hermes", *(f"python{v}" for v in ("", "3", "3.11", "3.12", "3.13", "3.14")))
+    names = ("hermes", "hermes.exe", "ai.hermes", *(f"python{v}{x}" for v in ("", "3", "3.11", "3.12", "3.13", "3.14")
+                                                     for x in ("", ".exe")))
     return in_execs(view, names, test)
 
 

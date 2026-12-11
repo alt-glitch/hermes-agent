@@ -38,8 +38,8 @@ LAUNCHERS: dict[str, Launcher] = {
     "sudo": Launcher("ughpCDRTUrtac", _f("--user", "--group", "--host", "--prompt", "--chdir", "--auth-type",
                                           "--login-class", "--role", "--type", "--chroot", "--command-timeout",
                                           "--other-user", "--close-from"),
-                     _f("-l", "--list", "-v", "--validate", "-K", "--remove-timestamp", "-V", "--version", "-e",
-                        "--edit"), assigns=True),
+                     _f("-l", "--list", "-v", "--validate", "-K", "--remove-timestamp", "-V", "--version"),
+                     assigns=True),
     "doas": Launcher("uC", queries=_f("-C")),
     "pkexec": Launcher(long_values=_f("--user")),
     "run0": Launcher("uDgM", _f("--user", "--group", "--chdir", "--machine", "--unit", "--property",
@@ -360,6 +360,60 @@ def cmd_payload(values: list[str]) -> str | None:
         if not low.startswith("/"):
             return None
     return None
+
+
+READ_TOOLS = {"sort": {"--compress-program"}, "rg": {"--pre", "--hostname-bin"}, "ag": {"--pager"},
+               "man": {"--pager", "--html", "-P", "-H"}}
+_READ_LONG_WITH_ARG = {
+    "rg": {"--after-context", "--before-context", "--color", "--colors", "--context", "--context-separator",
+           "--dfa-size-limit", "--encoding", "--engine", "--field-context-separator", "--field-match-separator",
+           "--file", "--generate", "--glob", "--hostname-bin", "--hyperlink-format", "--iglob", "--ignore-file",
+           "--max-columns", "--max-count", "--max-depth", "--max-filesize", "--path-separator", "--pre",
+           "--pre-glob", "--regex-size-limit", "--regexp", "--replace", "--sort", "--sortr", "--threads", "--type",
+           "--type-add", "--type-clear", "--type-not"},
+    "sort": {"--batch-size", "--buffer-size", "--compress-program", "--field-separator", "--files0-from", "--key",
+             "--output", "--parallel", "--random-source", "--sort", "--temporary-directory"},
+    "man": {"--config-file", "--encoding", "--extension", "--locale", "--manpath", "--pager", "--preprocessor",
+            "--prompt", "--recode", "--sections", "--systems"},
+    "ag": {"--ackmate-dir-filter", "--color-line-number", "--color-match", "--color-path", "--depth",
+           "--filename-pattern", "--file-search-regex", "--ignore", "--ignore-dir", "--max-count", "--pager",
+           "--path-to-ignore", "--width", "--workers"}}
+_READ_SHORT_WITH_ARG = {"rg": "efEmjgdtTABCMr", "sort": "koStT", "man": "CRLmMSserEPp", "ag": "gGmpW"}
+
+def read_tool_payload(tool: str, args: list[str]) -> tuple[str, str] | None:
+    """The option of rg/sort/ag/man that names a program to run, and that program."""
+    flags = READ_TOOLS[tool]
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == "--":
+            return None
+        opt, eq, payload = tok.partition("=")
+        matched = opt if opt in flags else None
+        if tool == "man" and tok.startswith(("-P", "-H")) and len(tok) > 2:
+            matched, payload, eq = tok[:2], tok[2:], "="
+        if matched:
+            value = payload if eq else (args[i + 1] if i + 1 < len(args) else "")
+            if value:
+                return matched, value
+            i += 1
+        elif opt in _READ_LONG_WITH_ARG[tool] and not eq:
+            i += 2
+        elif tok.startswith("-") and not tok.startswith("--") and len(tok) > 1:
+            owner = next((k for k, c in enumerate(tok[1:], start=1) if c in _READ_SHORT_WITH_ARG[tool]), None)
+            i += 2 if owner == len(tok) - 1 else 1
+        else:
+            i += 1
+    return None
+
+
+def ssh_remote(argv_raw: list[str]) -> str | None:
+    """The command line an `ssh [options] host command...` runs on the remote host, as written."""
+    i = 1
+    while i < len(argv_raw) and argv_raw[i].startswith("-"):
+        opt = argv_raw[i]
+        i += 2 if len(opt) == 2 and opt[1] in "BbcDEeFIiJLlmOoPpQRSWw" else 1
+    return " ".join(argv_raw[i + 1:]) or None
 
 
 def tmux_code(values: list[str]) -> str | None:

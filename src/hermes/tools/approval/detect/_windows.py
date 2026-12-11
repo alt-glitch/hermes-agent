@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from hermes.tools.approval.detect._launch import ssh_remote
 from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect._match import Hit, after, ends, has, in_execs, in_streams, is_sep, nxt, starts
 from hermes.tools.approval.detect._view import POWERSHELLS, SEP_LINE, SEP_PIPE, Exec, Stream, View
@@ -18,6 +19,9 @@ _FORCE = lazy(r"-fo(?:r(?:c(?:e)?)?)?(?![a-z0-9_])", re.IGNORECASE)
 _FORCE_F = lazy(r"-f(?:o(?:r(?:c(?:e)?)?)?)?(?![a-z0-9_])", re.IGNORECASE)
 _FETCH = ("iwr", "invoke-webrequest", "invoke-restmethod", "irm", "curl", "wget")
 _REG_VERBS = frozenset({"sp", "si", "ni", "set-item", "new-item", "md", "mkdir"})
+_VERB = r"(?:remove-item|rmdir|erase|del|rd|ri|rm)(?![\w-])"
+_PS_LATER = lazy(r"(?:powershell|pwsh)(?:\.exe)?(?:\s+-\S+)*\s+(?:\"[^\"\n]*|'[^'\n]*)[|;{(]\s*" + _VERB)
+_ALIAS_PIPE = lazy(r"\|\s*" + _VERB + r"[^\n;|&]*\s(?:-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?|-fo(?:r(?:c(?:e)?)?)?)\b")
 _REG_PATH = lazy(r"hk(?:cu|lm|cr|u|cc):|registry::")
 
 
@@ -69,12 +73,21 @@ def ps_delete(view: View) -> Hit | None:
     return _anchored(view, ("powershell", "pwsh", "powershell.exe", "pwsh.exe"), test)
 
 
+def _script_text(ex: Exec) -> str:
+    """The words a PowerShell or ssh command line hands on, as written (quotes kept)."""
+    if ex.is_("ssh"):
+        return ssh_remote([w.raw for w in ex.argv]) or ""
+    return " ".join(["pwsh", *(w.raw for w in ex.argv[1:])])
+
+
 def ps_delete_later(view: View) -> Hit | None:
     def test(ex: Exec) -> bool:
+        if ex.is_(*POWERSHELLS, "ssh"):
+            return _PS_LATER.search(_script_text(ex).lower()) is not None
         return ex.carrier in {p.removesuffix(".exe") for p in POWERSHELLS} | {"cmd"} and (
             ex.cmd is not ex.cmd.script.cmds[0])
 
-    return in_execs(view, PS_DELETE, test)
+    return in_execs(view, (*PS_DELETE, *POWERSHELLS, "ssh"), test)
 
 
 def ps_encoded(view: View) -> Hit | None:
@@ -93,9 +106,11 @@ def remove_item(view: View) -> Hit | None:
 
 def alias_after_pipe(view: View) -> Hit | None:
     def test(ex: Exec) -> bool:
-        return ex.cmd.prev is not None and any(_RECURSE.match(v) or _FORCE.match(v) for v in ex.args)
+        if ex.is_("ssh"):
+            return _ALIAS_PIPE.search(_script_text(ex).lower()) is not None
+        return ex.cmd.piped and any(_RECURSE.match(v) or _FORCE.match(v) for v in ex.args)
 
-    return in_execs(view, PS_DELETE, test)
+    return in_execs(view, (*PS_DELETE, "ssh"), test)
 
 
 def del_switch(view: View) -> Hit | None:

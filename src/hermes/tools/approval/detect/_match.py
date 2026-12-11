@@ -122,8 +122,8 @@ def path_of(w: Word) -> str:
 def win_path(w: Word) -> str:
     """The word as a Windows shell reads it: backslashes are path separators, not escapes."""
     if "\\" not in w.raw:
-        return w.value.lower()
-    return w.raw.replace('"', "").replace("'", "").replace("\\", "/").lower()
+        return w.value.lower().rstrip()
+    return w.raw.replace('"', "").replace("'", "").replace("\\", "/").lower().rstrip()
 
 
 def flag_letters(v: str) -> str:

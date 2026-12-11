@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 
+from hermes.tools.approval.detect._launch import READ_TOOLS, read_tool_payload
 from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect._match import Hit, after, has, in_streams, starts
 from hermes.tools.approval.detect._view import SHELLS, Exec, Stream, View
@@ -36,23 +37,6 @@ _WITH_ARG = {"python": {"-W", "-X", "--check-hash-based-pycs"},
              "powershell": {"-configurationname", "-custompipename", "-executionpolicy", "-inputformat",
                             "-outputformat", "-settingsfile", "-version", "-windowstyle", "-workingdirectory"},
              "bun": {"--config", "--cwd", "--env-file", "--preload", "--require"}, "deno": {"-L", "--log-level"}}
-_READ_TOOLS = {"sort": {"--compress-program"}, "rg": {"--pre", "--hostname-bin"}, "ag": {"--pager"},
-               "man": {"--pager", "--html", "-P", "-H"}}
-_READ_LONG_WITH_ARG = {
-    "rg": {"--after-context", "--before-context", "--color", "--colors", "--context", "--context-separator",
-           "--dfa-size-limit", "--encoding", "--engine", "--field-context-separator", "--field-match-separator",
-           "--file", "--generate", "--glob", "--hostname-bin", "--hyperlink-format", "--iglob", "--ignore-file",
-           "--max-columns", "--max-count", "--max-depth", "--max-filesize", "--path-separator", "--pre",
-           "--pre-glob", "--regex-size-limit", "--regexp", "--replace", "--sort", "--sortr", "--threads", "--type",
-           "--type-add", "--type-clear", "--type-not"},
-    "sort": {"--batch-size", "--buffer-size", "--compress-program", "--field-separator", "--files0-from", "--key",
-             "--output", "--parallel", "--random-source", "--sort", "--temporary-directory"},
-    "man": {"--config-file", "--encoding", "--extension", "--locale", "--manpath", "--pager", "--preprocessor",
-            "--prompt", "--recode", "--sections", "--systems"},
-    "ag": {"--ackmate-dir-filter", "--color-line-number", "--color-match", "--color-path", "--depth",
-           "--filename-pattern", "--file-search-regex", "--ignore", "--ignore-dir", "--max-count", "--pager",
-           "--path-to-ignore", "--width", "--workers"}}
-_READ_SHORT_WITH_ARG = {"rg": "efEmjgdtTABCMr", "sort": "koStT", "man": "CRLmMSserEPp", "ag": "gGmpW"}
 _SHELL_FLAG_NAMES = ("bash", "sh", "zsh", "ksh", "dash")
 _BASH_LETTERS = frozenset("ilrsDcabefhkmnptuvxBCEHPTOo")
 _INVISIBLE_RE = lazy("[​‌‎‏‪-‮⁠-⁤⁦-⁩﻿᠎"
@@ -122,39 +106,13 @@ def _bash_c(args: list[str]) -> bool:
     return False
 
 
-def _read_tool_flag(tool: str, args: list[str]) -> str | None:
-    flags = _READ_TOOLS[tool]
-    i = 0
-    while i < len(args):
-        tok = args[i]
-        if tok == "--":
-            return None
-        opt, eq, payload = tok.partition("=")
-        matched = opt if opt in flags else None
-        if tool == "man" and tok.startswith(("-P", "-H")) and len(tok) > 2:
-            matched, payload, eq = tok[:2], tok[2:], "="
-        if matched:
-            value = payload if eq else (args[i + 1] if i + 1 < len(args) else "")
-            if value:
-                return matched
-            i += 1
-        elif opt in _READ_LONG_WITH_ARG[tool] and not eq:
-            i += 2
-        elif tok.startswith("-") and not tok.startswith("--") and len(tok) > 1:
-            owner = next((k for k, c in enumerate(tok[1:], start=1) if c in _READ_SHORT_WITH_ARG[tool]), None)
-            i += 2 if owner == len(tok) - 1 else 1
-        else:
-            i += 1
-    return None
-
-
 def exec_findings(view: View) -> list[str]:
     """The how-it-runs keys in the order `main` yields them: by command, top level first."""
     keys: list[str] = []
     for ex in sorted((e for e in view.execs if not e.inert), key=lambda e: e.depth):
         name = ex.name
         fam = family(ex)
-        if ex.cmd.unterminated and (fam is not None or name in _READ_TOOLS):
+        if ex.cmd.unterminated and (fam is not None or name in READ_TOOLS):
             keys.append(MALFORMED)
         elif fam is not None and _interp_flag(fam, ex.args):
             keys.append(SCRIPT_FLAG)
@@ -163,9 +121,9 @@ def exec_findings(view: View) -> list[str]:
         else:
             if ex.is_(*_SHELL_FLAG_NAMES) and _bash_c(ex.args):
                 keys.append(SHELL_FLAG)
-            tool = next((t for t in _READ_TOOLS if t in ex.names), None)
-            if tool is not None and (flag := _read_tool_flag(tool, ex.args)):
-                keys.append(f"arbitrary program execution via {tool} {flag}")
+            tool = next((t for t in READ_TOOLS if t in ex.names), None)
+            if tool is not None and (found := read_tool_payload(tool, ex.args)):
+                keys.append(f"arbitrary program execution via {tool} {found[0]}")
     return keys
 
 

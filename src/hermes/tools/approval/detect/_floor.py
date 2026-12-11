@@ -58,7 +58,7 @@ def win_drive_root(view: View) -> Hit | None:
     def test(ex: Exec) -> bool:
         if not any(_RECURSE_RE.fullmatch(v) for v in ex.args) or _narrowed(ex):
             return False
-        return any(paths.drive_root(win_path(w).rstrip(",")) for w in ex.argv[1:])
+        return any(paths.drive_root(part) for w in ex.argv[1:] for part in win_path(w).split(","))
 
     return in_execs(view, _WIN_DELETE, test, inert=True)
 
@@ -167,9 +167,11 @@ def systemctl_power(view: View) -> Hit | None:
 
 def _previews(view: View, ex: Exec) -> bool:
     """A bare `-WhatIf` of this invocation only previews, unless another destructive verb runs too."""
-    low = [v.lower() for v in ex.args]
-    if "-whatif" not in low or any(v.startswith("-whatif:") for v in low):
-        return False
+    low = [w.raw.lower() for w in ex.argv[1:]]
+    if "-whatif" not in low or any(v.startswith(("-whatif:", "$", "@")) for v in low):
+        return False  # a splat may carry -WhatIf:$false
+    if low[low.index("-whatif") - 1:low.index("-whatif")] and low[low.index("-whatif") - 1].endswith(","):
+        return False  # `localhost, -WhatIf`: an array element, not the switch
     return not any(e is not ex and not e.names.isdisjoint(_OTHER_DESTRUCTIVE) for e in view.execs)
 
 
