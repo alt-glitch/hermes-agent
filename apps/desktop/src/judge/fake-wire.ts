@@ -187,6 +187,7 @@ export class FakeBackend {
         values: Object.fromEntries(
           keys.flatMap(key => (typeof key === 'string' && flat.has(key) ? [[key, flat.get(key)]] : [])),
         ),
+        explicit: keys.filter(key => typeof key === 'string' && flat.has(key)),
         revision: `r${Object.keys(this.configWrites()).length}`,
       }
     const nested: Record<string, Json> = {}
@@ -200,7 +201,12 @@ export class FakeBackend {
       }
       node[steps.at(-1) ?? key] = value
     }
-    return { values: nested, revision: `r${Object.keys(this.configWrites()).length}` }
+    // Every value the fake holds is one its config file sets.
+    return {
+      values: nested,
+      explicit: [...flat.keys()],
+      revision: `r${Object.keys(this.configWrites()).length}`,
+    }
   }
 
   private configSet(changes: Json | undefined): unknown {
@@ -313,6 +319,8 @@ export class FakeBackend {
             path: `/home/user/.hermes/profiles/${p.name}`,
             active: i === 0,
             model: null,
+            display_name: null,
+            description: null,
           })),
           serving: profile,
         }
