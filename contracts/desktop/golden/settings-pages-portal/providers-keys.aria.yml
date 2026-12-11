@@ -1,0 +1,41 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Providers
+  - heading "Providers" [level=1]
+  - text: The AI services your agents run on. Sign in with an account or add a key.
+  - tablist "Providers":
+    - tab "Accounts"
+    - tab "API keys" [selected]
+    - tab "Custom Endpoints"
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - text: No provider API keys available.
+  - button "Add key"
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications"

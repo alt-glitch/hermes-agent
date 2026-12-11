@@ -1,0 +1,76 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Providers
+  - heading "Providers" [level=1]
+  - text: The AI services your agents run on. Sign in with an account or add a key.
+  - tablist "Providers":
+    - tab "Accounts"
+    - tab "API keys"
+    - tab "Custom Endpoints" [selected]
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - heading "Custom Endpoints" [level=3]
+  - text: 0 No custom endpoints Add an OpenAI-compatible endpoint below.
+  - heading "Add Endpoint" [level=3]
+  - text: Name
+  - textbox "Name":
+    - /placeholder: Axet Proxy
+  - text: Provider ID
+  - textbox "Provider ID":
+    - /placeholder: axet-proxy
+  - text: Endpoint URL
+  - textbox "Endpoint URL":
+    - /placeholder: http://127.0.0.1:8081/v1
+  - group "API Mode":
+    - text: API Mode
+    - button "Auto-detect" [pressed]
+    - button "Chat Completions"
+    - button "Responses API"
+    - button "Anthropic Messages"
+  - text: Default Model
+  - combobox "Default Model Show options"
+  - button "Show options"
+  - text: Context
+  - textbox "Context":
+    - /placeholder: Auto
+  - text: API Key
+  - textbox "API Key":
+    - /placeholder: Optional
+  - checkbox "Use for new chats" [checked]
+  - text: Use for new chats
+  - checkbox "Discover models" [checked]
+  - text: Discover models
+  - button "Test" [disabled]
+  - button "Save" [disabled]
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications":
+  - alert:
+    - text: Could not load custom endpoints
+    - paragraph: Not Found
+    - button "Dismiss notification"

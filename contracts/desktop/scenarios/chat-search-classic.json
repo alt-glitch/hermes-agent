@@ -1,0 +1,33 @@
+{
+  "name": "chat-search-classic",
+  "description": "Chat-list search in the classic sidebar: a query with matches.",
+  "seed": "base",
+  "settings": {
+    "shell": "classic",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Search sessions"
+      },
+      "text": "trip"
+    },
+    {
+      "do": "advance",
+      "ms": 500
+    },
+    {
+      "do": "capture",
+      "name": "matches",
+      "description": "A query with matches: the list narrowed to them."
+    }
+  ]
+}

@@ -45,6 +45,8 @@ export type BootState<S> =
       readonly attempt: number
       readonly step: BackendStep | null
       readonly retrying: BackendFailure | null
+      /** An update holds the install: main waits before starting the backend (the hold screen). */
+      readonly hold: Hold | null
     }
   | { readonly phase: 'not-installed'; readonly attempt: number; readonly failure: BackendFailure }
   | { readonly phase: 'installing'; readonly attempt: number; readonly install: InstallView }
@@ -52,6 +54,8 @@ export type BootState<S> =
   | { readonly phase: 'install-ended'; readonly attempt: number; readonly install: InstallView }
   | { readonly phase: 'failed'; readonly attempt: number; readonly failure: BackendFailure }
   | { readonly phase: 'ready'; readonly value: S }
+
+export type Hold = Extract<BackendStatus, { state: 'held' }>['hold']
 
 export type ConnectOutcome<S> =
   | { readonly ok: true; readonly value: S }
@@ -79,7 +83,7 @@ export interface BootTransition<S> {
 }
 
 export const startBoot = <S>(): BootTransition<S> => ({
-  state: { phase: 'connecting', attempt: 1, step: null, retrying: null },
+  state: { phase: 'connecting', attempt: 1, step: null, retrying: null, hold: null },
   effects: [{ type: 'connect', attempt: 1, clear: false }],
 })
 
@@ -87,7 +91,7 @@ const same = <S>(state: BootState<S>): BootTransition<S> => ({ state, effects: [
 
 /** A new connect attempt, with main's failure cleared first. */
 const reconnect = <S>(attempt: number, retrying: BackendFailure | null): BootTransition<S> => ({
-  state: { phase: 'connecting', attempt: attempt + 1, step: null, retrying },
+  state: { phase: 'connecting', attempt: attempt + 1, step: null, retrying, hold: null },
   effects: [{ type: 'connect', attempt: attempt + 1, clear: true }],
 })
 
@@ -180,9 +184,9 @@ const onRuntime = <S>(state: BootState<S>, status: InstallStatus, at: number): B
 
 const onBackend = <S>(state: BootState<S>, status: BackendStatus): BootTransition<S> => {
   if (state.phase === 'connecting') {
-    return status.state === 'starting' && status.step !== state.step
-      ? same({ ...state, step: status.step })
-      : same(state)
+    if (status.state === 'held') return same({ ...state, hold: status.hold })
+    if (status.state === 'starting') return same({ ...state, step: status.step, hold: null })
+    return state.hold === null ? same(state) : same({ ...state, hold: null })
   }
   // The backend came up while a screen waited on the user (an install finished in another
   // window, a terminal install): connect to it.

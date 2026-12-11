@@ -7,8 +7,15 @@
 import type { ComponentType } from 'react'
 
 import type { Page, Route } from './routes'
+import { AgentsPage } from '../agents/agents-page'
+import { CronPage } from '../cron/cron-page'
+import { KanbanPage } from '../kanban/kanban-page'
+import { ProfilesPage } from '../profiles/profiles-page'
+import { SessionImportPage } from '../session-import/session-import-page'
 import { CommandCenterPage } from '../settings/classic/command-center'
 import { SettingsPage } from '../settings/settings-page'
+import { StarmapPage } from '../starmap/starmap-page'
+import { WebhooksPage } from '../webhooks/webhooks-page'
 
 export interface PageProps {
   /** The route's query (`?tab=...`). */
@@ -18,9 +25,19 @@ export interface PageProps {
 const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {
   settings: SettingsPage,
   'command-center': CommandCenterPage,
+  agents: AgentsPage,
+  cron: CronPage,
+  kanban: KanbanPage,
+  profiles: ProfilesPage,
+  starmap: StarmapPage,
+  webhooks: WebhooksPage,
+  'session-import': SessionImportPage,
 }
 
 export type PageRoute = Extract<Route, { kind: 'page' }>
+
+/** Whether a page has a view of its own (a workspace page without one keeps the chat). */
+export const hasPageView = (page: Page): boolean => VIEWS[page] !== undefined
 
 export const PageHost = ({ route }: { readonly route: PageRoute }) => {
   const View = VIEWS[route.page]

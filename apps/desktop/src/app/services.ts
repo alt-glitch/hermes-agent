@@ -5,7 +5,14 @@
  */
 
 import type { Bridge } from '@hermes/desktop-ipc'
-import type { ConfigSnapshot, ModelCatalog, Profiles, SessionPage } from '@hermes/wire'
+import type {
+  AttachmentId,
+  Commands,
+  ConfigSnapshot,
+  ModelCatalog,
+  Profiles,
+  SessionPage,
+} from '@hermes/wire'
 import { createContext, useContext } from 'react'
 
 import type { KeyValue } from '../core/kv'
@@ -13,8 +20,10 @@ import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import { isBundledLocale, loadTranslator, type Shell, type Translator } from '../i18n/load'
 import { createConversations, type Conversations } from '../session/conversations'
+import { createToasts, type Toasts } from '../notify/toasts'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, type SettingsStore } from '../settings/store'
+import { DEFAULT_VIEW, type SessionView } from '../sessions/view'
 import { formatRoute, parseRoute, type Route } from './routes'
 
 /** What a window is given by its entry point. */
@@ -74,6 +83,12 @@ export interface Services extends WindowBasics {
   readonly profiles: Resource<Profiles>
   /** The chat list of one profile. */
   sessions(profile: string): Resource<SessionPage>
+  /** A profile's archived chats, read when the list is asked to show them. */
+  archivedSessions(profile: string): Resource<SessionPage>
+  /** How the chat lists are ordered and narrowed (the Filters menu). */
+  readonly sessionView: Store<SessionView>
+  /** The slash commands a profile's server offers (null: the window's own), read on first use. */
+  slashCommands(profile: string | null): Resource<Commands>
   readonly models: Resource<ModelCatalog>
   readonly config: Resource<ConfigSnapshot>
   /** Every conversation this window has open, followed while it lives. */
@@ -83,8 +98,18 @@ export interface Services extends WindowBasics {
   readonly statusBarOpen: Store<boolean>
   /** Settings: config per profile, schema defaults, unconfirmed edits. */
   readonly settings: SettingsStore
+  /**
+   * What this window can draw for an image the user attached: a URL for its bytes (the file on
+   * this machine, or the pasted image held in memory), kept for the window's life. The wire's
+   * stored attachment names no path yet, so history read back after a restart has none.
+   */
+  readonly previews: Store<ReadonlyMap<AttachmentId, string>>
   /** Show the app in `locale` and save it as the agent's `display.language`. */
   setLocale(locale: string): Promise<void>
+  /** The window's toasts. */
+  readonly toasts: Toasts
+  /** What the new-chat composer holds: main names the new chat's tab with it. */
+  readonly newChatDraft: Store<string>
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -173,6 +198,29 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     return resource
   }
 
+  const archivedLists = new Map<string, Resource<SessionPage>>()
+  const archivedSessions = (profile: string): Resource<SessionPage> => {
+    let resource = archivedLists.get(profile)
+    if (resource === undefined) {
+      resource = createResource(async () =>
+        (await backends.client(profile)).call('sessions.list', { archived: true }),
+      )
+      archivedLists.set(profile, resource)
+    }
+    return resource
+  }
+
+  const commandLists = new Map<string, Resource<Commands>>()
+  const slashCommands = (profile: string | null): Resource<Commands> => {
+    const key = profile ?? backends.home()
+    let resource = commandLists.get(key)
+    if (resource === undefined) {
+      resource = createResource(async () => (await backends.client(key)).call('commands.list'))
+      commandLists.set(key, resource)
+    }
+    return resource
+  }
+
   const conversations = createConversations(backends, {
     clock: deps.clock,
     listChanged: profile => void sessions(profile).load(profile),
@@ -192,6 +240,13 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   if (typeof saved === 'string' && isBundledLocale(saved) && saved !== window.translator.get().locale)
     await window.speak(saved)
   const settings = createSettingsStore({ client: profile => backends.client(profile), home: scope })
+  const toasts = createToasts({
+    after: (ms, run) => {
+      const timer = setTimeout(run, ms)
+      return () => clearTimeout(timer)
+    },
+  })
+  watchBackend(window, backends, toasts)
 
   return {
     ...window,
@@ -199,17 +254,51 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     backends,
     profiles,
     sessions,
+    archivedSessions,
+    sessionView: createStore<SessionView>(DEFAULT_VIEW),
+    slashCommands,
     models,
     config,
     conversations,
     chatsOpen: createStore(true),
     statusBarOpen: createStore(true),
     settings,
+    previews: createStore<ReadonlyMap<AttachmentId, string>>(new Map()),
     setLocale: async locale => {
       await window.speak(locale)
       await settings.write(scope, 'display.language', locale)
     },
+    toasts,
+    newChatDraft: createStore(''),
   }
+}
+
+/**
+ * A ready backend that stops answering gets main's toast: "Hermes stopped working in the
+ * background", with Restart Hermes, which replaces the server and resumes every stream.
+ */
+const watchBackend = (window: WindowBasics, backends: Backends, toasts: Toasts): void => {
+  const { t } = window
+  window.bridge.on('backend.exited', ({ profile }) => {
+    toasts.show({
+      id: `backend-exited-${profile}`,
+      kind: 'error',
+      title: t.t('boot.errors.backendStopped'),
+      message: t.t('boot.errors.backgroundExited'),
+      action: {
+        label: t.t('boot.errors.restartHermes'),
+        run: () =>
+          void backends.restart(profile).catch((error: unknown) =>
+            toasts.show({
+              id: `backend-exited-${profile}`,
+              kind: 'error',
+              title: t.t('notifications.errors.restartHermesFailed'),
+              message: error instanceof Error ? error.message : String(error),
+            }),
+          ),
+      },
+    })
+  })
 }
 
 export const ServicesContext = createContext<Services | null>(null)

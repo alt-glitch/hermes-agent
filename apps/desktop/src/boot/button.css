@@ -74,3 +74,8 @@
   border-radius: 3px;
   font-weight: 600;
 }
+
+.setup-button[data-variant='destructive'] {
+  background: var(--dt-destructive);
+  color: var(--dt-destructive-foreground);
+}

@@ -14,7 +14,7 @@ import type { Shell, Translator } from '../i18n/load'
 import { showChord, type Chord } from '../settings/keymap'
 import { Codicon } from '../ui/icon'
 import { rank } from './rank'
-import type { Glyph, PaletteGroup, PalettePage, PaletteRow } from './table'
+import { runnable, type Glyph, type PaletteGroup, type PalettePage, type PaletteRow } from './table'
 import './palette.css'
 
 export const RowGlyph = ({ glyph, shell }: { readonly glyph: Glyph; readonly shell: Shell }) => {
@@ -192,8 +192,10 @@ const PaletteBody = ({ t, shell, platform, page, groups, chordOf, onRun, onBack 
                     // The field keeps the keyboard; an option is reached through aria-activedescendant.
                     // oxlint-disable-next-line click-events-have-key-events
                     <div
+                      aria-disabled={runnable(row) ? undefined : true}
                       aria-selected={selected}
                       className="palette-row"
+                      data-disabled={runnable(row) ? undefined : ''}
                       data-selected={selected}
                       id={optionId(row)}
                       key={row.id}

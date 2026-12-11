@@ -36,6 +36,8 @@ export interface Translator {
   parts(key: MessageKey, args?: MessageArgs): MessagePart[]
   /** Every message of a list key, each formatted with `args`; empty when no file has it. */
   list(key: ListKey, args?: MessageArgs): string[]
+  /** A key built at run time (`composer.commandDescs./new`) that some file holds as one message. */
+  has(key: string): key is MessageKey
 }
 
 const flattened = new WeakMap<MessageTree, ReadonlyMap<string, Leaf>>()
@@ -88,6 +90,7 @@ export function createTranslator(locale: string, files: readonly LocaleFile[], s
       const v = resolve(key)
       return Array.isArray(v) ? v.map(m => formatMessage(m, args, locale)) : []
     },
+    has: (key): key is MessageKey => typeof resolve(key) === 'string',
   }
 }
 

@@ -31,34 +31,50 @@ const base64 = async (file: File): Promise<string> => {
   return btoa(binary)
 }
 
+/** A URL the window can draw an attached image from: its file on this machine, or its bytes. */
+const previewOf = (path: string, file: File | null): string =>
+  path !== ''
+    ? `hermes-media://stream/${encodeURIComponent(path)}`
+    : file === null
+      ? ''
+      : URL.createObjectURL(file)
+
 export const useAttachments = (profile: string | null): Attachments => {
-  const { backends, bridge } = useServices()
+  const { backends, bridge, previews } = useServices()
   const [list, setList] = useState<readonly Attachment[]>([])
   // Adds run one after another so the tiles keep the order the files came in.
   const queue = useRef<Promise<void>>(Promise.resolve())
-  const enqueue = useCallback((work: () => Promise<Attachment | null>): Promise<void> => {
-    queue.current = queue.current.then(async () => {
-      const added = await work().catch(() => null)
-      if (added !== null) setList(current => [...current, added])
-      return undefined
-    })
-    return queue.current
-  }, [])
+  const enqueue = useCallback(
+    (work: () => Promise<Attachment | null>, preview: () => string): Promise<void> => {
+      queue.current = queue.current.then(async () => {
+        const added = await work().catch(() => null)
+        if (added === null) return undefined
+        setList(current => [...current, added])
+        const url = added.mime.startsWith('image/') ? preview() : ''
+        if (url !== '') previews.update(held => new Map(held).set(added.id, url))
+        return undefined
+      })
+      return queue.current
+    },
+    [previews],
+  )
   const add = useCallback(
     async (files: readonly File[]): Promise<void> => {
       const client = await backends.client(profile)
       for (const file of files) {
         const path = bridge.pathForFile(file)
-        void enqueue(() =>
-          path !== ''
-            ? client.call('attachments.add_path', { path })
-            : base64(file).then(data =>
-                client.call('attachments.put', {
-                  name: file.name || 'pasted',
-                  mime: file.type || 'application/octet-stream',
-                  data,
-                }),
-              ),
+        void enqueue(
+          () =>
+            path !== ''
+              ? client.call('attachments.add_path', { path })
+              : base64(file).then(data =>
+                  client.call('attachments.put', {
+                    name: file.name || 'pasted',
+                    mime: file.type || 'application/octet-stream',
+                    data,
+                  }),
+                ),
+          () => previewOf(path, file),
         )
       }
       await queue.current
@@ -68,7 +84,11 @@ export const useAttachments = (profile: string | null): Attachments => {
   const pick = useCallback(async (): Promise<void> => {
     const picked = await bridge.invoke('dialog.open', { mode: 'files', multiple: true, filters: [] })
     const client = await backends.client(profile)
-    for (const file of picked) void enqueue(() => client.call('attachments.add_path', { path: file.path }))
+    for (const file of picked)
+      void enqueue(
+        () => client.call('attachments.add_path', { path: file.path }),
+        () => previewOf(file.path, null),
+      )
     await queue.current
   }, [backends, bridge, enqueue, profile])
   return {

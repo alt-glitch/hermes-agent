@@ -12,8 +12,16 @@
 import type { MessagePage } from '@hermes/wire'
 import fc from 'fast-check'
 
-import { draw, emptyTranscript, notify, receive, receivePage, refuse } from '../../../transcript/reduce'
-import type { PageRequest, Transcript } from '../../../transcript/types'
+import {
+  admit,
+  draw,
+  emptyTranscript,
+  notify,
+  receive,
+  receivePage,
+  refuse,
+} from '../../../transcript/reduce'
+import type { PageRead, PageRequest, Transcript } from '../../../transcript/types'
 import { paging } from '../../../transcript/view'
 import { pageAt, type Simulation } from './server-model'
 
@@ -67,6 +75,8 @@ export type Fact =
   | { readonly f: 'frame'; readonly seq: number }
   | { readonly f: 'reset'; readonly k: number }
   | { readonly f: 'draw'; readonly send: number }
+  /** The send's receipt came back (it was admitted). */
+  | { readonly f: 'admit'; readonly send: number }
   | { readonly f: 'refuse'; readonly send: number }
   | { readonly f: 'notice'; readonly id: number }
 
@@ -75,7 +85,7 @@ export type Check = (t: Transcript, pos: number) => void
 
 interface Flight {
   readonly due: number
-  readonly request: PageRequest
+  readonly request: PageRead
   readonly page: MessagePage
 }
 
@@ -87,7 +97,7 @@ export const quiesce = (sim: Simulation, t0: Transcript): Transcript => {
     if (request === null) return t
     const page = pageAt(sim, sim.frames.length, request.before, 3)
     if (page === null) throw new Error(`the server cannot answer before=${String(request.before)}`)
-    t = receivePage(t, request, page)
+    t = receivePage(t, { ...request, generation: t.generation }, page)
   }
   throw new Error('paging did not settle')
 }
@@ -100,6 +110,7 @@ export class Client {
   private serverNow = 0
   private flights: Flight[] = []
   private readonly drawn = new Set<number>()
+  private readonly admitted = new Set<number>()
   private readonly refused = new Set<number>()
   private notices = 0
 
@@ -149,6 +160,14 @@ export class Client {
         this.facts.push(fact)
         break
       }
+      case 'admit': {
+        const send = this.sim.sends[fact.send]
+        if (send === undefined || !this.drawn.has(fact.send) || this.admitted.has(fact.send)) return
+        this.admitted.add(fact.send)
+        this.t = admit(this.t, send.request)
+        this.facts.push(fact)
+        break
+      }
       case 'refuse': {
         const send = this.sim.sends[fact.send]
         if (send === undefined || this.refused.has(fact.send)) return
@@ -174,10 +193,19 @@ export class Client {
     })
   }
 
+  /** Receipts for this window's drawn prompts the server admitted at or before `seq`. */
+  admitDue(seq: number): void {
+    this.sim.sends.forEach((send, i) => {
+      if (send.admittedAt !== null && send.admittedAt <= seq && this.drawn.has(i))
+        this.apply({ f: 'admit', send: i })
+    })
+  }
+
   next(leads: readonly number[]): void {
     if (this.pos >= this.sim.frames.length) return
     this.drawDue(this.pos + 1, leads)
     this.apply({ f: 'frame', seq: this.pos + 1 })
+    this.admitDue(this.pos)
   }
 
   replay(back: number): void {
@@ -189,6 +217,7 @@ export class Client {
     // A reconnect is answered at the server's present, which is never behind a page it answered.
     const k = Math.min(this.sim.frames.length, Math.max(this.pos, this.serverNow) + ahead)
     this.drawDue(k, leads)
+    this.admitDue(k)
     this.apply({ f: 'reset', k })
   }
 
@@ -205,7 +234,12 @@ export class Client {
     const at = Math.min(this.sim.frames.length, this.serverNow + move.advance)
     this.serverNow = at
     const page = pageAt(this.sim, at, request.before, move.limit)
-    if (page !== null) this.flights.push({ due: step + move.delay, request, page })
+    if (page !== null)
+      this.flights.push({
+        due: step + move.delay,
+        request: { ...request, generation: this.t.generation },
+        page,
+      })
   }
 
   land(step: number): void {

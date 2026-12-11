@@ -1,0 +1,50 @@
+- navigation "Hermes":
+  - button "Collapse sidebar" [expanded]
+  - text: Hermes Agent
+  - button "Search"
+  - button "Chats"
+  - button "Agents"
+  - button "Connections"
+  - button "Hermes Market"
+  - button "Library"
+  - button "Routines"
+  - button "Inbox"
+  - button "Notifications"
+  - button "Settings"
+  - separator "Resize or collapse sidebar"
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- main:
+  - navigation "Settings":
+    - button "Settings"
+    - text: Advanced
+  - heading "Advanced" [level=1]
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - tablist "Advanced":
+    - tab "Desktop & startup" [selected]
+    - tab "Agent limits"
+    - tab "Tool access"
+    - tab "Terminal backend"
+    - tab "Output limits"
+  - textbox "Search advanced…": quick
+  - button "Clear search"
+  - region "Desktop & startup":
+    - heading "Desktop & startup" [level=3]
+    - button "Quick Entry Summon a small composer from anywhere with a global shortcut and fire a prompt without opening Hermes."
+    - button "Quick Entry shortcut Needs at least one modifier, e.g. CommandOrControl+Shift+Space."
+- button "Workspace":
+  - button "Home"
+- button "Approvals":
+  - button "Smart"
+- status
+- button "v0.0.0-judge"
+- button "Collapse status bar" [expanded]
+- region "Notifications":
+  - alert:
+    - text: Could not load custom endpoints
+    - paragraph: Not Found
+    - button "Dismiss notification"
