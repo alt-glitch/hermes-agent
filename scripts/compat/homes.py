@@ -695,7 +695,7 @@ def _configured_provider(hermes: list[str]) -> str:
 
 
 def turn_bodies(log: Path, side: Side, every: bool) -> str:
-    """The first request that carried tools (or, *every*, each request in order: summaries too): its
+    """The first request that carried tools (or, *every*, each model request in order: summaries too): its
     system prompt as plain lines, then the rest of the body pretty-printed, with the side's home and
     working directory and the session ids it minted normalized."""
     if not log.exists():
@@ -705,6 +705,8 @@ def turn_bodies(log: Path, side: Side, every: bool) -> str:
         body = json.loads(line)["body"]
         if not body.get("tools") and not every:
             continue
+        if not isinstance(body, dict) or not (body.get("messages") or body.get("input")):
+            continue  # a model-metadata probe (`/v1/models`, `/api/show`): `main` asks them, this build does not
         messages = body.get("messages") or []
         system = ""
         if messages and messages[0].get("role") == "system" and isinstance(messages[0].get("content"), str):
