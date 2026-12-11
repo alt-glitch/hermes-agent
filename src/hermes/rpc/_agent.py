@@ -215,10 +215,12 @@ class AgentEngine:
             return self._session_locked(key, create)
 
     def _session_locked(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
+        from hermes.store.session_rows import is_reserved
+
         row = self.catalog.get(key)
         with self._lock:
             cached = self._open.get(key)
-        if row is None:
+        if row is None or (row.message_count == 0 and is_reserved(self.catalog.db, key)):  # a client's empty row
             if cached is not None and cached.last == 0 and cached.create == create:
                 return self._remember(key, cached), True  # opened ahead by `session.info`
             if cached is not None:  # deleted since, or asked for with other settings: forget it

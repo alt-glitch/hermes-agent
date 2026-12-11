@@ -101,11 +101,13 @@ class Turn:
 class Api:
     def __init__(self, runtime: Runtime, settings: ApiSettings) -> None:
         from hermes.gateway._runs import Runs
+        from hermes.gateway.api import Sessions
 
         self.runtime = runtime
         self.settings = settings
         self.active = 0
         self.runs = Runs(self)
+        self.sessions = Sessions(self)
 
     async def handle(self, request: Request) -> Response | Stream:
         path = request.path
@@ -138,6 +140,8 @@ class Api:
                 return await self.runs.stop(path.removeprefix("/v1/runs/").removesuffix("/stop"))
             case "GET", _ if path.startswith("/v1/runs/") and path.count("/") == 3:
                 return self.runs.record(path.removeprefix("/v1/runs/"))
+            case _, _ if path == "/api/sessions" or path.startswith("/api/sessions/"):
+                return await self.sessions.handle(request, path)
             case "DELETE", _ if path.startswith("/v1/responses/"):
                 response_id = path.removeprefix("/v1/responses/")
                 if not self.runtime.ledger.drop_response(response_id):
@@ -180,11 +184,17 @@ class Api:
         given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
         return hmac.compare_digest(given.encode(), self.settings.key.encode())
 
-    async def _limited(self, route: Any, request: Request) -> Response | Stream:
+    def limited(self) -> Response | None:
+        """The 429 a turn gets while `max_concurrent_runs` turns run."""
         cap = self.settings.max_runs
         if cap and self.active >= cap:
             return _json(429, _error(f"Too many concurrent runs (max {cap})", "rate_limit_error",
                                      "rate_limit_exceeded"), (("Retry-After", "1"),))
+        return None
+
+    async def _limited(self, route: Any, request: Request) -> Response | Stream:
+        if (refused := self.limited()) is not None:
+            return refused
         try:
             body = request.json()
         except ValueError:
@@ -350,6 +360,17 @@ class Api:
         return _json(200, json.loads(found[1])) if found else _not_found(response_id)
 
     # --- turns -----------------------------------------------------------------------------------
+
+    async def start(self, session: str, text: str) -> Turn:
+        return await self._start(session, text)
+
+    def events(self, turn: Turn) -> AsyncIterator[ev.Event | None]:
+        return self._events(turn)
+
+    def stop(self, session: str, turn: Turn) -> None:
+        """The client went away: the turn is interrupted, as a closed chat completion stream does."""
+        if turn.turn is not None:
+            self.runtime.app.services.live.interrupt(SessionId(session), TurnId(turn.turn))
 
     async def _start(self, session: str, text: str) -> Turn:
         turn = Turn(request=uuid.uuid4().hex)
