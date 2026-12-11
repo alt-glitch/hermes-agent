@@ -33,8 +33,8 @@ from hermes_plugin.platform import Adapter, Command, Fatal, Sink
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.gateway.listener.server import Handler
     from hermes.gateway.config import PlatformSettings
+    from hermes.gateway.listener.server import Handler
 
 __all__ = ["Adapter", "Command", "Factory", "Fatal", "PlatformSpec", "Sink"]
 

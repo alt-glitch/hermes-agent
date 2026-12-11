@@ -31,8 +31,8 @@ from hermes.gateway.adapter import Command, Sink
 from hermes.gateway.platforms.http_client import Reply, Web, write
 from hermes.gateway.platforms.whatsapp import identities
 from hermes.gateway.platforms.whatsapp.bridge import Bridge, Down
-from hermes.gateway.platforms.whatsapp.markup import render
 from hermes.gateway.platforms.whatsapp.inbound import Gate, Where, translate
+from hermes.gateway.platforms.whatsapp.markup import render
 from hermes.gateway.platforms.whatsapp.settings import setup
 from hermes.gateway.types import (
     AdapterCaps,

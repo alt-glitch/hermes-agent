@@ -15,13 +15,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hermes.cli.repl.display import chrome, markdown
+from hermes.cli.repl.display.toolrows import Tally, rows
 from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
 from hermes.cli.repl.launch import new_session_id
 from hermes.cli.repl.paste import Pastes, expand, normalize
 from hermes.cli.repl.prompts import Prompts
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.titling import Titler
-from hermes.cli.repl.display.toolrows import Tally, rows
 from hermes.slash.reply import Confirm, Effect, Reply
 
 if TYPE_CHECKING:

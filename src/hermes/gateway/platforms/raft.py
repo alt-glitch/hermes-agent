@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.secret import Secret
 from hermes.gateway.listener.server import Request, Response, serve
 from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.listener.server import Request, Response, serve
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

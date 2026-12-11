@@ -17,10 +17,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
-from pm.errors import InstallError
 from pm.disk.fs import remove_tree
-from pm.environments.generation import Family, Generation, venv_python
 from pm.disk.lease import Lease
+from pm.environments.generation import Family, Generation, venv_python
+from pm.errors import InstallError
 
 LAYOUT_VERSION: Final = 2
 # The same expression as current_abi(), run by the interpreter a generation is built for.

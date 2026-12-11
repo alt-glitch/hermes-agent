@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from hermes.agent.compaction.assembly import assemble, commit
-from hermes.agent.compaction.media import strip_history
 from hermes.agent.compaction.cut_plan import Window, pending_round, plan, spared_round
+from hermes.agent.compaction.media import strip_history
 from hermes.agent.compaction.policy import CompactionPolicy, rough_rows, texts
 from hermes.agent.compaction.row_kinds import Row, is_carrier, is_real_user, prior_content, summary_body
 from hermes.agent.compaction.skills import view_names

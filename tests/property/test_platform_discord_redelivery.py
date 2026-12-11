@@ -24,9 +24,9 @@ from hypothesis import strategies as st
 from hermes.core.secret import Secret
 from hermes.gateway.platforms.discord import DiscordAdapter
 from hermes.gateway.platforms.discord.chats import Channel, Chats, Joined
+from hermes.gateway.platforms.discord.gateway_socket import Socket
 from hermes.gateway.platforms.discord.policy import Policy
 from hermes.gateway.platforms.discord.rest import Rest
-from hermes.gateway.platforms.discord.gateway_socket import Socket
 from hermes.gateway.types import Identity, Inbound
 
 BOT = {"id": "900", "username": "hermes", "bot": True}

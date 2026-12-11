@@ -33,11 +33,12 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.http_client import Lost, NotSent, Web
-from hermes.gateway.platforms.buzz import cursors as _cursors, nostr
+from hermes.gateway.platforms.buzz import cursors as _cursors
+from hermes.gateway.platforms.buzz import nostr
 from hermes.gateway.platforms.buzz.client import Cli, Ran
 from hermes.gateway.platforms.buzz.inbound import KINDS, Channel, Me, Policy, names_me, tags_me, translate
 from hermes.gateway.platforms.buzz.settings import Settings, read
+from hermes.gateway.platforms.http_client import Lost, NotSent, Web
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

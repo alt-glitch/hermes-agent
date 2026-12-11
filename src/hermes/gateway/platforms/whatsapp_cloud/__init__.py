@@ -33,6 +33,7 @@ from hermes.core.platform import Search, which
 from hermes.core.secret import Secret
 from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
 from hermes.gateway.platforms.whatsapp.markup import render
 from hermes.gateway.platforms.whatsapp_cloud.inbound import Gate, messages, translate

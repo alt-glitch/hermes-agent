@@ -91,13 +91,10 @@ def _with_reader[T](ctx: Context, action: str, use: Callable[[SessionReader], T]
     """*use* applied to a read-only reader; the exit code when there is nothing to read (*empty* said)."""
     import sqlite3
 
-    from hermes.store.db import SchemaMismatch
     from hermes.store.sessions import SessionReader, Unsupported, open_state_reader
 
     try:
         db: Database | None = open_state_reader(ctx.home.path)
-    except SchemaMismatch:
-        raise NotBuilt(f"hermes sessions {action} on a state.db from another schema version") from None
     except sqlite3.Error as error:
         print("Could not open your session history database. "
               "Run: hermes sessions repair to fix it (a backup is made first).")
@@ -268,13 +265,10 @@ def delete(ctx: Context) -> int:
 def _with_store(ctx: Context, action: str, use: Callable[[SessionStore], int]) -> int:
     import sqlite3
 
-    from hermes.store.db import SchemaMismatch
     from hermes.store.sessions import SessionStore, Unsupported, open_state
 
     try:
         db = open_state(ctx.home.path)
-    except SchemaMismatch:
-        raise NotBuilt(f"hermes sessions {action} on a state.db from another schema version") from None
     except sqlite3.Error as error:
         print("Could not open your session history database. "
               "Run: hermes sessions repair to fix it (a backup is made first).")

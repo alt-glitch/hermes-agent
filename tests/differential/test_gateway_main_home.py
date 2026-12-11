@@ -142,8 +142,8 @@ class Adapters:
     def __init__(self, home: Path) -> None:
         from hermes.core.home import Home
         from hermes.gateway import platforms
-        from hermes.gateway.process.serve import load_config, profile_environ
         from hermes.gateway.config import GatewaySettings, platform_settings
+        from hermes.gateway.process.serve import load_config, profile_environ
 
         self.home = Home.at(home)
         self.environ = profile_environ(self.home, {})

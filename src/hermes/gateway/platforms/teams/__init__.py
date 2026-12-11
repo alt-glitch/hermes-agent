@@ -33,8 +33,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_int
-from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web
 from hermes.gateway.platforms.teams.inbound import Reading, message, press
 from hermes.gateway.types import (

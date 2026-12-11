@@ -17,11 +17,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from hermes.store import lineage
-from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
-from hermes.store.state_upgrade import plan as upgrade_plan
+from hermes.store import lineage, skill_turns
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
+from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
+from hermes.store.state_upgrade import plan as upgrade_plan
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -310,7 +310,6 @@ _SUMMARY_PREFIXES = (
 _SUMMARY_END = "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---"
 _MERGED_DELIMITER = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]"
 _PRIOR_HEADER = "[PRIOR CONTEXT — for reference only; not a new message]"
-SKILL_SCAFFOLDS = ("[IMPORTANT: The user has invoked the ", '[IMPORTANT: The "')
 # Hermes' notices (`hermes.agent.notices`, one layer up; `tests/integration/test_agent_notices.py`
 # holds these to its renderer): no notice is the user's typing, except the user's own text that a
 # compaction carrier keeps after its envelope, or inside it after the prior-context line.
@@ -587,8 +586,8 @@ def _typed_text(content: str) -> str | None:
         if prior.startswith(_PRIOR_HEADER):
             prior = prior[len(_PRIOR_HEADER):].lstrip(_WS)
         return prior if prior.strip(_WS) else None
-    if content[:40].lower().startswith(tuple(p.lower() for p in SKILL_SCAFFOLDS)):
-        raise Unsupported("previews of /skill invocations")
+    if skill_turns.scaffolded(content):
+        return skill_turns.excerpt(content)
     return content.replace("\n", " ").replace("\r", " ").lstrip(_WS)[:_PREVIEW_HEAD]
 
 
@@ -604,9 +603,8 @@ def _kept_by_notice(content: str) -> str | None:
 
 def _shape(raw: str) -> str:
     text = raw.strip().replace("\n", " ").replace("\r", " ")
-    if text.startswith(SKILL_SCAFFOLDS):
-        raise Unsupported("previews of /skill invocations")
-    text = text.split("\x1e")[0]  # an excerpt joint: the head is what the user typed
+    described = skill_turns.describe(text)
+    text = described if described is not None else text.split(skill_turns.EXCERPT_JOINT)[0]
     return text[:_PREVIEW_MAX] + "..." if len(text) > _PREVIEW_MAX else text
 
 

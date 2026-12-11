@@ -24,10 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from hermes.gateway.inbound import media
 from hermes.gateway import texts as texts
-from hermes.gateway.delivery.writes import Lane, Reply
-from hermes.gateway.delivery.progress import Lines, parse_arguments
 from hermes.gateway.config import Streaming
 from hermes.gateway.types import (
     Button,

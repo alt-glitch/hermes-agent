@@ -23,11 +23,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import assert_never
 
-from hermes.agent import compacting, notice_delivery, images as _images, setup as _open, context_usage, failures
-from hermes.agent.compacting import Compaction
-from hermes.agent.plugin_hooks import Fired
-from hermes.agent.redirect import Live
-from hermes.agent.turn import Turn, run_turn
+from hermes.agent import compacting, context_usage, failures, notice_delivery
+from hermes.agent import images as _images
+from hermes.agent import setup as _open
 from hermes.agent.checkpoints import (
     Checkpoint,
     CheckpointDiff,
@@ -39,6 +37,7 @@ from hermes.agent.checkpoints import (
     Snapshots,
     resolve_ref,
 )
+from hermes.agent.compacting import Compaction
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.calls import Delegations
@@ -68,13 +67,16 @@ from hermes.agent.notices import (
     render,
     user_typed,
 )
+from hermes.agent.plugin_hooks import Fired
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
+from hermes.agent.redirect import Live
 from hermes.agent.review import BackgroundReview, ReviewSaved
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
+from hermes.agent.turn import Turn, run_turn
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route

@@ -40,8 +40,8 @@ from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.platforms.slack.api import GONE, REJECTED, Api, SlackError
-from hermes.gateway.platforms.slack.markup import to_mrkdwn
 from hermes.gateway.platforms.slack.inbound import BUTTON_PREFIX, Memory, Reader, Workspace
+from hermes.gateway.platforms.slack.markup import to_mrkdwn
 from hermes.gateway.platforms.slack.options import Options
 from hermes.gateway.platforms.slack.socket_mode import Envelope, Refresh, Socket
 from hermes.gateway.types import (

@@ -15,8 +15,8 @@ import enum
 import fnmatch
 from dataclasses import dataclass
 
-from hermes.tools.approval import texts as text
 from hermes.tools.approval import detect
+from hermes.tools.approval import texts as text
 from hermes.tools.approval.policy import Mode, Policy
 
 

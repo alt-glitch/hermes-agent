@@ -9,10 +9,10 @@ from pathlib import Path
 
 from hermes.agent.prompt.build import Extras, build
 from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
-from hermes.tools.knowledge.skills.sync import ensure_bundled
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.tools.knowledge.skills.sync import ensure_bundled
 
 REPO = Path(__file__).resolve().parents[2]
 TOOL_NAMES = frozenset(t["function"]["name"] for t in json.loads((REPO / "contracts/turns/text/tools.json").read_text()))

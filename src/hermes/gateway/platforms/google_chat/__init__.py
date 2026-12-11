@@ -50,9 +50,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.fs import read_json, write_json
 from hermes.core.scalars import parse_int
-from hermes.gateway.listener.server import Request, Response
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
-from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web
+from hermes.gateway.listener.server import Request, Response
 from hermes.gateway.platforms.google_chat.auth import (
     Rejected,
     ServiceAccount,
@@ -61,7 +60,6 @@ from hermes.gateway.platforms.google_chat.auth import (
     UserTokens,
     grant_from,
 )
-from hermes.gateway.platforms.google_chat.markup import render
 from hermes.gateway.platforms.google_chat.id_token import CERTS, Certificates, Verifier
 from hermes.gateway.platforms.google_chat.inbound import (
     PLATFORM,
@@ -72,6 +70,8 @@ from hermes.gateway.platforms.google_chat.inbound import (
     stamp,
     translate,
 )
+from hermes.gateway.platforms.google_chat.markup import render
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

@@ -19,13 +19,13 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from pm.errors import InstallError
-from pm.disk.fs import publish_tree, remove_tree, write_json
-from pm.environments.install import Session, tool_env_of
-from pm.layout import Layout
 from pm.artifacts.packages import Role, closure, get
+from pm.disk.fs import publish_tree, remove_tree, write_json
 from pm.disk.store import StoreState
+from pm.environments.install import Session, tool_env_of
 from pm.environments.venv import child_env, site_packages
+from pm.errors import InstallError
+from pm.layout import Layout
 
 
 def bundle(args: argparse.Namespace) -> int:

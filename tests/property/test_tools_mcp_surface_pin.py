@@ -27,9 +27,9 @@ from tests.integration.mcp_servers.inprocess import World, tool
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools.registry import dispatch
 from hermes.tools.mcp import Hub
 from hermes.tools.mcp.client.lifecycle import State
+from hermes.tools.registry import dispatch
 from hermes.tools.registry.surface import ToolSurface, build
 from hermes.tools.registry.types import ConversationState, SurfaceContext, ToolContext
 

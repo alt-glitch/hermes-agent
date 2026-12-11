@@ -28,8 +28,9 @@ from hermes.core.scalars import parse_bool, parse_int
 from hermes.core.secret import Secret
 from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.adapter import Command, Fatal, Listener, Sink
-from hermes.gateway.platforms.plain_text import strip_markdown
+from hermes.gateway.listener.server import Request, Response, serve_on
 from hermes.gateway.platforms.http_client import Reply, Web, write
+from hermes.gateway.platforms.plain_text import strip_markdown
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

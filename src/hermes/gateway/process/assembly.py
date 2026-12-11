@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.gateway.adapter import Adapter, Listener
     from hermes.gateway.api.openai import Api
     from hermes.gateway.inbound.media import Heard, Transcriber
     from hermes.gateway.process.runtime import Platform, Runtime
@@ -128,11 +129,13 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     """The runtime with the platforms ready to connect; *down* gets each configured platform whose
     adapter could not be built, with why."""
     from hermes.gateway import platforms
+    from hermes.gateway.config import GatewaySettings, platform_settings, plugin_disabled
     from hermes.gateway.inbound.ledger import Ledger
     from hermes.gateway.inbound.routing import Router
     from hermes.gateway.process.runtime import Forward, Runtime
     from hermes.gateway.config import GatewaySettings, platform_settings, plugin_disabled
     from hermes.gateway.keys import KeyPolicy
+    from hermes.gateway.process.runtime import Forward, Runtime
     from hermes.rpc.host import start
     from hermes.store.routes import Routes
 
@@ -218,7 +221,11 @@ def _adapter(home: Home, spec: Any, configured: Any, given: Adapter | None, sett
     from hermes.gateway.process.runtime import Platform
     from hermes.gateway.process.supervisor import Link
     from hermes.gateway.adapter import Fatal
+    from hermes.gateway.delivery import display
+    from hermes.gateway.delivery.writes import Lane
+    from hermes.gateway.inbound.access import Access
     from hermes.gateway.pairing import PairingStore
+    from hermes.gateway.process.runtime import Platform
 
     try:
         adapter = given if given is not None else spec.load()(configured, home)
