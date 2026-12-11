@@ -28,6 +28,7 @@ NODES = (
         A('--all', action='store_true', help='Include archived boards too'),
     )),
     C(('kanban', 'boards', 'create'),
+      handler='hermes.services.kanban.board_lifecycle:create_command',
       aliases=('new',),
       help='Create a new board',
       arguments=(
@@ -40,6 +41,7 @@ NODES = (
         A('--default-workdir', help='Default workspace path for tasks created on this board'),
     )),
     C(('kanban', 'boards', 'rm'),
+      handler='hermes.services.kanban.board_lifecycle:rm_command',
       aliases=('remove', 'delete'),
       help='Archive (default) or delete a board',
       arguments=(
@@ -72,6 +74,7 @@ NODES = (
         A('path', nargs='?', help='Absolute path to use as default workdir. Omit to clear.'),
     )),
     C(('kanban', 'boards', 'export'),
+      handler='hermes.services.kanban.transfer:export_command',
       help='Export a board to a portable .tar.gz archive',
       description="Package a board's tasks, comments, links, history, and file attachments into one archive that can be imported on another machine. Claims, worker PIDs, chat subscriptions, and paths belonging to this machine are stripped. Workspaces are never included — they are rebuilt on demand.",
       arguments=(
@@ -82,6 +85,7 @@ NODES = (
         A('--json', action='store_true'),
     )),
     C(('kanban', 'boards', 'import'),
+      handler='hermes.services.kanban.transfer:import_command',
       help='Import a board archive as a new board',
       description='Import a .tar.gz produced by `hermes kanban boards export`. The board always lands as a NEW board — the slug gains a numeric suffix if it is already taken — so an import can never overwrite or merge into a board you already have.',
       arguments=(
@@ -119,6 +123,7 @@ NODES = (
         A('--json', action='store_true', help='Emit JSON output'),
     )),
     C(('kanban', 'swarm'),
+      handler='hermes.services.kanban.swarm:swarm_command',
       help='Create a Kanban Swarm v1 graph (parallel workers → verifier → synthesizer)',
       arguments=(
         A('goal', help='Swarm goal / final outcome'),
@@ -227,6 +232,7 @@ NODES = (
         A('--max-len', type=int, help='Trim the stored comment body to this many characters'),
     )),
     C(('kanban', 'attach'),
+      handler='hermes.services.kanban.attachments:attach_command',
       help='Attach a local file to a task',
       arguments=(
         A('task_id'),
@@ -236,12 +242,14 @@ NODES = (
         A('--author', help="uploaded_by label (default: $HERMES_PROFILE or 'user')"),
     )),
     C(('kanban', 'attachments'),
+      handler='hermes.services.kanban.attachments:attachments_command',
       help="List a task's attachments",
       arguments=(
         A('task_id'),
         A('--json', action='store_true'),
     )),
     C(('kanban', 'attach-rm'),
+      handler='hermes.services.kanban.attachments:attach_rm_command',
       help='Delete an attachment by id',
       arguments=(
         A('attachment_id', type=int),
@@ -294,6 +302,7 @@ NODES = (
         A('task_ids', nargs='+'),
     )),
     C(('kanban', 'request-review'),
+      handler='hermes.services.kanban.reviews:request_review_command',
       help="Move a task to 'review' (implementation done, awaiting review) — NOT a block",
       arguments=(
         A('task_id'),
@@ -303,12 +312,14 @@ NODES = (
         A('--force', action='store_true', help="Override the live-claim guard: move a running, claimed task to review even without owning its run (clears the worker's claim)."),
     )),
     C(('kanban', 'request-changes'),
+      handler='hermes.services.kanban.reviews:request_changes_command',
       help='Reviewer verdict: return the active review run to its implementer',
       arguments=(
         A('task_id'),
         A('reason', nargs='+', help='Concrete changes required before re-review'),
     )),
     C(('kanban', 'reopen-review'),
+      handler='hermes.services.kanban.reviews:reopen_review_command',
       help='Send one or more review tasks back for changes (review -> ready/todo)',
       arguments=(
         A('task_ids', nargs='+'),
@@ -332,6 +343,7 @@ NODES = (
         A('--rm', nargs='+', help='Permanently delete already-archived task ids from the board', dest='purge_ids'),
     )),
     C(('kanban', 'tail'),
+      handler='hermes.services.kanban.streams:tail_command',
       help="Follow a task's event stream",
       arguments=(
         A('task_id'),
@@ -358,6 +370,7 @@ NODES = (
         A('--force', action='store_true', help=SUPPRESS),
     )),
     C(('kanban', 'watch'),
+      handler='hermes.services.kanban.streams:watch_command',
       help='Live-stream task_events to the terminal (Ctrl+C to exit)',
       arguments=(
         A('--assignee', help='Only show events for tasks assigned to this profile'),
@@ -372,6 +385,7 @@ NODES = (
         A('--json', action='store_true'),
     )),
     C(('kanban', 'notify-subscribe'),
+      handler='hermes.services.kanban.notify:subscribe_command',
       help="Subscribe a gateway source to a task's terminal events (used by /kanban subscribe in the gateway adapter)",
       arguments=(
         A('task_id'),
@@ -387,12 +401,14 @@ NODES = (
         A('--delivery-mode', choices=('notify', 'notify+wake', 'wake'), help="How the kanban-notifier reacts to terminal events for this subscription: 'notify' (passive message only; default), 'notify+wake' (message AND wake the destination gateway agent so it reads the full board context and replies in its own voice), or 'wake' (wake the agent only, no passive message). Omit to leave an existing subscription's mode unchanged (new subs default to 'notify')."),
     )),
     C(('kanban', 'notify-list'),
+      handler='hermes.services.kanban.notify:list_command',
       help='List notification subscriptions (optionally for a single task)',
       arguments=(
         A('task_id', nargs='?'),
         A('--json', action='store_true'),
     )),
     C(('kanban', 'notify-unsubscribe'),
+      handler='hermes.services.kanban.notify:unsubscribe_command',
       help='Remove a gateway subscription from a task',
       arguments=(
         A('task_id'),
@@ -430,6 +446,7 @@ NODES = (
         A('--json', action='store_true'),
     )),
     C(('kanban', 'context'),
+      handler='hermes.services.kanban.briefing:context_command',
       help='Print the full context a worker sees for a task (title + body + parent results + comments).',
       arguments=(
         A('task_id'),
@@ -453,12 +470,14 @@ NODES = (
         A('--json', action='store_true', help='Emit one JSON object per task on stdout'),
     )),
     C(('kanban', 'gc'),
+      handler='hermes.services.kanban.maintenance:gc_command',
       help='Garbage-collect archived-task workspaces, old events, and old logs',
       arguments=(
         A('--event-retention-days', default=30, type=T('hermes.cli.types:retention_days'), help='Delete task_events older than N days for terminal tasks (default: 30; 0 disables)'),
         A('--log-retention-days', default=30, type=T('hermes.cli.types:retention_days'), help='Delete worker log files older than N days (default: 30; 0 disables)'),
     )),
     C(('kanban', 'repair'),
+      handler='hermes.services.kanban.maintenance:repair_command',
       help='Check kanban.db integrity and auto-repair index-only corruption',
       description="Runs PRAGMA integrity_check on the board's DB and reports the result. When the failure consists only of index-scoped errors ('wrong # of entries in index <name>' / 'row N missing from index <name>'), the corrupt file is quarantined to a .corrupt.<hash>.bak sibling first and the damaged indexes are rebuilt with REINDEX — the same narrow auto-repair the connect-time guard applies. Any other corruption class is reported and left untouched (fail-closed). Exits 0 when the DB is healthy or was repaired, non-zero when it is still corrupt.",
       arguments=(
