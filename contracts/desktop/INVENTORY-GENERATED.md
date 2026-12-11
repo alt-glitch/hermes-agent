@@ -32,7 +32,7 @@ calls; `judge_rows` makes a row `proven` only when every judge capture mapped to
 e2e test here names it; a `setting` row is never `proven` by a screenshot alone (the page shows the
 control, not the value reaching config).
 
-Judge log: `/home/dev/workspaces/_refs/tmp/desktop/judge-46c6cb428b.log`.
+Judge log: `/home/dev/workspaces/_refs/tmp/desktop/judge-b18f69a18a.log`.
 Earlier runs (evidence of `built` only): `/home/dev/workspaces/_refs/tmp/desktop-ui/r3c/judge-full-f5bbbc52b1.log`.
 
 Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
@@ -41,10 +41,10 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 
 | area | proven | built | absent | total |
 |---|---|---|---|---|
-| conversation | 1 | 91 | 315 | 407 |
+| conversation | 1 | 105 | 301 | 407 |
 | sessions | 1 | 18 | 142 | 161 |
-| settings | 0 | 201 | 82 | 283 |
-| shell | 4 | 123 | 302 | 429 |
+| settings | 0 | 202 | 81 | 283 |
+| shell | 4 | 140 | 285 | 429 |
 | capabilities | 0 | 9 | 26 | 35 |
 | cron | 0 | 4 | 4 | 8 |
 | messaging | 0 | 6 | 41 | 47 |
@@ -52,7 +52,7 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 | profiles | 0 | 11 | 59 | 70 |
 | main-process | 0 | 23 | 57 | 80 |
 | other | 0 | 14 | 32 | 46 |
-| **total** | 6 | 500 | 1099 | 1605 |
+| **total** | 6 | 532 | 1067 | 1605 |
 
 ## Counts by area x kind
 
@@ -342,26 +342,26 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.fence.mermaid` | rich code fence ```mermaid | library | absent |  | property | `apps/desktop/src/components/assistant-ui/embeds/registry.tsx:14` |
 | `desktop.library.fence.svg` | rich code fence ```svg | library | absent |  | property | `apps/desktop/src/components/assistant-ui/embeds/registry.tsx:15` |
 | `desktop.library.frimousse.EmojiPicker` | frimousse: EmojiPicker | library | absent |  | property | `apps/desktop/src/components/assistant-ui/thread/message-reactions.tsx:1` |
-| `desktop.library.katex.default` | katex: default | library | absent |  | property | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:4` |
-| `desktop.library.katex.option.displayMode` | KaTeX option displayMode | library | absent |  | screenshot | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119` |
-| `desktop.library.katex.option.output` | KaTeX option output | library | absent |  | screenshot | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119` |
-| `desktop.library.katex.option.strict` | KaTeX option strict | library | absent |  | screenshot | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119` |
-| `desktop.library.katex.option.throwOnError` | KaTeX option throwOnError | library | absent |  | screenshot | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119` |
+| `desktop.library.katex.default` | katex: default | library | built |  | property | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:4` |
+| `desktop.library.katex.option.displayMode` | KaTeX option displayMode | library | built |  | screenshot | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119` |
+| `desktop.library.katex.option.output` | KaTeX option output | library | built |  | screenshot | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119` |
+| `desktop.library.katex.option.strict` | KaTeX option strict | library | built |  | screenshot | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119` |
+| `desktop.library.katex.option.throwOnError` | KaTeX option throwOnError | library | built |  | screenshot | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119` |
 | `desktop.library.motion/react.AnimatePresence` | motion/react: AnimatePresence | library | absent |  | property | `apps/desktop/src/app/chat/composer/status-stack/index.tsx:2` |
 | `desktop.library.motion/react.motion` | motion/react: motion | library | absent |  | property | `apps/desktop/src/app/chat/composer/status-stack/index.tsx:2` |
 | `desktop.library.motion/react.useReducedMotion` | motion/react: useReducedMotion | library | absent |  | property | `apps/desktop/src/app/chat/scroll-to-bottom-button.tsx:2` |
 | `desktop.library.pele/lazy.(lazy)` | pele/lazy: (lazy) | library | absent |  | property | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:20` |
 | `desktop.library.react` | react: 37 symbols in 1030 files | library | built |  | property | `apps/desktop/src/app/agent-settings/agent-dialogs.tsx:3` |
 | `desktop.library.react-shiki.useShikiHighlighter` | react-shiki: useShikiHighlighter | library | absent |  | property | `apps/desktop/src/components/chat/syntax-diff.tsx:11` |
-| `desktop.library.shiki.(lazy)` | shiki: (lazy) | library | absent |  | property | `apps/desktop/src/components/chat/diff-lines.tsx:389` |
-| `desktop.library.shiki.bundledLanguages` | shiki: bundledLanguages | library | absent |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:22` |
-| `desktop.library.shiki.getSingletonHighlighter` | shiki: getSingletonHighlighter | library | absent |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:22` |
-| `desktop.library.shiki.languages` | shiki: every bundled language, loaded on first use | library | absent |  | screenshot | `apps/desktop/src/components/chat/shiki-block.tsx:53` |
-| `desktop.library.shiki.theme.dark` | shiki theme (dark): github-dark-dimmed | library | absent |  | screenshot | `apps/desktop/src/components/chat/shiki-config.ts:9` |
-| `desktop.library.shiki.theme.light` | shiki theme (light): github-light-default | library | absent |  | screenshot | `apps/desktop/src/components/chat/shiki-config.ts:9` |
-| `desktop.library.shiki/engine/oniguruma.createOnigurumaEngine` | shiki/engine/oniguruma: createOnigurumaEngine | library | absent |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:24` |
-| `desktop.library.shiki/wasm.(lazy)` | shiki/wasm: (lazy) | library | absent |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:69` |
-| `desktop.library.use-stick-to-bottom.useStickToBottom` | use-stick-to-bottom: useStickToBottom | library | absent |  | property | `apps/desktop/src/components/assistant-ui/thread/list.tsx:19` |
+| `desktop.library.shiki.(lazy)` | shiki: (lazy) | library | built |  | property | `apps/desktop/src/components/chat/diff-lines.tsx:389` |
+| `desktop.library.shiki.bundledLanguages` | shiki: bundledLanguages | library | built |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:22` |
+| `desktop.library.shiki.getSingletonHighlighter` | shiki: getSingletonHighlighter | library | built |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:22` |
+| `desktop.library.shiki.languages` | shiki: every bundled language, loaded on first use | library | built |  | screenshot | `apps/desktop/src/components/chat/shiki-block.tsx:53` |
+| `desktop.library.shiki.theme.dark` | shiki theme (dark): github-dark-dimmed | library | built |  | screenshot | `apps/desktop/src/components/chat/shiki-config.ts:9` |
+| `desktop.library.shiki.theme.light` | shiki theme (light): github-light-default | library | built |  | screenshot | `apps/desktop/src/components/chat/shiki-config.ts:9` |
+| `desktop.library.shiki/engine/oniguruma.createOnigurumaEngine` | shiki/engine/oniguruma: createOnigurumaEngine | library | built |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:24` |
+| `desktop.library.shiki/wasm.(lazy)` | shiki/wasm: (lazy) | library | built |  | property | `apps/desktop/src/components/chat/shiki-block.tsx:69` |
+| `desktop.library.use-stick-to-bottom.useStickToBottom` | use-stick-to-bottom: useStickToBottom | library | built |  | property | `apps/desktop/src/components/assistant-ui/thread/list.tsx:19` |
 | `desktop.library.virtual.timeline-rail` | virtualized list in timeline-rail | library | absent |  | property | `apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx:132` |
 | `desktop.scenario.app-update.clicking-update-now-moves-the-backend-to-the-new-commit-rela` | app-update: clicking Update now moves the backend to the new commit, relaunches the app, and chat wo | scenario | absent |  | e2e | `apps/desktop/e2e/update/app-update.spec.ts:47` |
 | `desktop.scenario.at-rest-connection-token.a-corrupt-connection-json-is-tightened-even-though-it-never-` | at-rest-connection-token: a corrupt connection.json is tightened even though it never parses | scenario | absent |  | e2e | `apps/desktop/e2e/at-rest-connection-token.spec.ts:779` |
@@ -984,7 +984,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.feature.credentials` | API keys and credentials in .env: list, set, reveal, delete (4 ops: DELETE /api/env, GET /api/env, P | feature | built | credentials | e2e | `apps/desktop/src/api/config.ts:227` |
 | `desktop.feature.provider` | provider (13 ops: GET /api/providers/custom-endpoints, GET /api/providers/oauth, POST /api/providers | feature | absent | provider | e2e | `apps/desktop/src/api/config.ts:288` |
 | `desktop.feature.toolsets` | toolsets: list, enable, configure, terminal backend, computer use (12 ops: GET /api/tools/toolsets,  | feature | absent | toolsets | e2e | `apps/desktop/electron/connection-config.ts:1` |
-| `desktop.library.@tailwindcss/vite.default` | @tailwindcss/vite: default | library | absent |  | property | `apps/desktop/vite.config.ts:37` |
+| `desktop.library.@tailwindcss/vite.default` | @tailwindcss/vite: default | library | built |  | property | `apps/desktop/vite.config.ts:37` |
 | `desktop.library.@tanstack/react-query` | @tanstack/react-query: 11 symbols in 80 files | library | absent |  | property | `apps/desktop/src/app/agent-settings/agent-dialogs.tsx:2` |
 | `desktop.scenario.at-rest-connection-token.with-keychain-encryption-opted-in-a-newly-configured-token-i` | at-rest-connection-token: with keychain encryption opted IN, a newly configured token is never writt | scenario | absent |  | e2e | `apps/desktop/e2e/at-rest-connection-token.spec.ts:481` |
 | `desktop.scenario.flow.F3-open-settings-change-a-value-see-it-pers` | open settings, change a value, see it persisted | scenario | absent |  | screenshot:flow-settings/after-reload,flow-settings/before,flow-settings/session,... | `contracts/desktop/INVENTORY.md` |
@@ -1373,7 +1373,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.@icons-pack/react-simple-icons` | @icons-pack/react-simple-icons: 186 symbols in 3 files | library | absent |  | property | `apps/desktop/src/app/messaging/platform-icon.tsx:1` |
 | `desktop.library.@nanostores/react` | @nanostores/react: 1 symbols in 442 files | library | absent |  | property | `apps/desktop/src/app/agent-settings/agent-dialogs.tsx:1` |
 | `desktop.library.@streamdown/math` | @streamdown/math: 0 symbols in 0 files | library | absent |  | property | `apps/desktop/package.json:107` |
-| `desktop.library.@tailwindcss/typography.(css)` | @tailwindcss/typography: (css) | library | absent |  | property | `apps/desktop/src/styles.css:2` |
+| `desktop.library.@tailwindcss/typography.(css)` | @tailwindcss/typography: (css) | library | built |  | property | `apps/desktop/src/styles.css:2` |
 | `desktop.library.@vscode/codicons/dist/codicon.css.(css)` | @vscode/codicons/dist/codicon.css: (css) | library | built |  | property | `apps/desktop/src/styles.css:5` |
 | `desktop.library.@xterm/addon-fit.FitAddon` | @xterm/addon-fit: FitAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1` |
 | `desktop.library.@xterm/addon-serialize.SerializeAddon` | @xterm/addon-serialize: SerializeAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-terminal-session.ts:2` |
@@ -1382,10 +1382,10 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.@xterm/addon-webgl.WebglAddon` | @xterm/addon-webgl: WebglAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:3` |
 | `desktop.library.@xterm/xterm.Terminal` | @xterm/xterm: Terminal | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4` |
 | `desktop.library.blobatar` | blobatar: 0 symbols in 0 files | library | absent |  | property | `apps/desktop/package.json:120` |
-| `desktop.library.class-variance-authority` | class-variance-authority: 1 symbols in 12 files | library | absent |  | property | `apps/desktop/src/components/ui/alert.tsx:1` |
-| `desktop.library.clsx` | clsx: 1 symbols in 1 files | library | absent |  | property | `apps/desktop/src/lib/utils.ts:1` |
-| `desktop.library.cmdk.Command` | cmdk: Command | library | absent |  | property | `apps/desktop/src/components/ui/command.tsx:1` |
-| `desktop.library.cmdk.useCommandState` | cmdk: useCommandState | library | absent |  | property | `apps/desktop/src/app/command-palette/highlight-watcher.tsx:10` |
+| `desktop.library.class-variance-authority` | class-variance-authority: 1 symbols in 12 files | library | built |  | property | `apps/desktop/src/components/ui/alert.tsx:1` |
+| `desktop.library.clsx` | clsx: 1 symbols in 1 files | library | built |  | property | `apps/desktop/src/lib/utils.ts:1` |
+| `desktop.library.cmdk.Command` | cmdk: Command | library | built |  | property | `apps/desktop/src/components/ui/command.tsx:1` |
+| `desktop.library.cmdk.useCommandState` | cmdk: useCommandState | library | built |  | property | `apps/desktop/src/app/command-palette/highlight-watcher.tsx:10` |
 | `desktop.library.dnd-core.createDragDropManager` | dnd-core: createDragDropManager | library | absent |  | property | `apps/desktop/src/app/right-sidebar/files/dnd-manager.ts:1` |
 | `desktop.library.dompurify.default` | dompurify: default | library | absent |  | property | `apps/desktop/src/app/chat/right-rail/preview-artifact.tsx:3` |
 | `desktop.library.driver.js.driver` | driver.js: driver | library | absent |  | property | `apps/desktop/src/lib/tour/run-tour.ts:14` |
@@ -1394,10 +1394,10 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.emojibase-data` | emojibase-data: 0 symbols in 0 files | library | absent |  | property | `apps/desktop/package.json:130` |
 | `desktop.library.fflate.deflateSync` | fflate: deflateSync | library | absent |  | property | `apps/desktop/src/lib/loadout.ts:1` |
 | `desktop.library.fflate.inflateSync` | fflate: inflateSync | library | absent |  | property | `apps/desktop/src/lib/loadout.ts:1` |
-| `desktop.library.hast-util-from-html-isomorphic.fromHtmlIsomorphic` | hast-util-from-html-isomorphic: fromHtmlIsomorphic | library | absent |  | property | `apps/desktop/src/lib/katex-memo.ts:40` |
-| `desktop.library.hast-util-to-text.toText` | hast-util-to-text: toText | library | absent |  | property | `apps/desktop/src/lib/katex-memo.ts:41` |
+| `desktop.library.hast-util-from-html-isomorphic.fromHtmlIsomorphic` | hast-util-from-html-isomorphic: fromHtmlIsomorphic | library | built |  | property | `apps/desktop/src/lib/katex-memo.ts:40` |
+| `desktop.library.hast-util-to-text.toText` | hast-util-to-text: toText | library | built |  | property | `apps/desktop/src/lib/katex-memo.ts:41` |
 | `desktop.library.ignore.default` | ignore: default | library | absent |  | property | `apps/desktop/src/app/right-sidebar/files/ipc.ts:1` |
-| `desktop.library.katex/dist/katex.min.css.(css)` | katex/dist/katex.min.css: (css) | library | absent |  | property | `apps/desktop/src/styles.css:4` |
+| `desktop.library.katex/dist/katex.min.css.(css)` | katex/dist/katex.min.css: (css) | library | built |  | property | `apps/desktop/src/styles.css:4` |
 | `desktop.library.lucide-react` | lucide-react: 7 symbols in 3 files | library | built |  | property | `apps/desktop/src/app/shell/model-picker/benchmark-help-popover.tsx:2` |
 | `desktop.library.motion/react.animate` | motion/react: animate | library | absent |  | property | `apps/desktop/src/components/ui/card-stack.tsx:1` |
 | `desktop.library.motion/react.useIsPresent` | motion/react: useIsPresent | library | absent |  | property | `apps/desktop/src/components/ui/card-stack.tsx:1` |
@@ -1411,17 +1411,17 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.react-dnd-html5-backend.HTML5Backend` | react-dnd-html5-backend: HTML5Backend | library | absent |  | property | `apps/desktop/src/app/right-sidebar/files/dnd-manager.ts:2` |
 | `desktop.library.react-dom` | react-dom: 3 symbols in 21 files | library | built |  | property | `apps/desktop/src/app/chat/composer/directive-actions.tsx:14` |
 | `desktop.library.react-router` | react-router: 12 symbols in 93 files | library | absent |  | property | `apps/desktop/src/app/agent-settings/agent-dialogs.tsx:4` |
-| `desktop.library.remark-math.default` | remark-math: default | library | absent |  | property | `apps/desktop/src/lib/katex-memo.ts:43` |
+| `desktop.library.remark-math.default` | remark-math: default | library | built |  | property | `apps/desktop/src/lib/katex-memo.ts:43` |
 | `desktop.library.remend` | remend: 0 symbols in 0 files | library | absent |  | property | `apps/desktop/package.json:156` |
-| `desktop.library.streamdown.Streamdown` | streamdown: Streamdown | library | absent |  | property | `apps/desktop/src/app/chat/right-rail/preview-file.tsx:12` |
-| `desktop.library.streamdown.defaultRehypePlugins` | streamdown: defaultRehypePlugins | library | absent |  | property | `apps/desktop/src/app/chat/right-rail/preview-file.tsx:12` |
-| `desktop.library.streamdown.defaultRemarkPlugins` | streamdown: defaultRemarkPlugins | library | absent |  | property | `apps/desktop/src/app/chat/right-rail/preview-file.tsx:12` |
-| `desktop.library.tailwind-merge` | tailwind-merge: 1 symbols in 1 files | library | absent |  | property | `apps/desktop/src/lib/utils.ts:2` |
-| `desktop.library.tailwindcss.(css)` | tailwindcss: (css) | library | absent |  | property | `apps/desktop/src/styles.css:1` |
-| `desktop.library.tw-shimmer.(css)` | tw-shimmer: (css) | library | absent |  | property | `apps/desktop/src/styles.css:3` |
+| `desktop.library.streamdown.Streamdown` | streamdown: Streamdown | library | built |  | property | `apps/desktop/src/app/chat/right-rail/preview-file.tsx:12` |
+| `desktop.library.streamdown.defaultRehypePlugins` | streamdown: defaultRehypePlugins | library | built |  | property | `apps/desktop/src/app/chat/right-rail/preview-file.tsx:12` |
+| `desktop.library.streamdown.defaultRemarkPlugins` | streamdown: defaultRemarkPlugins | library | built |  | property | `apps/desktop/src/app/chat/right-rail/preview-file.tsx:12` |
+| `desktop.library.tailwind-merge` | tailwind-merge: 1 symbols in 1 files | library | built |  | property | `apps/desktop/src/lib/utils.ts:2` |
+| `desktop.library.tailwindcss.(css)` | tailwindcss: (css) | library | built |  | property | `apps/desktop/src/styles.css:1` |
+| `desktop.library.tw-shimmer.(css)` | tw-shimmer: (css) | library | built |  | property | `apps/desktop/src/styles.css:3` |
 | `desktop.library.unified` | unified: 0 symbols in 1 files | library | absent |  | property | `apps/desktop/package.json:165` |
-| `desktop.library.unist-util-visit-parents.SKIP` | unist-util-visit-parents: SKIP | library | absent |  | property | `apps/desktop/src/lib/katex-memo.ts:45` |
-| `desktop.library.unist-util-visit-parents.visitParents` | unist-util-visit-parents: visitParents | library | absent |  | property | `apps/desktop/src/lib/katex-memo.ts:45` |
+| `desktop.library.unist-util-visit-parents.SKIP` | unist-util-visit-parents: SKIP | library | built |  | property | `apps/desktop/src/lib/katex-memo.ts:45` |
+| `desktop.library.unist-util-visit-parents.visitParents` | unist-util-visit-parents: visitParents | library | built |  | property | `apps/desktop/src/lib/katex-memo.ts:45` |
 | `desktop.library.vfile` | vfile: 0 symbols in 1 files | library | absent |  | property | `apps/desktop/package.json:168` |
 | `desktop.library.virtual.file-tree` | virtualized list in file-tree | library | absent |  | property | `apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216` |
 | `desktop.library.yaml` | yaml: 0 symbols in 0 files | library | built |  | property | `apps/desktop/package.json:170` |

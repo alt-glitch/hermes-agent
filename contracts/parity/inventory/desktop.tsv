@@ -211,26 +211,26 @@ desktop	desktop.library.fence.listing	rich code fence ```listing	apps/desktop/sr
 desktop	desktop.library.fence.mermaid	rich code fence ```mermaid	apps/desktop/src/components/assistant-ui/embeds/registry.tsx:14	absent		conversation	library		property
 desktop	desktop.library.fence.svg	rich code fence ```svg	apps/desktop/src/components/assistant-ui/embeds/registry.tsx:15	absent		conversation	library		property
 desktop	desktop.library.frimousse.EmojiPicker	frimousse: EmojiPicker	apps/desktop/src/components/assistant-ui/thread/message-reactions.tsx:1	absent		conversation	library		property
-desktop	desktop.library.katex.default	katex: default	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:4	absent		conversation	library		property
-desktop	desktop.library.katex.option.displayMode	KaTeX option displayMode	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119	absent		conversation	library		screenshot
-desktop	desktop.library.katex.option.output	KaTeX option output	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119	absent		conversation	library		screenshot
-desktop	desktop.library.katex.option.strict	KaTeX option strict	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119	absent		conversation	library		screenshot
-desktop	desktop.library.katex.option.throwOnError	KaTeX option throwOnError	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119	absent		conversation	library		screenshot
+desktop	desktop.library.katex.default	katex: default	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:4	built		conversation	library		property
+desktop	desktop.library.katex.option.displayMode	KaTeX option displayMode	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119	built		conversation	library		screenshot
+desktop	desktop.library.katex.option.output	KaTeX option output	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119	built		conversation	library		screenshot
+desktop	desktop.library.katex.option.strict	KaTeX option strict	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119	built		conversation	library		screenshot
+desktop	desktop.library.katex.option.throwOnError	KaTeX option throwOnError	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119	built		conversation	library		screenshot
 desktop	desktop.library.motion/react.AnimatePresence	motion/react: AnimatePresence	apps/desktop/src/app/chat/composer/status-stack/index.tsx:2	absent		conversation	library		property
 desktop	desktop.library.motion/react.motion	motion/react: motion	apps/desktop/src/app/chat/composer/status-stack/index.tsx:2	absent		conversation	library		property
 desktop	desktop.library.motion/react.useReducedMotion	motion/react: useReducedMotion	apps/desktop/src/app/chat/scroll-to-bottom-button.tsx:2	absent		conversation	library		property
 desktop	desktop.library.pele/lazy.(lazy)	pele/lazy: (lazy)	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:20	absent		conversation	library		property
 desktop	desktop.library.react	react: 37 symbols in 1030 files	apps/desktop/src/app/agent-settings/agent-dialogs.tsx:3	built		conversation	library		property
 desktop	desktop.library.react-shiki.useShikiHighlighter	react-shiki: useShikiHighlighter	apps/desktop/src/components/chat/syntax-diff.tsx:11	absent		conversation	library		property
-desktop	desktop.library.shiki.(lazy)	shiki: (lazy)	apps/desktop/src/components/chat/diff-lines.tsx:389	absent		conversation	library		property
-desktop	desktop.library.shiki.bundledLanguages	shiki: bundledLanguages	apps/desktop/src/components/chat/shiki-block.tsx:22	absent		conversation	library		property
-desktop	desktop.library.shiki.getSingletonHighlighter	shiki: getSingletonHighlighter	apps/desktop/src/components/chat/shiki-block.tsx:22	absent		conversation	library		property
-desktop	desktop.library.shiki.languages	shiki: every bundled language, loaded on first use	apps/desktop/src/components/chat/shiki-block.tsx:53	absent		conversation	library		screenshot
-desktop	desktop.library.shiki.theme.dark	shiki theme (dark): github-dark-dimmed	apps/desktop/src/components/chat/shiki-config.ts:9	absent		conversation	library		screenshot
-desktop	desktop.library.shiki.theme.light	shiki theme (light): github-light-default	apps/desktop/src/components/chat/shiki-config.ts:9	absent		conversation	library		screenshot
-desktop	desktop.library.shiki/engine/oniguruma.createOnigurumaEngine	shiki/engine/oniguruma: createOnigurumaEngine	apps/desktop/src/components/chat/shiki-block.tsx:24	absent		conversation	library		property
-desktop	desktop.library.shiki/wasm.(lazy)	shiki/wasm: (lazy)	apps/desktop/src/components/chat/shiki-block.tsx:69	absent		conversation	library		property
-desktop	desktop.library.use-stick-to-bottom.useStickToBottom	use-stick-to-bottom: useStickToBottom	apps/desktop/src/components/assistant-ui/thread/list.tsx:19	absent		conversation	library		property
+desktop	desktop.library.shiki.(lazy)	shiki: (lazy)	apps/desktop/src/components/chat/diff-lines.tsx:389	built		conversation	library		property
+desktop	desktop.library.shiki.bundledLanguages	shiki: bundledLanguages	apps/desktop/src/components/chat/shiki-block.tsx:22	built		conversation	library		property
+desktop	desktop.library.shiki.getSingletonHighlighter	shiki: getSingletonHighlighter	apps/desktop/src/components/chat/shiki-block.tsx:22	built		conversation	library		property
+desktop	desktop.library.shiki.languages	shiki: every bundled language, loaded on first use	apps/desktop/src/components/chat/shiki-block.tsx:53	built		conversation	library		screenshot
+desktop	desktop.library.shiki.theme.dark	shiki theme (dark): github-dark-dimmed	apps/desktop/src/components/chat/shiki-config.ts:9	built		conversation	library		screenshot
+desktop	desktop.library.shiki.theme.light	shiki theme (light): github-light-default	apps/desktop/src/components/chat/shiki-config.ts:9	built		conversation	library		screenshot
+desktop	desktop.library.shiki/engine/oniguruma.createOnigurumaEngine	shiki/engine/oniguruma: createOnigurumaEngine	apps/desktop/src/components/chat/shiki-block.tsx:24	built		conversation	library		property
+desktop	desktop.library.shiki/wasm.(lazy)	shiki/wasm: (lazy)	apps/desktop/src/components/chat/shiki-block.tsx:69	built		conversation	library		property
+desktop	desktop.library.use-stick-to-bottom.useStickToBottom	use-stick-to-bottom: useStickToBottom	apps/desktop/src/components/assistant-ui/thread/list.tsx:19	built		conversation	library		property
 desktop	desktop.library.virtual.timeline-rail	virtualized list in timeline-rail	apps/desktop/src/components/assistant-ui/thread/timeline-rail.tsx:132	absent		conversation	library		property
 desktop	desktop.scenario.app-update.clicking-update-now-moves-the-backend-to-the-new-commit-rela	app-update: clicking Update now moves the backend to the new commit, relaunches the app, and chat works after	apps/desktop/e2e/update/app-update.spec.ts:47	absent		conversation	scenario		e2e
 desktop	desktop.scenario.at-rest-connection-token.a-corrupt-connection-json-is-tightened-even-though-it-never-	at-rest-connection-token: a corrupt connection.json is tightened even though it never parses	apps/desktop/e2e/at-rest-connection-token.spec.ts:779	absent		conversation	scenario		e2e
@@ -843,7 +843,7 @@ desktop	desktop.feature.billing	billing and subscription: state, charge, auto-re
 desktop	desktop.feature.credentials	API keys and credentials in .env: list, set, reveal, delete (4 ops: DELETE /api/env, GET /api/env, PUT /api/env, POST /api/env/reveal)	apps/desktop/src/api/config.ts:227	built		settings	feature	credentials	e2e
 desktop	desktop.feature.provider	provider (13 ops: GET /api/providers/custom-endpoints, GET /api/providers/oauth, POST /api/providers/custom-endpoints, DELETE /api/providers/custom-endpoints/{endpoint_id}, +9)	apps/desktop/src/api/config.ts:288	absent		settings	feature	provider	e2e
 desktop	desktop.feature.toolsets	toolsets: list, enable, configure, terminal backend, computer use (12 ops: GET /api/tools/toolsets, POST /api/tools/toolsets/{name}/post-setup, * /api/tools, GET /api/tools/computer-use/status, +8)	apps/desktop/electron/connection-config.ts:1	absent		settings	feature	toolsets	e2e
-desktop	desktop.library.@tailwindcss/vite.default	@tailwindcss/vite: default	apps/desktop/vite.config.ts:37	absent		settings	library		property
+desktop	desktop.library.@tailwindcss/vite.default	@tailwindcss/vite: default	apps/desktop/vite.config.ts:37	built		settings	library		property
 desktop	desktop.library.@tanstack/react-query	@tanstack/react-query: 11 symbols in 80 files	apps/desktop/src/app/agent-settings/agent-dialogs.tsx:2	absent		settings	library		property
 desktop	desktop.scenario.at-rest-connection-token.with-keychain-encryption-opted-in-a-newly-configured-token-i	at-rest-connection-token: with keychain encryption opted IN, a newly configured token is never written to userData in plaintext, and still works after restart	apps/desktop/e2e/at-rest-connection-token.spec.ts:481	absent		settings	scenario		e2e
 desktop	desktop.scenario.flow.F3-open-settings-change-a-value-see-it-pers	open settings, change a value, see it persisted	contracts/desktop/INVENTORY.md	absent		settings	scenario		screenshot:flow-settings/after-reload,flow-settings/before,flow-settings/session,...
@@ -1227,7 +1227,7 @@ desktop	desktop.library.@hermes/shared	@hermes/shared: 125 symbols in 298 files	
 desktop	desktop.library.@icons-pack/react-simple-icons	@icons-pack/react-simple-icons: 186 symbols in 3 files	apps/desktop/src/app/messaging/platform-icon.tsx:1	absent		shell	library		property
 desktop	desktop.library.@nanostores/react	@nanostores/react: 1 symbols in 442 files	apps/desktop/src/app/agent-settings/agent-dialogs.tsx:1	absent		shell	library		property
 desktop	desktop.library.@streamdown/math	@streamdown/math: 0 symbols in 0 files	apps/desktop/package.json:107	absent		shell	library		property
-desktop	desktop.library.@tailwindcss/typography.(css)	@tailwindcss/typography: (css)	apps/desktop/src/styles.css:2	absent		shell	library		property
+desktop	desktop.library.@tailwindcss/typography.(css)	@tailwindcss/typography: (css)	apps/desktop/src/styles.css:2	built		shell	library		property
 desktop	desktop.library.@vscode/codicons/dist/codicon.css.(css)	@vscode/codicons/dist/codicon.css: (css)	apps/desktop/src/styles.css:5	built		shell	library		property
 desktop	desktop.library.@xterm/addon-fit.FitAddon	@xterm/addon-fit: FitAddon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1	absent		shell	library		property
 desktop	desktop.library.@xterm/addon-serialize.SerializeAddon	@xterm/addon-serialize: SerializeAddon	apps/desktop/src/app/right-sidebar/terminal/use-terminal-session.ts:2	absent		shell	library		property
@@ -1236,10 +1236,10 @@ desktop	desktop.library.@xterm/addon-web-links.WebLinksAddon	@xterm/addon-web-li
 desktop	desktop.library.@xterm/addon-webgl.WebglAddon	@xterm/addon-webgl: WebglAddon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:3	absent		shell	library		property
 desktop	desktop.library.@xterm/xterm.Terminal	@xterm/xterm: Terminal	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4	absent		shell	library		property
 desktop	desktop.library.blobatar	blobatar: 0 symbols in 0 files	apps/desktop/package.json:120	absent		shell	library		property
-desktop	desktop.library.class-variance-authority	class-variance-authority: 1 symbols in 12 files	apps/desktop/src/components/ui/alert.tsx:1	absent		shell	library		property
-desktop	desktop.library.clsx	clsx: 1 symbols in 1 files	apps/desktop/src/lib/utils.ts:1	absent		shell	library		property
-desktop	desktop.library.cmdk.Command	cmdk: Command	apps/desktop/src/components/ui/command.tsx:1	absent		shell	library		property
-desktop	desktop.library.cmdk.useCommandState	cmdk: useCommandState	apps/desktop/src/app/command-palette/highlight-watcher.tsx:10	absent		shell	library		property
+desktop	desktop.library.class-variance-authority	class-variance-authority: 1 symbols in 12 files	apps/desktop/src/components/ui/alert.tsx:1	built		shell	library		property
+desktop	desktop.library.clsx	clsx: 1 symbols in 1 files	apps/desktop/src/lib/utils.ts:1	built		shell	library		property
+desktop	desktop.library.cmdk.Command	cmdk: Command	apps/desktop/src/components/ui/command.tsx:1	built		shell	library		property
+desktop	desktop.library.cmdk.useCommandState	cmdk: useCommandState	apps/desktop/src/app/command-palette/highlight-watcher.tsx:10	built		shell	library		property
 desktop	desktop.library.dnd-core.createDragDropManager	dnd-core: createDragDropManager	apps/desktop/src/app/right-sidebar/files/dnd-manager.ts:1	absent		shell	library		property
 desktop	desktop.library.dompurify.default	dompurify: default	apps/desktop/src/app/chat/right-rail/preview-artifact.tsx:3	absent		shell	library		property
 desktop	desktop.library.driver.js.driver	driver.js: driver	apps/desktop/src/lib/tour/run-tour.ts:14	absent		shell	library		property
@@ -1248,10 +1248,10 @@ desktop	desktop.library.driver.js/dist/driver.js.iife.js?raw.default	driver.js/d
 desktop	desktop.library.emojibase-data	emojibase-data: 0 symbols in 0 files	apps/desktop/package.json:130	absent		shell	library		property
 desktop	desktop.library.fflate.deflateSync	fflate: deflateSync	apps/desktop/src/lib/loadout.ts:1	absent		shell	library		property
 desktop	desktop.library.fflate.inflateSync	fflate: inflateSync	apps/desktop/src/lib/loadout.ts:1	absent		shell	library		property
-desktop	desktop.library.hast-util-from-html-isomorphic.fromHtmlIsomorphic	hast-util-from-html-isomorphic: fromHtmlIsomorphic	apps/desktop/src/lib/katex-memo.ts:40	absent		shell	library		property
-desktop	desktop.library.hast-util-to-text.toText	hast-util-to-text: toText	apps/desktop/src/lib/katex-memo.ts:41	absent		shell	library		property
+desktop	desktop.library.hast-util-from-html-isomorphic.fromHtmlIsomorphic	hast-util-from-html-isomorphic: fromHtmlIsomorphic	apps/desktop/src/lib/katex-memo.ts:40	built		shell	library		property
+desktop	desktop.library.hast-util-to-text.toText	hast-util-to-text: toText	apps/desktop/src/lib/katex-memo.ts:41	built		shell	library		property
 desktop	desktop.library.ignore.default	ignore: default	apps/desktop/src/app/right-sidebar/files/ipc.ts:1	absent		shell	library		property
-desktop	desktop.library.katex/dist/katex.min.css.(css)	katex/dist/katex.min.css: (css)	apps/desktop/src/styles.css:4	absent		shell	library		property
+desktop	desktop.library.katex/dist/katex.min.css.(css)	katex/dist/katex.min.css: (css)	apps/desktop/src/styles.css:4	built		shell	library		property
 desktop	desktop.library.lucide-react	lucide-react: 7 symbols in 3 files	apps/desktop/src/app/shell/model-picker/benchmark-help-popover.tsx:2	built		shell	library		property
 desktop	desktop.library.motion/react.animate	motion/react: animate	apps/desktop/src/components/ui/card-stack.tsx:1	absent		shell	library		property
 desktop	desktop.library.motion/react.useIsPresent	motion/react: useIsPresent	apps/desktop/src/components/ui/card-stack.tsx:1	absent		shell	library		property
@@ -1265,17 +1265,17 @@ desktop	desktop.library.react-arborist.Tree	react-arborist: Tree	apps/desktop/sr
 desktop	desktop.library.react-dnd-html5-backend.HTML5Backend	react-dnd-html5-backend: HTML5Backend	apps/desktop/src/app/right-sidebar/files/dnd-manager.ts:2	absent		shell	library		property
 desktop	desktop.library.react-dom	react-dom: 3 symbols in 21 files	apps/desktop/src/app/chat/composer/directive-actions.tsx:14	built		shell	library		property
 desktop	desktop.library.react-router	react-router: 12 symbols in 93 files	apps/desktop/src/app/agent-settings/agent-dialogs.tsx:4	absent		shell	library		property
-desktop	desktop.library.remark-math.default	remark-math: default	apps/desktop/src/lib/katex-memo.ts:43	absent		shell	library		property
+desktop	desktop.library.remark-math.default	remark-math: default	apps/desktop/src/lib/katex-memo.ts:43	built		shell	library		property
 desktop	desktop.library.remend	remend: 0 symbols in 0 files	apps/desktop/package.json:156	absent		shell	library		property
-desktop	desktop.library.streamdown.Streamdown	streamdown: Streamdown	apps/desktop/src/app/chat/right-rail/preview-file.tsx:12	absent		shell	library		property
-desktop	desktop.library.streamdown.defaultRehypePlugins	streamdown: defaultRehypePlugins	apps/desktop/src/app/chat/right-rail/preview-file.tsx:12	absent		shell	library		property
-desktop	desktop.library.streamdown.defaultRemarkPlugins	streamdown: defaultRemarkPlugins	apps/desktop/src/app/chat/right-rail/preview-file.tsx:12	absent		shell	library		property
-desktop	desktop.library.tailwind-merge	tailwind-merge: 1 symbols in 1 files	apps/desktop/src/lib/utils.ts:2	absent		shell	library		property
-desktop	desktop.library.tailwindcss.(css)	tailwindcss: (css)	apps/desktop/src/styles.css:1	absent		shell	library		property
-desktop	desktop.library.tw-shimmer.(css)	tw-shimmer: (css)	apps/desktop/src/styles.css:3	absent		shell	library		property
+desktop	desktop.library.streamdown.Streamdown	streamdown: Streamdown	apps/desktop/src/app/chat/right-rail/preview-file.tsx:12	built		shell	library		property
+desktop	desktop.library.streamdown.defaultRehypePlugins	streamdown: defaultRehypePlugins	apps/desktop/src/app/chat/right-rail/preview-file.tsx:12	built		shell	library		property
+desktop	desktop.library.streamdown.defaultRemarkPlugins	streamdown: defaultRemarkPlugins	apps/desktop/src/app/chat/right-rail/preview-file.tsx:12	built		shell	library		property
+desktop	desktop.library.tailwind-merge	tailwind-merge: 1 symbols in 1 files	apps/desktop/src/lib/utils.ts:2	built		shell	library		property
+desktop	desktop.library.tailwindcss.(css)	tailwindcss: (css)	apps/desktop/src/styles.css:1	built		shell	library		property
+desktop	desktop.library.tw-shimmer.(css)	tw-shimmer: (css)	apps/desktop/src/styles.css:3	built		shell	library		property
 desktop	desktop.library.unified	unified: 0 symbols in 1 files	apps/desktop/package.json:165	absent		shell	library		property
-desktop	desktop.library.unist-util-visit-parents.SKIP	unist-util-visit-parents: SKIP	apps/desktop/src/lib/katex-memo.ts:45	absent		shell	library		property
-desktop	desktop.library.unist-util-visit-parents.visitParents	unist-util-visit-parents: visitParents	apps/desktop/src/lib/katex-memo.ts:45	absent		shell	library		property
+desktop	desktop.library.unist-util-visit-parents.SKIP	unist-util-visit-parents: SKIP	apps/desktop/src/lib/katex-memo.ts:45	built		shell	library		property
+desktop	desktop.library.unist-util-visit-parents.visitParents	unist-util-visit-parents: visitParents	apps/desktop/src/lib/katex-memo.ts:45	built		shell	library		property
 desktop	desktop.library.vfile	vfile: 0 symbols in 1 files	apps/desktop/package.json:168	absent		shell	library		property
 desktop	desktop.library.virtual.file-tree	virtualized list in file-tree	apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216	absent		shell	library		property
 desktop	desktop.library.yaml	yaml: 0 symbols in 0 files	apps/desktop/package.json:170	built		shell	library		property

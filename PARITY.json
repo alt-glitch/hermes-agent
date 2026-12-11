@@ -107,8 +107,8 @@
    "proven": 1
   },
   "desktop": {
-   "built": 500,
-   "absent": 1099,
+   "built": 532,
+   "absent": 1067,
    "proven": 6
   }
  },
@@ -47617,60 +47617,50 @@
    "id": "desktop.library.katex.default",
    "label": "katex: default",
    "where": "apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:4",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.katex.option.displayMode",
    "label": "KaTeX option displayMode",
    "where": "apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.katex.option.output",
    "label": "KaTeX option output",
    "where": "apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.katex.option.strict",
    "label": "KaTeX option strict",
    "where": "apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.katex.option.throwOnError",
    "label": "KaTeX option throwOnError",
    "where": "apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:119",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -47747,108 +47737,90 @@
    "id": "desktop.library.shiki.(lazy)",
    "label": "shiki: (lazy)",
    "where": "apps/desktop/src/components/chat/diff-lines.tsx:389",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.shiki.bundledLanguages",
    "label": "shiki: bundledLanguages",
    "where": "apps/desktop/src/components/chat/shiki-block.tsx:22",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.shiki.getSingletonHighlighter",
    "label": "shiki: getSingletonHighlighter",
    "where": "apps/desktop/src/components/chat/shiki-block.tsx:22",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.shiki.languages",
    "label": "shiki: every bundled language, loaded on first use",
    "where": "apps/desktop/src/components/chat/shiki-block.tsx:53",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.shiki.theme.dark",
    "label": "shiki theme (dark): github-dark-dimmed",
    "where": "apps/desktop/src/components/chat/shiki-config.ts:9",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.shiki.theme.light",
    "label": "shiki theme (light): github-light-default",
    "where": "apps/desktop/src/components/chat/shiki-config.ts:9",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.shiki/engine/oniguruma.createOnigurumaEngine",
    "label": "shiki/engine/oniguruma: createOnigurumaEngine",
    "where": "apps/desktop/src/components/chat/shiki-block.tsx:24",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.shiki/wasm.(lazy)",
    "label": "shiki/wasm: (lazy)",
    "where": "apps/desktop/src/components/chat/shiki-block.tsx:69",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.use-stick-to-bottom.useStickToBottom",
    "label": "use-stick-to-bottom: useStickToBottom",
    "where": "apps/desktop/src/components/assistant-ui/thread/list.tsx:19",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -54761,12 +54733,10 @@
    "id": "desktop.library.@tailwindcss/vite.default",
    "label": "@tailwindcss/vite: default",
    "where": "apps/desktop/vite.config.ts:37",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59137,12 +59107,10 @@
    "id": "desktop.library.@tailwindcss/typography.(css)",
    "label": "@tailwindcss/typography: (css)",
    "where": "apps/desktop/src/styles.css:2",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59241,48 +59209,40 @@
    "id": "desktop.library.class-variance-authority",
    "label": "class-variance-authority: 1 symbols in 12 files",
    "where": "apps/desktop/src/components/ui/alert.tsx:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.clsx",
    "label": "clsx: 1 symbols in 1 files",
    "where": "apps/desktop/src/lib/utils.ts:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.cmdk.Command",
    "label": "cmdk: Command",
    "where": "apps/desktop/src/components/ui/command.tsx:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.cmdk.useCommandState",
    "label": "cmdk: useCommandState",
    "where": "apps/desktop/src/app/command-palette/highlight-watcher.tsx:10",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59385,24 +59345,20 @@
    "id": "desktop.library.hast-util-from-html-isomorphic.fromHtmlIsomorphic",
    "label": "hast-util-from-html-isomorphic: fromHtmlIsomorphic",
    "where": "apps/desktop/src/lib/katex-memo.ts:40",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.hast-util-to-text.toText",
    "label": "hast-util-to-text: toText",
    "where": "apps/desktop/src/lib/katex-memo.ts:41",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59421,12 +59377,10 @@
    "id": "desktop.library.katex/dist/katex.min.css.(css)",
    "label": "katex/dist/katex.min.css: (css)",
    "where": "apps/desktop/src/styles.css:4",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59581,12 +59535,10 @@
    "id": "desktop.library.remark-math.default",
    "label": "remark-math: default",
    "where": "apps/desktop/src/lib/katex-memo.ts:43",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59605,72 +59557,60 @@
    "id": "desktop.library.streamdown.Streamdown",
    "label": "streamdown: Streamdown",
    "where": "apps/desktop/src/app/chat/right-rail/preview-file.tsx:12",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.streamdown.defaultRehypePlugins",
    "label": "streamdown: defaultRehypePlugins",
    "where": "apps/desktop/src/app/chat/right-rail/preview-file.tsx:12",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.streamdown.defaultRemarkPlugins",
    "label": "streamdown: defaultRemarkPlugins",
    "where": "apps/desktop/src/app/chat/right-rail/preview-file.tsx:12",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.tailwind-merge",
    "label": "tailwind-merge: 1 symbols in 1 files",
    "where": "apps/desktop/src/lib/utils.ts:2",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.tailwindcss.(css)",
    "label": "tailwindcss: (css)",
    "where": "apps/desktop/src/styles.css:1",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.tw-shimmer.(css)",
    "label": "tw-shimmer: (css)",
    "where": "apps/desktop/src/styles.css:3",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -59689,24 +59629,20 @@
    "id": "desktop.library.unist-util-visit-parents.SKIP",
    "label": "unist-util-visit-parents: SKIP",
    "where": "apps/desktop/src/lib/katex-memo.ts:45",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
    "id": "desktop.library.unist-util-visit-parents.visitParents",
    "label": "unist-util-visit-parents: visitParents",
    "where": "apps/desktop/src/lib/katex-memo.ts:45",
-   "state": "absent",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared by desktop lead"
-   ],
-   "rewrite_where": ""
+   "evidence": [],
+   "rewrite_where": "declared"
   },
   {
    "surface": "desktop",
@@ -63957,11 +63893,6 @@
   }
  ],
  "unowned": [
-  {
-   "surface": "cli",
-   "id": "hermes slack",
-   "suggested_owner": "gateway"
-  },
   {
    "surface": "env",
    "id": "AI_AGENT",
