@@ -49,6 +49,10 @@ SPECS: tuple[PlatformSpec, ...] = (
                  env_prefix="PHOTON", env=("PHOTON_PROJECT_ID", "PHOTON_PROJECT_SECRET"), tier="low"),
     PlatformSpec(name="buzz", label="Buzz", factory="hermes.gateway.platforms.buzz:create", env_prefix="BUZZ",
                  env=("BUZZ_RELAY_URL",), tier="medium"),
+    PlatformSpec(name="a2a", label="A2A", factory="hermes.gateway.platforms.a2a:create", env_prefix="A2A",
+                 env=("A2A_PORT",), tier="",
+                 display={"tool_progress": "off", "interim_assistant_messages": False,
+                          "long_running_notifications": False, "busy_ack_detail": False}),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
