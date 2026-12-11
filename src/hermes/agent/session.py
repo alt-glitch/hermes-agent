@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from hermes.agent import _compacting, _images, _open, failures
+from hermes.agent import _compacting, _images, _open, context_usage, failures
 from hermes.agent._compacting import Compaction
 from hermes.agent._live import Live
 from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, STEER_OPEN, Turn, run_turn
@@ -38,6 +38,7 @@ from hermes.agent.checkpoints import (
     Snapshots,
     resolve_ref,
 )
+from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.calls import Delegations
 from hermes.agent.delegation.child import Family
@@ -51,8 +52,11 @@ from hermes.agent.events import (
     RowStored,
     TurnEnded,
     TurnResult,
+    UsageReported,
 )
 from hermes.agent.prompt import personality
+from hermes.agent.prompt.environment import toolchain_line
+from hermes.agent.prompt.facts import wants_toolchain
 from hermes.agent.questions import Ask, Asking
 from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
@@ -151,6 +155,7 @@ class Session:
         self._emit: EventSink = _ignore
         self._inbox = _Inbox()
         self._turns = 0
+        self._readings: list[Reading | None] = [None, None]   # the last turn's first and newest provider counts
         self._ask = ask
         self._question_ids = itertools.count(1)
         self._listener: Callable[[CompletionReady], None] | None = None
@@ -241,7 +246,8 @@ class Session:
             self._lock.release()
             raise
         on_event = self._snapshots.watching(on_event or _ignore) if self._snapshots else on_event
-        emit = self._emit = _serialized(on_event) if on_event else _ignore
+        on_event = self._reading(on_event)
+        emit = self._emit = _serialized(on_event)
         try:
             cancel = self._cancel = Cancel()
             live = self._live = Live(cancel)
@@ -364,6 +370,30 @@ class Session:
 
     def _compose(self) -> None:
         self.transcript.overlay = "\n\n".join(part for part in (self._context.strip(), self._personality) if part)
+
+    def _reading(self, on_event: EventSink | None) -> EventSink:
+        """Keep the provider's counts `/context` reads: the turn's first reply and its newest."""
+        sink, first = on_event or _ignore, [True]
+
+        def watch(event: Event) -> None:
+            if isinstance(event, UsageReported):
+                rows, uids = self.transcript.messages, self.transcript.uids
+                reading = Reading(event.usage.prompt_tokens + event.usage.completion_tokens, len(rows),
+                                  uids[-1] if uids else "")
+                self._readings = [reading if first[0] else self._readings[0], reading]
+                first[0] = False
+            sink(event)
+
+        return watch
+
+    def context_breakdown(self) -> ContextBreakdown:
+        """`/context`: the window's use by category and its occupancy, as `main` estimates them. Renders
+        the prompt again (the files it reads may have changed); between turns."""
+        compaction, setup = self._compaction, self._setup
+        toolchain = toolchain_line(setup.environ) if wants_toolchain(setup.config, setup.environ) else ""
+        snapshot = _open.prompt(setup, self.id, self._cwd, compaction.started, self.surface, toolchain)
+        return context_usage.breakdown(snapshot, self.surface.tools, self.transcript.messages, self.transcript.uids,
+                                       self._readings, compaction.policy.context_length, self._route.model)
 
     @property
     def route(self) -> Route:

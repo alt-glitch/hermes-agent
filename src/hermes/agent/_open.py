@@ -16,7 +16,7 @@ from hermes.agent.prompt.build import Extras
 from hermes.agent.prompt.build import build as build_prompt
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
-from hermes.agent.prompt.types import PromptInputs
+from hermes.agent.prompt.types import PromptInputs, PromptSnapshot
 from hermes.agent.transcript import RowMeta
 from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
@@ -163,22 +163,28 @@ def surface(setup: Setup) -> ToolSurface:
 def pin(setup: Setup, session_id: str, cwd: Path, started: float, now: float | None = None) -> Pinned:
     """Build the tool surface and the system prompt for a conversation started at *started*, as
     of *now* (a rebuild at a compaction; None: the start)."""
-    options = setup.options
     with ThreadPoolExecutor(2) as side:
         # The toolchain probe spawns Pythons (~0.13 s); it overlaps the skills sync and the
         # surface build instead of delaying the first request.
         probe = side.submit(toolchain_line, setup.environ) if wants_toolchain(setup.config, setup.environ) else None
         version = side.submit(_code_version)
         tools = surface(setup)
-        snapshot = build_prompt(PromptInputs(
-            home=setup.home, cwd=cwd, scratch=scratch(setup.home), config=setup.config, environ=setup.environ,
-            model=setup.route.model, provider=setup.route.provider, platform=options.platform,
-            session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
-            Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
-                   skip_context_files=options.ignore_rules or options.child is not None,
-                   skip_memory=options.child is not None, toolchain=probe.result() if probe else "",
-                   now=Instant(now) if now is not None else None))
+        snapshot = prompt(setup, session_id, cwd, started, tools, probe.result() if probe else "", now)
         return Pinned(tools, snapshot.text, version.result(), snapshot.tier("stable") or None)
+
+
+def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: ToolSurface, toolchain: str,
+           now: float | None = None) -> PromptSnapshot:
+    """The system prompt over *tools* as of *now* (None: the start), in its named sections."""
+    options = setup.options
+    return build_prompt(PromptInputs(
+        home=setup.home, cwd=cwd, scratch=scratch(setup.home), config=setup.config, environ=setup.environ,
+        model=setup.route.model, provider=setup.route.provider, platform=options.platform,
+        session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
+        Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
+               skip_context_files=options.ignore_rules or options.child is not None,
+               skip_memory=options.child is not None, toolchain=toolchain,
+               now=Instant(now) if now is not None else None))
 
 
 def scratch(home: Home) -> Path:
