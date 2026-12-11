@@ -2,6 +2,7 @@
 
 `supports_vision` answers True, False (only the user says no) or None (nobody knows). No network: `main`
 also asks a managed local runtime, the Nous Portal catalog and a local Ollama server, which this does not.
+`tool_result_images` answers whether a route takes images inside a tool result (True, False or None).
 """
 from __future__ import annotations
 
@@ -147,17 +148,36 @@ def _claude(provider: str, catalog: str, model: str) -> bool:
     return bool(_CLAUDE_SEES.match(slug))
 
 
+def tool_result_images(provider: str, model: str) -> bool | None:
+    """Does *provider* take images inside a tool result? False: it (or, behind a routing aggregator, the
+    vendor a `vendor/model` id names) refuses list-type tool content; True: it is known to carry them;
+    None: unknown (the model's own vision decides)."""
+    rules = _tables().tool_results
+    name, slug = provider.strip().lower(), model.strip().lower()
+    vendor, slash, _ = slug.partition("/")
+    routed = (name in rules["routers"] or name.startswith("custom:")) and bool(slash and vendor)
+    if name in rules["refuse"] or (routed and vendor in rules["refuse"]):
+        return False
+    if name in rules["carry"]:
+        return True
+    if name in rules["gemini"] and any(tag in slug for tag in rules["gemini_models"]):
+        return True
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class _Tables:
     catalogs: Mapping[str, str]                  # Hermes provider id -> catalog provider id
     vision: Mapping[str, frozenset[str]]         # catalog provider id -> lower-cased ids that see
+    tool_results: Mapping[str, frozenset[str]]   # `[tool_results]`: carry, gemini, gemini_models, refuse, routers
 
 
 @functools.cache
 def _tables() -> _Tables:
     data = tomllib.loads(resources.files("hermes.model").joinpath("vision.toml").read_text(encoding="utf-8"))
     return _Tables(MappingProxyType(dict(data["catalogs"])),
-                   MappingProxyType({k: frozenset(m.lower() for m in v) for k, v in data["vision"].items()}))
+                   MappingProxyType({k: frozenset(m.lower() for m in v) for k, v in data["vision"].items()}),
+                   MappingProxyType({k: frozenset(v) for k, v in data["tool_results"].items()}))
 
 
 def _section(config: Mapping[str, Any], key: str) -> Mapping[str, Any]:

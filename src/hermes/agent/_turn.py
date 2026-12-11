@@ -44,6 +44,8 @@ from hermes.model import (
     Finish,
     ModelError,
     Notice,
+    Reason,
+    Reshaped,
     TextDelta,
     ToolCall,
     Usage,
@@ -99,6 +101,18 @@ BUDGET_NO_SUMMARY = ("I ran out of steps for this turn ({limit} tool calls) befo
 _THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
 
 
+class Pictures(Protocol):
+    """Pictures in tool results, as the session's route takes them."""
+
+    def tool_message(self, tool: str, outcome: ToolOutcome) -> ToolOutcome:
+        """*outcome* as the tool row carries it: its pictures, or the text alone."""
+        ...
+
+    def refused(self) -> None:
+        """The active model refused a tool row carrying pictures; later ones go as text."""
+        ...
+
+
 class Inbox(Protocol):
     """Steers sent while the turn runs; `take` hands each one over exactly once."""
 
@@ -144,6 +158,7 @@ class Turn:
     system_prefix: str | None = None   # the stable head of the system prompt (its own cache breakpoint)
     live: Live | None = None           # what other threads may do to the turn (redirect)
     verify_mutations: bool = False     # name failed edits under the reply (`display.file_mutation_verifier`)
+    pictures: Pictures | None = None   # None: a picture a tool returns goes as its text
 
     def chat(self, messages: tuple, tools: tuple) -> ChatRequest:
         return ChatRequest(messages, tools, session_id=self.session_id, system_prefix=self.system_prefix)
@@ -160,6 +175,9 @@ class Turn:
         return self.caller.complete(request, on_delta=delta, on_notice=self.notice, cancel=cancel or self.cancel)
 
     def notice(self, notice: Notice) -> None:
+        if isinstance(notice, Reshaped) and notice.reason is Reason.multimodal_tool_content_unsupported \
+                and self.pictures is not None:
+            self.pictures.refused()
         if isinstance(notice, Waiting) and not notice.cycle:
             self.emit(Retrying(notice.reason.value, notice.delay, notice.attempt))
             return
@@ -427,12 +445,15 @@ def _context(turn: Turn, call: ToolCall) -> ToolContext:
 def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> None:
     """The result is stored as sent: the budget notice joins it before it is stored, never after."""
     limit, ratio = turn.limits.max_iterations, turn.limits.budget_warning
+    if outcome.parts:
+        outcome = turn.pictures.tool_message(call.name, outcome) if turn.pictures else replace(outcome, parts=())
     sent = outcome
     if ratio is not None and limit is not None and limit > 1 and not state.budget_warned \
             and not turn.cancel.is_set and state.api_calls >= min(ratio * limit, limit - 1):
         state.budget_warned = True
         notice = BUDGET_WARNING.format(used=state.api_calls, maximum=limit)
-        sent = replace(outcome, content=f"{outcome.content}\n\n{notice}")
+        sent = replace(outcome, content=f"{outcome.content}\n\n{notice}",
+                       parts=(*outcome.parts, {"type": "text", "text": notice}) if outcome.parts else ())
     if turn.transcript.add_result(call.id, sent):
         if state.mutations is not None:
             state.mutations.record(call.name, state.sent.get(call.id, call.arguments), outcome.status, outcome.content)
