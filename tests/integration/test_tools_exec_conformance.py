@@ -132,7 +132,7 @@ def test_an_interrupt_ends_the_command(rig: Rig, ctx: ToolContext) -> None:
     timer.start()
     started = time.monotonic()
     try:
-        stopped = run(rig, ctx, command=f"echo begun; sleep {n} | sleep {n + 1}", timeout=120)
+        stopped = run(rig, ctx, command=f"echo begun; sleep {n} | sleep {n + 1}", timeout=45)
     finally:
         timer.cancel()
     assert time.monotonic() - started < 30
