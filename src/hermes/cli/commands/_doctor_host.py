@@ -8,12 +8,16 @@ from __future__ import annotations
 import os
 import sqlite3
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from hermes.cli.commands._doctor_facts import Facts
 from hermes.cli.commands._doctor_report import YELLOW, Report
 from hermes.cli.context import NotBuilt
+
+if TYPE_CHECKING:
+    from hermes.core.platform import Search
 
 
 class Advisory(NamedTuple):
@@ -62,15 +66,22 @@ def refuse_unbuilt(f: Facts) -> None:
 
     if is_container():
         raise NotBuilt("hermes doctor (in a container: the image's install rows)")
-    backend = f.env_value("TERMINAL_ENV") or str(f.section("terminal").get("backend") or "").strip() or "local"
+    backend = terminal_backend(f)
     if backend not in ("local", "modal", "managed_modal"):
         raise NotBuilt(f"hermes doctor (with the {backend} terminal backend: its checks)")
-    browser = f.section("browser")
-    if str(browser.get("engine") or "").strip().lower() == "lightpanda" or browser.get("executable_path"):
-        raise NotBuilt("hermes doctor (with browser.engine or browser.executable_path set)")
+    if str(f.section("browser").get("engine") or "").strip().lower() == "lightpanda":
+        raise NotBuilt("hermes doctor (with browser.engine: lightpanda: its engine rows)")
     units = _unit_dir(f) / "hermes-gateway.service"
     if units.exists() or any(_unit_dir(f).glob("hermes-gateway-*.service")) or _s6():
         raise NotBuilt("hermes doctor (with a gateway service installed: its linger check)")
+
+
+def terminal_backend(f: Facts) -> str:
+    """The backend a turn runs commands in: `terminal.backend` written in config.yaml beats
+    `TERMINAL_ENV`, which beats the default (main bridges the file's key over the variable)."""
+    written = f.written.get("terminal")
+    chosen = written.get("backend") if isinstance(written, Mapping) else None
+    return str(chosen or f.env_value("TERMINAL_ENV") or f.section("terminal").get("backend") or "").strip() or "local"
 
 
 def _wal_reset_vulnerable(info: tuple[int, ...]) -> bool:
@@ -373,7 +384,7 @@ def external_tools(r: Report, f: Facts) -> None:
         r.info("Node.js not found (optional; install on Termux with: pkg install nodejs)")
     else:
         r.warn("Node.js not found", "(optional; run: hermes pm install node)")
-    _chromium(r, f)
+    _chromium(r, f, search)
 
 
 def _termux(f: Facts) -> bool:
@@ -393,12 +404,24 @@ def _pm_tool(f: Facts, name: str) -> str | None:
     return str(tool.binary) if tool is not None and tool.binary is not None else None
 
 
-def _chromium(r: Report, f: Facts) -> None:
-    found = _pm_tool(f, "chromium")
+def _chromium(r: Report, f: Facts, search: Search) -> None:
+    """The Chromium browser_exec would launch, in the launcher's order: `browser.executable_path`
+    (a file, or a name on PATH), else pm's. main shows the pin without looking at it; a pin that is
+    not on this machine is named instead, as the launcher names it."""
+    from hermes.core.platform import which
+
+    browser = f.section("browser")
+    pin = browser.get("executable_path")
+    pin = os.path.expanduser(pin.strip()) if isinstance(pin, str) else ""
+    if pin:
+        found = pin if os.path.isfile(pin) else which(pin, search)
+        hint = (f"browser.executable_path is set to {pin}, which is not a browser on this machine: fix the path, "
+                "or clear it to use Hermes's Chromium.")
+    else:
+        found, hint = _pm_tool(f, "chromium"), ""
     if found:
         r.ok("Chromium", f"({found})")
         return
-    browser = f.section("browser")
     provider = str(browser.get("cloud_provider") or "").strip().lower()
     if f.env_value("BROWSER_CDP_URL") or browser.get("cdp_url"):
         reason = "a CDP override is set"
@@ -408,6 +431,7 @@ def _chromium(r: Report, f: Facts) -> None:
         r.info(f"Chromium not installed (not needed: {reason})")
         return
     r.warn("Chromium not installed", "(browser_exec cannot start a local browser)")
-    r.info("No Chromium found: pm builds none for Termux. Install one with `pkg install x11-repo && pkg install "
-           "chromium`, or set browser.executable_path." if _termux(f)
-           else "Chromium is not installed: run `hermes pm install chromium`.")
+    if not hint and _termux(f):
+        hint = ("No Chromium found: pm builds none for Termux. Install one with `pkg install x11-repo && pkg install "
+                "chromium`, or set browser.executable_path.")
+    r.info(hint or "Chromium is not installed: run `hermes pm install chromium`.")
