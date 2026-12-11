@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
 
 from hermes.core.config.store import ConfigStore
 
@@ -34,7 +33,7 @@ class Current:
         return self.env.get(name) or self.environ.get(name, "") or ""
 
 
-def _section(tree: Mapping[str, Any], name: str) -> Mapping[str, Any]:
+def _section(tree: Mapping[str, object], name: str) -> Mapping[str, object]:
     value = tree.get(name)
     return value if isinstance(value, dict) else {}
 

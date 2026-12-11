@@ -718,7 +718,7 @@ def summary(ctx: Ctx, files: Files) -> None:
     from hermes.services.setup import summary as tools_summary
 
     keys = {**now.env, **{k: v for k, v in ctx.environ.items() if v}}
-    tools_summary.say(ctx, ctx.home, files.store.user(), keys, _shown_home(ctx))
+    tools_summary.say(ctx, files.store, files.store.user(), keys, _shown_home(ctx))
     ctx.say()
     for line in ("┌─────────────────────────────────────────────────────────┐",
                  "│              ✓ Setup Complete!                          │",

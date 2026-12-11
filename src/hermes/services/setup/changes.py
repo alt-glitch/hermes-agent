@@ -10,8 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from hermes.core.ids import ModelId, ProviderId
 from hermes.core.secret import Secret
-from hermes.services.setup.steps import EnvName, ModelId, ProviderId
+from hermes.services.setup.steps import EnvName
 
 Scalar = str | int | float | bool
 Value = Scalar | tuple[str, ...]  # a list of strings (toolset names) is the only non-scalar setup writes

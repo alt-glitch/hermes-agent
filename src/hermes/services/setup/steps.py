@@ -12,32 +12,16 @@ import re
 from dataclasses import dataclass, field
 from typing import NewType
 
+from hermes.core.ids import ProviderId
 from hermes.core.secret import Secret
 
-ProviderId = NewType("ProviderId", str)
-ModelId = NewType("ModelId", str)
 EnvName = NewType("EnvName", str)
 
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_PROVIDER = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
 
 class Invalid(ValueError):
-    """A value that cannot be what it claims to be (an empty model id, a provider id with spaces)."""
-
-
-def provider_id(raw: str) -> ProviderId:
-    text = raw.strip().lower()
-    if not _PROVIDER.fullmatch(text):
-        raise Invalid(f"not a provider id: {raw!r}")
-    return ProviderId(text)
-
-
-def model_id(raw: str) -> ModelId:
-    text = raw.strip()
-    if not text or any(ch in text for ch in "\n\r\t"):
-        raise Invalid(f"not a model id: {raw!r}")
-    return ModelId(text)
+    """A value that cannot be what it claims to be (an environment variable name with a space)."""
 
 
 def env_name(raw: str) -> EnvName:

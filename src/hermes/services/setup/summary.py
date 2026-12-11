@@ -11,10 +11,13 @@ from __future__ import annotations
 import importlib.util
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hermes.services.setup.flow import Ctx
 from hermes.services.setup.steps import Tone
+
+if TYPE_CHECKING:
+    from hermes.core.config.store import ConfigStore
 
 _WEB_MISSING = ("EXA_API_KEY, PARALLEL_API_KEY, FIRECRAWL_API_KEY/FIRECRAWL_API_URL, TAVILY_API_KEY, "
                 "PERPLEXITY_API_KEY, KEENABLE_API_KEY, or SEARXNG_URL")
@@ -58,14 +61,13 @@ def _voice(kind: str, provider: str, rows: Mapping[str, tuple[str, tuple[str, ..
     return Row(f"{kind} ({label} — not installed)", False, hint)
 
 
-def _groups(home: Path, keys: Mapping[str, str]) -> dict[str, bool]:
+def _groups(store: ConfigStore, keys: Mapping[str, str]) -> dict[str, bool]:
     """Toolset -> whether any of its tools is available here (the registry's own checks)."""
-    from hermes.core.config.store import ConfigStore
     from hermes.tools import SurfaceContext
     from hermes.tools.registry import load
     from hermes.tools.types import resolve_ref
 
-    config = ConfigStore(home).load(lookup=keys.get)
+    config = store.load(lookup=keys.get)
     model = config.get("model")
     model = model if isinstance(model, Mapping) else {}
     ctx = SurfaceContext(platform="cli", model=str(model.get("default") or ""),
@@ -84,8 +86,8 @@ def _groups(home: Path, keys: Mapping[str, str]) -> dict[str, bool]:
     return groups
 
 
-def rows(home: Path, tree: Mapping[str, object], keys: Mapping[str, str]) -> list[Row]:
-    groups = _groups(home, keys)
+def rows(store: ConfigStore, tree: Mapping[str, object], keys: Mapping[str, str]) -> list[Row]:
+    groups = _groups(store, keys)
 
     def section(name: str) -> Mapping[str, object]:
         value = tree.get(name)
@@ -110,9 +112,9 @@ def rows(home: Path, tree: Mapping[str, object], keys: Mapping[str, str]) -> lis
     return out
 
 
-def say(ctx: Ctx, home: Path, tree: Mapping[str, object], keys: Mapping[str, str], shown_home: str) -> None:
+def say(ctx: Ctx, store: ConfigStore, tree: Mapping[str, object], keys: Mapping[str, str], home_label: str) -> None:
     """`main`'s block: the header, "N/M tool categories available:", a row each, the warning."""
-    listed = rows(home, tree, keys)
+    listed = rows(store, tree, keys)
     ctx.say()
     ctx.header("Tool Availability Summary")
     up = sum(1 for row in listed if row.available)
@@ -122,5 +124,5 @@ def say(ctx: Ctx, home: Path, tree: Mapping[str, object], keys: Mapping[str, str
     ctx.say()
     if up < len(listed):
         ctx.say("⚠ Some tools are disabled. Run 'hermes setup tools' to configure them,", Tone.WARNING)
-        ctx.say(f"⚠ or edit {shown_home}/.env directly to add the missing API keys.", Tone.WARNING)
+        ctx.say(f"⚠ or edit {home_label}/.env directly to add the missing API keys.", Tone.WARNING)
         ctx.say()

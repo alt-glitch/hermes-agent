@@ -116,11 +116,6 @@ class Files:
 
     # -- reads -------------------------------------------------------------------------------------
 
-    def env_value(self, name: str, environ: dict[str, str] | Any) -> str:
-        if not name:
-            return ""
-        return self.store.env().get(name) or environ.get(name, "") or ""
-
     def finish(self) -> None:
         """Last write of a run that created config.yaml: `main`'s commented tail after every key."""
         if self.created:
@@ -132,7 +127,7 @@ class Files:
 _MISSING = object()
 
 
-def _leaves(tree: Any, base: tuple[str, ...] = ()) -> list[tuple[str, ...]]:
+def _leaves(tree: object, base: tuple[str, ...] = ()) -> list[tuple[str, ...]]:
     if isinstance(tree, dict) and tree:
         out: list[tuple[str, ...]] = []
         for key, value in tree.items():
@@ -141,7 +136,7 @@ def _leaves(tree: Any, base: tuple[str, ...] = ()) -> list[tuple[str, ...]]:
     return [base] if base else []
 
 
-def _at(tree: Any, path: tuple[str, ...]) -> Any:
+def _at(tree: object, path: tuple[str, ...]) -> object:
     node = tree
     for key in path:
         if not isinstance(node, dict) or key not in node:
@@ -150,9 +145,9 @@ def _at(tree: Any, path: tuple[str, ...]) -> Any:
     return node
 
 
-def _write_route(route: SetRoute, before: Mapping[str, Any], doc: Document) -> None:
+def _write_route(route: SetRoute, before: Mapping[str, object], doc: Document) -> None:
     if not isinstance(doc.get(("model",)), dict):  # a new section is written whole, in block style
-        section: dict[str, Any] = {"default": route.model, "provider": route.provider}
+        section: dict[str, object] = {"default": route.model, "provider": route.provider}
         if route.base_url is not None:
             section["base_url"] = route.base_url
         if route.api_mode is not None:

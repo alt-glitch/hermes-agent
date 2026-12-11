@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from importlib import resources
 from typing import Any
 
+from hermes.core.endpoint import provider_id
+from hermes.core.ids import model_id
 from hermes.core.secret import Secret
 from hermes.services.setup import current
 from hermes.services.setup._files import Files
@@ -35,8 +37,6 @@ from hermes.services.setup.steps import (
     Text,
     Typed,
     env_name,
-    model_id,
-    provider_id,
 )
 
 _CUSTOM_LABEL, _SKIP_LABEL, _CURRENT = "Enter custom model name", "Skip (keep current)", "  ← currently in use"
