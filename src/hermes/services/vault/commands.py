@@ -103,7 +103,8 @@ def list_command(ctx: Invocation[object]) -> int:
             for column in ("Handle", "Source", "Kind", "Label", "Identifier", "Origin"):
                 table.add_column(column, style="bold" if column == "Handle" else None)
             for item in items:
-                table.add_row(item.id, "Hermes vault", item.kind, item.label, item.identifier or "-", item.origin or "-")
+                row = (item.id, "Hermes vault", item.kind, item.label, item.identifier or "-", item.origin or "-")
+                table.add_row(*row)
             c.print(table)
             c.print("[dim]Passwords are never shown; the agent fills them server-side from the handle.[/]")
         for manager in detected:
@@ -183,7 +184,9 @@ def rm_command(ctx: Invocation[RmArgs]) -> int:
     handle = ctx.args.handle
 
     def run(c: Console) -> None:
-        if _store(ctx).remove(handle):
+        from hermes.tools.browser.vault.store import Handle
+
+        if _store(ctx).remove(Handle(handle)):
             c.print(f"[green]Removed[/] {handle}")
         else:
             c.print(f"[red]No vault item with handle {handle!r}[/]")

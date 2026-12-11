@@ -63,7 +63,8 @@ def _fill(db: Path) -> list[str]:
 
     def run(tid: str, outcome: str, error: str | None = None, summary: str | None = None) -> None:
         conn.execute("INSERT INTO task_runs (task_id, profile, status, outcome, error, summary, started_at, ended_at)"
-                     " VALUES (?,?,?,?,?,?,?,?)", (tid, "worker", outcome, outcome, error, summary, now - 100, now - 90))
+                     " VALUES (?,?,?,?,?,?,?,?)",
+                     (tid, "worker", outcome, outcome, error, summary, now - 100, now - 90))
 
     task("t_000000a1", "blocked", consecutive_failures=3, last_failure_error="pid 41 exited with code 1\nTraceback")
     run("t_000000a1", "crashed", "pid 40 exited with code 1")
@@ -99,7 +100,8 @@ def _fill(db: Path) -> list[str]:
     event("t_000000b4", "gave_up", {"terminal_provider": True})
     task("t_000000b5", "done", result="the result\nsecond line", completed_at=now - 3)
     run("t_000000b5", "completed", summary="summary line one\ntwo")
-    conn.execute("INSERT INTO task_comments (task_id, author, body, created_at) VALUES ('t_000000b5', 'me', 'a note', ?)",
+    conn.execute("INSERT INTO task_comments (task_id, author, body, created_at)"
+                 " VALUES ('t_000000b5', 'me', 'a note', ?)",
                  (now - 4,))
     conn.commit()
     ids = [r[0] for r in conn.execute("SELECT id FROM tasks ORDER BY id")]

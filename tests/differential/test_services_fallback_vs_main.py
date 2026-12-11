@@ -244,7 +244,8 @@ PTY: dict[str, tuple[list[str], tuple[Key, ...], dict[str, str], tuple[list[str]
     "add-unchanged-is-the-primary": (["add"], _menu("Select provider", "up", "up", "up", "enter"),
                                      {"config.yaml": _OPENROUTER_HOME, ".env": _KEYS}, None),
     "add-unchanged-no-primary": (["add"], _menu("Select provider", "up", "up", "up", "enter"),
-                                 {"config.yaml": "fallback_providers:\n  - provider: deepseek\n    model: deepseek-chat\n",
+                                 {"config.yaml": "fallback_providers:\n  - provider: deepseek\n"
+                                                 "    model: deepseek-chat\n",
                                   ".env": _KEYS}, None),
     "add-on-a-new-home": (["add"], _ADD_DEEPSEEK, {".env": _KEYS}, None),
     "remove-the-second": (["remove"], _menu("Select a fallback to remove", "down", "enter"),

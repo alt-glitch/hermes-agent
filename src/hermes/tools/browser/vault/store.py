@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NewType
 from urllib.parse import parse_qs, urlsplit
 
 from hermes.core import fs
@@ -36,6 +36,9 @@ ADDRESS_FIELDS = {"address_line1": "address-line1", "address_line2": "address-li
                   "state": "address-level1", "postal_code": "postal-code", "country": "country-name"}
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _ALGOS = {"SHA1": "sha1", "SHA256": "sha256", "SHA512": "sha512"}
+
+
+Handle = NewType("Handle", str)  # an item's id (`vault_<12 hex>` when this build or `main` made it)
 
 
 class VaultError(Exception):
@@ -195,11 +198,11 @@ class VaultStore:
         with self._lock():
             return {str(r.get("id")): (Item.of(r), dict(r.get("secret") or {})) for r in self._read()}
 
-    def remove(self, item_id: str) -> bool:
-        """Drop the item with this id; False when there is none (nothing is written then)."""
+    def remove(self, handle: Handle) -> bool:
+        """Drop the item with this handle; False when there is none (nothing is written then)."""
         with self._lock():
             items = self._read()
-            remaining = [r for r in items if r.get("id") != item_id]
+            remaining = [r for r in items if r.get("id") != handle]
             if len(remaining) == len(items):
                 return False
             fernet = self._fernet(create=False)
