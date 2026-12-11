@@ -7,17 +7,23 @@ the terminal UI and desktop only each image's path. Pictures are kept under the 
 their bytes (`cache/documents/native-inputs/<sha256>/<name>`), so a resumed conversation can send them
 again: the store keeps a user row as text, each picture a `[screenshot]` line, and `Replay` rebuilds
 the newest of them as pictures on the wire copy of each request.
+
+A tool's pictures (`ToolOutcome.parts`) take the same route: a tool hands them over only where the
+model sees them natively and the route takes them in a tool result (`tool_pictures`), and the tool row
+carries them only where the active model still does (`tool_message`); stored, they are text with
+`[screenshot]` lines, and a resumed conversation sends that text (only user rows are replayed).
 """
 from __future__ import annotations
 
 import base64
 import enum
 import hashlib
+import json
 import logging
 import mimetypes
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -40,7 +46,9 @@ from hermes.model import (
     complete,
     resolve,
     supports_vision,
+    tool_result_images,
 )
+from hermes.tools import ToolOutcome
 
 if TYPE_CHECKING:
     from hermes.agent._open import Setup
@@ -92,6 +100,9 @@ CHAT_UNSEEN = ("[The user sent an image but I couldn't quite see it this time (>
                "yourself with vision_analyze using image_url: {path}]")
 APP_REF = "[The user attached an image: {name}]\n[Examine it with the vision_analyze tool using image_url: {path}]"
 NOT_ANALYZED = "There was a problem with the request and the image could not be analyzed."
+COMPUTER_USE_BLIND = ("computer_use returned screenshot/image content, but the active model/provider does not "
+                      "support image input. Switch to a vision-capable model for desktop computer use, or use "
+                      "browser tools for browser tasks.")
 
 
 class Mode(enum.StrEnum):
@@ -129,6 +140,31 @@ def decide(config: Mapping[str, Any], route: Route, requested: str = "") -> Mode
     if _explicit_vision_backend(config):
         return Mode.TEXT
     return Mode.NATIVE if supports_vision(route.provider, route.model, config, requested=requested) else Mode.TEXT
+
+
+def tool_pictures(config: Mapping[str, Any], route: Route, requested: str = "") -> bool:
+    """Whether a tool hands this route the pictures it captures (`ToolContext.pictures`): images go to
+    the model natively (`decide`), and the route takes them inside a tool result (known to, or a
+    model known to see, unless it refuses list-type tool content)."""
+    if decide(config, route, requested) is not Mode.NATIVE:
+        return False
+    carries = tool_result_images(route.provider, route.model)
+    return carries is True or (carries is None and supports_vision(route.provider, route.model, config,
+                                                                   requested=requested) is True)
+
+
+def tool_message(outcome: ToolOutcome, tool: str, *, sees: bool, takes_parts: bool) -> ToolOutcome:
+    """What the tool row carries for *outcome* on a route whose model *sees* images and whose provider
+    *takes_parts* in a tool message: the pictures, else the text (for `computer_use` on a model that
+    sees nothing, an error naming the text, as `main` refuses a desktop it cannot show)."""
+    if not any(part.get("type") in IMAGE_PARTS for part in outcome.parts):
+        return replace(outcome, parts=()) if outcome.parts else outcome
+    if sees and takes_parts:
+        return outcome
+    if sees or tool != "computer_use":
+        return replace(outcome, parts=())
+    blind = json.dumps({"error": COMPUTER_USE_BLIND, "text_summary": outcome.content})
+    return replace(outcome, parts=(), content=blind)
 
 
 def _explicit_vision_backend(config: Mapping[str, Any]) -> bool:
@@ -204,6 +240,17 @@ def native_parts(text: str, paths: Sequence[Path]) -> tuple[tuple[Part, ...], tu
     return tuple(parts), tuple(path for path, _ in attached), tuple(skipped)
 
 
+def attached(content: object) -> tuple[str, ...]:
+    """Where the pictures a user message carries natively live, as its text names them."""
+    if not isinstance(content, list | tuple) or not any(
+            isinstance(p, Mapping) and p.get("type") == "image_url" for p in content):
+        return ()
+    lines = "\n".join(str(p.get("text") or "") for p in content
+                      if isinstance(p, Mapping) and p.get("type") == "text").splitlines()
+    refs = (m.group("ref").strip() for line in lines if (m := _HINT.match(line.rstrip())))
+    return tuple(ref for ref in refs if ref)
+
+
 def durable(content: object) -> Any:
     """The stored form of a row's content: a part list as text, each picture a `[screenshot]` line where
     it stood (`[screenshot detail=...]` when the part chose a detail)."""
@@ -235,6 +282,7 @@ class Images:
     def __init__(self, setup: Setup, route: Callable[[], Route]) -> None:
         self._setup, self._route = setup, route
         self.surface = Surface.of(setup.options.platform)
+        self._refused: set[tuple[str, str]] = set()     # (provider, model) seen refusing pictures in a tool row
 
     @property
     def _requested(self) -> str:
@@ -244,6 +292,28 @@ class Images:
 
     def mode(self) -> Mode:
         return decide(self._setup.config.data, self._route(), self._requested)
+
+    def tool_pictures(self) -> bool:
+        return tool_pictures(self._setup.config.data, self._route(), self._requested)
+
+    def tool_message(self, tool: str, outcome: ToolOutcome) -> ToolOutcome:
+        """*outcome* as the active route takes it (pictures, or their text): decided when the row is
+        written, so a later route never changes what an earlier request sent."""
+        if not outcome.parts:
+            return outcome
+        route = self._route()
+        sees = supports_vision(route.provider, route.model, self._setup.config.data,
+                               requested=self._requested) is True
+        takes = tool_result_images(route.provider, route.model) is not False and \
+            (route.provider, route.model) not in self._refused
+        return tool_message(outcome, tool, sees=sees, takes_parts=takes)
+
+    def refused(self) -> None:
+        """The active model refused a tool message carrying pictures: its later results go as text
+        for the rest of the session (the model layer already resent the refused request as text)."""
+        route = self._route()
+        if route.model:
+            self._refused.add((route.provider, route.model))
 
     def message(self, text: str, paths: Sequence[Path], emit: EventSink, cancel: Cancel) -> UserMessage:
         """The user row for *text* with *paths* attached, as `main` builds it on this surface."""

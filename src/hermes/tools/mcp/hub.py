@@ -35,7 +35,7 @@ from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.tools.types import SurfaceContext, ToolContext, ToolSpec
+    from hermes.tools.types import SurfaceContext, ToolContext, ToolOutcome, ToolSpec
 
 logger = logging.getLogger(__name__)
 
@@ -274,7 +274,7 @@ class Hub:
                                   max_result_chars=self.settings.result_chars))
         return tuple(specs)
 
-    def _handle(self, target: _calls.Target, args: Mapping[str, Any], ctx: ToolContext) -> str:
+    def _handle(self, target: _calls.Target, args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:
         with self._lock:
             cfg = self.settings.servers.get(target.server)
             conn = self._conns.get(target.server)
