@@ -56,7 +56,9 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml"]
+hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md", "**/*.toml",
+          # the Photon sidecar the gateway starts
+          "gateway/platforms/photon/sidecar/*.mjs", "gateway/platforms/photon/sidecar/.npmrc"]
 pm = ["lock.json", "artifact-mirror.json"]
 
 [tool.uv]
