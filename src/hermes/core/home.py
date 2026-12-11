@@ -906,8 +906,8 @@ def _fold(node: _Node | None) -> _Node | None:
     return rebuilt
 
 
-def push(*, scope: Scope | None | object = ..., home: Home | None | object = ...,
-         secrets: BoundSecrets | None | object = ..., terminal: object = ...) -> BindToken:
+def push(*, scope: Scope | object | None = ..., home: Home | object | None = ...,
+         secrets: BoundSecrets | object | None = ..., terminal: object = ...) -> BindToken:
     """Install the current binding with the given fields changed (an omitted field is kept)."""
     given = (("scope", scope), ("home", home), ("secrets", secrets), ("terminal", terminal))
     fields: dict[str, Any] = {name: value for name, value in given if value is not ...}

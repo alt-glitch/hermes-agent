@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 from hermes.core import clock, paths
 from hermes.core.home import Home, InvalidProfileName, ProfileId, ProfileState
@@ -12,17 +11,18 @@ from hermes.core.home import Home, InvalidProfileName, ProfileId, ProfileState
 MAX_GRACE_MINUTES = 24 * 60
 
 
-def optional_text(value: Any) -> str | None:
+def optional_text(value: object) -> str | None:
     return None if value is None else str(value).strip() or None
 
 
-def str_list(items: Any) -> list[str]:
+def str_list(items: object) -> list[str]:
     if items is None:
         return []
-    return [s for s in (str(i).strip() for i in ([items] if isinstance(items, str) else items)) if s]
+    seq = items if isinstance(items, (list, tuple)) else [items]  # a lone number was a TypeError before the types
+    return [s for s in (str(i).strip() for i in seq) if s]
 
 
-def deliver_param(value: Any) -> str | None:
+def deliver_param(value: object) -> str | None:
     """`deliver` as one comma string; a list (MCP clients send one) is joined."""
     if value is None:
         return None
@@ -31,7 +31,7 @@ def deliver_param(value: Any) -> str | None:
     return str(value).strip() or None
 
 
-def repeat_times(value: Any) -> int | None:
+def repeat_times(value: object) -> int | None:
     """None is forever; `once` is 1; 0 and negatives are forever."""
     if value is None:
         return None
@@ -50,7 +50,7 @@ def repeat_times(value: Any) -> int | None:
     return None if value <= 0 else int(value)
 
 
-def timezone(value: Any) -> str | None:
+def timezone(value: object) -> str | None:
     """The canonical IANA key; None for unset."""
     if value is None:
         return None
@@ -65,7 +65,7 @@ def timezone(value: Any) -> str | None:
                          "e.g. 'Asia/Hong_Kong'.") from None
 
 
-def grace_minutes(value: Any) -> int | None:
+def grace_minutes(value: object) -> int | None:
     """0 is a real value (never catch up), so it is never read as unset."""
     if value is None:
         return None
@@ -77,6 +77,8 @@ def grace_minutes(value: Any) -> int | None:
             return None
         if not value.strip().lstrip("+-").isdigit():
             raise wrong
+    if not isinstance(value, (int, float, str)):
+        raise wrong
     try:
         minutes = int(value)
     except (TypeError, ValueError):
@@ -89,13 +91,13 @@ def grace_minutes(value: Any) -> int | None:
     return minutes
 
 
-def tristate(value: Any, name: str, hint: str) -> bool | None:
+def tristate(value: object, name: str, hint: str) -> bool | None:
     if value is None or isinstance(value, bool):
         return value
     raise ValueError(f"{name} must be true, false, or null ({hint}).")
 
 
-def toolsets(value: Any) -> list[str] | None:
+def toolsets(value: object) -> list[str] | None:
     """[] is an explicit empty allowlist and stays []; None is no restriction."""
     if value is None:
         return None
@@ -104,7 +106,7 @@ def toolsets(value: Any) -> list[str] | None:
     return [str(t).strip() for t in value if str(t).strip()]
 
 
-def workdir(value: Any, environ: Mapping[str, str]) -> str | None:
+def workdir(value: object, environ: Mapping[str, str]) -> str | None:
     if value is None or not (raw := str(value).strip()):
         return None
     expanded = Path(paths.expand_user(raw, environ))
@@ -163,7 +165,7 @@ def inbox_for_script(no_agent: bool, *delivers: str | None) -> str | None:
     return None
 
 
-def mode(monitor_script: Any, monitor_url: Any, no_agent: bool, script: Any) -> None:
+def mode(monitor_script: object, monitor_url: object, no_agent: bool, script: object) -> None:
     if monitor_script and monitor_url:
         raise ValueError("monitor_script and monitor_url are mutually exclusive — a job can only have one monitor "
                          "source.")
@@ -176,14 +178,14 @@ def mode(monitor_script: Any, monitor_url: Any, no_agent: bool, script: Any) -> 
                          "job to run.")
 
 
-def schedule_knobs(kind: Any, zone: Any, grace: Any) -> None:
+def schedule_knobs(kind: object, zone: object, grace: object) -> None:
     timezone(zone)
     if grace_minutes(grace) is not None and kind != "cron":
         raise ValueError(f"grace_minutes only applies to cron schedules (a fixed wall clock that can be missed); "
                          f"this job's schedule kind is {kind!r}.")
 
 
-def continuity(refs: Any, on: bool) -> list[str] | None:
+def continuity(refs: object, on: bool) -> list[str] | None:
     """`self` in the refs iff *on*; other refs untouched."""
     out = str_list(refs)
     has_self = any(r.lower() == "self" for r in out)
