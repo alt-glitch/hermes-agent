@@ -98,7 +98,6 @@ def world(tmp_path: Path) -> Iterator[dict[str, Any]]:
         while not record.exists():
             assert time.monotonic() < deadline and procs[-1].poll() is None, "the gateway did not start"
             time.sleep(0.02)
-        time.sleep(0.05)
         return Platform(json.loads(record.read_text())["port"])
 
     def stop() -> None:
