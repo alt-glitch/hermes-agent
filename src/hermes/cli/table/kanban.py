@@ -46,21 +46,25 @@ NODES = (
         A('--delete', action='store_true', help="Hard-delete the board directory instead of archiving it. Default is to move it to boards/_archived/ so it's recoverable."),
     )),
     C(('kanban', 'boards', 'switch'),
+      handler='hermes.services.kanban:boards_switch_command',
       aliases=('use',),
       help='Set the active board for subsequent CLI calls',
       arguments=(
         A('slug'),
     )),
     C(('kanban', 'boards', 'show'),
+      handler='hermes.services.kanban:boards_show_command',
       aliases=('current',),
       help='Print the currently-active board slug'),
     C(('kanban', 'boards', 'rename'),
+      handler='hermes.services.kanban:boards_rename_command',
       help="Change a board's human-readable display name (slug is immutable)",
       arguments=(
         A('slug'),
         A('name', help='New display name'),
     )),
     C(('kanban', 'boards', 'set-default-workdir'),
+      handler='hermes.services.kanban:boards_set_default_workdir_command',
       help='Set the default workspace path for tasks on a board',
       arguments=(
         A('slug'),
@@ -86,6 +90,7 @@ NODES = (
         A('--json', action='store_true'),
     )),
     C(('kanban', 'create'),
+      handler='hermes.services.kanban:create_command',
       help='Create a new task',
       arguments=(
         A('title', help='Task title'),
@@ -150,6 +155,7 @@ NODES = (
         A('--state-name', help='With --state-type: keep runs whose column equals this value', metavar='VALUE'),
     )),
     C(('kanban', 'assign'),
+      handler='hermes.services.kanban:assign_command',
       help='Assign or reassign a task',
       arguments=(
         A('task_id'),
@@ -163,12 +169,14 @@ NODES = (
         A('--provider', help='Provider the model belongs to (worker is spawned with --provider <name>). Cleared together with the model.'),
     )),
     C(('kanban', 'reclaim'),
+      handler='hermes.services.kanban:reclaim_command',
       help='Release an active worker claim on a running task',
       arguments=(
         A('task_id'),
         A('--reason', help='Human-readable reason (recorded on the reclaimed event)'),
     )),
     C(('kanban', 'reassign'),
+      handler='hermes.services.kanban:reassign_command',
       help='Reassign a task to a different profile, optionally reclaiming first',
       arguments=(
         A('task_id'),
@@ -185,12 +193,14 @@ NODES = (
         A('--json', action='store_true', help='Emit JSON (structured) instead of the default human table'),
     )),
     C(('kanban', 'link'),
+      handler='hermes.services.kanban:link_command',
       help='Add a parent->child dependency',
       arguments=(
         A('parent_id'),
         A('child_id'),
     )),
     C(('kanban', 'unlink'),
+      handler='hermes.services.kanban:unlink_command',
       help='Remove a parent->child dependency',
       arguments=(
         A('parent_id'),
@@ -203,6 +213,7 @@ NODES = (
         A('--ttl', default=900, type=int, help='Claim TTL in seconds (default: 900)'),
     )),
     C(('kanban', 'comment'),
+      handler='hermes.services.kanban:comment_command',
       help='Append a comment',
       arguments=(
         A('task_id'),
@@ -231,6 +242,7 @@ NODES = (
         A('attachment_id', type=int),
     )),
     C(('kanban', 'complete'),
+      handler='hermes.services.kanban:complete_command',
       help='Mark one or more tasks done',
       arguments=(
         A('task_ids', nargs='+', help='One or more task ids (only --result applies to all of them)'),
@@ -251,6 +263,7 @@ NODES = (
         A('--metadata', help='JSON dict of structured facts to store on the latest completed run.'),
     )),
     C(('kanban', 'block'),
+      handler='hermes.services.kanban:block_command',
       help='Mark one or more tasks blocked',
       arguments=(
         A('task_id'),
@@ -267,6 +280,7 @@ NODES = (
         A('--ids', nargs='+', help='Additional task ids to schedule with the same reason (bulk mode)'),
     )),
     C(('kanban', 'unblock'),
+      handler='hermes.services.kanban:unblock_command',
       help='Return blocked/scheduled tasks to ready, or todo while parents remain open',
       arguments=(
         A('--reason', help='Optional reason/note — recorded as a comment before unblocking. Quote multi-word reasons.'),
@@ -303,6 +317,7 @@ NODES = (
         A('--json', action='store_true', help='Emit machine-readable JSON result'),
     )),
     C(('kanban', 'archive'),
+      handler='hermes.services.kanban:archive_command',
       help='Archive one or more tasks',
       arguments=(
         A('task_ids', nargs='*', help='Task ids to archive (default mode)'),
@@ -381,6 +396,7 @@ NODES = (
         A('--tail', type=int, help='Only print the last N bytes'),
     )),
     C(('kanban', 'runs'),
+      handler='hermes.services.kanban:runs_command',
       help='Show attempt history for a task (one row per run: profile, outcome, elapsed, summary)',
       arguments=(
         A('task_id'),

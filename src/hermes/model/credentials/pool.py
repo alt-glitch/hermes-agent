@@ -154,9 +154,9 @@ class Reset:
     reset is newer than any cooldown it holds."""
 
     def __call__(self, row: dict[str, Any], now: float) -> bool:
-        row.update(dict.fromkeys(STATUS_FIELDS), model_cooldowns=None, model_cooldown_kinds=None,
-                   status_cleared_at=now)
-        row.pop("failure_reason", None)
+        row.update(dict.fromkeys(STATUS_FIELDS), status_cleared_at=now)
+        for name in ("failure_reason", "model_cooldowns", "model_cooldown_kinds"):  # `main` drops a None map
+            row.pop(name, None)
         return True
 
 

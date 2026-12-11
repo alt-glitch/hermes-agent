@@ -20,6 +20,9 @@ def main(ctx: Context) -> int:
     from hermes.cli.repl.launch import Mode, parse
 
     launch = parse(ctx)
+    if getattr(ctx.args, "oneshot", False) is not True and not ctx.ignores_user_config \
+            and (code := _first_run(ctx)) is not None:  # `-z` goes straight to its query, as main
+        return code
     if launch.create_if_missing and isinstance(launch.continue_name, str):
         raise NotBuilt("hermes chat --continue NAME --create-if-missing")
     conversation = Conversation(ctx.home, ctx.environ, launch)
@@ -35,3 +38,16 @@ def main(ctx: Context) -> int:
     from hermes.cli.repl import single
 
     return single.run(conversation, launch)
+
+
+def _first_run(ctx: Context) -> int | None:
+    """No provider anywhere: `main`'s first-run offer of `hermes setup` (services' `first_run`)."""
+    from types import SimpleNamespace
+
+    from hermes.services.setup import first_run, setup
+
+    if first_run.provider_configured(ctx.home, ctx.environ):
+        return None
+    plain = SimpleNamespace(section=None, portal=False, quick=False, reconfigure=False, reset=False,
+                            non_interactive=False)
+    return first_run.offer(ctx.home, ctx.environ, lambda: setup(ctx._replace(args=plain)))

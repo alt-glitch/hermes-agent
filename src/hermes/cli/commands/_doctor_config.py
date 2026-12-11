@@ -177,7 +177,7 @@ def configuration(r: Report, f: Facts) -> None:
 def credential_source(f: Facts) -> str:
     """Where a turn of the configured provider finds its credential, in main's words; `""` for none.
     A custom endpoint is a working setup without a key (a local server)."""
-    from hermes.model.resolve import NO_KEY
+    from hermes.model.routing import NO_KEY
 
     model = f.section("model")
     provider_raw = str(model.get("provider") or "").strip()

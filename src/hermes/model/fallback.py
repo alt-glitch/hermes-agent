@@ -15,7 +15,7 @@ from hermes.core.endpoint import ProviderId
 from hermes.core.scalars import parse_bool
 from hermes.model._catalog import catalog
 from hermes.model._reasoning import parse_reasoning
-from hermes.model.resolve import RouteRequest
+from hermes.model.routing import RouteRequest
 from hermes.model.types import Purpose
 
 KEYS = ("fallback_providers", "fallback_model")
@@ -68,10 +68,11 @@ def _entry_key(entry: Mapping[str, Any], environ: Mapping[str, str]) -> str:
     return environ.get(variable, "").strip() if variable else ""
 
 
-def _request(entry: Mapping[str, Any], agent: Mapping[str, Any], environ: Mapping[str, str]) -> RouteRequest:
+def _request(entry: Mapping[str, Any], agent: Mapping[str, Any], environ: Mapping[str, str],
+             config: Mapping[str, Any]) -> RouteRequest:
     section = {**entry, "model": str(entry.get("model") or "").strip(),
                "base_url": str(entry.get("base_url") or "").strip().rstrip("/")}
-    return RouteRequest.from_section(section, agent, api_key=_entry_key(entry, environ))
+    return RouteRequest.from_section(section, agent, api_key=_entry_key(entry, environ), config=config)
 
 
 def fallback_chain(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[RouteRequest, ...]:
@@ -85,7 +86,7 @@ def fallback_chain(config: Mapping[str, Any], environ: Mapping[str, str]) -> tup
             if (identity := _identity(entry)) in seen:
                 continue
             seen.add(identity)
-            chain.append(_request(entry, agent, environ))
+            chain.append(_request(entry, agent, environ, config))
     return tuple(chain)
 
 

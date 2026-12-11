@@ -14,8 +14,10 @@ from typing import Any
 
 from hermes.core.endpoint import Endpoint, ProviderId
 from hermes.model._catalog import Catalog, Provider, catalog
+from hermes.model._named import NamedEndpoint
+from hermes.model._named import find as find_named
 from hermes.model._reasoning import Reasoning, parse_reasoning
-from hermes.model.credentials import AuthSnapshot, credential_for
+from hermes.model.credentials import AuthSnapshot, RowStatus, credential_for
 from hermes.model.types import ApiMode, Purpose, Route, Secret, Timeouts
 
 NO_KEY = "no-key-required"
@@ -92,6 +94,9 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     `auth` the home's `auth.json` as read (pooled keys, logins). Raises `RouteError` before any request
     when the provider is unknown or underspecified."""
     table = table or catalog()
+    named = find_named(request.config, request.provider, frozenset(table.providers))
+    if named is not None:
+        request = _as_custom(request, named, environ, auth)
     row, base_url = _provider(request, environ, table, auth)
     if not base_url:
         raise RouteError(RouteProblem.MISSING, f"provider {row.id!r} needs model.base_url")
@@ -105,6 +110,9 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         raise RouteError(RouteProblem.MISSING, f"provider {row.id or endpoint.host!r} needs model.default")
     model = wire_model(row.models, request.model, row.id)
     quirks = row.for_model(model)
+    if named is not None:
+        quirks = dataclasses.replace(quirks, body={**quirks.body, **named.body}, wire=named.wire or quirks.wire,
+                                     rule_wire=named.wire is not None or quirks.rule_wire)
     quirks = dataclasses.replace(quirks, wire=_wire(quirks, endpoint, model))
     purpose = Purpose(request.purpose)
     reasoning = request.reasoning
@@ -130,6 +138,25 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
                  quirks=quirks, purpose=purpose, task=request.task, headers=headers,
                  timeouts=Timeouts(read=1800.0 if local else 120.0), client_version=request.client_version,
                  local_runtime=request.local_runtime)
+
+
+def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str, str],
+               auth: AuthSnapshot | None) -> RouteRequest:
+    """A named endpoint as the `custom` request it stands for. Its key, in `main`'s order: one given
+    with the request, a row of the entry's own pool, its `api_key`, its `key_env` variable; an entry
+    that declares a credential which resolves to nothing sends the keyless placeholder, never a key
+    the environment holds for that host (another account's)."""
+    from hermes.model.credentials.singletons import usable_secret
+
+    rows = (row for pool in named.pools for row in (auth.rows(pool) if auth is not None else ())
+            if row.status is not RowStatus.DEAD)
+    pooled = next((row.secret for row in rows if usable_secret(row.secret)), "")
+    candidates = (request.api_key, pooled, named.api_key, environ.get(named.key_env, "") if named.key_env else "")
+    key = next((c.strip() for c in candidates if usable_secret(c)), "") or (NO_KEY if named.declares_key else "")
+    own = {name.lower() for name, _ in request.headers}
+    headers = tuple(h for h in named.headers if h[0].lower() not in own) + request.headers
+    return dataclasses.replace(request, provider="custom", base_url=request.base_url or named.base_url, api_key=key,
+                               model=request.model or named.model, headers=headers)
 
 
 def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,

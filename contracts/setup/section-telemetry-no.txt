@@ -1,0 +1,62 @@
+scenario: section-telemetry-no
+what: setup telemetry: do not share
+command: hermes setup telemetry
+answers:
+  wait: Send shared metrics to Nous?
+  keys: down enter
+exit: 0
+
+=== screen 1 (at 'Send shared metrics to Nous?') ===
+Send shared metrics to Nous?
+  ↑↓ navigate  ENTER/SPACE select  ESC cancel
+
+   (○) Yes
+ → (●) No
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│     ☤ Hermes Setup — Shared Metrics                     │
+└─────────────────────────────────────────────────────────┘
+
+◆ Shared Metrics
+  Shared metrics contain only bounded counters: activity, session length,
+  outcomes, error classes (with a fixed-list reason when a memory write or
+  context compression is refused, fails or is skipped), model routes and
+  token totals, built-in tool, command and catalog names, bucketed setup
+  counts, update and install results and timing (with a fixed-list reason
+  and the stage when one fails; a fresh install is noted on this machine and
+  counted only once you opt in), crashes,
+  startup and reply speed, messaging-platform health, Desktop machine
+  connections by type, how they sign in and start up, and whether
+  connecting works, how Hermes gets used
+  (agent accuracy and efficiency, active time per surface, which features and
+  settings are used or switched off, provider setup outcomes), and coarse
+  machine facts (RAM range, GPU type, version age and channel, updates behind,
+  local model server yes/no), and which settings differ from their defaults, by
+  name (for an on/off setting the name shows which way it is set, and a setting
+  left at a value an older Hermes shipped is marked as such). Never prompts,
+  files, paths, error text or any other setting value.
+
+  Sharing uploads each daily package to the Nous telemetry
+  service. Packages carry your profile-scoped install ID, a
+  stable random UUID that identifies this profile across days
+  (it contains no personal information and is reset by deleting
+  the shared-metrics directory). Only packages whose entire
+  collection period falls inside a recorded consent window are
+  ever sent. Apart from the fresh-install note (noted on this
+  machine and counted only once you opt in), data from before
+  you opt in is never sent. Sharing can be turned off again at
+  any time.
+✓ Shared metrics sent to Nous once a day.
+
+✓ Shared Metrics configuration complete!
+
+=== file config.yaml ===
+telemetry:
+  shared_metrics:
+    enabled: true
+    send: true
+    offer_version: 2
+_config_version: 57
+
+=== file telemetry/shared_metrics/metrics.sqlite3 ===

@@ -1,0 +1,103 @@
+"""Named endpoints (`providers:` v12 keys and the legacy `custom_providers:` list) resolve as `main`
+resolves them: provider, URL, wire, model and which credential, for every name a user may give one.
+
+The homes are synthetic, in the shapes the real homes hold (a keyed entry with `key_env` and a
+`transport`, a legacy entry with its own key, an entry whose name is also a built-in's alias, a
+`providers:` key equal to a built-in id without a URL beside an entry whose display name is that id, a
+switched-off entry, a pool `custom:<key>` row beside the entry's own `api_key`). Both programs run the
+route probes the real-home judge uses (`scripts/model/_route_probe_*.py`), offline, and the records are
+compared field by field.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from main_tree import launcher, requires_main, venv
+
+pytestmark = requires_main
+PROBES = Path(__file__).resolve().parents[2] / "scripts" / "model"
+
+CONFIG = """\
+model:
+  provider: {provider}
+  default: {model}
+providers:
+  flex:
+    name: Flex Relay
+    api: https://relay.example.com/v1
+    key_env: FLEX_KEY
+    transport: codex_responses
+    default_model: gpt-5.4
+  pooled:
+    api: https://pooled.example.com/v1
+    api_key: pooled-config-key-9
+    default_model: pooled-1
+  deepseek:
+    request_timeout_seconds: 30
+  myds:
+    name: deepseek
+    api: https://deepseek-proxy.example.com/v1
+  quiet:
+    api: https://quiet.example.com/v1
+    enabled: false
+  overlay:
+    models:
+      a-model: {{}}
+custom_providers:
+  - name: nemotron
+    base_url: http://localhost:30000/v1
+    api_key: local-key-1234
+    model: nemotron-3
+  - name: Team Box
+    base_url: https://team.example.org/v1
+    key_env: TEAM_KEY
+"""
+ENV = "FLEX_KEY=flex-secret-0001\nTEAM_KEY=team-secret-0002\nDEEPSEEK_API_KEY=ds-secret-0003\n"
+AUTH = {"version": 1, "providers": {}, "credential_pool": {"custom:pooled": [
+    {"id": "abc123", "label": "pooled", "auth_type": "api_key", "priority": 0, "source": "manual",
+     "access_token": "pooled-secret-0004", "base_url": "https://pooled.example.com/v1"}]}}
+
+CASES = [
+    ("custom:flex", "gpt-5.4"), ("flex", ""), ("Flex Relay", "x-1"), ("custom:pooled", ""), ("pooled", "p-2"),
+    ("deepseek", "deepseek-chat"), ("custom:deepseek", "deepseek-chat"), ("myds", "m-1"), ("custom:quiet", "q-1"),
+    ("nemotron", ""), ("custom:nemotron", "nemotron-3"), ("custom:team-box", "t-1"), ("team box", "t-1"),
+]
+
+
+def probe(side: str, home: Path) -> dict:
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home.parent / "account"), "LANG": "C.UTF-8",
+           "BENCH_HOME": str(home), "HERMES_HOME": str(home)}
+    if side == "main":
+        command = [str(launcher()), str(venv() / "bin" / "python"), str(PROBES / "_route_probe_main.py")]
+    else:
+        command = [sys.executable, str(PROBES / "_route_probe_rewrite.py")]
+    done = subprocess.run(["unshare", "-rn", *command], env=env, capture_output=True, text=True, timeout=120)
+    line = next((x for x in done.stdout.splitlines() if x.startswith("ROUTE ")), "")
+    assert line, done.stderr[-2000:]
+    record = json.loads(line[6:])
+    record.pop("role")
+    record.pop("source", None)
+    return record
+
+
+@pytest.mark.parametrize("provider, model", CASES)
+def test_a_named_endpoint_resolves_as_main(provider: str, model: str, tmp_path: Path) -> None:
+    routes = {}
+    for side in ("main", "rewrite"):
+        home = tmp_path / side / "home"
+        home.mkdir(parents=True)
+        (home.parent / "account").mkdir()
+        (home / "config.yaml").write_text(CONFIG.format(provider=json.dumps(provider), model=json.dumps(model)))
+        (home / ".env").write_text(ENV)
+        (home / "auth.json").write_text(json.dumps(AUTH, indent=2))
+        routes[side] = probe(side, home)
+    main, mine = routes["main"], routes["rewrite"]
+    if main.get("error"):
+        assert mine.get("error"), (main, mine)
+        return
+    assert {k: mine.get(k) for k in main} == main

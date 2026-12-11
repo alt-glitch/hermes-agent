@@ -53,7 +53,7 @@ from hermes.model.credentials import (
     urllib_post,
 )
 from hermes.model.errors import Classified, ModelError, Reason
-from hermes.model.resolve import RouteError, RouteRequest, resolve
+from hermes.model.routing import RouteError, RouteRequest, resolve
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, Finish, Route, Secret, TextDelta
 
 R = Reason

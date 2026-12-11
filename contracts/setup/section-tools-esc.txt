@@ -1,0 +1,21 @@
+scenario: section-tools-esc
+what: setup tools, Esc at the first menu
+command: hermes setup tools
+answers:
+  idle: 4000
+  keys: esc
+  idle: 2000
+exit: 0
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│     ☤ Hermes Setup — Tools                              │
+└─────────────────────────────────────────────────────────┘
+
+☤ Hermes Tool Configuration
+  Enable or disable tools per platform.
+  Tools that need API keys will be configured when enabled.
+  Guide: https://hermes-agent.nousresearch.com/docs/user-guide/features/tools
+
+
+  Setup cancelled. Remaining sections were not changed.
