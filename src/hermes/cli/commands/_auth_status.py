@@ -171,9 +171,15 @@ def _reset_config(auth: pool.Auth) -> None:
 
 
 def clear_login(auth: pool.Auth, provider: str) -> bool:
+    # A profile's logout clears only its own sign-in; what it borrows stays the root's (`main` 214291fce7).
+    lent = auth.store.read().lent
+    borrowed = {"providers": provider in lent.logins, "credential_pool": provider in lent.pools}
+
     def change(document: dict[str, Any]) -> bool:
         cleared = False
         for section in ("providers", "credential_pool"):
+            if borrowed[section]:
+                continue
             entries = document.get(section)
             if isinstance(entries, dict) and provider in entries:
                 del entries[provider]
@@ -289,6 +295,9 @@ def _remove_env(auth: pool.Auth, provider: str, row: PoolRow) -> None:
 
 
 def _clear_login_tokens(auth: pool.Auth, provider: str) -> None:
+    if provider in auth.store.read().lent.logins:
+        return  # the root's login, borrowed: a profile's removal never clears it (`main` 214291fce7)
+
     def change(document: dict[str, Any]) -> bool:
         logins = document.get("providers")
         if isinstance(logins, dict) and provider in logins:

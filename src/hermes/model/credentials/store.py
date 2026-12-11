@@ -10,6 +10,10 @@ A write never starts from a snapshot. `AuthStore.transact` re-reads the file und
 change edit the parsed document in place and writes it back in one atomic replace; a pool row is
 changed field by field (`AuthStore.apply`), so whatever a field the change does not name holds, from
 `main` or from a newer version of Hermes, survives untouched.
+
+A named profile's store has a lender, the root's store (`lending`): its reads see the root's logins and
+pools it has none of, and its writes hold the profile's lock, then the root's (`main`'s order), and
+land in whichever of the two files `lending.split` names.
 """
 from __future__ import annotations
 
@@ -18,7 +22,8 @@ import enum
 import hashlib
 import json
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +31,7 @@ from types import MappingProxyType
 from typing import Any, Protocol, TypeVar
 
 from hermes.core.fs import MISSING, Corrupt, CorruptFile, FileLock, read_json, write_secret
+from hermes.model.credentials.lending import NOTHING_LENT, Lent, has_rows, layered, lends_login, split
 
 T = TypeVar("T")
 STORE_VERSION = 1
@@ -151,16 +157,23 @@ class AuthSnapshot:
     data: Mapping[str, Any] = field(default_factory=dict, repr=False)
     pools: Mapping[str, tuple[PoolRow, ...]] = field(default_factory=dict, repr=False)
     corrupt: bool = False
+    lent: Lent = NOTHING_LENT          # what a profile's view holds from the root's store
+    lender: Path | None = None         # the root's home, for a named profile
 
     @classmethod
-    def parse(cls, document: Mapping[str, Any], *, corrupt: bool = False) -> AuthSnapshot:
+    def parse(cls, document: Mapping[str, Any], *, corrupt: bool = False, lent: Lent = NOTHING_LENT,
+              lender: Path | None = None) -> AuthSnapshot:
         frozen = _freeze(normalized(dict(document)))
         pool = frozen.get("credential_pool")
         pools: dict[str, tuple[PoolRow, ...]] = {}
         for provider, rows in (pool.items() if isinstance(pool, Mapping) else ()):
             parsed = (parse_row(provider, r) for r in rows if isinstance(r, Mapping)) if isinstance(rows, tuple) else ()
             pools[provider] = tuple(sorted((r for r in parsed if r), key=lambda r: r.priority))
-        return cls(frozen, MappingProxyType(pools), corrupt)
+        return cls(frozen, MappingProxyType(pools), corrupt, lent, lender)
+
+    def borrows(self, provider: str, row_id: str | None = None) -> bool:
+        """The login (*row_id* None) or the pool row is the root's, read through the profile."""
+        return provider in (self.lent.logins if row_id is None else self.lent.pools)
 
     def provider_state(self, provider: str) -> Mapping[str, Any] | None:
         providers = self.data.get("providers")
@@ -228,29 +241,77 @@ def pool_shape(document: Mapping[str, Any], provider: str) -> dict[str, bool]:
 
 
 class AuthStore:
-    """One `auth.json` and its lock. Reads take no lock (every write is an atomic replace); each
-    write is one locked re-read, change and replace."""
+    """One `auth.json` and its lock (and, for a named profile, the root's store it borrows from).
+    Reads take no lock (every write is an atomic replace); each write is one locked re-read, change
+    and replace."""
 
-    def __init__(self, path: str | os.PathLike[str], *, lock_timeout: float = LOCK_TIMEOUT) -> None:
+    def __init__(self, path: str | os.PathLike[str], *, lock_timeout: float = LOCK_TIMEOUT,
+                 lender: AuthStore | None = None) -> None:
         self.path = Path(path)
         self.lock_timeout = lock_timeout
+        self.lender = lender
 
     @classmethod
     def at(cls, home: str | os.PathLike[str]) -> AuthStore:
-        return cls(Path(home) / "auth.json")
+        """The store of *home*; a named profile's (`<root>/profiles/<name>`) borrows from the root's."""
+        from hermes.core.home import Home
 
-    def lock(self, timeout: float | None = None) -> FileLock:
+        found = Home.at(os.path.abspath(home))
+        lender = None if found.profile.is_default else cls(found.root / "auth.json")
+        return cls(Path(home) / "auth.json", lender=lender)
+
+    def _own_lock(self, timeout: float | None) -> FileLock:
         # `main` locks `<real auth.json>` with its suffix swapped, so homes linking one store share it.
         real = Path(os.path.realpath(self.path)) if self.path.is_symlink() else self.path
         return FileLock(real.with_suffix(".lock"), timeout=self.lock_timeout if timeout is None else timeout)
 
-    def read(self) -> AuthSnapshot:
+    def lock(self, timeout: float | None = None) -> AbstractContextManager[object]:
+        """This store's lock, then the root's when it borrows from one that exists (`main`'s order)."""
+        if self.lender is None:
+            return self._own_lock(timeout)
+        return self._both(timeout)
+
+    @contextmanager
+    def _both(self, timeout: float | None) -> Generator[None]:
+        with self._own_lock(timeout):
+            if self.lender is not None and self.lender.path.exists():
+                with self.lender.lock(timeout):
+                    yield
+            else:
+                yield
+
+    def _document(self) -> tuple[dict[str, Any], bool]:
+        """The file as a document, and whether a writer may replace it (not when it does not decode)."""
         value = read_json(self.path)
         if value is MISSING:
-            return AuthSnapshot.parse({})
+            return normalized({}), True
         if isinstance(value, Corrupt) or not isinstance(value, dict):
-            return AuthSnapshot.parse({}, corrupt=True)
-        return AuthSnapshot.parse(value)
+            return normalized({}), False
+        return normalized(value), True
+
+    def read(self) -> AuthSnapshot:
+        document, sound = self._document()
+        if self.lender is None:
+            return AuthSnapshot.parse(document, corrupt=not sound)
+        # A root store that does not decode lends nothing; it never breaks the profile's reads.
+        view, lent = layered(document, self.lender._document()[0])
+        return AuthSnapshot.parse(view, corrupt=not sound, lent=lent, lender=self.lender.path.parent)
+
+    def holder(self, provider: str, row_id: str | None = None) -> AuthStore:
+        """The store whose file holds a login (*row_id* None) or a pool row, as the files say now: the
+        root's for a login this profile lacks, or a row of a pool it owns no row of."""
+        if self.lender is None:
+            return self
+        own, _ = self._document()
+        lent, sound = self.lender._document()
+        if not sound:
+            return self
+        if row_id is None:
+            return self.lender if lends_login(own, lent, provider) else self
+        pool = lent.get("credential_pool")
+        rows = pool.get(provider) if isinstance(pool, dict) else None
+        held = any(isinstance(r, dict) and r.get("id") == row_id for r in rows or ())
+        return self.lender if held and not has_rows(own, provider) else self
 
     def _load_locked(self) -> dict[str, Any]:
         value = read_json(self.path)
@@ -264,13 +325,25 @@ class AuthStore:
 
     def transact(self, change: Callable[[dict[str, Any]], T], *, timeout: float | None = None,
                  now: float | None = None) -> T:
-        """Run *change* on the current document under the lock; write it back only if it changed."""
+        """Run *change* on the current document under the lock; write it back only if it changed.
+        A profile's change sees what it borrows, and each file gets its part (`lending.split`)."""
         with self.lock(timeout):
             document = self._load_locked()
-            before = json.dumps(document, sort_keys=True)
-            result = change(document)
-            if json.dumps(document, sort_keys=True) != before:
-                self._write(document, now)
+            lender = self.lender if self.lender is not None and self.lender.path.exists() else None
+            lent_document, sound = lender._document() if lender is not None else ({}, False)
+            view, lent = layered(document, lent_document) if lender is not None and sound else (document, NOTHING_LENT)
+            before = json.dumps(view, sort_keys=True)
+            result = change(view)
+            if json.dumps(view, sort_keys=True) == before:
+                return result
+            if lender is None or not sound:
+                self._write(view, now)
+                return result
+            mine, root = split(view, document, lent_document, lent)
+            if json.dumps(root, sort_keys=True) != json.dumps(lent_document, sort_keys=True):
+                lender._write(root, now)
+            if json.dumps(mine, sort_keys=True) != json.dumps(document, sort_keys=True):
+                self._write(mine, now)
             return result
 
     def _write(self, document: dict[str, Any], now: float | None) -> None:

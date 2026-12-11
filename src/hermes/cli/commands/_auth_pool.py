@@ -339,7 +339,7 @@ def add_row(auth: Auth, provider: str, fields: Mapping[str, Any]) -> tuple[PoolR
     """Append a row; returns it and the pool's size after the add."""
     row_id = secrets.token_hex(3)
 
-    def change(document: dict[str, Any]) -> int:
+    def change(document: dict[str, Any]) -> None:
         rows = pool_rows(document, provider)
         rows.sort(key=lambda r: r.get("priority", 0) if isinstance(r, dict) else 0)
         priority = max((r.get("priority", 0) for r in rows if isinstance(r, dict)), default=-1) + 1
@@ -353,10 +353,12 @@ def add_row(auth: Auth, provider: str, fields: Mapping[str, Any]) -> tuple[PoolR
                 provider, seed.ordered({k: v for k, v in row.items() if v is not None or k in seed.STATUS_KEYS})
             )
         )
-        return len(rows)
 
-    size = auth.store.transact(change)
-    added = next((r for r in auth.store.read().rows(provider) if r.id == row_id), None)
+    auth.store.transact(change)
+    # Counted as stored: in a profile, a row added beside the root's single-use rows is its pool's only one.
+    held = auth.store.read().rows(provider)
+    size = len(held)
+    added = next((r for r in held if r.id == row_id), None)
     if added is None:
         raise Exit(
             f"The {provider} credential was not saved: {auth.store.path} does not contain it after the write, "

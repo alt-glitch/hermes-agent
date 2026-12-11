@@ -10,6 +10,7 @@ caller runs `oauth.refresh` and asks again (READ-SURFACE-DIVERGENCE: a read neve
 """
 from __future__ import annotations
 
+import dataclasses
 import enum
 import time
 from collections.abc import Mapping
@@ -41,8 +42,16 @@ class Credential:
     refresh_due: bool = False          # refresh the grant before sending (the secret may be stale or blank)
 
 
+def _lender_places(snapshot: AuthSnapshot, provider: str, row_id: str | None, places: Places | None) -> Places | None:
+    """A grant a profile borrows keeps its files in the root's home (`.anthropic_oauth.json`)."""
+    if places is None or snapshot.lender is None or not snapshot.borrows(provider, row_id):
+        return places
+    return dataclasses.replace(places, home=snapshot.lender)
+
+
 def _grant_state(snapshot: AuthSnapshot, ref: GrantRef, now: float, places: Places | None) -> GrantState | None:
     spec = specs().get(ref.provider)
+    places = _lender_places(snapshot, ref.provider, ref.row_id, places)
     held = read_grant(snapshot.data, ref, spec, places) if spec else None
     return held.state(now, spec.margin(held.access_token)) if held and spec else None
 
@@ -50,6 +59,7 @@ def _grant_state(snapshot: AuthSnapshot, ref: GrantRef, now: float, places: Plac
 def _file_secret(snapshot: AuthSnapshot, row: PoolRow, places: Places | None) -> PoolRow:
     """A row standing for another program's login carries no secret on disk: read it from the file."""
     spec = specs().get(row.provider)
+    places = _lender_places(snapshot, row.provider, row.id, places)
     site = site_of(spec, row.raw, GrantRef(row.provider, row.id)) if spec and places and not row.secret else None
     data = read_file(site.locate(places)) if site and places else None
     return row.with_secret(site.read(data)[0]) if site and data is not None else row
