@@ -24,7 +24,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
-from hermes.agent import Kind, Notice, parse, render
+from hermes.agent import Kind, Notice, UserMessage
 from hermes.agent.notice_delivery import Claimant, deliver, stored
 from hermes.core import proc
 from hermes.store import open_state
@@ -49,7 +49,7 @@ class Delivery(RuleBasedStateMachine):
         super().__init__()
         self.tmp = tempfile.TemporaryDirectory(prefix="nt4-")
         self.ledger = DelegationLedger(open_state(Path(self.tmp.name)))
-        self.rows: list[tuple[str, str]] = []
+        self.rows: list[UserMessage] = []
         self.done: list[str] = []
 
     def teardown(self) -> None:
@@ -63,7 +63,7 @@ class Delivery(RuleBasedStateMachine):
         def run(notice: Notice) -> str:
             if crash == "before_store":
                 raise Crash
-            self.rows.append(("user", render(notice)))
+            self.rows.append(UserMessage.notice(notice))
             if crash == "after_store":
                 raise Crash
             return "answered"
@@ -87,7 +87,7 @@ class Delivery(RuleBasedStateMachine):
 
     @invariant()
     def never_twice(self) -> None:
-        refs = [n.ref for _role, text in self.rows if (n := parse(text)) is not None]
+        refs = [ref for row in self.rows for _kind, ref in row.about]
         assert len(refs) == len(set(refs)), refs
 
     def check_drained(self) -> None:
@@ -97,7 +97,7 @@ class Delivery(RuleBasedStateMachine):
                 break
             deliver(self.ledger, notice, Claimant.here(), in_transcript=lambda n: stored(n, self.rows),
                     run=self._run(None))
-        refs = sorted(n.ref for _role, text in self.rows if (n := parse(text)) is not None)
+        refs = sorted(str(ref) for row in self.rows for _kind, ref in row.about)
         assert refs == sorted(self.done) and self.ledger.offer(_ORIGIN) == []
 
 

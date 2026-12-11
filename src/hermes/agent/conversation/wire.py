@@ -189,7 +189,7 @@ def stored(message: UserMessage) -> Stored:
         notes = any(isinstance(p, ImageText) for p in kept)
         shown = tuple(p for p in kept if not (isinstance(p, ImageText) and not p.on_row))
         content = _joined(shown, escaped=False, pictures=notes) or _joined(kept, escaped=False, pictures=notes)
-    model = sent(message)
+    model = sent(message) if not message.images else None   # a row with pictures is sent as parts
     api = model if isinstance(model, str) and model != content else None
     return Stored(content, api, display_kind(message))
 
