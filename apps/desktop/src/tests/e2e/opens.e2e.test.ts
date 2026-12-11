@@ -4,6 +4,8 @@
  */
 
 import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { World, type AppWindow } from './world'
 
@@ -57,3 +59,20 @@ test('the classic shell opens on the sidebar with the same chat', async () => {
     await window.screenshot(`${world.dir}/classic.png`)
   })
 }, 90_000)
+
+const PACKAGED = join(import.meta.dir, '..', '..', '..', 'release', 'linux-unpacked', 'Hermes')
+
+test.skipIf(!existsSync(PACKAGED))(
+  'the packaged app opens on the chat list (`just desktop package --linux --dir` first)',
+  async () => {
+    const window = await world.launch({ binary: PACKAGED })
+    await inspect(window, 'packaged', async () => {
+      expect(await window.eval<boolean>('window.hermes.boot.packaged')).toBe(true)
+      await window.waitFor(
+        'document.body.innerText.includes("A question asked before the app started")',
+        'the chat list',
+      )
+    })
+  },
+  90_000,
+)
