@@ -36,6 +36,8 @@ SPECS: tuple[PlatformSpec, ...] = (
                  allowlist_silences_pairing=True),
     PlatformSpec(name="mattermost", label="Mattermost", factory="hermes.gateway.platforms.mattermost:create",
                  env_prefix="MATTERMOST", env=("MATTERMOST_TOKEN",), allowlist_silences_pairing=True, tier="medium"),
+    PlatformSpec(name="teams", label="Microsoft Teams", factory="hermes.gateway.platforms.teams:create",
+                 env_prefix="TEAMS", env=("TEAMS_CLIENT_ID",), extra="teams", tier=""),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}

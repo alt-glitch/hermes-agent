@@ -24,6 +24,13 @@ dependencies = [
   "websockets==15.0.1",  # the WebSocket transport of hermes.rpc (desktop, dashboard); stdlib has none
 ]
 
+[project.optional-dependencies]
+# Microsoft Teams: RS256 verification of Bot Framework tokens (main pinned the same two in its core).
+teams = [
+  "PyJWT[crypto]==2.15.1",
+  "cryptography==50.0.2",
+]
+
 [project.scripts]
 hermes = "hermes.cli.entry:main"
 
