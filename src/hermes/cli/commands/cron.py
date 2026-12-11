@@ -77,9 +77,9 @@ def _latest(ctx: Context, job_ids: list[str]) -> dict[str, Execution]:
     path = ctx.home.path / "cron" / "executions.db"
     if not path.exists() or not job_ids:
         return {}
-    from hermes.cron._executions import SqliteLedger
+    from hermes.store.cron import open_executions
 
-    ledger = SqliteLedger(path)
+    ledger = open_executions(ctx.home.path)
     try:
         return {job_id: rows[0] for job_id in job_ids if (rows := ledger.history(job_id, 1))}
     finally:
@@ -495,9 +495,9 @@ def cron_runs(ctx: Context) -> int:
     limit = max(1, min(500, int(getattr(ctx.args, "limit", 20) or 20)))
     rows: list[Execution] = []
     if path.exists():
-        from hermes.cron._executions import SqliteLedger
+        from hermes.store.cron import open_executions
 
-        ledger = SqliteLedger(path)
+        ledger = open_executions(ctx.home.path)
         try:
             rows = ledger.history(getattr(ctx.args, "job_id", None), limit)
         finally:

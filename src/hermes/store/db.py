@@ -13,11 +13,13 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
+
+if TYPE_CHECKING:
+    from hermes.store.migrate import Plan, UpgradeReport
 
 T = TypeVar("T")
 
-SCHEMA_VERSION = 36
 BUSY_TIMEOUT_MS = 5000
 WRITE_ATTEMPTS = 4
 
@@ -31,7 +33,7 @@ class StoreBusy(StoreError):
 
 
 class SchemaMismatch(StoreError):
-    """The file holds a schema version this code does not write (an older one needs migrating first)."""
+    """The file holds a schema this code cannot read or bring up to date (named in the message)."""
 
 
 def statements(script: str) -> Iterator[str]:
@@ -47,32 +49,43 @@ def statements(script: str) -> Iterator[str]:
 
 
 class Database:
-    def __init__(self, path: Path, conn: sqlite3.Connection) -> None:
+    def __init__(self, path: Path, conn: sqlite3.Connection, upgraded: UpgradeReport | None = None) -> None:
         self.path = path
         self._conn = conn
         self._lock = threading.Lock()
+        self.upgraded = upgraded  # what opening changed in an existing file (None: nothing)
 
     @classmethod
-    def open(cls, path: Path, schema: str, init: Callable[[sqlite3.Connection], None]) -> Database:
+    def open(cls, path: Path, schema: str, init: Callable[[sqlite3.Connection], None], plan: Plan,
+             current: int | None, *, backup_dir: Path | None = None, busy_ms: int = BUSY_TIMEOUT_MS) -> Database:
         """Open (creating if new) the file at *path*. *schema* names a DDL file in
         `src/hermes/store/schema/`; *init* writes the rows a fresh file starts with, in the
-        same transaction as the DDL."""
+        same transaction as the DDL. An existing file is first brought up to date by *plan*
+        (a copy goes to *backup_dir* before its first change) and must then say *current* (None: a
+        file with no version, as `main` writes several)."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None, check_same_thread=False)
-        conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-        conn.execute("PRAGMA foreign_keys=ON")
-        database = cls(path, conn)
-        if not database._has_schema():
-            conn.execute("PRAGMA journal_mode=wal")
-            database.write(lambda c: database._create(c, schema, init))
-        version = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
-        if version is None or version[0] != SCHEMA_VERSION:
+        conn = sqlite3.connect(path, timeout=busy_ms / 1000, isolation_level=None, check_same_thread=False)
+        try:
+            conn.execute(f"PRAGMA busy_timeout={busy_ms}")
+            conn.execute("PRAGMA foreign_keys=ON")
+            database = cls(path, conn)
+            if not database._has_schema():
+                conn.execute("PRAGMA journal_mode=wal")
+                database.write(lambda c: database._create(c, schema, init))
+            else:
+                database.upgraded = upgrade_existing(path, conn, plan, backup_dir)
+            found = plan.version(conn)
+            if found != current:
+                raise SchemaMismatch(f"{path} has schema {found}, this store writes {current}")
+        except BaseException:
             conn.close()
-            raise SchemaMismatch(f"{path} has schema {version and version[0]}, this store writes {SCHEMA_VERSION}")
+            raise
         return database
 
     def _has_schema(self) -> bool:
-        row = self._conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version'").fetchone()
+        """Any table at all: a file someone wrote is upgraded, never created over."""
+        row = self._conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                                 " LIMIT 1").fetchone()
         return row is not None
 
     def _create(self, conn: sqlite3.Connection, schema: str, init: Callable[[sqlite3.Connection], None]) -> None:
@@ -110,3 +123,19 @@ class Database:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+
+def upgrade_existing(path: Path, conn: sqlite3.Connection, plan: Plan, backup_dir: Path | None) -> UpgradeReport | None:
+    """Run *plan* on an existing file; the user is told once, through the log, what changed."""
+    from hermes.store.migrate import UpgradeRefused, upgrade
+
+    try:
+        report = upgrade(path, plan, backup_dir=backup_dir, conn=conn)
+    except UpgradeRefused as refused:
+        raise SchemaMismatch(str(refused)) from refused
+    if not report.changed:
+        return None
+    import logging
+
+    logging.getLogger("hermes.store").warning("%s", report.summary())
+    return report
