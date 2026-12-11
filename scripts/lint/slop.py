@@ -25,6 +25,11 @@ What is counted, by reading the syntax tree (strings in comments never count):
   not counted.
 - `environ`: `os.environ`, `os.getenv`, `os.putenv`, `os.unsetenv`, or `environ` imported from `os`,
   outside the kernel (`[environ]`). Everything above the kernel takes the environment as an argument.
+- `config_read`: a raw read of `config.yaml` by key above the kernel: `<x>.get("<key>")` where the receiver is
+  named `config`, `cfg` or `*_config`/`*.config` (not `model_config`, a column) and the key is a top-level section of
+  the schema table (`hermes/core/config/table.py`). Read the section's typed view instead
+  (`config.view(DisplaySection)`, or `DisplaySection.of(tree)` on a mapping). The kernel reads its own file
+  (`[config_reads]`).
 - `module_state`: module-level mutable state: a `global` statement, a module-level empty container or
   mutable constructor (`{}`, `[]`, `set()`, `dict()`, `defaultdict(...)`, `deque(...)`, `WeakValueDictionary()`),
   and a module-level name a function mutates (`NAME[k] = v`, `NAME.append(...)`, `.update`, `.add`, ...).
@@ -74,6 +79,7 @@ KINDS = (
     "broad_except",
     "background",
     "environ",
+    "config_read",
     "module_state",
     "module_getattr",
     "type_checking_false",
@@ -136,6 +142,7 @@ class Config:
     broad_boundaries: tuple[str, ...]
     background_owners: tuple[str, ...]
     environ_readers: tuple[str, ...]
+    config_readers: tuple[str, ...] = ()
 
 
 def load_config(path: Path = CONFIG) -> Config:
@@ -145,8 +152,25 @@ def load_config(path: Path = CONFIG) -> Config:
         return tuple(raw.get(table, {}).get("allow", ()))
 
     return Config(
-        names("lazy_seams"), names("module_tables"), names("broad_except"), names("background"), names("environ")
+        names("lazy_seams"), names("module_tables"), names("broad_except"), names("background"), names("environ"),
+        names("config_reads"),
     )
+
+
+def schema_sections(table: Path = REPO / "src" / "hermes" / "core" / "config" / "table.py") -> frozenset[str]:
+    """The top-level keys of the schema table (`TABLE` and `UNSEEDED`), read from its source."""
+    keys: set[str] = set()
+    if not table.exists():
+        return frozenset()
+    for stmt in ast.parse(table.read_text(encoding="utf-8")).body:
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Dict) and any(
+                isinstance(t, ast.Name) and t.id in ("TABLE", "UNSEEDED") for t in stmt.targets):
+            keys |= {k.value.split(".")[0] for k in stmt.value.keys
+                     if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+    return frozenset(keys)
+
+
+SECTIONS = schema_sections()
 
 
 def _matches(name: str, patterns: tuple[str, ...]) -> bool:
@@ -320,6 +344,7 @@ class _Scan(ast.NodeVisitor):
         if not self.is_test:
             self._background(node, name, last)
             self._environ_call(node, name)
+            self._config_read(node, name, last)
             if name.endswith("getLogger"):
                 for arg in node.args:
                     if isinstance(arg, ast.Constant):
@@ -364,6 +389,17 @@ class _Scan(ast.NodeVisitor):
             receiver = _dotted(node.func.value)
             if receiver.rpartition(".")[2] not in set().union(*self.task_groups) and receiver != "asyncio":
                 self.add("background", node, name)
+
+    def _config_read(self, node: ast.Call, name: str, last: str) -> None:
+        if last != "get" or not isinstance(node.func, ast.Attribute) or not node.args:
+            return
+        receiver = name.rpartition(".")[0].rpartition(".")[2]
+        if receiver == "model_config" or not (receiver in ("config", "cfg") or receiver.endswith("_config")):
+            return
+        key = node.args[0]
+        if (isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value.split(".")[0] in SECTIONS
+                and not self.allowed(self.config.config_readers)):
+            self.add("config_read", node, ast.unparse(node)[:60])
 
     def _environ_call(self, node: ast.Call, name: str) -> None:
         if self.allowed(self.config.environ_readers):

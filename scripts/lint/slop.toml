@@ -43,3 +43,9 @@ allow = [
     "hermes.core.*",
     "hermes.cli.entry:main",                         # the process entry: hands os.environ to run()
 ]
+
+[config_reads]
+# The kernel reads config.yaml by key: it owns the file, the schema and the typed views built from them.
+allow = [
+    "hermes.core.*",
+]

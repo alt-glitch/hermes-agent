@@ -52,10 +52,7 @@ class Config:
         found = self._views.get(section)
         if isinstance(found, section):
             return found
-        tree: object = self.data
-        for key in section.PATH:
-            tree = tree.get(key) if isinstance(tree, Mapping) else None
-        parsed = section.parse(tree)
+        parsed = section.of(self.data)
         self._views[section] = parsed
         return parsed
 

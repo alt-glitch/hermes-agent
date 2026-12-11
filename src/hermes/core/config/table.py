@@ -23,8 +23,8 @@ TABLE = {
     # weak-fsync/shared filesystems where WAL is not crash-safe (macOS virtiofs, NFS, SMB).
     "database": {
         "journal_mode": F("wal"),
-        "wal_autocheckpoint": F(None, "WAL sizing pragmas (ints). None = SQLite defaults (autocheckpoint 1000 pages, no limit)."),
-        "journal_size_limit": F(None),
+        "wal_autocheckpoint": F(None, "WAL sizing pragmas (ints). None = SQLite defaults (autocheckpoint 1000 pages, no limit).", kind=Kind.INT),
+        "journal_size_limit": F(None, kind=Kind.INT),
     },
     # Server-process fd soft limit (clamped to the hard limit) + glibc arena cap; 0/false/null =
     # off.
@@ -32,7 +32,7 @@ TABLE = {
         "nofile_soft_limit": F(4096, nullable=True),
         "malloc_arena_max": F(4, nullable=True),
     },
-    "max_concurrent_sessions": F(None, "Global active chat session cap across CLI, TUI/dashboard, and messaging. None/0 = unbounded."),
+    "max_concurrent_sessions": F(None, "Global active chat session cap across CLI, TUI/dashboard, and messaging. None/0 = unbounded.", kind=Kind.INT),
     "max_live_sessions": F(16, "Soft LRU cap on in-memory TUI/desktop/dashboard sessions. Above it the gateway evicts the least-recently-active DETACHED sessions (no live client); reopening re-resumes from disk. 0/null disables.", nullable=True),
     "session": {
         "terminal_continue": F(True, "Per-terminal `hermes -c`: each CLI session writes a breadcrumb under $HERMES_HOME/terminal-sessions/<terminal-id>, so bare -c/--continue resumes THIS terminal's session (tmux/kitty/wezterm pane, tty). false = resume globally most-recent."),
@@ -48,8 +48,8 @@ TABLE = {
     },
     "agent": {
         "max_turns": F(None, "Turn cap. null = unlimited (default; caps caused silent mid-task truncation). Positive int caps; \"none\"/\"unlimited\"/\"inf\"/0/-1 also mean unlimited (resolve_turn_limit)."),
-        "budget_warning_ratio": F(None, "Optional one-time model-visible checkpoint warning before a finite turn cap is exhausted. null = off; set a ratio strictly between 0 and 1 (for example, 0.75)."),
-        "run_budget_seconds": F(None, "Wall-clock budget (seconds) per run. null = off. When set: one-time wrap-up notice at 80% elapsed; implicit provider stale timeouts capped to remaining budget. CLI equivalent: `hermes chat --run-budget N`."),
+        "budget_warning_ratio": F(None, "Optional one-time model-visible checkpoint warning before a finite turn cap is exhausted. null = off; set a ratio strictly between 0 and 1 (for example, 0.75).", kind=Kind.FLOAT),
+        "run_budget_seconds": F(None, "Wall-clock budget (seconds) per run. null = off. When set: one-time wrap-up notice at 80% elapsed; implicit provider stale timeouts capped to remaining budget. CLI equivalent: `hermes chat --run-budget N`.", kind=Kind.FLOAT),
         "gateway_timeout": F(1800, "Gateway inactivity timeout (seconds). Only fires when the agent is completely idle — not while calling tools or receiving API responses. 0 = unlimited."),
         "gateway_turn_lease_timeout": F(5, "Max seconds an alias routing key waits for the active turn holding the same session lease; on expiry the message is rejected with a resend notice. Keep short: Telegram dispatches sequentially, so a waiter delays unrelated topics. Non-positive -> 5s."),
         # Per-session AIAgent cache in the gateway. Each entry keeps a warm prompt prefix AND
@@ -213,7 +213,7 @@ TABLE = {
         "retention_days": F(7),
         "min_interval_hours": F(24),
     },
-    "context_file_max_chars": F(None, "Hard cap (chars) for one auto-loaded context file (SOUL.md, AGENTS.md, CLAUDE.md, .hermes.md, .cursorrules) before head/tail truncation. null = scale with the model's context window (floor 20K, ceiling 500K); a positive int pins a fixed cap. Separate from read_file limits."),
+    "context_file_max_chars": F(None, "Hard cap (chars) for one auto-loaded context file (SOUL.md, AGENTS.md, CLAUDE.md, .hermes.md, .cursorrules) before head/tail truncation. null = scale with the model's context window (floor 20K, ceiling 500K); a positive int pins a fixed cap. Separate from read_file limits.", kind=Kind.INT),
     "context_file_read_timeout": F(5.0, "Seconds to wait for a single context file read before skipping it with a warning. Guards startup against network-backed filesystems (iCloud Drive, OneDrive, NFS) that can block a cold read."),
     "file_read_max_chars": F(100000, "Max chars per read_file call; larger reads are rejected with offset+limit guidance. 100K chars ≈ 25–35K tokens."),
     "mcp_discovery_timeout": F(1.5, "Seconds the first agent build waits for background MCP discovery before snapshotting its tool list. Returns the instant discovery completes (no MCP servers → ~0s); the bound only bites when a server is still connecting. Turn-1 latency knob only: a server that misses it is picked up by the between-turns refresh (agent/turn_context.py), so keep it small — a dead server adds this much to first-response latency."),
@@ -261,7 +261,7 @@ TABLE = {
         "checkpoint_required": F(False, "checkpoint_required: fail closed before lossy compaction unless an active memory provider confirms checkpoint API compatibility and completes the checkpoint."),
         "progress_notices": F(False, "progress_notices: when True, routine compression progress statuses (compacting/ preflight/pre-API/idle/retry) reach chat gateways instead of being filtered as noise. Failure notices and manual /compress feedback are always visible."),
         "threshold": F(0.5, "threshold: compress when context usage exceeds this ratio. Models with windows below 512K are floored at 0.75 (raise-only) so compaction doesn't fire with half the window free; set above 0.75 to override the floor."),
-        "threshold_tokens": F(None, "threshold_tokens: optional absolute token cap — when set, compression triggers at the lower of the ratio threshold and this count. Clamped to the model's context length. Off by default: no single count suits windows from 64K to 1M+, so the ratio decides."),
+        "threshold_tokens": F(None, "threshold_tokens: optional absolute token cap — when set, compression triggers at the lower of the ratio threshold and this count. Clamped to the model's context length. Off by default: no single count suits windows from 64K to 1M+, so the ratio decides.", kind=Kind.INT),
         "target_ratio": F(0.2, "\"progress_notices\": False, # opt-in: when True, routine compression fraction of threshold to preserve as recent tail"),
         "tail_mode": F("lean", "tail_mode: \"lean\" = clamped 2.5%-of-window tail (10K floor / 25K cap) plus chunked digests, anchor index, verbatim user messages and session_search pointers in the summary (~3x fewer retained tokens; a few extra summarizer calls at the boundary). \"legacy\" = 0.20×threshold verbatim tail (100-240K tokens on big windows)."),
         "protect_last_n": F(20, "protect_last_n: minimum recent messages kept uncompressed, honoured up to a small count floor; the verbatim tail is otherwise token-bounded and never above 20% of the window."),
@@ -286,7 +286,7 @@ TABLE = {
         "codex_gpt55_autoraise_notice": F(True, "Show the one-time autoraise banner; False keeps the autoraise, hides the notice."),
         "codex_app_server_auto": F("native", "Codex app-server thread compaction mode. The codex agent owns the thread context, so Hermes' summarizer cannot shrink it. native = codex decides; hermes = Hermes' threshold triggers thread/compact/start; off = never auto-trigger."),
         "codex_responses_native": F(False, "Opt in to OpenAI server-side compaction on the Responses API. Only gpt-5.6-family on api.openai.com or the Codex backend; local compression stays as fallback."),
-        "codex_responses_compact_threshold": F(None, "Absolute server compaction trigger (input tokens). None follows the local trigger with a safety margin; explicit values only clamp downward so the server goes first."),
+        "codex_responses_compact_threshold": F(None, "Absolute server compaction trigger (input tokens). None follows the local trigger with a safety margin; explicit values only clamp downward so the server goes first.", kind=Kind.INT),
         "in_place": F(True, "in_place: compaction rewrites the message list and system prompt WITHOUT rotating the session id (no parent_session_id chain, no `name #N` renumbering), avoiding the session-rotation bug cluster. Pre-compaction turns are soft-archived under the same id (active=0, compacted=1) — still session_search-able. False = legacy rotating-compaction path."),
         "model_thresholds": F({}, "Per-model threshold overrides: keys substring-match the model name (longest wins), values replace the global `threshold`, e.g. {\"glm-5.2\": 0.40}. Prefix a key with \"<provider>:\" to scope it to one route ({\"openai-codex:astra\": 0.85} leaves Astra on OpenRouter/Nous at the global value). The <512K floor (0.75) still applies raise-only on top."),
         "idle_compact_after_seconds": F(0, "Opt-in idle compaction (0 = off): a session resuming after this many idle seconds compacts up front, before the first reply. Time-based complement to `threshold`; skipped when already at/below threshold × target_ratio; honors the same cooldown/anti-thrash/lock guards. Example: 1800 = 30 min."),
@@ -855,7 +855,7 @@ TABLE = {
     # every later call.
     "vision": {
         "embed_target_bytes": F(262144, "Byte budget for one embedded image (clamped 64 KiB..4 MiB). Raise it for dense phone screenshots of tables the model calls \"unreadable\" at 256 KB."),
-        "max_calls_per_image": F(None, "How often vision_analyze may embed the SAME image (region crops included) per session. null = 3 inside delegated subagents (they run unattended), unlimited for the main agent; an explicit number applies everywhere; 0 = unlimited."),
+        "max_calls_per_image": F(None, "How often vision_analyze may embed the SAME image (region crops included) per session. null = 3 inside delegated subagents (they run unattended), unlimited for the main agent; an explicit number applies everywhere; 0 = unlimited.", kind=Kind.INT),
         "replay_recent_images": F(3, "newest user images re-sent on turns rebuilt from state.db; 0 = off"),
     },
     # "Hey Hermes" hands-free wake word: always-on, on-device hotword detection that starts a
@@ -1195,7 +1195,7 @@ TABLE = {
             "notify": F(True, "Mark cron deliveries FINAL so the platform pushes them (Telegram's \"important\" mode otherwise sends with disable_notification=True and briefs look undelivered). False = silent, no-push deliveries."),
         },
         "mirror_delivery": F(False, "Make cron deliveries CONTINUABLE (user can reply to a brief with it in context). False keeps deliveries isolated to the job's session; per-job `attach_to_session` overrides. Thread-capable platforms (Telegram topics, Discord/Slack threads) get a seeded thread per job via create_handoff_thread; DM-only platforms mirror the brief into the target DM session. Appended at a turn boundary via mirror_to_session, cached system prompt untouched. User-written bare platforms address home conversations, unlike `all` broadcast expansions, which do not gain mirror eligibility."),
-        "max_parallel_jobs": F(None, "Max due jobs run in parallel per tick. None/0 = unbounded (thread count only); 1 = serial. Env override: HERMES_CRON_MAX_PARALLEL."),
+        "max_parallel_jobs": F(None, "Max due jobs run in parallel per tick. None/0 = unbounded (thread count only); 1 = serial. Env override: HERMES_CRON_MAX_PARALLEL.", kind=Kind.INT),
         "output_retention": F(50, "save_job_output keeps the N most recent .md files per job; 0 or negative disables pruning (for externally managed cleanup)."),
         "script_timeout_seconds": F(3600, "Timeout (seconds) for a no-agent cron script. Env: HERMES_CRON_SCRIPT_TIMEOUT. Keep in sync with cron.scheduler._DEFAULT_SCRIPT_TIMEOUT."),
         "session_db_timeout_seconds": F(10, "Timeout (seconds) for SessionDB() init inside cron jobs: state.db open/migrate has no timeout of its own against a wedged sqlite3.connect, and an unbounded hang wedges the job's dispatch guard forever. Env: HERMES_CRON_SESSION_DB_TIMEOUT. 0 = unlimited."),
@@ -1218,8 +1218,8 @@ TABLE = {
         "worker_log_backup_count": F(1),
         "orchestrator_profile": F("", "Profile for the root/orchestration task after Triage decomposition; \"\" = default profile. Does not control the decomposer LLM path (see auxiliary.kanban_decomposer)."),
         "default_assignee": F("", "Assignee when the orchestrator can't match one to an installed profile; \"\" = default profile. A task never ends up with assignee=None."),
-        "max_in_progress": F(None, "Global cap: positive int = the HOST never has more than N tasks 'running' across all boards and both dispatch lanes. None = ~MemTotal / 512 MiB clamped to [2, 8]; where MemTotal is unreadable (macOS/Windows) None means no cap. Global concurrency cap: when set to a positive int, the HOST never has more than N tasks in 'running' at once — counted across every active board and across both the ready and review dispatch lanes (workers are OS processes sharing one machine's memory, so the cap bounds the machine, not each board; OOF-30). Unset (None) means \"derive from system memory\" (OOF-30/OOF-77): the dispatcher caps concurrency at roughly MemTotal / 512 MiB, clamped to [2, 8] — e.g. 2 workers on a 1 GiB VM. On hosts where total memory can't be read (macOS/Windows), unset falls back to no cap. Set an explicit value to override the derived default in either direction."),
-        "max_in_progress_per_profile": F(None, "Per-profile cap: positive int = no single profile runs more than N workers even if the global caps allow; blocked tasks defer to the next tick. None = no per-profile cap. Useful when fan-out would saturate one profile's model/API quota/browser pool. Unset (None) means \"no per-profile cap\" — backward-compatible with existing installs. Useful for fan-out workflows that would otherwise saturate one profile's local model / API quota / browser pool while leaving other profiles idle."),
+        "max_in_progress": F(None, "Global cap: positive int = the HOST never has more than N tasks 'running' across all boards and both dispatch lanes. None = ~MemTotal / 512 MiB clamped to [2, 8]; where MemTotal is unreadable (macOS/Windows) None means no cap. Global concurrency cap: when set to a positive int, the HOST never has more than N tasks in 'running' at once — counted across every active board and across both the ready and review dispatch lanes (workers are OS processes sharing one machine's memory, so the cap bounds the machine, not each board; OOF-30). Unset (None) means \"derive from system memory\" (OOF-30/OOF-77): the dispatcher caps concurrency at roughly MemTotal / 512 MiB, clamped to [2, 8] — e.g. 2 workers on a 1 GiB VM. On hosts where total memory can't be read (macOS/Windows), unset falls back to no cap. Set an explicit value to override the derived default in either direction.", kind=Kind.INT),
+        "max_in_progress_per_profile": F(None, "Per-profile cap: positive int = no single profile runs more than N workers even if the global caps allow; blocked tasks defer to the next tick. None = no per-profile cap. Useful when fan-out would saturate one profile's model/API quota/browser pool. Unset (None) means \"no per-profile cap\" — backward-compatible with existing installs. Useful for fan-out workflows that would otherwise saturate one profile's local model / API quota / browser pool while leaving other profiles idle.", kind=Kind.INT),
         "dispatch_profiles": F(None, "Per-home claim allowlist for boards shared across Hermes homes: profile names this home's dispatcher may claim (list or comma-separated string). None = any existing profile is claimable. Set = fail-closed (an empty list claims nothing). Every home has a root profile named \"default\", so on a shared kanban.db every home can otherwise claim default-assigned cards."),
         "auto_decompose": F(True, "Auto-run the decomposer on Triage tasks every tick. False = manual via `hermes kanban decompose <id>` or the dashboard's Decompose button."),
         "auto_decompose_per_tick": F(3, "Max triage tasks decomposed per tick, bounding the aux-LLM burst from a bulk load. Excess defers to the next tick."),
