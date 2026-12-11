@@ -3,8 +3,7 @@
 `main`: its argparse tree, captured from `pm.cli.main` in `main`'s Python (`probes/main_pm.py`). The rewrite:
 `pm.cli.build_parser()`, walked by the same function, with each command placed at its handler in
 `pm.cli.COMMANDS`. Ids: `pm install`, `pm install --extra`, positionals as `pm install <names>`.
-Proofs: `tests/differential/test_pm_cli.py::test_every_help_page_is_main_s` compares the help page (the
-commands and every argument with its help) of each command its `COMMANDS` list names.
+Proofs: see `proofs` (help pages do not count, as on every surface).
 """
 
 import argparse
@@ -55,18 +54,23 @@ def rewrite_rows(repo: Path) -> list[Row]:
 
 
 def proofs(repo: Path, rows: Sequence[Row]) -> Proofs:
+    """A help page equal to `main`'s does not prove a command (the ledger's rule for every surface), so the help
+    test proves nothing here. The flag-error test proves the command paths its argv lists run (their argument
+    parsing and refusal), and the lock test proves `pm lock` (the lock rows as `main` reads them)."""
     test = repo / _HELP_TEST
     if not test.is_file():
         return Proofs()
-    tree = ast.parse(test.read_text(encoding="utf-8"))
-    commands = next(
-        (ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
-         and any(isinstance(t, ast.Name) and t.id == "COMMANDS" for t in node.targets)),
-        [],
-    )
-    tested = {" ".join(("pm", c)).strip() for c in commands}
-    proof = (f"{_HELP_TEST}::test_every_help_page_is_main_s",)
-    return Proofs({row.id: proof for row in rows if " ".join(row.id.split()[:2]) in tested})
+    ids = {row.id for row in rows}
+    out: dict[str, list[str]] = {"pm lock": [f"{_HELP_TEST}::test_the_host_target_and_every_lock_row_read_the_same"]}
+    for node in ast.walk(ast.parse(test.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.List) and all(isinstance(e, ast.Constant) for e in node.elts) and node.elts:
+            words = [str(e.value) for e in node.elts]
+            for cut in range(len(words), 0, -1):
+                path = " ".join(("pm", *words[:cut]))
+                if path in ids and not words[cut - 1].startswith("-"):
+                    out.setdefault(path, []).append(f"{_HELP_TEST}::test_flag_errors_are_main_s")
+                    break
+    return Proofs({k: tuple(dict.fromkeys(v)) for k, v in out.items() if k in ids})
 
 
 SURFACES = (Surface(SURFACE, "pm", main_rows, rewrite_rows, proofs),)

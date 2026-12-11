@@ -95,7 +95,8 @@
    "absent": 22
   },
   "pm": {
-   "proven": 35
+   "built": 33,
+   "proven": 2
   },
   "speech": {
    "absent": 3,
@@ -44612,11 +44613,9 @@
    "id": "pm",
    "label": "hermes pm",
    "where": "pm/cli.py",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/cli.py"
   },
   {
@@ -44624,11 +44623,9 @@
    "id": "pm bundle",
    "label": "stage a payload (repo+store+facts+relocatable venv) into --out",
    "where": "pm/cli.py:1024",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/environments/bundle.py:31"
   },
   {
@@ -44636,11 +44633,9 @@
    "id": "pm bundle --cache",
    "label": "persistent build cache (default: UV_CACHE_DIR or PM's shared cache)",
    "where": "pm/cli.py:1024",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/environments/bundle.py:31"
   },
   {
@@ -44648,11 +44643,9 @@
    "id": "pm bundle --out",
    "label": "--out",
    "where": "pm/cli.py:1024",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/environments/bundle.py:31"
   },
   {
@@ -44660,11 +44653,9 @@
    "id": "pm bundle --ref",
    "label": "git ref for the repo snapshot (default HEAD)",
    "where": "pm/cli.py:1024",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/environments/bundle.py:31"
   },
   {
@@ -44672,11 +44663,9 @@
    "id": "pm doctor",
    "label": "check installed state against the lockfile",
    "where": "pm/cli.py:457",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:394"
   },
   {
@@ -44684,11 +44673,9 @@
    "id": "pm doctor --repair",
    "label": "remove corrupt entries from PM's uv cache so they are fetched again",
    "where": "pm/cli.py:457",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:394"
   },
   {
@@ -44696,11 +44683,9 @@
    "id": "pm env",
    "label": "print composed env of installed packages",
    "where": "pm/cli.py:431",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:385"
   },
   {
@@ -44708,11 +44693,9 @@
    "id": "pm env <names>",
    "label": "names",
    "where": "pm/cli.py:431",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:385"
   },
   {
@@ -44720,11 +44703,9 @@
    "id": "pm environment",
    "label": "make a named side environment current and print its python",
    "where": "pm/cli.py:989",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:502"
   },
   {
@@ -44732,11 +44713,9 @@
    "id": "pm environment --extra",
    "label": "--extra",
    "where": "pm/cli.py:989",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:502"
   },
   {
@@ -44744,11 +44723,9 @@
    "id": "pm environment --requirement",
    "label": "--requirement",
    "where": "pm/cli.py:989",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:502"
   },
   {
@@ -44756,11 +44733,9 @@
    "id": "pm environment <name>",
    "label": "name",
    "where": "pm/cli.py:989",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:502"
   },
   {
@@ -44768,11 +44743,9 @@
    "id": "pm gc",
    "label": "remove store entries nothing references",
    "where": "pm/cli.py:628",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:489"
   },
   {
@@ -44783,7 +44756,7 @@
    "state": "proven",
    "owner": "pm",
    "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+    "tests/differential/test_pm_cli.py::test_flag_errors_are_main_s"
    ],
    "rewrite_where": "src/pm/commands.py:124"
   },
@@ -44792,11 +44765,9 @@
    "id": "pm install --extra",
    "label": "enable a declared dependency extra in the venv (repeatable)",
    "where": "pm/cli.py:348",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:124"
   },
   {
@@ -44804,11 +44775,9 @@
    "id": "pm install --target",
    "label": "stage for a cross target (e.g. linux-arm64-bionic on a glibc CI host); requires explicit package names",
    "where": "pm/cli.py:348",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:124"
   },
   {
@@ -44816,11 +44785,9 @@
    "id": "pm install --test-environment",
    "label": "also make this checkout's isolated test environment current (activation). EXTRAS is comma-separated; omitted selects [all]",
    "where": "pm/cli.py:348",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:124"
   },
   {
@@ -44828,11 +44795,9 @@
    "id": "pm install --tools-only",
    "label": "install the tool closure, put it on PATH, and stop before the venv sync",
    "where": "pm/cli.py:348",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:124"
   },
   {
@@ -44840,11 +44805,9 @@
    "id": "pm install --trust-recorded",
    "label": "trust the recorded tool digest instead of re-hashing every entry. shell activation only. a deliberate install re-checks the bytes",
    "where": "pm/cli.py:348",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:124"
   },
   {
@@ -44852,11 +44815,9 @@
    "id": "pm install --without",
    "label": "leave an optional default package (chromium, cua-driver) or a recorded extra outside [all] (matrix, ...) out of this and every later default install and update; `hermes pm install NAME` / `--extra NAME` opts back in (repeatable)",
    "where": "pm/cli.py:348",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:124"
   },
   {
@@ -44864,11 +44825,9 @@
    "id": "pm install <names>",
    "label": "names",
    "where": "pm/cli.py:348",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:124"
   },
   {
@@ -44879,7 +44838,7 @@
    "state": "proven",
    "owner": "pm",
    "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
+    "tests/differential/test_pm_cli.py::test_the_host_target_and_every_lock_row_read_the_same"
    ],
    "rewrite_where": "src/pm/artifacts/upstream.py:198"
   },
@@ -44888,11 +44847,9 @@
    "id": "pm lock --bump",
    "label": "pin tool NAME at VERSION in pm/lock.json instead of relocking uv.lock",
    "where": "pm/cli.py:24",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:198"
   },
   {
@@ -44900,11 +44857,9 @@
    "id": "pm lock <version>",
    "label": "the tool version (only with --bump)",
    "where": "pm/cli.py:24",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:198"
   },
   {
@@ -44912,11 +44867,9 @@
    "id": "pm repair",
    "label": "rebuild the recorded dependency environment without changing its graph",
    "where": "pm/cli.py:943",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/commands.py:470"
   },
   {
@@ -44924,11 +44877,9 @@
    "id": "pm status",
    "label": "print the latest pm sync receipt (machine-readable)",
    "where": "pm/cli.py:927",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/disk/receipt.py:69"
   },
   {
@@ -44936,11 +44887,9 @@
    "id": "pm update",
    "label": "resolve latest versions and re-pin the lockfile",
    "where": "pm/cli.py:819",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:259"
   },
   {
@@ -44948,11 +44897,9 @@
    "id": "pm update --check",
    "label": "dry-run: print what would change, write nothing (exit 1 if updates exist)",
    "where": "pm/cli.py:819",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:259"
   },
   {
@@ -44960,11 +44907,9 @@
    "id": "pm update --pnpm",
    "label": "also refresh pnpm-lock.yaml (pnpm update)",
    "where": "pm/cli.py:819",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:259"
   },
   {
@@ -44972,11 +44917,9 @@
    "id": "pm update --skip-target",
    "label": "leave TARGET's pins as they are, e.g. linux-arm64-bionic while the termux pool lags upstream (repeatable)",
    "where": "pm/cli.py:819",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:259"
   },
   {
@@ -44984,11 +44927,9 @@
    "id": "pm update --target",
    "label": "resolve for a different target instead of this machine (e.g. win32-arm64)",
    "where": "pm/cli.py:819",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:259"
   },
   {
@@ -44996,11 +44937,9 @@
    "id": "pm update --termux",
    "label": "repin the termux pool archives the pool has retired (the runtime-lib table + the bionic lock rows); --check reports without writing",
    "where": "pm/cli.py:819",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:259"
   },
   {
@@ -45008,11 +44947,9 @@
    "id": "pm update --uv",
    "label": "also refresh uv.lock + venv (uv update + sync)",
    "where": "pm/cli.py:819",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:259"
   },
   {
@@ -45020,11 +44957,9 @@
    "id": "pm update <names>",
    "label": "packages to check/update (default: all with a latest source)",
    "where": "pm/cli.py:819",
-   "state": "proven",
+   "state": "built",
    "owner": "pm",
-   "evidence": [
-    "tests/differential/test_pm_cli.py::test_every_help_page_is_main_s"
-   ],
+   "evidence": [],
    "rewrite_where": "src/pm/artifacts/upstream.py:259"
   },
   {

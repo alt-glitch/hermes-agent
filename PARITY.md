@@ -1,7 +1,7 @@
 # Parity with `main`
 
 ```
-overall              7.2%|██                      | 316/4398 proven [built 1867, failing 37, absent 2168, out 34, different 10]
+overall              6.4%|██                      | 283/4398 proven [built 1900, failing 37, absent 2168, out 34, different 10]
 cli                 12.9%|███                     | 58/450 proven [built 67, failing 24, absent 291, out 3, different 10]
 cli-flags            0.2%|                        | 2/1184 proven [built 515, failing 3, absent 664, out 24, different 0]
 slash                0.0%|                        | 0/246 proven [built 68, failing 5, absent 173, out 0, different 0]
@@ -21,7 +21,7 @@ cron                81.1%|██████████████████
 gateway-api         23.4%|██████                  | 11/47 proven [built 3, failing 0, absent 33, out 0, different 0]
 installers           0.0%|                        | 0/25 proven [built 16, failing 0, absent 9, out 0, different 0]
 platforms            9.6%|██                      | 21/218 proven [built 175, failing 0, absent 22, out 0, different 0]
-pm                 100.0%|████████████████████████| 35/35 proven [built 0, failing 0, absent 0, out 0, different 0]
+pm                   5.7%|█                       | 2/35 proven [built 33, failing 0, absent 0, out 0, different 0]
 speech              58.3%|██████████████          | 14/24 proven [built 7, failing 0, absent 3, out 0, different 0]
 terminal-backends   12.5%|███                     | 1/8 proven [built 6, failing 0, absent 1, out 0, different 0]
 ```
@@ -257,6 +257,8 @@ In the rewrite and not in `main`: each needs a reason or is drift.
 
 ## pm
 
+### pm
+- built (33): `pm`; `pm bundle`; `pm bundle --cache`; `pm bundle --out`; `pm bundle --ref`; `pm doctor`; `pm doctor --repair`; `pm env`; `pm env <names>`; `pm environment`; `pm environment --extra`; `pm environment --requirement`; `pm environment <name>`; `pm gc`; `pm install --extra`; `pm install --target`; `pm install --test-environment`; `pm install --tools-only`; `pm install --trust-recorded`; `pm install --without`; `pm install <names>`; `pm lock --bump`; `pm lock <version>`; `pm repair`; `pm status`; `pm update`; `pm update --check`; `pm update --pnpm`; `pm update --skip-target`; `pm update --target`; `pm update --termux`; `pm update --uv`; `pm update <names>`
 
 ## speech
 

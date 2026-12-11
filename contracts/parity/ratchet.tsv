@@ -142,41 +142,8 @@ platforms	telegram	tests
 platforms	webhook	tests
 platforms	whatsapp	tests
 platforms	whatsapp_cloud	tests
-pm	pm	tests
-pm	pm bundle	tests
-pm	pm bundle --cache	tests
-pm	pm bundle --out	tests
-pm	pm bundle --ref	tests
-pm	pm doctor	tests
-pm	pm doctor --repair	tests
-pm	pm env	tests
-pm	pm env <names>	tests
-pm	pm environment	tests
-pm	pm environment --extra	tests
-pm	pm environment --requirement	tests
-pm	pm environment <name>	tests
-pm	pm gc	tests
 pm	pm install	tests
-pm	pm install --extra	tests
-pm	pm install --target	tests
-pm	pm install --test-environment	tests
-pm	pm install --tools-only	tests
-pm	pm install --trust-recorded	tests
-pm	pm install --without	tests
-pm	pm install <names>	tests
 pm	pm lock	tests
-pm	pm lock --bump	tests
-pm	pm lock <version>	tests
-pm	pm repair	tests
-pm	pm status	tests
-pm	pm update	tests
-pm	pm update --check	tests
-pm	pm update --pnpm	tests
-pm	pm update --skip-target	tests
-pm	pm update --target	tests
-pm	pm update --termux	tests
-pm	pm update --uv	tests
-pm	pm update <names>	tests
 providers	actual	tests
 providers	ai-gateway	tests
 providers	alibaba	tests
