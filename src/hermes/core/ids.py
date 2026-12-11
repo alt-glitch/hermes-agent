@@ -73,6 +73,13 @@ def session_id(text: object) -> SessionId:
     return SessionId(_checked("session id", text, _TOKEN))
 
 
+def stored_session_id(text: object) -> SessionId:
+    """A session id as `main` or a client may already have stored it: any printable text up to `MAX_ID_CHARS`
+    (whitespace and a leading `.` or `-` included, which `session_id` refuses for new ids). For looking up and
+    reserving rows by the id a caller names, never for minting one or naming a file."""
+    return SessionId(_checked("session id", text, _PRINTABLE))
+
+
 def message_id(value: object) -> MessageId:
     """A stored message's row id; raises `InvalidId` for anything but a positive integer."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:

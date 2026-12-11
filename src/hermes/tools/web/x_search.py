@@ -180,7 +180,7 @@ def _post(ctx: ToolContext, url: str, headers: Mapping[str, str], payload: JsonO
                 raise
             detail = error
         logger.warning("x_search failure on attempt %s/%s: %s", attempt + 1, settings.retries + 1, detail)
-        ctx.cancel.wait(min(5.0, 1.5 * (attempt + 1)))
+        ctx.cancel.wait(seconds(min(5.0, 1.5 * (attempt + 1))))
         ctx.cancel.check()
     raise AssertionError("unreachable: the last attempt returns or raises")
 

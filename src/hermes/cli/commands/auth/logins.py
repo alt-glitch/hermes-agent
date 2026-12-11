@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
+from hermes.core import units
 from hermes.model.credentials.login import Cancelled, Console, LoginFailed, transport
 from hermes.model.credentials.oauth import GrantRef, Places, RefreshError, refresh
-from hermes.model.credentials.signin import SignInOptions, grant_expiring
+from hermes.model.credentials.signin import SignInOptions, Tls, grant_expiring
 from hermes.model.credentials.specs import SPECS
 from hermes.model.credentials.store import PoolRow, RowStatus
 
@@ -45,17 +46,20 @@ def auth_error_text(auth: pool.Auth, error: LoginFailed) -> str:
 
 
 def options(args: pool.Args) -> SignInOptions:
+    def text(name: str) -> str:
+        return str(getattr(args, name, None) or "")
+
+    timeout = getattr(args, "timeout", None)
     return SignInOptions(
-        label=(getattr(args, "label", None) or "").strip() or None,
+        label=text("label").strip(),
         open_browser=not getattr(args, "no_browser", False),
         browser=bool(getattr(args, "browser", False)),
-        timeout=getattr(args, "timeout", None),
-        portal_url=getattr(args, "portal_url", None),
-        inference_url=getattr(args, "inference_url", None),
-        client_id=getattr(args, "client_id", None),
-        scope=getattr(args, "scope", None),
-        insecure=bool(getattr(args, "insecure", False)),
-        ca_bundle=getattr(args, "ca_bundle", None),
+        timeout=None if timeout is None else units.seconds(float(timeout)),
+        portal_url=text("portal_url"),
+        inference_url=text("inference_url"),
+        client_id=text("client_id"),
+        scope=text("scope"),
+        tls=Tls(insecure=bool(getattr(args, "insecure", False)), ca_bundle=text("ca_bundle")),
     )
 
 
@@ -120,7 +124,7 @@ def _nous_status(auth: pool.Auth) -> dict[str, Any]:
         return {"logged_in": False}
     if state.get("auth_method") == "anonymous":
         return {"logged_in": False, "free_tier": state.get("welcome_claim") is True}
-    now = time.time()
+    now = units.epoch_seconds(time.time())
     access = str(state.get("access_token") or "")
     if not access:
         return {"logged_in": False, "error": "No access token found for Nous Portal login."}
@@ -144,7 +148,7 @@ def _nous_status(auth: pool.Auth) -> dict[str, Any]:
         report.update(
             grant_expiring=True,
             grant_obtained_at=approved if not state.get("refresh_expires_at") else None,
-            grant_expires_at=nous.iso(deadline) if deadline else None,
+            grant_expires_at=nous.iso(units.epoch_seconds(deadline)) if deadline else None,
         )
     return report
 
@@ -155,7 +159,7 @@ def _pool_login(auth: pool.Auth, provider: str) -> bool:
     first = pool.peek(pool.load(auth, provider), time.time())
     if first is None or not first.secret:
         return False
-    exp = jwt_expiry(first.secret)
+    exp = jwt_expiry(first.secret.reveal())
     return exp is None or exp > time.time()
 
 

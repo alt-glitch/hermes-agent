@@ -79,8 +79,9 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
                                           f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
                                           f"  context_length: {window}\n"
                                           + ("  supports_vision: true\n" if picture_at else "")
-                                          # each turn is its own process (`main`) or session: a review the
-                                          # turn made due races the close; not what these cases are about
+                                          # `main`'s `chat -q` process ends before its background review could
+                                          # run; one long `Session` would review after turn 10 on its own thread,
+                                          # racing the next turn for the scripted provider
                                           + "auxiliary:\n  background_review:\n    enabled: false\n")
         picture = root / "red.png"
         if picture_at and not picture.exists():

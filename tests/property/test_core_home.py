@@ -288,3 +288,35 @@ def test_bound_home_is_seen_across_thread_hops(bound_name: str, launch_name: str
             assert H.current() == launch
         finally:
             H.set_process_home(None)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX applies `..` through the filesystem")
+def test_a_pardir_climbs_only_a_symlink_it_follows(tmp_path):
+    """main 770108ef16: `HERMES_HOME=<root>/profiles/x/../w` where `<root>/profiles` is a link to
+    another disk. The `..` follows `x`, which is no link, so it drops `x` and the home is profile
+    `w` under `<root>`; resolving the whole prefix would land on the other disk as a root of its
+    own (profile `default`), past the retired-home guard. A `..` right after a link does climb the
+    link's target, as the OS does."""
+    root, disk = tmp_path / "root", tmp_path / "disk"
+    (disk / "profs" / "x").mkdir(parents=True)
+    (disk / "profs" / "w").mkdir()
+    (disk / "deep" / "inner").mkdir(parents=True)
+    root.mkdir()
+    (root / "profiles").symlink_to(disk / "profs")
+    home = H.env_home({"HERMES_HOME": f"{root}/profiles/x/../w"})
+    assert (home.path, home.root, home.profile.name) == (root / "profiles" / "w", root, "w")
+    (root / "profiles" / "hop").symlink_to(disk / "deep" / "inner")
+    assert H.env_home_path({"HERMES_HOME": f"{root}/profiles/hop/../w"}) == disk / "deep" / "w"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX names the account home by HOME and the password database")
+@given(st.one_of(st.none(), st.just(""), st.text(st.characters(exclude_categories=("Cs", "Cc")), min_size=1,
+                                                  max_size=12).map(lambda t: "/" + t.replace("\0", ""))))
+def test_the_account_home_comes_from_the_environment_it_is_handed(home: str | None) -> None:
+    """One answer for `~` above the kernel (20 copies of `environ.get("HOME") or Path.home()` before):
+    the HOME of the mapping given, never the process's own; unset or empty, the password database."""
+    import pwd
+
+    environ = {"PATH": "/bin"} if home is None else {"HOME": home}
+    expected = Path(home) if home else Path(pwd.getpwuid(os.getuid()).pw_dir)
+    assert H.account_home(environ) == expected

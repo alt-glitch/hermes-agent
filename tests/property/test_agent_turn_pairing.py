@@ -14,7 +14,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
-from hermes.agent import IllegalAppend, Transcript
+from hermes.agent import IllegalAppend, Transcript, UserMessage
 from hermes.model import AssistantTurn, Finish, ToolCall
 from hermes.tools import Status, ToolOutcome
 
@@ -59,7 +59,7 @@ class Pairing(RuleBasedStateMachine):
     @rule(text=st.text(max_size=5))
     def user_sends(self, text: str) -> None:
         with contextlib.suppress(StoreDown):
-            self.transcript.append_user(text)
+            self.transcript.append_user(UserMessage.typed(text))
 
     @precondition(lambda self: not self.transcript.pending())
     @rule(calls=st.integers(0, 3))
@@ -133,7 +133,7 @@ def test_stop_during_concurrent_batch_marks_started_call_unknown() -> None:
     code told the model both were skipped; here c1 is "outcome unknown", c2 "not run", and c1's
     late real result replaces nothing."""
     transcript = Transcript("system")
-    transcript.append_user("look around")
+    transcript.append_user(UserMessage.typed("look around"))
     transcript.append_assistant(AssistantTurn("", (ToolCall("c1", "image_generate", "{}"),
                                                    ToolCall("c2", "image_generate", "{}")), Finish.TOOL_CALLS))
     transcript.start("c1")
@@ -155,7 +155,7 @@ def test_failed_save_of_the_call_row_still_exits_valid() -> None:
         stored.append(dict(row))
 
     transcript = Transcript("system", sink)
-    transcript.append_user("look around")
+    transcript.append_user(UserMessage.typed("look around"))
     failing["on"] = True
     with contextlib.suppress(StoreDown):
         transcript.append_assistant(AssistantTurn("", (ToolCall("c1", "t", "{}"), ToolCall("c2", "t", "{}")),
@@ -167,10 +167,10 @@ def test_failed_save_of_the_call_row_still_exits_valid() -> None:
 
 def test_user_row_cannot_follow_open_calls() -> None:
     transcript = Transcript("system")
-    transcript.append_user("hi")
+    transcript.append_user(UserMessage.typed("hi"))
     transcript.append_assistant(AssistantTurn("", (ToolCall("c1", "t", "{}"),), Finish.TOOL_CALLS))
     try:
-        transcript.append_user("again")
+        transcript.append_user(UserMessage.typed("again"))
     except IllegalAppend:
         return
     raise AssertionError("append_user accepted a row after an unanswered call")

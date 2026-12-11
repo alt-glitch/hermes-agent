@@ -97,8 +97,6 @@
 .portal-agent-avatar {
   width: 32px;
   height: 32px;
-  border-radius: 50%;
-  background: var(--ui-accent);
 }
 
 .portal-agent-avatar-small {
@@ -338,4 +336,49 @@
 
 .portal-chat-row-state[data-state='needs-input'] {
   color: #b25e00;
+}
+
+/* The search field that takes the new-chat row's place while the panel searches. */
+.portal-chat-search {
+  display: flex;
+  height: 40px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 0 6px 0 12px;
+  border-radius: 3px;
+  background: var(--portal-sidebar-action);
+  box-shadow: inset 0 0 0 1px var(--portal-sidebar-action-rim);
+  color: color-mix(in srgb, var(--foreground) 80%, transparent);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.portal-chat-search input {
+  min-width: 0;
+  height: 28px;
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+}
+
+.portal-chat-search-clear {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 3px;
+  color: color-mix(in srgb, var(--foreground) 62%, transparent);
+}
+
+.portal-chat-search-clear:hover {
+  background: var(--ui-bg-tertiary);
+}
+
+.portal-icon-button[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
 }

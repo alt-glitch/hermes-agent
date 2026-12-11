@@ -11,11 +11,42 @@ whether anything should be saved to memory or skills, writes it, and the user is
   turn.
 - `background`: `BackgroundReview`, the session's side: count each turn, fork after an answered one.
 - `texts.json`: `main`'s prompts and refusals, and the English of the `display.review.*` keys.
+
+Names are imported on first use (PEP 562).
 """
 
-from hermes.agent.review.background import BackgroundReview
-from hermes.agent.review.cadence import Cadence, Due
-from hermes.agent.review.notices import Lookup, Phrase, ReviewSaved
+import importlib
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes.agent.review.background import BackgroundReview
+    from hermes.agent.review.cadence import Cadence, Due
+    from hermes.agent.review.notices import Lookup, Phrase, ReviewSaved
+
+_LAZY: dict[str, tuple[str, str]] = {
+    "BackgroundReview": ("hermes.agent.review.background", "BackgroundReview"),
+    "Cadence": ("hermes.agent.review.cadence", "Cadence"),
+    "Due": ("hermes.agent.review.cadence", "Due"),
+    "Lookup": ("hermes.agent.review.notices", "Lookup"),
+    "Phrase": ("hermes.agent.review.notices", "Phrase"),
+    "ReviewSaved": ("hermes.agent.review.notices", "ReviewSaved"),
+}
+
+
+def __getattr__(name: str) -> object:
+    target = _LAZY.get(name)
+    if target is None and name in __all__:
+        return importlib.import_module(f"{__name__}.{name}")  # a declared submodule
+    if target is None:
+        raise AttributeError(f"module 'hermes.agent.review' has no attribute {name!r}")
+    value = getattr(importlib.import_module(target[0]), target[1])
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})
+
 
 __all__ = ["BackgroundReview", "Cadence", "Due", "Lookup", "Phrase", "ReviewSaved"]
 

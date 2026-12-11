@@ -17,13 +17,23 @@ dependencies = [
   "aiohttp==3.14.5",  # main's pin: prior CVEs + the GHSA-9xw5-w5jj-pvcg / GHSA-2g87-pp6c-29x5 / GHSA-5wr8-gcqf-gqf3 family
   # The engine of the stock browser_exec tool: the CLI surface offers browser_exec when it is
   # importable, so every install ships it (pure Python).
+  # `hermes acp`: the Agent Client Protocol server editors (Zed, ...) talk to over stdio, on the protocol's own
+  # SDK as main serves it (25481d4286). main ships it in [all], which every install gets; this tree has no [all],
+  # so it is a base dependency. Imported only by that command.
+  "agent-client-protocol==0.9.0",
   "browser-harness==0.1.13",
   "certifi==2026.10.19",
+  "croniter==6.2.4",  # cron expressions are read and stepped as main read them (main's pin)
   # Fernet (AES-128-CBC + HMAC) for browser_vault's vault.json.enc, the format main's vault writes; the
   # standard library has no AES.
   "cryptography==50.0.2",
   # The plugin API: the types plugins are written against, published on its own (sdk/python).
   "hermes-plugin-sdk==1.1.0",
+  # Every HTTP client call to a model provider: pooling, proxies (and SOCKS), timeouts, as main makes them
+  # (main's pin; its openai/anthropic SDKs were httpx underneath).
+  "httpx[socks]==0.28.1",
+  # Server-sent events off an httpx stream (in main's lock at this pin, under fal-client and mcp).
+  "httpx-sse==0.4.3",
   "jsonschema==4.26.0",
   # The MCP client (hermes.tools.mcp), as main (3c252ae44b; 2.x in 11a9dcf567), whose [mcp] extra every install
   # gets through [all]. Imported when the first server connects, never on start-up. httpx2 is the HTTP stack the
@@ -34,6 +44,16 @@ dependencies = [
   "starlette==1.9.0",
   # Markdown to HTML for Matrix's formatted_body, as main (#32486); main ships it in every install.
   "Markdown==3.11.2",
+  # Catalog platform plugins (weixin, qqbot, glasses...) draw their pairing QR codes with it and count on the
+  # base environment having it, as main's does (main's pin).
+  "qrcode==7.4.2",
+  # Process facts on every OS (is a pid alive, when did it start, terminate it): main's pin, its users'
+  # platforms included (os.kill(pid, 0) is wrong on Windows).
+  "psutil==7.2.2",
+  # Windows log rotation across processes (a rename of a file another process appends to fails there): main's pin.
+  "concurrent-log-handler==0.9.30; sys_platform == 'win32'",
+  # .env files are read by python-dotenv's parser, the grammar's owner (main's pin, every install).
+  "python-dotenv==1.2.4",
   "pillow==13.0.0",  # an attached image in a format providers refuse is converted to PNG (main's pin)
   "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
@@ -50,15 +70,47 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Microsoft Teams: RS256 verification of Bot Framework tokens (main pinned the same two in its core).
+# Microsoft Teams: the Bot Framework SDK, as main drives it (main's [teams] pin; aiohttp is in the base), and PyJWT
+# for main's unsigned precheck of a webhook's token (main pinned PyJWT and cryptography in its core).
 teams = [
+  "microsoft-teams-apps==2.1.1",
   "PyJWT[crypto]==2.15.1",
   "cryptography==50.0.2",
 ]
-# Google Chat: RS256 signing of the service-account assertion (main's extra was the gRPC Pub/Sub stack;
-# the REST APIs it called need only this; the pin is the teams extra's).
+# Discord: the gateway and REST client (main's [discord] pin; voice is not built here, the extra is main's).
+discord = [
+  "discord.py[voice]==2.7.1",
+  "brotlicffi==1.2.1.0",  # aiohttp decodes Discord's Brotli attachments with it (main: bcca5ed34d)
+]
+# Slack: the Web API client and the Socket Mode client (main's [slack] pins; aiohttp is in the base).
+slack = [
+  "slack-sdk==3.45.0",
+]
+# Amazon Bedrock: SigV4 signing, the AWS credential chain and the event-stream decoder, through botocore
+# (main's [bedrock] pin).
+bedrock = [
+  "boto3==1.43.115",
+]
+# Google Chat, as main drives it: Pub/Sub pull (main's [google-chat]; grpcio has no win_arm64 wheel), the Chat
+# REST client, google-auth (service account / ADC credentials, the ID-token check on HTTP pushes, users' tokens)
+# and its requests transport (main's [google] pins and its base requests/urllib3 pins, CVE floors included:
+# httplib2 GHSA-j5g9-f88f-gfj3, pyasn1 0.6.5, requests CVE-2026-25645, urllib3 GHSA-8988-9cw3-xx77).
 google-chat = [
-  "cryptography==50.0.2",
+  "google-cloud-pubsub==2.43.0; platform_machine != 'ARM64' or sys_platform != 'win32'",
+  "google-api-python-client==2.201.0",
+  "google-auth==2.62.0",
+  "google-auth-httplib2==0.4.4",
+  "httplib2==0.32.0",
+  "pyasn1==0.6.5",
+  "requests==2.34.2",
+  "urllib3>=2.8.0,<3",
+]
+# Matrix: the client-server API client (main's [matrix] pins, Linux as main gates it; aiohttp is in the base) and
+# aiohttp-socks for a SOCKS MATRIX_PROXY. main's aiosqlite/asyncpg serve only mautrix's E2EE crypto store: E2EE is
+# not built here (plans/deps.md).
+matrix = [
+  "mautrix==0.21.1; sys_platform == 'linux'",
+  "aiohttp-socks==0.12.0; sys_platform == 'linux'",
 ]
 # The speech engines, each imported only by the call that uses it, at main's pins and platform gates.
 # Edge TTS: the free default voice (a websocket client to Microsoft's service).
@@ -85,7 +137,6 @@ hermes = "hermes.cli.entry:main"
 
 [dependency-groups]
 dev = [
-  "croniter==6.2.4",  # the oracle cron schedules are checked against (what main scheduled with)
   "hypothesis==6.173.0",
   "packaging==26.3",  # the PEP 440 oracle pm's Version is checked against (pm itself is stdlib only)
   "pyte==0.8.2",
@@ -113,8 +164,10 @@ pm = ["lock.json", "artifact-mirror.json"]
 default-groups = []
 # browser-harness 0.1.13 pins pillow==12.3.0, below the release that fixes GHSA-8g5g-8vmr-9782
 # and the rest of the 13.0.0 advisory set; the image calls it makes did not change in 13.
+# discord.py 2.7.1 caps pynacl below 1.6, whose 1.5.0 has known vulnerabilities; main overrides it the same way.
 override-dependencies = [
   "pillow==13.0.0",
+  "pynacl>=1.6,<1.7",
   # misaki[en] (the kittentts extra) lists spacy-curated-transformers, whose release that fits spacy 3.8
   # caps Python below 3.14; only transformer spaCy models import it and KittenTTS builds none (main's override).
   "spacy-curated-transformers; sys_platform == 'never'",
@@ -140,7 +193,10 @@ target-version = "py314"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "TID251"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "TID251", "ASYNC"]
+# Blocking file and path calls, busy waits and dangling tasks in async code are on the operator's list (ASYNC);
+# a `timeout` parameter on an async function is a style choice here, not a hazard.
+ignore = ["ASYNC109"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 # Python 3.14 evaluates annotations lazily; the import only spreads by imitation (the operator's rule).

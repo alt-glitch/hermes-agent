@@ -11,12 +11,14 @@ working marker. HTTP push: `GOOGLE_CHAT_HTTP_EVENTS_URL` (the public URL Chat po
 HTTP-only mode), `GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE` (the token audience; else the URL) and
 `GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL` (comma-separated: whose tokens are accepted), or the
 block's `http_events_url`, `http_events_audience`, `http_events_service_account_email`. The block's
-`chat_url` / `pubsub_url` / `certs_url` move Google's APIs and signing certificates to a stand-in.
+`chat_url` / `pubsub_url` / `certs_url` / `token_url` move Google's APIs, its signing certificates and
+the token endpoint users' tokens are refreshed at to a stand-in.
 
-In (Pub/Sub): `projects/*/subscriptions/*:pull` over HTTPS, one message at a time by default; each is
-decoded (`inbound`), handed to the sink, and only then acknowledged, so Pub/Sub redelivers what was not
-admitted and the ledger drops what was. Chat sends a space's messages to an app only when it is
-mentioned (Google strips the mention into `argumentText`), so every message is addressed.
+In (Pub/Sub, `pubsub`): google-cloud-pubsub's streaming pull, one message at a time by default; each
+is decoded (`inbound`), handed to the sink, and only then acknowledged (nacked when it was not admitted),
+so Pub/Sub redelivers what was not admitted and the ledger drops what was. Chat sends a space's messages
+to an app only when it is mentioned (Google strips the mention into `argumentText`), so every message is
+addressed.
 
 In (HTTP push): `POST /api/platforms/google_chat/events` on the gateway's one listener (the API
 server's port; `/p/<profile>/...` for a named profile), as `main`'s API server routed it. Its bearer
@@ -25,7 +27,8 @@ answer, so Chat's retry of an unanswered push reaches the ledger, which drops a 
 mounted whenever the adapter runs (`main` answered it for any connected Google Chat adapter: without
 the push settings it refuses as not configured).
 
-Out: `POST v1/<space>/messages` with Chat's markup (`markup`), into the conversation's thread. Chat has
+Out (`chat`, google-api-python-client): `spaces.messages.create` with Chat's markup (`markup`), into the
+conversation's thread. Chat has
 no typing indicator: the first `typing` of a turn posts a "Hermes is thinking…" message and the first
 reply replaces its text, as `main` did, so no "message deleted" mark is left. Edits patch the text;
 deletes delete. 4,000 characters per message. Files go up as the user who asked (Chat refuses service
@@ -34,10 +37,8 @@ to enable it. Inbound files are fetched with the bot's token from Chat's media e
 """
 
 import asyncio
-import base64
-import binascii
 import contextlib
-import importlib.util
+import io
 import json
 import logging
 import re
@@ -48,30 +49,44 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import googleapiclient.http
+
 from hermes.core.fs import read_json, write_json
 from hermes.core.scalars import parse_int
+from hermes.core.secret import Secret
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
 from hermes.gateway.listener.server import Request, Response
 from hermes.gateway.platforms.google_chat.auth import (
+    Credentials,
     Rejected,
-    ServiceAccount,
     Tokens,
     Unusable,
     UserTokens,
-    grant_from,
+    bot_credentials,
 )
-from hermes.gateway.platforms.google_chat.id_token import CERTS, Certificates, Verifier
+from hermes.gateway.platforms.google_chat.chat import (
+    CHAT,
+    TIMEOUT,
+    UPLOAD_TIMEOUT,
+    Answer,
+    Chat,
+    ChatRequest,
+    Make,
+    download_uri,
+)
+from hermes.gateway.platforms.google_chat.id_token import CERTS, CertsRequest, Verifier
 from hermes.gateway.platforms.google_chat.inbound import (
     PLATFORM,
     Joined,
     Message,
     ThreadCounts,
     event_of,
-    stamp,
     translate,
 )
 from hermes.gateway.platforms.google_chat.markup import render
-from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web
+from hermes.gateway.platforms.google_chat.pubsub import PUBSUB, Delivery, Subscription
+from hermes.gateway.platforms.google_chat.pubsub import client as pubsub_client
+from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -95,13 +110,10 @@ log = logging.getLogger("hermes.gateway.platforms.google_chat")
 CAPS = AdapterCaps(max_len=4000, edit=True, delete=True, typing=True, threads=True,
                    files=frozenset({MediaKind.IMAGE, MediaKind.VOICE, MediaKind.AUDIO, MediaKind.VIDEO,
                                     MediaKind.DOCUMENT}))
-CHAT = "https://chat.googleapis.com"
-PUBSUB = "https://pubsub.googleapis.com"
 THINKING = "Hermes is thinking…"
 RETRY = Wait(1.0)   # Chat names no wait on a 429 or 5xx; `main` backed off 1 s, then 2 s
-POLL = 60.0
 _SUBSCRIPTION = re.compile(r"projects/(?P<project>[^/]+)/subscriptions/[^/]+")
-_THREADED = "?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"
+_THREADED = "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"
 _RETRYABLE = frozenset({429, 500, 502, 503, 504})
 _GOOGLE_HOSTS = ("googleapis.com", "chat.google.com", "drive.google.com", "docs.google.com",
                  "lh3.googleusercontent.com", "lh4.googleusercontent.com", "lh5.googleusercontent.com",
@@ -116,13 +128,14 @@ type Key = tuple[str, str | None]
 class GoogleChatAdapter:
     caps = CAPS
 
-    def __init__(self, web: Web, tokens: Tokens, users: UserTokens, counts: ThreadCounts, *, home: Path,
-                 subscription: str, chat_url: str, pubsub_url: str, max_messages: int, thinking: str,
+    def __init__(self, chat: Chat, tokens: Tokens, users: UserTokens, counts: ThreadCounts, *,
+                 home: Path, subscription: str, pubsub_url: str, max_messages: int, thinking: str,
                  verifier: Verifier, listener: Listener | None = None) -> None:
-        self.web, self.tokens, self.users, self.counts = web, tokens, users, counts
+        self.chat, self.tokens, self.users, self.counts = chat, tokens, users, counts
         self.home = home
         self.subscription = subscription   # "": HTTP push only
-        self.chat_url, self.pubsub_url = chat_url, pubsub_url
+        self.pubsub_url = pubsub_url
+        self._pubsub: Subscription | None = None
         self.max_messages = max_messages
         self.thinking = thinking
         self.verifier, self.listener = verifier, listener
@@ -152,22 +165,16 @@ class GoogleChatAdapter:
                  "flow_control(msgs=%d)", self.subscription.split("/")[1] if self.subscription else "<unset>",
                  "pubsub" if self.subscription else "http", "<redacted>" if self.subscription else "<none>",
                  self.bot or "<unresolved>", self.max_messages)
-        grant = self.tokens.grant
-        return Identity(self.subscription or self.verifier.audience,
-                        self.bot or (grant.email if isinstance(grant, ServiceAccount) else None))
+        return Identity(self.subscription or self.verifier.audience, self.bot or self.tokens.email)
 
     async def _check_subscription(self) -> None:
-        reply = await self.web.request("GET", f"{self.pubsub_url}/v1/{self.subscription}",
-                                       headers=await self._auth(), timeout=20.0)
-        if reply.status in (403, 404):
-            raise Fatal("Pub/Sub subscription not found at configured path" if reply.status == 404 else
-                        "Service Account lacks roles/pubsub.subscriber on the subscription")
-        if not reply.ok:
-            if reply.status == 401:
-                self.tokens.forget()
-            raise OSError(f"subscription check failed: HTTP {reply.status}")
+        if self._pubsub is not None:
+            await self._pubsub.close()
+        subscriber = await asyncio.to_thread(pubsub_client, await self.tokens.current(), self.pubsub_url)
+        self._pubsub = Subscription(subscriber, self.subscription, self.max_messages)
+        await self._pubsub.check()
 
-    async def _token(self) -> str:
+    async def _token(self) -> Secret:
         """The bot's token; a credential Google refused or that cannot be built is `Fatal`."""
         try:
             return await self.tokens.get()
@@ -177,71 +184,30 @@ class GoogleChatAdapter:
         except Unusable as error:
             raise Fatal(str(error)) from None
 
-    async def _auth(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {await self._token()}"}
-
     async def listen(self, sink: Sink) -> None:
         self._sink = sink
         try:
-            if self.subscription:
-                await self._pull_until_closed(sink)
+            if self._pubsub is not None:
+                await self._pubsub.run(lambda delivery: self._receive(delivery, sink), self._closed)
             else:
                 await self._closed.wait()
         finally:
             self._sink = None
 
-    async def _pull_until_closed(self, sink: Sink) -> None:
-        while not self._closed.is_set():
-            began = time.monotonic()
-            pull = asyncio.ensure_future(self._pull())
-            closed = asyncio.ensure_future(self._closed.wait())
-            done, _ = await asyncio.wait({pull, closed}, return_when=asyncio.FIRST_COMPLETED)
-            if closed in done:
-                pull.cancel()
-                return
-            closed.cancel()
-            received = pull.result()
-            for item in received:
-                await self._receive(item, sink)
-            if not received and time.monotonic() - began < 1.0:   # a server that does not hold the poll
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._closed.wait(), 1.0)
-
-    async def _pull(self) -> list[dict[str, Any]]:
-        url = f"{self.pubsub_url}/v1/{self.subscription}:pull"
+    async def _receive(self, delivery: Delivery, sink: Sink) -> None:
+        """One Pub/Sub message; it is acknowledged when this returns, redelivered when it raises."""
         try:
-            reply = await self.web.request("POST", url, json_body={"maxMessages": self.max_messages},
-                                           headers=await self._auth(), timeout=POLL)
-        except Lost:
-            return []   # a long poll that outlived its wait; anything it leased comes back after the deadline
-        if reply.status == 401:
-            self.tokens.forget()
-        if reply.status in (403, 404):
-            raise Fatal("Service Account lacks pubsub.subscriber on the subscription" if reply.status == 403 else
-                        "Pub/Sub subscription not found at configured path")
-        if not reply.ok:
-            raise OSError(f"Pub/Sub pull failed: HTTP {reply.status}")
-        body = reply.json()
-        found = body.get("receivedMessages") if isinstance(body, dict) else None
-        return [item for item in found or () if isinstance(item, dict)]
-
-    async def _receive(self, received: Mapping[str, Any], sink: Sink) -> None:
-        message: Mapping[str, Any] = _object(received.get("message"))
-        attributes = _object(message.get("attributes"))
-        try:
-            envelope = json.loads(base64.b64decode(str(message.get("data") or "")))
-        except (ValueError, binascii.Error):
+            envelope = json.loads(delivery.data)
+        except ValueError:
             envelope = None
         if not isinstance(envelope, dict):
             log.warning("google_chat: dropped a Pub/Sub message that is not a JSON object")
-        else:
-            event = event_of(envelope, str(attributes.get("ce-type") or ""))
-            if isinstance(event, Joined):
-                await self._joined(event)
-            elif isinstance(event, Message):
-                await self._admit(event, stamp(message.get("publishTime"), time.time()),
-                                  f"pubsub:{message.get('messageId') or ''}", sink)
-        await self._ack(str(received.get("ackId") or ""))
+            return
+        event = event_of(envelope, str(delivery.attributes.get("ce-type") or ""))
+        if isinstance(event, Joined):
+            await self._joined(event)
+        elif isinstance(event, Message):
+            await self._admit(event, delivery.published or time.time(), f"pubsub:{delivery.message_id}", sink)
 
     async def _push(self, request: Request) -> Response:
         """`main`'s `POST /api/platforms/google_chat/events`: its order of checks, codes and bodies
@@ -294,18 +260,6 @@ class GoogleChatAdapter:
             with contextlib.suppress(OSError):
                 await asyncio.to_thread(write_json, self.home / "google_chat_bot_id.json", {"bot_user_id": event.bot})
 
-    async def _ack(self, ack_id: str) -> None:
-        if not ack_id:
-            return
-        try:
-            reply = await self.web.request("POST", f"{self.pubsub_url}/v1/{self.subscription}:acknowledge",
-                                           json_body={"ackIds": [ack_id]}, headers=await self._auth())
-        except (NotSent, Lost) as error:
-            log.warning("google_chat: acknowledge failed (%s); Pub/Sub will redeliver", error)
-            return
-        if not reply.ok:
-            log.warning("google_chat: acknowledge failed: HTTP %d", reply.status)
-
     # --- out -----------------------------------------------------------------------------------
 
     def render(self, text: str) -> str:
@@ -320,7 +274,7 @@ class GoogleChatAdapter:
             return SendResult.refused("empty message")
         marker = await self._take_marker(chat)
         if marker is not None:
-            patched, status = await self._call("PATCH", f"v1/{_path(marker)}?updateMask=text", {"text": text})
+            patched, status = await self._call(_patch(marker, text))
             if patched.outcome is Outcome.OK:
                 return SendResult.ok(patched.message_id or marker)
             if status != 404:
@@ -330,35 +284,38 @@ class GoogleChatAdapter:
         return (await self._create(chat, {"text": text}))[0]
 
     async def _create(self, chat: ChatRef, body: dict[str, Any], *,
-                      token: str | None = None) -> tuple[SendResult, int]:
-        if chat.thread_id:
-            body = {**body, "thread": {"name": chat.thread_id}}
-        return await self._call("POST", f"v1/{_path(chat.chat_id)}/messages{_THREADED if chat.thread_id else ''}",
-                                body, token=token, gone=True, space=chat.chat_id)
+                      user: Credentials | None = None) -> tuple[SendResult, int]:
+        space, thread = _path(chat.chat_id), chat.thread_id
+        if thread:
+            body = {**body, "thread": {"name": thread}}
 
-    async def _call(self, method: str, path: str, body: Mapping[str, Any] | None, *, token: str | None = None,
-                    gone: bool = False, space: str | None = None) -> tuple[SendResult, int]:
-        """One Chat API write as its fate and the HTTP status (0: no answer). *token* is a user's (the
-        bot's when None); a message created in *space* has its thread counted, as `main` counted it."""
+        def create(api: Any) -> ChatRequest:
+            if thread:
+                return api.spaces().messages().create(parent=space, body=body, messageReplyOption=_THREADED)
+            return api.spaces().messages().create(parent=space, body=body)
+
+        return await self._call(create, user=user, gone=True, space=chat.chat_id)
+
+    async def _call(self, make: Make, *, user: Credentials | None = None, gone: bool = False,
+                    space: str | None = None, timeout: float = TIMEOUT) -> tuple[SendResult, int]:
+        """One Chat API write as its fate and the HTTP status (0: no answer), made as *user* (the bot
+        when None); a message created in *space* has its thread counted, as `main` counted it."""
         try:
-            headers = {"Authorization": f"Bearer {token}"} if token else await self._auth()
-        except (Fatal, NotSent, Lost, OSError) as error:
+            credentials = user or await self.tokens.current()
+        except Unusable as error:
             return SendResult.refused(f"no Google token: {error}"), 0
         try:
-            reply = await self.web.request(method, f"{self.chat_url}/{path}", json_body=body, headers=headers)
+            answer = await self.chat.run(make, credentials, timeout=timeout)
         except NotSent as error:
             return SendResult.refused(str(error)), 0
         except Lost as error:
             return SendResult.unknown(str(error)), 0
-        if not reply.ok:
-            if reply.status == 401 and token is None:
-                self.tokens.forget()
-            return _refused(reply, gone=gone), reply.status
-        answer = reply.json() if isinstance(reply.json(), dict) else {}
-        thread = str((answer.get("thread") or {}).get("name") or "")
+        if not answer.ok:
+            return _refused(answer, gone=gone), answer.status
+        thread = str(_object(answer.body.get("thread")).get("name") or "")
         if space and thread:
             self.counts.bump(space, thread)
-        return SendResult.ok(str(answer.get("name") or "") or None), reply.status
+        return SendResult.ok(str(answer.body.get("name") or "") or None), answer.status
 
     async def _take_marker(self, chat: ChatRef) -> str | None:
         key = (chat.chat_id, chat.thread_id)
@@ -390,29 +347,30 @@ class GoogleChatAdapter:
         return SendResult.refused("Google Chat has no drafts")
 
     async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
-        return (await self._call("PATCH", f"v1/{_path(message_id)}?updateMask=text",
-                                 {"text": self.render(out.text)}))[0]
+        return (await self._call(_patch(message_id, self.render(out.text))))[0]
 
     async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
-        return (await self._call("DELETE", f"v1/{_path(message_id)}", None))[0].outcome is Outcome.OK
+        name = _path(message_id)
+        return (await self._call(lambda api: api.spaces().messages().delete(name=name)))[0].outcome is Outcome.OK
 
     async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
         resource, uri = json.loads(media.ref)
-        headers = await self._auth()
+        credentials = await self.tokens.current()
         if resource:
+            name = _path(resource)
             try:
-                return await self.web.download(f"{self.chat_url}/v1/media/{_path(resource)}?alt=media", limit,
-                                               headers=headers)
+                return await self.chat.download(lambda api: api.media().download_media(resourceName=name),
+                                                credentials, limit)
             except (NotSent, Lost) as error:
                 if not uri:
                     raise
                 log.warning("google_chat: media download failed (%s); trying the download URI", error)
         if not _google_host(uri):
             raise ValueError("refusing to send the bot's token to a host that is not Google's")
-        return await self.web.download(uri, limit, headers=headers)
+        return await download_uri(uri, credentials, limit)
 
     async def resolve(self, out: Outbound) -> SendResult:
         return SendResult.refused("not supported")
@@ -422,6 +380,9 @@ class GoogleChatAdapter:
 
     async def close(self) -> None:
         self._closed.set()
+        if self._pubsub is not None:
+            await self._pubsub.close()
+            self._pubsub = None
         if self._route is not None:
             self._route.close()
             self._route = None
@@ -437,11 +398,11 @@ class GoogleChatAdapter:
         found = await self.users.get(self._senders.get(chat.chat_id))
         if found is None:
             return await self._no_oauth(chat, path, caption)
-        token, who = found
+        user, who = found
         marker = await self._take_marker(chat)
         if marker is not None:   # an attachment cannot be patched in: the marker becomes the caption
-            await self._call("PATCH", f"v1/{_path(marker)}?updateMask=text", {"text": caption or " "})
-        uploaded = await self._upload(chat, path, _UPLOAD_MIME.get(out.file.kind, "application/octet-stream"), token)
+            await self._call(_patch(marker, caption or " "))
+        uploaded = await self._upload(chat, path, _UPLOAD_MIME.get(out.file.kind, "application/octet-stream"), user)
         if uploaded is None:
             log.warning("google_chat: media.upload refused the token of %s (revoked or scope missing); "
                         "posting the setup notice", who or "the shared legacy file")
@@ -450,31 +411,30 @@ class GoogleChatAdapter:
         if isinstance(uploaded, SendResult):
             return uploaded
         body: dict[str, Any] = {"attachment": [{"attachmentDataRef": uploaded}]}
-        return (await self._create(chat, body | ({"text": caption} if caption else {}), token=token))[0]
+        return (await self._create(chat, body | ({"text": caption} if caption else {}), user=user))[0]
 
     async def _upload(self, chat: ChatRef, path: Path, mime: str,
-                      token: str) -> dict[str, Any] | SendResult | None:
-        """`media.upload` as the user: the attachment's reference, the refusal, or None when Google
-        refused the user's token."""
+                      user: Credentials) -> dict[str, Any] | SendResult | None:
+        """`media.upload` as the user (`main`'s call): the attachment's reference, the refusal, or None
+        when Google refused the user's token."""
         data = await asyncio.to_thread(path.read_bytes)
-        boundary = "hermes" + uuid.uuid4().hex
-        meta = json.dumps({"filename": path.name or "upload.bin"})
-        payload = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n"
-                   f"--{boundary}\r\nContent-Type: {mime}\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
-        url = f"{self.chat_url}/upload/v1/{_path(chat.chat_id)}/attachments:upload?uploadType=multipart"
+        space, filename = _path(chat.chat_id), path.name or "upload.bin"
+
+        def upload(api: Any) -> ChatRequest:
+            media = googleapiclient.http.MediaIoBaseUpload(io.BytesIO(data), mimetype=mime, resumable=False)
+            return api.media().upload(parent=space, body={"filename": filename}, media_body=media)
+
         try:
-            reply = await self.web.request("POST", url, body=payload, headers={"Authorization": f"Bearer {token}"},
-                                           content_type=f"multipart/related; boundary={boundary}", timeout=120.0)
+            answer = await self.chat.run(upload, user, timeout=UPLOAD_TIMEOUT)
         except NotSent as error:
-            return SendResult.refused(str(error))
+            return None if "no Google token" in str(error) else SendResult.refused(str(error))
         except Lost as error:
             return SendResult.unknown(str(error))
-        if reply.status in (401, 403):
+        if answer.status in (401, 403):
             return None
-        if not reply.ok:
-            return _refused(reply, gone=False)
-        answer = reply.json()
-        ref = answer.get("attachmentDataRef") if isinstance(answer, dict) else None
+        if not answer.ok:
+            return _refused(answer, gone=False)
+        ref = answer.body.get("attachmentDataRef")
         return ref if isinstance(ref, dict) and ref else SendResult.refused("upload returned no attachmentDataRef")
 
     async def _no_oauth(self, chat: ChatRef, path: Path, caption: str | None) -> SendResult:
@@ -497,21 +457,29 @@ def _error(status: int, message: str, code: str, *, kind: str = "invalid_request
     return Response.json(status, {"error": {"message": message, "type": kind, "param": None, "code": code}})
 
 
-def _refused(reply: Reply, *, gone: bool) -> SendResult:
+def _refused(answer: Answer, *, gone: bool) -> SendResult:
     """A refused Chat write. A 404 on a create means the space is gone. A 403 (the bot was removed, or
     may not post there) is not: re-adding the bot must work at once, as `main`'s docs promise."""
-    parsed = reply.json()
-    error = parsed.get("error") if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict) else {}
-    detail = f"Google Chat HTTP {reply.status} {error.get('status') or ''}: {error.get('message') or reply.text[:200]}"
-    if reply.status in _RETRYABLE or reply.status == 401:
-        return SendResult.refused(detail, retry_after=reply.retry_after or RETRY)
-    if reply.status == 403:
+    error = _object(answer.body.get("error"))
+    detail = (f"Google Chat HTTP {answer.status} {error.get('status') or ''}: "
+              f"{error.get('message') or answer.text[:200]}")
+    if answer.status in _RETRYABLE or answer.status == 401:
+        return SendResult.refused(detail, retry_after=answer.retry_after or RETRY)
+    if answer.status == 403:
         log.error("google_chat: bot lacks access (removed from the space or permissions revoked): %s", detail)
-    return SendResult.refused(detail, gone=gone and reply.status == 404)
+    return SendResult.refused(detail, gone=gone and answer.status == 404)
+
+
+def _patch(name: str, text: str) -> Make:
+    """`spaces.messages.patch` of a message's text."""
+    escaped = _path(name)
+    return lambda api: api.spaces().messages().patch(name=escaped, updateMask="text", body={"text": text})
 
 
 def _path(name: str) -> str:
-    """A Chat resource name (`spaces/A/messages/B`) as URL path segments, each escaped."""
+    """A Chat resource name (`spaces/A/messages/B`) with each segment escaped: the discovery client
+    expands it unescaped into the URL path (RFC 6570 `{+name}`), so a `?`, `#` or `..` in a name that
+    came from outside cannot reach another URL."""
     return "/".join(urllib.parse.quote(part, safe="") for part in name.split("/") if part not in ("", ".", ".."))
 
 
@@ -552,15 +520,11 @@ def _subscription(settings: PlatformSettings) -> str:
                 "Set GOOGLE_CHAT_HTTP_EVENTS_URL for HTTP callback mode.")
 
 
-def _verifier(settings: PlatformSettings, web: Web) -> Verifier:
+def _verifier(settings: PlatformSettings) -> Verifier:
     url = _setting(settings, "http_events_url", "GOOGLE_CHAT_HTTP_EVENTS_URL")
     audience = _setting(settings, "http_events_audience", "GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE") or url
     emails = _setting(settings, "http_events_service_account_email", "GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL")
-    if audience and settings.listener is not None and importlib.util.find_spec("cryptography") is None:
-        raise Fatal("Google Chat needs the 'google-chat' extra to verify HTTP push requests: "
-                    "hermes pm install --extra google-chat")
-    certs = Certificates(web, str(settings.extra.get("certs_url") or CERTS))
-    return Verifier(certs, audience=audience, emails=emails)
+    return Verifier(CertsRequest(str(settings.extra.get("certs_url") or CERTS)), audience=audience, emails=emails)
 
 
 def create(settings: PlatformSettings, home: Home) -> GoogleChatAdapter:
@@ -568,15 +532,16 @@ def create(settings: PlatformSettings, home: Home) -> GoogleChatAdapter:
     key = _setting(settings, "service_account_json", "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
                    "GOOGLE_APPLICATION_CREDENTIALS")
     try:
-        grant, source = grant_from(key or None, settings.env)
+        credentials = bot_credentials(key or None)
     except Unusable as error:
         raise Fatal(str(error)) from None
-    log.info("google_chat: credentials from %s", source)
-    web = Web(timeout=30.0)
+    if credentials is None:
+        log.info("[GoogleChat] No SA JSON configured; using Application Default Credentials")
     return GoogleChatAdapter(
-        web, Tokens(web, grant), UserTokens(web, home.path), ThreadCounts(home.path / "google_chat_thread_counts.json"),
+        Chat(str(settings.extra.get("chat_url") or CHAT)), Tokens(credentials),
+        UserTokens(home.path, token_url=str(settings.extra.get("token_url") or "") or None),
+        ThreadCounts(home.path / "google_chat_thread_counts.json"),
         home=home.path, subscription=subscription,
-        chat_url=str(settings.extra.get("chat_url") or CHAT).rstrip("/"),
-        pubsub_url=str(settings.extra.get("pubsub_url") or PUBSUB).rstrip("/"),
+        pubsub_url=str(settings.extra.get("pubsub_url") or PUBSUB),
         max_messages=parse_int(_setting(settings, "max_messages", "GOOGLE_CHAT_MAX_MESSAGES"), 1, lo=1, hi=1000),
-        thinking=settings.typing_text or THINKING, verifier=_verifier(settings, web), listener=settings.listener)
+        thinking=settings.typing_text or THINKING, verifier=_verifier(settings), listener=settings.listener)

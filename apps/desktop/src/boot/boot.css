@@ -524,3 +524,103 @@
   justify-content: flex-end;
   margin-top: 8px;
 }
+
+/* The update hold screen (main `update-hold-overlay.tsx`). */
+.boot-hold-surface {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--ui-chat-surface-background);
+}
+
+.boot-hold {
+  position: relative;
+  width: 100%;
+  max-width: 40rem;
+  overflow: hidden;
+  border: 1px solid var(--stroke-nous);
+  border-radius: 12px;
+  background: var(--ui-chat-bubble-background);
+  box-shadow: var(--shadow-nous);
+}
+
+.boot-hold-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.boot-hold-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--ds-warning, var(--ui-yellow));
+}
+
+.boot-hold-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.boot-hold-description {
+  margin: 4px 0 0;
+  color: var(--ui-text-tertiary);
+  font-size: 0.8125rem;
+  line-height: 20px;
+}
+
+.boot-hold-body {
+  display: grid;
+  gap: 16px;
+  padding: 0 20px 20px;
+}
+
+.boot-hold-detail {
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--ds-warning, var(--ui-yellow)) 30%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ds-warning, var(--ui-yellow)) 10%, transparent);
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+
+.boot-hold-detail p {
+  margin: 0;
+}
+
+.boot-hold-times {
+  margin-top: 4px !important;
+  color: var(--dt-muted-foreground);
+}
+
+.boot-hold-refused {
+  margin: 0;
+  color: var(--dt-destructive);
+  font-size: 12px;
+}
+
+.boot-hold-choices {
+  display: grid;
+  gap: 8px;
+}
+
+.boot-hold-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.boot-hold-start {
+  margin-left: auto;
+}
+
+.boot-hold-hint {
+  margin: 0;
+  color: var(--dt-muted-foreground);
+  font-size: 12px;
+}

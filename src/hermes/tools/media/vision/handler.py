@@ -72,7 +72,7 @@ def side_model(ctx: ToolContext, pick: Callable[[ToolContext], str | None] = _au
         request = dataclasses.replace(request, model=model)
     aux = availability.section(ctx, "auxiliary").get("vision")
     aux = aux if isinstance(aux, dict) else {}
-    timeout = max(parse_float(aux.get("timeout"), default_timeout), min_timeout)
+    timeout = seconds(max(parse_float(aux.get("timeout"), default_timeout), min_timeout))
     temperature = parse_float(aux.get("temperature"), 0.1)
 
     def ask(messages: list[dict[str, Any]]) -> str:

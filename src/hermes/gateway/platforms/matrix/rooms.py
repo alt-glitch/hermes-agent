@@ -89,12 +89,11 @@ class Rooms:
         for room_id in left if isinstance(left, dict) else ():
             self.rooms.pop(str(room_id), None)
 
-    def learn_members(self, room_id: str, members: dict[str, Any]) -> None:
-        """The answer of `GET /rooms/{id}/joined_members`, for a room sync said nothing about."""
+    def learn_members(self, room_id: str, members: dict[str, str | None]) -> None:
+        """The joined members (user -> display name) of a room sync said nothing about."""
         room = self.rooms.setdefault(room_id, Room())
-        for user, profile in members.items():
-            name = profile.get("display_name") if isinstance(profile, dict) else None
-            room.members[str(user)] = str(name) if isinstance(name, str) and name.strip() else None
+        for user, name in members.items():
+            room.members[user] = name if name and name.strip() else None
         room.joined = len(members)
 
     def is_dm(self, room_id: str) -> bool:

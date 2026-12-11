@@ -9,26 +9,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.agent import setup as _open
-from hermes.agent.compaction import (
-    CompactionPolicy,
-    Gauge,
-    Guard,
-    Outcome,
-    Place,
-    Result,
-    Summarize,
-    SummaryFailed,
-    compact,
-    image_cost,
-    learn,
-    request_tokens,
-    rough_rows,
-    stated_window,
-    texts,
-)
+from hermes.agent.compaction.guard import Gauge, Guard
+from hermes.agent.compaction.media import image_cost, learn
+from hermes.agent.compaction.policy import CompactionPolicy, request_tokens, rough_rows, stated_window, texts
 from hermes.agent.events import (
     Compacted,
     CompactionNotice,
@@ -38,6 +24,8 @@ from hermes.agent.events import (
     EventSink,
 )
 from hermes.agent.transcript import RowMeta, Transcript
+from hermes.core import units
+from hermes.core.ids import SessionId
 from hermes.model import (
     Cancel,
     ChatRequest,
@@ -53,6 +41,9 @@ from hermes.model import (
 )
 from hermes.store import CompactionGuard
 from hermes.tools import ToolSurface
+
+if TYPE_CHECKING:
+    from hermes.agent.compaction.attempt import Place, Result, Summarize
 
 _TERMINAL = {Reason.auth, Reason.auth_permanent, Reason.billing, Reason.model_entitlement, Reason.overloaded,
              Reason.server_error, Reason.data_policy_denied}
@@ -73,7 +64,7 @@ class Compaction:
     """One session's compaction state: its policy, the token gauge, and what blocks it."""
 
     setup: _open.Setup
-    session_id: str
+    session_id: SessionId
     cwd: Path
     started: float
     transcript: Transcript
@@ -82,7 +73,7 @@ class Compaction:
     guard: Guard = field(default_factory=Guard)
 
     @classmethod
-    def load(cls, setup: _open.Setup, session_id: str, cwd: Path, started: float, transcript: Transcript,
+    def load(cls, setup: _open.Setup, session_id: SessionId, cwd: Path, started: float, transcript: Transcript,
              stored: Sequence[Mapping[str, Any]] = (), token_counts: Sequence[int | None] = ()) -> Compaction:
         """A resumed session picks up its stored guard, and the last reading when the stored rows
         are what the transcript holds."""
@@ -101,6 +92,8 @@ class Compaction:
 
     def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink) -> tuple[CompactionReport, ToolSurface]:
         """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic."""
+        from hermes.agent.compaction.attempt import Outcome
+
         rows = self.transcript.messages
         tokens = request_tokens(self.transcript.system, rows, surface.tools, self.policy.image_cost)
         if len(rows) < _MIN_MESSAGES:
@@ -113,10 +106,15 @@ class Compaction:
 
     def run(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
             emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface]:
+        from hermes.agent.compaction.attempt import Outcome, compact
+
         notices = texts()["notices"]
         self.guard.warned = ""
         emit(CompactionStarted(tokens, self.policy.threshold, trigger, (*lines, notices["started"])))
-        result = compact(self.transcript.messages, self.policy, self._place(), self._summarizer(cancel), focus=focus)
+        before, memory = self.transcript.messages, self.setup.memory
+        written = self.transcript.written()
+        result = compact(before, self.policy, self._place(), self._summarizer(cancel), focus=focus,
+                         memory=memory.pre_compress(written) if memory is not None else "")
         now = time.time()
         if result.outcome is Outcome.NOTHING:
             self.guard.nothing(now, len(self.transcript.messages))
@@ -135,9 +133,13 @@ class Compaction:
         self._save_guard()
         if result.outcome not in (Outcome.COMPACTED, Outcome.FALLBACK):
             return result, surface
+        if memory is not None:  # the rows that leave are, to the provider, a conversation that ended
+            memory.ended(written)
         return result, self._commit(result, tokens, emit)
 
     def _place(self) -> Place:
+        from hermes.agent.compaction.attempt import Place
+
         home = self.setup.home.path
         try:
             display = "~/" + home.resolve().relative_to(Path(self.setup.environ.get("HOME") or Path.home())).as_posix()
@@ -146,7 +148,10 @@ class Compaction:
         return Place(home, display, self.session_id, datetime.now().astimezone().strftime("%Y-%m-%d"))
 
     def _summarizer(self, cancel: Cancel) -> Summarize:
-        route = replace(self.setup.route, reasoning=None, timeouts=replace(self.setup.route.timeouts, total=120.0))
+        from hermes.agent.compaction.attempt import SummaryFailed
+
+        timeouts = replace(self.setup.route.timeouts, total=units.seconds(120.0))
+        route = replace(self.setup.route, reasoning=None, timeouts=timeouts)
         where = texts()["notices"]
 
         def summarize(messages: tuple[dict[str, Any], ...]) -> str:
@@ -276,11 +281,13 @@ class TurnCompactor:
         rows = owner.transcript.messages
         surface = self._run(request_tokens(owner.transcript.system, rows, self.surface.tools, owner.policy.image_cost),
                             "overflow", "")
-        if surface is None and shrank and not self.cancel.wait(2.0):
+        if surface is None and shrank and not self.cancel.wait(units.seconds(2.0)):
             return self.surface
         return surface
 
     def _run(self, tokens: int, trigger: str, line: str) -> ToolSurface | None:
+        from hermes.agent.compaction.attempt import Outcome
+
         self.attempts += 1
         result, surface = self.owner.run(tokens, trigger, (line,) if line else (), None, self.surface, self.emit,
                                          self.cancel)

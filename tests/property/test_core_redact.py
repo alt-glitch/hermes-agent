@@ -11,6 +11,7 @@ TS11: ``cap`` cuts only redacted text, and a secret at any offset around the hea
 no 8-character common substring with the output.
 """
 
+import json
 import re
 import string
 import time
@@ -21,7 +22,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from hermes.core.redact import Mode, Redacted, Redactor, Source, cap
+from hermes.core.redact import Mode, Redacted, Redactor, Source, cap, cdp_url
 
 ALNUM = string.ascii_letters + string.digits
 B64URL = ALNUM + "_-"
@@ -295,3 +296,57 @@ def test_cap_takes_only_redacted_text():
     with pytest.raises(TypeError):
         Redacted("not redacted")
     assert isinstance(cap(R.redact("x" * 100), 50), Redacted)
+
+
+# --- REDACT-NUMERIC-CREDENTIAL (main 5a75ee30e4): YAML loads `api_key: 918273645546372819` as an int ---
+
+NUMERIC_SECRET_KEYS = ["api_key", "password", "client_secret", "DB_PASSWORD", "access_token", "secret"]
+PLAIN_NUMBER_KEYS = ["max_tokens", "port", "ratio", "token_count", "timeout"]
+
+
+@given(st.sampled_from(NUMERIC_SECRET_KEYS), st.one_of(st.integers(10**5, 10**19), st.floats(1000.25, 1e9)),
+       st.sampled_from(PLAIN_NUMBER_KEYS), st.integers(1, 65535), st.booleans())
+@example("api_key", 918273645546372819, "port", 8080, False)
+@example("client_secret", 3.14159e5, "max_tokens", 4096, True)  # a corrupting sibling forces the hard pass
+@settings(max_examples=80, deadline=None)
+def test_a_credential_typed_as_a_number_is_masked_and_other_numbers_keep_their_type(key, secret, other, number,
+                                                                                    sibling):
+    """Structured payloads (`walk`) and their JSON and repr text (`redact`): the number under a
+    credential key is gone, a number under any other key comes back as the same number."""
+    payload = {key: secret, "provider": {key: secret}, other: number, "flag": True}
+    if sibling:
+        payload["cmd"] = "psql; export DB_PASSWORD=pw1longervalue99"
+    walked = Redactor().walk(payload)
+    assert "_redaction" not in walked  # masked in place, not the whole payload withheld
+    assert str(secret) not in repr(walked)
+    assert (walked[other], walked["flag"]) == (number, True) and type(walked[other]) is int
+    fields = {key: secret, other: number}
+    for text in (json.dumps(fields), json.dumps({"output": json.dumps(fields)}), str(fields)):
+        out = Redactor().redact(text, Mode(force=True))
+        assert str(secret) not in out, out
+        assert re.search(rf"{other}\\*[\"']: {number}\b", out), out
+
+
+# --- a CDP endpoint's token (main a62cb1a61e) ---------------------------------------------------
+
+CDP_TOKEN = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0u1V2w3X4y5Z6a7B8c9D0e1F2"
+CDP_TARGET = "0a1b2c3d-4e5f-4789-abcd-ef0123456789"
+
+
+@pytest.mark.parametrize("text", [
+    f"https://cdp.example.com/{CDP_TOKEN}/json/version",
+    f"Cannot connect to host https://cdp.example.com/{CDP_TOKEN} ssl",
+    f"(https://cdp.example.com/{CDP_TOKEN}).", f"HTTPS://CDP.EXAMPLE.COM/{CDP_TOKEN}",
+    f"https://cdp.example.com/{CDP_TOKEN}?session=1", f"https://cdp.example.com//{CDP_TOKEN}",
+    f"HTTPSConnectionPool(host='cdp.example.com', port=443): Max retries exceeded with url: /{CDP_TOKEN}/json/version",
+])
+def test_a_token_in_a_cdp_url_path_is_masked_and_the_host_kept(text):
+    """Hosted CDP gateways carry their token as a path segment, and urllib3 repeats the path
+    without the host: neither may print it. The host and Chrome's own target id stay readable."""
+    out = cdp_url(text)
+    assert CDP_TOKEN not in out and "***" in out
+    assert "cdp.example.com" in out.lower() or "url: /***/json/version" in out
+    target = f"wss://cdp.example.com/{CDP_TOKEN}/devtools/browser/{CDP_TARGET}"
+    assert cdp_url(target) == f"wss://cdp.example.com/***/devtools/browser/{CDP_TARGET}"
+    assert cdp_url("wss://u:pw-secret@h.example/x?token=abc&other=1") == "wss://u:***@h.example/x?token=***&other=1"
+    assert cdp_url(None) == ""

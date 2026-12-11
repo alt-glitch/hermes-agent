@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from hermes.agent.conversation.parts import UserMessage
 from hermes.agent.review.cadence import Due
 from hermes.agent.review.texts import text
 from hermes.agent.transcript import Transcript
@@ -78,7 +79,7 @@ def run(snapshot: Sequence[Mapping[str, Any]], plan: Plan, *, surface: ToolSurfa
     *cancel* is set (a person's next turn)."""
     head = tuple(snapshot)
     rows = Transcript("")              # formats the fork's rows exactly as the parent's are sent
-    rows.append_user(plan.prompt())
+    rows.append_user(UserMessage.typed(plan.prompt()))
     context = replace(tools, cancel=cancel, state=ConversationState(), ask=None, delegate=None, mutations=None)
     spent = 0
     for _ in range(MAX_REQUESTS):

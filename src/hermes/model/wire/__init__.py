@@ -6,7 +6,7 @@
 - `responses_stream`: the Responses stream accumulator.
 - `bedrock`: Bedrock Converse (every Bedrock model but Claude, which speaks Messages there).
 - `gemini`: Gemini's native REST API (AI Studio, Vertex express).
-- `sse`, `eventstream`: the two stream framings (server-sent events, AWS event stream).
+- `eventstream`: the AWS event stream framing (server-sent events are httpx-sse's, in `model.client`).
 - `retry_repair`: `repair`, what the retry after a refused request sends (the REPAIR step).
 """
 

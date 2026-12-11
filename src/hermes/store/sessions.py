@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from hermes.core.json import JsonObject
 from hermes.store import lineage, skill_turns
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.records import ChatColumns, CompactionGuard, MessageRecord, SessionRecord, StoredSession, UsageDelta
@@ -201,7 +202,7 @@ class SessionStore:
 
 _MESSAGE_COLUMNS = ("role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning,"
                     " token_count, _compressed_summary, message_uid, reasoning_content, reasoning_details,"
-                    " api_content, display_kind")
+                    " api_content, display_kind, display_metadata")
 
 
 def _messages(conn: sqlite3.Connection, session_id: str) -> tuple[MessageRecord, ...]:
@@ -212,10 +213,19 @@ def _messages(conn: sqlite3.Connection, session_id: str) -> tuple[MessageRecord,
 
 def _message_record(row: Sequence[Any]) -> MessageRecord:
     (role, content, timestamp, calls, call_id, name, finish, reasoning, tokens, summary, uid, reasoning_content,
-     details, api_content, display_kind) = row
+     details, api_content, display_kind, metadata) = row
     return MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name, finish,
                          reasoning, uid, tokens, bool(summary), reasoning_content, _details(details), api_content,
-                         display_kind)
+                         display_kind, _metadata(metadata))
+
+
+def _metadata(raw: str | None) -> JsonObject | None:
+    """A row's `display_metadata` object; anything else (not JSON, not an object) is no metadata."""
+    try:
+        value = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def _details(raw: str | None) -> tuple[Mapping[str, Any], ...]:
@@ -273,11 +283,13 @@ def _insert_message(conn: sqlite3.Connection, session_id: str, message: MessageR
     cursor = conn.execute(
         "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
         " finish_reason, reasoning, message_uid, token_count, _compressed_summary, reasoning_content,"
-        " reasoning_details, api_content, display_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " reasoning_details, api_content, display_kind, display_metadata)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (session_id, message.role, message.content, message.tool_call_id, calls, message.tool_name,
          message.timestamp, message.finish_reason, message.reasoning, message.uid or uuid.uuid4().hex,
          message.token_count, int(message.summary), message.reasoning_content, details, message.api_content,
-         message.display_kind))
+         message.display_kind,
+         json.dumps(dict(message.display_metadata), ensure_ascii=False) if message.display_metadata else None))
     usage = usage or UsageDelta()
     conn.execute(
         "UPDATE sessions SET message_count = message_count + 1, tool_call_count = tool_call_count + ?,"

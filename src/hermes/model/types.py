@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.endpoint import Endpoint
 from hermes.core.secret import Secret  # the kernel's: never printed, logged or pickled; `reveal()` on the wire
+from hermes.core.units import Seconds, seconds
 
 if TYPE_CHECKING:
     from hermes.model.credentials import Credential
@@ -32,13 +33,16 @@ class Purpose(enum.StrEnum):
     AUXILIARY = "auxiliary"
 
 
+_CONNECT, _READ, _TOTAL = seconds(30.0), seconds(120.0), seconds(1800.0)
+
+
 @dataclass(frozen=True, slots=True)
 class Timeouts:
     """Seconds: to connect, between two bytes of a reply, and for a whole request."""
 
-    connect: float = 30.0
-    read: float = 120.0
-    total: float = 1800.0
+    connect: Seconds = _CONNECT
+    read: Seconds = _READ
+    total: Seconds = _TOTAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,13 +57,19 @@ class Route:
     reasoning: Reasoning | None        # after the provider's default for an unset setting
     quirks: Provider                   # the provider row for this model
     purpose: Purpose = Purpose.MAIN
-    task: str | None = None            # the side task (`auxiliary.<task>`), when purpose is auxiliary
+    task: str = ""                     # the side task (`auxiliary.<task>`) when purpose is auxiliary, else ""
     headers: tuple[tuple[str, str], ...] = ()
     timeouts: Timeouts = Timeouts()
     stream_usage: bool = True          # False once the endpoint refused `stream_options`
     local_runtime: bool = False        # the llama-server Hermes manages
     credential: Credential | None = field(default=None, repr=False)  # where api_key came from (pool row, login)
     client_version: str = "0.0.0"
+
+    def bearer(self) -> tuple[tuple[str, str], ...]:
+        """The key as a Bearer header. A route with no key sends no header: an empty value is not a legal
+        header (h11 under httpx refuses `Bearer ` with nothing after it)."""
+        key = self.api_key.reveal() if self.api_key else ""
+        return (("Authorization", f"Bearer {key}"),) if key else ()
 
     def without_stream_usage(self) -> Route:
         return dataclasses.replace(self, stream_usage=False)
@@ -76,7 +86,7 @@ class ChatRequest:
     session_id: str | None = None
     max_tokens: int | None = None
     temperature: float | None = None
-    timeout: float | None = None
+    timeout: Seconds | None = None
     extra_body: Mapping[str, Any] | None = None
     system_prefix: str | None = None   # the session-stable head of the system prompt (its own cache breakpoint)
     # OpenAI's structured-output object (`{"type": "json_schema", "json_schema": {...}}` or `json_object`);

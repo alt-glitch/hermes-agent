@@ -7,6 +7,7 @@ from datetime import datetime, tzinfo
 from typing import Any
 
 from hermes.core import clock, scalars
+from hermes.core.config.views import ConfigRoot, ModelSection
 from hermes.cron import jobs as _store
 from hermes.cron.jobs import Store
 from hermes.cron.tool import arguments
@@ -35,8 +36,8 @@ class Call:
         a["monitor_script"], a["monitor_url"] = _split_monitor(args)
         a["include_disabled"] = args.get("include_disabled", True)
         a["paused"] = args.get("paused", False)
-        configured = ctx.environ.get("HERMES_TIMEZONE") or ctx.config.get("timezone")
-        zone = clock.zone_or_host(configured if isinstance(configured, str) else None, environ=ctx.environ)[0]
+        configured = ctx.environ.get("HERMES_TIMEZONE") or ctx.config.view(ConfigRoot).timezone
+        zone = clock.zone_or_host(configured or None, environ=ctx.environ)[0]
         return cls(a, ctx, Store(ctx.home, lambda: datetime.now(zone)), zone)
 
     def now(self) -> datetime:
@@ -56,13 +57,13 @@ class Call:
 
     def main_pin(self) -> tuple[str | None, str | None]:
         """The main agent's `(provider, model)`, which `pinned=true` locks onto a job."""
-        section = self.ctx.config.get("model")
-        model = section.get("default") or section.get("model") if isinstance(section, dict) else section
-        model = arguments.optional_text(model) if isinstance(model, str) else None
-        provider = section.get("provider") if isinstance(section, dict) else None
+        section = self.ctx.config.view(ModelSection)
+        legacy = section.unknown.get("model")  # `model.model`, an older spelling of `model.default`
+        model = section.default or (legacy if isinstance(legacy, str) else "")
+        model = arguments.optional_text(model) if model else None
         if not model:
             return None, None
-        return (provider.strip().lower() or None if isinstance(provider, str) else None), model
+        return section.provider.strip().lower() or None, model
 
     def session_deliver(self, deliver: str | None) -> str | None:
         """A job created inside a cron run has no live origin when it fires: `origin` (or no deliver)

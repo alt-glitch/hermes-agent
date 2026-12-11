@@ -15,22 +15,68 @@ by the model and replaced, in place, by the summary; the newest rows stay verbat
 - `assembly`: saving originals and building the new rows with the summary placed.
 - `attempt`: one attempt end to end (`compact`), its `Result`.
 - `guard`: when an automatic compaction may run (`Gauge`, `Guard`).
+
+Names are imported on first use (PEP 562): the trigger reads `policy` and `guard` on every turn; the
+engine (`attempt` and what it needs) loads when a compaction runs.
 """
 
-from hermes.agent.compaction.attempt import Outcome, Place, Result, Summarize, SummaryFailed, compact
-from hermes.agent.compaction.cut_plan import Window, plan
-from hermes.agent.compaction.guard import Gauge, Guard
-from hermes.agent.compaction.media import image_cost, learn
-from hermes.agent.compaction.policy import (
-    CompactionPolicy,
-    request_tokens,
-    rough,
-    rough_rows,
-    row_price,
-    stated_window,
-    texts,
-)
-from hermes.agent.compaction.row_kinds import is_carrier
+import importlib
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes.agent.compaction.attempt import Outcome, Place, Result, Summarize, SummaryFailed, compact
+    from hermes.agent.compaction.cut_plan import Window, plan
+    from hermes.agent.compaction.guard import Gauge, Guard
+    from hermes.agent.compaction.media import image_cost, learn
+    from hermes.agent.compaction.policy import (
+        CompactionPolicy,
+        request_tokens,
+        rough,
+        rough_rows,
+        row_price,
+        stated_window,
+        texts,
+    )
+    from hermes.agent.compaction.row_kinds import is_carrier
+
+_LAZY: dict[str, tuple[str, str]] = {
+    "CompactionPolicy": ("hermes.agent.compaction.policy", "CompactionPolicy"),
+    "Gauge": ("hermes.agent.compaction.guard", "Gauge"),
+    "Guard": ("hermes.agent.compaction.guard", "Guard"),
+    "Outcome": ("hermes.agent.compaction.attempt", "Outcome"),
+    "Place": ("hermes.agent.compaction.attempt", "Place"),
+    "Result": ("hermes.agent.compaction.attempt", "Result"),
+    "Summarize": ("hermes.agent.compaction.attempt", "Summarize"),
+    "SummaryFailed": ("hermes.agent.compaction.attempt", "SummaryFailed"),
+    "Window": ("hermes.agent.compaction.cut_plan", "Window"),
+    "compact": ("hermes.agent.compaction.attempt", "compact"),
+    "image_cost": ("hermes.agent.compaction.media", "image_cost"),
+    "is_carrier": ("hermes.agent.compaction.row_kinds", "is_carrier"),
+    "learn": ("hermes.agent.compaction.media", "learn"),
+    "plan": ("hermes.agent.compaction.cut_plan", "plan"),
+    "request_tokens": ("hermes.agent.compaction.policy", "request_tokens"),
+    "rough": ("hermes.agent.compaction.policy", "rough"),
+    "rough_rows": ("hermes.agent.compaction.policy", "rough_rows"),
+    "row_price": ("hermes.agent.compaction.policy", "row_price"),
+    "stated_window": ("hermes.agent.compaction.policy", "stated_window"),
+    "texts": ("hermes.agent.compaction.policy", "texts"),
+}
+
+
+def __getattr__(name: str) -> object:
+    target = _LAZY.get(name)
+    if target is None and name in __all__:
+        return importlib.import_module(f"{__name__}.{name}")  # a declared submodule
+    if target is None:
+        raise AttributeError(f"module 'hermes.agent.compaction' has no attribute {name!r}")
+    value = getattr(importlib.import_module(target[0]), target[1])
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *__all__})
+
 
 __all__ = [
     "CompactionPolicy", "Gauge", "Guard", "Outcome", "Place", "Result", "Summarize", "SummaryFailed", "Window",

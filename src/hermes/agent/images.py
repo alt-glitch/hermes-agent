@@ -17,20 +17,25 @@ carries them only where the active model still does (`tool_message`); stored, th
 import base64
 import enum
 import hashlib
+import itertools
 import json
 import logging
-import mimetypes
 import re
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.events import EventSink, ImageNote, ImageNoted, ImagesAttached
+from hermes.agent.conversation.parts import Image, ImageText, Kept, Part, Surface, Typed, Unattached, UserMessage
+from hermes.agent.events import EventSink, ImageNoted, ImagesAttached
+from hermes.agent.events import ImageNote as Noted
+from hermes.agent.memory import without_recall
+from hermes.core import units
 from hermes.core.config.store import Config
 from hermes.core.fs import atomic_write
 from hermes.core.home import Home
+from hermes.core.json import JsonMapping
 from hermes.model import (
     ApiMode,
     AuthStore,
@@ -55,7 +60,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-Part = Mapping[str, Any]
+WirePart = Mapping[str, Any]
 DEFAULT_CAPTION = "What do you see in this image?"
 NATIVE_INPUTS = ("cache", "documents", "native-inputs")
 REPLAY_DEFAULT = 3
@@ -63,26 +68,7 @@ IMAGE_PARTS = frozenset({"image", "image_url", "input_image"})
 # What every major vision provider decodes; anything else is converted to PNG first, or a provider
 # refuses the request (and every later one that replays the image).
 ACCEPTED = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
-_BRANDS = {**dict.fromkeys((b"avif", b"avis"), "image/avif"),
-           **dict.fromkeys((b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"heim", b"heis"), "image/heic")}
-_MAGIC: tuple[tuple[tuple[tuple[int, bytes], ...], str], ...] = (
-    (((0, b"\x89PNG\r\n\x1a\n"),), "image/png"), (((0, b"\xff\xd8\xff"),), "image/jpeg"),
-    (((0, b"GIF87a"),), "image/gif"), (((0, b"GIF89a"),), "image/gif"),
-    (((0, b"RIFF"), (8, b"WEBP")), "image/webp"), (((0, b"BM"),), "image/bmp"),
-    *((((4, b"ftyp"), (8, brand)), mime) for brand, mime in _BRANDS.items()),
-    (((0, b"II*\x00"),), "image/tiff"), (((0, b"MM\x00*"),), "image/tiff"),
-    (((0, b"\x00\x00\x01\x00"),), "image/x-icon"),
-)
-_SUFFIXES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
-             ".webp": "image/webp", ".bmp": "image/bmp"}
-_HINT = re.compile(r"^\[Image attached(?P<local> at)?: (?P<ref>.+)\]$")
-_MARKER = re.compile(r"^\[screenshot(?: detail=(?P<detail>low|high|auto))?\]$")
 _QUOTE = re.compile(r"""[\s()\[\]{}<>"'`]""")
-_MEMORY = (re.compile(r'<hermes-notice kind="memory-recall"[^>\n]*>\n[\s\S]*?\n</hermes-notice>'),
-           re.compile(r"<\s*memory-context\s*>[\s\S]*?</\s*memory-context\s*>", re.I),
-           re.compile(r"\[System note:\s*The following is recalled memory context,\s*NOT new user input\.\s*Treat as "
-                      r"(?:informational background data|authoritative reference data[^\]]*)\.\]\s*", re.I),
-           re.compile(r"</?\s*memory-context\s*>", re.I))
 
 # The side call's request and the notes around its answer, in `main`'s words per surface.
 CLI_PROMPT = ("Describe everything visible in this image in thorough detail. Include any text, code, data, "
@@ -111,31 +97,12 @@ class Mode(enum.StrEnum):
     TEXT = "text"
 
 
-class Surface(enum.Enum):
-    CLI = "cli"                        # the REPL and `hermes chat -q`: described up front, its own words
-    APP = "app"                        # terminal UI and desktop: paths only, the model looks itself
-    CHAT = "chat"                      # a messaging platform: described up front, the gateway's words
-
-    @classmethod
-    def of(cls, platform: str) -> Surface:
-        return cls.CLI if platform == "cli" else cls.APP if platform in ("tui", "desktop") else cls.CHAT
-
-
-@dataclass(frozen=True, slots=True)
-class UserMessage:
-    """The turn's user row: *content* is what the model is sent (text or parts), *shown* what the store
-    and every client show when that differs (None: the same text)."""
-
-    content: str | tuple[Part, ...]
-    shown: str | None = None
-
-
 def decide(config: Mapping[str, Any], route: Route, requested: str = "") -> Mode:
     """`agent.image_input_mode` for this route (`hermes.tools.media.vision.routing.image_mode`)."""
     return Mode(image_mode(config, route.provider, route.model, requested))
 
 
-def tool_pictures(config: Mapping[str, object], route: Route, requested: str = "") -> bool:
+def tool_pictures(config: JsonMapping, route: Route, requested: str = "") -> bool:
     """Whether a tool hands this route the pictures it captures (`ToolContext.pictures`); the one gate the
     surface build also asks (`hermes.tools.media.vision.routing.pictures_in_results`)."""
     return pictures_in_results(config, route.provider, route.model, requested)
@@ -155,32 +122,44 @@ def tool_message(outcome: ToolOutcome, tool: str, *, sees: bool, takes_parts: bo
     return replace(outcome, parts=(), content=blind)
 
 
-def sniff(raw: bytes) -> str | None:
-    """The image type its first bytes name (a platform's label can lie), else None."""
-    for conditions, mime in _MAGIC:
-        if raw and all(raw[at:at + len(sig)] == sig for at, sig in conditions):
-            return mime
-    head = raw[:512].lstrip().lower()
-    return "image/svg+xml" if head.startswith((b"<?xml", b"<svg")) and b"<svg" in head else None
+def inspect(raw: bytes) -> str | None:
+    """The picture's media type, as Pillow's decoder reads it from the bytes (never a file name or a
+    platform's label); None when Pillow cannot read it as an image (or is not installed)."""
+    try:
+        from PIL import Image, UnidentifiedImageError
+    except ImportError:
+        return None
+    try:
+        with Image.open(BytesIO(raw)) as image:
+            kind = image.format
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
+        return None
+    return Image.MIME.get(kind) if kind else None
 
 
 def data_url(path: Path) -> str | None:
-    """*path* as a `data:` URL at full size (a provider's refusal is answered by shrinking, not ahead
-    of it), converted to PNG when its type is not one every provider takes; None when unreadable."""
+    loaded = load(path)
+    return loaded[1] if loaded is not None else None
+
+
+def load(path: Path) -> tuple[str, str] | None:
+    """(media type, `data:` URL) of *path* at full size (a provider's refusal is answered by shrinking,
+    not ahead of it), converted to PNG when its type is not one every provider takes; None when
+    unreadable."""
     try:
         raw = path.read_bytes()
     except OSError as error:
         logger.warning("cannot read the attached image %s: %s", path, error)
         return None
-    mime = sniff(raw) or mimetypes.guess_type(str(path))[0]
-    if not mime or not mime.startswith("image/"):
-        mime = _SUFFIXES.get(path.suffix.lower(), "image/jpeg")
+    if (mime := inspect(raw)) is None:
+        logger.warning("the attached file %s is not an image this build can read", path)
+        return None
     if mime not in ACCEPTED:
         if (converted := _to_png(raw)) is None:
             logger.warning("the attached image %s is %s and could not be converted to PNG", path, mime)
             return None
         raw, mime = converted, "image/png"
-    return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+    return mime, f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 
 def _to_png(raw: bytes) -> bytes | None:
@@ -199,35 +178,26 @@ def _to_png(raw: bytes) -> bytes | None:
         return None
 
 
-def native_parts(text: str, paths: Sequence[Path]) -> tuple[tuple[Part, ...], tuple[Path, ...], tuple[Path, ...]]:
-    """(parts, attached, skipped): one text part (the caption or a neutral question, then one
-    `[Image attached at: <path>]` line per image) and one `image_url` part per readable image."""
-    attached: list[tuple[Path, str]] = []
-    skipped: list[Path] = []
+def pictures(paths: Sequence[Path]) -> tuple[tuple[Image | None, ...], tuple[Path, ...], tuple[Path, ...]]:
+    """(one `Image` or None per path, attached, skipped): each readable picture with its media type."""
+    out: list[Image | None] = []
     for path in paths:
-        url = data_url(path) if path.is_file() else None
-        if url is None:
-            skipped.append(path)
-        else:
-            attached.append((path, url))
-    caption = text.strip()
-    if not attached:
-        return (({"type": "text", "text": caption},) if caption else ()), (), tuple(skipped)
-    hints = "\n".join(f"[Image attached at: {path}]" for path, _ in attached)
-    parts: list[Part] = [{"type": "text", "text": f"{caption or DEFAULT_CAPTION}\n\n{hints}"}]
-    parts += [{"type": "image_url", "image_url": {"url": url}} for _, url in attached]
-    return tuple(parts), tuple(path for path, _ in attached), tuple(skipped)
+        loaded = load(path) if path.is_file() else None
+        out.append(Image(Kept(path, loaded[0]), loaded[1]) if loaded is not None else None)
+    attached = tuple(p for p, i in zip(paths, out, strict=True) if i is not None)
+    skipped = tuple(p for p, i in zip(paths, out, strict=True) if i is None)
+    return tuple(out), attached, skipped
 
 
-def attached(content: object) -> tuple[str, ...]:
-    """Where the pictures a user message carries natively live, as its text names them."""
-    if not isinstance(content, list | tuple) or not any(
-            isinstance(p, Mapping) and p.get("type") == "image_url" for p in content):
-        return ()
-    lines = "\n".join(str(p.get("text") or "") for p in content
-                      if isinstance(p, Mapping) and p.get("type") == "text").splitlines()
-    refs = (m.group("ref").strip() for line in lines if (m := _HINT.match(line.rstrip())))
-    return tuple(ref for ref in refs if ref)
+def native_parts(text: str, paths: Sequence[Path]) -> tuple[tuple[WirePart, ...], tuple[Path, ...], tuple[Path, ...]]:
+    """(wire parts, attached, skipped) of *text* with *paths* sent as pictures (`wire.sent`)."""
+    from hermes.agent.conversation import wire
+
+    images, attached, skipped = pictures(paths)
+    message = UserMessage((Typed(text), *(i for i in images if i is not None)))
+    sent = wire.sent(message)
+    return (tuple(sent) if isinstance(sent, list) else (({"type": "text", "text": sent},) if sent.strip() else ()),
+            attached, skipped)
 
 
 def durable(content: object) -> Any:
@@ -241,7 +211,7 @@ def durable(content: object) -> Any:
     return "\n".join(lines) if lines else None
 
 
-def _marker(part: Part) -> str:
+def _marker(part: WirePart) -> str:
     url = part.get("image_url")
     detail = part.get("detail") or (url.get("detail") if isinstance(url, Mapping) else None)
     return f"[screenshot detail={detail}]" if detail in ("low", "high", "auto") else "[screenshot]"
@@ -294,47 +264,45 @@ class Images:
         if route.model:
             self._refused.add((route.provider, route.model))
 
-    def message(self, text: str, paths: Sequence[Path], emit: EventSink, cancel: Cancel) -> UserMessage:
-        """The user row for *text* with *paths* attached, as `main` builds it on this surface."""
+    def message(self, base: UserMessage, paths: Sequence[Path], emit: EventSink, cancel: Cancel) -> UserMessage:
+        """*base* with *paths* attached, as `main` builds the row on this surface: pictures after the
+        words (NATIVE), or notes about them ahead of the words (TEXT)."""
         mode = self.mode()
         if mode is Mode.NATIVE or self.surface is not Surface.CLI:
             paths = [retain(self._setup.home, path) or path for path in paths]
         if mode is Mode.NATIVE:
-            parts, attached, skipped = native_parts(text, paths)
+            images, attached, skipped = pictures(paths)
             emit(ImagesAttached(attached, skipped))
             if attached:
-                if self.surface is Surface.APP:  # the store shows the desktop's references, not the hints
-                    shown = durable([{"type": "text", "text": _with_references(text, paths)}, *parts[1:]])
-                else:
-                    shown = durable(parts)
-                return UserMessage(parts, shown)
+                if self.surface is not Surface.APP:
+                    return base.plus(*(i for i in images if i is not None))
+                # the store shows the desktop's references (every file still there), not the hints
+                return base.plus(*(replace(i, shown_as=reference(p)) if i is not None else Unattached(reference(p))
+                                   for p, i in zip(paths, images, strict=True) if i is not None or p.exists()))
         if self.surface is Surface.APP:
-            return _referenced(text, paths, emit)
-        return self._described(text, paths, emit, cancel)
+            return _referenced(base, paths, emit)
+        return self._described(base, paths, emit, cancel)
 
-    def _described(self, text: str, paths: Sequence[Path], emit: EventSink, cancel: Cancel) -> UserMessage:
+    def _described(self, base: UserMessage, paths: Sequence[Path], emit: EventSink, cancel: Cancel) -> UserMessage:
         chat = self.surface is Surface.CHAT
-        notes: list[str] = []
+        lines = set(base.words.splitlines())
+        notes: list[Part] = []
         for path in paths:
             if not chat and not path.exists():
                 continue
-            emit(ImageNoted(path, ImageNote.DESCRIBING))
+            emit(ImageNoted(path, Noted.DESCRIBING))
             seen = self.describe(path, CHAT_PROMPT if chat else CLI_PROMPT, cancel)
             if seen is not None and chat:
-                seen = _without_memory(seen)
+                seen = without_recall(seen)
             template = (CHAT_SEEN if chat else CLI_SEEN) if seen is not None else (CHAT_UNSEEN if chat else CLI_UNSEEN)
-            notes.append(template.format(text=seen, path=path))
-            emit(ImageNoted(path, ImageNote.DESCRIBED if seen is not None else ImageNote.UNSEEN))
-        prefix = "\n\n".join(notes)
-        if not chat:
-            return UserMessage(f"{prefix}\n\n{text}" if prefix and text else prefix or text or DEFAULT_CAPTION)
-        if not prefix:
-            return UserMessage(text)
-        content = f"{prefix}\n\n{text}" if text else prefix
-        refs = "\n".join(dict.fromkeys(r for r in (reference(p) for p in paths if p.exists())
-                                       if r not in set(text.splitlines())))
-        shown = (f"{text}\n{refs}" if text else refs) if refs else (text or content)
-        return UserMessage(content, shown if shown != content else None)
+            ref = reference(path) if chat and path.exists() else None
+            ref = ref if ref is not None and ref not in lines and all(
+                not isinstance(n, ImageText) or n.shown_as != ref for n in notes) else None
+            notes.append(ImageText(path, template.format(text=seen, path=path), ref, on_row=not chat))
+            emit(ImageNoted(path, Noted.DESCRIBED if seen is not None else Noted.UNSEEN))
+        if not notes and not chat and not base.words:
+            return base.plus(Typed(DEFAULT_CAPTION))
+        return UserMessage((*notes, *base.parts))
 
     def describe(self, path: Path, prompt: str, cancel: Cancel | None = None) -> str | None:
         """What the `vision` side model sees in *path* (asked once more when it answers nothing); None
@@ -347,7 +315,7 @@ class Images:
         request = ChatRequest(({"role": "user", "content": [{"type": "text", "text": prompt},
                                                             {"type": "image_url", "image_url": {"url": url}}]},),
                               (), temperature=_number(section.get("temperature"), 0.1),
-                              timeout=_number(section.get("timeout"), 120.0))
+                              timeout=units.seconds(_number(section.get("timeout"), 120.0)))
         try:
             route = resolve(auxiliary_request(self._setup.config.data, "vision", self._main_request()),
                             self._setup.environ, auth=AuthStore.at(self._setup.home.path).read(),
@@ -367,37 +335,26 @@ class Images:
 
         return _route_request(self._setup.config, self._setup.options)
 
-    def replay(self, messages: tuple[Part, ...]) -> tuple[Part, ...]:
+    def replay(self, messages: tuple[WirePart, ...], typed: Sequence[UserMessage | None]) -> tuple[WirePart, ...]:
         """The request's messages with the newest stored pictures sent again (only on a turn whose
-        model takes pictures; `vision.replay_recent_images`, default 3, 0 off)."""
-        if not any(m.get("role") == "user" and isinstance(m.get("content"), str) and "[screenshot" in m["content"]
-                   for m in messages):
+        model takes pictures; `vision.replay_recent_images`, default 3, 0 off). *typed*: each
+        message's typed form (None where it has none)."""
+        if not any(m is not None and m.images and all(i.data is None for i in m.images) for m in typed):
             return messages
         keep = replay_window(self._setup.config)
         if keep <= 0 or self.mode() is not Mode.NATIVE:
             return messages
-        return replay(messages, keep, native_root(self._setup.home).resolve())
+        return replay(messages, typed, keep, native_root(self._setup.home).resolve())
 
 
-def _with_references(text: str, paths: Sequence[Path]) -> str:
-    refs = "\n".join(reference(p) for p in paths if p.exists())
-    return (f"{text}\n{refs}" if text else refs) if refs else text
-
-
-def _referenced(text: str, paths: Sequence[Path], emit: EventSink) -> UserMessage:
+def _referenced(base: UserMessage, paths: Sequence[Path], emit: EventSink) -> UserMessage:
     present = [path for path in paths if path.exists()]
     for path in present:
-        emit(ImageNoted(path, ImageNote.REFERENCED))
-    prefix = "\n\n".join(APP_REF.format(name=path.name, path=path) for path in present)
-    content = (f"{prefix}\n\n{text}" if text else prefix) if prefix else text or DEFAULT_CAPTION
-    shown = _with_references(text, present)
-    return UserMessage(content, shown if shown != content else None)
-
-
-def _without_memory(text: str) -> str:
-    for pattern in _MEMORY:
-        text = pattern.sub("", text)
-    return text
+        emit(ImageNoted(path, Noted.REFERENCED))
+    if not present and not base.words:
+        return base.plus(Typed(DEFAULT_CAPTION))
+    notes = (ImageText(p, APP_REF.format(name=p.name, path=p), reference(p), on_row=False) for p in present)
+    return UserMessage((*notes, *base.parts))
 
 
 def _number(raw: object, default: float) -> float:
@@ -444,63 +401,35 @@ def frontier(total: int, keep: int) -> int:
     return (total - keep) // keep * keep if total > keep else 0
 
 
-def replay(messages: tuple[Part, ...], keep: int, root: Path) -> tuple[Part, ...]:
-    """Each stored user row whose `[screenshot]` lines pair one to one with its `[Image attached at:]`
-    hints gets its kept pictures back (at or past the frontier; a changed or missing file stays text).
-    *root* is the resolved `native-inputs` directory."""
+def replay(messages: tuple[WirePart, ...], typed: Sequence[UserMessage | None], keep: int,
+           root: Path) -> tuple[WirePart, ...]:
+    """Each stored user row holding pictures (read back from the store: `Image` parts without a URL)
+    gets its kept pictures back (at or past the frontier; a changed or missing file stays text), as
+    `wire.sent` lays the row out. *root* is the resolved `native-inputs` directory."""
+    from hermes.agent.conversation import wire
+
     slots, rows = 0, []
     for index, message in enumerate(messages):
-        content = message.get("content")
         if message.get("role") != "user":
             continue
+        content, kept = message.get("content"), typed[index] if index < len(typed) else None
         if isinstance(content, list | tuple):
             slots += sum(1 for p in content if isinstance(p, Mapping) and p.get("type") in IMAGE_PARTS)
-        elif isinstance(content, str) and (pieces := _pieces(content)) is not None:
-            rows.append((index, pieces, slots))
-            slots += sum(1 for kind, _ in pieces if kind == "image")
+        elif kept is not None and kept.images and all(i.data is None for i in kept.images):
+            rows.append((index, kept, slots))
+            slots += len(kept.images)
     start = frontier(slots, keep)
     out = list(messages)
-    for index, pieces, slot in rows:
-        parts, sent = _rebuilt(pieces, slot, start, root)
-        if sent:
-            out[index] = {**messages[index], "content": parts}
+    for index, kept, slot in rows:
+        counter = itertools.count(slot)
+
+        def fetch(image: Image, counter: Iterator[int] = counter) -> str | None:
+            return _kept(image.named, root) if next(counter) >= start else None
+
+        if isinstance(sent := wire.sent(kept, fetch), list):
+            out[index] = {**messages[index], "content": sent}
     return tuple(out)
 
-
-def _rebuilt(pieces: list[tuple[str, Any]], slot: int, start: int, root: Path) -> tuple[list[Part], int]:
-    parts: list[Part] = []
-    sent = 0
-    for kind, value in pieces:
-        if kind == "text":
-            parts.append({"type": "text", "text": value})
-            continue
-        ref, detail, line = value
-        url = _kept(ref, root) if slot >= start else None
-        slot += 1
-        if url is None:
-            parts.append({"type": "text", "text": line})
-            continue
-        parts.append({"type": "image_url", "image_url": {"url": url, **({"detail": detail} if detail else {})}})
-        sent += 1
-    return parts, sent
-
-
-def _pieces(content: str) -> list[tuple[str, Any]] | None:
-    lines = content.split("\n")
-    markers = [(i, m.group("detail")) for i, line in enumerate(lines) if (m := _MARKER.match(line))]
-    hints = [m for line in lines if (m := _HINT.match(line))]
-    if not markers or len(hints) != len(markers):
-        return None
-    pieces: list[tuple[str, Any]] = []
-    start = 0
-    for (i, detail), hint in zip(markers, hints, strict=True):
-        if i > start:
-            pieces.append(("text", "\n".join(lines[start:i])))
-        pieces.append(("image", (hint.group("ref") if hint.group("local") else "", detail, lines[i])))
-        start = i + 1
-    if start < len(lines):
-        pieces.append(("text", "\n".join(lines[start:])))
-    return pieces
 
 
 def _kept(ref: str, root: Path) -> str | None:

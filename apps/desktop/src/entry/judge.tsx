@@ -27,10 +27,19 @@ const judge = (window as unknown as JudgeGlobal).__HERMES_JUDGE__
 const root = document.getElementById('root')
 if (judge !== undefined && root !== null) {
   const backend = FakeBackend.fromScenario(judge.scenario, clock)
+  // A page the judge opens on main's id for a chat created earlier in the scenario (main's server
+  // minted `s-new-1`; the rewrite's client minted its own) shows that chat.
+  const opened = /^#\/([^/?]+)/.exec(window.location.hash)?.[1]
+  if (opened !== undefined) {
+    const session = decodeURIComponent(opened)
+    const real = backend.resolve(session)
+    if (real !== session)
+      window.location.hash = window.location.hash.replace(opened, encodeURIComponent(real))
+  }
   const home = judge.scenario.seed.profiles[0]?.name ?? 'default'
   judge.push = event => backend.push(event)
   void mount(root, {
-    bridge: fakeBridge(judge.settings, home),
+    bridge: fakeBridge(judge.settings, home, judge.scenario.seed.cwd),
     kv: memoryKeyValue(),
     location: hashLocation(window),
     clock,

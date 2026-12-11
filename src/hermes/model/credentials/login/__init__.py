@@ -8,6 +8,7 @@
 - `qwen`: the Qwen CLI's login file (adopted; Qwen's sign-in is discontinued).
 - `minimax`: MiniMax user code with PKCE.
 - `openrouter`: PKCE that yields an API key.
+- `free_tier`: the anonymous Nous identity (`main`'s free tier) and `hermes auth upgrade`.
 """
 
 from hermes.model.credentials.login.flow import Cancelled, Console, LoginFailed, transport
@@ -15,4 +16,4 @@ from hermes.model.credentials.login.flow import Cancelled, Console, LoginFailed,
 __all__ = ["Cancelled", "Console", "LoginFailed", "transport"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["anthropic", "codex", "minimax", "nous", "openrouter", "qwen", "xai"]
+__all__ += ["anthropic", "codex", "free_tier", "minimax", "nous", "openrouter", "qwen", "xai"]

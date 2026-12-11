@@ -9,12 +9,12 @@ import importlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, assert_never
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from hermes.core.background import Process
     from hermes.core.config.store import Config
     from hermes.core.home import Home
-    from hermes.core.json import JsonObject
     from hermes.model import Cancel
     from hermes.tools.knowledge.skills.plugin_skills import PluginSkill
     from hermes.tools.mcp.hub import Hub
@@ -164,27 +164,14 @@ class ImagePart:
 Part = TextPart | ImagePart
 
 
-def wire_part(part: Part) -> JsonObject:
-    """A part as `main` puts it in a tool message (`{"type": "text", ...}` or `{"type": "image_url", ...}`);
-    the model layer turns that into each provider's own shape."""
-    match part:
-        case TextPart(text=text):
-            return {"type": "text", "text": text}
-        case ImagePart(url=url, detail=None):
-            return {"type": "image_url", "image_url": {"url": url}}
-        case ImagePart(url=url, detail=detail):
-            return {"type": "image_url", "image_url": {"url": url, "detail": detail}}
-        case _:
-            assert_never(part)
-
-
 @dataclass(frozen=True, slots=True)
 class ToolOutcome:
     """The one result a call gets: the text the model sees, and how it was produced.
 
     *parts*, when a tool captured a picture (a screenshot, the vision tool's image, an image an MCP server
     returned): the result as text and picture parts, which the conversation sends instead of *content* on a
-    route that takes images in a tool result (`wire_part` is their shape on the wire). *content* stays the
+    route that takes images in a tool result (`hermes.agent.conversation.wire.tool_sent` is the one place they
+    become a provider's content). *content* stays the
     text every text-only reader and route uses (`main`'s `text_summary`). Only a tool told it may
     (`ToolContext.pictures`) returns parts."""
 
@@ -220,6 +207,9 @@ class ConversationState:
     extra: dict[str, Any] = field(default_factory=dict)
     approvals: ApprovalState = field(default_factory=ApprovalState)
     closers: list[Callable[[], None]] = field(default_factory=list)
+    observe_process: Callable[[Process], None] | None = None
+    """Told each background process's value when it starts, when it ends and at each watch match: the host that
+    shows the conversation (the rpc server) sets it; None: nobody is watching."""
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)

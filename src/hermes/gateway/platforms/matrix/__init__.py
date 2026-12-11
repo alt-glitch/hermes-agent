@@ -1,4 +1,4 @@
-"""Matrix: the client-server API's `/sync` long poll in, room events out, over HTTPS JSON.
+"""Matrix: the client-server API's `/sync` long poll in, room events out, through mautrix (`api`), as `main`.
 
 Users configure `MATRIX_HOMESERVER` and either `MATRIX_ACCESS_TOKEN` (its user and device come
 from `whoami`) or `MATRIX_USER_ID` + `MATRIX_PASSWORD` (logged in once per process as device
@@ -20,7 +20,7 @@ the bot (the gateway's own access rule); a direct invite is recorded in `m.direc
 is a DM (at most two members) or a group; a thread is its root event, real or opened on the
 message itself.
 
-Out: `PUT /rooms/{room}/send` with a fresh transaction id; a write whose answer was lost is
+Out: `PUT /rooms/{room}/send` with a fresh transaction id (mautrix's); a write whose answer was lost is
 settled by sending it again with the same id, which the homeserver answers with the event it
 already made (`resolve`). Text is `message_html.content` (Markdown body, HTML `formatted_body`, mentions),
 15,000 characters per message (`main` counted UTF-8 bytes; see the report). Edits are
@@ -34,15 +34,14 @@ import contextlib
 import logging
 import mimetypes
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.core.secret import Secret
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, write
+from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.platforms.matrix import message_html, outbound
-from hermes.gateway.platforms.matrix.api import CLIENT, Api, Refusal, q, txn
+from hermes.gateway.platforms.matrix.api import Api, Refusal, write
 from hermes.gateway.platforms.matrix.inbound import Reader
 from hermes.gateway.platforms.matrix.options import Options
 from hermes.gateway.platforms.matrix.rooms import Cursor, Rooms, SyncToken, Threads, store_dir
@@ -120,22 +119,22 @@ class MatrixAdapter:
             log.warning("Matrix: E2EE is optional but not available in this version; continuing without "
                         "encrypted-room support")
         self._closed.clear()
-        if not self.api.token:
+        if self.api.token is None:
             await self._login()
-        reply = await self._ask("GET", f"{CLIENT}/account/whoami")
-        if not reply.ok:
-            refusal = Refusal.of(reply)
+        try:
+            me = await self.api.whoami() or self.options.user_id
+        except Refusal as refusal:
             if refusal.dead_token:
                 raise Fatal(f"Matrix rejected the credentials (check MATRIX_ACCESS_TOKEN and MATRIX_HOMESERVER): "
-                            f"{refusal}")
-            raise ConnectionError(f"Matrix whoami failed: {refusal}")
-        me = str((reply.json() or {}).get("user_id") or self.options.user_id)
+                            f"{refusal}") from None
+            raise ConnectionError(f"Matrix whoami failed: {refusal}") from None
+        except (NotSent, Lost) as error:
+            raise ConnectionError(f"Matrix homeserver unreachable: {error}") from None
         if not me:
             raise Fatal("Matrix did not say which user the access token belongs to; set MATRIX_USER_ID")
         self.me = self.reader.me = me
-        versions = await self._ask("GET", "/_matrix/client/versions")
-        listed = (versions.json() or {}).get("versions") if versions.ok else None
-        self.authenticated_media = isinstance(listed, list) and _supports(listed, (1, 11))
+        self.api.identify(me)
+        self.authenticated_media = await self.api.authenticated_media()
         self.cursor = SyncToken(self.store / "sync_token.json", me)
         return Identity(me, me)
 
@@ -145,32 +144,22 @@ class MatrixAdapter:
             return
         if not (self.options.user_id and self.options.password):
             raise Fatal("Matrix needs MATRIX_ACCESS_TOKEN, or MATRIX_USER_ID and MATRIX_PASSWORD")
-        body: dict[str, Any] = {"type": "m.login.password", "password": self.options.password.reveal(),
-                                "identifier": {"type": "m.id.user", "user": self.options.user_id},
-                                "initial_device_display_name": "Hermes Agent"}
-        if self.options.device_id:
-            body["device_id"] = self.options.device_id
-        reply = await self._ask("POST", f"{CLIENT}/login", body)
-        token = (reply.json() or {}).get("access_token") if reply.ok else None
-        if not token:
-            refusal = Refusal.of(reply)
-            if refusal.status in (400, 401, 403):
-                raise Fatal(f"Matrix login failed for {self.options.user_id}: {refusal}")
-            raise ConnectionError(f"Matrix login failed: {refusal}")
-        self.api.auth(Secret(str(token)))
-        log.info("Matrix: logged in as %s", self.options.user_id)
-
-    async def _ask(self, method: str, path: str, body: Any = None, **more: Any) -> Reply:
-        """A request whose failure to answer is a lost connection (the supervisor reconnects)."""
         try:
-            return await self.api.call(method, path, body, **more)
+            token = await self.api.login(self.options.user_id, self.options.password, self.options.device_id or None)
+        except Refusal as refusal:
+            if refusal.status in (400, 401, 403):
+                raise Fatal(f"Matrix login failed for {self.options.user_id}: {refusal}") from None
+            raise ConnectionError(f"Matrix login failed: {refusal}") from None
         except (NotSent, Lost) as error:
             raise ConnectionError(f"Matrix homeserver unreachable: {error}") from None
+        self.api.auth(token)
+        log.info("Matrix: logged in as %s", self.options.user_id)
 
     async def close(self) -> None:
         self._closed.set()
         for task in list(self._tasks):
             task.cancel()
+        await self.api.close()
 
     # --- in ----------------------------------------------------------------------------------------
 
@@ -185,7 +174,7 @@ class MatrixAdapter:
                 self._report_skipped("initial sync")
                 continue
             try:
-                data = await self._poll({"since": self.since, "timeout": str(POLL_MS)})
+                data = await self._poll(self.since)
             except _CursorRejected as error:
                 log.warning("Matrix: the homeserver forgot the sync position (%s); starting a fresh sync", error)
                 self.since = None
@@ -197,30 +186,35 @@ class MatrixAdapter:
             if self.options.catch_up and self.cursor is not None:
                 await self.cursor.save(self.since)
 
-    async def _poll(self, query: dict[str, str], timeout: float = POLL_MS / 1000 + 15) -> dict[str, Any] | None:
+    async def _poll(self, since: str | None, *, full_state: bool = False, wait_ms: int = POLL_MS,
+                    timeout: float = POLL_MS / 1000 + 15) -> dict[str, Any] | None:
         """One `/sync`; None once closed. A rate limit is waited out here; a lost connection or a
         server error raises (the supervisor reconnects); a dead token is `Fatal`."""
         while True:
-            poll = asyncio.ensure_future(self._ask("GET", f"{CLIENT}/sync", query=query, timeout=timeout))
+            poll = asyncio.ensure_future(self.api.sync(since=since, full_state=full_state, wait_ms=wait_ms,
+                                                       timeout=timeout))
             closed = asyncio.ensure_future(self._closed.wait())
             done, _ = await asyncio.wait({poll, closed}, return_when=asyncio.FIRST_COMPLETED)
             if closed in done:
                 poll.cancel()
                 return None
             closed.cancel()
-            reply = poll.result()
-            data = reply.json() if reply.ok else None
+            try:
+                data = poll.result()
+            except Refusal as refusal:
+                if refusal.dead_token:
+                    raise Fatal(f"Matrix stopped accepting the access token: {refusal}") from None
+                if refusal.limited:
+                    await asyncio.sleep(refusal.wait.seconds if refusal.wait else 5.0)
+                    continue
+                if refusal.errcode == "M_UNKNOWN_POS" or (400 <= refusal.status < 500 and since is not None):
+                    raise _CursorRejected(str(refusal)) from None
+                raise ConnectionError(f"Matrix sync failed: {refusal}") from None
+            except (NotSent, Lost) as error:
+                raise ConnectionError(f"Matrix homeserver unreachable: {error}") from None
             if isinstance(data, dict):
                 return data
-            refusal = Refusal.of(reply)
-            if refusal.dead_token:
-                raise Fatal(f"Matrix stopped accepting the access token: {refusal}")
-            if refusal.limited:
-                await asyncio.sleep(refusal.wait.seconds if refusal.wait else 5.0)
-                continue
-            if refusal.errcode == "M_UNKNOWN_POS" or (400 <= refusal.status < 500 and "since" in query):
-                raise _CursorRejected(str(refusal))
-            raise ConnectionError(f"Matrix sync failed: {refusal}")
+            raise ConnectionError("Matrix sync answered with something that is not a sync response")
 
     async def _first_sync(self) -> dict[str, Any] | None:
         """The start of a process: from the saved cursor when catch-up is on, else a full sync."""
@@ -233,13 +227,12 @@ class MatrixAdapter:
             if data is not None:
                 self.reader.exempt = catch_up(data, self.reader.started, self.options.catch_up, cursor, self.me)
                 return data
-        return await self._poll({"full_state": "true", "timeout": "10000"}, timeout=40.0)
+        return await self._poll(None, full_state=True, wait_ms=10_000, timeout=40.0)
 
     async def _resume(self, cursor: Cursor) -> dict[str, Any] | None:
         for attempt in range(len(_RETRIES) + 1):
             try:
-                return await self._poll({"since": cursor.token, "full_state": "true", "timeout": "10000"},
-                                        timeout=40.0)
+                return await self._poll(cursor.token, full_state=True, wait_ms=10_000, timeout=40.0)
             except _CursorRejected:
                 log.warning("Matrix: saved catch-up cursor rejected; falling back to initial sync")
                 return None
@@ -281,15 +274,11 @@ class MatrixAdapter:
             if inbound.chat.thread_id:
                 await self.reader.threads.mark(inbound.chat.thread_id)
             await sink(inbound)
-            self._background(self._quiet("POST", f"{CLIENT}/rooms/{q(room_id)}/read_markers",
-                                         {"m.fully_read": read, "m.read": read}))
+            self._background(self._quiet(self.api.read(room_id, read), "read markers"))
 
     async def _members(self, room_id: str) -> None:
-        with contextlib.suppress(NotSent, Lost):
-            reply = await self.api.call("GET", f"{CLIENT}/rooms/{q(room_id)}/joined_members")
-            joined = (reply.json() or {}).get("joined") if reply.ok else None
-            if isinstance(joined, dict):
-                self.rooms.learn_members(room_id, joined)
+        with contextlib.suppress(Refusal, NotSent, Lost):
+            self.rooms.learn_members(room_id, await self.api.joined_members(room_id))
 
     def _pressed(self, room_id: str, event: dict[str, Any]) -> Inbound | None:
         """A reaction on one of the bot's choice messages, as the press of that choice."""
@@ -353,33 +342,28 @@ class MatrixAdapter:
 
     async def _join(self, room_id: str, direct_with: str | None) -> None:
         try:
-            reply = await asyncio.wait_for(self.api.call("POST", f"{CLIENT}/join/{q(room_id)}", {}), timeout=45.0)
-            if not reply.ok:
-                refusal = Refusal.of(reply)
-                log.warning("Matrix: error joining %s: %s", room_id, refusal)
-                if "no servers" in refusal.error.lower() or "room not found" in refusal.error.lower():
-                    await self._quiet("POST", f"{CLIENT}/rooms/{q(room_id)}/leave", {})
-                    log.info("Matrix: declined dead invite to %s", room_id)
-                return
+            await self.api.join(room_id)
             log.info("Matrix: joined %s", room_id)
             if direct_with:
                 await self._record_direct(room_id, direct_with)
-        except (NotSent, Lost, TimeoutError) as error:
+        except Refusal as refusal:
+            log.warning("Matrix: error joining %s: %s", room_id, refusal)
+            if "no servers" in refusal.error.lower() or "room not found" in refusal.error.lower():
+                await self._quiet(self.api.leave(room_id), "leave")
+                log.info("Matrix: declined dead invite to %s", room_id)
+        except (NotSent, Lost) as error:
             log.warning("Matrix: could not join %s: %s", room_id, error)
         finally:
             self._joining.discard(room_id)
 
     async def _record_direct(self, room_id: str, user: str) -> None:
-        path = f"{CLIENT}/user/{q(self.me)}/account_data/m.direct"
-        with contextlib.suppress(NotSent, Lost):
-            reply = await self.api.call("GET", path)
-            current = reply.json() if reply.ok else None
-            direct: dict[str, Any] = current if isinstance(current, dict) else {}
+        with contextlib.suppress(Refusal, NotSent, Lost):
+            direct = await self.api.direct()
             listed = direct.get(user)
             rooms: list[Any] = listed if isinstance(listed, list) else []
             if room_id not in rooms:
                 direct[user] = [*rooms, room_id]
-                await self.api.call("PUT", path, direct)
+                await self.api.set_direct(direct)
             self.rooms.direct = self.rooms.direct | {room_id}
 
     # --- out ---------------------------------------------------------------------------------------
@@ -397,7 +381,7 @@ class MatrixAdapter:
         outbound.relate(content, out.target.reply_to, chat.thread_id)
         result = await self._put(chat.chat_id, "m.room.message", content, out.key)
         if result.outcome.value == "ok" and result.message_id:
-            await self._quiet("PUT", f"{CLIENT}/rooms/{q(chat.chat_id)}/typing/{q(self.me)}", {"typing": False})
+            await self._quiet(self.api.typing(chat.chat_id, 0), "typing")
             if choices:
                 await self._seed(chat, result.message_id, choices)
         return result
@@ -411,7 +395,7 @@ class MatrixAdapter:
 
     async def _put(self, room: str, kind: str, content: dict[str, Any], key: str,
                    ident: str | None = None) -> SendResult:
-        ident = ident or txn()
+        ident = ident or self.api.txn()
         answer = await write(self.api.send(room, kind, content, ident))
         if isinstance(answer, SendResult):
             if answer.outcome.value == "unknown" and key:
@@ -419,10 +403,7 @@ class MatrixAdapter:
                 while len(self._lost) > KEPT:
                     del self._lost[next(iter(self._lost))]
             return answer
-        if not answer.ok:
-            return Refusal.of(answer).result()
-        event = (answer.json() or {}).get("event_id")
-        return SendResult.ok(str(event) if event else None)
+        return SendResult.ok(answer)
 
     async def _send_file(self, out: Outbound) -> SendResult:
         assert out.file is not None
@@ -436,14 +417,11 @@ class MatrixAdapter:
         voice = await asyncio.to_thread(outbound.voice_file, path) if out.file.kind is MediaKind.VOICE else None
         data, name, meta = voice if voice else (await asyncio.to_thread(path.read_bytes), path.name, None)
         mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
-        answer = await write(self.api.upload(data, name, mime))
-        if isinstance(answer, SendResult):
-            return SendResult.refused(f"upload of {name} failed: {answer.error}")
-        uri = (answer.json() or {}).get("content_uri") if answer.ok else None
-        if not uri:
-            return SendResult.refused(f"upload of {name} failed: {Refusal.of(answer)}")
+        uri = await write(self.api.upload(data, name, mime))
+        if isinstance(uri, SendResult):
+            return SendResult.refused(f"upload of {name} failed: {uri.error}")
         content: dict[str, Any] = {"msgtype": outbound.MSGTYPES[out.file.kind], "body": out.file.caption or name,
-                                   "info": {"mimetype": mime, "size": len(data)}, "url": str(uri)}
+                                   "info": {"mimetype": mime, "size": len(data)}, "url": uri}
         if meta is not None:
             content[_VOICE] = {}
             if "duration" in meta:
@@ -474,11 +452,10 @@ class MatrixAdapter:
         return SendResult.ok(message_id) if result.outcome.value == "ok" else result
 
     async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
-        return await self._quiet("PUT", f"{CLIENT}/rooms/{q(chat.chat_id)}/redact/{q(message_id)}/{txn()}", {})
+        return await self._quiet(self.api.redact(chat.chat_id, message_id), "redact")
 
     async def typing(self, chat: ChatRef) -> None:
-        await self._quiet("PUT", f"{CLIENT}/rooms/{q(chat.chat_id)}/typing/{q(self.me)}",
-                          {"typing": True, "timeout": TYPING_MS})
+        await self._quiet(self.api.typing(chat.chat_id, TYPING_MS), "typing")
 
     async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         """The bot's one reaction on a message (`main`'s 👀, then ✅ or ❌): the new one is sent, the
@@ -502,7 +479,7 @@ class MatrixAdapter:
 
     async def _redact_later(self, room: str, event_id: str) -> None:
         await asyncio.sleep(REDACT_AFTER)
-        await self._quiet("PUT", f"{CLIENT}/rooms/{q(room)}/redact/{q(event_id)}/{txn()}", {})
+        await self._quiet(self.api.redact(room, event_id), "redact")
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
         cap = min(limit, self.options.max_media)
@@ -523,15 +500,17 @@ class MatrixAdapter:
         """Matrix has no command menu; the names make `!name` a command (`main`'s known commands)."""
         self.reader.commands = frozenset(command.name.lower() for command in commands)
 
-    async def _quiet(self, method: str, path: str, body: Any = None) -> bool:
+    async def _quiet(self, work: Awaitable[None], what: str) -> bool:
+        """A call whose failure is only logged (typing, read markers, redactions)."""
         try:
-            reply = await self.api.call(method, path, body)
-        except (NotSent, Lost) as error:
-            log.debug("Matrix %s %s failed: %s", method, path, error)
+            await work
+        except Refusal as refusal:
+            log.debug("Matrix %s refused: %s", what, refusal)
             return False
-        if not reply.ok:
-            log.debug("Matrix %s %s refused: %s", method, path, Refusal.of(reply))
-        return reply.ok
+        except (NotSent, Lost) as error:
+            log.debug("Matrix %s failed: %s", what, error)
+            return False
+        return True
 
     def _background(self, work: Any) -> None:
         task = asyncio.ensure_future(work)
@@ -548,15 +527,6 @@ _VOICE = "org.matrix.msc3245.voice"
 
 def _mapping(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
-
-
-def _supports(versions: list[Any], wanted: tuple[int, int]) -> bool:
-    for version in versions:
-        parts = str(version).lstrip("vr").split(".")
-        with contextlib.suppress(ValueError):
-            if (int(parts[0]), int(parts[1])) >= wanted:
-                return True
-    return False
 
 
 def catch_up(data: dict[str, Any], started: float, window: int, cursor: Cursor, me: str) -> set[str]:

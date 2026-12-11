@@ -25,7 +25,7 @@ from hermes.gateway.platforms.discord.chats import Chats, Joined
 from hermes.gateway.platforms.discord.format import render
 from hermes.gateway.platforms.discord.gateway_socket import Socket
 from hermes.gateway.platforms.discord.policy import Policy
-from hermes.gateway.platforms.discord.rest import Rest
+from hermes.gateway.platforms.discord.rest import Bot, Rest
 
 TOKENS = st.sampled_from(["word", " ", "\n", "**", "`", "```", "```py\n", "\n```\n", "> ", "# ", "- ", "|", "| a | b |",
                           "\n|---|---|\n", "| 1 | 2 |\n", "|:-:|", "\\|", "😀", "x2", "    return x\n", "\t"])
@@ -70,8 +70,9 @@ def _fences(text: str) -> int:
 
 
 def _adapter(tmp: Path) -> DiscordAdapter:
-    rest = Rest(Secret("token"), "http://127.0.0.1:9")
-    return DiscordAdapter(rest, Socket(Secret("token"), 0), Chats(rest), Joined(tmp / "threads.json"), Policy())
+    bot = Bot(Secret("token"), 0, "http://127.0.0.1:9")
+    rest = Rest(bot)
+    return DiscordAdapter(rest, Socket(bot), Chats(rest), Joined(tmp / "threads.json"), Policy())
 
 
 @settings(max_examples=1500, deadline=None)

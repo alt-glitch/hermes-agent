@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes_plugin import Completion, NoModel, PluginError
 
+from hermes.core import units
+
 if TYPE_CHECKING:
     from hermes.core.home import Home
 
@@ -51,7 +53,8 @@ class SideTasks:
             raise NoModel(f"no model for the side task {task}: {error}") from None
         extra: dict[str, Any] = {"response_format": {"type": "json_object"}} if json else {}
         request = ChatRequest(({"role": "system", "content": system}, {"role": "user", "content": user}), (),
-                              max_tokens=max_tokens, timeout=timeout, extra_body=extra or None)
+                              max_tokens=max_tokens, timeout=None if timeout is None else units.seconds(timeout),
+                              extra_body=extra or None)
         try:
             reply = call_model(route, request, environ)
         except ModelError as error:

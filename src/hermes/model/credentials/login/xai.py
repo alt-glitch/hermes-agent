@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlparse
 
+from hermes.core.units import Seconds, seconds
 from hermes.model.credentials.login.flow import (
     DEVICE_GRANT,
     Console,
@@ -65,7 +66,7 @@ def _valid(url: str, name: str) -> str:
     return url
 
 
-def discover(post: Post, timeout: float) -> dict[str, str]:
+def discover(post: Post, timeout: Seconds) -> dict[str, str]:
     try:
         reply = post(get(DISCOVERY, timeout))
     except (NotSent, Unreachable, OSError) as error:
@@ -93,9 +94,9 @@ def tokens_block(payload: Mapping[str, object], access: str, fallback_refresh: s
     }
 
 
-def sign_in(console: Console, post: Post, *, timeout: float, open_browser: bool, base_url: str) -> dict[str, Any]:
+def sign_in(console: Console, post: Post, *, timeout: Seconds, open_browser: bool, base_url: str) -> dict[str, Any]:
     found = discover(post, timeout)
-    wait = max(20.0, timeout)
+    wait = seconds(max(20.0, timeout))
     reply = post(form(DEVICE_URL, {"client_id": CLIENT_ID, "scope": SCOPE}, wait))
     if reply.status != 200:
         text = reply.body.decode("utf-8", "replace")
@@ -118,11 +119,13 @@ def sign_in(console: Console, post: Post, *, timeout: float, open_browser: bool,
         str(data["user_code"]),
         open_browser=open_browser and not console.remote and console.graphical,
         swallow=True,
-        expires_in=float(data.get("expires_in") or 0) or None,
+        expires_in=seconds(float(data.get("expires_in") or 0)) or None,
     )
     console.say(f"Waiting for approval (polling every {max(1, interval)}s)...")
     payload = poll_device(
-        console, post, _poll(found["token_endpoint"], str(data["device_code"]), int(data["expires_in"]), interval, wait)
+        console,
+        post,
+        _poll(found["token_endpoint"], str(data["device_code"]), int(data["expires_in"]), seconds(interval), wait),
     )
     access, refresh_token = str(payload.get("access_token") or ""), str(payload.get("refresh_token") or "")
     return {
@@ -135,7 +138,7 @@ def sign_in(console: Console, post: Post, *, timeout: float, open_browser: bool,
     }
 
 
-def _poll(token_url: str, device_code: str, expires_in: int, interval: int, timeout: float) -> DevicePoll:
+def _poll(token_url: str, device_code: str, expires_in: int, interval: Seconds, timeout: Seconds) -> DevicePoll:
     def success(payload: dict[str, Any]) -> None:
         for name, article in (("access_token", "an"), ("refresh_token", "a")):
             if not payload.get(name):
@@ -151,8 +154,8 @@ def _poll(token_url: str, device_code: str, expires_in: int, interval: int, time
         request=lambda: form(
             token_url, {"grant_type": DEVICE_GRANT, "client_id": CLIENT_ID, "device_code": device_code}, timeout
         ),
-        expires_in=float(expires_in),
-        interval=float(max(1, interval)),
+        expires_in=seconds(expires_in),
+        interval=seconds(max(1, interval)),
         success=success,
         error=error,
         non_json=lambda _reply: failed(
@@ -165,7 +168,7 @@ def _poll(token_url: str, device_code: str, expires_in: int, interval: int, time
 # Refresh --------------------------------------------------------------------------------------
 
 
-def skew_for(access_token: str) -> float:
+def skew_for(spec: RefreshSpec, access_token: str) -> float:
     exp = jwt_expiry(access_token)
     if exp is None:
         return 3600.0
@@ -174,7 +177,7 @@ def skew_for(access_token: str) -> float:
 
 
 def refresh_requests(
-    spec: RefreshSpec, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: float, post: Post
+    spec: RefreshSpec, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: Seconds, post: Post
 ) -> tuple[TokenRequest, ...]:
     known = home.get("discovery") if isinstance(home.get("discovery"), Mapping) else {}
     endpoint = str(known.get("token_endpoint") or "").strip() if isinstance(known, Mapping) else ""
@@ -186,7 +189,7 @@ def refresh_requests(
         form(
             endpoint,
             {"grant_type": "refresh_token", "client_id": CLIENT_ID, "refresh_token": refresh_token},
-            max(5.0, timeout),
+            seconds(max(5.0, timeout)),
         ),
     )
 

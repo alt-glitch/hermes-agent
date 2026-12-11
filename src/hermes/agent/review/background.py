@@ -8,16 +8,19 @@ regardless, as in `main`.
 
 import copy
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.agent.events import Event
-from hermes.agent.review import fork, notices
+from hermes.agent.review import notices
 from hermes.agent.review.cadence import Cadence, enabled
 from hermes.agent.review.notices import ReviewSaved
 from hermes.agent.review.runner import CANCEL_WAIT, Listener, Reviews
 from hermes.core.config.store import Config
 from hermes.model import Caller, Cancel
 from hermes.tools import ToolContext, ToolSurface
+
+if TYPE_CHECKING:
+    from hermes.agent.review import fork
 
 
 class BackgroundReview:
@@ -35,7 +38,7 @@ class BackgroundReview:
         extra = block.get("extra_tools")
         self._extra = frozenset(name.strip() for name in extra if isinstance(name, str) and name.strip()) \
             if isinstance(extra, list) else frozenset()
-        self._budget = fork.budget(block.get("max_input_tokens"), window)
+        self._budget_input, self._window = block.get("max_input_tokens"), window
         self._caller = caller
 
     def turn_started(self, offered: frozenset[str], sink: Callable[[Event], None]) -> Callable[[Event], None]:
@@ -50,7 +53,9 @@ class BackgroundReview:
         due = self.cadence.turn_ended()
         if not (self._active and answered and due):
             return False
-        plan = fork.Plan(due, self.cadence.memory_store, self._extra, self._budget)
+        from hermes.agent.review import fork  # the fork loads when a review is due, not with the session
+
+        plan = fork.Plan(due, self.cadence.memory_store, self._extra, fork.budget(self._budget_input, self._window))
         head = copy.deepcopy(tuple(snapshot))   # the live transcript never reaches the fork's thread
         notify = self._notify
 

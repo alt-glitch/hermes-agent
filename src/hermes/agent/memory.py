@@ -9,27 +9,46 @@ A provider adds to the built-in memory files, never replaces them:
   the user's words; later requests replay the same bytes);
 - after a turn that answered, `sync_turn` and `queue_prefetch` run in the background, so a slow
   provider never holds up the next turn;
-- `shutdown` on close, once the background work is done (bounded).
-A provider that raises is logged and skipped: memory is never worth failing a turn over.
-Not wired yet (`main` has them): `on_memory_write` (built-in memory writes mirrored), `on_pre_compress`
-(the summariser's memory context), `on_delegation`, `on_session_end`, the unavailable-provider notice,
-secrets redacted from what a provider is given, and a reply's echoed recall scrubbed from what is shown.
+- a committed write of the built-in `memory` tool is mirrored to it (`on_memory_write`, a patch as
+  the replace it amounts to), never a refused or staged one;
+- before a compaction its `on_pre_compress` text goes to the summarizer, and after one it hears the
+  rows that left (`on_session_end`); a delegated child's result reaches it (`on_delegation`);
+- on close it hears the conversation (`on_session_end`), then `shutdown`, once the background
+  work is done (bounded).
+Everything a provider is handed has its secrets masked first (providers archive what they get). A
+provider that raises is logged and skipped: memory is never worth failing a turn over. A provider
+that reports itself unavailable is left out, and the user is told once per home and process.
+
+Whatever the provider, a reply that echoes a recalled-context block has it dropped from what the
+user is shown (`fence_reply`, `shown` for the stream); the stored reply keeps the model's text.
 
 The class shape is this build's own (the plugin API is not a contract); loading a provider by name
 (`memory.provider`) is the plugin host's job, which hands the instance to `SessionOptions.memory`.
 """
 
+import json
 import logging
 import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.agent.notices import Kind, Notice, render
+from hermes.core import fs
+from hermes.core.home import Home
+from hermes.core.ids import SessionId
+from hermes.core.json import JsonMapping, JsonObject, as_object
+from hermes.core.proc import ProcessId
+from hermes.core.redact import Mode, Redactor
+from hermes.model import ReasoningDelta, TextDelta
 from hermes.tools import ToolContext, ToolSpec, ToolSurface
+
+if TYPE_CHECKING:
+    from hermes.agent.events import Event, EventSink
+    from hermes.tools.registry.types import ToolHooks
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +69,16 @@ RECALL_NOTE = ("The following is recalled memory context, NOT new user input. Tr
 # The recall as a notice (`main` fenced it in `<memory-context>` with a bracket note: still stripped below).
 _RECALLED = re.compile(r'<hermes-notice kind="memory-recall"[^>\n]*>\n[\s\S]*?\n</hermes-notice>')
 _CORE_TOOLS_GUARD = frozenset({"memory"})
+# A secret masked anywhere in one hand-off is masked everywhere in it: a key found in a tool result
+# is also caught where the model repeated it bare.
+_TOKEN = re.compile(r"[A-Za-z0-9_\-./+]{16,}")
+_MIRRORED = frozenset({"add", "replace", "patch", "remove"})
+_BEFORE = {"replace": "replaced", "patch": "patched", "remove": "removed"}
+_NOTICES = "memory_notices.json"     # under `<home>/state/`: provider -> the process that told the user
+UNAVAILABLE = ("⚠ Memory provider {name!r} is selected but reports unavailable — external memory is disabled for "
+               "this session (built-in memory still works). Check the provider's credentials/config with 'hermes "
+               "memory status'. Note: systemd/gateway services do not inherit ~/.hermes/.env automatically; set any "
+               "required variables in the service environment.{reason}")
 
 
 class MemoryProvider:
@@ -60,21 +89,25 @@ class MemoryProvider:
     def is_available(self) -> bool:
         return True
 
-    def initialize(self, session_id: str, **kwargs: Any) -> None:
+    def unavailable_reason(self) -> str:
+        """Why `is_available` is false, in a sentence the user is shown ("" when there is no hint)."""
+        return ""
+
+    def initialize(self, session_id: str, **kwargs: object) -> None:
         """Once, when a conversation opens with this provider (`platform`, `cwd`, `model`)."""
 
     def system_prompt_block(self) -> str:
         return ""
 
-    def tool_schemas(self) -> Sequence[Mapping[str, Any]]:
+    def tool_schemas(self) -> Sequence[JsonMapping]:
         """`{"name", "description", "parameters"}` each (the wrapped `{"type": "function", ...}` form is
         accepted too)."""
         return ()
 
-    def handle_tool_call(self, name: str, args: Mapping[str, Any], **kwargs: Any) -> str:
+    def handle_tool_call(self, name: str, args: JsonMapping, **kwargs: object) -> str:
         raise NotImplementedError(name)
 
-    def on_turn_start(self, turn: int, message: str, **kwargs: Any) -> None:
+    def on_turn_start(self, turn: int, message: str, **kwargs: object) -> None:
         """`model`, `previous_message`."""
 
     def prefetch(self, query: str, *, session_id: str = "") -> str:
@@ -85,6 +118,21 @@ class MemoryProvider:
 
     def sync_turn(self, user: str, assistant: str, *, session_id: str = "") -> None:
         pass
+
+    def on_memory_write(self, action: str, target: str, content: str, metadata: JsonMapping) -> None:
+        """A committed built-in memory write: *action* add / replace / remove, *target* memory or user.
+        *metadata*: `write_origin`, `execution_context`, `session_id`, `platform`, `tool_name`,
+        `task_id`, `tool_call_id`, and `old_text` / `previous_content` where an entry changed."""
+
+    def on_pre_compress(self, messages: Sequence[JsonMapping]) -> str:
+        """The rows about to be compacted; what to keep from them, for the summarizer ("" for nothing)."""
+        return ""
+
+    def on_delegation(self, task: str, result: str, *, child_session_id: str = "") -> None:
+        """A delegated child finished *task* with *result*."""
+
+    def on_session_end(self, messages: Sequence[JsonMapping]) -> None:
+        """The conversation is over (or its rows left with a compaction): extract what is worth keeping."""
 
     def shutdown(self) -> None:
         pass
@@ -105,6 +153,14 @@ def fenced(recalled: str) -> str:
     for pattern in (_FENCED, _NOTE, _FENCE_TAG):
         clean = pattern.sub("", clean)
     return render(Notice(Kind.MEMORY, f"{RECALL_NOTE}\n\n{_deduplicated(clean)}"))
+
+
+def without_recall(text: str) -> str:
+    """*text* (a side model's answer) without any recalled memory it echoed, in any form a recall was
+    ever fenced in (the notice, `main`'s `<memory-context>` and its note, a stray tag)."""
+    for pattern in (_RECALLED, _FENCED, _NOTE, _FENCE_TAG):
+        text = pattern.sub("", text)
+    return text
 
 
 def unfenced(text: str) -> str:
@@ -139,37 +195,98 @@ def exposed(surface: ToolSurface, enabled: Sequence[str] | None, disabled: Seque
     return "memory" in surface.names or enabled is None or "memory" in enabled
 
 
-class Memory:
-    """One conversation's provider: every call guarded, the after-turn work on one background thread."""
+def joining(provider: MemoryProvider | None, home: Home) -> tuple[MemoryProvider | None, str]:
+    """The provider if it may join, and the notice for a user whose provider reports itself
+    unavailable: once per home and process (a gateway opens a conversation per chat; it is news
+    once), "" otherwise."""
+    if provider is None or _ask(provider, "is_available", provider.is_available, True):
+        return provider, ""
+    me, told, path = ProcessId.current(), [False], home.path / "state" / _NOTICES
 
-    def __init__(self, provider: MemoryProvider, session_id: str) -> None:
-        self.provider, self.session_id = provider, session_id
+    def mark(notices: JsonObject) -> None:
+        try:
+            told[0] = ProcessId.parse(notices.get(provider.name)) == me
+        except (TypeError, ValueError, KeyError):
+            told[0] = False
+        notices[provider.name] = me.to_json()
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fs.update_json(path, mark, default=dict)
+    except (OSError, fs.CorruptFile):
+        logger.warning("memory provider %r: could not record its notice in %s", provider.name, path)
+    if told[0]:
+        return None, ""
+    reason = str(_ask(provider, "unavailable_reason", provider.unavailable_reason, "") or "").strip()
+    notice = UNAVAILABLE.format(name=provider.name, reason=f" {reason}" if reason else "")
+    logger.warning("%s", notice)
+    return None, notice
+
+
+def _ask[T](provider: MemoryProvider, hook: str, call: Callable[[], T], default: T) -> T:
+    try:
+        return call()
+    except Exception:
+        logger.warning("memory provider %r: %s failed", provider.name, hook, exc_info=True)
+        return default
+
+
+class Memory:
+    """One conversation's provider: every call guarded and its arguments scrubbed, the after-turn
+    work on one background thread."""
+
+    def __init__(self, provider: MemoryProvider, session_id: str, platform: str = "cli") -> None:
+        self.provider, self.session_id, self.platform = provider, session_id, platform
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="memory-sync")
         self._pending: list[Future[None]] = []
         self._lock = threading.Lock()
+        self._redactor = Redactor()
+        self._closed = False
 
     def _guarded[T](self, hook: str, call: Callable[[], T], default: T) -> T:
-        try:
-            return call()
-        except Exception:
-            logger.warning("memory provider %r: %s failed", self.provider.name, hook, exc_info=True)
-            return default
+        return _ask(self.provider, hook, call, default)
+
+    def _scrubbed(self, values: Sequence[object], urls: bool) -> list[object]:
+        """Copies of *values* with every secret masked (inline `data:` media passes). *urls*: also
+        credentials in URLs (off for a tool argument the provider may fetch)."""
+        mode, learned = Mode(force=True, egress=True, urls=urls), set[str]()
+
+        def scrub(text: str) -> str:
+            out = str(self._redactor.redact(text, mode))
+            if out != text:
+                learned.update(set(_TOKEN.findall(text)) - set(_TOKEN.findall(out)))
+            return out
+
+        out = [_walk(value, scrub) for value in values]
+        if learned:
+            pattern = re.compile("|".join(map(re.escape, sorted(learned, key=len, reverse=True))))
+            out = [_walk(value, lambda t: pattern.sub("[redacted]", t)) for value in out]
+        return out
+
+    def scrubbed_texts(self, *texts: str) -> tuple[str, ...]:
+        return tuple(str(text) for text in self._scrubbed(texts, True))
+
+    def scrubbed_object(self, value: JsonMapping, *, urls: bool = True) -> JsonObject:
+        return as_object(self._scrubbed([dict(value)], urls)[0]) or {}
+
+    def scrubbed_rows(self, rows: Sequence[JsonMapping]) -> list[JsonObject]:
+        return [as_object(row) or {} for row in self._scrubbed(conversation(rows), True)]  # rows as written
 
     def with_tools(self, surface: ToolSurface) -> ToolSurface:
         """*surface* with the provider's tools after its own (a name already there is skipped)."""
         tools, specs = list(surface.tools), dict(surface.specs)
         for raw in self._guarded("tool_schemas", lambda: tuple(self.provider.tool_schemas()), ()):
-            schema = _schema(raw)
-            if schema is None or schema["name"] in surface.names or schema["name"] in _CORE_TOOLS_GUARD \
-                    or schema["name"] in specs:
+            named = _schema(raw)
+            if named is None or named[0] in surface.names or named[0] in _CORE_TOOLS_GUARD or named[0] in specs:
                 continue
+            name, schema = named
             tools.append({"type": "function", "function": schema})
-            specs[schema["name"]] = ToolSpec(schema["name"], "memory", schema, handler=self._handler(schema["name"]))
+            specs[name] = ToolSpec(name, "memory", schema, handler=self._handler(name))
         return replace(surface, tools=tuple(tools), specs=MappingProxyType(specs))
 
     def _handler(self, name: str) -> Callable[[dict[str, Any], ToolContext], str]:
         def handle(args: dict[str, Any], _ctx: ToolContext) -> str:
-            return self.provider.handle_tool_call(name, args)
+            return self.provider.handle_tool_call(name, self.scrubbed_object(args, urls=False))
         return handle
 
     def block(self) -> str:
@@ -177,17 +294,19 @@ class Memory:
 
     def turn_started(self, turn: int, query: str, *, model: str, previous: str) -> str:
         """The fenced recall for this turn's message ("" when nothing was recalled)."""
+        message, previous = self.scrubbed_texts(query, previous)
         self._guarded("on_turn_start", lambda: self.provider.on_turn_start(
-            turn, query, model=model, previous_message=previous), None)
+            turn, message, model=model, previous_message=previous), None)
         if trivial(query):
             return ""
-        return fenced(self._guarded("prefetch", lambda: self.provider.prefetch(query, session_id=self.session_id),
+        return fenced(self._guarded("prefetch", lambda: self.provider.prefetch(message, session_id=self.session_id),
                                     "") or "")
 
     def turn_answered(self, user: str, assistant: str) -> None:
         """In the background: the turn to the provider, then the next prefetch keyed on it."""
         if not (user.strip() and assistant.strip()):
             return
+        user, assistant = self.scrubbed_texts(user, assistant)
 
         def sync() -> None:
             self._guarded("sync_turn", lambda: self.provider.sync_turn(user, assistant, session_id=self.session_id),
@@ -200,8 +319,66 @@ class Memory:
             self._pending = [f for f in self._pending if not f.done()]
             self._pending.append(self._pool.submit(sync))
 
-    def close(self, timeout: float = 10.0) -> None:
-        """Let the background work finish (bounded), then shut the provider down."""
+    def watching(self, ctx: ToolContext) -> ToolContext:
+        """*ctx* whose committed `memory` tool writes are mirrored to the provider."""
+        return replace(ctx, hooks=_Mirror(self, ctx.hooks))
+
+    def mirror(self, result: str, args: JsonMapping, call_id: str) -> None:
+        """`on_memory_write` for each change a built-in `memory` call committed (*result* is its JSON)."""
+        try:
+            outcome = json.loads(result)
+        except ValueError:
+            return
+        if not (isinstance(outcome, dict) and outcome.get("success") is True and outcome.get("staged") is not True):
+            return
+        target, operations = str(args.get("target") or "memory"), args.get("operations")
+        batch = isinstance(operations, list) and bool(operations)
+        for n, op in enumerate(operations if batch else [args], 1):
+            action = str(op.get("action") or "") if isinstance(op, Mapping) else ""
+            if action not in _MIRRORED:
+                continue
+            assert isinstance(op, Mapping)
+            metadata = self._provenance(call_id)
+            if old := op.get("old_text"):
+                metadata["old_text"] = str(old)
+            if previous := _entry(outcome, _BEFORE.get(action), n if batch else None):
+                metadata["previous_content"] = previous
+            content = str(op.get("content") or op.get("new_text") or "")
+            if action == "patch":  # to a provider a patch rewrote the whole entry: the replace it amounts to
+                action, content = "replace", _entry(outcome, "patched", n if batch else None, after=True)
+            clean_content, clean_metadata = self._scrubbed([content, dict(metadata)], True)  # one pass: a secret
+            content, metadata = str(clean_content), as_object(clean_metadata) or {}  # found in one is masked in both
+            self._guarded("on_memory_write", lambda a=action, c=content, m=metadata: self.provider.on_memory_write(
+                a, target, c, m), None)
+
+    def _provenance(self, call_id: str) -> JsonObject:
+        fields = {"write_origin": "assistant_tool", "execution_context": "foreground", "session_id": self.session_id,
+                  "platform": self.platform, "tool_name": "memory", "task_id": self.session_id,
+                  "tool_call_id": call_id}
+        return {key: value for key, value in fields.items() if value}
+
+    def pre_compress(self, rows: Sequence[JsonMapping]) -> str:
+        """What the provider wants the summary of *rows* to keep ("" for nothing)."""
+        given = self.scrubbed_rows(rows)
+        text = self._guarded("on_pre_compress", lambda: self.provider.on_pre_compress(given), "")
+        return text if isinstance(text, str) and text.strip() else ""
+
+    def delegated(self, task: str, result: str, child_session_id: SessionId | None) -> None:
+        task, result = self.scrubbed_texts(task, result)
+        self._guarded("on_delegation", lambda: self.provider.on_delegation(
+            task, result, child_session_id=child_session_id or ""), None)
+
+    def ended(self, rows: Sequence[JsonMapping]) -> None:
+        """`on_session_end` with *rows* (the conversation's, or those a compaction took away)."""
+        given = self.scrubbed_rows(rows)
+        self._guarded("on_session_end", lambda: self.provider.on_session_end(given), None)
+
+    def close(self, rows: Sequence[JsonMapping], timeout: float = 10.0) -> None:
+        """Let the background work finish (bounded), tell the provider the conversation ended, then
+        shut it down. Once."""
+        if self._closed:
+            return
+        self._closed = True
         with self._lock:
             pending = list(self._pending)
         for future in pending:
@@ -210,14 +387,170 @@ class Memory:
             except Exception:  # a stalled or failed sync must not hold the close
                 logger.warning("memory provider %r: a background sync did not finish", self.provider.name)
         self._pool.shutdown(wait=False)
+        self.ended(rows)
         self._guarded("shutdown", self.provider.shutdown, None)
 
 
-def _schema(raw: object) -> dict[str, Any] | None:
-    if not isinstance(raw, Mapping):
-        return None
-    if raw.get("type") == "function" and isinstance(raw.get("function"), Mapping):
-        raw = raw["function"]
-    assert isinstance(raw, Mapping)
-    name = raw.get("name")
-    return dict(raw) if isinstance(name, str) and name else None
+def watching(memory: Memory | None, ctx: ToolContext) -> ToolContext:
+    return ctx if memory is None else memory.watching(ctx)
+
+
+def conversation(rows: Sequence[JsonMapping]) -> list[JsonObject]:
+    """The rows as a provider is given them (the caller passes `Transcript.written()`: each user's
+    message as they wrote it, no recall fenced on)."""
+    return [dict(row) for row in rows]
+
+
+@dataclass(frozen=True, slots=True)
+class _Mirror:
+    """The tool hooks of a conversation with a provider: the plugin hooks it had, plus the mirror of
+    committed `memory` writes (it sees the call's id, which a handler does not)."""
+
+    memory: Memory
+    inner: ToolHooks | None
+
+    def before(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any]) -> tuple[Any, str]:
+        return self.inner.before(session_id, call_id, name, args) if self.inner is not None else (None, "")
+
+    def after(self, session_id: str, call_id: str, name: str, args: Mapping[str, Any], result: str, status: str,
+              duration_ms: int) -> str | None:
+        if name == "memory":
+            self.memory.mirror(result, args, call_id)
+        if self.inner is None:
+            return None
+        return self.inner.after(session_id, call_id, name, args, result, status, duration_ms)
+
+
+def _entry(outcome: JsonMapping, field: str | None, n: int | None, *, after: bool = False) -> str:
+    """The entry an operation changed, as the store reported it: before the change, or (*after*) a
+    patch's result. *n* is the operation's number in a batch."""
+    if field is None:
+        return ""
+    if n is None:
+        found = outcome.get(f"{field}_entry_after" if after else f"{field}_entry")
+        if found is None and field == "patched" and not after:
+            found = outcome.get("patched_entry_before")
+    else:
+        table = outcome.get(f"{field}_entries_after" if after else f"{field}_entries")
+        found = next((v for k, v in table.items() if str(k) == str(n)), None) if isinstance(table, Mapping) else None
+    return found if isinstance(found, str) else ""
+
+
+def _walk(value: object, fix: Callable[[str], str]) -> object:
+    if isinstance(value, str):
+        return value if not value or value.startswith("data:") else fix(value)
+    if isinstance(value, Mapping):
+        return {key: _walk(item, fix) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        items = [_walk(item, fix) for item in value]
+        return tuple(items) if isinstance(value, tuple) else items
+    return value
+
+
+def _schema(raw: object) -> tuple[str, JsonObject] | None:
+    """A provider's tool schema (bare or in its `{"type": "function"}` wrapper) and its name; None when
+    it names no tool."""
+    schema = as_object(raw)
+    if schema is not None and schema.get("type") == "function":
+        schema = as_object(schema.get("function"))
+    name = schema.get("name") if schema is not None else None
+    return (name, dict(schema)) if schema is not None and isinstance(name, str) and name else None
+
+
+# --- what the user is shown --------------------------------------------------------------------
+
+_OPEN, _CLOSE = "<memory-context>", "</memory-context>"
+
+
+class RecallScrubber:
+    """A streamed reply as the user is shown it: a recalled-context block the model echoed back (an
+    opening tag on its own line through the closing tag) is dropped, also when a tag is split
+    across deltas; the tag mentioned inside prose stays. An unterminated block drops its tail."""
+
+    def __init__(self) -> None:
+        self._held, self._inside, self._at_line_start = "", False, True
+
+    def feed(self, text: str) -> str:
+        buf, shown = self._held + text, list[str]()
+        self._held = ""
+        while buf:
+            if self._inside:
+                at = buf.lower().find(_CLOSE)
+                if at < 0:
+                    keep = _partial(buf, _CLOSE)
+                    self._held = buf[len(buf) - keep:] if keep else ""
+                    break
+                buf, self._inside = buf[at + len(_CLOSE):], False
+                continue
+            at = self._opening(buf)
+            if at < 0:
+                keep = self._unsure(buf)
+                self._show(shown, buf[:len(buf) - keep])
+                self._held = buf[len(buf) - keep:] if keep else ""
+                break
+            self._show(shown, buf[:at])
+            buf, self._inside = buf[at + len(_OPEN):], True
+        return "".join(shown)
+
+    def flush(self) -> str:
+        tail = "" if self._inside else self._held
+        self._held, self._inside = "", False
+        return tail
+
+    def _opening(self, buf: str) -> int:
+        lower, at = buf.lower(), buf.lower().find(_OPEN)
+        while at >= 0:
+            end = at + len(_OPEN)
+            if self._line_start_after(buf[:at]) and end < len(buf) and buf[end] in "\r\n":
+                return at
+            at = lower.find(_OPEN, at + 1)
+        return -1
+
+    def _unsure(self, buf: str) -> int:
+        """How much of *buf*'s end may still turn out to open a block."""
+        if buf.lower().endswith(_OPEN) and self._line_start_after(buf[:-len(_OPEN)]):
+            return len(_OPEN)
+        return _partial(buf, _OPEN)
+
+    def _line_start_after(self, text: str) -> bool:
+        _head, newline, tail = text.rpartition("\n")
+        return not tail.strip() and (bool(newline) or self._at_line_start)
+
+    def _show(self, shown: list[str], text: str) -> None:
+        if text:
+            shown.append(text)
+            self._at_line_start = self._line_start_after(text)
+
+
+def _partial(buf: str, tag: str) -> int:
+    """The longest end of *buf* that begins *tag* (case-insensitive), shorter than the tag."""
+    lower = buf.lower()
+    return next((n for n in range(min(len(lower), len(tag) - 1), 0, -1) if tag.startswith(lower[-n:])), 0)
+
+
+def fence_reply(text: str) -> str:
+    """A finished reply as the user is shown it (`RecallScrubber`); unchanged text comes back as is."""
+    if not text:
+        return text
+    scrubber = RecallScrubber()
+    shown = scrubber.feed(text) + scrubber.flush()
+    return text if shown == text else shown.strip()
+
+
+def shown(sink: EventSink, notices: Sequence[Event] = ()) -> EventSink:
+    """*sink* told *notices* first, then the turn's events with every reply's deltas scrubbed
+    (`RecallScrubber`); text held back at a tag's edge goes out before the next other event."""
+    for notice in notices:
+        sink(notice)
+    scrubber = RecallScrubber()
+
+    def emit(event: Event) -> None:
+        if isinstance(event, TextDelta):
+            if text := scrubber.feed(event.text):
+                sink(TextDelta(text))
+            return
+        if not isinstance(event, ReasoningDelta) and (tail := scrubber.flush()):
+            sink(TextDelta(tail))
+        sink(event)
+
+    return emit

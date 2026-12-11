@@ -150,7 +150,8 @@ def _skill_results(data: Mapping[str, Any]) -> list[Phrase]:
     for result in results:
         if not isinstance(result, dict) or result.get("success") is not True:
             continue
-        verb = _VERBS.get(result.get("action"))  # type: ignore[arg-type]
+        action = result.get("action")
+        verb = _VERBS.get(action) if isinstance(action, str) else None
         if verb and result.get("name"):
             path = f" ({result['file_path']})" if result.get("file_path") else ""
             lines.append(_say("skill_result", name=str(result["name"]), verb=_say(f"skill_verb.{verb}"), path=path))

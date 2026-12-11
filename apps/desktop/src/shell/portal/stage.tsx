@@ -8,10 +8,13 @@ import { useStore } from '../../core/react'
 import { PortalComposer } from '../../composer/portal-composer'
 import { NewChat, OpenChat, type ComposerSlot } from '../../conversation/chat-view'
 import { AgentChip } from '../../conversation/thread'
-import { useTabTitle } from '../../sessions/tab-title'
+import { useNewChatDraft, useTabTitle } from '../../sessions/tab-title'
 import { agentName } from './chats-panel'
 import { Codicon } from '../../ui/icon'
 import { useCommands } from '../../commands/commands'
+import { ViewMenu } from '../../panes/view-menu'
+import { hasPageView, PageHost } from '../../app/pages'
+import { OVERLAY_PAGES } from '../../app/routes'
 import './stage.css'
 
 const composer: ComposerSlot = props => <PortalComposer {...props} />
@@ -21,7 +24,9 @@ export const Stage = () => {
   const chatsShown = useStore(chatsOpen)
   const route = useStore(location)
   const title = useTabTitle()
-  const draft = useStore(useCommands().draftProfile)
+  const typed = useNewChatDraft()
+  const { draftProfile, newChat } = useCommands()
+  const draft = useStore(draftProfile)
   const agent = agentName(
     route.kind === 'session' ? (route.owner?.profile ?? backends.home()) : backends.home(),
   )
@@ -31,9 +36,15 @@ export const Stage = () => {
         <div className="portal-tabs" role="tablist">
           <div aria-label={title} aria-selected className="portal-tab" role="tab" tabIndex={0}>
             <span className="portal-tab-title">
-              {route.kind === 'session' ? title : t.t('sidebar.row.untitledPlaceholder')}
+              {route.kind === 'session' ? title : (typed ?? t.t('sidebar.row.untitledPlaceholder'))}
             </span>
-            <button aria-label={t.t('common.close')} className="portal-tab-close" tabIndex={-1} type="button">
+            <button
+              aria-label={t.t('common.close')}
+              className="portal-tab-close"
+              onClick={() => newChat()}
+              tabIndex={-1}
+              type="button"
+            >
               <Codicon name="close" />
             </button>
           </div>
@@ -48,20 +59,16 @@ export const Stage = () => {
           >
             <Codicon name="layout-sidebar-left-off" />
           </button>
+          {/* The right sidebar (files, terminal, git, preview) is not built yet: drawn disabled. */}
           <button
             aria-label={t.t('titlebar.showRightSidebar')}
             className="portal-titlebar-button"
+            disabled
             type="button"
           >
             <Codicon name="layout-sidebar-right" />
           </button>
-          <button
-            aria-label={t.t('keybinds.categories.view')}
-            className="portal-titlebar-button"
-            type="button"
-          >
-            <Codicon name="chevron-down" />
-          </button>
+          <ViewMenu className="portal-titlebar-button" />
         </div>
       </div>
       {route.kind === 'session' ? (
@@ -72,6 +79,10 @@ export const Stage = () => {
             key={route.session}
             route={route}
           />
+        </div>
+      ) : route.kind === 'page' && hasPageView(route.page) && !OVERLAY_PAGES.has(route.page) ? (
+        <div className="portal-stage-body">
+          <PageHost route={route} />
         </div>
       ) : (
         <div className="portal-stage-body">

@@ -1,25 +1,35 @@
-"""An external memory provider changes what the model is sent as it does in `main`.
+"""An external memory provider changes what the model is sent, and hears the conversation, as it does in
+`main`.
 
 The same provider (a fixed recall, a prompt block, one tool, every hook call logged) runs as a user
-plugin in `main` (`$HERMES_HOME/plugins/testmem/`, `memory.provider: testmem`, `hermes -z`) and as
-`SessionOptions.memory` in this tree's one-shot (`hermes.agent.oneshot.run`, what `hermes -z` runs).
-Compared: every request (the prompt with the provider's block, tools[] with its tool, the recall fenced
-onto the user's message), the printed reply, and the hooks the provider heard with their arguments.
+plugin in `main` (`$HERMES_HOME/plugins/testmem/`, `memory.provider: testmem`) and as
+`SessionOptions.memory` here. One-shot cases run `hermes -z` against `hermes.agent.oneshot.run` (what
+`hermes -z` runs); the compaction case runs `main`'s `hermes chat -q` once per turn (`--resume` after
+the first) against `Session` opened, then resumed, per turn. Compared: every request (the prompt with the
+provider's block, tools[] with its tool, the recall fenced onto the user's message, the summarizer's
+request with the provider's context), the printed reply, and the hooks the provider heard with their
+arguments (rows as role, words, tool names; session ids normalized).
+
+One difference is intended (REASONS.md): `main`'s gateway-hosted `-z` exits without ending the
+provider's session, so a one-shot here also hears `on_session_end` and `shutdown` when it ends.
 """
 
 import contextlib
 import io
 import json
 import os
+import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 from tests.differential import oneshot
 from tests.differential.intended import as_intended
+from tests.differential.test_agent_compaction_vs_main import PREFIX_TOKENS, WORDS, comparable, normalized
 from tests.e2e import fake_provider
 
-from hermes.agent import SessionOptions
+from hermes.agent import MemoryUnavailable, Session, SessionOptions
 from hermes.agent.memory import MemoryProvider
 from hermes.agent.oneshot import run as run_oneshot
 from hermes.core.home import Home
@@ -28,12 +38,24 @@ pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is 
 
 RECALL = "Recalled: the user prefers tea.\n- likes green tea\n- likes green tea"
 BLOCK = "## Test memory\nRecall is on for this user."
+INSIGHT = "Provider insight: the user prefers tea. <b>keep</b> & more"
+REASON = "TESTMEM_KEY is not set."
 TOOL = {"name": "recall_search", "description": "Search recalled memory.",
         "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}
+# What both sides' provider logs of a row: who, their words, the tools an assistant called, a tool's call.
+ROWS = '''
+def rows(messages):
+    out = []
+    for m in messages:
+        content = m.get("content")
+        out.append([m.get("role"), content if isinstance(content, str) else "<parts>",
+                    [c["function"]["name"] for c in m.get("tool_calls") or ()], m.get("tool_call_id")])
+    return out
+'''
 PLUGIN = f'''
 import json, os
 from agent.memory_provider import MemoryProvider
-
+{ROWS}
 def _log(hook, **kw):
     with open(os.path.join(os.environ["HERMES_HOME"], "testmem.jsonl"), "a") as f:
         f.write(json.dumps({{"hook": hook, **kw}}) + "\\n")
@@ -43,7 +65,9 @@ class RecordingMemory(MemoryProvider):
     def name(self):
         return "testmem"
     def is_available(self):
-        return True
+        return not os.path.exists(os.path.join(os.environ["HERMES_HOME"], "testmem.off"))
+    def unavailable_reason(self):
+        return {REASON!r}
     def initialize(self, session_id, **kwargs):
         _log("initialize")
     def system_prompt_block(self):
@@ -62,7 +86,21 @@ class RecordingMemory(MemoryProvider):
     def handle_tool_call(self, tool_name, args, **kwargs):
         _log("handle_tool_call", tool=tool_name, query=args.get("query"))
         return json.dumps({{"results": ["tea"]}})
+    def on_memory_write(self, action, target, content, metadata=None):
+        _log("on_memory_write", action=action, target=target, content=content, metadata=metadata)
+    def on_pre_compress(self, messages):
+        _log("on_pre_compress", rows=rows(messages))
+        return {INSIGHT!r}
+    def on_delegation(self, task, result, *, child_session_id="", **kwargs):
+        _log("on_delegation", task=task, result=result, child=bool(child_session_id))
+    def on_session_end(self, messages):
+        _log("on_session_end", rows=rows(messages))
+    def shutdown(self):
+        _log("shutdown")
 '''
+_ns: dict[str, Any] = {}
+exec(ROWS, _ns)  # the same projection the plugin above logs with
+rows = _ns["rows"]
 
 
 class RecordingMemory(MemoryProvider):
@@ -70,12 +108,18 @@ class RecordingMemory(MemoryProvider):
 
     name = "testmem"
 
-    def __init__(self, log: Path) -> None:
-        self.log = log
+    def __init__(self, log: Path, available: bool = True) -> None:
+        self.log, self.available = log, available
 
     def _log(self, hook: str, **kw: Any) -> None:
         with self.log.open("a") as f:
             f.write(json.dumps({"hook": hook, **kw}) + "\n")
+
+    def is_available(self) -> bool:
+        return self.available
+
+    def unavailable_reason(self) -> str:
+        return REASON
 
     def initialize(self, session_id: str, **kwargs: Any) -> None:
         self._log("initialize")
@@ -103,25 +147,66 @@ class RecordingMemory(MemoryProvider):
         self._log("handle_tool_call", tool=name, query=args.get("query"))
         return json.dumps({"results": ["tea"]})
 
+    def on_memory_write(self, action: str, target: str, content: str, metadata: Any) -> None:
+        self._log("on_memory_write", action=action, target=target, content=content, metadata=dict(metadata))
+
+    def on_pre_compress(self, messages: Any) -> str:
+        self._log("on_pre_compress", rows=rows(messages))
+        return INSIGHT
+
+    def on_delegation(self, task: str, result: str, *, child_session_id: str = "") -> None:
+        self._log("on_delegation", task=task, result=result, child=bool(child_session_id))
+
+    def on_session_end(self, messages: Any) -> None:
+        self._log("on_session_end", rows=rows(messages))
+
+    def shutdown(self) -> None:
+        self._log("shutdown")
+
+
+def memory_call(**arguments: Any) -> dict[str, Any]:
+    return {"tool_calls": [{"name": "memory", "arguments": {"target": "memory", **arguments}}]}
+
 
 ASK = {"tool_calls": [{"name": "recall_search", "arguments": {"query": "drinks"}}]}
-CASES: dict[str, tuple[str, list[dict[str, Any]], str]] = {
-    "recall_and_tool": ("What do I like to drink?", [ASK, {"text": "You like tea."}], ""),
-    "trivial": ("hi", [{"text": "Hello!"}], ""),
+BATCHES = [
+    memory_call(operations=[{"action": "add", "content": "Likes tea."}, {"action": "add", "content": "Has a cat."}]),
+    memory_call(operations=[{"action": "patch", "old_text": "tea", "content": "green tea"},
+                            {"action": "remove", "old_text": "cat"}, {"action": "add", "content": "Lives in Oslo."}]),
+    memory_call(action="patch", old_text="Oslo", content="Bergen"),
+    memory_call(action="remove", old_text="nothing like this"),          # refused: nothing to mirror
+    memory_call(action="add", content="Lives in Bergen."),               # already there: still a success
+]
+ECHO = ("Sure.\n<memory-context>\n[System note: The following is recalled memory context, NOT new user input.]\n\n"
+        "Recalled: tea.\n</memory-context>\nYou like tea; the <memory-context> tag stays in prose.")
+TOKEN = "ghp_" + "a1B2c3D4e5" * 4
+DELEGATE = {"tool_calls": [{"name": "delegate_task", "arguments": {"goal": "Find the capital of France."}}]}
+# name: (prompt, scripted replies, config, whether the requests are compared here)
+CASES: dict[str, tuple[str, list[dict[str, Any]], str, bool]] = {
+    "recall_and_tool": ("What do I like to drink?", [ASK, {"text": "You like tea."}], "", True),
+    "trivial": ("hi", [{"text": "Hello!"}], "", True),
     "memory_toolset_off": ("What do I like to drink?", [{"text": "No idea."}],
-                           "agent:\n  disabled_toolsets: [memory]\n"),
+                           "agent:\n  disabled_toolsets: [memory]\n", True),
+    "memory_write": ("Remember that I like tea.", [memory_call(action="add", content="User likes tea."),
+                                                    {"text": "Saved."}], "", True),
+    "memory_write_batched": ("Tidy my memory.", [*BATCHES, {"text": "Done."}], "", True),
+    # the requests carry the child's result with its timings: `test_agent_delegation_vs_main` judges them
+    "delegation": ("Delegate the lookup.", [DELEGATE, {"text": "Paris."}, {"text": "It is Paris."}], "", False),
+    "unavailable": ("What do I like to drink?", [{"text": "No idea."}], "", True),
+    "echoed_recall": ("What do I like to drink?", [{"text": ECHO}], "", True),
+    "secret": (f"My GitHub token is {TOKEN}, what do I like to drink?",
+               [memory_call(action="add", content="User has a GitHub token."), {"text": f"Noted {TOKEN}."}], "", True),
 }
+_SID = re.compile(r"local-[0-9a-f]{64}|\d{8}_\d{6}_[0-9a-f]{6}")
+_STAMP = re.compile(r"\d{8}T\d{6}Z")
 
 
 def converse(side: str, root: Path, case: str) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
-    prompt, steps, config = CASES[case]
+    prompt, steps, config, _compared = CASES[case]
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     if side == "main":
         def prepare(work_dir: Path) -> None:
-            plugin = work_dir.parent / "home" / "plugins" / "testmem"
-            plugin.mkdir(parents=True)
-            (plugin / "__init__.py").write_text(PLUGIN)
-            (plugin / "plugin.yaml").write_text("name: testmem\ndescription: test memory\n")
+            install(work_dir.parent / "home", available=case != "unavailable")
 
         _code, out, bodies = oneshot.invoke("main", root, prompt, steps, "memory:\n  provider: testmem\n" + config,
                                             prepare)
@@ -136,19 +221,50 @@ def converse(side: str, root: Path, case: str) -> tuple[str, list[dict[str, Any]
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         env = dict(os.environ, HERMES_HOME=str(home), TZ="UTC", NO_COLOR="1", TERM="dumb")
         stdout = io.StringIO()
+        memory = RecordingMemory(home / "testmem.jsonl", available=case != "unavailable")
         try:
             with contextlib.redirect_stdout(stdout):
-                run_oneshot(prompt, Home.at(home), SessionOptions(memory=RecordingMemory(home / "testmem.jsonl")),
-                            environ=env, cwd=work)
+                run_oneshot(prompt, Home.at(home), SessionOptions(memory=memory), environ=env, cwd=work)
         finally:
             server.shutdown()
             server.server_close()
         out = stdout.getvalue()
         raw = [json.loads(line)["body"] for line in log.read_text().splitlines() if line]
         bodies = [_clean(b, work, home, port) for b in raw if "messages" in b]
+    return out, bodies, heard(home)
+
+
+def install(home: Path, *, available: bool = True) -> None:
+    plugin = home / "plugins" / "testmem"
+    plugin.mkdir(parents=True)
+    (plugin / "__init__.py").write_text(PLUGIN)
+    (plugin / "plugin.yaml").write_text("name: testmem\ndescription: test memory\n")
+    if not available:
+        (home / "testmem.off").write_text("")
+
+
+def heard(home: Path) -> list[dict[str, Any]]:
+    """The hooks the provider heard, session ids, the home (as a path and as `~/...`) and archive
+    stamps normalized."""
     hooks = home / "testmem.jsonl"
-    heard = [json.loads(line) for line in hooks.read_text().splitlines()] if hooks.exists() else []
-    return out, bodies, heard
+    if not hooks.exists():
+        return []
+    shown = "~/" + home.resolve().relative_to(Path.home()).as_posix() if home.resolve().is_relative_to(Path.home()) \
+        else str(home)
+    found = [json.loads(line) for line in hooks.read_text().splitlines()]
+
+    def clean(node: Any) -> Any:
+        if isinstance(node, str):
+            for raw, token in ((str(home.resolve()), "$HOME"), (str(home), "$HOME"), (shown, "$HOME")):
+                node = node.replace(raw, token)
+            return _STAMP.sub("$STAMP", _SID.sub("$SID", node))
+        if isinstance(node, list):
+            return [clean(item) for item in node]
+        if isinstance(node, dict):
+            return {key: clean(value) for key, value in node.items()}
+        return node
+
+    return [clean(hook) for hook in found]
 
 
 def _clean(body: Any, work: Path, home: Path, port: int) -> Any:
@@ -163,13 +279,133 @@ def _block_neighbourhood(system: str) -> str:
     return system[max(0, at - 120):at + len(BLOCK) + 40] if at >= 0 else ""
 
 
+def ended(hooks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """A one-shot's hooks without the session's end, and the hooks that ended it."""
+    cut = next((i for i, h in enumerate(hooks) if h["hook"] in ("on_session_end", "shutdown")), len(hooks))
+    return hooks[:cut], [h["hook"] for h in hooks[cut:]]
+
+
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_a_memory_provider_changes_the_requests_as_in_main(tmp_path: Path, case: str) -> None:
     their_out, theirs, their_hooks = converse("main", tmp_path, case)
     our_out, ours, our_hooks = converse("ours", tmp_path, case)
     assert our_out == their_out
-    assert [b["messages"][1:] for b in ours] == as_intended([b["messages"][1:] for b in theirs])
-    assert [b.get("tools") for b in ours] == [b.get("tools") for b in theirs]
-    assert [_block_neighbourhood(b["messages"][0]["content"]) for b in ours] == \
-        [_block_neighbourhood(b["messages"][0]["content"]) for b in theirs]
-    assert our_hooks == their_hooks
+    if CASES[case][3]:
+        assert [b["messages"][1:] for b in ours] == as_intended([b["messages"][1:] for b in theirs])
+        assert [b.get("tools") for b in ours] == [b.get("tools") for b in theirs]
+        assert [_block_neighbourhood(b["messages"][0]["content"]) for b in ours] == \
+            [_block_neighbourhood(b["messages"][0]["content"]) for b in theirs]
+    during, end = ended(our_hooks)
+    assert during == their_hooks
+    assert end == ([] if case == "unavailable" else ["on_session_end", "shutdown"])  # intended (REASONS.md)
+
+
+def test_an_unavailable_provider_is_announced_in_mains_words(tmp_path: Path) -> None:
+    """`main`'s `chat -q` prints the warning before the reply; here it is the first event of the turn."""
+    main_home = tmp_path / "main" / "home"
+    main_home.mkdir(parents=True)
+    install(main_home, available=False)
+    work = tmp_path / "main" / "work"
+    work.mkdir()
+    server = fake_provider.serve([{"text": "No idea."}], tmp_path / "main.jsonl", "Fake title", measured=True)
+    try:
+        configure(main_home, server.server_address[1])
+        env = dict(os.environ, HERMES_HOME=str(main_home), BENCH_HOME=str(main_home), BENCH_CWD=str(work), TZ="UTC")
+        done = subprocess.run([str(oneshot.BSH), str(oneshot.MAIN_BIN), "chat", "-q", "What do I like to drink?"],
+                              env=env, cwd=work, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL,
+                              check=True)
+    finally:
+        server.shutdown()
+        server.server_close()
+    theirs = [line for line in done.stdout.splitlines() if line.startswith("⚠ Memory provider")]
+    events: list[Any] = []
+    our_home = tmp_path / "ours" / "home"
+    our_home.mkdir(parents=True)
+    server = fake_provider.serve([{"text": "No idea."}, {"text": "Still none."}], tmp_path / "ours.jsonl",
+                                 "Fake title", measured=True)
+    try:
+        configure(our_home, server.server_address[1])
+        env = dict(os.environ, HERMES_HOME=str(our_home), TZ="UTC")
+        for prompt in ("What do I like to drink?", "And to eat?"):  # the second conversation is not told again
+            memory = RecordingMemory(our_home / "testmem.jsonl", available=False)
+            with Session.open(Home.at(our_home), environ=env, cwd=tmp_path, options=SessionOptions(memory=memory)) as s:
+                s.run_turn(prompt, events.append)
+    finally:
+        server.shutdown()
+        server.server_close()
+    told = [e for e in events if isinstance(e, MemoryUnavailable)]
+    assert theirs and [e.notice for e in told] == theirs
+    assert heard(main_home) == heard(our_home) == []
+
+
+def configure(home: Path, port: int) -> None:
+    (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
+                                      f"  base_url: http://127.0.0.1:{port}/v1\n  context_length: 64000\n"
+                                      "memory:\n  provider: testmem\n")
+    (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+
+
+SUMMARY = "## Active Task\nKeep reading files.\n\n## Goal\nRead every file."
+
+
+def chat(side: str, root: Path, turns: int, lines: int) -> tuple[list[dict], list[dict[str, Any]]]:
+    """Each turn reads a file of *lines* lines with `terminal`; every turn a process of its own
+    (`main`: `chat -q`, `--resume`; here: a `Session` opened or resumed, then closed)."""
+    import random
+
+    home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
+    home.mkdir(parents=True)
+    work.mkdir(parents=True)
+    rng = random.Random(7)
+    for i in range(1, turns + 1):
+        (work / f"f{i}.txt").write_text("\n".join(" ".join(rng.choice(WORDS) for _ in range(12))
+                                                  for _ in range(lines)) + "\n")
+    steps = [step for i in range(1, turns + 1) for step in (
+        {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat f{i}.txt"}}]},
+        {"text": f"Turn {i}: f{i}.txt holds NATO words."})]
+    if side == "main":
+        install(home)
+    server = fake_provider.serve(steps, log, SUMMARY, measured=True, prefix_tokens=PREFIX_TOKENS)
+    try:
+        configure(home, server.server_address[1])
+        env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), TZ="UTC")
+        session_id = ""
+        for i in range(1, turns + 1):
+            prompt = f"Turn {i}: read f{i}.txt and tell me what you see."
+            if side == "main":
+                subprocess.run([str(oneshot.BSH), str(oneshot.MAIN_BIN), "chat",
+                                *(["--resume", session_id] if session_id else []), "-q", prompt],
+                               env=env, cwd=work, capture_output=True, text=True, timeout=600,
+                               stdin=subprocess.DEVNULL, check=True)
+                session_id = session_id or _first_session(home)
+                continue
+            options = SessionOptions(source="cli", platform="cli", memory=RecordingMemory(home / "testmem.jsonl"))
+            session = (Session.resume(Home.at(home), session_id, environ=env, options=options) if session_id
+                       else Session.open(Home.at(home), environ=env, cwd=work, options=options))
+            with session:
+                session.run_turn(prompt)
+                session_id = session.id
+    finally:
+        server.shutdown()
+        server.server_close()
+    return normalized(log, home, work), heard(home)
+
+
+def _first_session(home: Path) -> str:
+    import sqlite3
+
+    with sqlite3.connect(home / "state.db") as db:
+        return str(db.execute("SELECT id FROM sessions ORDER BY started_at LIMIT 1").fetchone()[0])
+
+
+def test_a_compaction_and_each_session_end_reach_the_provider_as_in_main(tmp_path: Path) -> None:
+    """`on_pre_compress` hears the rows before the summary and its text reaches the summarizer; the
+    rows that left are an ended session to it; every process's close ends the session, then shuts
+    the provider down."""
+    theirs, their_hooks = chat("main", tmp_path, 10, 300)
+    ours, our_hooks = chat("ours", tmp_path, 10, 300)
+    summaries = [b for b in comparable(theirs) if "tools" not in b]
+    assert len(summaries) == 1 and "MEMORY PROVIDER CONTEXT" in summaries[0]["messages"][-1]["content"]
+    assert comparable(ours) == as_intended(comparable(theirs))   # main's recall fence is the notice here
+    assert [h for h in our_hooks if h["hook"] != "initialize"] == [h for h in their_hooks if h["hook"] != "initialize"]
+    assert [h["hook"] for h in our_hooks].count("on_pre_compress") == 1

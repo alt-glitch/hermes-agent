@@ -145,3 +145,26 @@ def test_cv3_every_schema_field_has_an_attribute() -> None:
     for cls in SECTIONS:
         covered |= {(*cls.PATH, key) for _attr, key, child in cls.FIELDS if child is None}
     assert covered == {f.path for f in schema.fields() if not schema.is_section(f.path)}
+
+
+WRONG_KIND = st.one_of(st.text(min_size=1, max_size=8), st.integers(), st.floats(allow_nan=False),
+                       st.lists(st.text(max_size=4), max_size=3), st.booleans())
+
+
+@given(st.sampled_from([c for c in SECTIONS if c.PATH]), WRONG_KIND)
+def test_a_whole_section_of_the_wrong_kind_reads_as_its_defaults_with_one_problem(cls: type[Section],
+                                                                                  wrong: object) -> None:
+    """`agent: fast`, `agent: 90`, `agent: [max_turns]` (main b1e452e566: every command crashed):
+    the section reads as all its defaults and says so once, at its own path, never raising.
+    The short `model: <id>` form is the one scalar a section takes (CV-2)."""
+    tree: dict = {}
+    node = tree
+    for key in cls.PATH[:-1]:
+        node = node.setdefault(key, {})
+    node[cls.PATH[-1]] = wrong
+    view = Config(data=tree).view(cls)
+    if cls.PATH == ("model",) and isinstance(wrong, (str, int, float)) and not isinstance(wrong, bool):
+        assert all(p.path != "model" for p in view.problems)
+        return
+    assert [p.path for p in view.problems] == [".".join(cls.PATH)]
+    assert view.to_tree() == cls.parse(None).to_tree()

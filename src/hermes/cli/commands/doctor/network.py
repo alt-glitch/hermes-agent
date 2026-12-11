@@ -209,7 +209,7 @@ def _openrouter(f: Facts, http: Http) -> Probed:
     from hermes.model.credentials.singletons import usable_secret
 
     name = "OpenRouter API"
-    candidates = (f.env_value("OPENROUTER_API_KEY"), *(row.secret for row in f.auth.rows("openrouter")))
+    candidates = (f.env_value("OPENROUTER_API_KEY"), *(row.secret.reveal() for row in f.auth.rows("openrouter")))
     key = next((k.strip() for k in candidates if usable_secret(k) and k.strip().startswith("sk-or-")), "")
     if not key:
         return _row(Kind.WARN, name, "(not configured)")

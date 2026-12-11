@@ -19,6 +19,8 @@ from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from hermes.core import ids
+from hermes.core.clock import Instant
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
 from hermes.rpc.types import SessionId, Usage
@@ -94,7 +96,7 @@ class Route:
 
 @dataclass(frozen=True, slots=True)
 class Create:
-    id: str
+    id: ids.SessionId
     source: str
     title: str | None
     system_prompt: str | None
@@ -113,7 +115,7 @@ class Patch:
 
 @dataclass(frozen=True, slots=True)
 class Fork:
-    id: str
+    id: ids.SessionId
     title: str | None
 
 
@@ -128,7 +130,7 @@ class Chat:
 class _Run:
     """One streamed turn: its event numbering and what the reply holds so far."""
 
-    session: str
+    session: ids.SessionId
     run: str = field(default_factory=lambda: f"run_{uuid.uuid4().hex}")
     message: str = field(default_factory=lambda: f"msg_{uuid.uuid4().hex}")
     seq: int = 0
@@ -158,26 +160,38 @@ class Sessions:
                 return self.listing(request)
             case "POST", []:
                 return self.create(request)
-            case "GET", [session]:
+            case method, [raw, *rest]:
+                try:  # `main`'s rule: a row it created may hold characters this tree would not mint
+                    session = ids.stored_session_id(raw)
+                except ids.InvalidId:
+                    return _refuse(_missing(raw))  # text that cannot be an id names no session
+                return await self._one(request, method, session, rest)
+            case _:
+                return _NOT_FOUND
+
+    async def _one(self, request: Request, method: str, session: ids.SessionId,
+                   rest: list[str]) -> Response | Stream:
+        match method, rest:
+            case "GET", []:
                 return self.get(session)
-            case "PATCH", [session]:
+            case "PATCH", []:
                 return self.patch(session, request)
-            case "DELETE", [session]:
+            case "DELETE", []:
                 return self.delete(session)
-            case "GET", [session, "messages"]:
+            case "GET", ["messages"]:
                 return self.messages(session, request)
-            case "GET", [session, "messages", message]:
+            case "GET", ["messages", message]:
                 return self.message(session, message)
-            case "POST", [session, "fork"]:
+            case "POST", ["fork"]:
                 return self.fork(session, request)
-            case "POST", [session, "chat"]:
+            case "POST", ["chat"]:
                 return await self.chat(session, request)
-            case "POST", [session, "chat", "stream"]:
+            case "POST", ["chat", "stream"]:
                 return await self.chat_stream(session, request)
-            case "POST", [session, "model"]:
+            case "POST", ["model"]:
                 return self.model(session, request)
             case _:
-                return Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
+                return _NOT_FOUND
 
     # --- reads ---------------------------------------------------------------------------------------------
 
@@ -195,11 +209,11 @@ class Sessions:
         return _reply(200, {"object": "list", "data": [_listed(row) for row in rows], "limit": limit,
                             "offset": offset, "has_more": windowed >= limit})
 
-    def get(self, session: str) -> Response:
+    def get(self, session: ids.SessionId) -> Response:
         row = self._row(session)
         return row if isinstance(row, Response) else _reply(200, _session(row))
 
-    def messages(self, session: str, request: Request) -> Response:
+    def messages(self, session: ids.SessionId, request: Request) -> Response:
         from hermes.store.session_rows import read_messages
 
         row = self._row(session)
@@ -223,7 +237,7 @@ class Sessions:
         return _reply(200, {"object": "list", "session_id": page.session_id,
                             "data": [_message(m) for m in page.rows], "pagination": pagination})
 
-    def message(self, session: str, message: str) -> Response:
+    def message(self, session: ids.SessionId, message: str) -> Response:
         from hermes.store.session_rows import read_message
 
         ident = int(message) if message.isdigit() else 0
@@ -232,7 +246,7 @@ class Sessions:
         row = self._row(session)
         if isinstance(row, Response):
             return row
-        found = read_message(self.state, session, ident)
+        found = read_message(self.state, session, ids.message_id(ident))
         if found is None:
             return _refuse(Refusal(404, "Message not found", "message_not_found"))
         tip, stored = found
@@ -252,7 +266,7 @@ class Sessions:
         try:
             row = reserve(self.state, Reservation(id=parsed.id, source=parsed.source, title=parsed.title,
                                                   system_prompt=parsed.system_prompt, model=parsed.lock.model,
-                                                  lock=lock, at=time.time()))
+                                                  lock=lock, at=Instant.now().epoch_seconds))
         except SessionRetired:
             return _refuse(Refusal(409, f"Session was deleted; its id cannot be reused: {parsed.id}",
                                    "session_deleted"))
@@ -263,7 +277,7 @@ class Sessions:
         self._changed(row.id, "created")
         return _reply(201, _session(row))
 
-    def patch(self, session: str, request: Request) -> Response:
+    def patch(self, session: ids.SessionId, request: Request) -> Response:
         row = self._row(session)
         if isinstance(row, Response):
             return row
@@ -277,7 +291,7 @@ class Sessions:
         self._changed(session, "updated")
         return self.get(session)
 
-    def _apply(self, session: str, patch: Patch) -> Refusal | None:
+    def _apply(self, session: ids.SessionId, patch: Patch) -> Refusal | None:
         from hermes.store import SessionStore
         from hermes.store.session_rows import set_flags
         from hermes.store.sessions import TitleRefused
@@ -297,12 +311,13 @@ class Sessions:
             if patch.pinned:
                 set_flags(self.state, session, hidden=False)
         if patch.unread is not None:
-            set_flags(self.state, session, unread=patch.unread, read_at=None if patch.unread else time.time())
+            set_flags(self.state, session, unread=patch.unread,
+                      read_at=None if patch.unread else Instant.now().epoch_seconds)
         if patch.end_reason:
             store.end(session, patch.end_reason, time.time())
         return None
 
-    def delete(self, session: str) -> Response:
+    def delete(self, session: ids.SessionId) -> Response:
         row = self._row(session)
         if isinstance(row, Response):
             return row
@@ -313,11 +328,11 @@ class Sessions:
 
         deleted = self.catalog.delete(session)
         if deleted:
-            retire(self.state, session, time.time())
+            retire(self.state, session, Instant.now().epoch_seconds)
             self._changed(session, "deleted")
         return _reply(200, {"object": "hermes.session.deleted", "id": session, "deleted": deleted})
 
-    def fork(self, session: str, request: Request) -> Response:
+    def fork(self, session: ids.SessionId, request: Request) -> Response:
         from hermes.store import SessionStore
         from hermes.store.catalog import SessionExists, TitleTaken
         from hermes.store.session_rows import next_title, read_session
@@ -333,18 +348,18 @@ class Sessions:
             return _refuse(Refusal(409, f"Session already exists: {parsed.id}", "session_exists"))
         title = parsed.title if parsed.title is not None else next_title(self.state, source.title or "fork")
         try:
-            branch = self.catalog.branch(session, new_id=parsed.id, through=None, title=title, now=time.time())
+            self.catalog.branch(session, new_id=parsed.id, through=None, title=title, now=time.time())
         except SessionExists:
             return _refuse(Refusal(409, f"Session already exists: {parsed.id}", "session_exists"))
         except TitleTaken:
             return _refuse(Refusal(400, f"Title '{title}' is already in use", "invalid_title"))
         SessionStore(self.state).end(session, "branched", time.time())  # CLI /branch: the original ends here
-        self._changed(branch.id, "created")
-        forked = read_session(self.state, branch.id)
+        self._changed(parsed.id, "created")  # the branch's row is the id the body asked for
+        forked = read_session(self.state, parsed.id)
         assert forked is not None
         return _reply(201, _session(forked))
 
-    def model(self, session: str, request: Request) -> Response:
+    def model(self, session: ids.SessionId, request: Request) -> Response:
         row = self._row(session)
         if isinstance(row, Response):
             return row
@@ -360,17 +375,17 @@ class Sessions:
                            lock.model or "")
         return _reply(200, {"object": "hermes.session.model_lock", "session_id": session, "runtime": runtime})
 
-    def _hold(self, session: str, lock: Lock) -> None:
+    def _hold(self, session: ids.SessionId, lock: Lock) -> None:
         """Every later turn of the session runs on the locked model: it is recorded, and set as the
         session's model (what `/model` sets), which the next turn opens with."""
         from hermes.store.session_rows import set_lock
 
-        set_lock(self.state, session, _model_lock(lock), time.time())
+        set_lock(self.state, session, _model_lock(lock), Instant.now().epoch_seconds)
         self.catalog.update(session, model=lock.model, provider=lock.provider or None)
 
     # --- turns ---------------------------------------------------------------------------------------------
 
-    async def chat(self, session: str, request: Request) -> Response:
+    async def chat(self, session: ids.SessionId, request: Request) -> Response:
         prepared = self._prepare(session, request)
         if isinstance(prepared, Response):
             return prepared
@@ -394,7 +409,7 @@ class Sessions:
                                 "usage": _usage(usage), "runtime": _runtime(route)}
         return _reply(200, body, _session_headers(session, chat.key))
 
-    async def chat_stream(self, session: str, request: Request) -> Response | Stream:
+    async def chat_stream(self, session: ids.SessionId, request: Request) -> Response | Stream:
         prepared = self._prepare(session, request)
         if isinstance(prepared, Response):
             return prepared
@@ -434,7 +449,7 @@ class Sessions:
 
     def _finish(self, run: _Run, texts: dict[str, list[str]], outcome: str, error: str | None, usage: Usage,
                 runtime: dict[str, Any], before: int) -> list[bytes]:
-        from hermes.store.session_rows import MessageQuery, read_messages
+        from hermes.store.session_rows import After, MessageQuery, read_messages
 
         status = {"completed": "completed", "cancelled": "cancelled"}.get(_STATUS.get(outcome, "failed"), "failed")
         fields: dict[str, Any] = {"completed": status == "completed", "partial": False,
@@ -442,7 +457,8 @@ class Sessions:
         if status == "failed":
             fields["turn_exit_reason"] = outcome if outcome != "failed" else "model_error"
         text = "".join(next(reversed(texts.values()), [])) if texts else ""
-        rows = read_messages(self.state, run.session, MessageQuery(limit=500, after=before)).rows
+        bound = After(ids.message_id(before)) if before > 0 else None  # 0: the session held no message yet
+        rows = read_messages(self.state, run.session, MessageQuery(limit=500, bound=bound)).rows
         made = [_turn_message(row) for row in rows if row.role in ("assistant", "tool")]
         frames = [run.frame("assistant.completed", {"session_id": run.session, "message_id": run.message,
                                                     "content": text, **fields, "runtime": runtime}),
@@ -452,7 +468,7 @@ class Sessions:
             frames.insert(0, run.frame("error", {"message": error}))
         return frames
 
-    def _prepare(self, session: str, request: Request) -> tuple[Chat, Route] | Response:
+    def _prepare(self, session: ids.SessionId, request: Request) -> tuple[Chat, Route] | Response:
         """The shared prelude of both turn routes, in `main`'s order: the concurrency cap, the session key
         header, the session, the body, the lock; then the turn's model is held when the body locks it."""
         limited = self.api.limited()
@@ -479,13 +495,13 @@ class Sessions:
 
     # --- helpers -------------------------------------------------------------------------------------------
 
-    def _row(self, session: str) -> SessionColumns | Response:
+    def _row(self, session: ids.SessionId) -> SessionColumns | Response:
         from hermes.store.session_rows import read_session
 
         row = read_session(self.state, session)
         return row if row is not None else _refuse(_missing(session))
 
-    def _changed(self, session: str, change: Literal["created", "updated", "deleted"]) -> None:
+    def _changed(self, session: ids.SessionId, change: Literal["created", "updated", "deleted"]) -> None:
         self.streams.emit(None, ev.SessionsChanged(session=SessionId(session), change=change))
 
 
@@ -509,6 +525,7 @@ def _create(body: Mapping[str, Any], virtual_model: str) -> Create | Refusal:
         return Refusal(400, "Invalid session ID", "invalid_session_id")
     if len(ident) > MAX_ID:
         return Refusal(400, "Session ID too long", "invalid_session_id")
+    parsed = ids.stored_session_id(ident)  # `main`'s rule, checked above, is the API's rule
     prompt = body.get("system_prompt")
     if prompt is not None and not isinstance(prompt, str):
         return Refusal(400, "system_prompt must be a string", "invalid_system_prompt")
@@ -518,7 +535,7 @@ def _create(body: Mapping[str, Any], virtual_model: str) -> Create | Refusal:
     source = str(body.get("source") or API_SOURCE).strip().lower()
     source = API_SOURCE if source not in _SOURCES else "hermes_browser" if source == "browser" else source
     title = body.get("title")
-    return Create(ident, source, None if title is None else str(title), prompt, lock)
+    return Create(parsed, source, None if title is None else str(title), prompt, lock)
 
 
 def _patch(body: Mapping[str, Any]) -> Patch | Refusal:
@@ -542,8 +559,9 @@ def _fork(body: Mapping[str, Any]) -> Fork | Refusal:
     ident = str(body.get("id") or body.get("session_id") or f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}").strip()
     if not ident or _CONTROL.search(ident) or _unsafe(ident) or len(ident) > MAX_ID:
         return Refusal(400, "Invalid session ID", "invalid_session_id")
+    parsed = ids.stored_session_id(ident)  # `main`'s rule, checked above, is the API's rule
     title = body.get("title")
-    return Fork(ident, None if title is None else str(title))
+    return Fork(parsed, None if title is None else str(title))
 
 
 def _chat(body: Mapping[str, Any], key: str | None, virtual_model: str) -> Chat | Refusal:
@@ -591,7 +609,7 @@ def _model_lock(lock: Lock) -> ModelLock:
 def _message_query(query: Mapping[str, str]) -> MessageQuery | Refusal:
     """`main`'s pagination grammar (`limit`, `offset`, `order`, `before_cursor`, `tool_preview_chars`,
     `include_compacted`) as a `MessageQuery`, or the `Refusal` `main` answers."""
-    from hermes.store.session_rows import MessageQuery, decode_cursor
+    from hermes.store.session_rows import Before, MessageQuery, decode_cursor
 
     order = query.get("order")
     if order not in (None, "oldest", "latest"):
@@ -609,7 +627,7 @@ def _message_query(query: Mapping[str, str]) -> MessageQuery | Refusal:
         if not 1 <= preview <= 65536:
             return Refusal(400, "tool_preview_chars must be an integer between 1 and 65536", "invalid_pagination")
     compacted = _flag(query.get("include_compacted"))
-    before: int | None = None
+    before: ids.MessageId | None = None
     if (cursor := query.get("before_cursor")) is not None:
         if order == "oldest":
             return Refusal(400, "before_cursor is incompatible with order=oldest", "invalid_pagination")
@@ -623,7 +641,8 @@ def _message_query(query: Mapping[str, str]) -> MessageQuery | Refusal:
             return Refusal(400, "before_cursor view does not match include_compacted", "invalid_pagination")
     latest = order == "latest" or before is not None or (order is None and limit is None)
     return MessageQuery(limit=500 if limit is None else min(limit, 500), offset=offset, latest=latest,
-                        before=before, compacted=compacted, preview_chars=preview)
+                        bound=None if before is None else Before(before), compacted=compacted,
+                        preview_chars=preview)
 
 
 def _session_key(raw: str) -> str | Refusal | None:
@@ -685,6 +704,9 @@ def _reply(status: int, value: object, headers: tuple[tuple[str, str], ...] = ()
     return _json(status, value, headers)
 
 
+_NOT_FOUND = Response(404, b"404: Not Found", (("Content-Type", "text/plain; charset=utf-8"),))
+
+
 def _refuse(refusal: Refusal) -> Response:
     error: dict[str, Any] = {"message": refusal.message, "type": "invalid_request_error"}
     if not refusal.bare:
@@ -730,8 +752,8 @@ def _message(row: MessageColumns) -> dict[str, Json]:
         "timestamp": row.timestamp, "token_count": row.token_count, "finish_reason": row.finish_reason,
         "reasoning": row.reasoning, "reasoning_content": row.reasoning_content,
         "display_kind": "hidden" if row.summary else row.display_kind}
-    if row.full_length is not None:
-        out |= {"content_truncated": True, "content_bytes": row.full_bytes, "content_chars": row.full_length}
+    if row.cut is not None:
+        out |= {"content_truncated": True, "content_bytes": row.cut.bytes, "content_chars": row.cut.chars}
     return out
 
 

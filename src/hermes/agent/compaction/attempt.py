@@ -11,10 +11,11 @@ from hermes.agent.compaction.assembly import assemble, commit
 from hermes.agent.compaction.cut_plan import Window, pending_round, plan, spared_round
 from hermes.agent.compaction.media import strip_history
 from hermes.agent.compaction.policy import CompactionPolicy, rough_rows, texts
-from hermes.agent.compaction.row_kinds import Row, is_carrier, is_real_user, prior_content, summary_body
+from hermes.agent.compaction.row_kinds import Row, as_written, is_carrier, is_real_user, prior_content, summary_body
 from hermes.agent.compaction.skills import view_names
 from hermes.agent.compaction.stubs import Archive
 from hermes.agent.compaction.summary import Source, auto_focus, fallback, finish, lost_skills, request
+from hermes.core.ids import SessionId
 
 
 class Outcome(enum.StrEnum):
@@ -44,7 +45,7 @@ class Place:
 
     home: Path
     display_home: str
-    session_id: str
+    session_id: SessionId
     today: str                         # YYYY-MM-DD in the user's zone
 
 
@@ -68,8 +69,9 @@ class _Scan:
 
 
 def compact(rows: Sequence[Row], policy: CompactionPolicy, place: Place, summarize: Summarize,
-            *, focus: str | None = None) -> Result:
-    """Never raises for a failed summary: the outcome says what happened."""
+            *, focus: str | None = None, memory: str = "") -> Result:
+    """Never raises for a failed summary: the outcome says what happened. *memory* is what the
+    memory provider wants the summary to keep."""
     window = plan(rows, policy)
     if window is None:
         return Result(Outcome.NOTHING)
@@ -82,8 +84,10 @@ def compact(rows: Sequence[Row], policy: CompactionPolicy, place: Place, summari
     # `main` names only the skills whose calls are among the summarized rows: a result whose call
     # rode an earlier summary's row (or stays behind it, stranded) left without its marker (REASONS.md).
     skills = tuple(lost_skills([*scan.turns, *_stranded(view, window, scan)], view_names(view)))
-    source = Source(scan.turns, scan.previous, has_user, focus or auto_focus(view), place.session_id, place.today,
-                    skills)
+    # The summarizer reads what the user wrote: the recall fenced onto a message is not part of it.
+    source = Source(tuple(map(as_written, scan.turns)), scan.previous, has_user,
+                    focus or auto_focus([as_written(row) for row in view]), place.session_id, place.today, skills,
+                    memory)
     outcome, error, cooldown = Outcome.COMPACTED, "", 0.0
     try:
         summary = finish(summarize(request(source, policy)), source)

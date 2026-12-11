@@ -37,6 +37,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.home import account_home
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.types import (
@@ -493,6 +494,6 @@ def create(settings: PlatformSettings, home: Home) -> SimplexAdapter:
         delay = 0.8
     folder = str(extra.get("files_folder") or "").strip()
     if folder == "~" or folder.startswith("~/"):   # written as it is passed to the daemon
-        folder = str(settings.env("HOME") or Path.home()) + folder[1:]
+        folder = str(account_home(settings.secrets)) + folder[1:]
     log.info("simplex: daemon %s, auto-accept %s, groups %s", url, auto_accept, "enabled" if groups else "disabled")
     return SimplexAdapter(url, Policy(groups, folder), auto_accept=auto_accept, batch_delay=delay)

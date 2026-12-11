@@ -132,6 +132,7 @@ NODES = (
         A('--limit', default=20, type=int, help='Rows to show (1-500)'),
     )),
     C(('cron', 'incidents'),
+      handler='hermes.cli.commands.cron:cron_incidents',
       help='List or acknowledge durable cron failure incidents',
       arguments=(
         A('--state', choices=['detected', 'alerted', 'resolved', 'closed'], help='Filter incidents by lifecycle state'),
@@ -148,8 +149,10 @@ NODES = (
         A('value', nargs='?', help='Value to store (set)'),
     )),
     C(('cron', 'doctor'),
+      handler='hermes.cli.commands.cron:cron_doctor',
       help='Check scheduled jobs for common health issues'),
     C(('cron', 'tick'),
+      handler='hermes.cli.commands.cron:cron_tick',
       help='Run due jobs once and exit',
       arguments=(
         A('--accept-hooks', action='store_true', default=SUPPRESS, help='Auto-approve unseen shell hooks without a TTY prompt (equivalent to HERMES_ACCEPT_HOOKS=1 / hooks_auto_accept: true).'),

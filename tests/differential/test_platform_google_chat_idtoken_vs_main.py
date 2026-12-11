@@ -6,16 +6,17 @@ another `alg`, the right key id, none, an unknown one or a non-string, signed by
 published keys or by a stranger, then possibly cut, extended, corrupted or with a non-object segment,
 in a well- or ill-formed `Bearer` header) goes through `main`'s
 `GoogleChatAdapter.verify_http_event_request` (google-auth's `verify_oauth2_token` and the `email`
-match, `plugins/platforms/google_chat/adapter.py`) and through the rewrite's `_idtoken.Verifier`; each
+match, `plugins/platforms/google_chat/adapter.py`) and through the rewrite's `id_token.Verifier`; each
 header must get the same (accepted, code), for an adapter with the push settings and for one without.
 
-On `main`'s side only google-auth's clock and its HTTP transport are replaced: the clock reads the
-fixed now, the transport answers the same certificates the stand-in serves to the rewrite over HTTP.
+On both sides google-auth's clock reads the fixed now. On `main`'s side its HTTP transport answers the
+certificates; the rewrite's `CertsRequest` fetches the same ones from the stand-in over HTTP.
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
 
 import asyncio
 import base64
+import datetime
 import random
 import sys
 from pathlib import Path
@@ -24,13 +25,13 @@ from typing import Any
 import pytest
 from baseline import requires_baseline, run_baseline
 
-pytest.importorskip("cryptography", reason="the google-chat extra is not installed")
+pytest.importorskip("google.auth", reason="the google-chat extra is not installed")
 sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
+import google.auth._helpers
 from cryptography.hazmat.primitives.asymmetric import rsa
 from google_chat_standin import PUSHER, StandIn, certificate, sign
 
-from hermes.gateway.platforms.google_chat.id_token import Certificates, Verifier
-from hermes.gateway.platforms.http_client import Web
+from hermes.gateway.platforms.google_chat.id_token import CertsRequest, Verifier
 
 NOW = 1796968000
 AUDIENCE = "https://chat.example.com/api/platforms/google_chat/events"
@@ -119,8 +120,7 @@ def _header(rng: random.Random, token: str) -> str:
 
 async def _rewrite(url: str, headers: list[str], extra: dict[str, str]) -> list[list[Any]]:
     audience = extra.get("http_events_audience") or extra.get("http_events_url", "")
-    verifier = Verifier(Certificates(Web(), url), audience=audience,
-                        emails=extra.get("http_events_service_account_email", ""), clock=lambda: NOW)
+    verifier = Verifier(CertsRequest(url), audience=audience, emails=extra.get("http_events_service_account_email", ""))
     out = []
     for header in headers:
         code = await verifier.refusal(header)
@@ -129,7 +129,9 @@ async def _rewrite(url: str, headers: list[str], extra: dict[str, str]) -> list[
 
 
 @requires_baseline
-def test_push_tokens_get_mains_verdict() -> None:
+def test_push_tokens_get_mains_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(google.auth._helpers, "utcnow",
+                        lambda: datetime.datetime.fromtimestamp(NOW, datetime.UTC).replace(tzinfo=None))
     rng = random.Random(20261211)
     first, second, stranger = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(3))
     standin = StandIn()

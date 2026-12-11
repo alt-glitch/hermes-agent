@@ -1,0 +1,45 @@
+{
+  "name": "chat-search-portal",
+  "description": "Chat-list search in the portal chats panel: a query with matches.",
+  "seed": "base",
+  "settings": {
+    "shell": "portal",
+    "locale": "en",
+    "theme": "light"
+  },
+  "steps": [
+    {
+      "do": "navigate",
+      "path": "/"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Search chats"
+      }
+    },
+    {
+      "do": "capture",
+      "name": "open",
+      "description": "The chats panel's search field, empty."
+    },
+    {
+      "do": "type",
+      "target": {
+        "role": "textbox",
+        "name": "Search"
+      },
+      "text": "trip"
+    },
+    {
+      "do": "advance",
+      "ms": 500
+    },
+    {
+      "do": "capture",
+      "name": "matches",
+      "description": "A query with matches: the list narrowed to them."
+    }
+  ]
+}

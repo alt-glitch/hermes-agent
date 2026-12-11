@@ -48,8 +48,8 @@
   "optional_bag": 2
  },
  "hermes.cron": {
-  "any": 119,
-  "any_map": 85,
+  "any": 59,
+  "any_map": 47,
   "bare_id": 26,
   "bare_path": 0,
   "bare_size": 0,
@@ -72,16 +72,16 @@
   "optional_bag": 13
  },
  "hermes.model": {
-  "any": 608,
-  "any_map": 480,
-  "bare_id": 17,
+  "any": 550,
+  "any_map": 422,
+  "bare_id": 10,
   "bare_path": 2,
   "bare_size": 0,
-  "bare_time": 39,
+  "bare_time": 0,
   "brand_call": 0,
   "cast": 0,
   "ignore": 0,
-  "optional_bag": 6
+  "optional_bag": 5
  },
  "hermes.plugins": {
   "any": 92,

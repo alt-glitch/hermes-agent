@@ -1,6 +1,6 @@
 """``.env``: one grammar for reading and writing secrets.
 
-The grammar is python-dotenv's (what users and older Hermes wrote): ``[export ]NAME=value``,
+The grammar is python-dotenv's, read by python-dotenv's own parser (as `main` reads it): ``[export ]NAME=value``,
 ``#`` comments, single- or double-quoted values that may span lines, unquoted values that end at
 `` #``. The last assignment of a name wins.
 
@@ -10,33 +10,19 @@ reads back as written (ENV-ROUNDTRIP). An edit replaces only the assignment it c
 other byte of the file stays.
 """
 
+import io
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Final
+
+from dotenv.parser import parse_stream
 
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Characters no .env value can hold: line breaks end the assignment (python-dotenv and
 # str.splitlines readers split on NEL/LS/PS too) and os.environ cannot hold NUL.
 UNWRITABLE = re.compile("[\r\n\x00\x85  ]")
 
-_WS = r"[^\S\r\n]*"
-_ASSIGNMENT = re.compile(
-    rf"""(?P<lead>\s*)
-         (?:export[^\S\r\n]+)?
-         (?:'(?P<qkey>[^']+)'|(?P<key>[^=\#\s]+))
-         {_WS}
-         (?:(?P<eq>={_WS})
-            (?:'(?P<single>(?:\\.|[^'\\])*)'
-              |"(?P<double>(?:\\.|[^"\\])*)"
-              |(?P<bare>(?!['"])[^\r\n]*))
-         )?
-         (?:{_WS}\#[^\r\n]*)?{_WS}(?:\r\n|\n|\r|$)""",
-    re.VERBOSE | re.DOTALL)
-_SKIP = re.compile(r"\s*(?:#[^\r\n]*)?(?:\r\n|\n|\r|$)|[^\r\n]*(?:\r\n|\n|\r)?")
-_SINGLE_ESCAPES = re.compile(r"\\[\\']")
-_DOUBLE_ESCAPES = re.compile(r"\\[\\'\"abfnrtv]")
-_DOUBLE_DECODE = {"\\\\": "\\", "\\'": "'", '\\"': '"', "\\a": "\a", "\\b": "\b", "\\f": "\f",
-                  "\\n": "\n", "\\r": "\r", "\\t": "\t", "\\v": "\v"}
 _VARIABLE = re.compile(r"\$\{(?P<name>[^}:]*)(?::-(?P<default>[^}]*))?\}")
 
 
@@ -50,29 +36,20 @@ class Assignment:
 
 
 def _tokenize(text: str) -> list[Assignment]:
+    """The assignments python-dotenv reads in *text*, each with its span (comments, blank lines and lines it
+    cannot read are skipped, as it skips them)."""
     out: list[Assignment] = []
     pos = 0
-    while pos < len(text):
-        match = _ASSIGNMENT.match(text, pos)
-        if match is None or match.end() == pos or not (match["key"] or match["qkey"]):
-            skip = _SKIP.match(text, pos)
-            pos = skip.end() if skip and skip.end() > pos else len(text)
+    for binding in parse_stream(io.StringIO(text)):
+        original = binding.original.string
+        start, pos = pos, pos + len(original)
+        if binding.key is None or binding.error:
             continue
-        name = match["qkey"] or match["key"]
-        if match["eq"] is None:
-            value, literal = None, False
-        elif match["single"] is not None:
-            value, literal = _SINGLE_ESCAPES.sub(lambda m: m[0][1], match["single"]), True
-        elif match["double"] is not None:
-            value, literal = _DOUBLE_ESCAPES.sub(lambda m: _DOUBLE_DECODE[m[0]], match["double"]), False
-        else:
-            bare = match["bare"]
-            # `KEY= # note` is empty; `KEY=#x` is "#x"; a ` #` later starts a comment.
-            if len(match["eq"]) > 1 and bare.startswith("#"):
-                bare = ""
-            value, literal = re.sub(r"\s+#.*", "", bare).rstrip(), False
-        out.append(Assignment(name, value, literal, match.start() + len(match["lead"]), match.end()))
-        pos = match.end()
+        lead = len(original) - len(original.lstrip())
+        # python-dotenv does not say how a value was quoted; single quotes mean "never expand".
+        _, eq, after = original[lead:].partition("=")
+        literal = bool(eq) and after.lstrip(" \t").startswith("'")
+        out.append(Assignment(binding.key, binding.value, literal, start + lead, pos))
     return out
 
 
@@ -160,7 +137,7 @@ class EnvFile:
         line is appended. Earlier duplicates stay (later lines may expand them)."""
         if not NAME.fullmatch(name):
             raise ValueError(f"Invalid environment variable name: {name!r}")
-        line = f"{name}={quote(value)}"
+        line = f"{name}={quote(_clean(name, value))}"
         matches = [a for a in self._assignments if self._key(a.name) == self._key(name)]
         text = self.text
         if matches:
@@ -194,3 +171,15 @@ class EnvFile:
     def _replace(self, text: str) -> None:
         self.text = text
         self._assignments = _tokenize(text)
+
+
+_CREDENTIAL_SUFFIXES: Final = ("_API_KEY", "_TOKEN", "_SECRET", "_KEY")
+
+
+def _clean(name: str, value: str) -> str:
+    """What a write stores (`main` 0368a44b60): a credential loses every C0 control and DEL (a key
+    pasted with a NUL, a tab or a newline inside it); any other value loses only CR and LF."""
+    if name.upper().endswith(_CREDENTIAL_SUFFIXES):
+        return "".join(ch for ch in value if ord(ch) >= 32 and ord(ch) != 127)
+    return value.replace("\n", "").replace("\r", "")
+

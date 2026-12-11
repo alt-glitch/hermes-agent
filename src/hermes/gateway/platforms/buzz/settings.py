@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from hermes.core.home import account_home
 from hermes.core.secret import Secret
 from hermes.gateway.adapter import Fatal
 from hermes.gateway.platforms.buzz import nostr
@@ -54,7 +55,7 @@ def _csv(value: object) -> list[str]:
 
 def _credentials(settings: PlatformSettings) -> dict[str, Any]:
     configured = settings.env("BUZZ_CREDENTIALS_FILE") or str(settings.extra.get("credentials_file") or "").strip()
-    home = Path(settings.env("HOME") or Path.home())
+    home = account_home(settings.secrets)
     if configured:
         candidates = [Path(configured.replace("~", str(home), 1) if configured.startswith("~") else configured)]
     else:
@@ -74,7 +75,7 @@ def _credentials(settings: PlatformSettings) -> dict[str, Any]:
 
 def _cli(settings: PlatformSettings) -> str:
     configured = settings.env("BUZZ_CLI_PATH") or str(settings.extra.get("cli_path") or "").strip()
-    home = Path(settings.env("HOME") or Path.home())
+    home = account_home(settings.secrets)
     if configured:
         path = Path(str(home) + configured[1:] if configured.startswith("~") else configured)
         return str(path) if path.is_file() else ""

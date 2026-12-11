@@ -5,6 +5,8 @@ changes nothing, so a repeated delivery of one run files it once.
 """
 from typing import TYPE_CHECKING
 
+from hermes.core import ids
+
 if TYPE_CHECKING:
     from hermes.store.db import Database
 
@@ -16,9 +18,11 @@ def file_run(db: Database, session: str | None, job_id: str, job_name: str, outp
     """File run session *session* into the Inbox; None once filed, else why not."""
     from hermes.store.session_rows import file_in_inbox
 
-    if not session:
+    try:
+        ident = ids.session_id(session)
+    except ids.InvalidId:  # none recorded, or text no session could be named by
         return NO_SESSION
     preview = " ".join(output.split())[:PREVIEW_CHARS]
     marker: dict[str, str | float | int | bool | None] = {"job_id": job_id, "job_name": job_name or job_id,
                                                          "delivered_at": now, "preview": preview}
-    return None if file_in_inbox(db, session, dict(marker)) is not None else f"{NO_SESSION} (it was deleted)"
+    return None if file_in_inbox(db, ident, dict(marker)) is not None else f"{NO_SESSION} (it was deleted)"

@@ -1,0 +1,349 @@
+- tablist:
+  - tab "Sessions" [selected]
+  - tab "Bots"
+- button "Minimize"
+- list:
+  - listitem:
+    - button "New session Ctrl N"
+  - listitem:
+    - button "Capabilities"
+  - listitem:
+    - button "Messaging"
+  - listitem:
+    - button "Inbox"
+  - listitem:
+    - button "Artifacts"
+  - listitem:
+    - button "Scheduled jobs"
+- img
+- textbox "Search sessions":
+  - /placeholder: Search sessions…
+- button "Pinned" [expanded]
+- button "Fix the flaky upload test"
+- time: 6d
+- button "Session actions"
+- button "Sessions" [expanded]
+- button "New session"
+- button "Filters"
+- button "Reorder Release checklist"
+- button "Release checklist"
+- time: 20m
+- button "Session actions"
+- button "Hide Earlier this week sessions" [expanded]: Earlier this week
+- button "New session"
+- button "Reorder Weekend trip ideas"
+- button "Weekend trip ideas"
+- time: 1d
+- button "Session actions"
+- status
+- group "Profiles":
+  - button "Show all profiles" [pressed]
+  - button "Research": R
+  - status
+  - button "New profile"
+  - button "Import profile…"
+  - button "Manage profiles…"
+  - button "Manage gateways…"
+- separator
+- tablist:
+  - tab "New session" [selected]:
+    - text: New session
+    - button "Close"
+  - button "New session tab"
+- contentinfo:
+  - button:
+    - img
+  - button "Backend ready":
+    - img
+    - text: Backend ready
+  - button "Home"
+  - button "Smart":
+    - img
+    - text: Smart
+  - button "v0.0.0-judge":
+    - img
+    - text: v0.0.0-judge
+- group "Window controls":
+  - button "Minimize window"
+  - button "Maximize window"
+  - button "Close window"
+- button "Close settings"
+- complementary:
+  - button "Model":
+    - img
+    - text: Model
+  - 'button "Expand: Model"'
+  - button "Chat":
+    - img
+    - text: Chat
+  - 'button "Expand: Chat"'
+  - button "Appearance":
+    - img
+    - text: Appearance
+  - 'button "Expand: Appearance"'
+  - button "Workspace":
+    - img
+    - text: Workspace
+  - 'button "Expand: Workspace"'
+  - button "Safety":
+    - img
+    - text: Safety
+  - 'button "Expand: Safety"'
+  - button "Browser":
+    - img
+    - text: Browser
+  - 'button "Expand: Browser"'
+  - button "Passwords & Logins":
+    - img
+    - text: Passwords & Logins
+  - 'button "Expand: Passwords & Logins"'
+  - button "Memory & Context":
+    - img
+    - text: Memory & Context
+  - 'button "Expand: Memory & Context"'
+  - button "Voice":
+    - img
+    - text: Voice
+  - 'button "Expand: Voice"'
+  - button "Advanced":
+    - img
+    - text: Advanced
+  - 'button "Expand: Advanced"'
+  - button "Notifications":
+    - img
+    - text: Notifications
+  - 'button "Expand: Notifications"'
+  - button "Billing":
+    - img
+    - text: Billing
+  - 'button "Expand: Billing"'
+  - button "Providers":
+    - img
+    - text: Providers
+  - 'button "Collapse: Providers" [expanded]'
+  - button "Accounts"
+  - button "API keys":
+    - img
+    - text: API keys
+  - button "Custom Endpoints":
+    - img
+    - text: Custom Endpoints
+  - button "Gateways":
+    - img
+    - text: Gateways
+  - 'button "Expand: Gateways"'
+  - button "Web access":
+    - img
+    - text: Web access
+  - button "Keyboard Shortcuts":
+    - img
+    - text: Keyboard Shortcuts
+  - 'button "Expand: Keyboard Shortcuts"'
+  - button "Tools & Keys":
+    - img
+    - text: Tools & Keys
+  - 'button "Expand: Tools & Keys"'
+  - button "Sessions":
+    - img
+    - text: Sessions
+  - 'button "Expand: Sessions"'
+  - button "Backup & Transfer":
+    - img
+    - text: Backup & Transfer
+  - button "Plugins"
+  - button "About":
+    - img
+    - text: About
+  - 'button "Expand: About"'
+  - button:
+    - img
+  - button:
+    - img
+  - button:
+    - img
+- main:
+  - navigation "Providers":
+    - button "Settings"
+    - button "Providers"
+    - text: API keys
+  - text: Applies to
+  - button "Hermes" [pressed]
+  - button "Research"
+  - button "Local / custom endpoint Point Hermes at any OpenAI-compatible endpoint (Zyphra, vLLM, llama.cpp, Ollama, etc).":
+    - text: Local / custom endpoint Point Hermes at any OpenAI-compatible endpoint (Zyphra, vLLM, llama.cpp, Ollama, etc).
+    - img
+  - img
+  - textbox "Search providers…"
+  - button "Fireworks AI":
+    - text: Fireworks AI
+    - img
+    - textbox "Paste Fireworks AI key"
+  - button "OpenRouter":
+    - text: OpenRouter
+    - img
+    - textbox "Paste OpenRouter key"
+  - button "Anthropic":
+    - text: Anthropic
+    - img
+    - textbox "Paste Anthropic key"
+  - button "xAI":
+    - text: xAI
+    - img
+    - textbox "Paste xAI key"
+  - button "Gemini":
+    - text: Gemini
+    - img
+    - textbox "Paste Gemini key"
+  - button "DeepSeek":
+    - text: DeepSeek
+    - img
+    - textbox "Paste DeepSeek key"
+  - button "MiniMax":
+    - text: MiniMax
+    - img
+    - textbox "Paste MiniMax key"
+  - button "MiniMax (China)":
+    - text: MiniMax (China)
+    - img
+    - textbox "Paste MiniMax (China) key"
+  - button "OpenCode Zen":
+    - text: OpenCode Zen
+    - img
+    - textbox "Paste OpenCode Zen key"
+  - button "OpenCode Go":
+    - text: OpenCode Go
+    - img
+    - textbox "Paste OpenCode Go key"
+  - button "NVIDIA NIM":
+    - text: NVIDIA NIM
+    - img
+    - textbox "Paste NVIDIA NIM key"
+  - button "Ollama Cloud":
+    - text: Ollama Cloud
+    - img
+    - textbox "Paste Ollama Cloud key"
+  - button "LM Studio":
+    - text: LM Studio
+    - img
+    - textbox "Paste LM Studio key"
+  - button "Xiaomi MiMo":
+    - text: Xiaomi MiMo
+    - img
+    - textbox "Paste Xiaomi MiMo key"
+  - button "Arcee AI":
+    - text: Arcee AI
+    - img
+    - textbox "Paste Arcee AI key"
+  - button "GMI Cloud":
+    - text: GMI Cloud
+    - img
+    - textbox "Paste GMI Cloud key"
+  - button "Azure Foundry":
+    - text: Azure Foundry
+    - img
+    - textbox "Paste Azure Foundry key"
+  - button "Actual Computer":
+    - text: Actual Computer
+    - img
+    - textbox "Paste Actual Computer key"
+  - button "Alibaba Cloud (Coding Plan, China)":
+    - text: Alibaba Cloud (Coding Plan, China)
+    - img
+    - textbox "Paste Alibaba Cloud (Coding Plan, China) key"
+  - button "Alibaba Cloud (Coding Plan)":
+    - text: Alibaba Cloud (Coding Plan)
+    - img
+    - textbox "Paste Alibaba Cloud (Coding Plan) key"
+  - button "Alibaba Cloud (Token Plan, China)":
+    - text: Alibaba Cloud (Token Plan, China)
+    - img
+    - textbox "Paste Alibaba Cloud (Token Plan, China) key"
+  - button "Alibaba Cloud (Token Plan)":
+    - text: Alibaba Cloud (Token Plan)
+    - img
+    - textbox "Paste Alibaba Cloud (Token Plan) key"
+  - button "Alibaba Cloud DashScope (China)":
+    - text: Alibaba Cloud DashScope (China)
+    - img
+    - textbox "Paste Alibaba Cloud DashScope (China) key"
+  - button "CommandCode":
+    - text: CommandCode
+    - img
+    - textbox "Paste CommandCode key"
+  - button "CommandCode (Anthropic)":
+    - text: CommandCode (Anthropic)
+    - img
+    - textbox "Paste CommandCode (Anthropic) key"
+  - button "DeepInfra":
+    - text: DeepInfra
+    - img
+    - textbox "Paste DeepInfra key"
+  - button "HuggingFace":
+    - text: HuggingFace
+    - img
+    - textbox "Paste HuggingFace key"
+  - button "Kilo Code":
+    - text: Kilo Code
+    - img
+    - textbox "Paste Kilo Code key"
+  - button "Kimi / Kimi Coding Plan":
+    - text: Kimi / Kimi Coding Plan
+    - img
+    - textbox "Paste Kimi / Kimi Coding Plan key"
+  - button "Kimi / Moonshot (China)":
+    - text: Kimi / Moonshot (China)
+    - img
+    - textbox "Paste Kimi / Moonshot (China) key"
+  - button "Meta Model API":
+    - text: Meta Model API
+    - img
+    - textbox "Paste Meta Model API key"
+  - button "Nebius Token Factory":
+    - text: Nebius Token Factory
+    - img
+    - textbox "Paste Nebius Token Factory key"
+  - button "NovitaAI":
+    - text: NovitaAI
+    - img
+    - textbox "Paste NovitaAI key"
+  - button "OpenAI API":
+    - text: OpenAI API
+    - img
+    - textbox "Paste OpenAI API key"
+  - button "Qwen Cloud":
+    - text: Qwen Cloud
+    - img
+    - textbox "Paste Qwen Cloud key"
+  - button "Ramp Router":
+    - text: Ramp Router
+    - img
+    - textbox "Paste Ramp Router key"
+  - button "StepFun Step Plan":
+    - text: StepFun Step Plan
+    - img
+    - textbox "Paste StepFun Step Plan key"
+  - button "Tencent TokenHub":
+    - text: Tencent TokenHub
+    - img
+    - textbox "Paste Tencent TokenHub key"
+  - button "Tencent TokenPlan":
+    - text: Tencent TokenPlan
+    - img
+    - textbox "Paste Tencent TokenPlan key"
+  - button "Upstage Solar":
+    - text: Upstage Solar
+    - img
+    - textbox "Paste Upstage Solar key"
+  - button "Vercel AI Gateway":
+    - text: Vercel AI Gateway
+    - img
+    - textbox "Paste Vercel AI Gateway key"
+  - button "Z.AI (GLM)":
+    - text: Z.AI (GLM)
+    - img
+    - textbox "Paste Z.AI (GLM) key"
+- button "Search Ctrl K":
+  - img
+  - text: Search Ctrl K
+- region "Notifications"
+- region "Notifications"

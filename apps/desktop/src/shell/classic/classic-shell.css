@@ -38,6 +38,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* A grid item grows with its content unless told otherwise: the transcript must scroll inside. */
+  min-height: 0;
 }
 
 .classic-tabs {
@@ -144,12 +146,19 @@
   top: calc(45.957% + 1.296%);
   left: calc(48.262% + 0.558%);
   background: #79f200;
+  translate: calc(-50% + var(--wing-pull-x, 0px)) calc(-50% + var(--wing-pull-y, 0px));
 }
 
 .brand-wing > span:nth-child(3) {
   top: calc(45.957% - 0.862%);
   left: calc(48.262% - 0.928%);
   background: #f20000;
+  translate: calc(-50% - var(--wing-pull-x, 0px)) calc(-50% - var(--wing-pull-y, 0px));
+}
+
+/* Only the settle back to rest eases; following the pointer is immediate (main). */
+.brand-wing:not([data-pulled]) > span:nth-child(n + 2) {
+  transition: translate 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .classic-composer {
@@ -165,7 +174,12 @@
 
 .classic-composer-input {
   flex: 1;
+  min-width: 0;
+  max-height: 40vh;
+  overflow-y: auto;
   outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .classic-composer-input:empty::before {
@@ -222,4 +236,15 @@
 
 .classic-composer .composer-attachments {
   flex-basis: 100%;
+}
+
+/* Hide sidebar (titlebar, or the sidebar's own minimize): the workspace takes the width. */
+.classic-shell[data-sidebar='hidden'] {
+  grid-template-columns: 0 0 1fr;
+}
+
+.classic-shell[data-sidebar='hidden'] > .classic-sidebar,
+.classic-shell[data-sidebar='hidden'] > .classic-pane-resize {
+  visibility: hidden;
+  overflow: hidden;
 }

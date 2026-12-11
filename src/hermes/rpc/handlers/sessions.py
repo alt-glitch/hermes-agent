@@ -6,14 +6,30 @@ session id a client holds stays valid when compression continues it in a new row
 
 import json
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_never
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers.records import message_of, session_of
+from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import encode
-from hermes.rpc.types import Cursor, Message, MessageId, SearchHit, SearchRole, Session, SessionId
+from hermes.rpc.types import (
+    ConversationHit,
+    Cursor,
+    Message,
+    MessageId,
+    MessageMatch,
+    SearchHit,
+    SearchMatch,
+    SearchRole,
+    Session,
+    SessionId,
+    TitleMatch,
+)
+from hermes.store.queries import BadCursor, Match, SessionQuery
+from hermes.store.queries import MessageMatch as StoredMessageMatch
+from hermes.store.queries import TitleMatch as StoredTitleMatch
+from hermes.store.queries import query as run
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -24,6 +40,7 @@ MAX_PAGE = 500
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_LIST)(list_sessions)
+    handlers.add(m.SESSIONS_QUERY)(query)
     handlers.add(m.SESSIONS_SEARCH)(search)
     handlers.add(m.SESSIONS_GET)(get)
     handlers.add(m.SESSIONS_MESSAGES)(messages)
@@ -47,12 +64,43 @@ def list_sessions(call: Call[Services], params: m.ListSessions) -> m.SessionPage
                          next=Cursor(key.to_text()) if key is not None else None)
 
 
+def query(call: Call[Services], params: SessionQuery) -> m.ConversationPage:
+    """`hermes.store.queries.query` on the profile's `state.db`, each row marked live when a turn runs in it."""
+    started = time.perf_counter()
+    try:
+        page = call.services.state.read(lambda conn: run(conn, params))
+    except BadCursor:
+        raise Fail("invalid_params", "the cursor was not issued for this query", path="$.after") from None
+    except ValueError as error:
+        raise Fail("invalid_params", str(error), path="$.limit") from None
+    took = (time.perf_counter() - started) * 1000
+    live = call.services.live
+    rows = tuple(ConversationHit(session=session_of(row.session), match=_match(row.match),
+                                 live=live.running(session_ref(row.session.id)) is not None
+                                 or live.running(session_ref(row.session.tip)) is not None)
+                 for row in page.rows)
+    return m.ConversationPage(rows=rows, next=page.next, used=page.used, took_ms=round(took, 3))
+
+
+def _match(found: Match | None) -> SearchMatch | None:
+    match found:
+        case None:
+            return None
+        case StoredTitleMatch(snippet=snippet, ranges=ranges):
+            return TitleMatch(snippet=snippet, ranges=ranges)
+        case StoredMessageMatch():
+            return MessageMatch(snippet=found.snippet, ranges=found.ranges, role=_role(found.role), at=found.at,
+                                hits=found.hits, message=None if found.message is None else message_ref(found.message))
+        case _:
+            assert_never(found)
+
+
 def search(call: Call[Services], params: m.SearchSessions) -> m.SearchResult:
     if not params.query.strip():
         return m.SearchResult(hits=())
     hits = call.services.catalog.search(params.query, limit=_limit(params.limit), roles=params.roles)
     return m.SearchResult(hits=tuple(
-        SearchHit(session=session_of(hit.session), message=MessageId(hit.uid), role=_role(hit.role),
+        SearchHit(session=session_of(hit.session), message=message_ref(hit.uid), role=_role(hit.role),
                   snippet=hit.snippet, at=hit.timestamp) for hit in hits))
 
 
@@ -94,11 +142,11 @@ def delete(call: Call[Services], params: m.SessionRef) -> m.Deleted:
     row = services.catalog.get(params.session)
     if row is None:
         return m.Deleted(deleted=False)
-    if services.streams.state(SessionId(row.id)).turn is not None:
+    if services.streams.state(session_ref(row.id)).turn is not None:
         raise Fail("busy", "a turn is running in this session; stop it first")
     deleted = services.catalog.delete(row.id)
     if deleted:
-        services.streams.emit(None, ev.SessionsChanged(session=SessionId(row.id), change="deleted"))
+        services.streams.emit(None, ev.SessionsChanged(session=session_ref(row.id), change="deleted"))
     return m.Deleted(deleted=deleted)
 
 
@@ -114,7 +162,7 @@ def branch(call: Call[Services], params: m.BranchSession) -> Session:
         raise Fail("not_found", f"no message {params.through} in {params.session}", path="$.through") from None
     except SessionExists:
         raise Fail("conflict", f"session {params.new_session} already exists", path="$.new_session") from None
-    call.services.streams.emit(None, ev.SessionsChanged(session=SessionId(row.id), change="created"))
+    call.services.streams.emit(None, ev.SessionsChanged(session=session_ref(row.id), change="created"))
     return session_of(row)
 
 
@@ -127,7 +175,7 @@ def rewind(call: Call[Services], params: m.Rewind) -> m.Rewound:
     from hermes.rpc.live.sessions import Busy, BusyElsewhere
 
     services = call.services
-    key = SessionId(_row(services.catalog, params.session).id)
+    key = session_ref(_row(services.catalog, params.session).id)
 
     def change() -> tuple[m.Rewound, ev.Event | None]:
         before = _tail(services.catalog, key, params.through)
@@ -155,7 +203,7 @@ def _tail(catalog: Catalog, key: SessionId, through: MessageId) -> list[MessageI
     before: str | None = None
     while True:
         rows, more = catalog.messages(key, before=before, limit=MAX_PAGE)
-        found[:0] = [MessageId(row.uid) for row in rows]
+        found[:0] = [message_ref(row.uid) for row in rows]
         if through in found:
             return found[found.index(through):]
         if not more or not rows:

@@ -26,6 +26,11 @@ def install() -> bool:
     return _installed()
 
 
+def reset() -> None:
+    """Forget whether `install` ran (a test that took the injection back out)."""
+    _installed.cache_clear()
+
+
 @cache
 def _installed() -> bool:
     try:

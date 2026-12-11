@@ -1,51 +1,32 @@
 """One occurrence's work: the agent turn the job asks for, its run document, and its delivery.
 
-The model is sent `main`'s cron user message: the cron hint, the run's wall time in the job's zone,
-then the job's prompt (`cron/scheduler_prompt.py:274-375`). The turn runs in a fresh session on the
-`cron` surface, joined to its delegated children, with nobody to answer questions. The document goes
+The model is sent the run's `prompt.Message`: its `cron-run` notice (`main`'s cron hint and the
+run's wall time in the job's zone) in front of the job's text (`cron/scheduler_prompt.py:274-375`).
+The turn runs in a fresh session on the `cron` surface, joined to its delegated children, with
+nobody to answer questions. The document goes
 to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `context_from` and
 `hermes cron` read back.
 """
-
+import logging
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, Final
 
 from hermes.core import fs
 from hermes.core.clock import Instant
 from hermes.core.home import Home
+from hermes.core.owner import Background, Stop
 from hermes.cron import deliver as delivery
+from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery
+from hermes.cron.prompt import Message
 from hermes.cron.record import Job
+from hermes.model.errors import Classified
 
-if TYPE_CHECKING:
-    from hermes.agent import Notice
+log = logging.getLogger("hermes.cron")
 
-# What a cron run tells the model ahead of the job's prompt, as a `cron-run` notice (`hermes.agent.notices`).
-CRON_NOTE = (
-    "You are running as a scheduled cron job. "
-    "DELIVERY: Your final response will be automatically delivered "
-    "to the user — do NOT use send_message or try to deliver "
-    "the output yourself. Just produce your report/output as your "
-    "final response and the system handles the rest. "
-    "SILENT: If there is genuinely nothing new to report, respond "
-    "with exactly \"[SILENT]\" (nothing else) to suppress delivery. "
-    "[SILENT] is a literal ASCII control token — never translate or "
-    "rephrase it, whatever language the rest of your answer uses. "
-    "Never combine [SILENT] with content — either report your "
-    "findings normally, or say [SILENT] and nothing more. "
-    "FAILURE: If a delegated child fails and this cron run must be "
-    "recorded as failed, put [CRON_FAILURE] on the first line by itself, "
-    "then explain the child failure on following lines. "
-    "RECURSION: This is a run of an EXISTING scheduled job — execute "
-    "the task now. NEVER create or update a cron job because of "
-    "recurring or future-schedule language in the task prompt below; "
-    "treat phrasing like \"each Monday\" or \"every day at 9\" as "
-    "context for this run, not as a request to schedule another job."
-)
 NO_RESPONSE = "(No response generated)"
 
 
@@ -56,36 +37,12 @@ class Result:
     ok: bool
     text: str
     error: str | None = None
+    failure: Failure | None = None   # why it failed, typed (None when ok)
     session: str | None = None    # the run's own conversation (the Inbox files it)
 
 
-Turn = Callable[[Job, str, Mapping[str, str], threading.Event], Result]
-"""(job, user message, the session's environment, lost) -> the turn's result."""
-
-
-def run_time_line(now: datetime) -> str:
-    offset = now.strftime("%z")
-    zone = f" (UTC{offset[:3]}:{offset[3:]})" if offset else ""
-    return f"Current run time: {now.strftime('%A, %Y-%m-%d %H:%M %Z').strip()}{zone}."
-
-
-def user_message(job: Job, now: Instant, extra: str | None = None, notepad: str = "") -> str:
-    """*extra*: the run-now request's own context (`hermes cron run`, `cronjob(action='run')`);
-    *notepad*: the job's notepad section (`notepad.section`), empty when it has none."""
-    from hermes.agent import Kind, Notice, render  # the agent package is heavy: imported when a job runs
-
-    prompt = f"{job.prompt}\n\n## Run Context\n{extra}" if extra else job.prompt
-    notice = render(Notice(Kind.CRON, f"{CRON_NOTE}\n\n{run_time_line(now.at(job.zone))}"))
-    return f"{notice}\n\n{notepad}{prompt}"
-
-
-def _ahead(message: str) -> tuple[tuple[Notice, ...], str]:
-    """The run's notice `user_message` put ahead of the job's text, and that text."""
-    from hermes.agent import parse
-
-    head, close, rest = message.partition("</hermes-notice>")
-    notice = parse(head + close) if close else None
-    return ((notice,), rest.removeprefix("\n\n")) if notice is not None else ((), message)
+Turn = Callable[[Job, Message, Mapping[str, str], threading.Event], Result]
+"""(job, the run's message, the session's environment, lost) -> the turn's result."""
 
 
 def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery.Target]) -> dict[str, str]:
@@ -104,47 +61,62 @@ def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery
 def agent_turn(home: Home, cwd: Path) -> Turn:
     """The turn as `hermes.agent` runs it."""
 
-    def turn(job: Job, message: str, environ: Mapping[str, str], lost: threading.Event) -> Result:
+    def turn(job: Job, message: Message, environ: Mapping[str, str], lost: threading.Event) -> Result:
         from hermes.agent import EndReason, Session, SessionOptions
 
-        record = job.record
-        toolsets = record.get("enabled_toolsets")
         options = SessionOptions(
             source="cron", platform="cron", oneshot=True, detached_results=False,
-            model=_text(record.get("model")), provider=_text(record.get("provider")),
-            reasoning=_text(record.get("reasoning_effort")),
-            toolsets=tuple(str(t) for t in toolsets) if isinstance(toolsets, list) else None)
-        workdir = _text(record.get("workdir"))
-        where = Path(workdir) if workdir and Path(workdir).is_dir() else cwd
-        with Session.open(home, environ=environ, cwd=where, options=options) as session:
-            watcher = threading.Thread(target=_interrupt_when, args=(lost, session), daemon=True)
-            watcher.start()
-            ahead, text = _ahead(message)
-            result = session.run_turn(text, ahead=ahead)
+            model=job.pin.model or None, provider=job.pin.provider or None, reasoning=job.pin.reasoning or None,
+            toolsets=job.toolsets)
+        where = Path(job.workdir) if job.workdir and Path(job.workdir).is_dir() else cwd
+        if job.workdir and where == cwd:
+            log.warning("Job '%s': configured workdir '%s' no longer exists — running without it", job.id, job.workdir)
+        with Session.open(home, environ=environ, cwd=where, options=options) as session, \
+                Background("cron-run") as watch:  # the watcher ends with the run (it used to wait forever)
+            watch.thread("claim-watch", _interrupt_when, lost, session)
+            result = session.run_turn(message.text, ahead=(message.notice,))
             ran = session.id
         if result.reason is EndReason.ANSWER:
             text = result.text or ""
-            failed = text.lstrip().startswith("[CRON_FAILURE]")
-            return Result(not failed, text, "the run reported [CRON_FAILURE]" if failed else None, ran)
-        return Result(False, result.text or "", result.error or f"the turn ended: {result.reason.value}", ran)
+            if text.lstrip().startswith("[CRON_FAILURE]"):
+                said = text.lstrip()[len("[CRON_FAILURE]"):].strip() or "the run reported [CRON_FAILURE]"
+                return Result(False, text, said, Failure(Cause.DECLARED, said), ran)
+            return Result(True, text, session=ran)
+        error = result.error or f"the turn ended: {result.reason.value}"
+        cause = classify(result.reason.value, result.api_calls, result.failure, error)
+        return Result(False, result.text or "", error, cause, ran)
 
     return turn
 
 
-def _interrupt_when(lost: threading.Event, session: Any) -> None:
+def classify(end: str, api_calls: int, failure: Classified | None, error: str) -> Failure:
+    """The cause of a failed turn: unreachable (no model call completed, no answer from the provider),
+    a closed usage window (a subscription's limit with a reset time), a provider error, or other."""
+    if end != "model_error" or failure is None:
+        return Failure(Cause.ERROR, error)
+    reason = failure.reason.value
+    if api_calls == 0 and failure.status is None and reason in ("timeout", "overloaded", "server_error", "unknown"):
+        return Failure(Cause.UNREACHABLE, error, reason)
+    if reason in ("rate_limit", "billing") and failure.retry_after and not failure.fallback:
+        return Failure(Cause.QUOTA, error, reason, hold=float(failure.retry_after))
+    return Failure(Cause.PROVIDER, error, reason)
+
+
+def _interrupt_when(stop: Stop, lost: threading.Event, session: Any) -> None:
     """A run whose claim was taken over stops: another process now owns the occurrence."""
-    if lost.wait():
-        session.interrupt("cron claim lost")
+    while not lost.wait(_WATCH_EVERY):
+        if stop.stopped:
+            return
+    session.interrupt("cron claim lost")
 
 
-def _text(value: object) -> str | None:
-    return value.strip() or None if isinstance(value, str) else None
+_WATCH_EVERY: Final = 0.5  # seconds between looks at whether the run itself is over
 
 
-def document(job: Job, message: str, result: Result, now: Instant) -> str:
+def document(job: Job, message: Message, result: Result, now: Instant) -> str:
     stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
-    shown = job.record.get("schedule_display") or job.schedule.display or "N/A"
-    prompt = _lf(message)
+    shown = job.display or "N/A"
+    prompt = _lf(message.shown())
     if result.ok:
         answer = _lf(result.text or NO_RESPONSE)
         return (f"# Cron Job: {job.name}\n\n**Job ID:** {job.id}\n**Run Time:** {stamp}\n**Schedule:** {shown}\n\n"
@@ -156,6 +128,31 @@ def document(job: Job, message: str, result: Result, now: Instant) -> str:
 
 def _lf(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def header(job: Job, now: Instant, mode: str) -> str:
+    """The head of a document for a run that is not an agent turn (`no_agent`, monitor)."""
+    stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
+    return f"# Cron Job: {job.name}\n\n**Job ID:** {job.id}\n**Run Time:** {stamp}\n**Mode:** {mode}\n"
+
+
+def blocked_document(job: Job, reason: str, now: Instant) -> str:
+    """The run's message tripped the injection scan: the model was not called (`main`'s words)."""
+    stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
+    return (f"# Cron Job: {job.name}\n\n**Job ID:** {job.id}\n**Run Time:** {stamp}\n**Status:** BLOCKED\n\n"
+            "The assembled prompt (job prompt, plus any skill content or run data) tripped the cron injection "
+            "scanner and the agent was NOT run.\n\n"
+            f"**Scanner result:** {reason}\n\n"
+            "Edit the job prompt, or audit the skill(s) attached to this job, for the pattern named above or "
+            "invisible-unicode markers. If the content is legitimate and the match is a false positive, rephrase "
+            "it to avoid the threat pattern (`cron/prompt_scan.py`).")
+
+
+def gate_document(job: Job, now: Instant) -> str:
+    """The pre-run script said `wakeAgent: false`: the model was not called."""
+    stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
+    return (f"# Cron Job: {job.name}\n\n**Job ID:** {job.id}\n**Run Time:** {stamp}\n\n"
+            "Script gate returned `wakeAgent=false` — agent skipped.\n")
 
 
 def write_document(output_dir: Path, text: str, now: Instant, job: Job, keep: int) -> Path:
@@ -176,24 +173,25 @@ class Delivered:
 
 
 def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_default: bool,
-            execution: str | None = None) -> Delivered:
-    """Send the answer where the job asked; a failed run sends `main`'s short notice instead.
-    *execution*: the run's execution id, which makes a lane delivery's identity."""
+            notice: str = "", execution: str | None = None) -> Delivered:
+    """Send the answer where the job asked; a failed run sends *notice* (the failure verdict's text)
+    to `failure_deliver`, wrapped as `main` wraps every cron message. *execution*: the run's execution
+    id, which makes a lane delivery's identity."""
     homes = courier.homes() if courier is not None else {}
-    targets, skipped = delivery.resolve(job.record, homes, for_failure=not result.ok)
+    targets, skipped = delivery.resolve(job, homes, for_failure=not result.ok)
     if result.ok:
         if not result.text.strip() or delivery.silent(result.text):
             return Delivered(Delivery.SUPPRESSED, tuple(skipped))
-        text = delivery.wrap(job.record, result.text, wrap_default)
+        text = delivery.wrap(job, result.text, wrap_default)
     else:
-        text = (f"⚠️ Cron '{job.name}' failed: {(result.error or 'unknown error')[:180]}. See the full run with "
-                f"`hermes cron runs {job.id}`; run it again with `hermes cron run {job.id}`, edit it with "
-                f"`hermes cron edit {job.id}`, or pause it with `hermes cron pause {job.id}`.")
+        text = delivery.wrap(job, notice or result.error or "the run failed", wrap_default)
     if not targets:
-        return Delivered(Delivery.FAILED if skipped else
-                         Delivery.SUPPRESSED if not delivery.wants_delivery(job.record) else Delivery.NOT_CONFIGURED,
+        # A result for a `local` job is meant to stay in its document; a failure notice with nowhere
+        # to go was not sent, which `not_configured` says (never `suppressed`, the re-run's outcome).
+        quiet = result.ok and not job.wants_delivery
+        return Delivered(Delivery.FAILED if skipped else Delivery.SUPPRESSED if quiet else Delivery.NOT_CONFIGURED,
                          tuple(skipped))
-    output = result.text if result.ok else text
+    output = result.text if result.ok else notice or result.error or "the run failed"
     report = delivery.Report(job.id, job.name, execution, result.session, output, failure=not result.ok)
     outcome, errors = delivery.send_all(courier, targets, text, report)
     return Delivered(outcome, (*skipped, *errors))

@@ -15,6 +15,7 @@ from typing import Any
 from hermes.agent.delegation.texts import text
 from hermes.model import (
     AuthStore,
+    Catalog,
     Reasoning,
     Route,
     RouteError,
@@ -45,8 +46,8 @@ def _value(section: Mapping[str, Any], key: str) -> str:
 
 
 def child_route(section: Mapping[str, Any], parent: Route, config: Mapping[str, Any], environ: Mapping[str, str],
-                home: Any) -> ChildRoute:
-    """Raises `Unroutable`."""
+                home: Any, table: Catalog | None = None) -> ChildRoute:
+    """*table*: the parent's provider table (with its plugins' providers). Raises `Unroutable`."""
     model, provider = _value(section, "model"), _value(section, "provider")
     base_url, api_key = _value(section, "base_url"), _value(section, "api_key")
     reasoning = parse_reasoning(section.get("reasoning_effort"))
@@ -61,17 +62,18 @@ def child_route(section: Mapping[str, Any], parent: Route, config: Mapping[str, 
     if base_url and (provider.lower() in _UNNAMED or api_key):
         request = RouteRequest(provider="custom", model=wanted, base_url=base_url,
                                api_key=api_key or parent.api_key.reveal(), reasoning=level)
-        return ChildRoute(_resolved(request, environ, auth, provider), model or None, reasoning, chain)
+        return ChildRoute(_resolved(request, environ, auth, provider, table), model or None, reasoning, chain)
     request = RouteRequest(provider=provider, model=wanted, base_url=base_url, reasoning=level)
-    route = _resolved(request, environ, auth, provider)
-    if not route.api_key:
+    route = _resolved(request, environ, auth, provider, table)
+    if not route.api_key and route.quirks.transport is None:  # a plugin's transport signs in its own way
         hint = text("routing", "endpoint_hint").format(url=base_url) if base_url else ""
         raise Unroutable(text("routing", "no_key").format(provider=provider, hint=hint))
     return ChildRoute(route, model or None, reasoning, chain)
 
 
-def _resolved(request: RouteRequest, environ: Mapping[str, str], auth: Any, provider: str) -> Route:
+def _resolved(request: RouteRequest, environ: Mapping[str, str], auth: Any, provider: str,
+              table: Catalog | None) -> Route:
     try:
-        return resolve(request, environ, auth=auth)
+        return resolve(request, environ, auth=auth, table=table)
     except RouteError as error:
         raise Unroutable(text("routing", "unresolved").format(provider=provider or "custom", error=error)) from None

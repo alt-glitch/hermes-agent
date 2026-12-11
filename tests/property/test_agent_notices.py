@@ -20,7 +20,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from hermes.agent import Intent, Kind, Notice, neutralise, parse, recognise, render
-from hermes.agent.notices import find
+from hermes.agent.conversation.legacy import find
 
 REFS = st.one_of(st.none(), st.from_regex(r"[A-Za-z0-9_.:-]{1,40}", fullmatch=True))
 NOTICES = st.builds(Notice, st.sampled_from(Kind), st.text(max_size=200), REFS,

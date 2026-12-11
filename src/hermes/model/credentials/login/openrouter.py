@@ -7,11 +7,12 @@ code on screen and the user pastes it.
 
 import secrets
 
+from hermes.core.units import Seconds, seconds
 from hermes.model.credentials.login.flow import (
     Console,
     LoginFailed,
     Loopback,
-    Prompt,
+    Redirect,
     Unreachable,
     callback_page,
     json_body,
@@ -32,7 +33,7 @@ def failed(message: str, code: str, relogin: bool = False) -> LoginFailed:
     return LoginFailed(message, provider="openrouter", code=code, relogin=relogin)
 
 
-def sign_in(console: Console, post: Post, *, open_browser: bool, timeout: float) -> str:
+def sign_in(console: Console, post: Post, *, open_browser: bool, timeout: Seconds) -> str:
     verifier = pkce_verifier()
     params = {"code_challenge": pkce_challenge(verifier), "code_challenge_method": "S256"}
     if console.remote:
@@ -50,7 +51,7 @@ def sign_in(console: Console, post: Post, *, open_browser: bool, timeout: float)
     return _exchange(post, code, verifier)
 
 
-def _loopback(console: Console, params: dict[str, str], open_browser: bool, timeout: float) -> str:
+def _loopback(console: Console, params: dict[str, str], open_browser: bool, timeout: Seconds) -> str:
     path = f"/callback/{secrets.token_urlsafe(16)}"
     try:
         server = Loopback("127.0.0.1", 0, path, callback_page("OpenRouter"))
@@ -72,7 +73,7 @@ def _loopback(console: Console, params: dict[str, str], open_browser: bool, time
             else "Could not open the browser automatically; use the URL above."
         )
     console.say("Waiting for the OpenRouter callback...")
-    console.show(Prompt(url=url, callback=redirect, expires_in=timeout))
+    console.show(Redirect(url, redirect, timeout))
     result = server.wait(timeout, console.stop)
     if result is None:
         raise failed("Authorization timed out waiting for the local callback.", "openrouter_callback_timeout")
@@ -88,7 +89,8 @@ def _loopback(console: Console, params: dict[str, str], open_browser: bool, time
 
 
 def _exchange(post: Post, code: str, verifier: str) -> str:
-    request = json_body(KEYS_URL, {"code": code, "code_verifier": verifier, "code_challenge_method": "S256"}, 20.0)
+    fields = {"code": code, "code_verifier": verifier, "code_challenge_method": "S256"}
+    request = json_body(KEYS_URL, fields, seconds(20.0))
     try:
         reply = post(request)
     except (NotSent, Unreachable, OSError) as error:

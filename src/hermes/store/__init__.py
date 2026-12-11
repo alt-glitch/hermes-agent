@@ -5,6 +5,7 @@
 - `sessions`: `SessionStore` over `state.db` (`open_state(home_path)`): create, append, load.
 - `session_dump`: whole sessions as stored (backups) and `SessionMatch`, the bulk verbs' selection.
 - `catalog`: conversations as clients list, read, search, rename, delete and branch them.
+- `queries`: `SessionQuery` and `query`, the one listing and search of conversations every surface asks.
 - `admissions`: the request ledger: each user input is admitted once by its request id.
 - `identity`: a named profile's identity in `state.db`, moved on a rename and settled on a delete.
 - `cron`: the cron execution ledger (`open_executions`, `ExecutionLedger`) and its records.
@@ -40,6 +41,7 @@ __all__ += [
     "lineage",
     "migrate",
     "projects",
+    "queries",
     "records",
     "routes",
     "session_dump",

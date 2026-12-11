@@ -2,7 +2,8 @@
 `sessions` (stored sessions: list, search, read, rename, delete, branch, export), `turns` (send,
 interrupt, unqueue, answer a prompt), `settings` (models, config, secrets, profiles),
 `capabilities` (skills, toolsets, memory, slash commands, path completion, attachments, voice),
-`automation` (cron jobs, the kanban board, the gateway's status), `plugins` (`plugin.call`)."""
+`automation` (cron jobs, the kanban board, the gateway's status), `plugins` (`plugin.call`), `processes`
+(a session's background processes: list, stop)."""
 
 from typing import TYPE_CHECKING
 
@@ -14,7 +15,7 @@ __all__ = ["table"]
 
 
 def table() -> Handlers[Services]:
-    from hermes.rpc.handlers import automation, capabilities, plugins, sessions, settings, turns
+    from hermes.rpc.handlers import automation, capabilities, plugins, processes, sessions, settings, turns
     from hermes.rpc.server import Handlers
 
     handlers: Handlers[Services] = Handlers()
@@ -24,7 +25,8 @@ def table() -> Handlers[Services]:
     capabilities.register(handlers)
     automation.register(handlers)
     plugins.register(handlers)
+    processes.register(handlers)
     return handlers
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["automation", "capabilities", "plugins", "sessions", "settings", "turns"]
+__all__ += ["automation", "capabilities", "plugins", "processes", "sessions", "settings", "turns"]

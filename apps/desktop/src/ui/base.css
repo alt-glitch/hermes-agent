@@ -1,6 +1,16 @@
-/* Fonts (bundled, SIL OFL / Apache-2.0), the reset, and the shared helpers. Token values live in
-   tokens.css; each component's own CSS sits beside it. */
+/* Fonts (bundled, SIL OFL / Apache-2.0), the reset, and the shared helpers. Token values: the portal's
+   roles in tokens/*.css (main's, carried), everything else main resolves on :root in tokens.css. */
 @import './tokens.css';
+@import './tokens/raw.css';
+@import './tokens/color.css';
+@import './tokens/type.css';
+@import './tokens/space.css';
+@import './tokens/shape.css';
+@import './tokens/motion.css';
+@import './tokens/layers.css';
+@import './tokens/bridge.css';
+@import './tokens/sidebar.css';
+@import './kit.css';
 
 @font-face {
   font-family: 'Oswald';
@@ -43,13 +53,35 @@
   src: url('../fonts/JetBrainsMono-Italic.woff2') format('woff2');
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-  border: 0 solid var(--dt-border);
+/* The reset sits in the base layer, under Tailwind's utilities (the kit's class lists), as main's
+   preflight does; unlayered rules still win over it. */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid var(--dt-border);
+  }
+
+  ::placeholder {
+    opacity: 1;
+    color: color-mix(in oklab, currentcolor 50%, transparent);
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+    background: none;
+  }
+
+  button {
+    cursor: default;
+  }
 }
 
 html,
@@ -68,12 +100,7 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-::placeholder {
-  opacity: 1;
-  color: color-mix(in oklab, currentcolor 50%, transparent);
-}
-
-html[data-theme='dark'] {
+html.dark {
   background: #111111;
 }
 
@@ -86,28 +113,4 @@ body {
   letter-spacing: var(--dt-letter-spacing, 0);
   user-select: none;
   -webkit-font-smoothing: antialiased;
-}
-
-button,
-input,
-textarea,
-select {
-  font: inherit;
-  color: inherit;
-  background: none;
-}
-
-button {
-  cursor: default;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }

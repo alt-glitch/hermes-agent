@@ -86,6 +86,21 @@
   border: 0;
   outline: none;
   flex: 1;
+  min-width: 0;
+}
+
+.classic-search-clear {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+}
+
+.classic-search-clear:hover {
+  background: var(--ui-bg-tertiary);
 }
 
 .classic-sessions {

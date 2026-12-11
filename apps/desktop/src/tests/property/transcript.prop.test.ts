@@ -13,6 +13,8 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 
+import type { MessageId } from '@hermes/wire'
+
 import type { Row, Transcript } from '../../transcript/types'
 import { paging, prompts, queue, status, thread } from '../../transcript/view'
 import { holds } from './support/holds'
@@ -33,6 +35,10 @@ const settled = (t: Transcript): void => {
   expect(paging(t)).toEqual({ older: false, next: null })
 }
 
+/** The stored messages a rewind took back within the first `pos` frames. */
+const removedBy = (sim: Simulation, pos: number): ReadonlySet<string> =>
+  new Set(sim.frames.slice(0, pos).flatMap(f => (f.event.kind === 'history.rewound' ? f.event.removed : [])))
+
 /** Checks that hold after every single step of any delivery. */
 const everyStep = (sim: Simulation): Check => {
   const seen = new Map<string, Row['kind']>()
@@ -41,6 +47,10 @@ const everyStep = (sim: Simulation): Check => {
     const keys = rows.map(r => r.key)
     // T1: one row per identity.
     expect(new Set(keys).size).toBe(keys.length)
+    // T3: a row known to be taken back never shows again (a reset that skipped the rewind leaves
+    // it until a page read after the reset shows it gone); rows placed after it may go with it.
+    for (const key of keys) expect(t.removed.has(key as MessageId)).toBe(false)
+    if (removedBy(sim, pos).size > 0) for (const key of seen.keys()) if (!keys.includes(key)) seen.delete(key)
     for (const row of rows) {
       if (row.kind !== 'assistant') continue
       // T2: a reply being written is a prefix of its whole text; a stored one is all of it.
@@ -114,6 +124,8 @@ describe('transcript store', () => {
         const noisy = hostile(sim, plan, everyStep(sim))
         const same = canonical(sim, noisy.facts)
         expect(thread(noisy.t)).toEqual(thread(same))
+        const removed = removedBy(sim, sim.frames.length)
+        expect(thread(noisy.t).filter(row => removed.has(row.key))).toEqual([])
         expect(status(noisy.t)).toEqual(status(same))
         settled(noisy.t)
         if (!noisy.facts.some(f => f.f === 'reset' && f.k > 0)) expect(thread(noisy.t)).toEqual(sim.expected)
@@ -160,7 +172,11 @@ describe('transcript store', () => {
           .filter(f => f.f === 'notice')
           .map(f => (f.f === 'notice' ? `local:${f.id}` : ''))
         const shown = thread(run.t).map(r => r.key)
-        for (const key of notices) expect(shown.filter(k => k === key)).toEqual([key])
+        // A notice placed in the stretch a rewind took back goes with it.
+        const rewound = sim.frames.some(f => f.event.kind === 'history.rewound')
+        for (const key of notices)
+          if (rewound) expect(shown.filter(k => k === key).length).toBeLessThanOrEqual(1)
+          else expect(shown.filter(k => k === key)).toEqual([key])
       }),
       300,
     )

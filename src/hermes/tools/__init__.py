@@ -56,7 +56,6 @@ if TYPE_CHECKING:
         ToolHooks,
         ToolOutcome,
         ToolSpec,
-        wire_part,
     )
     from hermes.tools.untrusted import wrap as wrap_untrusted
 
@@ -66,7 +65,7 @@ _ASK = ("Approval", "ApprovalReply", "Asker", "Clarify", "ClarifyQuestion", "Cla
         "Outcome", "Question", "Reply", "Secret", "SecretReply")
 _TYPES = ("ConversationState", "ImagePart", "Mutation", "Mutations", "NoProvisioner", "Part", "Provisioner",
           "ProvisioningUnavailable", "Status", "SurfaceContext", "TextPart", "ToolContext", "ToolHooks", "ToolOutcome",
-          "ToolSpec", "wire_part")
+          "ToolSpec")
 _LAZY: dict[str, tuple[str, str]] = {
     **{name: ("hermes.tools.questions.types", name) for name in _ASK},
     **{name: ("hermes.tools.registry.types", name) for name in _TYPES},
@@ -130,7 +129,6 @@ __all__ = [
     "restore_todos",
     "run_tool",
     "sync_bundled_skills",
-    "wire_part",
     "wrap_untrusted",
 ]
 

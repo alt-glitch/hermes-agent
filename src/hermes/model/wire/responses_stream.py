@@ -60,7 +60,7 @@ class Accumulator:
     model: str = ""
     items: dict[int, _Item] = field(default_factory=dict)
     by_id: dict[str, int] = field(default_factory=dict)
-    status: str | None = None
+    status: str = ""      # the last `response.*` event that named one; "" before any did
     reason: str = ""
     usage: Usage | None = None
     summary_at: tuple[int, int] | None = None

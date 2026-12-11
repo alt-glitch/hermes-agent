@@ -49,6 +49,8 @@ class _Collector:
         if isinstance(tp, TypeAliasType):
             self._alias(tp)
             return tp.__name__
+        if hasattr(tp, "__supertype__") and tp.__supertype__ is not str:
+            return self.ts(tp.__supertype__)  # a unit (`EpochSeconds`) is its number; brands are ids, made by `isId`
         if hasattr(tp, "__supertype__"):
             self.brands.setdefault(tp.__name__, _doc_of_newtype(tp))
             return tp.__name__

@@ -1,0 +1,107 @@
+# Modules of the agent package that may use `re`, the boundary each sits on, and how many pattern
+# uses it has (scripts/lint/patterns.py: the count may only go down). Boundaries:
+#   store         a stored row's text from before parts were kept (the one decoder)
+#   model-output  text a model wrote (a reply, a title, a tool's arguments, a summary)
+#   outside-text  text from outside Hermes (a user's file, a memory provider, a command's output)
+#   own-text      Hermes reading text it wrote itself: the design gap this round closes; each such
+#                 entry is a reader still to move onto typed parts (plans/agent.md, "Patterns left").
+
+[module."src/hermes/agent/conversation/legacy.py"]
+count = 9
+boundary = "store"
+why = "main's bracket notices, this tree's envelope, image hint and [screenshot] lines, main's delegation frame, a recall fenced on (the notice, main's <memory-context>)"
+
+[module."src/hermes/agent/notices.py"]
+count = 3
+boundary = "outside-text"
+why = "a notice ref is validated where it is made; neutralise finds the tag's spellings in outside words"
+
+[module."src/hermes/agent/images.py"]
+count = 1
+boundary = "outside-text"
+why = "an @image: reference is quoted the way the desktop reads it back (characters that end a path)"
+
+[module."src/hermes/agent/memory.py"]
+count = 8
+boundary = "outside-text"
+why = "a provider's recall cleaned of its own fences and dedented bullets; a reply's or a side model's echoed recall; trivial greetings (main's rule); secrets a hand-off repeats. unfenced() is left only for compaction's as_written: own-text, to move with compaction"
+
+[module."src/hermes/agent/titles.py"]
+count = 7
+boundary = "model-output"
+why = "the title model's JSON, fences and think blocks; main's rules on the words a title is cut from"
+
+[module."src/hermes/agent/mutation_check.py"]
+count = 3
+boundary = "model-output"
+why = "the paths a model's patch (V4A) and command name"
+
+[module."src/hermes/agent/turn.py"]
+count = 1
+boundary = "model-output"
+why = "<think> blocks in the budget's final answer"
+
+[module."src/hermes/agent/redirect.py"]
+count = 1
+boundary = "model-output"
+why = "<think> blocks in a cut reply's visible text"
+
+[module."src/hermes/agent/delegation/tasks.py"]
+count = 2
+boundary = "model-output"
+why = "placeholder and template goals in a model's delegate_task arguments"
+
+[module."src/hermes/agent/checkpoints/policy.py"]
+count = 2
+boundary = "model-output"
+why = "a model's shell command: destructive verbs and overwriting redirections"
+
+[module."src/hermes/agent/checkpoints/store.py"]
+count = 2
+boundary = "outside-text"
+why = "a commit hash a person types; git's --shortstat line"
+
+[module."src/hermes/agent/prompt/identity.py"]
+count = 1
+boundary = "outside-text"
+why = "a user's SOUL.md legacy section"
+
+[module."src/hermes/agent/prompt/context_files.py"]
+count = 1
+boundary = "outside-text"
+why = "markdown headings in a user's context file"
+
+[module."src/hermes/agent/prompt/coding.py"]
+count = 1
+boundary = "outside-text"
+why = "targets in a user's Makefile"
+
+[module."src/hermes/agent/compaction/policy.py"]
+count = 3
+boundary = "outside-text"
+why = "dense-script characters (token estimate), main's stated-intent phrases in user words, a call id made safe"
+
+[module."src/hermes/agent/compaction/summary.py"]
+count = 13
+boundary = "model-output"
+why = "main's anchors (PRs, commits, paths, errors, URLs) taken from the conversation into a summary; the summarizer's think blocks"
+
+[module."src/hermes/agent/compaction/stubs.py"]
+count = 6
+boundary = "own-text"
+why = "TO MOVE: a shortened tool result's pointer and demotion line read back (a typed Stub part); exit_code/total_count read from tool JSON by pattern"
+
+[module."src/hermes/agent/compaction/skills.py"]
+count = 5
+boundary = "own-text"
+why = "TO MOVE: skill markers and bundle lines read back from rows Hermes wrote"
+
+[module."src/hermes/agent/compaction/row_kinds.py"]
+count = 2
+boundary = "own-text"
+why = "TO MOVE: the summary carrier's sections read back (a typed Summary part)"
+
+[module."src/hermes/agent/context_usage.py"]
+count = 1
+boundary = "own-text"
+why = "TO MOVE: the skills block found in the pinned prompt's text (ask the prompt's sections)"

@@ -7,7 +7,13 @@ The stand-in (`tests/e2e/failing_provider.py`) answers each agent request with t
 scenario. The primary is DeepSeek pointed at the stand-in through `DEEPSEEK_BASE_URL` (its keys may
 go there, as `main` allows); the fallback, where one is configured, is a custom endpoint on the
 same stand-in. Waits are compared loosely: both sides draw their backoff with jitter, so a wait
-matches when both are immediate or both fall within 60%..165% of each other.
+matches when both are immediate or both fall within 60%..165% of each other. The waits compared are the
+ones each program decided (load on this machine cannot move them): this tree's from the stdlib waits its
+recovery makes (`WAITS`, a `sitecustomize` that records each `Event.wait`/`time.sleep` of half a second or
+more), `main`'s from its own `agent.log` lines ("Retrying API call in 2.06s", "retrying in 17s") and its
+`time.sleep`s; each side's wall-clock gap must then be at least the wait it decided. Where a side's decided
+waits cannot all be read (`main` waits in 0.1 s slices between stream reopenings and logs nothing), the
+wall-clock gaps are compared as before.
 
 Not covered here: OAuth refresh on 401 (main's token endpoints are fixed URLs; the integration
 test `test_model_recovery.py` drives the rewrite's refresh against a stand-in token endpoint), and
@@ -18,6 +24,7 @@ import base64
 import itertools
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -29,6 +36,7 @@ from typing import Any
 
 import pytest
 from main_tree import environment, hermes, requires_main
+from test_model_auth_vs_main import same_but_clock
 from tests.e2e import failing_provider
 
 pytestmark = requires_main
@@ -147,6 +155,32 @@ THREE_KEYS = TWO_KEYS + "DEEPSEEK_API_KEY_3=sk-key-three-0003\n"
 RESET_HOUR = {**LIMITED, "clock": {"x-ratelimit-reset": ["epoch_ms", 3600]}}
 
 
+WAITS = """
+import json as _json, os as _os, threading as _threading, time as _time
+_log = _os.environ.get("HERMES_TEST_WAITS")
+if _log:
+    import sys as _sys
+
+    def _note(seconds):
+        if seconds is not None and seconds >= 0.5:
+            caller = _sys._getframe(2).f_code.co_filename
+            with open(_log, "a") as out:
+                out.write(_json.dumps({"at": _time.time(), "wait": float(seconds), "by": caller}) + "\\n")
+
+    _event_wait, _sleep = _threading.Event.wait, _time.sleep
+
+    def _wait(self, timeout=None):
+        _note(timeout)
+        return _event_wait(self, timeout)
+
+    def _slept(seconds):
+        _note(seconds)
+        return _sleep(seconds)
+
+    _threading.Event.wait, _time.sleep = _wait, _slept
+"""
+
+
 SHIM = """
 import os
 _target = os.environ.get("HERMES_TEST_STANDIN")
@@ -195,11 +229,12 @@ if _target:
 def _environ(side: str, root: Path, home: Path, work: Path, stand_in: str, shim: bool) -> dict[str, str]:
     environ = dict(os.environ, HERMES_HOME=str(home), HOME=str(root / side), TZ="UTC", NO_COLOR="1", TERM="dumb",
                    HERMES_NO_UPDATE_CHECK="1")
-    paths: list[str] = []
+    folder = root / side / "shim"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "sitecustomize.py").write_text(WAITS + (SHIM if shim else ""))
+    environ["HERMES_TEST_WAITS"] = str(root / side / "waits.jsonl")
+    paths: list[str] = [str(folder)]
     if shim:
-        (root / "shim").mkdir(exist_ok=True)
-        (root / "shim" / "sitecustomize.py").write_text(SHIM)
-        paths.append(str(root / "shim"))
         # No dead proxy as a net: `main` builds its inference client with the environment's proxy
         # explicitly, so a proxy would also catch the requests the shim moved to this machine.
         environ["HERMES_TEST_STANDIN"] = stand_in
@@ -247,13 +282,58 @@ def run(side: str, root: Path, case: Case) -> dict[str, Any]:
     # Waits within a run; the time between runs is each program's start-up, not recovery.
     gaps = [later["at"] - earlier["at"] for i, (earlier, later) in enumerate(itertools.pairwise(sent))
             if i + 1 not in starts]
+    decided = decided_waits(side, root / side / "waits.jsonl", home / "logs" / "agent.log")
     written = home / "auth.json"
     stored = json.loads(written.read_text().replace(origin, "$ORIGIN")) if written.exists() else None
-    return {"exit": outputs[-1][0], "stdout": outputs[-1][1], "outputs": outputs, "gaps": gaps,
+    return {"exit": outputs[-1][0], "stdout": outputs[-1][1], "outputs": outputs, "gaps": gaps, "decided": decided,
             "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"]) for r in sent],
             "tokens": [(r["host"], r["path"], r["grant"], r["refresh_token"], r["status"])
                        for r in logged if r.get("token")],
             "auth": stored}
+
+
+# `main`'s words for a wait it decided (agent/turn_recovery.py, agent/turn_recovery_autorecover.py): its retry
+# loops sleep in 0.2 s slices, so the decision is read where it is logged.
+_MAIN_WAIT = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) .*?"
+                        r"(?:Retrying API call in ([\d.]+)s|auto-recovery cycle \d+/\d+, retrying in ([\d.]+)s)")
+
+
+def decided_waits(side: str, recorded: Path, agent_log: Path) -> list[float]:
+    """The waits of half a second or more a side decided, in order: this tree's `Cancel.wait`s (its only way
+    to wait between requests), `main`'s logged retry and recovery-cycle waits plus its transport rebuild's
+    `time.sleep`."""
+    found: list[tuple[float, float]] = []
+    for line in recorded.read_text().splitlines() if recorded.exists() else ():
+        entry = json.loads(line)
+        by = entry["by"].replace(os.sep, "/")
+        # `main`'s one whole `time.sleep` between requests is the transport rebuild's; its gateway and monitoring
+        # threads sleep too, between nothing.
+        if (side == "ours" and by.endswith("hermes/model/cancel.py")) \
+                or (side == "main" and by.endswith("agent/agent_runtime_helpers.py")):
+            found.append((entry["at"], entry["wait"]))
+    if side == "main" and agent_log.exists():
+        for line in agent_log.read_text(errors="replace").splitlines():
+            if match := _MAIN_WAIT.match(line):
+                at = datetime.strptime(match.group(1) + "+0000", "%Y-%m-%d %H:%M:%S,%f%z").timestamp()
+                found.append((at, float(match.group(2) or match.group(3))))
+    return [wait for _, wait in sorted(found)]
+
+
+def waited_as_decided(gaps: list[float], decided: list[float]) -> bool:
+    """Each wait the side decided lasted at least that long, in order, each in a gap of its own (load lengthens a
+    gap, never shortens a wait; a long gap with no wait in it is the program being slow, not waiting)."""
+    remaining = iter(gaps)
+    return all(any(gap >= 0.9 * wait for gap in remaining) for wait in decided)
+
+
+def same_waits(main: dict[str, Any], ours: dict[str, Any]) -> bool:
+    """The two sides waited alike: by what each decided when both decided as many waits and waited them, else by
+    the wall clock (`main` waits between stream reopenings in 0.1 s slices it does not log)."""
+    if len(main["decided"]) == len(ours["decided"]) and waited_as_decided(main["gaps"], main["decided"]) \
+            and waited_as_decided(ours["gaps"], ours["decided"]):
+        return all(
+            same_wait(m, o) for m, o in zip(main["decided"], ours["decided"], strict=True))
+    return all(same_wait(m, o) for m, o in zip(main["gaps"], ours["gaps"], strict=True))
 
 
 def _stop_gateways(home: Path) -> None:
@@ -281,26 +361,14 @@ BENCH_KEYS = {"last_error_reset_at"}
 # Not recovery's to judge: `request_count` counts picks (`main` picks several times per process, at start-up and per
 # client it builds), `row_version` is the store's per-row write counter (`credentials/store.py`, ignored by `main`).
 NOT_JUDGED = {"request_count", "row_version"}
-# What a refresh writes beside the tokens, the sign-in code's (`credentials/oauth.py`, the model lead's) and not yet
-# as `main` writes it (`plans/model.md`, "Recovery helper (round 3)"): Nous's `tls` block, and the inference URL
-# `main` heals to its default when a Nous refresh is refused. (`last_auth_error.reason` is judged since rw/model
-# wrote `main`'s `credential_pool_refresh_failure` for a refresh during a turn.)
-ELSEWHERE = {"tls", "inference_base_url"}
 STATUS = ("last_status", "last_status_at", "last_error_code", "last_error_reason", "last_error_message",
           "last_error_reset_at")
 
 
 def recovered_state(document: Any) -> Any:
-    """`auth.json` as recovery leaves it: `main` also loads every pool when a conversation starts, which
-    gives each environment key an unbenched row; those rows say nothing about recovery and are left out
+    """`auth.json` as the run leaves it, the pools both programs load when a conversation starts included
     (a missing file reads as empty)."""
     document = json.loads(json.dumps(document or {}))
-    pools = document.get("credential_pool") or {}
-    for provider, rows in list(pools.items()):
-        rows[:] = [r for r in rows if not (str(r.get("source", "")).startswith("env:")
-                                           and all(r.get(k) is None for k in STATUS))]
-        if not rows:
-            del pools[provider]
     for key, empty in (("credential_pool", {}), ("providers", {})):
         if document.get(key) == empty:
             del document[key]
@@ -315,7 +383,7 @@ def same_auth(main: Any, ours: Any, path: str = "", benched_at: float | None = N
         ours_at = ours.get("last_status_at") if isinstance(ours.get("last_status_at"), int | float) else benched_at
         out = []
         for key in sorted(set(main) | set(ours)):
-            if key in CLOCK_KEYS or key in NOT_JUDGED or key in ELSEWHERE \
+            if key in CLOCK_KEYS or key in NOT_JUDGED \
                     or (key == "id" and key in main and key in ours):
                 continue
             left, right = main.get(key), ours.get(key)
@@ -334,10 +402,16 @@ def same_auth(main: Any, ours: Any, path: str = "", benched_at: float | None = N
 def check(main: dict[str, Any], ours: dict[str, Any]) -> None:
     assert ours["sent"] == main["sent"]
     assert ours["tokens"] == main["tokens"]
-    assert ours["outputs"] == main["outputs"]
-    assert all(same_wait(m, o) for m, o in zip(main["gaps"], ours["gaps"], strict=True)), (main["gaps"], ours["gaps"])
+    assert same_outputs(ours["outputs"], main["outputs"]), (ours["outputs"], main["outputs"])
+    assert same_waits(main, ours), {"main": (main["gaps"], main["decided"]), "ours": (ours["gaps"], ours["decided"])}
     differences = same_auth(recovered_state(main["auth"]), recovered_state(ours["auth"]))
     assert differences == [], "\n".join(differences)
+
+
+def same_outputs(ours: list[Any], main: list[Any]) -> bool:
+    """Each run's exit code and words; a reset time each side read from its own clock may be a minute apart."""
+    return len(ours) == len(main) and all(
+        a[0] == b[0] and (a[1] == b[1] or same_but_clock(a[1], b[1])) for a, b in zip(ours, main, strict=True))
 
 
 def case(entry: Case | tuple[str, str, list[dict[str, Any]]]) -> Case:

@@ -795,10 +795,10 @@ def test_profile_delete_leaves_its_own_state_db_alone(tmp_path: Path) -> None:
     assert not (case / "h/profiles/work").exists() and "h/profiles/work" not in new_tree
 
 
-@pytest.mark.xfail(strict=True, reason="hermes.store (core): upgrading a state.db that holds only `schema_version` "
-                   "(30) raises KeyError 'sqlite_sequence' in _state_main._create_tables; reported in plans/core.md")
 def test_profile_rename_with_a_state_db_of_an_older_version_matches_original(tmp_path: Path) -> None:
-    """The store upgrades an older `state.db` on open (core, round 2), so rename runs as main's does."""
+    """The store upgrades an older `state.db` on open (core, round 2), so rename runs as main's does.
+    The one log line naming the copy kept before the upgrade is an intended difference (REASONS,
+    "`state.db` from an older `main`"): it is taken off stderr before the comparison."""
     import sqlite3
 
     outs = []
@@ -811,6 +811,7 @@ def test_profile_rename_with_a_state_db_of_an_older_version_matches_original(tmp
         conn.executescript("CREATE TABLE schema_version (version INTEGER); INSERT INTO schema_version VALUES (30);")
         conn.close()
         out, err, code = run_in(case, ["profile", "rename", "work", "job"], new)
+        err = "".join(line for line in err.splitlines(keepends=True) if not line.startswith("Upgraded state.db"))
         outs.append((out.replace(str(case), "$CASE"), err, code))
     assert outs[0] == outs[1]
 

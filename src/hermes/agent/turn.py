@@ -12,9 +12,10 @@ import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from typing import Any, Protocol
+from typing import Protocol
 
 from hermes.agent import failures
+from hermes.agent.conversation.parts import Bare, UserMessage
 from hermes.agent.events import (
     EndReason,
     EventSink,
@@ -29,12 +30,13 @@ from hermes.agent.events import (
     UsageReported,
 )
 from hermes.agent.mutation_check import MutationLedger
-from hermes.agent.notices import POLICY, Kind, neutralise, render
+from hermes.agent.notices import Kind, neutralise, render
 from hermes.agent.notices import Notice as Note
 from hermes.agent.plugin_hooks import Fired
 from hermes.agent.questions import Asking
 from hermes.agent.redirect import PLACEHOLDER, Correction, Live
 from hermes.agent.transcript import Transcript
+from hermes.core import units
 from hermes.model import (
     Action,
     AssistantTurn,
@@ -94,9 +96,9 @@ LEGACY_STEER_OPEN = ("[OUT-OF-BAND USER MESSAGE — a direct message from the us
 LEGACY_STEER_CLOSE = "[/OUT-OF-BAND USER MESSAGE]"
 
 # At the iteration cap the model is asked once more, with this as a user row, for a final answer.
-BUDGET_SUMMARY_REQUEST = render(Note(Kind.BUDGET_EXHAUSTED, (
+BUDGET_SUMMARY_REQUEST = Note(Kind.BUDGET_EXHAUSTED, (
     "You've reached the maximum number of tool-calling iterations allowed. Please provide a final response "
-    "summarizing what you've found and accomplished so far, without calling any more tools.")))
+    "summarizing what you've found and accomplished so far, without calling any more tools."))
 BUDGET_EMPTY_SUMMARY = "I reached the iteration limit and couldn't generate a summary."
 # Once per turn, on the tool result that crosses `agent.budget_warning_ratio` of the cap.
 BUDGET_WARNING = ("You have used {used} of {maximum} iterations. Checkpoint durable progress now, then continue the "
@@ -233,13 +235,12 @@ class _State:
     budget_warned: bool = False
 
 
-def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | None = None,
-             shown: str | None = None, display_kind: str | None = None) -> TurnResult:
-    """*text* may be a part list (images), *shown* the user row's stored text when it differs."""
+def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnResult:
+    """Run a turn for *message* (the user row is stored under *uid*)."""
     state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
     if turn.verify_mutations:
         state.mutations = MutationLedger(turn.tools.cwd)
-    turn.transcript.append_user(text, uid=uid, shown=shown, display_kind=display_kind)
+    turn.transcript.append_user(message, uid=uid)
     result: TurnResult | None = None
     try:
         while result is None:
@@ -248,7 +249,7 @@ def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | Non
                 case Continue(next_phase):
                     phase = next_phase
                 case Restart(_, delay):
-                    if turn.cancel.wait(delay):
+                    if turn.cancel.wait(units.seconds(delay)):
                         result = _interrupted(turn, state)
                 case TurnResult():
                     result = outcome
@@ -357,7 +358,7 @@ def _redirected(turn: Turn, state: _State, correction: Correction, uid: str) -> 
         visible = correction.visible
         turn.transcript.append_assistant(AssistantTurn(visible or PLACEHOLDER, (), Finish.OTHER), uid=uid,
                                          shown=None if visible else "", display_kind=None if visible else "hidden")
-    turn.transcript.append_user(correction.wire(), uid=correction.uid, shown=correction.text)
+    turn.transcript.append_user(correction.message(), uid=correction.uid)
     return Continue(Phase.REQUEST)
 
 
@@ -395,23 +396,23 @@ def _deliver_steers(turn: Turn) -> None:
         return
     uids = tuple(uid or uuid.uuid4().hex for _text, uid in taken)
     words = "\n".join(text for text, _uid in taken)
-    turn.transcript.append_user(steer_row(words, turn.transcript.system), uid=uids[0], display_kind="steer")
+    turn.transcript.append_user(UserMessage((steer_part(words, turn.transcript.system),)), uid=uids[0])
     turn.emit(SteersLanded(uids))
 
 
-def steer_row(words: str, system: str) -> str:
-    """The row a steer reaches the model in: the envelope, or the old marker where the pinned prompt
+def steer_part(words: str, system: str) -> Note | Bare:
+    """The part a steer reaches the model in: the envelope, or the old marker where the pinned prompt
     still names it."""
     if LEGACY_STEER_OPEN in system:
-        return f"{LEGACY_STEER_OPEN}\n{neutralise(words)}\n{LEGACY_STEER_CLOSE}"
-    return render(Note(Kind.STEER, f"{STEER_LEAD}\n{words}"))
+        return Bare(Kind.STEER, f"{LEGACY_STEER_OPEN}\n{neutralise(words)}\n{LEGACY_STEER_CLOSE}")
+    return Note(Kind.STEER, f"{STEER_LEAD}\n{words}")
 
 
 def _budget_summary(turn: Turn, limit: int) -> TurnResult:
     """The cap is reached: ask once more (same tools, so the cached prefix holds) for a final
     answer in words; an empty reply is asked again once. Its text is the turn's answer."""
     error = f"reached the limit of {limit} model calls"
-    turn.transcript.append_user(BUDGET_SUMMARY_REQUEST, display_kind=POLICY[Kind.BUDGET_EXHAUSTED].display_kind)
+    turn.transcript.append_user(UserMessage.notice(BUDGET_SUMMARY_REQUEST))
     request = turn.chat(turn.transcript.wire(), turn.surface.tools)
     for _attempt in range(2):
         uid = uuid.uuid4().hex
@@ -467,8 +468,7 @@ def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outc
             nudge = CONTINUED_AFTER_DROPPED_CALL.format(tools=", ".join(reply.truncated[:3]))
         else:
             nudge = CONTINUED_AFTER_DROP if reply.partial else CONTINUED_AFTER_CAP
-        turn.transcript.append_user(render(Note(Kind.CONTINUATION, nudge)),
-                                    display_kind=POLICY[Kind.CONTINUATION].display_kind)
+        turn.transcript.append_user(UserMessage.notice(Note(Kind.CONTINUATION, nudge)))
         return Continue(Phase.REQUEST)
     text = joined(state.parts) or CONTINUATION_NO_TEXT
     if turn.transcript.messages[-1].get("role") == "user":

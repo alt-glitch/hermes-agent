@@ -16,7 +16,8 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from hermes.agent.notices import Kind, Notice, parse
+from hermes.agent.conversation.parts import UserMessage
+from hermes.agent.notices import Notice
 from hermes.core import proc
 from hermes.store.delegations import DelegationLedger
 
@@ -46,22 +47,9 @@ class Claimant:
         return time.time() - at > STALE_AFTER or proc.verdict(recorded) is proc.Verdict.OTHER
 
 
-def legacy_frame(ref: str) -> str:
-    """How `main` stored a delivered delegation result (its row opened with this)."""
-    return f"[ASYNC DELEGATION BATCH COMPLETE — {ref}]"
-
-
-def stored(notice: Notice, rows: Iterable[tuple[str, str]]) -> bool:
-    """A user row among *rows* (`(role, content)`) already holds *notice* (same kind and ref)."""
-    for role, content in rows:
-        if role != "user" or not content:
-            continue
-        held = parse(content)
-        if held is not None and held.kind is notice.kind and held.ref == notice.ref:
-            return True
-        if notice.kind is Kind.DELEGATION and notice.ref and content.startswith(legacy_frame(notice.ref)):
-            return True
-    return False
+def stored(notice: Notice, rows: Iterable[UserMessage]) -> bool:
+    """A user row among *rows* already holds *notice* (same kind and ref)."""
+    return any(about == (notice.kind, notice.ref) for row in rows for about in row.about)
 
 
 def deliver[T](ledger: DelegationLedger, notice: Notice, claimant: Claimant, *,
