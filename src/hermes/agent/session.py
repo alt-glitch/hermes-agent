@@ -672,6 +672,7 @@ class Session:
         self._review.cancel("session ended")
         if self._built is not None:
             self._built.close()
+        self._tools.state.close()   # what tools started to outlive a call (background processes, sandboxes)
         if self._setup.plugins is not None and self._setup.plugins.any_hooks and self._turns:
             from hermes_plugin.hooks import SessionEnd
 

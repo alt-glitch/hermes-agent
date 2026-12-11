@@ -297,12 +297,17 @@ def scratch(home: Home) -> Path:
 
 
 def tool_context(setup: Setup, session_id: str, cwd: Path) -> ToolContext:
+    """*async_delivery*: a background process's notice can reach this conversation after its turn, which
+    needs a host that runs turns between the user's (not a one-shot, cron, or a delegated child: nothing
+    reads their notices once the turn is over; `main`'s `declare_stateless_channel`)."""
     state = ConversationState()
     state.approvals.yolo = setup.options.yolo
+    options = setup.options
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
-                       config=setup.config, session_id=session_id, platform=setup.options.platform,
-                       state=state, packages=setup.packages, oneshot=setup.options.oneshot,
-                       hooks=_tool_hooks(setup))
+                       config=setup.config, session_id=session_id, platform=options.platform,
+                       state=state, packages=setup.packages, oneshot=options.oneshot,
+                       hooks=_tool_hooks(setup),
+                       async_delivery=not options.oneshot and options.detached_results and options.child is None)
 
 
 def _tool_hooks(setup: Setup) -> ToolHooks | None:
