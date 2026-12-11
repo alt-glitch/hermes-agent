@@ -188,8 +188,11 @@ def withheld(incident: Incident, now: Instant, hours: float) -> bool:
 
 
 def _cleaned(error: str) -> str:
-    text = re.sub(r"^(RuntimeError|Exception|ValueError|HTTPStatusError):\s*", "", error.strip())
-    return " ".join(text.split())[:180]
+    """`main`'s: the exception wrapper dropped, whitespace collapsed, no closing period (the notice adds
+    one), at most 180 characters with `...` (`cron/scheduler.py:297-301`)."""
+    text = re.sub(r"^(RuntimeError|Exception|ValueError|HTTPStatusError):\s*", "", error[:2000])
+    text = " ".join(text.split()).rstrip(".")
+    return text[:177].rstrip() + "..." if len(text) > 180 else text
 
 
 def notice(job: Job, failure: Failure, shown_folder: str, *, backup_phrase: str) -> str:

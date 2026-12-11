@@ -17,7 +17,7 @@ reads a file or runs anything: the caller hands in what the skills, the script, 
 monitor produced.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -109,6 +109,30 @@ class Message:
         from hermes.agent import render
 
         return f"{render(self.notice)}\n\n{self.text}"
+
+
+@dataclass(frozen=True, slots=True)
+class Blocked:
+    """The assembled message tripped the injection scan; the model is not called."""
+
+    reason: str
+
+
+def screened(parts: Parts, message: Message) -> Message | Blocked:
+    """`main`'s run-time scan (`_scan_assembled_cron_prompt`, #3968): a job's own words alone get the
+    strict scan its create and edit got; with skills or run data in it the whole text gets the looser
+    one (and runs with invisible characters removed), and without skills the job's own words are
+    still scanned strictly."""
+    from hermes.cron.tool.scan import scan_assembled, scan_prompt
+
+    words = f"{parts.prompt}\n\n## Run Context\n{parts.extra}" if parts.extra else parts.prompt
+    if not (parts.skills or parts.context or parts.script is not None or parts.notepad or parts.monitor):
+        error = scan_prompt(message.text)
+        return Blocked(error) if error else message
+    cleaned, error = scan_assembled(message.text)
+    if not error and not parts.skills:
+        error = scan_prompt(words)
+    return Blocked(error) if error else replace(message, text=cleaned)
 
 
 def run_time_line(now: datetime) -> str:

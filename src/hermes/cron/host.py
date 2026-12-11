@@ -109,14 +109,14 @@ class Work:
         return script.Runner(self.home.path / "scripts", env, self.config.script_timeout)
 
     def message(self, job: Job, now: Instant, manual: bool, data: prompt.Block | None = None,
-                watched: str | None = None) -> prompt.Message:
+                watched: str | None = None) -> prompt.Message | prompt.Blocked:
         load = skills.loader(self.home, self.profile, self.environ, job.name) if job.skills else None
         parts = prompt.Parts(
             prompt=job.prompt, now=now.at(job.zone), skills=tuple(load(name) for name in job.skills) if load else (),
             notepad=notepad.section(self.home.path / "cron" / "notepad.db", job.id), script=data,
             context=archive.blocks(job, self.output_root, self.last_outcome),
             extra=job.manual_prompt or "" if manual else "", monitor=watched or "")
-        return prompt.message(parts)
+        return prompt.screened(parts, prompt.message(parts))
 
     def run(self, job: Job, execution: Execution, lost: threading.Event) -> Outcome:
         now = self.clock()
@@ -192,6 +192,11 @@ class Work:
                     else prompt.Block(*prompt.SCRIPT_ERROR, got.summary()))
         targets = delivery.resolve(job, self.courier.homes() if self.courier else {})[0]
         message = self.message(job, now, manual, data, watched)
+        if isinstance(message, prompt.Blocked):
+            log.warning("cron: job %s (%s): blocked by the prompt-injection scan: %s", job.name, job.id,
+                        message.reason)
+            failed = turns.Result(False, "", message.reason, Failure(Cause.ERROR, message.reason))
+            return failed, turns.blocked_document(job, message.reason, now)
         try:
             result = self.turn(job, message, turns.session_environ(self.environ, job, targets), lost)
         except Exception as error:  # a failed setup is this run's failure, recorded like any other

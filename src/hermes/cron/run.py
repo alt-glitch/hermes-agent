@@ -130,6 +130,18 @@ def header(job: Job, now: Instant, mode: str) -> str:
     return f"# Cron Job: {job.name}\n\n**Job ID:** {job.id}\n**Run Time:** {stamp}\n**Mode:** {mode}\n"
 
 
+def blocked_document(job: Job, reason: str, now: Instant) -> str:
+    """The run's message tripped the injection scan: the model was not called (`main`'s words)."""
+    stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
+    return (f"# Cron Job: {job.name}\n\n**Job ID:** {job.id}\n**Run Time:** {stamp}\n**Status:** BLOCKED\n\n"
+            "The assembled prompt (job prompt, plus any skill content or run data) tripped the cron injection "
+            "scanner and the agent was NOT run.\n\n"
+            f"**Scanner result:** {reason}\n\n"
+            "Edit the job prompt, or audit the skill(s) attached to this job, for the pattern named above or "
+            "invisible-unicode markers. If the content is legitimate and the match is a false positive, rephrase "
+            "it to avoid the threat pattern (`cron/prompt_scan.py`).")
+
+
 def gate_document(job: Job, now: Instant) -> str:
     """The pre-run script said `wakeAgent: false`: the model was not called."""
     stamp = now.at(job.zone).strftime("%Y-%m-%d %H:%M:%S")
