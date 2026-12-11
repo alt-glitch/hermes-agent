@@ -10,8 +10,7 @@ import json
 import re
 from pathlib import Path
 
-import pytest
-
+from hermes.core.endpoint import provider_id
 from hermes.core.secret import Secret
 from hermes.services.setup import start
 from hermes.services.setup.steps import (
@@ -25,6 +24,9 @@ from hermes.services.setup.steps import (
     Note,
     Outcome,
     Picked,
+    SignedIn,
+    SignIn,
+    SignInFailed,
     Step,
     Text,
     Typed,
@@ -89,16 +91,27 @@ def test_esc_at_the_chooser_writes_nothing(tmp_path: Path) -> None:
     assert sorted(p.name for p in tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("pick", [0, 1], ids=["free", "portal"])
-def test_a_branch_this_build_lacks_says_so_and_offers_another_way(tmp_path: Path, pick: int) -> None:
+def test_the_free_tier_says_so_and_offers_another_way(tmp_path: Path) -> None:
     wizard = start(tmp_path, {}, Request.SETUP)
-    step = wizard.answer(Picked(pick))
-    assert isinstance(step, Step)
-    said = " ".join(line.text for line in step.said)
-    assert "not in this build of Hermes yet" in said
-    while isinstance(step, Step) and isinstance(step.ask, Note):
-        step = wizard.answer(Typed(""))
-    assert isinstance(step, Step) and isinstance(step.ask, Choice)  # a menu again, never a dead end
+    step = wizard.answer(Picked(0))
+    assert isinstance(step, Step) and isinstance(step.ask, Choice)  # "Set up a model another way:"
+    assert "not in this build of Hermes yet" in " ".join(line.text for line in step.said)
+
+
+def test_portal_is_a_sign_in_step_the_client_runs(tmp_path: Path) -> None:
+    """The chooser's Nous Portal is a `SignIn` step: a client that signed in answers `SignedIn` and picks a
+    Nous model; one whose sign-in failed answers `SignInFailed` and the walk goes on, as `main`'s does."""
+    for answer, routed in ((SignedIn(provider_id("nous")), True), (SignInFailed(provider_id("nous"), ("x",)), False)):
+        home = tmp_path / str(routed)
+        wizard = start(home, {}, Request.SETUP)
+        step = wizard.answer(Picked(1))
+        assert isinstance(step, Step) and isinstance(step.ask, SignIn) and step.ask.command == "hermes portal"
+        step = wizard.answer(answer)
+        while isinstance(step, Step):
+            step = wizard.answer(Picked(0) if isinstance(step.ask, Choice) else Typed(""))
+        assert step.outcome is Outcome.COMPLETED
+        config = (home / "config.yaml").read_text()
+        assert ("provider: nous" in config) is routed
 
 
 def test_terminal_section_ssh_through_the_steps(tmp_path: Path) -> None:
