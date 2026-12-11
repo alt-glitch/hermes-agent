@@ -214,3 +214,27 @@ def test_keep_host_leaves_what_main_leaves_and_its_undo_puts_the_agent_back(tmp_
     for rel, text in HOST.items():
         assert (host / rel).read_text() == text, rel
     assert not (host / "profiles" / "work").exists() and not (host / "skills" / "a").exists()
+
+
+def test_quick_snapshots_hold_what_mains_hold(tmp_path: Path) -> None:
+    import json
+
+    source = home(tmp_path / "src")
+    for rel in ("kanban/boards/b1/kanban.db", "kanban/boards/b1/workspaces/w.txt", "platforms/pairing/p.json",
+                "channel_directory.json", "processes.json"):
+        (source / rel).parent.mkdir(parents=True, exist_ok=True)
+        (source / rel).write_text("x")
+    seen = {}
+    for which, (h, user) in pair(tmp_path).items():
+        shutil.copytree(source, h)
+        code, out = run(which, h, user, "backup", "-q", "-l", "pre")
+        assert code == 0, out
+        (snap,) = (h / "state-snapshots").iterdir()
+        meta = json.loads((snap / "manifest.json").read_text())
+        files = sorted(p.relative_to(snap).as_posix() for p in snap.rglob("*") if p.is_file())
+        seen[which] = (sorted(meta), sorted(meta["files"]), files, meta["label"], snap.name.endswith("-pre"),
+                       [line for line in out.splitlines() if not line.startswith("State snapshot created")
+                        and "Restore with" not in line])
+    assert seen["ours"][:5] == seen["main"][:5]
+    assert [x.replace(str(tmp_path / "ours"), "@") for x in seen["ours"][5]] == \
+           [x.replace(str(tmp_path / "main"), "@") for x in seen["main"][5]]
