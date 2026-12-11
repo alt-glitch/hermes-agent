@@ -534,7 +534,8 @@ const VirtualBlocks = ({
   const viewportEnd = (virtualizer.scrollOffset ?? 0) + (virtualizer.scrollRect?.height ?? 0)
   const messagesBelow = virtualizer.measurementsCache.filter(item => {
     const kind = blocks[item.index]?.kind
-    return item.start >= viewportEnd && (kind === 'prompt' || kind === 'response')
+    // A message not yet read to its end counts (main's: a long reply below the fold is "1 message").
+    return item.end > viewportEnd + 1 && (kind === 'prompt' || kind === 'response')
   }).length
   useLayoutEffect(() => below.set(messagesBelow))
   const before = (items[0]?.start ?? margin) - margin
