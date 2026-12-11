@@ -41,6 +41,7 @@ from hermes.agent import (
     QuestionClosed,
     QuestionOpened,
     ReasoningDelta,
+    Relayed,
     Reply,
     Retrying,
     RowStored,
@@ -54,6 +55,7 @@ from hermes.agent import (
     ToolProgress,
     ToolStarted,
     UsageReported,
+    UserMessage,
     titles,
 )
 from hermes.model import context_window
@@ -91,7 +93,7 @@ if TYPE_CHECKING:
     from hermes.store.catalog import Catalog
 
 log = logging.getLogger("hermes.rpc.agent")
-NOTIFICATION = "internal_notification"   # `main`'s display kind of a notice written into a chat as a user turn
+
 KEEP_OPEN = 8
 _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "failed", "budget": "budget",
                                      "truncated": "truncated", "interrupted": "interrupted"}
@@ -139,8 +141,8 @@ class AgentEngine:
             job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
             try:
                 with job.cancel.on_cancel(stop):
-                    result = opened.session.run_turn(job.text, relay, uid=job.request, images=self._images(job),
-                                                     display_kind=NOTIFICATION if job.notice else None)
+                    message = UserMessage((Relayed(job.text),)) if job.notice else job.text
+                    result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job))
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)

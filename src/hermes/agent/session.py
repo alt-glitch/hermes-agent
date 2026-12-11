@@ -28,6 +28,8 @@ from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
 from hermes.agent.compacting import Compaction
 from hermes.agent.context_usage import ContextBreakdown, Reading
+from hermes.agent.conversation import wire
+from hermes.agent.conversation.parts import PluginContext, Recalled, UserMessage
 from hermes.agent.delegation import fork
 from hermes.agent.delegation.spec import ChildSpec
 from hermes.agent.events import (
@@ -48,11 +50,8 @@ from hermes.agent.notices import (
     Kind,
     Notice,
     coalesce,
-    neutralise,
-    neutralise_parts,
     notice_ref,
     recognise,
-    render,
     user_typed,
 )
 from hermes.agent.plugin_hooks import Fired
@@ -277,29 +276,21 @@ class Session:
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session
 
-    def run_turn(self, text: str | Notice, on_event: EventSink | None = None, *, uid: str | None = None,
-                 images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = (),
-                 ahead: Sequence[Notice] = (), display_kind: str | None = None) -> TurnResult:
-        """Send *text* and run until the model answers, fails or is interrupted. Raises
-        `SessionBusy` when another thread's turn is still running. *uid* is the user row's
-        message uid (minted when None). *images* are local files the user attached: sent as
-        pictures or described, as `main` does on this session's platform (`ImagesAttached`,
-        `ImageNoted` say which). *parts* (delegation's): the message as content parts, sent as
-        given and stored as *text*. A `Notice` (what `deliver` runs) is sent rendered, its row
-        labelled `POLICY[kind].display_kind`; any other text is escaped where it holds a look-alike.
-        *ahead*: notices that ride in front of the message (a cron run's), sent and stored with it.
-        *display_kind*: the label for a plain-text row a surface writes into the chat itself (the gateway's
-        `internal_notification`); a `Notice` carries its own."""
-        notice = text if isinstance(text, Notice) else None
-        display_kind = notice.spec.display_kind if notice is not None else display_kind
-        typed = render(notice) if notice is not None else str(text)
-        # Where outside text enters the model's view: escaped (the user's own words as typed are
-        # what is stored and shown); a notice is Hermes' own and goes as rendered.
-        text = typed if notice is not None else neutralise(typed)
-        parts = parts if notice is not None else neutralise_parts(parts)
+    def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
+                 uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = ()) -> TurnResult:
+        """Send a message and run until the model answers, fails or is interrupted. Raises
+        `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
+        `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
+        `Relayed` note, a child's brief with pictures); the row's label follows from its parts.
+        *uid* is the user row's message uid (minted when None). *images* are local files the user
+        attached: sent as pictures or described, as `main` does on this session's platform
+        (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
+        message (a cron run's), sent and stored with it."""
+        base = text if isinstance(text, UserMessage) else \
+            UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
         if ahead:
-            front = "".join(f"{render(n)}\n\n" for n in ahead)
-            typed, text = front + typed, front + text
+            base = UserMessage((*ahead, *base.parts))
+        typed = wire.stored(base).content
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
         try:
@@ -330,15 +321,11 @@ class Session:
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)
-            message = (self._images.message(text, images, emit, cancel) if images
-                       else _images.UserMessage(tuple(parts), text) if parts else _images.UserMessage(text))
+            message = self._images.message(base, images, emit, cancel) if images else base
             message = self._recalled(message, typed)
             turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
-                                 turn_images=_images.attached(message.content))
-            stored = message.shown
-            if text != typed:
-                stored = typed if stored in (None, text) else stored.replace(text, typed)
-            result = run_turn(turn, message.content, uid, stored, display_kind)
+                                 turn_images=tuple(str(i.ref) for i in message.images if i.hinted and i.ref))
+            result = run_turn(turn, message, uid)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
                 result = replace(result, text=explained)
@@ -365,16 +352,13 @@ class Session:
         self._hook_turn(typed, result)
         return result
 
-    def _recalled(self, message: _images.UserMessage, text: str) -> _images.UserMessage:
+    def _recalled(self, message: UserMessage, text: str) -> UserMessage:
         """The external memory provider and plugin `turn.start` hooks hear the turn start; what they
         add (the recall fenced, then the plugins' context, as `main`'s `compose_multimodal_context_part`)
         rides on what the model is sent for this message, never on what is stored or shown."""
-        block = "\n\n".join(part for part in (self._recall(text), self._hook_context(text)) if part)
-        if not block:
-            return message
-        if isinstance(message.content, str):
-            return _images.UserMessage(f"{message.content}\n\n{block}", message.shown or message.content)
-        return replace(message, content=(*message.content, {"type": "text", "text": block}))
+        recalled, context = self._recall(text), self._hook_context(text)
+        return message.plus(*([Recalled(recalled)] if recalled else []),
+                            *([PluginContext(context)] if context else []))
 
     def _recall(self, text: str) -> str:
         previous, self._typed = self._typed, text

@@ -449,7 +449,7 @@ def record(row: Mapping[str, Any], meta: RowMeta | None = None, *, summary: bool
         reasoning_content=row.get("reasoning_content"),
         reasoning_details=tuple(d for d in details if isinstance(d, Mapping)) if isinstance(details, list) else (),
         api_content=content if shown is not None and isinstance(content, str) else None,
-        display_kind=meta.display_kind if meta else None)
+        display_kind=meta.display_kind if meta else None, display_metadata=meta.metadata if meta else None)
 
 
 def _delta(usage: Usage | None) -> UsageDelta | None:

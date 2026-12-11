@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent.conversation.parts import Image, Typed, UserMessage
 from hermes.agent.delegation import entries, schema
 from hermes.agent.delegation.live import TaskLog
 from hermes.agent.delegation.routing import ChildRoute
@@ -24,7 +25,7 @@ from hermes.agent.delegation.tasks import Task
 from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.watch import STALE_GRACE, Activity, Clock, Ending, Monotonic, Verdict, watch
 from hermes.agent.events import EndReason, Event, SteersLanded, TurnResult, UsageReported
-from hermes.agent.images import DEFAULT_CAPTION, Part, data_url, durable
+from hermes.agent.images import load
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
@@ -117,7 +118,7 @@ def _context_files(family: Family) -> str:
     return context_files.render(facts)
 
 
-def first_message(task: Task, native: bool = False) -> str | tuple[Part, ...]:
+def first_message(task: Task, native: bool = False) -> str | UserMessage:
     """The brief: context (with the output contract) before the goal. A task's images go after it:
     on a route that sees pictures (*native*) as one text part (the brief, then a hint per image)
     and one `image_url` part each (a file as a `data:` URL, a URL verbatim); otherwise as hint lines
@@ -129,20 +130,11 @@ def first_message(task: Task, native: bool = False) -> str | tuple[Part, ...]:
     urls = [s for s in task.images if s.startswith(_IMAGE_URL) and s not in inline]
     paths = [s for s in task.images if not s.startswith(_IMAGE_URL)]
     if task.images and native:
-        brief = framed(task.goal).strip()
-        attached = [(url, text("images", "path").format(path=p)) for p in paths
-                    if os.path.isfile(p) and (url := data_url(Path(p))) is not None]
-        attached += [(u, text("images", "url").format(url=u)) for u in urls]
-        parts: list[Part] = [{"type": "text", "text": f"{brief or DEFAULT_CAPTION}\n\n"
-                              + "\n".join(hint for _, hint in attached)}] if attached else \
-            ([{"type": "text", "text": brief}] if brief else [])
-        parts += [{"type": "image_url", "image_url": {"url": url}} for url, _ in attached]
-        if inline:
-            parts = (parts or [{"type": "text", "text": framed(task.goal)}]) + [
-                {"type": "image_url", "image_url": {"url": u}} for u in inline]
-        if any(part.get("type") == "image_url" for part in parts):
-            return tuple(parts)
-        return framed(task.goal)
+        # One text part (the brief, then a hint line per file or URL), then the pictures (`wire.sent`).
+        pictures = [Image(Path(p), *loaded) for p in paths if os.path.isfile(p) and (loaded := load(Path(p)))]
+        pictures += [Image(u, None, u) for u in urls]
+        pictures += [Image("", u.removeprefix("data:").split(";", 1)[0], u, hinted=False) for u in inline]
+        return UserMessage((Typed(framed(task.goal)), *pictures)) if pictures else framed(task.goal)
     goal = task.goal
     hints = [text("images", "path").format(path=p) for p in paths if os.path.isfile(p)]
     hints += [text("images", "url").format(url=u) for u in urls]
@@ -284,8 +276,7 @@ class Child:
         if self.log is not None:
             self.log.line("start", self.task.goal[:500])
         brief = self.brief or first_message(self.task, self.native_images)
-        result = (self.session.run_turn(brief, counted) if isinstance(brief, str)
-                  else self.session.run_turn(str(durable(brief)), counted, parts=brief))
+        result = self.session.run_turn(brief, counted)
         result, verdict = self._checked(result, counted)
         self.running = False
         outcome = entries.Outcome(self.task.index, result, self.session.transcript.messages,

@@ -57,6 +57,9 @@ class MessageRecord:
     reasoning_details: tuple[Mapping[str, Any], ...] = ()   # opaque reasoning the provider wants back
     api_content: str | None = None     # what the model is sent when it differs from `content` (shown)
     display_kind: str | None = None    # `failed_turn`, `hidden`, `steer`, ...: how a client shows the row
+    # `display_metadata`, a JSON object `main` reads by named keys and keeps others of: this build keeps
+    # a user row's typed parts there (`hermes_parts`, `hermes.agent.conversation.codec`).
+    display_metadata: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)

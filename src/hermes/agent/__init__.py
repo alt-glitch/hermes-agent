@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from hermes.agent.compaction import CompactionPolicy
     from hermes.agent.context_usage import CATEGORIES as CONTEXT_CATEGORIES
     from hermes.agent.context_usage import ContextBreakdown, ContextCategory
+    from hermes.agent.conversation.parts import Relayed, Typed, UserMessage
     from hermes.agent.events import (
         Compacted,
         CompactionNotice,
@@ -156,6 +157,7 @@ _LAZY: dict[str, tuple[str, str]] = {
     "QuestionOpened": ("hermes.agent.questions", "QuestionOpened"),
     "ReasoningDelta": ("hermes.model", "ReasoningDelta"),
     "Recognised": ("hermes.agent.notices", "Recognised"),
+    "Relayed": ("hermes.agent.conversation.parts", "Relayed"),
     "Reply": ("hermes.tools", "Reply"),
     "Restored": ("hermes.agent.checkpoints", "Restored"),
     "Retrying": ("hermes.agent.events", "Retrying"),
@@ -177,11 +179,13 @@ _LAZY: dict[str, tuple[str, str]] = {
     "ToolProgress": ("hermes.agent.events", "ToolProgress"),
     "ToolStarted": ("hermes.agent.events", "ToolStarted"),
     "Transcript": ("hermes.agent.transcript", "Transcript"),
+    "Typed": ("hermes.agent.conversation.parts", "Typed"),
     "TurnEnded": ("hermes.agent.events", "TurnEnded"),
     "TurnResult": ("hermes.agent.events", "TurnResult"),
     "UnknownPersonality": ("hermes.agent.prompt.personality", "UnknownPersonality"),
     "Urgency": ("hermes.agent.notices", "Urgency"),
     "UsageReported": ("hermes.agent.events", "UsageReported"),
+    "UserMessage": ("hermes.agent.conversation.parts", "UserMessage"),
     "coalesce": ("hermes.agent.notices", "coalesce"),
     "find": ("hermes.agent.notices", "find"),
     "neutralise": ("hermes.agent.notices", "neutralise"),
@@ -259,6 +263,7 @@ __all__ = [
     "QuestionOpened",
     "ReasoningDelta",
     "Recognised",
+    "Relayed",
     "Reply",
     "Restored",
     "Retrying",
@@ -280,11 +285,13 @@ __all__ = [
     "ToolProgress",
     "ToolStarted",
     "Transcript",
+    "Typed",
     "TurnEnded",
     "TurnResult",
     "UnknownPersonality",
     "Urgency",
     "UsageReported",
+    "UserMessage",
     "coalesce",
     "find",
     "local_chat",

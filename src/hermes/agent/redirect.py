@@ -10,7 +10,8 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from hermes.agent.notices import Kind, Notice, neutralise, render
+from hermes.agent.conversation.parts import Typed, UserMessage
+from hermes.agent.notices import Kind, Notice
 from hermes.model import Cancel
 
 # `main`'s words (`agent/conversation_loop.py:_apply_active_turn_redirect`,
@@ -31,12 +32,12 @@ class Correction:
     uid: str | None
     partial: str                       # the reply's visible text before the cut
 
-    def wire(self) -> str:
-        """What the model is sent in the user's row: the interruption's context as a notice, then
-        the words (escaped like any message the user sends)."""
+    def message(self) -> UserMessage:
+        """The user's row: the interruption's context as a notice (the model's copy only), then the
+        words."""
         visible = _THINK.sub("", self.partial).strip()
         checkpoint = "\n\n".join([SCAFFOLD, *([VISIBLE, visible] if visible else [])])
-        return f"{render(Notice(Kind.REDIRECT, f'{CONTEXT}\n{checkpoint}'))}\n\n{neutralise(self.text)}"
+        return UserMessage((Notice(Kind.REDIRECT, f"{CONTEXT}\n{checkpoint}"), Typed(self.text)))
 
     @property
     def visible(self) -> str:

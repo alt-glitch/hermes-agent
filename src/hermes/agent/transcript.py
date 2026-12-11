@@ -13,6 +13,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from hermes.agent.conversation import wire
+from hermes.agent.conversation.codec import encode
+from hermes.agent.conversation.parts import UserMessage
 from hermes.agent.notices import user_typed
 from hermes.core.json import JsonObject
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
@@ -62,6 +65,7 @@ class RowMeta:
     reasoning: str | None = None       # the reply's reasoning text, stored for display (never resent)
     shown: str | None = None           # what a client shows when it differs from what the model is sent
     display_kind: str | None = None    # `messages.display_kind` (`failed_turn`, `hidden`, ...)
+    metadata: JsonObject | None = None  # `messages.display_metadata`: a user row's parts (`conversation.codec`)
 
 
 # Called with each appended row before the next request can see it: a row is stored before
@@ -98,6 +102,8 @@ class Transcript:
         self.rewire: Callable[[tuple[Mapping[str, Any], ...]], tuple[Mapping[str, Any], ...]] | None = None
         self._messages: list[dict[str, Any]] = []
         self._uids: list[str] = []        # each row's `messages.message_uid`, minted here when not given
+        # Each row's typed message where there is one (a user row appended here); None for the rest.
+        self._typed: list[UserMessage | None] = []
         self._round: _Round | None = None
         self._sink = sink
 
@@ -123,6 +129,7 @@ class Transcript:
             else:
                 transcript._messages.append({"role": "user", "content": row.get("content") or ""})
                 transcript._uids.append(uid)
+                transcript._typed.append(None)
         transcript.close_open("the session was interrupted before the tool returned")
         transcript._sink = sink
         return transcript
@@ -141,6 +148,7 @@ class Transcript:
         if list(Transcript.restore(system, rows).messages) != rows or len(uids) != len(rows):
             raise IllegalAppend("the compacted rows are not a valid conversation")
         self.system, self._messages, self._uids = system, rows, list(uids)
+        self._typed = [None] * len(rows)
 
     def _restore_reply(self, row: Mapping[str, Any], uid: str) -> None:
         calls = tuple(ToolCall(str(c.get("id") or ""), str((c.get("function") or {}).get("name") or ""),
@@ -155,6 +163,7 @@ class Transcript:
                 self._round.state[call.id] = CallState.STARTED
         self._messages.append(message)
         self._uids.append(uid)
+        self._typed.append(None)
 
     def _restore_result(self, row: Mapping[str, Any], uid: str) -> None:
         call_id = str(row.get("tool_call_id") or "")
@@ -163,6 +172,7 @@ class Transcript:
         self._round.state[call_id] = CallState.ANSWERED
         self._messages.append({"role": "tool", "content": row.get("content") or "", "tool_call_id": call_id})
         self._uids.append(uid)
+        self._typed.append(None)
         if not self._round.open_ids():
             self._round = None
 
@@ -175,24 +185,30 @@ class Transcript:
         """Each row's message uid, as stored (`messages.message_uid`)."""
         return tuple(self._uids)
 
+    @property
+    def typed(self) -> tuple[UserMessage | None, ...]:
+        """Each row's typed message, where the row has one (`messages` order)."""
+        return tuple(self._typed)
+
     def wire(self) -> tuple[Mapping[str, Any], ...]:
         """The request messages: system (with the overlay) first, then every row as appended, its
         call arguments in canonical form (the rows keep the provider's own text, as stored)."""
         system = f"{self.system}\n\n{self.overlay}".strip() if self.overlay else self.system
         messages = ({"role": "system", "content": system}, *map(_canonical_calls, self._messages))
-        return _joined_users(self.rewire(messages) if self.rewire is not None else messages)
+        typed = (None, *self._typed)
+        return _joined_users(self.rewire(messages) if self.rewire is not None else messages, typed)
 
     def pending(self) -> tuple[str, ...]:
         return self._round.open_ids() if self._round else ()
 
-    def append_user(self, text: str | Sequence[Mapping[str, Any]], *, uid: str | None = None,
-                    shown: str | None = None, display_kind: str | None = None) -> None:
-        """*text* is what the model is sent, a part list with images; *shown*, when given, what the
-        store keeps for a client."""
+    def append_user(self, message: UserMessage, *, uid: str | None = None) -> None:
+        """The model is sent `wire.sent(message)`; the store keeps `wire.stored(message)` and the parts."""
         if self.pending():
             raise IllegalAppend("a user message cannot follow unanswered tool calls")
-        content = text if isinstance(text, str) else [dict(part) for part in text]
-        self._append({"role": "user", "content": content}, RowMeta(uid=uid, shown=shown, display_kind=display_kind))
+        content, row = wire.sent(message), wire.stored(message)
+        shown = None if content == row.content else row.content
+        self._append({"role": "user", "content": content}, RowMeta(uid=uid, shown=shown, display_kind=row.display_kind,
+                                                                   metadata=encode(message, row)), message)
 
     def append_assistant(self, turn: AssistantTurn, *, uid: str | None = None, shown: str | None = None,
                          display_kind: str | None = None) -> tuple[ToolCall, ...]:
@@ -282,27 +298,34 @@ class Transcript:
         if self._round is None or self._round.state.get(call_id) is not expected:
             raise IllegalAppend(f"call {call_id} is not {expected.value} in the open round")
 
-    def _append(self, message: dict[str, Any], meta: RowMeta) -> None:
+    def _append(self, message: dict[str, Any], meta: RowMeta, typed: UserMessage | None = None) -> None:
         if meta.uid is None:
             meta = replace(meta, uid=uuid.uuid4().hex)
         self._messages.append(message)
         self._uids.append(meta.uid or "")
+        self._typed.append(typed)
         if self._sink is not None:
             self._sink(message, meta)
 
 
-def _joined_users(messages: Sequence[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:
+def _joined_users(messages: Sequence[Mapping[str, Any]],
+                  typed: Sequence[UserMessage | None]) -> tuple[Mapping[str, Any], ...]:
     """As `main` sends them (`session_rules.turns._merge_consecutive_users`): two user rows in a row
     (a turn that ended unanswered, then the next one) go as one, joined by a blank line, when both are
-    plain text the user typed; the stored rows stay apart."""
+    plain text the user typed; the stored rows stay apart. *typed*: each message's typed form."""
     joined: list[Mapping[str, Any]] = []
-    for message in messages:
+    previous_typed: UserMessage | None = None
+    for n, message in enumerate(messages):
         previous = joined[-1] if joined else None
         before, now = (previous or {}).get("content"), message.get("content")
+        this = typed[n] if n < len(typed) else None
+        was_typed = previous_typed.user_typed if previous_typed is not None else \
+            isinstance(before, str) and user_typed(before)
         if previous is not None and previous.get("role") == "user" and message.get("role") == "user" \
-                and isinstance(before, str) and isinstance(now, str) and user_typed(before):
+                and isinstance(before, str) and isinstance(now, str) and was_typed:
             joined[-1] = {**previous, "content": f"{before}\n\n{now}" if before and now else before or now}
             continue
         joined.append(message)
+        previous_typed = this
     return tuple(joined)
 
