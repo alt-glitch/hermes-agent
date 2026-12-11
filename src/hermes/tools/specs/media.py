@@ -1,8 +1,9 @@
-"""image_generate, text_to_speech."""
+"""image_generate, text_to_speech, and video generation (video_generate, xai_video_edit, xai_video_extend)."""
 
 import copy
 from typing import Any
 
+from hermes.core.json import JsonMapping, JsonObject
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, availability
 
@@ -42,6 +43,29 @@ def render_image_generate(fn: dict[str, Any], rctx: RenderContext) -> dict[str, 
 
     selection = Selection.read(availability.section(rctx.surface, "image_gen"))
     return render(fn, capabilities(selection, rctx.surface.environ))
+
+
+def video_generation_available(ctx: SurfaceContext) -> bool:
+    """A video backend this build has can be called: xAI with its login or `XAI_API_KEY`."""
+    from hermes.tools.specs import video_capabilities as caps
+
+    return caps.has_xai_credentials(ctx.environ, availability.home_path(ctx))
+
+
+def xai_video_available(ctx: SurfaceContext) -> bool:
+    """`video_gen.provider` is `xai` and xAI credentials are present (the edit and extend tools)."""
+    from hermes.tools.specs import video_capabilities as caps
+
+    return caps.Selection.read(ctx.config.data).provider == "xai" and video_generation_available(ctx)
+
+
+def render_video_generate(fn: JsonMapping, rctx: RenderContext) -> JsonObject:
+    """Description and parameters from what the active backend and its configured model can do."""
+    from hermes.tools.specs import video_capabilities as caps
+
+    surface = rctx.surface
+    backend = caps.active(surface.config.data, surface.environ, availability.home_path(surface))
+    return caps.render(fn, backend, caps.Selection.read(surface.config.data))
 
 
 def tts_available(ctx: SurfaceContext) -> bool:
@@ -118,4 +142,10 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
         ToolSpec("text_to_speech", "tts", s["text_to_speech"], handler="hermes.tools.media.tts:text_to_speech",
                  available=f"{_M}:tts_available",
                  render=f"{_M}:render_text_to_speech"),
+        ToolSpec("video_generate", "video_gen", s["video_generate"], handler="hermes.tools.media.video:video_generate",
+                 available=f"{_M}:video_generation_available", render=f"{_M}:render_video_generate"),
+        ToolSpec("xai_video_edit", "video_gen", s["xai_video_edit"], handler="hermes.tools.media.video:xai_video_edit",
+                 available=f"{_M}:xai_video_available"),
+        ToolSpec("xai_video_extend", "video_gen", s["xai_video_extend"],
+                 handler="hermes.tools.media.video:xai_video_extend", available=f"{_M}:xai_video_available"),
     )

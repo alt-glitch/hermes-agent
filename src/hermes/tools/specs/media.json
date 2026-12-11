@@ -101,5 +101,51 @@
     "prompt"
    ]
   }
+ },
+ "xai_video_edit": {
+  "name": "xai_video_edit",
+  "description": "Edit an existing video with xAI Imagine. This is separate from `video_generate` because video editing is provider-specific. `video_url` must be the public HTTPS MP4 URL from a prior Imagine result (`video` or `public_url` on files-cdn).",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "prompt": {
+     "type": "string",
+     "description": "Instruction for how xAI should modify the source video."
+    },
+    "video_url": {
+     "type": "string",
+     "description": "Public HTTPS MP4 URL of the source video — the `video` or `public_url` from a prior xAI Imagine result."
+    }
+   },
+   "required": [
+    "prompt",
+    "video_url"
+   ]
+  }
+ },
+ "xai_video_extend": {
+  "name": "xai_video_extend",
+  "description": "Extend an existing video with xAI Imagine. This is separate from `video_generate` because video extension is provider-specific. `video_url` must be the public HTTPS MP4 URL from a prior Imagine result (`video` or `public_url` on files-cdn).",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "prompt": {
+     "type": "string",
+     "description": "Instruction for how xAI should continue the source video."
+    },
+    "video_url": {
+     "type": "string",
+     "description": "Public HTTPS MP4 URL of the source video — the `video` or `public_url` from a prior xAI Imagine result."
+    },
+    "duration": {
+     "type": "integer",
+     "description": "Desired extension duration in seconds. xAI clamps this to its supported range."
+    }
+   },
+   "required": [
+    "prompt",
+    "video_url"
+   ]
+  }
  }
 }

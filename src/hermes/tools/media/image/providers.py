@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hermes.core.scalars import parse_bool
+from hermes.tools.media import imagine
 from hermes.tools.media.vision import source
 from hermes.tools.net import DIRECT, Endpoints, Http, HttpError, Part, UrlPolicy, multipart
 from hermes.tools.registry.types import ToolContext
@@ -277,54 +277,15 @@ def xai(ctx: ToolContext, r: Request, endpoints: Endpoints = DIRECT) -> dict[str
     return success(image, model, r, "xai", "image" if r.sources else "text", extra)
 
 
-_STORAGE_MAX_S, _STORAGE_SAFE_S = 30 * 24 * 3600, 2 * 24 * 3600
 _FILE_KEYS = ("filename", "expires_at", "public_url_expires_at", "public_url_error", "storage_error")
 
 
-def _expiry(value: Any) -> int | None:
-    """An xAI storage TTL in seconds, or None for permanent storage (omitted on the wire)."""
-    if value is None:
-        return None
-    if isinstance(value, str):
-        value = value.strip().lower()
-        if value in ("", "default", "none", "null", "never", "permanent", "forever", "0"):
-            return None
-        try:
-            value = int(value)
-        except ValueError:
-            return _STORAGE_SAFE_S
-    if not isinstance(value, int | float) or isinstance(value, bool):
-        return _STORAGE_SAFE_S
-    return None if int(value) <= 0 else min(int(value), _STORAGE_MAX_S)
-
-
 def _storage(ctx: ToolContext) -> tuple[dict[str, Any] | None, str | None]:
-    """xAI Imagine storage (on unless `image_gen.xai.storage.enabled: false`): the request's
-    `storage_options`, and the notice shown once per profile the first time it applies."""
-    raw = _scoped(ctx, "xai").get("storage")
-    raw = raw if isinstance(raw, Mapping) else {}
-    if not parse_bool(raw.get("enabled"), True):
-        return None, None
-    expires = _expiry(raw.get("expires_after"))
-    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d-%H%M%S")
-    options: dict[str, Any] = {"filename": f"hermes-xai-image-{stamp}-{uuid.uuid4().hex[:8]}.png",
-                               "public_url": parse_bool(raw.get("public_url"), True)}
-    if expires is not None:
-        options["expires_after"] = expires
-    days = None if expires is None else expires / 86400
-    retention = "without an automatic expiry" if days is None else f"for about {days:g} day{'s' if days != 1 else ''}"
-    notice = (f"xAI Imagine storage is enabled so generated media gets a reusable public URL {retention}. xAI may "
-              "bill for stored files and public URL hosting. Disable this with `image_gen.xai.storage.enabled: false` "
-              "or set `expires_after` to change the retention.")
-    marker = ctx.home.path / "state" / "image_gen_xai_storage_notice_seen"
-    try:
-        if marker.exists():
-            return options, None
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(datetime.datetime.now(datetime.UTC).isoformat() + "\n", encoding="utf-8")
-    except OSError:
-        pass
-    return options, notice
+    """xAI Imagine storage for `image_gen`: the request's `storage_options`, and the notice shown once per profile."""
+    config = ctx.config.data if isinstance(ctx.config.data, Mapping) else {}
+    storage = imagine.Storage.read(config, "image_gen")
+    options = storage.options("hermes-xai-image", "png")
+    return (dict(options), imagine.first_notice(ctx, storage)) if options is not None else (None, None)
 
 
 def _xai_live(ctx: ToolContext, base: str, key: str) -> dict[str, list[str]]:
