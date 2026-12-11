@@ -14,6 +14,7 @@ refuses; a name the registry does not know is unknown.
 import asyncio
 import contextlib
 import datetime
+import logging
 import secrets
 import time
 from dataclasses import dataclass, replace
@@ -25,8 +26,11 @@ from hermes.rpc.types import SessionId, TurnId
 from hermes.slash import Busy
 
 if TYPE_CHECKING:
+    from hermes.gateway.config import GatewaySettings
     from hermes.gateway.inbound.routing import Route
     from hermes.gateway.process.runtime import Platform, Runtime
+
+log = logging.getLogger("hermes.gateway.commands")
 
 CONFIRM_DETAIL = "This starts a fresh session and discards the current conversation history."
 _BEHAVIOR = {"queue": ("queues for next turn", "Messages will be queued for the next turn while Hermes is busy."),
@@ -71,6 +75,9 @@ class Commands:
         name, rest = name.split("@", 1)[0].lower().replace("_", "-"), rest.strip()
         command = _registry().resolve(name)
         typed, name = name, command.name if command is not None else name
+        if command is not None and name != "start" and (refused := self._refused(served, inbound, name, rest)):
+            await rt.say(rt.router.route(inbound.chat, inbound.sender, inbound.message_id).session, target, refused)
+            return
         route = rt.router.route(inbound.chat, inbound.sender, inbound.message_id)
         turn = rt.app.services.live.running(SessionId(route.session))
         session = route.session
@@ -124,11 +131,27 @@ class Commands:
                 if answer:
                     await rt.say(session, target, answer)
 
+    @staticmethod
+    def _refused(served: Platform, inbound: Inbound, name: str, rest: str) -> str | None:
+        """`main`'s admin gating (`slash_access`): the refusal when this sender may not run it."""
+        from hermes.gateway import slash_access
+
+        rule = slash_access.policy(served.settings.extra, inbound.chat.chat_type)
+        sender = inbound.sender
+        refused = slash_access.denial(rule, sender.id, name, rest)
+        if refused is not None and sender.id_alt is not None:   # listed under the person's other id (Signal's uuid)
+            refused = slash_access.denial(rule, sender.id_alt, name, rest) and refused
+        if refused is not None:
+            log.info("Slash command /%s denied for %s:%s (not admin, not in user_allowed_commands)", name,
+                     inbound.chat.platform, sender.id)
+            return refused
+        return None
+
     # --- /new and its confirmation -------------------------------------------------------------
 
     async def _new(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, name: str,
                    title: str, *, running: bool) -> None:
-        if not running and _confirm_on(self.runtime.tree):
+        if not running and self.runtime.settings.confirm_new:
             confirm = Confirm(secrets.token_hex(4), name, title)
             self.confirms[route.session] = confirm
             buttons = confirm_buttons(confirm.id) if served.adapter.caps.buttons else ()
@@ -163,10 +186,11 @@ class Commands:
         old, new = rt.router.reset(inbound.chat, inbound.sender, inbound.message_id, time.time())
         header = (texts.RESET_TITLED.format(title=title) if title else
                   texts.RESET_EXISTING if old else texts.RESET_NEW)
-        info = _session_info(rt.tree)
+        info = _session_info(rt.settings)
         body = f"{header}\n\n{info}" if info else header
         await rt.say(route.session, target, body + texts.reset_tip() + suffix)
-        del new   # its row is stored with its first turn
+        # the old conversation's answer may still be on the wire: the new one's writes come after it
+        rt.feed(new.session).follow(rt.feed(route.session))   # (the new row is stored with its first turn)
 
     # --- queue and steer ------------------------------------------------------------------------
 
@@ -232,7 +256,7 @@ class Commands:
         entry = rt.router.routes.get(rt.router.scope, route.key) or {}
         created = _stamp(entry.get("created_at"))
         updated = _stamp(entry.get("updated_at"))
-        model, provider = _model(rt.tree)
+        model, provider = rt.settings.model, rt.settings.provider
         tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens + row.reasoning_tokens) if row else 0
         lines = [texts.STATUS_HEADER, "", f"**Session ID:** `{route.session}`"]
         title = row.title if row is not None else None
@@ -271,13 +295,6 @@ def _registry() -> Any:
     return registry()
 
 
-def _confirm_on(tree: Any) -> bool:
-    from hermes.core.scalars import parse_bool
-
-    approvals = tree.get("approvals") if isinstance(tree.get("approvals"), dict) else {}
-    return parse_bool(approvals.get("destructive_slash_confirm"), default=True)
-
-
 def _save(runtime: Runtime, path: tuple[str, ...], value: Any) -> bool:
     from hermes.core.config.store import ConfigStore
 
@@ -288,21 +305,13 @@ def _save(runtime: Runtime, path: tuple[str, ...], value: Any) -> bool:
     return True
 
 
-def _model(tree: Any) -> tuple[str, str]:
-    model = tree.get("model")
-    if isinstance(model, dict):
-        return str(model.get("default") or model.get("model") or ""), str(model.get("provider") or "")
-    return str(model or ""), ""
-
-
-def _session_info(tree: Any) -> str:
-    model, provider = _model(tree)
-    if not model:
+def _session_info(settings: GatewaySettings) -> str:
+    if not settings.model:
         return ""
-    return f"◆ Model: `{model}`\n◆ Provider: {provider or 'openrouter'}"
+    return f"◆ Model: `{settings.model}`\n◆ Provider: {settings.provider or 'openrouter'}"
 
 
-def _stamp(raw: Any) -> str:
+def _stamp(raw: object) -> str:
     try:
         return datetime.datetime.fromisoformat(str(raw)).strftime("%Y-%m-%d %H:%M")
     except (TypeError, ValueError):

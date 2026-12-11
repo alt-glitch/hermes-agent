@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.scalars import parse_bool
+from hermes.tools.media.vision import source
 from hermes.tools.net import DIRECT, Endpoints, Http, HttpError, Part, UrlPolicy, multipart
 from hermes.tools.registry.types import ToolContext
-from hermes.tools.media.vision import source
 
 logger = logging.getLogger(__name__)
 

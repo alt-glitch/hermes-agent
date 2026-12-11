@@ -40,13 +40,13 @@ if TYPE_CHECKING:
     from pm.api import find_tool as find_tool
     from pm.api import lazy_installs_allowed as lazy_installs_allowed
     from pm.api import tool_env as tool_env
-    from pm.errors import InstallError as InstallError
-    from pm.environments.install import Tool as Tool
-    from pm.layout import Layout as Layout
-    from pm.disk.ledger import ObligationLedger as ObligationLedger
-    from pm.disk.proc import ProcessId as ProcessId
     from pm.artifacts.target import Target as Target
     from pm.artifacts.version import Version as Version
+    from pm.disk.ledger import ObligationLedger as ObligationLedger
+    from pm.disk.proc import ProcessId as ProcessId
+    from pm.environments.install import Tool as Tool
+    from pm.errors import InstallError as InstallError
+    from pm.layout import Layout as Layout
 
 # Resolved on first use, so `hermes pm status` pays for the modules it reads and no others.
 _HOME = {

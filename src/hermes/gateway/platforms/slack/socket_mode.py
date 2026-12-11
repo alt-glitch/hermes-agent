@@ -12,6 +12,14 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
+from slack_sdk.socket_mode.aiohttp import SocketModeClient
+from slack_sdk.socket_mode.async_client import AsyncBaseSocketModeClient
+from slack_sdk.socket_mode.request import SocketModeRequest
+from slack_sdk.socket_mode.response import SocketModeResponse
+from slack_sdk.web.async_client import AsyncWebClient
+
+from hermes.core.secret import Secret
+
 
 @dataclass(frozen=True, slots=True)
 class Envelope:
@@ -24,23 +32,21 @@ class Envelope:
 class Socket:
     """One Socket Mode client, connected; its envelopes in arrival order until `close`."""
 
-    def __init__(self, client: Any, queue: asyncio.Queue[Envelope | None]) -> None:
+    def __init__(self, client: SocketModeClient, queue: asyncio.Queue[Envelope | None]) -> None:
         self.client = client
         self._queue = queue
 
     @classmethod
-    async def open(cls, app_token: str, web: Any, proxy: str | None) -> Socket:
+    async def open(cls, app_token: Secret, web: AsyncWebClient, proxy: str | None) -> Socket:
         """Connect with *app_token*; *web* is the `AsyncWebClient` that calls `apps.connections.open`."""
-        from slack_sdk.socket_mode.aiohttp import SocketModeClient
-
         queue: asyncio.Queue[Envelope | None] = asyncio.Queue()
 
-        async def listen(_client: Any, request: Any) -> None:
+        async def listen(_client: AsyncBaseSocketModeClient, request: SocketModeRequest) -> None:
             payload = request.payload if isinstance(request.payload, dict) else {}
             queue.put_nowait(Envelope(str(request.envelope_id), str(request.type), payload,
                                       int(request.retry_attempt or 0)))
 
-        client = SocketModeClient(app_token=app_token, web_client=web, proxy=proxy, auto_reconnect_enabled=True)
+        client = SocketModeClient(app_token=app_token.reveal(), web_client=web, proxy=proxy, auto_reconnect_enabled=True)
         client.socket_mode_request_listeners.append(listen)
         await client.connect()
         return cls(client, queue)
@@ -51,8 +57,6 @@ class Socket:
             yield envelope
 
     async def ack(self, envelope_id: str, payload: dict[str, Any] | None = None) -> None:
-        from slack_sdk.socket_mode.response import SocketModeResponse
-
         await self.client.send_socket_mode_response(SocketModeResponse(envelope_id=envelope_id, payload=payload))
 
     async def close(self) -> None:

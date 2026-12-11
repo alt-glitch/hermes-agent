@@ -5,8 +5,8 @@ import os
 from typing import Any
 
 from hermes.core.scalars import parse_bool
-from hermes.tools.specs import RenderContext, availability, fragments
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
+from hermes.tools.specs import RenderContext, availability, fragments
 
 _M = "hermes.tools.specs.agent"
 _SESSION_FLAGS = ("HERMES_INTERACTIVE", "HERMES_GATEWAY_SESSION", "HERMES_EXEC_ASK", "HERMES_CRON_SESSION")

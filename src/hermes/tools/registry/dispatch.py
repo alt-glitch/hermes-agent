@@ -20,8 +20,8 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from hermes.model import ToolCall
-from hermes.tools.registry import tool_search, spillover
 from hermes.tools import registry
+from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.types import Status, ToolContext, ToolOutcome, ToolSpec, resolve_ref

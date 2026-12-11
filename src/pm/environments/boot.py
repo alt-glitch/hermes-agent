@@ -99,8 +99,8 @@ def main(argv: list[str] | None = None) -> int:
 
         return pm_main(pm_args)
     from pm.environments.generation import Family
-    from pm.layout import Layout
     from pm.environments.venv import current_abi
+    from pm.layout import Layout
 
     layout = Layout.resolve()
     family = Family(layout.venv_family)

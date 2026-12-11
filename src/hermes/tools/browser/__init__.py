@@ -12,10 +12,10 @@
 - `cdp`: CDP over a WebSocket. `supervisor`: dialogs and frames over one live connection.
 """
 
-from hermes.tools.browser.session import connect, disconnect, live_endpoint
 from hermes.tools.browser.handlers.cdp import browser_cdp, browser_dialog
 from hermes.tools.browser.handlers.exec import browser_exec
 from hermes.tools.browser.handlers.vault import browser_vault
+from hermes.tools.browser.session import connect, disconnect, live_endpoint
 
 __all__ = ["browser_cdp", "browser_dialog", "browser_exec", "browser_vault", "connect", "disconnect", "live_endpoint"]
 

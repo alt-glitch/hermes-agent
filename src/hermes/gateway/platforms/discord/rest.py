@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core.secret import Secret
 from hermes.gateway.platforms.http_client import Files, Reply, Web
 from hermes.gateway.types import SendResult, Wait
 
@@ -74,10 +75,10 @@ def bucket(method: str, path: str) -> str:
 
 
 class Rest:
-    def __init__(self, token: str, base: str = API, *, proxy: str | None = None,
+    def __init__(self, token: Secret, base: str = API, *, proxy: str | None = None,
                  clock: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> None:
-        self.web = Web(base, headers={"Authorization": f"Bot {token}", "User-Agent": USER_AGENT}, proxy=proxy,
+        self.web = Web(base, headers={"Authorization": f"Bot {token.reveal()}", "User-Agent": USER_AGENT}, proxy=proxy,
                        timeout=30.0)
         self.cdn = Web(proxy=proxy, timeout=60.0)   # attachment URLs: never send the token there
         self._clock = clock

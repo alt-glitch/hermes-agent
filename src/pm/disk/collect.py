@@ -18,11 +18,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from pm.disk.fs import Corrupt, Missing, empty_trash, lock_is_held, read_state, remove_tree
+from pm.disk.store import EntryRecord, Store
 from pm.environments.generation import Family
-from pm.layout import Layout
 from pm.environments.migrate import collect_legacy, convert_store
 from pm.environments.state import InstallState
-from pm.disk.store import EntryRecord, Store
+from pm.layout import Layout
 
 _DAY = 86400.0
 

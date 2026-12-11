@@ -5,6 +5,7 @@ not main's: the package rows are this build's own dependencies, the TLS rows its
 
 import os
 import sqlite3
+import ssl
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import YELLOW, Report
 from hermes.cli.context import NotBuilt
+from hermes.core import tls
 
 if TYPE_CHECKING:
     from hermes.core.platform import Search
@@ -222,10 +224,6 @@ def _fstype(path: Path) -> str:
 
 def certificates(r: Report, f: Facts) -> None:
     """The TLS policy is usable before the first HTTPS call: the OS store in force, a default context."""
-    import ssl
-
-    from hermes.core import tls
-
     r.section("SSL / CA Certificates")
     platform_store = tls.install()
     if not platform_store:

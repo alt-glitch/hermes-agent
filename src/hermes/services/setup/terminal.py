@@ -13,9 +13,9 @@ from collections.abc import Callable
 from typing import assert_never
 
 from hermes.core.secret import Secret
+from hermes.services.setup.flow import Wizard
 from hermes.services.setup.menu import BACK, Nav
 from hermes.services.setup.menu import Choice as Menu
-from hermes.services.setup.flow import Wizard
 from hermes.services.setup.steps import (
     Ack,
     Answer,

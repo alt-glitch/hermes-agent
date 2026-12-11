@@ -19,7 +19,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import aiohttp
+from slack_sdk.errors import SlackApiError
+from slack_sdk.web.async_client import AsyncWebClient
+
 from hermes.core import tls
+from hermes.core.secret import Secret
 from hermes.gateway.platforms.http_client import Lost, NotSent
 from hermes.gateway.types import Wait
 
@@ -54,25 +59,23 @@ class Api:
         self.base = base.rstrip("/") + "/"
         self.proxy = proxy
         self.host = (urllib.parse.urlsplit(base).hostname or "").lower()
-        self._clients: dict[str, Any] = {}
+        self._clients: dict[str, AsyncWebClient] = {}
 
-    def client(self, token: str) -> Any:
-        """The SDK's client for *token* (`AsyncWebClient`), made on first use."""
-        found = self._clients.get(token)
+    def client(self, token: Secret) -> AsyncWebClient:
+        """The SDK's client for *token*, made on first use."""
+        found = self._clients.get(token.reveal())
         if found is None:
-            from slack_sdk.web.async_client import AsyncWebClient
-
-            found = self._clients[token] = AsyncWebClient(
-                token=token, base_url=self.base, proxy=self.proxy, ssl=tls.context(os.environ), timeout=30,
+            found = self._clients[token.reveal()] = AsyncWebClient(
+                token=token.reveal(), base_url=self.base, proxy=self.proxy, ssl=tls.context(os.environ), timeout=30,
                 retry_handlers=[])
         return found
 
-    async def call(self, method: str, token: str, args: Mapping[str, Any] | None = None, *,
+    async def call(self, method: str, token: Secret, args: Mapping[str, Any] | None = None, *,
                    timeout: float | None = None) -> dict[str, Any]:
         reply = await self._sdk(method, self.client(token).api_call(method, data=_form(args or {})), timeout)
         return dict(reply.data) if isinstance(reply.data, dict) else {}
 
-    async def upload(self, token: str, *, filename: str, data: bytes, channel: str, thread_ts: str | None,
+    async def upload(self, token: Secret, *, filename: str, data: bytes, channel: str, thread_ts: str | None,
                      comment: str | None) -> dict[str, Any]:
         """One file shared to *channel* (in *thread_ts*) with *comment* as its message."""
         upload = self.client(token).files_upload_v2(filename=filename, title=filename, content=data, channel=channel,
@@ -82,8 +85,6 @@ class Api:
 
     async def respond(self, url: str, body: Mapping[str, Any]) -> int:
         """POST *body* as JSON to a slash command's `response_url`; its HTTP status."""
-        import aiohttp
-
         try:
             async with self._session() as session, session.post(
                     url, data=json.dumps(body, ensure_ascii=False).encode(), proxy=self.proxy,
@@ -95,16 +96,14 @@ class Api:
         except (aiohttp.ClientError, TimeoutError) as error:
             raise Lost(str(error) or type(error).__name__) from error
 
-    async def download(self, url: str, token: str, limit: int) -> bytes:
+    async def download(self, url: str, token: Secret, limit: int) -> bytes:
         """A file's bytes, the token sent only to file hosts; Slack's HTML sign-in page is an error."""
-        import aiohttp
-
         async with self._session() as session:
             for _ in range(_REDIRECTS + 1):
                 if not self._file_url(url):
                     raise ValueError("refusing to send the bot token to a host that is not Slack's file host")
                 try:
-                    async with session.get(url, headers={"Authorization": f"Bearer {token}"}, proxy=self.proxy,
+                    async with session.get(url, headers={"Authorization": f"Bearer {token.reveal()}"}, proxy=self.proxy,
                                            allow_redirects=False,
                                            timeout=aiohttp.ClientTimeout(total=60.0)) as reply:
                         location = reply.headers.get("location")
@@ -126,16 +125,11 @@ class Api:
                     raise Lost(str(error) or type(error).__name__) from error
         raise ValueError("too many redirects downloading a Slack file")
 
-    def _session(self) -> Any:
-        import aiohttp
-
+    def _session(self) -> aiohttp.ClientSession:
         return aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls.context(os.environ)))
 
     async def _sdk(self, method: str, call: Any, timeout: float | None) -> Any:
         """Await one SDK call, its failures told apart as the adapter needs them."""
-        import aiohttp
-        from slack_sdk.errors import SlackApiError
-
         try:
             async with asyncio.timeout(timeout):
                 return await call

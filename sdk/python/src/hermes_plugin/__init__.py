@@ -130,4 +130,4 @@ if TYPE_CHECKING:
     from hermes_plugin._internal.manifest import parse as parse_manifest
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["hooks", "platform", "provider", "testing"]
+__all__ += ["hooks", "ids", "platform", "provider", "testing"]
