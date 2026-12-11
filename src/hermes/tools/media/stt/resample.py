@@ -37,6 +37,8 @@ class Resampler:
             left = int(at)
             out.append(int(data[left] + (data[left + 1] - data[left]) * (at - left)))
             at += step
-        consumed = int(at)
+        # Down by more than 2:1 the next position can fall past the last sample held: it is then counted
+        # from the next chunk's first sample, which is `len(data)`, not `int(at)`.
+        consumed = min(int(at), len(data))
         self._held, self._offset = data[consumed:], at - consumed
         return out.tobytes()
