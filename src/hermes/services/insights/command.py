@@ -1,4 +1,5 @@
-"""`hermes insights [--days N] [--source S]` and the terminal's `/insights [N | --days N] [--source S]`."""
+"""`hermes insights [--days N] [--source S]`, and the page and argument parsing the terminal's `/insights` shares
+(bound in `hermes.cli.slash.terminal`)."""
 
 import re
 import sqlite3
@@ -14,7 +15,6 @@ if TYPE_CHECKING:
 
     from hermes.core.home import Home
     from hermes.core.i18n import Strings
-    from hermes.slash import Call, Reply
 
 
 class Invocation(Protocol):
@@ -54,7 +54,7 @@ def _strings(home: Path, environ: Mapping[str, str]) -> Strings:
     return Strings.for_profile(home, config, environ)
 
 
-def _terminal_text(home: Path, days: int, source: str | None, t: Strings) -> str:
+def terminal_text(home: Path, days: int, source: str | None, t: Strings) -> str:
     """What the terminal prints; a database that cannot be read is one error line, as in `main`."""
     from hermes.store import StoreError
 
@@ -70,7 +70,7 @@ def _terminal_text(home: Path, days: int, source: str | None, t: Strings) -> str
 def insights_command(ctx: Invocation) -> int:
     """`hermes insights`."""
     home = ctx.home.path
-    print(_terminal_text(home, int(ctx.args.days), ctx.args.source, _strings(home, ctx.environ)))
+    print(terminal_text(home, int(ctx.args.days), ctx.args.source, _strings(home, ctx.environ)))
     return 0
 
 
@@ -96,14 +96,3 @@ def parse_args(text: str) -> tuple[int, str | None] | str:
             days = int(word) if word.isdecimal() else days
             i += 1
     return days, source
-
-
-def slash_insights(call: Call) -> Reply:
-    """`/insights` in the terminal: the same page `hermes insights` prints."""
-    from hermes.slash import Reply
-
-    t = call.host.strings
-    parsed = parse_args(call.args)
-    if isinstance(parsed, str):
-        return Reply.say(f"  {t('gateway.insights.invalid_days', value=parsed)}")
-    return Reply.say(*_terminal_text(call.host.home.path, *parsed, t).split("\n"))

@@ -1,6 +1,7 @@
 """The slash commands only the terminal runs, on top of the shared registry (`hermes.slash`).
 
-- `terminal`: `/version` (the install facts live in this package), `/skin` (the skins are the REPL's).
+- `terminal`: `/version` (the install facts live in this package), `/skin` (the skins are the REPL's),
+  `/insights` (the page `hermes insights` prints, from `hermes.services.insights`).
 - `HANDLERS`: the shared handler table with these added: what the REPL hands `hermes.slash.dispatch`.
 """
 
@@ -10,7 +11,7 @@ HANDLERS = {
     **SHARED,
     "version": ("hermes.cli.slash.terminal:version", ("environ",)),
     "skin": ("hermes.cli.slash.terminal:skin", ("environ",)),
-    "insights": ("hermes.services.insights:slash_insights", ()),
+    "insights": ("hermes.cli.slash.terminal:insights", ()),
 }
 
 __all__ = ["HANDLERS"]

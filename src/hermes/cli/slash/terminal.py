@@ -1,4 +1,4 @@
-"""`/version` and `/skin`: answers that need the terminal's own facts (the install stamp, the REPL's
+"""`/version`, `/skin` and `/insights`: answers that need the terminal's own facts (the install stamp, the REPL's
 skins). `/skin <name>` switches now and saves `display.skin`."""
 
 from collections.abc import Mapping
@@ -70,3 +70,14 @@ def skin(call: Call) -> Reply:
 def _shown_home(call: Call) -> str:
     home, user = call.host.home.path, call.host.environ.get("HOME")
     return "~/" + home.relative_to(user).as_posix() if user and home.is_relative_to(user) else str(home)
+
+
+def insights(call: Call) -> Reply:
+    """`/insights [N | --days N] [--source S]`: the same page `hermes insights` prints."""
+    from hermes.services.insights import parse_args, terminal_text
+
+    t = call.host.strings
+    parsed = parse_args(call.args)
+    if isinstance(parsed, str):
+        return Reply.say(f"  {t('gateway.insights.invalid_days', value=parsed)}")
+    return Reply.say(*terminal_text(call.host.home.path, *parsed, t).split("\n"))
