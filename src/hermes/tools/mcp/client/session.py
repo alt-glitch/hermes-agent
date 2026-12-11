@@ -144,8 +144,10 @@ class Live:
         session = self.session
         if session is None or self.closed is not None:
             raise Closed(f"MCP server '{self.plan.config.name}' is not connected")
+        if self._done is not None and self._done.is_set():
+            raise self._dead(Closed(f"MCP server '{self.plan.config.name}' is not connected"))
         began = time.monotonic()
-        future = self.runtime.submit(_send(session, method, params, timeout, progress))
+        future = self.runtime.submit(_send(session, method, params, timeout, progress, self))
         try:
             with (cancel or Cancel()).on_cancel(lambda: None if future.cancel() else None):
                 return future.result(timeout + 5.0)
@@ -155,7 +157,16 @@ class Live:
             future.cancel()
             raise TimeoutError(_timed_out(began, timeout)) from None
         except Exception as exc:
-            raise self._explain(exc, began, timeout) from exc
+            error = self._explain(exc, began, timeout)
+            if isinstance(error, Closed) and not error.in_flight:
+                raise self._dead(error) from exc
+            raise error from exc
+
+    def _dead(self, error: Closed) -> Closed:
+        """The transport ended before this request left: the owner drops this session now (its own
+        notice comes when the loop has unwound it), so the next `ensure` waits for a fresh one."""
+        self.plan.ended(self, error)
+        return error
 
     def _explain(self, exc: BaseException, began: float, timeout: float) -> BaseException:
         from mcp.shared.exceptions import MCPError
@@ -212,7 +223,7 @@ async def _serve(live: Live, opener: Opener, ready: concurrent.futures.Future[No
     from mcp import ClientSession
 
     live._done = anyio.Event()
-    plan, cause = live.plan, None
+    plan, cause, told = live.plan, None, False
     try:
         async with contextlib.AsyncExitStack() as stack:
             read, write = await stack.enter_async_context(opener(plan, live))
@@ -222,10 +233,14 @@ async def _serve(live: Live, opener: Opener, ready: concurrent.futures.Future[No
             await _negotiate(session, live)
             live.discovered = await _discover(session)
             live.session = session
+            if live._done.is_set():  # it ended while answering the handshake: a failed attempt, never live
+                raise Closed(f"MCP server '{plan.config.name}': the connection ended")
             if not ready.done():
                 ready.set_result(None)
             await live._done.wait()
             cause = live.closed or Closed(f"MCP server '{plan.config.name}': the connection ended", in_flight=True)
+            live.closed, told = cause, True
+            plan.ended(live, cause)  # before the transport unwinds: the owner stops offering this session now
     except BaseException as exc:  # noqa: BLE001 -- every way out is reported, then cancellation goes on
         cause = explain(exc, live)
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):
@@ -237,7 +252,7 @@ async def _serve(live: Live, opener: Opener, ready: concurrent.futures.Future[No
             ready.set_exception(cause)
         if live.closed is None:
             live.closed = cause
-        if was_live:  # before any caller wakes: a caller whose request failed finds the connection no longer live
+        if was_live and not told:  # before any caller wakes: a failed caller finds the connection no longer live
             plan.ended(live, cause)
         live._finished(cause)
 
@@ -359,9 +374,12 @@ def _callbacks(live: Live) -> dict[str, Any]:
 
 
 async def _send(session: "ClientSession", method: str, params: Mapping[str, Any] | None, timeout: float,
-                progress: Callable[[str], None] | None) -> Any:
+                progress: Callable[[str], None] | None, live: Live) -> Any:
     from mcp import types
 
+    if live._done is not None and live._done.is_set():
+        # The transport ended before this request left (the loop saw the end first): it cannot have run.
+        raise Closed(f"MCP server '{live.plan.config.name}' is not connected", in_flight=False)
     p = dict(params or {})
     cursor = types.PaginatedRequestParams(cursor=p["cursor"]) if p.get("cursor") else None
     request: Any

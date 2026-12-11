@@ -87,12 +87,18 @@ class World:
                     tg.cancel_scope.cancel()
         finally:
             conn.close()
+            conn.seen.set()
 
     def kill(self) -> None:
+        """Every connection dies; from the test's thread, returns once each client has seen its end
+        (a death the next step can rely on, as the old stand-in's synchronous failure was)."""
         with self.lock:
             live = list(self.alive)
         for t in live:
             t.die()
+        for t in live:
+            if not t.on_loop():
+                t.seen.wait(5.0)
 
     def add_tool(self, entry: dict[str, Any]) -> None:
         with self.lock:
@@ -106,6 +112,12 @@ class InProcess:
     def __init__(self, world: World, loop: asyncio.AbstractEventLoop, out: Any) -> None:
         self.world, self.loop, self.out = world, loop, out
         self.dead = False
+        self.seen = threading.Event()        # the client has torn this transport down
+
+    def on_loop(self) -> bool:
+        with contextlib.suppress(RuntimeError):
+            return asyncio.get_running_loop() is self.loop
+        return False
 
     def close(self) -> None:
         with self.world.lock:

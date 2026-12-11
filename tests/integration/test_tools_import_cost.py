@@ -34,6 +34,23 @@ def test_light_imports_leave_the_model_layer_alone(statement: str) -> None:
     assert not {m for m in loaded for h in HEAVY if m == h or m.startswith(h + ".")}, statement
 
 
+SDK = ("mcp", "anyio", "httpx2", "pydantic", "starlette")
+
+
+@pytest.mark.parametrize("statement", [
+    "import hermes.tools.mcp",
+    "import hermes.tools.mcp.hub",
+    "from hermes.tools.mcp import Hub, shared, screen",
+    "import hermes.tools.mcp.commands, hermes.tools.mcp.manage",
+])
+def test_the_mcp_package_loads_the_sdk_only_to_connect(statement: str) -> None:
+    """The `mcp` SDK (about half a second to import) loads when the first server connects, never with the
+    package: a profile without MCP servers, `hermes mcp list`, and a surface built from the schema cache
+    do not pay for it."""
+    loaded = _loaded_after(statement)
+    assert not {m for m in loaded for h in SDK if m == h or m.startswith(h + ".")}, statement
+
+
 def test_every_root_name_still_resolves() -> None:
     import hermes.tools as tools
 
