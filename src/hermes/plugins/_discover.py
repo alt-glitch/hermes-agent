@@ -71,6 +71,21 @@ def has_any(home: Home) -> bool:
         return False
 
 
+UNLOADED_NOTE = "a plugin written for the previous plugin API: not loaded; see `hermes plugins list`"
+
+
+def unloaded(home: Home, plugin_id: str) -> str | None:
+    """`UNLOADED_NOTE` when the profile has a plugin *plugin_id* written for `main`'s plugin API (which
+    this build finds and does not load), else None. For a surface that meets the id elsewhere (a model
+    provider, a toolset) and must say why nothing answers to it. One stat per manifest name, no parse."""
+    if not plugin_id or not _candidate(plugin_id) or "/" in plugin_id:
+        return None
+    folder = plugins_root(home) / plugin_id
+    if (folder / "plugin.toml").is_file() or not any((folder / old).is_file() for old in PREVIOUS_MANIFESTS):
+        return None
+    return UNLOADED_NOTE
+
+
 def scan(home: Home, environ: Mapping[str, str], cwd: Path | None = None) -> tuple[Found, ...]:
     """Every plugin directory in every root, in root order then name order."""
     seen: set[str] = set()

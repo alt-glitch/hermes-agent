@@ -29,9 +29,12 @@ class RouteProblem(enum.Enum):
 
 
 class RouteError(Exception):
-    def __init__(self, problem: RouteProblem, message: str) -> None:
+    """Why a request does not resolve; `provider` names the provider asked for when that is the cause."""
+
+    def __init__(self, problem: RouteProblem, message: str, *, provider: str = "") -> None:
         super().__init__(message)
         self.problem = problem
+        self.provider = provider
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +142,8 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
         provider = "custom" if request.base_url else _auto(environ, table, auth)
     row = table.providers.get(provider)
     if row is None:
-        raise RouteError(RouteProblem.UNSUPPORTED, f"provider {provider!r} is not served by this build")
+        raise RouteError(RouteProblem.UNSUPPORTED, f"provider {provider!r} is not served by this build",
+                         provider=provider)
     base_url = request.base_url or (environ.get(row.base_url_env, "").strip() if row.base_url_env else "") \
         or row.base_url
     if not base_url and provider == "custom" and Purpose(request.purpose) is Purpose.AUXILIARY:

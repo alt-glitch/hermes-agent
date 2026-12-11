@@ -62,7 +62,7 @@ def list_profiles(ctx: Context) -> int:
     except PermissionError:
         # A backend denied profiles/ lists only its own profile.
         raise NotBuilt("hermes profile list (this home's case)") from None
-    if named and host_owner_may_live(environ):
+    if named and host_owner_may_live(environ, home.root):
         raise NotBuilt("hermes profile list (this home's case)")  # its served set comes from its control socket
     homes_by_name = {"default": home.root, **{p.name: store.profiles_dir / p.name for p in named}}
     trees = {name: _yaml(path / "config.yaml") for name, path in homes_by_name.items()}
@@ -98,7 +98,7 @@ def profile_status(ctx: Context) -> int:
         named = [p.name for p in home.store.profiles()] if active != "custom" else []
     except PermissionError:
         raise NotBuilt("hermes profile (this home's case)") from None
-    if named and host_owner_may_live(environ):
+    if named and host_owner_may_live(environ, home.root):
         raise NotBuilt("hermes profile (this home's case)")  # its served set comes from its control socket
     account = paths.user_home(environ) or os.path.expanduser("~")
     try:
@@ -135,11 +135,13 @@ def _host_record(environ: Mapping[str, str]) -> Path:
     return base / "hermes" / "gateway-locks" / "host-gateway.json"
 
 
-def host_owner_may_live(environ: Mapping[str, str]) -> bool:
-    """Whether the machine-wide host-gateway record may name a live owner. Only a live owner's
-    served set (asked over its control socket) can mark a named profile running; a record that is
-    foreign, unreadable, malformed, of another protocol, without a start stamp, whose host lock
-    nobody holds or whose pid is gone names no one."""
+def host_owner_may_live(environ: Mapping[str, str], root: Path) -> bool:
+    """Whether the machine-wide host-gateway record may name a live owner of *root*'s profiles.
+    Only a live owner's served set (asked over its control socket) can mark a named profile running;
+    a record that is foreign, unreadable, malformed, of another protocol, without a start stamp,
+    whose host lock nobody holds or whose pid is gone names no one. Nor does one launched from
+    another root: the record is per OS user, and a second home's gateway serving its own `default`
+    is a name collision, never coverage (main 304cf75bbd, #121352)."""
     path = _host_record(environ)
     try:
         if sys.platform != "win32" and any(p.stat().st_uid != os.getuid() for p in (path, path.parent)):
@@ -148,6 +150,10 @@ def host_owner_may_live(environ: Mapping[str, str]) -> bool:
         return False
     record = _read_json(path)
     if record is None or record.get("protocolVersion") != 1 or record.get("role") not in _HOST_ROLES:
+        return False
+    launched = record.get("home")
+    if isinstance(launched, str) and launched and os.path.isabs(launched) \
+            and homes.home_key(str(homes.Home.at(launched).root)) != homes.home_key(str(root)):
         return False
     pid, start, created = record.get("pid"), record.get("startTime"), record.get("createTime")
     stamped = isinstance(created, (int, float)) or (type(start) is int and start > 0)
@@ -584,9 +590,11 @@ def _shared_credential_warnings(root: Path, homes_by_name: dict[str, Path],
             continue  # an unreadable config.yaml skips the check, as the old reader's error did
         shared = {_CREDENTIALS[k] for k, v in _env_credentials(path, marked).items() if theirs.get(k) == v}
         shared |= {pid for pid, token in mine_cfg.items() if theirs_cfg.get(pid) == token}
-        if shared and any(trees[n] is _NOT_A_MAPPING or _has_plugins(homes_by_name[n]) for n in ("default", name)):
-            # The old code loads both profiles' plugins here: config warnings, non-exclusive platforms.
-            raise NotBuilt("hermes profile list (this home's case)")
+        # main loads both profiles' plugins here, for platforms a plugin declares shareable
+        # (`credential_exclusive=False`). Plugins written for main's old contract are not loaded by
+        # this build and plugin API 1 declares no platforms, so every shared bot is a collision.
+        if shared and any(trees[n] is _NOT_A_MAPPING for n in ("default", name)):
+            raise NotBuilt("hermes profile list (this home's case)")  # main's config warnings for such a file
         if shared:
             platforms = ", ".join(sorted(shared))
             lines.append(
@@ -607,13 +615,6 @@ def shared_credentials(home: Path, source: Path, root: Path) -> list[str]:
     theirs_cfg = _platform_tokens(_yaml(source / "config.yaml")) or {}
     shared |= {pid for pid, token in mine_cfg.items() if theirs_cfg.get(pid) == token}
     return sorted(shared)
-
-
-def _has_plugins(home: Path) -> bool:
-    try:
-        return any(os.scandir(home / "plugins"))
-    except OSError:
-        return False
 
 
 def _run_elsewhere(root: Path):

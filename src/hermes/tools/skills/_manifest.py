@@ -75,7 +75,11 @@ def _scalar_text(frontmatter: Mapping[str, Any], key: str) -> str | ManifestErro
     return ManifestError(f"'{key}' must be a string, not {type(value).__name__}")
 
 
-def parse_manifest(data: bytes | str) -> Manifest | ManifestError:
+def parse_manifest(data: bytes | str, *, lenient: bool = False) -> Manifest | ManifestError:
+    """A SKILL.md's frontmatter and body. *lenient* (every reader: the catalog, `skill_view`) takes a
+    frontmatter that is not valid YAML line by line, `key: value` split at the first colon, as `main`'s
+    `parse_frontmatter` does: users' hand-written skills carry unquoted colons (`Complements x: y`) that
+    `main` has always loaded. Writers (`skill_manage`, lint) keep refusing it."""
     text = data.decode("utf-8-sig", errors="replace") if isinstance(data, bytes) else data.removeprefix("﻿")
     lines = text.replace("\r\n", "\n").split("\n")
     if not _is_fence(lines[0]):
@@ -86,7 +90,10 @@ def parse_manifest(data: bytes | str) -> Manifest | ManifestError:
     try:
         frontmatter = _yaml("\n".join(lines[1:end]))
     except Exception as e:  # ruamel raises parser, scanner and constructor errors of several types
-        return ManifestError(f"invalid YAML frontmatter: {e}")
+        if not lenient:
+            return ManifestError(f"invalid YAML frontmatter: {e}")
+        frontmatter = {key.strip(): value.strip() for key, _, value in
+                       (line.partition(":") for line in lines[1:end] if ":" in line)}
     if frontmatter is None:
         frontmatter = {}
     if not isinstance(frontmatter, dict):
@@ -105,16 +112,16 @@ def parse_manifest(data: bytes | str) -> Manifest | ManifestError:
         metadata=metadata if isinstance(metadata, dict) else {})
 
 
-def read_manifest(path: Path) -> Manifest | ManifestError:
+def read_manifest(path: Path, *, lenient: bool = False) -> Manifest | ManifestError:
     try:
-        return parse_manifest(Path(path).read_bytes())
+        return parse_manifest(Path(path).read_bytes(), lenient=lenient)
     except OSError as e:
         return ManifestError(f"cannot read {path}: {e.strerror or e}")
 
 
 def skill_name_of(skill_md: Path, fallback: str) -> str:
     """The declared name of a SKILL.md, else *fallback* (unreadable, rejected or nameless)."""
-    manifest = read_manifest(skill_md)
+    manifest = read_manifest(skill_md, lenient=True)
     return manifest.name if isinstance(manifest, Manifest) and manifest.name else fallback
 
 

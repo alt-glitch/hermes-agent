@@ -234,7 +234,7 @@ def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: Tool
         home=setup.home, cwd=cwd, scratch=scratch(setup.home), config=setup.config, environ=setup.environ,
         model=setup.route.model, provider=setup.route.provider, platform=options.platform,
         session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
-        Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id,
+        Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id, toolsets=_live_toolsets(tools),
                skip_context_files=options.ignore_rules or options.child is not None,
                skip_memory=options.child is not None, toolchain=toolchain,
                now=Instant(now) if now is not None else None,
@@ -246,6 +246,13 @@ def prompt(setup: Setup, session_id: str, cwd: Path, started: float, tools: Tool
 def _disabled(config: Config) -> tuple[str, ...]:
     raw = config.get("agent.disabled_toolsets")
     return tuple(str(name) for name in raw) if isinstance(raw, list) else ()
+
+
+def _live_toolsets(tools: ToolSurface) -> frozenset[str]:
+    """The toolsets the surface serves (a skill's `fallback_for_toolsets: [web]` hides it while web is
+    served; the web toolset's tools are `web_search`/`web_extract`, never `web`), plus the tool names,
+    which the skill conditions also accept."""
+    return frozenset(tools.names) | {tools.toolsets[name] for name in tools.names if name in tools.toolsets}
 
 
 def scratch(home: Home) -> Path:

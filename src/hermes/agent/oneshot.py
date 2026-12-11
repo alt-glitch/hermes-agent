@@ -35,8 +35,12 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     try:
         session = Session.open(home, environ=environ, cwd=cwd, options=options, session_id=session_id)
     except RouteError as error:
-        sys.stderr.write(f"hermes: {error}\n")
-        _write_usage(options.usage_file, {"failed": True, "failure": str(error)})
+        from hermes.plugins import unloaded
+
+        note = unloaded(home, error.provider)
+        message = f"{error}" + (f" ({note})" if note else "")
+        sys.stderr.write(f"hermes: {message}\n")
+        _write_usage(options.usage_file, {"failed": True, "failure": message})
         return 1
     tally = _Tally()
     with session:

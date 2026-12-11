@@ -247,3 +247,61 @@ def change(store: ConfigStore, table: Table, platform: str, names: Sequence[str]
         lines.append(paint(f"✓ {'Enabled' if enable else 'Disabled'}: {', '.join(done)}", GREEN))
     return "".join(line + "\n" for line in lines)
 
+
+
+_NO_TOOLS = "the agent will have no tools on this platform. Run `hermes tools` to reconfigure."
+
+
+def saved_warnings(table: Table, config: Mapping[str, Any], *, unloaded: frozenset[str] = frozenset()) -> list[str]:
+    """What `hermes config check` says about a saved `platform_toolsets` (`main`'s
+    `validate_platform_toolsets`): a name no toolset, MCP server, plugin or platform bundle answers to
+    (with the platform's default offered when that one is valid), a toolset scoped to other platforms,
+    a value that is not a list, a platform left with no valid toolset, and a section that gives the
+    agent no tools at all. A name in *unloaded* (plugins the profile has that are not loaded) is said
+    to be that plugin's rather than unknown."""
+    saved = section(config, "platform_toolsets")
+    if not saved:
+        return []
+    servers = {str(name) for name in section(config, "mcp_servers")}
+    extra = servers | {f"mcp-{name}" for name in servers} | {"no_mcp"}
+
+    def valid(name: str) -> bool:
+        return table.known(name) or name in extra
+
+    out: list[str] = []
+    total = 0
+    for platform, raw in saved.items():
+        platform = str(platform)
+        default = table.default_toolset(platform)
+        default_ok = (valid(default) or table.knows(platform)) and table.allowed(default, platform)
+        names = saved_list(raw)
+        if names is None:
+            total += default_ok
+            what = ("a null toolset value" if raw is None else f"invalid toolset value '{raw}'"
+                    if isinstance(raw, str) else f"invalid {type(raw).__name__} toolset value")
+            fallback = f"falling back to '{default}'" if default_ok else f"falling back to unknown default '{default}'"
+            out.append(f"platform '{platform}' has {what} — {fallback}. Run `hermes tools` to configure explicitly.")
+            if not default_ok:
+                out.append(f"platform '{platform}' has no valid toolsets configured — {_NO_TOOLS}")
+            continue
+        good = 0
+        for name in (n for n in names if n):
+            bundle = name == default and table.knows(platform)
+            if name in unloaded and not valid(name):
+                out.append(f"platform '{platform}' references toolset '{name}' of a plugin that is not loaded "
+                           "(written for the previous plugin API; see `hermes plugins list`)")
+            elif not (valid(name) or bundle):
+                hint = f" — did you mean '{default}'?" if default_ok else ""
+                out.append(f"platform '{platform}' references unknown toolset '{name}'{hint}")
+            elif table.allowed(name, platform):
+                good += 1
+            else:
+                out.append(f"platform '{platform}' references toolset '{name}' which is not available on this platform")
+        total += good
+        if not good:
+            reason = "is configured with an empty toolset list" if not names else "has no valid toolsets configured"
+            out.append(f"platform '{platform}' {reason} — {_NO_TOOLS}")
+    if not total:
+        out.append("platform_toolsets resolves to zero valid toolsets — the agent will have no tools. "
+                   "Run `hermes tools` to reconfigure.")
+    return out

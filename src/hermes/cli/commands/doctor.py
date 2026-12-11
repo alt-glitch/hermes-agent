@@ -37,7 +37,14 @@ def main(ctx: Context) -> int:
 
 
 def run(ctx: Context) -> int:
-    from hermes.cli.commands import _doctor_config, _doctor_home, _doctor_host, _doctor_net, _doctor_tools
+    from hermes.cli.commands import (
+        _doctor_config,
+        _doctor_home,
+        _doctor_host,
+        _doctor_net,
+        _doctor_profiles,
+        _doctor_tools,
+    )
     from hermes.cli.commands._doctor_facts import gather
     from hermes.cli.commands._doctor_report import Painter, Report, render
 
@@ -52,7 +59,7 @@ def run(ctx: Context) -> int:
         _doctor_home.auth_providers, _doctor_config.dashboard_sign_in, _doctor_home.directory_structure,
         _doctor_home.web_surface, _doctor_host.command_installation, _doctor_host.external_tools,
         _doctor_net.connectivity, _doctor_tools.tool_availability, _doctor_home.skills_hub,
-        _doctor_home.memory_provider, _doctor_home.relay_plugins,
+        _doctor_home.memory_provider, _doctor_home.relay_plugins, _doctor_profiles.profiles,
     ):
         check(report, facts)
     environ = ctx.environ

@@ -2,16 +2,18 @@
 the profile and its model, which API keys are set (never their values unless `--show-keys`, and then
 masked), and a few feature counts and settings that differ from the defaults.
 
-It reads only. Forms whose lines this build cannot state yet raise `NotBuilt` before any output: keys
-held in the credential pool or borrowed from other tools' logins (main reads its pool for those
-rows), a running gateway (its manager and pid), a gateway service unit (its scope), containers,
-macOS and Windows, and `fallback_providers` (main's support redaction of them).
+It reads only. A key the credential pool holds (`hermes auth add`, a sign-in) reads `set (auth pool)`;
+`fallback_providers` is shown as `main` projects it for support (route fields only, redacted). Forms
+whose lines this build cannot state yet raise `NotBuilt` before any output: cloud credentials from
+other tools' files, a running gateway (its manager and pid), a gateway service unit (its scope),
+containers, macOS and Windows.
 """
 
 from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -58,8 +60,6 @@ def main(ctx: Context) -> int:
 
     p = load(ctx)
     config = p.config
-    if config.get("fallback_providers"):
-        raise NotBuilt("hermes dump (with fallback_providers: main's support redaction)")
     keys = _key_rows(p, show=bool(getattr(ctx.args, "show_keys", False)))
     gateway = _gateway(ctx)
     model, provider = _model(config)
@@ -116,9 +116,15 @@ def _terminal(p: Profile) -> str:
 
 
 def _key_rows(p: Profile, *, show: bool) -> list[str]:
+    from hermes.cli.commands import _status_facts
     from hermes.core.redact import mask_secret
+    from hermes.model import AuthStore
 
-    _refuse_pooled(p)
+    try:
+        _status_facts.refuse_cloud(p.env)
+    except NotBuilt:
+        raise NotBuilt("hermes dump (keys signed in through other tools' credential files)") from None
+    snapshot = AuthStore.at(p.home.path).read()
     in_dotenv = {name for name, value in p.dotenv.items() if str(value).strip().strip("'\"")}
     rows = []
     for var, label in API_KEYS:
@@ -126,23 +132,35 @@ def _key_rows(p: Profile, *, show: bool) -> list[str]:
         shown = mask_secret(value) if show and value else ("set" if value else "not set")
         if value and var not in in_dotenv:
             shown += " (shell only — not in .env; managed/desktop backend may not see it)"
+        if not value and _pooled(snapshot, var, p.env):
+            shown = "set (auth pool)"
         rows.append(f"  {label:<20} {shown}")
     return rows
 
 
-def _refuse_pooled(p: Profile) -> None:
-    """main answers "set (auth pool)" for a key its credential pool holds, which it also seeds from
-    other tools' logins: those homes are not reported here yet."""
-    from hermes.cli.commands import _status_facts
-    from hermes.model import AuthStore
+# Keys no provider row names that main still maps to a pool (`credential_presence._POOL_FOR_UNDECLARED_ENV`).
+_POOL_OF = {"OPENROUTER_API_KEY": "openrouter", "NOUS_API_KEY": "nous"}
 
-    try:
-        _status_facts.refuse_borrowed(p.env)
-    except NotBuilt:
-        raise NotBuilt("hermes dump (keys signed in through other tools' credential files)") from None
-    snapshot = AuthStore.at(p.home.path).read()
-    if snapshot.pools or snapshot.data.get("providers") or snapshot.corrupt:
-        raise NotBuilt("hermes dump (keys held in the credential pool)")
+
+def _pooled(snapshot: Any, var: str, environ: Mapping[str, str]) -> bool:
+    """Whether the pool of the provider *var* names holds a row with a secret in it: an `env:` row
+    only while its variable is set, a sign-in row while its login has a token (`hermes auth add` keys
+    and OAuth logins live there, not in the environment: main #42130, #20675)."""
+    from hermes.model import providers
+
+    pid = _POOL_OF.get(var) or next((row.id for row in providers() if var in row.keys), "")
+    for row in snapshot.rows(pid) if pid else ():
+        if row.source.startswith("env:"):
+            secret = environ.get(row.source[4:], "")
+        elif row.source == "device_code":
+            state = snapshot.provider_state(pid) or {}
+            tokens = state.get("tokens") if isinstance(state.get("tokens"), Mapping) else state
+            secret = tokens.get("access_token") or state.get("agent_key") or ""
+        else:
+            secret = row.secret or row.raw.get("agent_key") or ""
+        if isinstance(secret, str) and secret.strip():
+            return True
+    return False
 
 
 def _gateway(ctx: Context) -> str:
@@ -211,7 +229,41 @@ def _overrides(config: Mapping[str, Any]) -> dict[str, str]:
             found[f"{section}.{key}"] = str(value)  # Python's spelling, as main prints it: True, ['a']
     if config.get("toolsets", []) != defaults.get("toolsets", []):
         found["toolsets"] = str(config.get("toolsets", []))
+    if fallbacks := config.get("fallback_providers", []):
+        found["fallback_providers"] = _support_text(str(_fallback_projection(fallbacks)))
     return found
+
+
+# The route fields of a fallback entry support may see; an entry is an open mapping provider code reads,
+# so its other fields (headers, env, argv) are never printed.
+_FALLBACK_FIELDS = ("provider", "model", "base_url", "api_mode", "key_env", "api_key_env", "max_tokens")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def _fallback_projection(value: Any) -> list[dict[str, Any]]:
+    entries = [value] if isinstance(value, Mapping) else value if isinstance(value, list) else []
+    projected = []
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        item: dict[str, Any] = {}
+        for key in _FALLBACK_FIELDS:
+            child = entry.get(key)
+            number = isinstance(child, int | float) and not isinstance(child, bool)
+            if number if key == "max_tokens" else isinstance(child, str):
+                item[key] = child
+        if entry.get("api_key"):
+            item["credential_source"] = "inline"
+        projected.append(item)
+    return projected
+
+
+def _support_text(text: str) -> str:
+    """Text leaving the machine for a support thread: every secret shape, URL credentials and e-mail
+    addresses masked (main's `redact_debug_support_text`)."""
+    from hermes.core.redact import Mode, Redactor
+
+    return _EMAIL.sub("[REDACTED_EMAIL]", str(Redactor().redact(text, Mode(force=True, urls=True, egress=True))))
 
 
 def _version(ctx: Context) -> str:

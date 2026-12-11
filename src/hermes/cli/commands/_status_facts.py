@@ -2,10 +2,9 @@
 refreshing anything. Where this build cannot state a fact the way `main` would for some home, the
 function raises `NotBuilt` naming what is missing rather than print a line that could be wrong.
 
-`connected_providers` stands in for the model package's read-only `inventory(home, config,
-environ)` (plans/model.md), which is not on this branch yet: it is built on the provider table and
-`AuthStore.at(home).read()`, and covers the homes whose answer does not depend on provider model
-catalogs, borrowed logins or the credential pool. `inventory(...).configured` replaces it.
+Providers come from the model package's read-only `inventory(home, config, environ)` and
+`borrowed(config, environ)`; platforms from the gateway's own `platform_settings`, so the row names
+what this build's gateway would start.
 """
 
 from __future__ import annotations
@@ -23,55 +22,58 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
 
 # Logins main borrows from other tools' files and lists as connected providers.
-_BORROWED = ((".claude", ".credentials.json"), (".codex", "auth.json"), (".qwen", "oauth_creds.json"),
-             (".aws", "credentials"), (".aws", "config"), (".config", "gcloud", "application_default_credentials.json"))
+_BORROWED = ((".codex", "auth.json"), (".aws", "credentials"), (".aws", "config"),
+             (".config", "gcloud", "application_default_credentials.json"))
 _CLOUD_ENV = ("AWS_ACCESS_KEY_ID", "AWS_PROFILE", "AWS_BEARER_TOKEN_BEDROCK", "GOOGLE_APPLICATION_CREDENTIALS",
               "CODEX_HOME")
-# Every messaging platform main's gateway reads (built in and bundled plugins), by config name, and
-# the prefixes of the variables that configure them.
-_PLATFORMS = frozenset((
-    "telegram", "discord", "whatsapp", "whatsapp_cloud", "slack", "signal", "mattermost", "matrix", "email", "sms",
-    "api_server", "webhook", "msgraph_webhook", "bluebubbles", "relay", "a2a", "buzz", "google_chat", "irc", "line",
-    "ntfy", "photon", "raft", "simplex", "teams"))
-_PLATFORM_ENV = ("TELEGRAM_", "DISCORD_", "WHATSAPP_", "SLACK_", "SIGNAL_", "MATTERMOST_", "MATRIX_", "EMAIL_",
-                 "SMS_", "TWILIO_", "API_SERVER_", "WEBHOOK_", "MSGRAPH_WEBHOOK_", "BLUEBUBBLES_", "GATEWAY_RELAY_",
-                 "A2A_", "BUZZ_", "GOOGLE_CHAT_", "IRC_", "LINE_", "NTFY_", "PHOTON_", "RAFT_", "SIMPLEX_", "TEAMS_",
-                 "HERMES_SIMPLEX_")
+# What `main`'s platforms without a token need before they count as connected (their `is_connected`);
+# any other platform needs a token or an API key.
+_NEEDS = {"email": ("EMAIL_ADDRESS", "EMAIL_PASSWORD", "EMAIL_IMAP_HOST", "EMAIL_SMTP_HOST")}
 _UNIT_DIRS = ("~/.config/systemd/user", "/etc/systemd/user", "/etc/systemd/system", "/usr/lib/systemd/user",
               "/usr/lib/systemd/system", "/lib/systemd/system", "~/Library/LaunchAgents", "/Library/LaunchAgents",
               "/Library/LaunchDaemons")
 _UNIT_WORDS = ("hermes-serve", "hermes-dashboard", "hermes-backend")
 
 
-def connected_providers(home: Home, config: Config, environ: Mapping[str, str]) -> list[str]:
-    """The providers `/model` would offer (main's picker names), in main's order: those with a
-    key set, then a custom endpoint from `model.base_url`."""
-    from hermes.model import AuthStore, providers
+def connected_providers(home: Home, config: Config, environ: Mapping[str, str], current: str) -> list[str]:
+    """The providers `/model` would offer: every provider the model package's read-only inventory
+    finds a credential for (keys, pool rows, sign-ins), logins borrowed from other programs, the
+    user's `providers:` and `custom_providers` entries, and a bare custom endpoint. *current* (the
+    provider id a turn resolves to) leads; the rest keep the catalog's order (`main` sorts by the size
+    of each provider's model catalog, which it fetches; see REASONS.md)."""
+    from hermes.cli.commands.status import provider_label
+    from hermes.model import borrowed, inventory
 
-    refuse_borrowed(environ)
-    snapshot = AuthStore.at(home.path).read()
-    if snapshot.pools or snapshot.data.get("providers") or snapshot.corrupt:
-        raise NotBuilt("hermes status (providers in the credential pool)")
+    refuse_cloud(environ)
     user = config.user
-    if any(user.get(key) for key in ("providers", "custom_providers")) \
-            or config.get("model_catalog.excluded_providers"):
-        raise NotBuilt("hermes status (providers defined in config.yaml)")
-    keyed = [row.display or row.id for row in providers()
-             if row.id != "custom" and any(environ.get(key, "").strip() for key in row.keys)]
-    if len(keyed) > 1:
-        raise NotBuilt("hermes status (the order of several providers: their model catalogs)")
+    excluded = config.get("model_catalog.excluded_providers")
+    hidden = {str(p).strip().lower() for p in excluded} if isinstance(excluded, list) else set()
+    own = user.get("providers") if isinstance(user.get("providers"), Mapping) else {}
+    hidden |= {str(name).strip().lower() for name, entry in own.items()
+               if isinstance(entry, Mapping) and entry.get("enabled") is False}
+    found = inventory(home.path, config.data, environ)
+    ids = [view.id for view in found.configured]
+    ids += [pid for pid in borrowed(config.data, environ) if pid not in ids]
+    if current in ids:
+        ids.remove(current)
+        ids.insert(0, current)
+    names = [provider_label(pid) for pid in ids if pid not in hidden]
+    for name, entry in own.items():
+        if isinstance(entry, Mapping) and entry.get("enabled") is not False and str(name).lower() not in ids:
+            names.append(str(entry.get("name") or name).strip())
+    for entry in user.get("custom_providers") or ():
+        if isinstance(entry, Mapping) and entry.get("name") and (entry.get("base_url") or entry.get("api_url")):
+            names.append(str(entry["name"]).strip())
     section = config.get("model")
     if isinstance(section, Mapping) and str(section.get("provider") or "").strip().lower() == "custom" \
             and str(section.get("base_url") or "").strip():
-        if (home.path / "provider_models_cache.json").exists():
-            raise NotBuilt("hermes status (a custom endpoint with a cached model list)")
-        keyed.append("Custom endpoint")
-    return keyed
+        names.append("Custom endpoint")
+    return list(dict.fromkeys(name for name in names if name))
 
 
-def refuse_borrowed(environ: Mapping[str, str]) -> None:
-    """Cloud credentials in the environment, or another tool's login files under the account home:
-    main counts what they sign in to, which this build does not read yet."""
+def refuse_cloud(environ: Mapping[str, str]) -> None:
+    """Cloud credentials in the environment, or the AWS, gcloud or Codex CLI files under the account
+    home: main counts what they sign in to, which the model package does not read yet."""
     from hermes.core import paths
 
     account = paths.user_home(environ)
@@ -106,60 +108,81 @@ def _live(lock: Path) -> bool:
 
 
 def platforms(config: Config, environ: Mapping[str, str]) -> list[str]:
-    """The platforms the gateway would connect. This build's gateway serves Telegram; a profile that
-    configures any other platform main knows is not stated."""
-    named = _configured_platforms(config.user, environ)
-    if named - {"telegram"}:
-        raise NotBuilt("hermes status (platforms this build's gateway does not serve yet)")
-    if not named:
-        return []
+    """The platforms this build's gateway would start for the profile, by the gateway's own reading
+    of the settings (`platform_settings`), in `main`'s order (by platform id), connected as `main`
+    judges it (`gateway/config.py` `_is_platform_connected`): a token or API key; the webhook
+    platform once enabled; Graph webhooks with a client state; email with its four settings."""
     from hermes.gateway.config import platform_settings
-    from hermes.gateway.platforms import BY_NAME
+    from hermes.gateway.platforms import SPECS
 
-    spec = BY_NAME["telegram"]
-    found = platform_settings(config.data, config.user, environ, spec.name, spec.env, spec.env_prefix)
-    return [spec.label] if found is not None and (found.token or found.api_key) else []
+    labels = []
+    for spec in sorted(SPECS, key=lambda spec: spec.name):
+        found = platform_settings(config.data, config.user, environ, spec.name, spec.env, spec.env_prefix)
+        if found is not None and _connected(found, spec.name, environ):
+            labels.append(spec.label)
+    served = {spec.name for spec in SPECS}
+    others = sorted(name for name in _configured_platforms(config.data, config.user) if name not in served)
+    return labels + [f"{name} (not served by this build)" for name in others]
 
 
-def _configured_platforms(user: Mapping[str, Any], environ: Mapping[str, str]) -> set[str]:
-    named = {name for name in _PLATFORMS if name in user}
-    found = user.get("gateway")
-    gateway: Mapping[str, Any] = found if isinstance(found, Mapping) else {}
+def _connected(found: Any, name: str, environ: Mapping[str, str]) -> bool:
+    if (needs := _NEEDS.get(name)) is not None:
+        return all(environ.get(variable, "").strip() for variable in needs)
+    if found.token or found.api_key or name == "webhook":
+        return True
+    if name == "msgraph_webhook":
+        return bool(str(found.extra.get("client_state") or "").strip())
+    return False
+
+
+def _configured_platforms(tree: Mapping[str, Any], user: Mapping[str, Any]) -> set[str]:
+    """The names under the user's `platforms:` blocks (top level and `gateway.`) not turned off."""
+    from hermes.core.scalars import parse_bool
+
+    gateway = user.get("gateway") if isinstance(user.get("gateway"), Mapping) else {}
+    named: set[str] = set()
     for block in (user.get("platforms"), gateway.get("platforms")):
         if isinstance(block, Mapping):
             named |= {str(name) for name in block}
-    named |= {name for name in _PLATFORMS if name in gateway}
-    if gateway.get("relay_url"):
-        named.add("relay")
-    for key, value in environ.items():
-        if value and key.startswith(_PLATFORM_ENV):
-            named.add("telegram" if key.startswith("TELEGRAM_") else key)
-    return named
+    merged = tree.get("platforms") if isinstance(tree.get("platforms"), Mapping) else {}
+    off = {name for name, block in merged.items()
+           if isinstance(block, Mapping) and not parse_bool(block.get("enabled"), default=True)}
+    return named - off
 
 
-def refuse_web_row(home: Home, config: Config, environ: Mapping[str, str]) -> None:
-    """main prints a `Web:` row only for a Webapp, a standalone serve/dashboard or
-    `dashboard.sessions` set to legacy; this build has none of those, so a home that asks for one
-    is not stated."""
+def web_row(home: Home, config: Config, environ: Mapping[str, str]) -> str | None:
+    """main's `Web:` row on who owns this home's sessions, said only where there is something to
+    say. A Webapp turned on (`webapp.enabled`, the profile's own or else the root's) is named with
+    the fact that this build's gateway does not serve one yet. A standalone serve/dashboard or
+    `dashboard.sessions` set to legacy is not stated (this build has neither)."""
+    from hermes.core.scalars import parse_bool
+
     if environ.get("HERMES_HOSTING", "").strip().lower() == "nous-cloud":
-        return
+        return None
     dashboard = config.user.get("dashboard")
     sessions = dashboard.get("sessions") if isinstance(dashboard, Mapping) else None
-    asks = "webapp" in config.user or (sessions is not None and sessions != "gateway")
-    if not home.profile.is_default:
+    if (sessions is not None and sessions != "gateway") or _backend_units(environ):
+        raise NotBuilt("hermes status (the Web row: standalone serve/dashboard)")
+    webapp = config.user.get("webapp")
+    if not isinstance(webapp, Mapping) and not home.profile.is_default:
         from hermes.core.home import ProfileId
 
-        asks = asks or _has_key(home.store.home(ProfileId.DEFAULT).path / "config.yaml", "webapp")
-    if asks or _backend_units(environ):
-        raise NotBuilt("hermes status (the Web row: Webapp and standalone serve/dashboard)")
+        root = _yaml_mapping(home.store.home(ProfileId.DEFAULT).path / "config.yaml")
+        webapp = root.get("webapp")
+    enabled = webapp.get("enabled") if isinstance(webapp, Mapping) else None
+    if not parse_bool(enabled, default=False):
+        return None
+    return "gateway Webapp on (not served by this build's gateway yet)"
 
 
-def _has_key(config_file: Path, key: str) -> bool:
+def _yaml_mapping(config_file: Path) -> Mapping[str, Any]:
+    from hermes.core.config import yaml
+
     try:
-        text = config_file.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError):
-        return False
-    return any(line.startswith(f"{key}:") for line in text.splitlines())
+        found = yaml.parse(config_file.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, yaml.YamlError, yaml.NotAMapping):
+        return {}
+    return found if isinstance(found, Mapping) else {}
 
 
 def _backend_units(environ: Mapping[str, str]) -> bool:
