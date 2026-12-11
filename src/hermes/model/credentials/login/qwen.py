@@ -86,7 +86,7 @@ def read_reply(spec: RefreshSpec, reply: TokenReply) -> Tokens | Refused:
     return Tokens(str(payload["access_token"]).strip(), str(payload.get("refresh_token") or "").strip(), extra)
 
 
-def _read(data: Mapping[str, Any]) -> tuple[str, str, float | None]:
+def _read(data: Mapping[str, object]) -> tuple[str, str, float | None]:
     expiry = data.get("expiry_date")
     seconds = expiry / 1000 if isinstance(expiry, int) and not isinstance(expiry, bool) else None
     return str(data.get("access_token") or "").strip(), str(data.get("refresh_token") or "").strip(), seconds

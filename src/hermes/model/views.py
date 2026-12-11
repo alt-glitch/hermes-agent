@@ -101,7 +101,7 @@ def models(provider: str) -> tuple[str, ...]:
     return _models().get(provider, ())
 
 
-def inventory(home: str | Path, config: Mapping[str, Any], environ: Mapping[str, str], *,
+def inventory(home: str | Path, config: Mapping[str, object], environ: Mapping[str, str], *,
               request: RouteRequest | None = None, now: float | None = None, table: Catalog | None = None
               ) -> Inventory:
     """The view for *home* under the merged *config*. *request*: the turn's own request when the
@@ -118,7 +118,7 @@ def inventory(home: str | Path, config: Mapping[str, Any], environ: Mapping[str,
     return Inventory(route, problem, views)
 
 
-def borrowed(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[str, ...]:
+def borrowed(config: Mapping[str, object], environ: Mapping[str, str]) -> tuple[str, ...]:
     """The providers a login another program keeps signs in to: Claude Code's for `anthropic` (when
     `auth.adopt_external_logins` allows), the Qwen CLI's for `qwen-oauth`. `main`'s picker offers
     them whether or not the pool holds a row yet; the pool adopts the login on the first turn that
@@ -141,7 +141,7 @@ def borrowed(config: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[str
     return tuple(found)
 
 
-def turn_request(config: Mapping[str, Any]) -> RouteRequest:
+def turn_request(config: Mapping[str, object]) -> RouteRequest:
     """The request a turn makes of the `model` section (a bare string is the model)."""
     section: Any = config.get("model")
     section = dict(section) if isinstance(section, Mapping) else {"default": section}

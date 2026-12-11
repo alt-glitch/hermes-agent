@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.core.json import JsonMapping
 from hermes.model.credentials.login._flow import Cancelled, Console, LoginFailed, Prompt, transport
 from hermes.model.credentials.oauth import Places, Post, jwt_claims, label_from_token
 from hermes.model.credentials.seed import STATUS_KEYS, Sources, disk_row, load, ordered
@@ -125,7 +126,7 @@ class Context:
 # Storing ----------------------------------------------------------------------------------------
 
 
-def add_row(store: AuthStore, provider: str, fields: Mapping[str, Any]) -> tuple[PoolRow, int]:
+def add_row(store: AuthStore, provider: str, fields: Mapping[str, object]) -> tuple[PoolRow, int]:
     """Append a self-contained row to *provider*'s pool, after every row there; returns it and the
     pool's size. A row the file does not hold after the write raises `NotSaved`."""
     row_id = secrets.token_hex(3)
@@ -150,7 +151,7 @@ def add_row(store: AuthStore, provider: str, fields: Mapping[str, Any]) -> tuple
     return added, len(held)
 
 
-def set_login(store: AuthStore, provider: str, state: Mapping[str, Any], *, active: bool = True) -> None:
+def set_login(store: AuthStore, provider: str, state: Mapping[str, object], *, active: bool = True) -> None:
     def change(document: dict[str, Any]) -> None:
         document.setdefault("providers", {})[provider] = dict(state)
         if active:
@@ -167,7 +168,7 @@ def _activate_if_unset(store: AuthStore, provider: str) -> None:
     store.transact(change)
 
 
-def _store_row(ctx: Context, before: list[PoolRow], token: str, fields: Mapping[str, Any]) -> SignedIn:
+def _store_row(ctx: Context, before: list[PoolRow], token: str, fields: Mapping[str, object]) -> SignedIn:
     provider = ctx.provider
     label = (ctx.options.label or "").strip() or label_from_token(token, f"{provider}-oauth-{len(before) + 1}")
     added, size = add_row(ctx.store, provider, {"label": label, "access_token": token, **fields})
@@ -289,7 +290,7 @@ def _nous(ctx: Context, before: list[PoolRow]) -> SignedIn:
     return _save_nous(ctx, state, "Saved")
 
 
-def grant_expiring(state: Mapping[str, Any], now: float) -> bool:
+def grant_expiring(state: Mapping[str, object], now: float) -> bool:
     """The Nous grant behind a login ends within three days (its refresh horizon, else 30 days after approval)."""
     from hermes.model.credentials.store import epoch
 
@@ -299,7 +300,7 @@ def grant_expiring(state: Mapping[str, Any], now: float) -> bool:
     return deadline is not None and deadline - now <= 3 * 86400
 
 
-def _offer_shared(ctx: Context, shared: Mapping[str, Any], timeout: float) -> dict[str, Any] | None:
+def _offer_shared(ctx: Context, shared: Mapping[str, object], timeout: float) -> dict[str, Any] | None:
     from hermes.model.credentials.login import nous
 
     console = ctx.console
@@ -323,7 +324,7 @@ def _offer_shared(ctx: Context, shared: Mapping[str, Any], timeout: float) -> di
         return None
 
 
-def _save_nous(ctx: Context, state: Mapping[str, Any], verb: str) -> SignedIn:
+def _save_nous(ctx: Context, state: Mapping[str, object], verb: str) -> SignedIn:
     from hermes.model.credentials.login import nous
 
     label = (ctx.options.label or "").strip()
@@ -354,7 +355,7 @@ class Credential:
     refresh_token: str = ""
     expires_at: float | None = None    # epoch seconds
     label: str = ""
-    extra: Mapping[str, Any] = dataclasses.field(default_factory=dict)
+    extra: JsonMapping = dataclasses.field(default_factory=dict)
 
 
 class SignInUI:
@@ -506,7 +507,7 @@ class Attempt:
         self._thread.join(timeout)
         return self.progress()
 
-    def _move(self, state: State, **changes: Any) -> None:
+    def _move(self, state: State, **changes: object) -> None:
         with self._changed:
             if state is not self._state and state not in MOVES[self._state]:
                 return

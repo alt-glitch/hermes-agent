@@ -133,7 +133,7 @@ class NotSent(OSError):
 class Tokens:
     access_token: str = field(repr=False)
     refresh_token: str = field(repr=False)
-    extra: Mapping[str, Any] = field(default_factory=dict, repr=False)   # stored beside the pair
+    extra: Mapping[str, object] = field(default_factory=dict, repr=False)   # stored beside the pair
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,25 +184,31 @@ class Places:
 
 
 @dataclass(frozen=True, slots=True)
+class OtherCopy:
+    """Where a file's login may also live (the macOS Keychain): `load` reads the document in place of the
+    file, `guard` says why a refresh must not spend this refresh token (its other copy cannot be updated),
+    `mirror` writes the rotated pair to that copy after the file."""
+
+    load: Callable[[Places], dict[str, Any] | None]
+    guard: Callable[[Places, str], str]
+    mirror: Callable[[Places, Tokens, str, float], None]
+
+
+@dataclass(frozen=True, slots=True)
 class FileSite:
     """A grant kept in a file a pool row stands for. `read` gives (access, refresh, expires epoch) from
     the file's document; `write` puts new tokens into it in place; `owned`: the row also holds the pair."""
 
     locate: Callable[[Places], Path | None]
-    read: Callable[[Mapping[str, Any]], tuple[str, str, float | None]]
+    read: Callable[[Mapping[str, object]], tuple[str, str, float | None]]
     write: Callable[[dict[str, Any], Tokens, float], None]
     owned: bool = False
     indent: int = 2
     sort_keys: bool = False
-    # Where the login may also live (the macOS Keychain): `load` reads the document in place of the file,
-    # `guard` says why a refresh must not spend this refresh token (its other copy cannot be updated),
-    # `mirror` writes the rotated pair to that copy after the file.
-    load: Callable[[Places], dict[str, Any] | None] | None = None
-    guard: Callable[[Places, str], str] | None = None
-    mirror: Callable[[Places, Tokens, str, float], None] | None = None
+    other: OtherCopy | None = None
 
 
-Build = Callable[["RefreshSpec", Mapping[str, Any], str, str, float, Post], tuple[TokenRequest, ...]]
+Build = Callable[["RefreshSpec", Mapping[str, object], str, str, float, Post], tuple[TokenRequest, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,15 +233,15 @@ class RefreshSpec:
     files: Mapping[str, FileSite] = field(default_factory=dict)
     skew_for: Callable[[str], float] | None = None
     spent: tuple[str, ...] = ()        # fields beside the pair that die with it
-    expires: Callable[[Mapping[str, Any]], float | None] | None = None   # when `expiry` is a rule, not a field
-    defaults: Mapping[str, Any] = field(default_factory=dict)  # fields a refreshed login gains when missing
+    expires: Callable[[Mapping[str, object]], float | None] | None = None   # when `expiry` is a rule, not a field
+    defaults: Mapping[str, object] = field(default_factory=dict)  # fields a refreshed login gains when missing
     mirror_keys: tuple[str, ...] = ()  # fields beside the pair the mirror rows carry too
-    after: Callable[[str, Mapping[str, Any], Places, float], None] | None = None   # "commit" | "dead"
+    after: Callable[[str, Mapping[str, object], Places, float], None] | None = None   # "commit" | "dead"
     # A plugin's own refresh (no token endpoint of ours): called with the grant's record in place of the
     # POST, under the same lock and intent record; it must not raise (a refusal is a `Refused`).
-    exchange: Callable[[Mapping[str, Any]], Tokens | Refused] | None = None
+    exchange: Callable[[Mapping[str, object]], Tokens | Refused] | None = None
 
-    def requests(self, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: float,
+    def requests(self, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: float,
                  post: Post) -> tuple[TokenRequest, ...]:
         if self.build is not None:
             return self.build(self, home, refresh_token, user_agent, timeout, post)
@@ -290,7 +296,7 @@ def z_time(now: float) -> str:
 # Where a grant lives --------------------------------------------------------------------------
 
 
-def _home(document: Mapping[str, Any], ref: GrantRef) -> Any:
+def _home(document: Mapping[str, object], ref: GrantRef) -> Any:
     """The mapping that owns the grant's record: the login, or the pool row."""
     if ref.row_id is None:
         providers = document.get("providers")
@@ -322,7 +328,7 @@ def read_file(path: Path | None) -> dict[str, Any] | None:
     return value if value is not MISSING and not isinstance(value, Corrupt) and isinstance(value, dict) else None
 
 
-def read_grant(document: Mapping[str, Any], ref: GrantRef, spec: RefreshSpec, places: Places | None = None
+def read_grant(document: Mapping[str, object], ref: GrantRef, spec: RefreshSpec, places: Places | None = None
                ) -> Grant | None:
     home = _home(document, ref)
     if not isinstance(home, Mapping):
@@ -330,7 +336,7 @@ def read_grant(document: Mapping[str, Any], ref: GrantRef, spec: RefreshSpec, pl
     site = site_of(spec, home, ref)
     if site is not None:
         path = site.locate(places) if places else None
-        data = site.load(places) if site.load and places else read_file(path)
+        data = site.other.load(places) if site.other and places else read_file(path)
         access, refresh_token, expires = site.read(data) if data is not None else ("", "", None)
     else:
         pair = _pair(home, ref, spec)
@@ -530,7 +536,7 @@ def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Po
         requests = () if spec.exchange else spec.requests(home, held.refresh_token, user_agent, timeout, post)
     except (OSError, ValueError) as error:
         raise RefreshUnavailable(ref, "unreachable", f"The token endpoint could not be found: {error}") from error
-    if site is not None and site.guard is not None and (why := site.guard(places, held.refresh_token)):
+    if site is not None and site.other is not None and (why := site.other.guard(places, held.refresh_token)):
         raise RefreshUnavailable(ref, "refresh_blocked", why)
     store.transact(lambda document: _write_intent(document, ref, held.refresh_token, now), now=now)
     outcome = spec.exchange(home) if spec.exchange else _send(store, ref, spec, post, requests, now, reason)
@@ -538,8 +544,8 @@ def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Po
     if isinstance(outcome, Tokens):
         if site is not None and path is not None:
             _write_file(site, path, outcome, now)
-            if site.mirror is not None:
-                site.mirror(places, outcome, held.refresh_token, now)
+            if site.other is not None:
+                site.other.mirror(places, outcome, held.refresh_token, now)
         store.transact(lambda document: _commit(document, ref, spec, outcome, now), now=now)
         committed = store.transact(lambda document: read_grant(document, ref, spec, places))
         assert committed is not None

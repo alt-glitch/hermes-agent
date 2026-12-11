@@ -51,13 +51,13 @@ class RouteRequest:
     reasoning: Reasoning | None = None
     purpose: Purpose | str = Purpose.MAIN
     task: str | None = None
-    config: Mapping[str, Any] = field(default_factory=dict)
+    config: Mapping[str, object] = field(default_factory=dict)
     client_version: str = "0.0.0"
     local_runtime: bool = False        # the endpoint is the llama-server Hermes manages
     headers: tuple[tuple[str, str], ...] = ()   # the user's own (`model.default_headers`, `extra_headers`)
 
     @classmethod
-    def from_section(cls, section: Any, agent_section: Mapping[str, Any] | None = None, **overrides: Any
+    def from_section(cls, section: Any, agent_section: Mapping[str, object] | None = None, **overrides: Any
                      ) -> RouteRequest:
         """Config `model` (a string names the model alone) or any section of the same shape
         (`auxiliary.<task>`, a fallback entry, `delegation`); the level comes from the section's own
@@ -77,7 +77,7 @@ class RouteRequest:
         return cls(**{**fields, **overrides})
 
 
-def _user_headers(section: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+def _user_headers(section: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
     """`default_headers`, then its alias `extra_headers` over it (the user's win over the provider's)."""
     merged: dict[str, tuple[str, str]] = {}
     for key in ("default_headers", "extra_headers"):
@@ -182,7 +182,7 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
     return row, base_url
 
 
-def _guardrail(quirks: Provider, headers: tuple[tuple[str, str], ...], config: Mapping[str, Any]
+def _guardrail(quirks: Provider, headers: tuple[tuple[str, str], ...], config: Mapping[str, object]
                ) -> tuple[Provider, tuple[tuple[str, str], ...]]:
     """`bedrock.guardrail`: a `guardrailConfig` body field on Converse, headers on Claude's Messages."""
     from hermes.model.wire.bedrock import guardrail_config, guardrail_headers
@@ -193,7 +193,7 @@ def _guardrail(quirks: Provider, headers: tuple[tuple[str, str], ...], config: M
     return (dataclasses.replace(quirks, body={**quirks.body, "guardrailConfig": guard}) if guard else quirks), headers
 
 
-def response_cache_headers(section: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+def response_cache_headers(section: Mapping[str, object], environ: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
     """OpenRouter's response cache (identical requests answered free), on by default: config
     `openrouter.response_cache` / `response_cache_ttl` (1-86400 s), overridden by
     `HERMES_OPENROUTER_CACHE` / `HERMES_OPENROUTER_CACHE_TTL`."""
@@ -208,7 +208,7 @@ def response_cache_headers(section: Mapping[str, Any], environ: Mapping[str, str
     return tuple(headers)
 
 
-def _section(config: Mapping[str, Any], *path: str) -> Mapping[str, Any]:
+def _section(config: Mapping[str, object], *path: str) -> Mapping[str, object]:
     for key in path:
         value = config.get(key) if isinstance(config, Mapping) else None
         config = value if isinstance(value, Mapping) else {}

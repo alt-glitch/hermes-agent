@@ -47,7 +47,7 @@ class Strategy(enum.StrEnum):
     LEAST_USED = "least_used"
 
     @classmethod
-    def from_config(cls, config: Mapping[str, Any], provider: str) -> Strategy:
+    def from_config(cls, config: Mapping[str, object], provider: str) -> Strategy:
         """`credential_pool_strategies.<provider>`; anything else is fill_first, as before."""
         section = config.get("credential_pool_strategies")
         value = str(section.get(provider) or "").strip().lower() if isinstance(section, Mapping) else ""
@@ -408,7 +408,7 @@ class Pool:
         return row if removed else None
 
     def add(self, secret: str, *, label: str = "", source: str = "manual", auth_type: str = "api_key",
-            base_url: str = "", refresh_token: str = "", extra: Mapping[str, Any] | None = None) -> PoolRow:
+            base_url: str = "", refresh_token: str = "", extra: Mapping[str, object] | None = None) -> PoolRow:
         """`hermes auth add`: a new row at the end of the order."""
         row_id = secrets.token_hex(3)
 
