@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 import secrets
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway._api import Api
     from hermes.gateway._runtime import Platform, Runtime
-    from hermes.gateway.adapter import Adapter
+    from hermes.gateway.adapter import Adapter, Listener
     from hermes.rpc.host import Engine
     from hermes.store.db import Database
 
@@ -51,12 +52,13 @@ type Skip = Callable[[str, Any], str | None]
 async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any], *,
                 port: int | None = None, engine: Engine | None = None, adapters: Mapping[str, Adapter] | None = None,
                 report: Callable[[str, str], None] = lambda _name, _state: None, routing: Routing | None = None,
-                skip: Skip = lambda _name, _settings: None) -> Running:
+                skip: Skip = lambda _name, _settings: None, listener: Listener | None = None) -> Running:
     """Build and start. *port*: serve the rpc WebSocket there (None: not at all). *adapters*: use
-    these instead of building the configured platforms' (a test's in-process adapters)."""
+    these instead of building the configured platforms' (a test's in-process adapters). *listener*:
+    where this profile's HTTP-receiving adapters are served (`adapter.Listener`; None: own ports)."""
     from hermes.gateway._api import Api, ApiSettings
 
-    runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing())
+    runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing(), listener)
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
     running = Running(runtime, Api(runtime, settings) if settings is not None else None)
     if port is not None:
@@ -95,7 +97,8 @@ async def stop(running: Running) -> None:
 
 
 async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any],
-                 engine: Engine | None, adapters: Mapping[str, Adapter] | None, routing: Routing) -> Runtime:
+                 engine: Engine | None, adapters: Mapping[str, Adapter] | None, routing: Routing,
+                 listener: Listener | None = None) -> Runtime:
     from hermes.gateway import platforms
     from hermes.gateway._ledger import Ledger
     from hermes.gateway._routing import Router
@@ -122,6 +125,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                                        home_env=spec.home_env, home_default=spec.home_default)
         if configured is None:
             continue
+        configured = dataclasses.replace(configured, listener=listener)
         served = _adapter(home, spec, configured, adapters.get(spec.name) if adapters else None, tree, user)
         if served is not None:
             runtime.platforms[spec.name] = served

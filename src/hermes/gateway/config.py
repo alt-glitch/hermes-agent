@@ -9,10 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway._burst import Busy
+
+if TYPE_CHECKING:
+    from hermes.gateway.adapter import Listener
 
 type ReplyMode = Literal["off", "first", "all"]
 _TYPED = frozenset({"enabled", "token", "api_key", "home_channel", "reply_to_mode", "extra",
@@ -45,6 +48,7 @@ class PlatformSettings:
     typing_text: str | None = None
     extra: Mapping[str, Any] = field(default_factory=dict)
     secrets: Mapping[str, str] = field(default_factory=dict)
+    listener: Listener | None = None   # run 3: where an HTTP-receiving adapter is served (None: its own port)
 
     def env(self, name: str, default: str | None = None) -> str | None:
         value = self.secrets.get(name)

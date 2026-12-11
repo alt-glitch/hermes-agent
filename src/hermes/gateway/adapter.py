@@ -43,6 +43,7 @@ from hermes.gateway.types import (
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.gateway._http import Handler
     from hermes.gateway.config import PlatformSettings
 
 
@@ -122,6 +123,29 @@ class Adapter(Protocol):
     async def close(self) -> None:
         """Stop listening and release the connection. Idempotent."""
         ...
+
+
+class Bound(Protocol):
+    """A handler being served: on its own port or mounted on the gateway's listener."""
+
+    def close(self) -> None: ...
+
+    async def wait_closed(self) -> None: ...
+
+
+class Listener(Protocol):
+    """How an adapter that receives over HTTP is reached (`PlatformSettings.listener`, run 3).
+
+    `serve` takes the place of binding `host:port`: it binds them for the launch profile, and for
+    another profile served by the same gateway it mounts the handler on the gateway's one listener
+    under `/p/<profile>/` instead (`main`'s shared ingress), so a second profile's SMS number needs
+    no second port. `route` always mounts on that listener (under `/p/<profile>/` for a named
+    profile): Google Chat's HTTP push endpoint. A mounted handler sees the path without the prefix
+    and answers 404 for paths that are not its own."""
+
+    async def serve(self, handler: Handler, host: str, port: int) -> Bound: ...
+
+    def route(self, handler: Handler) -> Bound: ...
 
 
 type Factory = Callable[["PlatformSettings", "Home"], Adapter]

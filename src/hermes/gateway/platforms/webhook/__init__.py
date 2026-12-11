@@ -37,8 +37,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool, parse_int
-from hermes.gateway._http import Request, Response, serve
-from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway._http import Request, Response, serve_on
+from hermes.gateway.adapter import Command, Fatal, Listener, Sink
 from hermes.gateway.platforms.webhook import _sign
 from hermes.gateway.platforms.webhook._payload import Filters, child_env, render, render_extra, run_script
 from hermes.gateway.platforms.webhook._routes import INSECURE, SUBSCRIPTIONS, Route, RouteError, Table, parse
@@ -102,6 +102,7 @@ def _error(message: str, status: int) -> Response:
 
 
 class WebhookAdapter:
+    listener: Listener | None = None   # set by `create` from the settings (run 3)
     caps = CAPS
 
     def __init__(self, table: Table, options: Options, filters: Filters, home: Home, env: Mapping[str, str],
@@ -127,7 +128,7 @@ class WebhookAdapter:
             return await self._handle(request, sink)
 
         try:
-            server = await serve(handle, self.options.host, self.options.port)
+            server = await serve_on(self.listener, handle, self.options.host, self.options.port)
         except OSError as error:
             raise OSError(f"[webhook] Could not bind {self.options.host or 'all interfaces'}:{self.options.port}: "
                           f"{error}. Set a different host or port in config.yaml under platforms.webhook.extra.") \
@@ -366,4 +367,6 @@ def create(settings: PlatformSettings, home: Home) -> WebhookAdapter:
     env = child_env(settings.secrets, home.path)
     gh_env = env | {k: v for k, v in settings.secrets.items()
                     if k in ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR", "XDG_CONFIG_HOME")}
-    return WebhookAdapter(table, options, Filters(home.path), home, env, gh_env)
+    adapter = WebhookAdapter(table, options, Filters(home.path), home, env, gh_env)
+    adapter.listener = settings.listener
+    return adapter

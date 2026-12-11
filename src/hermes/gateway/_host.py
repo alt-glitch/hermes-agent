@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.gateway._ingress import Ingress, ProfileListener
+
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.proc import Lease
@@ -97,6 +99,7 @@ class Host:
         self.claimed: dict[tuple[str, str], str] = {}
         self.reason = reason              # why this process serves one profile only (None: it serves all)
         self.restart = restart
+        self.mounts = Ingress()           # what adapters mounted on the one listener, by profile
         self._watch: asyncio.Task[None] | None = None
         self._notices: asyncio.Task[None] | None = None
 
@@ -260,7 +263,8 @@ class Host:
 
         try:
             running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
-                                  routing=routing, skip=self._duplicate(name))
+                                  routing=routing, skip=self._duplicate(name),
+                                  listener=ProfileListener(self.mounts, name, shared=not launch))
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)
@@ -344,14 +348,19 @@ class Host:
         return [scope.running.runtime for scope in self.scopes.values()]
 
     async def api(self, request: Request) -> Response | Stream:
-        """The one API listener: `/p/<profile>/...` is that profile's, the rest the launch's."""
+        """The one listener: `/p/<profile>/...` is that profile's, the rest the launch's. What a
+        profile's adapters mounted (`_ingress`) answers first; then the API routes."""
         from hermes.gateway._api import _AUTH_FAILED, _json
 
-        name = self.launch.profile.name
+        name, path = self.launch.profile.name, request.path
         if request.path.startswith("/p/"):
             name = request.path.split("/", 3)[2]
+            path = "/" + request.path.split("/", 3)[3] if request.path.count("/") >= 3 else "/"
             if name not in self.scopes:
                 return _json(404, _UNKNOWN)
+        mounted = await self.mounts.handle(name, request, path)
+        if mounted is not None:
+            return mounted
         scope = self.scopes.get(name)
         api = scope.running.api if scope is not None else None
         if api is None:
