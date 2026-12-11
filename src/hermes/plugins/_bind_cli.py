@@ -67,6 +67,8 @@ def route(home: Home, environ: Mapping[str, str], word: str, args: list[str]) ->
         if isinstance(result, Failed):
             if isinstance(result.error, SystemExit):
                 code = result.error.code
+                if isinstance(code, str):  # as Python does for `sys.exit("message")`
+                    print(code, file=sys.stderr)
                 return code if isinstance(code, int) else (0 if code is None else 1)
             print(f"hermes {word}: plugin {entry.id} failed: {result.reason}", file=sys.stderr)
             return 1

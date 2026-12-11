@@ -101,7 +101,8 @@ class Secret:
 
 @dataclass(frozen=True, slots=True)
 class Tool:
-    """A tool the model can call. `parameters` is its JSON Schema; the handler is `(args, call) -> result`."""
+    """A tool the model can call. `parameters` is its JSON Schema; the handler is `(args, call) -> result`;
+    `available(plugin) -> bool`, when given, decides whether a new session offers it (a short check)."""
 
     name: str
     description: str

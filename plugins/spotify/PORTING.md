@@ -58,11 +58,9 @@ New settings: `default_device_name` (was `spotify.default_device_name` in `confi
 
 ## Gaps in API 1 this port worked around
 
-- `available` is called with no arguments, so it cannot find its data folder: `[plugin] setup` keeps the
-  `Plugin` handle in a module global. Smallest fix: call `available(plugin)`.
+- (fixed in the host since: `available(plugin)` now gets the handle, so no `setup` keeps it in a global.)
 - No way to save a setting: the wizard runs `hermes config set` as a child. Smallest fix:
   `plugin.set_setting(key, value)` for non-secret settings.
 - No URL fetch under Hermes' URL policy: `cover.py` checks hosts itself (resolve then connect, so not
   rebinding-proof). Smallest fix: `plugin.fetch(url, *, max_bytes) -> bytes`.
-- A `[[cli]]` handler that raises `SystemExit("message")` exits 1 but the message is not printed;
-  `cli.run` catches its own errors and prints them instead.
+- (fixed in the host since: a `[[cli]]` handler's `SystemExit("message")` prints the message, as Python does.)

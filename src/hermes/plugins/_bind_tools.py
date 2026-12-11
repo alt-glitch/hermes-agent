@@ -69,7 +69,8 @@ def _run(plugins: Plugins, plugin_id: str, tool: Tool, args: Mapping[str, Any], 
 
 
 def _available(plugins: Plugins, plugin_id: str, tool: Tool, ctx: Any) -> bool:
-    """A tool's `available` check, called while building a surface: bounded, and False when it fails."""
+    """A tool's `available(plugin)` check, called while building a surface (it activates the plugin): bounded,
+    and False when it fails."""
     assert tool.available is not None
-    result = plugins.call(plugin_id, tool.available, deadline=2.0)
+    result = plugins.call(plugin_id, tool.available, plugins.activation(plugin_id).handle, deadline=2.0)
     return result is True

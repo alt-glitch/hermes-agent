@@ -55,19 +55,10 @@ class AuthError(Exception):
 
 # -- the plugin in this profile -------------------------------------------------------------------------
 
-_active: Plugin | None = None
-
-
-def setup(plugin: Plugin) -> None:
-    """`[plugin] setup`: keep the handle for `available`, the one hook Hermes calls without one."""
-    global _active
-    _active = plugin
-
-
-def available() -> bool:
+def available(plugin: Plugin) -> bool:
     """The tools' `available` check: offered to the model only while a login is stored."""
     try:
-        return _active is not None and bool(auth_status(_active).get("logged_in"))
+        return bool(auth_status(plugin).get("logged_in"))
     except Exception:
         return False
 

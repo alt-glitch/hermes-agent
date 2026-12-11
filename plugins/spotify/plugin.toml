@@ -15,7 +15,6 @@ the Spotify Web API, plus `hermes spotify login|status|logout` (loopback PKCE wi
 developer app) and a `/spotify play|pause|skip|np|queue` slash command. Playback control needs Spotify \
 Premium and an active Spotify Connect device."""
 tags = ["music", "spotify"]
-setup = "auth:setup"
 
 [settings.client_id]
 type = "string"
