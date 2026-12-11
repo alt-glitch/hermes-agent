@@ -133,7 +133,7 @@ class Chats:
             label = name
         topic = parent.topic if parent is not None and parent.forum else None
         return ChatRef("discord", thread_id, ChatType.THREAD, thread_id=thread_id, scope_id=guild_id, name=label,
-                       topic=topic)
+                       topic=topic, parent_id=parent.id if parent is not None else None)
 
     def keys(self, channel: Channel) -> frozenset[str]:
         """What the channel lists may name it by: id, name, `#name`, and its parent's."""

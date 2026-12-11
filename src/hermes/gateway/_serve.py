@@ -118,7 +118,19 @@ def api_port(tree: Mapping[str, Any]) -> int:
 
 def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
     """Hold the profile's gateway lock, or the pid of the live gateway that holds it."""
+    from hermes.gateway.ondemand import legacy_holder
+
     path = home.path / "gateway.lock"
+    older = legacy_holder(home)   # a gateway `main` started on this home (its own lock, not ours)
+    if older is not None:
+        if not replace:
+            return older
+        send_signal_pid(older, signal.SIGTERM)
+        deadline = time.monotonic() + wait
+        while legacy_holder(home) is not None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if legacy_holder(home) is not None:
+            return older
     lease = acquire(path, timeout=10)
     if isinstance(lease, Lease):
         return lease
@@ -138,6 +150,11 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
     return holder.pid
 
 
+def send_signal_pid(pid: int, signum: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, signum)
+
+
 def identity(home: Home) -> dict[str, Any]:
     """`main`'s process record, the head of `gateway.pid` and `gateway_state.json`."""
     me = ProcessId.current()
@@ -147,16 +164,18 @@ def identity(home: Home) -> dict[str, Any]:
 
 def write_state(home: Home, state: str, platforms: Mapping[str, str], *, exit_reason: str | None = None,
                 restart: bool = False, active: int = 0, served: list[str] | None = None,
-                parked: Mapping[str, str] | None = None, reason: str | None = None) -> None:
+                parked: Mapping[str, str] | None = None, reason: str | None = None,
+                cron: Mapping[str, str] | None = None) -> None:
     """`gateway_state.json` in `main`'s shape: `hermes gateway status`, the desktop and the rpc
     server's `gateway.status` read it. `served_profiles` names every profile this process serves
-    (empty when it serves its launch profile alone; `multiplex_standalone_reason` says why)."""
+    (empty when it serves its launch profile alone; `multiplex_standalone_reason` says why); `cron`
+    each served profile's scheduler state (`running`, `stopped`, `failed: <why>`)."""
     now = datetime.datetime.now(datetime.UTC).isoformat()
     write_json(home.path / "gateway_state.json", identity(home) | {
         "gateway_state": state, "exit_reason": exit_reason, "restart_requested": restart, "active_agents": active,
         "platforms": {name: {"state": status, "updated_at": now} for name, status in platforms.items()},
         "updated_at": now, "multiplex_standalone_reason": reason, "parked_profiles": dict(parked or {}),
-        "served_profiles": list(served or []),
+        "served_profiles": list(served or []), "cron": dict(cron or {}),
     })
 
 
@@ -193,7 +212,7 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
     def publish(host: Host) -> None:
         served = host.served()
         write_state(process.home, "running", host.platform_states(), reason=host.reason, parked=host.parked,
-                    served=served if len(served) > 1 else [])
+                    served=served if len(served) > 1 else [], cron=host.cron_states())
 
     def restart(profile: str, chat: Any) -> None:
         if process.stop.is_set():

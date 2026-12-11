@@ -149,7 +149,12 @@ def test_a_due_job_runs_once_and_lands_in_the_home_channel(world: dict[str, Any]
     assert user.endswith("Summarize my inbox")
 
     deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and not any(r[2] == "delivered" for r in _rows(home)):
+    def settled() -> bool:   # the execution row and the job's record are written one after the other
+        stored = json.loads((home / "cron" / "jobs.json").read_text())["jobs"]
+        return (any(r[2] == "delivered" for r in _rows(home))
+                and any(j["id"] == "a1b2c3d4e5f6" and j.get("last_status") for j in stored))
+
+    while time.monotonic() < deadline and not settled():
         time.sleep(0.1)
     rows = _rows(home)
     assert [(r[0], r[1], r[2], r[4]) for r in rows] == [("a1b2c3d4e5f6", "completed", "delivered", "builtin")]
@@ -171,3 +176,48 @@ def test_a_due_job_runs_once_and_lands_in_the_home_channel(world: dict[str, Any]
     assert again.sends() == []
     assert len(_model_calls(world["log"])) == 1
     assert len(_rows(home)) == 1
+
+
+def test_a_webhook_route_fires_a_job_now_and_status_says_the_gateway_runs_cron(world: dict[str, Any]) -> None:
+    """`main`'s webhook `cron_job` route (`gateway/platforms/webhook.py` `_handle_cron_trigger`): a signed
+    event answers 202 at once and the job (not yet due) runs now, once, its prompt carrying the event
+    as run context, and its answer is delivered where the job says; `hermes gateway status` and
+    `gateway_state.json` say this gateway runs the profile's cron jobs."""
+    sys.path.insert(0, str(REPO / "tests" / "integration"))
+    from webhook_standin import post
+
+    home: Path = world["home"]
+    later = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=3)
+    (home / "cron" / "jobs.json").write_text(json.dumps({"jobs": [_record("a1b2c3d4e5f6", "inbox", later)]}))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with (home / "config.yaml").open("a") as config:
+        config.write(f"platforms:\n  webhook:\n    extra:\n      host: 127.0.0.1\n      port: {port}\n"
+                     "      secret: s3cret\n      routes:\n        deploys:\n          signature: generic\n"
+                     "          prompt: 'Deploy {service} finished'\n          cron_job: inbox\n")
+    with (home / ".env").open("a") as env:
+        env.write("WEBHOOK_ENABLED=true\n")
+    chat = world["launch"]()
+    deadline = time.monotonic() + 30
+    while (status := post(port, "deploys", {"service": "api"}, scheme="v2"))[0] == 0:
+        assert time.monotonic() < deadline, "the webhook listener never came up"
+        time.sleep(0.1)
+    assert status == (202, {"status": "accepted", "route": "deploys", "cron_job": "inbox", "event": "unknown",
+                            "delivery_id": status[1]["delivery_id"]})
+    sends = chat.until_sent(60)
+    assert len(sends) == 1 and "Three new emails, none urgent." in sends[0]["text"]
+    user = _model_calls(world["log"])[0]["messages"][-1]["content"]
+    user = user if isinstance(user, str) else "".join(p.get("text", "") for p in user)
+    assert "## Run Context\nThis run was triggered by webhook event 'unknown' on route 'deploys' (not the schedule)." \
+        "\n\nDeploy api finished" in user
+    stored = json.loads((home / "cron" / "jobs.json").read_text())["jobs"][0]
+    deadline = time.monotonic() + 10
+    while "manual_run_at" in stored and time.monotonic() < deadline:
+        time.sleep(0.1)
+        stored = json.loads((home / "cron" / "jobs.json").read_text())["jobs"][0]
+    assert "manual_run_at" not in stored and stored["next_run_at"] == later.isoformat()   # the slot it borrowed
+    state = json.loads((home / "gateway_state.json").read_text())
+    assert state["cron"] == {"default": "running"}
+    shown = subprocess.run([HERMES, "gateway", "status"], env=world["env"], cwd=home, capture_output=True, text=True)
+    assert "  Cron jobs: run here for default\n" in shown.stdout, shown.stdout

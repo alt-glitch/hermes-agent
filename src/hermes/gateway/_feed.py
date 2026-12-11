@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -39,6 +40,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.gateway.feed")
 
 PROGRESS_EVERY = 1.5   # the progress message is edited at most this often (`main`'s flood budget)
+# The background review's line (`hermes.agent.review`), told apart by its text as `main`'s own Discord
+# adapter tells it apart (`plugins/platforms/discord/adapter.py:227`).
+REVIEW = re.compile(r"^\s*💾\s*Self-improvement review:")
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +101,8 @@ class Feed:
         self.listeners: list[Callable[[ev.Event], None]] = []
         self.task: asyncio.Task[None] | None = None
         self.reacting: asyncio.Task[None] | None = None
+        self.last: Served | None = None         # the chat the latest turn answered (None: not a chat's)
+        self.held: list[str] = []               # review lines waiting for the running turn's answer
 
     def start(self) -> None:
         self.task = asyncio.get_running_loop().create_task(self._run(), name=f"feed-{self.session}")
@@ -156,6 +162,8 @@ class Feed:
                 self._fence(turn)
             case ev.TurnFinished(turn=turn, outcome=outcome, error=error):
                 await self._finished(turn, outcome, error)
+            case ev.Notice(level=level, text=text):
+                await self._notice(level, text)
             case _:
                 pass
 
@@ -166,8 +174,9 @@ class Feed:
         target = self.runtime.target_of(request)
         lane = self.runtime.lane(target.chat.platform) if target is not None else None
         if target is None or lane is None:
+            self.last = None   # the session went on elsewhere (desktop, terminal): its notices stay there
             return
-        served = Served(turn=turn, target=target, lane=lane)
+        served = self.last = Served(turn=turn, target=target, lane=lane)
         self.turns[turn] = served
         if self.runtime.typing_on(target.chat.platform) and lane.caps.typing:
             served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
@@ -320,6 +329,36 @@ class Feed:
         if served.reacted is not None:
             done = {"answered": served.reacted[1], "failed": served.reacted[2]}.get(outcome)
             self._react(served, done)
+        held, self.held = self.held, []
+        for line in held:
+            await self._line(served, line)
+
+    async def _notice(self, level: str, text: str) -> None:
+        """A line about the session from outside its answer (`main`'s status and notice callbacks), to
+        the chat its latest turn answered, after that answer: the background review's "💾
+        Self-improvement review: ..." (it starts once the turn has finished, so it follows the reply);
+        a warning (a retried model call) unless `display.suppress_warning_notifications`. An info line
+        while a turn runs (compaction progress) stays in the log, as `main`'s chat filter kept it,
+        unless `compression.progress_notices` is on."""
+        served, text = self.last, text.strip()
+        if served is None or not text:
+            return
+        display = self.runtime.display(served.target.chat.platform)
+        if level == "info" and self.turns:
+            if REVIEW.match(text):
+                self.held.append(text)   # after the running turn's answer, as `main` held it
+            elif display.progress_notices:
+                await self._line(served, text)
+            else:
+                log.info("session %s: %s", self.session, text)
+            return
+        if level != "info" and display.suppress_warnings:
+            return
+        await self._line(served, text)
+
+    async def _line(self, served: Served, text: str) -> None:
+        await Reply(served.lane, ReplyTarget(served.target.chat), key=f"notice:{time.monotonic_ns()}").show(
+            text, final=True)
 
     async def _say(self, served: Served, text: str, *, buttons: Buttons = ()) -> None:
         await Reply(served.lane, served.target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text,

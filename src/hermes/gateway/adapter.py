@@ -48,6 +48,15 @@ class Bound(Protocol):
     async def wait_closed(self) -> None: ...
 
 
+class JobTrigger(Protocol):
+    """The profile's scheduler, for an adapter that fires cron jobs (the webhook platform's `cron_job`
+    routes): run job *ref* (id or unique name) now with *context* as that run's extra prompt."""
+
+    def fire(self, ref: str, context: str) -> str | None:
+        """None when the run is queued, else why not (unknown, ambiguous, paused)."""
+        ...
+
+
 class Listener(Protocol):
     """How an adapter that receives over HTTP is reached (`PlatformSettings.listener`, run 3).
 

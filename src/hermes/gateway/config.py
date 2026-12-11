@@ -16,7 +16,7 @@ from hermes.core.scalars import parse_bool
 from hermes.gateway._burst import Busy
 
 if TYPE_CHECKING:
-    from hermes.gateway.adapter import Listener
+    from hermes.gateway.adapter import JobTrigger, Listener
 
 type ReplyMode = Literal["off", "first", "all"]
 _TYPED = frozenset({"enabled", "token", "api_key", "home_channel", "reply_to_mode", "extra",
@@ -50,6 +50,7 @@ class PlatformSettings:
     extra: Mapping[str, Any] = field(default_factory=dict)
     secrets: Mapping[str, str] = field(default_factory=dict)
     listener: Listener | None = None   # run 3: where an HTTP-receiving adapter is served (None: its own port)
+    jobs: JobTrigger | None = None     # run 4: runs this profile's cron jobs now (a webhook's `cron_job` route)
 
     def env(self, name: str, default: str | None = None) -> str | None:
         value = self.secrets.get(name)
