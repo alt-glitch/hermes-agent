@@ -19,15 +19,30 @@ import type {
   TurnPhase,
   Usage,
 } from '@hermes/wire'
-import type { ToolLive, ToolState } from '../transcript/layout'
+import type { ToolCall, ToolLive, ToolState } from '../transcript/layout'
 import { TranscriptStore } from '../transcript/store'
 
 export type Turn =
-  | { readonly kind: 'idle'; readonly finished: { readonly at: number; readonly outcome: string; readonly error: string | null } | null }
-  | { readonly kind: 'running'; readonly id: TurnId; readonly phase: TurnPhase; readonly startedAt: number; readonly stopping: boolean }
+  | {
+      readonly kind: 'idle'
+      readonly finished: {
+        readonly at: number
+        readonly outcome: string
+        readonly error: string | null
+      } | null
+    }
+  | {
+      readonly kind: 'running'
+      readonly id: TurnId
+      readonly phase: TurnPhase
+      readonly startedAt: number
+      readonly stopping: boolean
+    }
 
 interface Tool {
   readonly name: string
+  readonly message: MessageId
+  readonly arguments: string
   readonly startedAt: number | null
   state: ToolState
   progress: string
@@ -56,7 +71,19 @@ export class SessionState {
     const t = this.tools.get(call)
     if (t === undefined) return undefined
     const end = t.finishedAt ?? now
-    return { state: t.state, progress: t.progress, seconds: t.startedAt === null ? null : Math.max(0, end - t.startedAt) }
+    return {
+      state: t.state,
+      progress: t.progress,
+      seconds: t.startedAt === null ? null : Math.max(0, end - t.startedAt),
+    }
+  }
+
+  /** Tool calls the live turn started for a message, in the order they started. */
+  callsOf(message: MessageId): ToolCall[] {
+    const out: ToolCall[] = []
+    for (const [call, t] of this.tools)
+      if (t.message === message) out.push({ call, name: t.name, arguments: t.arguments })
+    return out
   }
 
   /** The running tool calls, oldest first (the activity line names the newest). */
@@ -76,13 +103,27 @@ export class SessionState {
         if (turn === null) {
           if (this.turn.kind === 'running') this.turn = { kind: 'idle', finished: null }
         } else {
-          this.turn = { kind: 'running', id: turn.id, phase: turn.phase, startedAt: turn.started_at, stopping: turn.stopping }
+          this.turn = {
+            kind: 'running',
+            id: turn.id,
+            phase: turn.phase,
+            startedAt: turn.started_at,
+            stopping: turn.stopping,
+          }
           for (const m of turn.messages) {
             this.store.write(m.id, 'text', 0, m.text)
             this.store.write(m.id, 'reasoning', 0, m.reasoning)
           }
           for (const t of turn.tools)
-            this.tools.set(t.call, { name: t.name, startedAt: t.started_at, state: t.status, progress: t.progress, finishedAt: null })
+            this.tools.set(t.call, {
+              name: t.name,
+              message: t.message,
+              arguments: t.arguments,
+              startedAt: t.started_at,
+              state: t.status,
+              progress: t.progress,
+              finishedAt: null,
+            })
         }
         return
       }
@@ -101,7 +142,15 @@ export class SessionState {
         return
       case 'tool.started':
         if (!this.tools.has(event.call))
-          this.tools.set(event.call, { name: event.name, startedAt: event.started_at ?? now, state: 'running', progress: '', finishedAt: null })
+          this.tools.set(event.call, {
+            name: event.name,
+            message: event.message,
+            arguments: event.arguments,
+            startedAt: event.started_at ?? now,
+            state: 'running',
+            progress: '',
+            finishedAt: null,
+          })
         this.store.revision++
         return
       case 'tool.progress': {
@@ -131,7 +180,8 @@ export class SessionState {
         if (this.turn.kind === 'running') this.turn = { ...this.turn, stopping: true }
         return
       case 'prompt.opened':
-        if (!this.closed.has(event.prompt.id) && !this.prompts.some(p => p.id === event.prompt.id)) this.prompts = [...this.prompts, event.prompt]
+        if (!this.closed.has(event.prompt.id) && !this.prompts.some(p => p.id === event.prompt.id))
+          this.prompts = [...this.prompts, event.prompt]
         return
       case 'prompt.closed':
         this.closed.add(event.prompt)
@@ -140,7 +190,8 @@ export class SessionState {
       case 'turn.finished':
         this.turn = { kind: 'idle', finished: { at: now, outcome: event.outcome, error: event.error } }
         this.usage = event.usage
-        for (const [call, t] of this.tools) if (t.state === 'running') this.tools.set(call, { ...t, state: 'error', finishedAt: now })
+        for (const [call, t] of this.tools)
+          if (t.state === 'running') this.tools.set(call, { ...t, state: 'error', finishedAt: now })
         this.prompts = this.prompts.filter(p => p.turn !== event.turn)
         if (event.error !== null) this.notices = [...this.notices, { level: 'error', text: event.error }]
         this.store.revision++

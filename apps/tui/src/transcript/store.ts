@@ -143,7 +143,8 @@ export class TranscriptStore {
       if (i < lo || i >= hi) dropped.push(id)
     }
     for (const id of dropped) {
-      for (const p of this.bodies.get(id)?.parts ?? []) if (p.kind === 'tool_result') this.results.delete(p.call)
+      for (const p of this.bodies.get(id)?.parts ?? [])
+        if (p.kind === 'tool_result') this.results.delete(p.call)
       this.bodies.delete(id)
     }
     if (dropped.length > 0) this.revision++
