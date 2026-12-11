@@ -152,9 +152,12 @@ def plan_moves(tree: Tree, table: Table, report: Report) -> tuple[dict[str, str]
     clash = olds & set(news)
     if clash:
         raise SystemExit(f"layout table: a path is both an old and a new path: {sorted(clash)[:5]}")
-    doubled = {n for n in news if news.count(n) > 1}
+    # Two rows may share a destination (a module one branch renamed: `_cron.py` on one, `scheduler.py` on
+    # another, both to `cron_host.py`) as long as a tree holds at most one of their sources.
+    present = [n for o, n in rows.items() if tree.exists(o)]
+    doubled = {n for n in present if present.count(n) > 1}
     if doubled:
-        raise SystemExit(f"layout table: two rows move to the same path: {sorted(doubled)[:5]}")
+        raise SystemExit(f"layout table: two present files move to the same path: {sorted(doubled)[:5]}")
     old_names = {dotted(o) for o in olds} - {None}
     new_names = {dotted(n) for n in news} - {None}
     for old, new in rows.items():
@@ -478,7 +481,8 @@ def check_shadowing(tree: Tree, rows: dict[str, str], report: Report) -> None:
         if base.endswith(".py") and base != "__init__.py":
             children.add((directory, base[:-3]))
         parent, _, name = directory.rpartition("/")
-        if parent and (tree.root / directory / "__init__.py").exists():
+        # a new subpackage's __init__.py is written after this check, so the directory is what counts
+        if parent and (tree.root / directory).is_dir():
             children.add((parent, name))
     for directory, stem in sorted(children):
         init = tree.root / directory / "__init__.py"
