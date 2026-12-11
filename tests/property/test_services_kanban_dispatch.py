@@ -75,6 +75,10 @@ class Fleet:
             raise OSError("profile not found")
         agent = task.assignee or ""
         board = self.board
+        for held in board.held:  # a run the tick itself just ended (a dead worker booked) is over
+            ended = board.raw.execute("SELECT ended_at FROM task_runs WHERE id = ?", (held.claim.run,)).fetchone()
+            if held.claim.task == claim.task and ended is not None and ended[0] is not None:
+                held.ended = True
         assert not any(h.claim.task == claim.task and h.live(board.now) for h in board.held), "claimed twice"
         board.held.append(Held(claim, agent, claim.expires))
         pid = 1000 + len(self.agent_of)
