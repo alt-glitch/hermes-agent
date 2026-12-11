@@ -411,7 +411,7 @@ desktop	desktop.route./move-to-cloud	/move-to-cloud (redirect)	apps/desktop/src/
 desktop	desktop.route./sessions/:sessionId	/sessions/:sessionId (redirect)	apps/desktop/src/app/contrib/surfaces.tsx:304	built		sessions	route		property
 desktop	desktop.dialog.dialog.D15-session-actions-rename-delete-archive	session actions (rename, delete, archive)	apps/desktop/src/app/chat/sidebar/session-actions-menu.tsx:1	absent		sessions	dialog	session	e2e
 desktop	desktop.dialog.dialog.D16-project-create-edit-worktree	project create / edit / worktree	apps/desktop/src/app/chat/sidebar/project-dialog.tsx:1	absent		sessions	dialog		e2e
-desktop	desktop.dialog.dialog.D17-profile-switcher-remote-override	profile switcher, remote override	apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:1	proven	dialogs-classic/profile-switcher,dialogs-portal/profile-switcher	sessions	dialog		screenshot:dialogs/profile-switcher
+desktop	desktop.dialog.dialog.D17-profile-switcher-remote-override	profile switcher, remote override	apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:1	built		sessions	dialog		screenshot:dialogs/profile-switcher
 desktop	desktop.dialog.dialog.D31-right-sidebar-file-actions-remote-picker	right sidebar: file actions, remote picker, review	apps/desktop/src/app/right-sidebar:1	absent		sessions	dialog	app-control,client,subagents,turn	e2e
 desktop	desktop.setting.local.hermes.desktop.botChatSessions.v1	remembered in localStorage: hermes.desktop.botChatSessions.v1	apps/desktop/src/store/session-states.ts:1826	absent		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.composer.fast	remembered in localStorage: hermes.desktop.composer.fast	apps/desktop/src/store/session.ts:55	absent		sessions	setting		property
@@ -567,76 +567,76 @@ desktop	desktop.scenario.webapp-stale-journal.a-webapp-tab-that-died-mid-turn-do
 desktop	desktop.scenario.webapp-stale-journal.a-webapp-tab-whose-gateway-died-mid-turn-still-shows-the-str	webapp-stale-journal: a Webapp tab whose gateway died mid-turn still shows the streamed reply after a restart	apps/desktop/e2e/core/webapp-stale-journal.spec.ts:295	absent		sessions	scenario		e2e
 desktop	desktop.scenario.webapp-tab-wake-recovery.paired-visibilitychange-focus-fires-one-gateway-ping-on-the-	webapp-tab-wake-recovery: paired visibilitychange + focus fires one gateway.ping on the real Webapp socket	apps/desktop/e2e/core/webapp-tab-wake-recovery.spec.ts:63	absent		sessions	scenario		e2e
 desktop	desktop.scenario.webapp-tab-wake-recovery.webapp-reconnect-retains-a-wake-nudge-without-superseding-th	webapp-tab-wake-recovery: Webapp reconnect retains a wake nudge without superseding the active mint and refreshes config + sessions in parallel	apps/desktop/e2e/core/webapp-tab-wake-recovery.spec.ts:115	absent		sessions	scenario		e2e
-desktop	desktop.route./settings	Update channel	apps/desktop/src/app/routes.ts:76	proven	routes-classic/settings,routes-portal/settings	settings	overlay	app-control,billing,cloud,model,pet,plugins,prompts,toolsets,turn,vault	screenshot:routes/settings
+desktop	desktop.route./settings	Update channel	apps/desktop/src/app/routes.ts:76	built		settings	overlay	app-control,billing,cloud,model,pet,plugins,prompts,toolsets,turn,vault	screenshot:routes/settings
 desktop	desktop.dialog.dialog.D23-settings-provider-config-plugin-install-	settings: provider config, plugin install, vault, personality, pet, model route, cloud mode, connection registry	apps/desktop/src/app/settings:1	absent		settings	dialog	app-control,billing,cloud,model,pet,plugins,prompts,toolsets,turn,vault	e2e
-desktop	desktop.settings-page.about	About	apps/desktop/src/app/settings/types.ts:8	proven	settings-classic/about,settings-portal/about	settings	settings-page		screenshot:settings/about
+desktop	desktop.settings-page.about	About	apps/desktop/src/app/settings/types.ts:8	built		settings	settings-page		screenshot:settings/about
 desktop	desktop.settings-page.about.uninstall	Uninstall	apps/desktop/src/app/settings/other-subpages.ts:37	built		settings	settings-page		e2e
 desktop	desktop.settings-page.about.updates	Version & updates	apps/desktop/src/app/settings/other-subpages.ts:36	built		settings	settings-page		e2e
-desktop	desktop.settings-page.backup	Backup & Transfer	apps/desktop/src/app/settings/types.ts:9	proven	settings-classic/backup,settings-portal/backup	settings	settings-page	turn	screenshot:settings/backup
-desktop	desktop.settings-page.billing	Billing	apps/desktop/src/app/settings/types.ts:10	proven	settings-classic/billing,settings-portal/billing	settings	settings-page	billing,turn	screenshot:settings/billing
-desktop	desktop.settings-page.config:advanced	Advanced	apps/desktop/src/app/settings/constants.ts:848	proven	settings-classic/config-advanced,settings-portal/config-advanced	settings	settings-page	turn	screenshot:settings/config-advanced
+desktop	desktop.settings-page.backup	Backup & Transfer	apps/desktop/src/app/settings/types.ts:9	built		settings	settings-page	turn	screenshot:settings/backup
+desktop	desktop.settings-page.billing	Billing	apps/desktop/src/app/settings/types.ts:10	built		settings	settings-page	billing,turn	screenshot:settings/billing
+desktop	desktop.settings-page.config:advanced	Advanced	apps/desktop/src/app/settings/constants.ts:848	built		settings	settings-page	turn	screenshot:settings/config-advanced
 desktop	desktop.settings-page.config:advanced.desktop	Desktop & startup	apps/desktop/src/app/settings/config-subpages.ts:82	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:advanced.output	Output limits	apps/desktop/src/app/settings/config-subpages.ts:90	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:advanced.runtime	Agent limits	apps/desktop/src/app/settings/config-subpages.ts:84	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:advanced.terminal	Terminal backend	apps/desktop/src/app/settings/config-subpages.ts:89	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:advanced.tools	Tool access	apps/desktop/src/app/settings/config-subpages.ts:88	built		settings	settings-page	turn	e2e
-desktop	desktop.settings-page.config:appearance	Appearance	apps/desktop/src/app/settings/constants.ts:733	proven	settings-classic/config-appearance,settings-portal/config-appearance	settings	settings-page	turn	screenshot:settings/config-appearance
+desktop	desktop.settings-page.config:appearance	Appearance	apps/desktop/src/app/settings/constants.ts:733	built		settings	settings-page	turn	screenshot:settings/config-appearance
 desktop	desktop.settings-page.config:appearance.chat-display	Chat display	apps/desktop/src/app/settings/appearance-subpages.ts:6	built		settings	settings-page	turn	screenshot:settings-pages/appearance-chat-display
 desktop	desktop.settings-page.config:appearance.general	General	apps/desktop/src/app/settings/appearance-subpages.ts:2	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:appearance.pet	Pet	apps/desktop/src/app/settings/appearance-subpages.ts:7	built		settings	settings-page	turn	screenshot:settings-pages/appearance-pet
 desktop	desktop.settings-page.config:appearance.theme	Theme	apps/desktop/src/app/settings/appearance-subpages.ts:3	built		settings	settings-page	turn	screenshot:settings-pages/appearance-theme
 desktop	desktop.settings-page.config:appearance.typography	Typography	apps/desktop/src/app/settings/appearance-subpages.ts:4	built		settings	settings-page	turn	screenshot:settings-pages/appearance-typography
 desktop	desktop.settings-page.config:appearance.window-layout	Window & layout	apps/desktop/src/app/settings/appearance-subpages.ts:5	built		settings	settings-page	turn	screenshot:settings-pages/appearance-window-layout
-desktop	desktop.settings-page.config:browser	Browser	apps/desktop/src/app/settings/constants.ts:768	proven	settings-classic/config-browser,settings-portal/config-browser	settings	settings-page	turn	screenshot:settings/config-browser
+desktop	desktop.settings-page.config:browser	Browser	apps/desktop/src/app/settings/constants.ts:768	built		settings	settings-page	turn	screenshot:settings/config-browser
 desktop	desktop.settings-page.config:browser.network	Local & private URLs	apps/desktop/src/app/settings/config-subpages.ts:58	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:browser.profile	Browser profile	apps/desktop/src/app/settings/config-subpages.ts:56	built		settings	settings-page	turn	e2e
-desktop	desktop.settings-page.config:chat	Chat	apps/desktop/src/app/settings/constants.ts:727	proven	settings-classic/config-chat,settings-portal/config-chat	settings	settings-page	turn	screenshot:settings/config-chat
+desktop	desktop.settings-page.config:chat	Chat	apps/desktop/src/app/settings/constants.ts:727	built		settings	settings-page	turn	screenshot:settings/config-chat
 desktop	desktop.settings-page.config:chat.attachments	Attachments	apps/desktop/src/app/settings/config-subpages.ts:30	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:chat.behavior	Behavior	apps/desktop/src/app/settings/config-subpages.ts:26	built		settings	settings-page	turn	e2e
-desktop	desktop.settings-page.config:memory	Memory & Context	apps/desktop/src/app/settings/constants.ts:774	proven	settings-classic/config-memory,settings-portal/config-memory	settings	settings-page	prompts,turn	screenshot:settings/config-memory
+desktop	desktop.settings-page.config:memory	Memory & Context	apps/desktop/src/app/settings/constants.ts:774	built		settings	settings-page	prompts,turn	screenshot:settings/config-memory
 desktop	desktop.settings-page.config:memory.context	Context & compression	apps/desktop/src/app/settings/config-subpages.ts:66	built		settings	settings-page	prompts,turn	e2e
 desktop	desktop.settings-page.config:memory.persistent	Persistent memory	apps/desktop/src/app/settings/config-subpages.ts:64	built		settings	settings-page	prompts,turn	e2e
-desktop	desktop.settings-page.config:model	Model	apps/desktop/src/app/settings/constants.ts:712	proven	settings-classic/config-model,settings-portal/config-model	settings	settings-page	turn	screenshot:settings/config-model
+desktop	desktop.settings-page.config:model	Model	apps/desktop/src/app/settings/constants.ts:712	built		settings	settings-page	turn	screenshot:settings/config-model
 desktop	desktop.settings-page.config:model.auxiliary	Auxiliary models	apps/desktop/src/app/settings/config-subpages.ts:20	built		settings	settings-page	turn	screenshot:settings-pages/model-auxiliary
 desktop	desktop.settings-page.config:model.delegation	Subagents	apps/desktop/src/app/settings/config-subpages.ts:21	built		settings	settings-page	turn	screenshot:settings-pages/model-delegation
 desktop	desktop.settings-page.config:model.main	Main model	apps/desktop/src/app/settings/config-subpages.ts:15	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:model.moa	Mixture of Agents	apps/desktop/src/app/settings/config-subpages.ts:22	built		settings	settings-page	turn	screenshot:settings-pages/model-moa
-desktop	desktop.settings-page.config:safety	Safety	apps/desktop/src/app/settings/constants.ts:754	proven	settings-classic/config-safety,settings-portal/config-safety	settings	settings-page	turn	screenshot:settings/config-safety
+desktop	desktop.settings-page.config:safety	Safety	apps/desktop/src/app/settings/constants.ts:754	built		settings	settings-page	turn	screenshot:settings/config-safety
 desktop	desktop.settings-page.config:safety.approvals	Approvals	apps/desktop/src/app/settings/config-subpages.ts:51	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:safety.checkpoints	Checkpoints	apps/desktop/src/app/settings/config-subpages.ts:53	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:safety.privacy	Privacy & network	apps/desktop/src/app/settings/config-subpages.ts:52	built		settings	settings-page	turn	e2e
-desktop	desktop.settings-page.config:voice	Voice	apps/desktop/src/app/settings/constants.ts:793	proven	settings-classic/config-voice,settings-portal/config-voice	settings	settings-page	turn	screenshot:settings/config-voice
+desktop	desktop.settings-page.config:voice	Voice	apps/desktop/src/app/settings/constants.ts:793	built		settings	settings-page	turn	screenshot:settings/config-voice
 desktop	desktop.settings-page.config:voice.conversation	Voice conversation	apps/desktop/src/app/settings/config-subpages.ts:73	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:voice.speech	Text to speech	apps/desktop/src/app/settings/config-subpages.ts:79	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:voice.transcription	Speech to text	apps/desktop/src/app/settings/config-subpages.ts:78	built		settings	settings-page	turn	e2e
-desktop	desktop.settings-page.config:workspace	Workspace	apps/desktop/src/app/settings/constants.ts:739	proven	settings-classic/config-workspace,settings-portal/config-workspace	settings	settings-page	turn	screenshot:settings/config-workspace
+desktop	desktop.settings-page.config:workspace	Workspace	apps/desktop/src/app/settings/constants.ts:739	built		settings	settings-page	turn	screenshot:settings/config-workspace
 desktop	desktop.settings-page.config:workspace.files	Files & execution	apps/desktop/src/app/settings/config-subpages.ts:45	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:workspace.projects	Projects & discovery	apps/desktop/src/app/settings/config-subpages.ts:34	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.config:workspace.shell	Shell environment	apps/desktop/src/app/settings/config-subpages.ts:40	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.connections	connections	apps/desktop/src/app/settings/types.ts:11	built		settings	settings-page		e2e
-desktop	desktop.settings-page.gateway	Gateways	apps/desktop/src/app/settings/types.ts:12	proven	settings-classic/gateway,settings-portal/gateway	settings	settings-page	turn	screenshot:settings/gateway
+desktop	desktop.settings-page.gateway	Gateways	apps/desktop/src/app/settings/types.ts:12	built		settings	settings-page	turn	screenshot:settings/gateway
 desktop	desktop.settings-page.gateway.connection	Primary gateway	apps/desktop/src/app/settings/other-subpages.ts:14	built		settings	settings-page	turn	e2e
 desktop	desktop.settings-page.gateway.devices	Saved connections	apps/desktop/src/app/settings/other-subpages.ts:15	built		settings	settings-page	turn	screenshot:settings-pages/gateway-devices
 desktop	desktop.settings-page.gateway.managed-updates	Remote updates	apps/desktop/src/app/settings/other-subpages.ts:16	built		settings	settings-page	turn	screenshot:settings-pages/gateway-managed-updates
-desktop	desktop.settings-page.keybinds	Keyboard Shortcuts	apps/desktop/src/app/settings/types.ts:13	proven	settings-classic/keybinds,settings-portal/keybinds	settings	settings-page		screenshot:settings/keybinds
+desktop	desktop.settings-page.keybinds	Keyboard Shortcuts	apps/desktop/src/app/settings/types.ts:13	built		settings	settings-page		screenshot:settings/keybinds
 desktop	desktop.settings-page.keybinds.hud-gesture	HUD gesture	apps/desktop/src/app/settings/other-subpages.ts:20	built		settings	settings-page		screenshot:settings-pages/keybinds-hud-gesture
 desktop	desktop.settings-page.keybinds.screen-capture	Screen capture	apps/desktop/src/app/settings/other-subpages.ts:21	built		settings	settings-page		screenshot:settings-pages/keybinds-screen-capture
 desktop	desktop.settings-page.keybinds.shortcuts	Key bindings	apps/desktop/src/app/settings/other-subpages.ts:19	built		settings	settings-page		e2e
-desktop	desktop.settings-page.keys	Search API keys...	apps/desktop/src/app/settings/types.ts:14	proven	settings-classic/keys,settings-portal/keys	settings	settings-page		screenshot:settings/keys
-desktop	desktop.settings-page.notifications	Notifications	apps/desktop/src/app/settings/types.ts:15	proven	settings-classic/notifications,settings-portal/notifications	settings	settings-page	prompts,turn	screenshot:settings/notifications
+desktop	desktop.settings-page.keys	Search API keys...	apps/desktop/src/app/settings/types.ts:14	built		settings	settings-page		screenshot:settings/keys
+desktop	desktop.settings-page.notifications	Notifications	apps/desktop/src/app/settings/types.ts:15	built		settings	settings-page	prompts,turn	screenshot:settings/notifications
 desktop	desktop.settings-page.notifications.alerts	Desktop alerts	apps/desktop/src/app/settings/other-subpages.ts:24	built		settings	settings-page	prompts,turn	e2e
 desktop	desktop.settings-page.notifications.sounds	Sounds	apps/desktop/src/app/settings/other-subpages.ts:25	built		settings	settings-page	prompts,turn	e2e
-desktop	desktop.settings-page.plugins	Plugins	apps/desktop/src/app/settings/types.ts:16	proven	settings-classic/plugins,settings-portal/plugins	settings	settings-page	plugins,turn	screenshot:settings/plugins
-desktop	desktop.settings-page.providers	Providers	apps/desktop/src/app/settings/types.ts:17	proven	settings-classic/providers,settings-portal/providers	settings	settings-page		screenshot:settings/providers
-desktop	desktop.settings-page.sessions	Sessions	apps/desktop/src/app/settings/types.ts:18	proven	settings-classic/sessions,settings-portal/sessions	settings	settings-page		screenshot:settings/sessions
+desktop	desktop.settings-page.plugins	Plugins	apps/desktop/src/app/settings/types.ts:16	built		settings	settings-page	plugins,turn	screenshot:settings/plugins
+desktop	desktop.settings-page.providers	Providers	apps/desktop/src/app/settings/types.ts:17	built		settings	settings-page		screenshot:settings/providers
+desktop	desktop.settings-page.sessions	Sessions	apps/desktop/src/app/settings/types.ts:18	built		settings	settings-page		screenshot:settings/sessions
 desktop	desktop.settings-page.sessions.archived	Archive & retention	apps/desktop/src/app/settings/other-subpages.ts:28	built		settings	settings-page		e2e
 desktop	desktop.settings-page.sessions.default-directory	Default project folder	apps/desktop/src/app/settings/other-subpages.ts:29	built		settings	settings-page		e2e
-desktop	desktop.settings-page.system	System	apps/desktop/src/app/settings/types.ts:19	proven	settings-classic/system,settings-portal/system	settings	settings-page		screenshot:settings/system
-desktop	desktop.settings-page.usage	Usage	apps/desktop/src/app/settings/types.ts:20	proven	settings-classic/usage,settings-portal/usage	settings	settings-page		screenshot:settings/usage
-desktop	desktop.settings-page.vault	Passwords & Logins	apps/desktop/src/app/settings/types.ts:21	proven	settings-classic/vault,settings-portal/vault	settings	settings-page	vault	screenshot:settings/vault
+desktop	desktop.settings-page.system	System	apps/desktop/src/app/settings/types.ts:19	built		settings	settings-page		screenshot:settings/system
+desktop	desktop.settings-page.usage	Usage	apps/desktop/src/app/settings/types.ts:20	built		settings	settings-page		screenshot:settings/usage
+desktop	desktop.settings-page.vault	Passwords & Logins	apps/desktop/src/app/settings/types.ts:21	built		settings	settings-page	vault	screenshot:settings/vault
 desktop	desktop.settings-page.vault.credentials	Saved credentials	apps/desktop/src/app/settings/other-subpages.ts:32	built		settings	settings-page	vault	e2e
 desktop	desktop.settings-page.vault.sources	Password managers	apps/desktop/src/app/settings/other-subpages.ts:33	built		settings	settings-page	vault	e2e
-desktop	desktop.settings-page.web-access	web-access	apps/desktop/src/app/settings/types.ts:22	proven	settings-classic/web-access,settings-portal/web-access	settings	settings-page		screenshot:settings/web-access
+desktop	desktop.settings-page.web-access	web-access	apps/desktop/src/app/settings/types.ts:22	built		settings	settings-page		screenshot:settings/web-access
 desktop	desktop.setting.about.updates	updates	apps/desktop/src/app/settings/settings-manifest.ts:511	built		settings	setting		property
 desktop	desktop.setting.advanced.disable-f12	Disable F12 DevTools	apps/desktop/src/app/settings/settings-manifest.ts:368	built		settings	setting		property
 desktop	desktop.setting.advanced.keep-awake	Keep computer awake	apps/desktop/src/app/settings/settings-manifest.ts:362	built		settings	setting		property
@@ -1314,7 +1314,7 @@ desktop	desktop.scenario.flow.F17-deep-links-hermes-mcp-install-skill-open	deep 
 desktop	desktop.scenario.webapp-market-skill-lock-edit.hermes-market-skill-detail-toggles-lock-and-opens-skill-md-e	webapp-market-skill-lock-edit: Hermes Market skill detail toggles lock and opens SKILL.md editor visibly across themes, Agent Settings, and Classic	apps/desktop/e2e/core/webapp-market-skill-lock-edit.spec.ts:272	absent		capabilities	scenario		e2e
 desktop	desktop.scenario.webapp-mcp-oauth.webapp-mcp-oauth-completes-through-the-serving-gateway-publi	webapp-mcp-oauth: Webapp MCP OAuth completes through the serving gateway public callback on a non-loopback origin	apps/desktop/e2e/core/webapp-mcp-oauth.spec.ts:291	absent		capabilities	scenario		e2e
 desktop	desktop.scenario.webapp-rail-plugin-alignment.rail-plugin-icons-stay-on-the-core-axis-across-scrollbar-mod	webapp-rail-plugin-alignment: rail plugin icons stay on the core axis across scrollbar modes, overflow, direction, theme, and viewport height	apps/desktop/e2e/core/webapp-rail-plugin-alignment.spec.ts:436	absent		capabilities	scenario		e2e
-desktop	desktop.route./cron	Scheduled jobs	apps/desktop/src/app/routes.ts:83	proven	routes-classic/cron,routes-portal/cron	cron	overlay	cron,turn	screenshot:routes/cron
+desktop	desktop.route./cron	Scheduled jobs	apps/desktop/src/app/routes.ts:83	built		cron	overlay	cron,turn	screenshot:routes/cron
 desktop	desktop.dialog.dialog.D25-routine-sheet-portal-cron-dialogs-classi	routine sheet (portal) / cron dialogs (classic)	apps/desktop/src/app/routines/routine-sheet.tsx:1	absent		cron	dialog	turn	e2e
 desktop	desktop.setting.local.hermes.desktop.routines.heldDeletes.v1	remembered in localStorage: hermes.desktop.routines.heldDeletes.v1	apps/desktop/src/app/routines/routine-held-delete.ts:43	absent		cron	setting		property
 desktop	desktop.setting.local.hermes.desktop.sidebarCronOpen	remembered in localStorage: hermes.desktop.sidebarCronOpen	apps/desktop/src/store/layout.ts:51	absent		cron	setting		property
@@ -1323,7 +1323,7 @@ desktop	desktop.shortcut.nav.cron	Open scheduled jobs	apps/desktop/src/lib/keybi
 desktop	desktop.feature.cron	cron jobs: list, create, edit, pause, resume, trigger, delete, blueprints, runs (15 ops: GET /api/cron/jobs, POST /api/cron/jobs, cron.manage, DELETE /api/cron/jobs/{job_id}, +11)	apps/desktop/electron/profile-session-routing.ts:1691	built		cron	feature	cron	e2e
 desktop	desktop.scenario.webapp-sheet-motion.hadesk-408-routine-and-connections-sheets-slide-fade-reveal-	webapp-sheet-motion: HADESK-408: Routine and Connections sheets slide+fade, reveal line by line, sweep, draw/erase ×, interrupt smoothly, and respect reduced motion	apps/desktop/e2e/core/webapp-sheet-motion.spec.ts:378	absent		cron	scenario		e2e
 desktop	desktop.route./messaging	Team Gateway	apps/desktop/src/app/routes.ts:80	built		messaging	route	turn	screenshot:routes/messaging
-desktop	desktop.route./webhooks	webhooks	apps/desktop/src/app/routes.ts:81	proven	routes-classic/webhooks,routes-portal/webhooks	messaging	overlay	turn	screenshot:routes/webhooks
+desktop	desktop.route./webhooks	webhooks	apps/desktop/src/app/routes.ts:81	built		messaging	overlay	turn	screenshot:routes/webhooks
 desktop	desktop.dialog.dialog.D24-messaging-sheets	messaging sheets	apps/desktop/src/app/messaging/sheets.tsx:1	absent		messaging	dialog		e2e
 desktop	desktop.dialog.dialog.D26-webhooks	webhooks	apps/desktop/src/app/webhooks/index.tsx:1	absent		messaging	dialog	turn	e2e
 desktop	desktop.dialog.dialog.D36-bot-mode-dialogs-create-edit-profile-gro	Bot Mode dialogs (create, edit profile, group room, members, peers)	apps/desktop/src/plugins/hermes-bots/:1	absent		messaging	dialog	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
@@ -1408,7 +1408,7 @@ desktop	desktop.scenario.packaged-smoke.packaged-binary-boots-against-a-scripted
 desktop	desktop.scenario.remote-oauth-recovery.unsigned-gateway-status-leaves-recovery-settings-usable	remote-oauth-recovery: unsigned gateway ${status} leaves recovery settings usable	apps/desktop/e2e/remote-oauth-recovery.spec.ts:19	absent		onboarding	scenario		e2e
 desktop	desktop.scenario.webapp-gateway-attach.signing-out-of-a-webapp-behind-sign-in-signs-the-browser-out	webapp-gateway-attach: signing out of a Webapp behind sign-in signs the browser out	apps/desktop/e2e/core/webapp-gateway-attach.spec.ts:447	absent		onboarding	scenario		e2e
 desktop	desktop.scenario.webapp-startup-no-onboarding.webapp-startup-skips-onboarding-state-omits-desktop-local-an	webapp-startup-no-onboarding: Webapp startup skips onboarding.state, omits desktop_local, and clears the connecting overlay after WS open	apps/desktop/e2e/core/webapp-startup-no-onboarding.spec.ts:18	absent		onboarding	scenario		e2e
-desktop	desktop.route./agents	Spawn tree	apps/desktop/src/app/routes.ts:86	proven	routes-classic/agents,routes-portal/agents	profiles	overlay	cron,messaging,turn	screenshot:routes/agents
+desktop	desktop.route./agents	Spawn tree	apps/desktop/src/app/routes.ts:86	built		profiles	overlay	cron,messaging,turn	screenshot:routes/agents
 desktop	desktop.route./profiles	Profiles	apps/desktop/src/app/routes.ts:85	built		profiles	overlay		screenshot:routes/profiles
 desktop	desktop.dialog.dialog.D18-profiles-create-rename-delete	profiles create / rename / delete	contracts/desktop/INVENTORY.md	absent		profiles	dialog		e2e
 desktop	desktop.dialog.dialog.D35-agent-settings-dialogs-new-agent-instruc	agent settings dialogs (new agent, instructions, overview sheets)	apps/desktop/src/app/agent-settings/:1	absent		profiles	dialog	cron,messaging,turn	e2e
@@ -1562,7 +1562,7 @@ desktop	desktop.route./artifacts	artifacts	apps/desktop/src/app/routes.ts:82	bui
 desktop	desktop.route./inbox	Inbox	apps/desktop/src/app/routes.ts:84	built		other	route		screenshot:routes/inbox
 desktop	desktop.route./command-center	Generate a pet	apps/desktop/src/app/routes.ts:77	built		other	overlay		screenshot:routes/command-center
 desktop	desktop.route./session-import	Continue from another app	apps/desktop/src/app/routes.ts:74	built		other	overlay		screenshot:routes/session-import
-desktop	desktop.route./starmap	Memory Graph	apps/desktop/src/app/routes.ts:87	proven	routes-classic/starmap,routes-portal/starmap	other	overlay		screenshot:routes/starmap
+desktop	desktop.route./starmap	Memory Graph	apps/desktop/src/app/routes.ts:87	built		other	overlay		screenshot:routes/starmap
 desktop	desktop.dialog.dialog.D27-command-center-dialogs	command center dialogs	apps/desktop/src/app/command-center/index.tsx:1	absent		other	dialog		e2e
 desktop	desktop.dialog.dialog.D28-usage-stats	usage stats	apps/desktop/src/app/discovery/usage-stats-dialog.tsx:1	absent		other	dialog		e2e
 desktop	desktop.dialog.dialog.D30-pet-generate	pet generate	apps/desktop/src/app/pet-generate/:1	absent		other	dialog	turn	e2e

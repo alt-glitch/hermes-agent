@@ -32,7 +32,8 @@ calls; `judge_rows` makes a row `proven` only when every judge capture mapped to
 e2e test here names it; a `setting` row is never `proven` by a screenshot alone (the page shows the
 control, not the value reaching config).
 
-Judge log: `/home/dev/workspaces/_refs/tmp/desktop-ui/r3c/judge-full-f5bbbc52b1.log`.
+Judge log: `/home/dev/workspaces/_refs/tmp/desktop/judge-46c6cb428b.log`.
+Earlier runs (evidence of `built` only): `/home/dev/workspaces/_refs/tmp/desktop-ui/r3c/judge-full-f5bbbc52b1.log`.
 
 Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 
@@ -41,17 +42,17 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 | area | proven | built | absent | total |
 |---|---|---|---|---|
 | conversation | 1 | 91 | 315 | 407 |
-| sessions | 2 | 17 | 142 | 161 |
-| settings | 24 | 177 | 82 | 283 |
+| sessions | 1 | 18 | 142 | 161 |
+| settings | 0 | 201 | 82 | 283 |
 | shell | 4 | 123 | 302 | 429 |
 | capabilities | 0 | 9 | 26 | 35 |
-| cron | 1 | 3 | 4 | 8 |
-| messaging | 1 | 5 | 41 | 47 |
+| cron | 0 | 4 | 4 | 8 |
+| messaging | 0 | 6 | 41 | 47 |
 | onboarding | 0 | 0 | 39 | 39 |
-| profiles | 1 | 10 | 59 | 70 |
+| profiles | 0 | 11 | 59 | 70 |
 | main-process | 0 | 23 | 57 | 80 |
-| other | 1 | 13 | 32 | 46 |
-| **total** | 35 | 471 | 1099 | 1605 |
+| other | 0 | 14 | 32 | 46 |
+| **total** | 6 | 500 | 1099 | 1605 |
 
 ## Counts by area x kind
 
@@ -546,7 +547,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.route./sessions/:sessionId` | /sessions/:sessionId (redirect) | route | built |  | property | `apps/desktop/src/app/contrib/surfaces.tsx:304` |
 | `desktop.dialog.dialog.D15-session-actions-rename-delete-archive` | session actions (rename, delete, archive) | dialog | absent | session | e2e | `apps/desktop/src/app/chat/sidebar/session-actions-menu.tsx:1` |
 | `desktop.dialog.dialog.D16-project-create-edit-worktree` | project create / edit / worktree | dialog | absent |  | e2e | `apps/desktop/src/app/chat/sidebar/project-dialog.tsx:1` |
-| `desktop.dialog.dialog.D17-profile-switcher-remote-override` | profile switcher, remote override | dialog | proven |  | screenshot:dialogs/profile-switcher | `apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:1` |
+| `desktop.dialog.dialog.D17-profile-switcher-remote-override` | profile switcher, remote override | dialog | built |  | screenshot:dialogs/profile-switcher | `apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:1` |
 | `desktop.dialog.dialog.D31-right-sidebar-file-actions-remote-picker` | right sidebar: file actions, remote picker, review | dialog | absent | app-control,client,subagents,turn | e2e | `apps/desktop/src/app/right-sidebar:1` |
 | `desktop.setting.local.hermes.desktop.botChatSessions.v1` | remembered in localStorage: hermes.desktop.botChatSessions.v1 | setting | absent |  | property | `apps/desktop/src/store/session-states.ts:1826` |
 | `desktop.setting.local.hermes.desktop.composer.fast` | remembered in localStorage: hermes.desktop.composer.fast | setting | absent |  | property | `apps/desktop/src/store/session.ts:55` |
@@ -707,76 +708,76 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./settings` | Update channel | overlay | proven | app-control,billing,cloud,model,pet,plugins,prompts,toolsets,turn,vault | screenshot:routes/settings | `apps/desktop/src/app/routes.ts:76` |
+| `desktop.route./settings` | Update channel | overlay | built | app-control,billing,cloud,model,pet,plugins,prompts,toolsets,turn,vault | screenshot:routes/settings | `apps/desktop/src/app/routes.ts:76` |
 | `desktop.dialog.dialog.D23-settings-provider-config-plugin-install-` | settings: provider config, plugin install, vault, personality, pet, model route, cloud mode, connect | dialog | absent | app-control,billing,cloud,model,pet,plugins,prompts,toolsets,turn,vault | e2e | `apps/desktop/src/app/settings:1` |
-| `desktop.settings-page.about` | About | settings-page | proven |  | screenshot:settings/about | `apps/desktop/src/app/settings/types.ts:8` |
+| `desktop.settings-page.about` | About | settings-page | built |  | screenshot:settings/about | `apps/desktop/src/app/settings/types.ts:8` |
 | `desktop.settings-page.about.uninstall` | Uninstall | settings-page | built |  | e2e | `apps/desktop/src/app/settings/other-subpages.ts:37` |
 | `desktop.settings-page.about.updates` | Version & updates | settings-page | built |  | e2e | `apps/desktop/src/app/settings/other-subpages.ts:36` |
-| `desktop.settings-page.backup` | Backup & Transfer | settings-page | proven | turn | screenshot:settings/backup | `apps/desktop/src/app/settings/types.ts:9` |
-| `desktop.settings-page.billing` | Billing | settings-page | proven | billing,turn | screenshot:settings/billing | `apps/desktop/src/app/settings/types.ts:10` |
-| `desktop.settings-page.config:advanced` | Advanced | settings-page | proven | turn | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:848` |
+| `desktop.settings-page.backup` | Backup & Transfer | settings-page | built | turn | screenshot:settings/backup | `apps/desktop/src/app/settings/types.ts:9` |
+| `desktop.settings-page.billing` | Billing | settings-page | built | billing,turn | screenshot:settings/billing | `apps/desktop/src/app/settings/types.ts:10` |
+| `desktop.settings-page.config:advanced` | Advanced | settings-page | built | turn | screenshot:settings/config-advanced | `apps/desktop/src/app/settings/constants.ts:848` |
 | `desktop.settings-page.config:advanced.desktop` | Desktop & startup | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:82` |
 | `desktop.settings-page.config:advanced.output` | Output limits | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:90` |
 | `desktop.settings-page.config:advanced.runtime` | Agent limits | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:84` |
 | `desktop.settings-page.config:advanced.terminal` | Terminal backend | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:89` |
 | `desktop.settings-page.config:advanced.tools` | Tool access | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:88` |
-| `desktop.settings-page.config:appearance` | Appearance | settings-page | proven | turn | screenshot:settings/config-appearance | `apps/desktop/src/app/settings/constants.ts:733` |
+| `desktop.settings-page.config:appearance` | Appearance | settings-page | built | turn | screenshot:settings/config-appearance | `apps/desktop/src/app/settings/constants.ts:733` |
 | `desktop.settings-page.config:appearance.chat-display` | Chat display | settings-page | built | turn | screenshot:settings-pages/appearance-chat-display | `apps/desktop/src/app/settings/appearance-subpages.ts:6` |
 | `desktop.settings-page.config:appearance.general` | General | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/appearance-subpages.ts:2` |
 | `desktop.settings-page.config:appearance.pet` | Pet | settings-page | built | turn | screenshot:settings-pages/appearance-pet | `apps/desktop/src/app/settings/appearance-subpages.ts:7` |
 | `desktop.settings-page.config:appearance.theme` | Theme | settings-page | built | turn | screenshot:settings-pages/appearance-theme | `apps/desktop/src/app/settings/appearance-subpages.ts:3` |
 | `desktop.settings-page.config:appearance.typography` | Typography | settings-page | built | turn | screenshot:settings-pages/appearance-typography | `apps/desktop/src/app/settings/appearance-subpages.ts:4` |
 | `desktop.settings-page.config:appearance.window-layout` | Window & layout | settings-page | built | turn | screenshot:settings-pages/appearance-window-layout | `apps/desktop/src/app/settings/appearance-subpages.ts:5` |
-| `desktop.settings-page.config:browser` | Browser | settings-page | proven | turn | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:768` |
+| `desktop.settings-page.config:browser` | Browser | settings-page | built | turn | screenshot:settings/config-browser | `apps/desktop/src/app/settings/constants.ts:768` |
 | `desktop.settings-page.config:browser.network` | Local & private URLs | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:58` |
 | `desktop.settings-page.config:browser.profile` | Browser profile | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:56` |
-| `desktop.settings-page.config:chat` | Chat | settings-page | proven | turn | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:727` |
+| `desktop.settings-page.config:chat` | Chat | settings-page | built | turn | screenshot:settings/config-chat | `apps/desktop/src/app/settings/constants.ts:727` |
 | `desktop.settings-page.config:chat.attachments` | Attachments | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:30` |
 | `desktop.settings-page.config:chat.behavior` | Behavior | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:26` |
-| `desktop.settings-page.config:memory` | Memory & Context | settings-page | proven | prompts,turn | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:774` |
+| `desktop.settings-page.config:memory` | Memory & Context | settings-page | built | prompts,turn | screenshot:settings/config-memory | `apps/desktop/src/app/settings/constants.ts:774` |
 | `desktop.settings-page.config:memory.context` | Context & compression | settings-page | built | prompts,turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:66` |
 | `desktop.settings-page.config:memory.persistent` | Persistent memory | settings-page | built | prompts,turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:64` |
-| `desktop.settings-page.config:model` | Model | settings-page | proven | turn | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:712` |
+| `desktop.settings-page.config:model` | Model | settings-page | built | turn | screenshot:settings/config-model | `apps/desktop/src/app/settings/constants.ts:712` |
 | `desktop.settings-page.config:model.auxiliary` | Auxiliary models | settings-page | built | turn | screenshot:settings-pages/model-auxiliary | `apps/desktop/src/app/settings/config-subpages.ts:20` |
 | `desktop.settings-page.config:model.delegation` | Subagents | settings-page | built | turn | screenshot:settings-pages/model-delegation | `apps/desktop/src/app/settings/config-subpages.ts:21` |
 | `desktop.settings-page.config:model.main` | Main model | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:15` |
 | `desktop.settings-page.config:model.moa` | Mixture of Agents | settings-page | built | turn | screenshot:settings-pages/model-moa | `apps/desktop/src/app/settings/config-subpages.ts:22` |
-| `desktop.settings-page.config:safety` | Safety | settings-page | proven | turn | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:754` |
+| `desktop.settings-page.config:safety` | Safety | settings-page | built | turn | screenshot:settings/config-safety | `apps/desktop/src/app/settings/constants.ts:754` |
 | `desktop.settings-page.config:safety.approvals` | Approvals | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:51` |
 | `desktop.settings-page.config:safety.checkpoints` | Checkpoints | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:53` |
 | `desktop.settings-page.config:safety.privacy` | Privacy & network | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:52` |
-| `desktop.settings-page.config:voice` | Voice | settings-page | proven | turn | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:793` |
+| `desktop.settings-page.config:voice` | Voice | settings-page | built | turn | screenshot:settings/config-voice | `apps/desktop/src/app/settings/constants.ts:793` |
 | `desktop.settings-page.config:voice.conversation` | Voice conversation | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:73` |
 | `desktop.settings-page.config:voice.speech` | Text to speech | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:79` |
 | `desktop.settings-page.config:voice.transcription` | Speech to text | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:78` |
-| `desktop.settings-page.config:workspace` | Workspace | settings-page | proven | turn | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:739` |
+| `desktop.settings-page.config:workspace` | Workspace | settings-page | built | turn | screenshot:settings/config-workspace | `apps/desktop/src/app/settings/constants.ts:739` |
 | `desktop.settings-page.config:workspace.files` | Files & execution | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:45` |
 | `desktop.settings-page.config:workspace.projects` | Projects & discovery | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:34` |
 | `desktop.settings-page.config:workspace.shell` | Shell environment | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/config-subpages.ts:40` |
 | `desktop.settings-page.connections` | connections | settings-page | built |  | e2e | `apps/desktop/src/app/settings/types.ts:11` |
-| `desktop.settings-page.gateway` | Gateways | settings-page | proven | turn | screenshot:settings/gateway | `apps/desktop/src/app/settings/types.ts:12` |
+| `desktop.settings-page.gateway` | Gateways | settings-page | built | turn | screenshot:settings/gateway | `apps/desktop/src/app/settings/types.ts:12` |
 | `desktop.settings-page.gateway.connection` | Primary gateway | settings-page | built | turn | e2e | `apps/desktop/src/app/settings/other-subpages.ts:14` |
 | `desktop.settings-page.gateway.devices` | Saved connections | settings-page | built | turn | screenshot:settings-pages/gateway-devices | `apps/desktop/src/app/settings/other-subpages.ts:15` |
 | `desktop.settings-page.gateway.managed-updates` | Remote updates | settings-page | built | turn | screenshot:settings-pages/gateway-managed-updates | `apps/desktop/src/app/settings/other-subpages.ts:16` |
-| `desktop.settings-page.keybinds` | Keyboard Shortcuts | settings-page | proven |  | screenshot:settings/keybinds | `apps/desktop/src/app/settings/types.ts:13` |
+| `desktop.settings-page.keybinds` | Keyboard Shortcuts | settings-page | built |  | screenshot:settings/keybinds | `apps/desktop/src/app/settings/types.ts:13` |
 | `desktop.settings-page.keybinds.hud-gesture` | HUD gesture | settings-page | built |  | screenshot:settings-pages/keybinds-hud-gesture | `apps/desktop/src/app/settings/other-subpages.ts:20` |
 | `desktop.settings-page.keybinds.screen-capture` | Screen capture | settings-page | built |  | screenshot:settings-pages/keybinds-screen-capture | `apps/desktop/src/app/settings/other-subpages.ts:21` |
 | `desktop.settings-page.keybinds.shortcuts` | Key bindings | settings-page | built |  | e2e | `apps/desktop/src/app/settings/other-subpages.ts:19` |
-| `desktop.settings-page.keys` | Search API keys... | settings-page | proven |  | screenshot:settings/keys | `apps/desktop/src/app/settings/types.ts:14` |
-| `desktop.settings-page.notifications` | Notifications | settings-page | proven | prompts,turn | screenshot:settings/notifications | `apps/desktop/src/app/settings/types.ts:15` |
+| `desktop.settings-page.keys` | Search API keys... | settings-page | built |  | screenshot:settings/keys | `apps/desktop/src/app/settings/types.ts:14` |
+| `desktop.settings-page.notifications` | Notifications | settings-page | built | prompts,turn | screenshot:settings/notifications | `apps/desktop/src/app/settings/types.ts:15` |
 | `desktop.settings-page.notifications.alerts` | Desktop alerts | settings-page | built | prompts,turn | e2e | `apps/desktop/src/app/settings/other-subpages.ts:24` |
 | `desktop.settings-page.notifications.sounds` | Sounds | settings-page | built | prompts,turn | e2e | `apps/desktop/src/app/settings/other-subpages.ts:25` |
-| `desktop.settings-page.plugins` | Plugins | settings-page | proven | plugins,turn | screenshot:settings/plugins | `apps/desktop/src/app/settings/types.ts:16` |
-| `desktop.settings-page.providers` | Providers | settings-page | proven |  | screenshot:settings/providers | `apps/desktop/src/app/settings/types.ts:17` |
-| `desktop.settings-page.sessions` | Sessions | settings-page | proven |  | screenshot:settings/sessions | `apps/desktop/src/app/settings/types.ts:18` |
+| `desktop.settings-page.plugins` | Plugins | settings-page | built | plugins,turn | screenshot:settings/plugins | `apps/desktop/src/app/settings/types.ts:16` |
+| `desktop.settings-page.providers` | Providers | settings-page | built |  | screenshot:settings/providers | `apps/desktop/src/app/settings/types.ts:17` |
+| `desktop.settings-page.sessions` | Sessions | settings-page | built |  | screenshot:settings/sessions | `apps/desktop/src/app/settings/types.ts:18` |
 | `desktop.settings-page.sessions.archived` | Archive & retention | settings-page | built |  | e2e | `apps/desktop/src/app/settings/other-subpages.ts:28` |
 | `desktop.settings-page.sessions.default-directory` | Default project folder | settings-page | built |  | e2e | `apps/desktop/src/app/settings/other-subpages.ts:29` |
-| `desktop.settings-page.system` | System | settings-page | proven |  | screenshot:settings/system | `apps/desktop/src/app/settings/types.ts:19` |
-| `desktop.settings-page.usage` | Usage | settings-page | proven |  | screenshot:settings/usage | `apps/desktop/src/app/settings/types.ts:20` |
-| `desktop.settings-page.vault` | Passwords & Logins | settings-page | proven | vault | screenshot:settings/vault | `apps/desktop/src/app/settings/types.ts:21` |
+| `desktop.settings-page.system` | System | settings-page | built |  | screenshot:settings/system | `apps/desktop/src/app/settings/types.ts:19` |
+| `desktop.settings-page.usage` | Usage | settings-page | built |  | screenshot:settings/usage | `apps/desktop/src/app/settings/types.ts:20` |
+| `desktop.settings-page.vault` | Passwords & Logins | settings-page | built | vault | screenshot:settings/vault | `apps/desktop/src/app/settings/types.ts:21` |
 | `desktop.settings-page.vault.credentials` | Saved credentials | settings-page | built | vault | e2e | `apps/desktop/src/app/settings/other-subpages.ts:32` |
 | `desktop.settings-page.vault.sources` | Password managers | settings-page | built | vault | e2e | `apps/desktop/src/app/settings/other-subpages.ts:33` |
-| `desktop.settings-page.web-access` | web-access | settings-page | proven |  | screenshot:settings/web-access | `apps/desktop/src/app/settings/types.ts:22` |
+| `desktop.settings-page.web-access` | web-access | settings-page | built |  | screenshot:settings/web-access | `apps/desktop/src/app/settings/types.ts:22` |
 | `desktop.setting.about.updates` | updates | setting | built |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:511` |
 | `desktop.setting.advanced.disable-f12` | Disable F12 DevTools | setting | built |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:368` |
 | `desktop.setting.advanced.keep-awake` | Keep computer awake | setting | built |  | property | `apps/desktop/src/app/settings/settings-manifest.ts:362` |
@@ -1469,7 +1470,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./cron` | Scheduled jobs | overlay | proven | cron,turn | screenshot:routes/cron | `apps/desktop/src/app/routes.ts:83` |
+| `desktop.route./cron` | Scheduled jobs | overlay | built | cron,turn | screenshot:routes/cron | `apps/desktop/src/app/routes.ts:83` |
 | `desktop.dialog.dialog.D25-routine-sheet-portal-cron-dialogs-classi` | routine sheet (portal) / cron dialogs (classic) | dialog | absent | turn | e2e | `apps/desktop/src/app/routines/routine-sheet.tsx:1` |
 | `desktop.setting.local.hermes.desktop.routines.heldDeletes.v1` | remembered in localStorage: hermes.desktop.routines.heldDeletes.v1 | setting | absent |  | property | `apps/desktop/src/app/routines/routine-held-delete.ts:43` |
 | `desktop.setting.local.hermes.desktop.sidebarCronOpen` | remembered in localStorage: hermes.desktop.sidebarCronOpen | setting | absent |  | property | `apps/desktop/src/store/layout.ts:51` |
@@ -1483,7 +1484,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
 | `desktop.route./messaging` | Team Gateway | route | built | turn | screenshot:routes/messaging | `apps/desktop/src/app/routes.ts:80` |
-| `desktop.route./webhooks` | webhooks | overlay | proven | turn | screenshot:routes/webhooks | `apps/desktop/src/app/routes.ts:81` |
+| `desktop.route./webhooks` | webhooks | overlay | built | turn | screenshot:routes/webhooks | `apps/desktop/src/app/routes.ts:81` |
 | `desktop.dialog.dialog.D24-messaging-sheets` | messaging sheets | dialog | absent |  | e2e | `apps/desktop/src/app/messaging/sheets.tsx:1` |
 | `desktop.dialog.dialog.D26-webhooks` | webhooks | dialog | absent | turn | e2e | `apps/desktop/src/app/webhooks/index.tsx:1` |
 | `desktop.dialog.dialog.D36-bot-mode-dialogs-create-edit-profile-gro` | Bot Mode dialogs (create, edit profile, group room, members, peers) | dialog | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/:1` |
@@ -1578,7 +1579,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./agents` | Spawn tree | overlay | proven | cron,messaging,turn | screenshot:routes/agents | `apps/desktop/src/app/routes.ts:86` |
+| `desktop.route./agents` | Spawn tree | overlay | built | cron,messaging,turn | screenshot:routes/agents | `apps/desktop/src/app/routes.ts:86` |
 | `desktop.route./profiles` | Profiles | overlay | built |  | screenshot:routes/profiles | `apps/desktop/src/app/routes.ts:85` |
 | `desktop.dialog.dialog.D18-profiles-create-rename-delete` | profiles create / rename / delete | dialog | absent |  | e2e | `contracts/desktop/INVENTORY.md` |
 | `desktop.dialog.dialog.D35-agent-settings-dialogs-new-agent-instruc` | agent settings dialogs (new agent, instructions, overview sheets) | dialog | absent | cron,messaging,turn | e2e | `apps/desktop/src/app/agent-settings/:1` |
@@ -1742,7 +1743,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.route./inbox` | Inbox | route | built |  | screenshot:routes/inbox | `apps/desktop/src/app/routes.ts:84` |
 | `desktop.route./command-center` | Generate a pet | overlay | built |  | screenshot:routes/command-center | `apps/desktop/src/app/routes.ts:77` |
 | `desktop.route./session-import` | Continue from another app | overlay | built |  | screenshot:routes/session-import | `apps/desktop/src/app/routes.ts:74` |
-| `desktop.route./starmap` | Memory Graph | overlay | proven |  | screenshot:routes/starmap | `apps/desktop/src/app/routes.ts:87` |
+| `desktop.route./starmap` | Memory Graph | overlay | built |  | screenshot:routes/starmap | `apps/desktop/src/app/routes.ts:87` |
 | `desktop.dialog.dialog.D27-command-center-dialogs` | command center dialogs | dialog | absent |  | e2e | `apps/desktop/src/app/command-center/index.tsx:1` |
 | `desktop.dialog.dialog.D28-usage-stats` | usage stats | dialog | absent |  | e2e | `apps/desktop/src/app/discovery/usage-stats-dialog.tsx:1` |
 | `desktop.dialog.dialog.D30-pet-generate` | pet generate | dialog | absent | turn | e2e | `apps/desktop/src/app/pet-generate/:1` |

@@ -107,9 +107,9 @@
    "proven": 1
   },
   "desktop": {
-   "built": 471,
+   "built": 500,
    "absent": 1099,
-   "proven": 35
+   "proven": 6
   }
  },
  "rows": [
@@ -50013,11 +50013,9 @@
    "id": "desktop.dialog.dialog.D17-profile-switcher-remote-override",
    "label": "profile switcher, remote override",
    "where": "apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:1",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: dialogs-classic/profile-switcher,dialogs-portal/profile-switcher"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -51853,11 +51851,9 @@
    "id": "desktop.route./settings",
    "label": "Update channel",
    "where": "apps/desktop/src/app/routes.ts:76",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: routes-classic/settings,routes-portal/settings"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -51877,11 +51873,9 @@
    "id": "desktop.settings-page.about",
    "label": "About",
    "where": "apps/desktop/src/app/settings/types.ts:8",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/about,settings-portal/about"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -51909,11 +51903,9 @@
    "id": "desktop.settings-page.backup",
    "label": "Backup & Transfer",
    "where": "apps/desktop/src/app/settings/types.ts:9",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/backup,settings-portal/backup"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -51921,11 +51913,9 @@
    "id": "desktop.settings-page.billing",
    "label": "Billing",
    "where": "apps/desktop/src/app/settings/types.ts:10",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/billing,settings-portal/billing"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -51933,11 +51923,9 @@
    "id": "desktop.settings-page.config:advanced",
    "label": "Advanced",
    "where": "apps/desktop/src/app/settings/constants.ts:848",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/config-advanced,settings-portal/config-advanced"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -51995,11 +51983,9 @@
    "id": "desktop.settings-page.config:appearance",
    "label": "Appearance",
    "where": "apps/desktop/src/app/settings/constants.ts:733",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/config-appearance,settings-portal/config-appearance"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52067,11 +52053,9 @@
    "id": "desktop.settings-page.config:browser",
    "label": "Browser",
    "where": "apps/desktop/src/app/settings/constants.ts:768",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/config-browser,settings-portal/config-browser"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52099,11 +52083,9 @@
    "id": "desktop.settings-page.config:chat",
    "label": "Chat",
    "where": "apps/desktop/src/app/settings/constants.ts:727",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/config-chat,settings-portal/config-chat"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52131,11 +52113,9 @@
    "id": "desktop.settings-page.config:memory",
    "label": "Memory & Context",
    "where": "apps/desktop/src/app/settings/constants.ts:774",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/config-memory,settings-portal/config-memory"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52163,11 +52143,9 @@
    "id": "desktop.settings-page.config:model",
    "label": "Model",
    "where": "apps/desktop/src/app/settings/constants.ts:712",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/config-model,settings-portal/config-model"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52215,11 +52193,9 @@
    "id": "desktop.settings-page.config:safety",
    "label": "Safety",
    "where": "apps/desktop/src/app/settings/constants.ts:754",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/config-safety,settings-portal/config-safety"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52257,11 +52233,9 @@
    "id": "desktop.settings-page.config:voice",
    "label": "Voice",
    "where": "apps/desktop/src/app/settings/constants.ts:793",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/config-voice,settings-portal/config-voice"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52299,11 +52273,9 @@
    "id": "desktop.settings-page.config:workspace",
    "label": "Workspace",
    "where": "apps/desktop/src/app/settings/constants.ts:739",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/config-workspace,settings-portal/config-workspace"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52351,11 +52323,9 @@
    "id": "desktop.settings-page.gateway",
    "label": "Gateways",
    "where": "apps/desktop/src/app/settings/types.ts:12",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/gateway,settings-portal/gateway"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52393,11 +52363,9 @@
    "id": "desktop.settings-page.keybinds",
    "label": "Keyboard Shortcuts",
    "where": "apps/desktop/src/app/settings/types.ts:13",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/keybinds,settings-portal/keybinds"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52435,11 +52403,9 @@
    "id": "desktop.settings-page.keys",
    "label": "Search API keys...",
    "where": "apps/desktop/src/app/settings/types.ts:14",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/keys,settings-portal/keys"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52447,11 +52413,9 @@
    "id": "desktop.settings-page.notifications",
    "label": "Notifications",
    "where": "apps/desktop/src/app/settings/types.ts:15",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/notifications,settings-portal/notifications"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52479,11 +52443,9 @@
    "id": "desktop.settings-page.plugins",
    "label": "Plugins",
    "where": "apps/desktop/src/app/settings/types.ts:16",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/plugins,settings-portal/plugins"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52491,11 +52453,9 @@
    "id": "desktop.settings-page.providers",
    "label": "Providers",
    "where": "apps/desktop/src/app/settings/types.ts:17",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/providers,settings-portal/providers"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52503,11 +52463,9 @@
    "id": "desktop.settings-page.sessions",
    "label": "Sessions",
    "where": "apps/desktop/src/app/settings/types.ts:18",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/sessions,settings-portal/sessions"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52535,11 +52493,9 @@
    "id": "desktop.settings-page.system",
    "label": "System",
    "where": "apps/desktop/src/app/settings/types.ts:19",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/system,settings-portal/system"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52547,11 +52503,9 @@
    "id": "desktop.settings-page.usage",
    "label": "Usage",
    "where": "apps/desktop/src/app/settings/types.ts:20",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/usage,settings-portal/usage"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52559,11 +52513,9 @@
    "id": "desktop.settings-page.vault",
    "label": "Passwords & Logins",
    "where": "apps/desktop/src/app/settings/types.ts:21",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/vault,settings-portal/vault"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -52591,11 +52543,9 @@
    "id": "desktop.settings-page.web-access",
    "label": "web-access",
    "where": "apps/desktop/src/app/settings/types.ts:22",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: settings-classic/web-access,settings-portal/web-access"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -60199,11 +60149,9 @@
    "id": "desktop.route./cron",
    "label": "Scheduled jobs",
    "where": "apps/desktop/src/app/routes.ts:83",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: routes-classic/cron,routes-portal/cron"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -60299,11 +60247,9 @@
    "id": "desktop.route./webhooks",
    "label": "webhooks",
    "where": "apps/desktop/src/app/routes.ts:81",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: routes-classic/webhooks,routes-portal/webhooks"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -61311,11 +61257,9 @@
    "id": "desktop.route./agents",
    "label": "Spawn tree",
    "where": "apps/desktop/src/app/routes.ts:86",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: routes-classic/agents,routes-portal/agents"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
@@ -63085,11 +63029,9 @@
    "id": "desktop.route./starmap",
    "label": "Memory Graph",
    "where": "apps/desktop/src/app/routes.ts:87",
-   "state": "proven",
+   "state": "built",
    "owner": "desktop",
-   "evidence": [
-    "declared: routes-classic/starmap,routes-portal/starmap"
-   ],
+   "evidence": [],
    "rewrite_where": "declared"
   },
   {
