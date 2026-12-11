@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from hermes.agent import Event, OpenQuestion, Session, ToolFinished, TurnEnded, UsageReported
     from hermes.cli.repl.conversation import Conversation
     from hermes.cli.repl.launch import Launch
+    from hermes.core.ids import SessionId
 
 _FORCE_EXIT_WINDOW = 2.0  # a second Ctrl+C this soon after the first leaves at once
 _PUMP_INTERVAL = 0.05
@@ -89,12 +90,13 @@ class Repl:
         self._turn = _Turn(started=clock())
         self._meter = _Meter()
         self.prompts = Prompts(self.strings, self.view.skin, conversation.config, clock=clock)
-        self.titler = Titler(conversation.home.path)
+        self.titler = Titler(conversation.home.path, self._titled)
         self._gap = False           # a closing rule owes a blank row to whatever prints next
         self._last_ctrl_c = 0.0
         self._window: int | None = None
         self._clock = clock
         self.session_id = ""
+        self._gateway_asked = False
         self._opener = threading.Thread(target=self._open, name="hermes-open", daemon=True)
         self._opened: Session | None = None
         self._open_error = ""
@@ -153,6 +155,11 @@ class Repl:
         app.after_render += drawn
 
     def _open(self) -> None:
+        if not self._gateway_asked:  # at start only, as main's REPL ensures its gateway once
+            from hermes.cli.gateway_demand import ensure_behind
+
+            self._gateway_asked = True
+            ensure_behind(self.conversation.home, self.conversation.environ)
         try:
             self._opened = self.conversation.open(self.session_id, ask=_on_screen)
         except Exception as error:  # shown in the transcript; the chat cannot start without it
@@ -197,6 +204,7 @@ class Repl:
             self.view.write(self.view.clear_terminal() + self.view.goodbye())
             return
         session = host.session
+        session.end("cli_close")
         session.close()
         title = self.view.session_title(self.conversation.home, session.id, fresh=True)
         self.view.write(self.view.clear_terminal() + self.view.exit_summary(
@@ -514,7 +522,7 @@ class Repl:
         if not (self.host and self.host.busy):  # a command typed while a turn runs is not echoed
             self.view.write(self.view.slash_echo(line))
         reply = dispatch(line, SlashHost(self), HANDLERS)
-        if reply.lines and reply.effect is not Effect.SUBMIT:  # a submit's lines follow its message
+        if reply.lines:  # before the effect: `/retry` says "Retrying" before its message is sent again, as main
             self.view.write(self.view.reply(reply))
         self._apply(reply)
 
@@ -528,8 +536,6 @@ class Repl:
                 self.app.exit(result=0)
         elif effect in (Effect.SUBMIT, Effect.QUEUE):  # a queued prompt goes at once when nothing runs
             self._submit(reply.payload) if not host.busy else host.pending.append(reply.payload)
-            if effect is Effect.SUBMIT and reply.lines:  # what /retry says follows the message it sends again
-                self.view.write(self.view.reply(reply))
         elif effect is Effect.CONFIRM and reply.confirm is not None:
             self.prompts.confirm(reply.confirm)
         elif effect is Effect.RESUME:
@@ -565,6 +571,7 @@ class Repl:
         assert host is not None
         if host.busy:
             host.interrupt()
+        host.session.end("resumed_other")
         host.session.close()
         self.conversation.target = Resolved(Target.FOUND, session_id)
         self.host = Host(self.conversation.open(ask=_on_screen), clock=self._clock)
@@ -584,8 +591,10 @@ class Repl:
         assert host is not None
         if host.busy:
             host.interrupt()
+        host.session.end("new_session")
         host.session.close()
         self.conversation.target = Resolved(Target.NEW)
+        self.conversation.record_cwd = False
         self.conversation.restart_clock()
         self._meter = self._fresh_meter()
         self._open_behind()
@@ -784,6 +793,11 @@ class Repl:
         later = turn.rows[turn.priced:]
         meter.context = turn.anchor + sum((len(str(dict(row))) + 3) // 4 for row in later)
         meter.estimated = bool(later)
+
+    def _titled(self, session_id: SessionId) -> None:
+        """A title was stored (any thread): show it on the next repaint."""
+        self.view.forget_title(session_id)
+        self._invalidate()
 
     def _invalidate(self) -> None:
         if self.app is not None:

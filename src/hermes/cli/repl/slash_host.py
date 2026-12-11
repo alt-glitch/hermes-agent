@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.slash.registry import Surface
 
 if TYPE_CHECKING:
+    from hermes.agent import ContextBreakdown
     from hermes.cli.repl.app import Repl
     from hermes.slash.reports import Facts
 
@@ -76,6 +77,11 @@ class SlashHost:
             verbose=self.setting("tool_progress") == "verbose",
             messages=sum(1 for row in self.messages() if row.get("role") != "system"),
             compressions=int(getattr(repl, "compressions", 0) or 0))
+
+    def context_breakdown(self) -> ContextBreakdown | None:
+        """`/context`: the open conversation's window by category (None before it opens)."""
+        host = self._repl.host
+        return host.session.context_breakdown() if host is not None else None
 
     def _toolsets(self) -> tuple[str, ...]:
         """The toolsets this chat enables: `-t`, else `platform_toolsets.cli`, else the platform's default."""

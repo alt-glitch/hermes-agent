@@ -12,6 +12,7 @@ cannot state (exit 69) still check the route.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -124,7 +125,9 @@ def _label(route: Route, view: status.TurnView) -> str:
 
 
 def _tree(*roots: Path) -> dict[str, bytes | None]:
-    """Every path under *roots*, with a file's bytes (None for a directory)."""
+    """Every path under *roots*, with a file's bytes (None for a directory). Left out: the kernel's copy of
+    the last config.yaml that parsed (`backups/config/config.yaml.good.<time>`), which every read of a new
+    content keeps, as `main` does (de2d6a1b93): it is the config's safety net, not the command writing."""
     found: dict[str, bytes | None] = {}
     for root in roots:
         for dirpath, dirs, files in os.walk(root):
@@ -132,7 +135,8 @@ def _tree(*roots: Path) -> dict[str, bytes | None]:
                 found[os.path.join(dirpath, name)] = None
             for name in files:
                 found[os.path.join(dirpath, name)] = Path(dirpath, name).read_bytes()
-    return found
+    return {path: data for path, data in found.items()
+            if not re.search(r"/backups(/config(/config\.yaml\.good\.[0-9-]+)?)?$", path)}
 
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])

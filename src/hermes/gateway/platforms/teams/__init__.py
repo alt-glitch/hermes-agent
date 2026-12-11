@@ -46,6 +46,7 @@ from hermes.gateway.types import (
     MediaRef,
     Outbound,
     Outcome,
+    PlatformMessageId,
     ReplyTarget,
     SendResult,
 )
@@ -259,13 +260,13 @@ class TeamsAdapter:
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
         return SendResult.refused("Teams has no drafts")
 
-    async def edit(self, message_id: str, out: Outbound) -> SendResult:
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
         return SendResult.refused("Teams messages are not edited here")
 
-    async def delete(self, chat: ChatRef, message_id: str) -> bool:
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
         return False
 
-    async def react(self, chat: ChatRef, message_id: str, emoji: str | None) -> None:
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
         return None
 
     async def fetch(self, media: MediaRef, limit: int) -> bytes:
@@ -315,7 +316,7 @@ def create(settings: PlatformSettings, home: Home) -> TeamsAdapter:
     except ModuleNotFoundError as error:
         raise Fatal("Microsoft Teams needs the 'teams' extra: hermes pm install --extra teams") from error
     client_id = _setting(settings, "client_id", "TEAMS_CLIENT_ID")
-    secret = _setting(settings, "client_secret", "TEAMS_CLIENT_SECRET")
+    secret = settings.secret(None, "client_secret") or settings.secret("TEAMS_CLIENT_SECRET")
     tenant = _setting(settings, "tenant_id", "TEAMS_TENANT_ID")
     if not (client_id and secret and tenant):
         raise Fatal("TEAMS_CLIENT_ID, TEAMS_CLIENT_SECRET, and TEAMS_TENANT_ID are all required")

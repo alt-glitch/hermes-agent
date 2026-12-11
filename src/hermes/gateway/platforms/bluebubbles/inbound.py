@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender
+from hermes.gateway.types import ChatRef, ChatType, Inbound, MediaKind, MediaRef, Sender, ids
 
 log = logging.getLogger("hermes.gateway.platforms.bluebubbles")
 
@@ -178,10 +178,11 @@ def translate(payload: Any, gate: Gate) -> Taken:
     created = record.get("dateCreated")
     message_id = (_first(record.get("guid"), record.get("messageGuid"), record.get("id"))
                   or _fingerprint(str(guid or identifier), sender, text, record))
-    chat = ChatRef("bluebubbles", str(guid or identifier), ChatType.GROUP if group else ChatType.DM,
+    reply_to = _first(record.get("threadOriginatorGuid"), record.get("associatedMessageGuid"))
+    chat = ChatRef("bluebubbles", ids.chat_id(str(guid or identifier)), ChatType.GROUP if group else ChatType.DM,
                    name=identifier or sender)
     return Taken(Inbound(
-        chat=chat, sender=Sender(sender, sender), text=text, media=media,
-        message_id=message_id,
+        chat=chat, sender=Sender(ids.user_id(sender), sender), text=text, media=media,
+        message_id=ids.platform_message_id(message_id),
         at=created / 1000 if isinstance(created, int | float) and created > 0 else time.time(),
-        reply_to=_first(record.get("threadOriginatorGuid"), record.get("associatedMessageGuid"))))
+        reply_to=ids.platform_message_id(reply_to) if reply_to is not None else None))
