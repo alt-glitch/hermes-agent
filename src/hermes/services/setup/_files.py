@@ -76,21 +76,18 @@ class Files:
                 case _:
                     assert_never(change)
         if edits or stamp:
-            self._config(edits, stamp=stamp, version_first=not routed, tail=tail)
+            self._config(edits, stamp=stamp, tail=tail)
         if routed:
             self._deactivate()
 
-    def _config(self, edits: list[Callable[[Document], None]], *, stamp: bool, version_first: bool,
-                tail: bool) -> None:
-        """One locked update. A file this creates holds `_config_version` first, except when a route
-        creates it (`main` saves the model block, then stamps)."""
+    def _config(self, edits: list[Callable[[Document], None]], *, stamp: bool, tail: bool) -> None:
+        """One locked update. A file this creates gets `_config_version` after the batch's keys (`main`
+        writes a new file in its defaults' order, the version last)."""
         fresh = not self.store.config_path.exists()
         if fresh and not stamp:
             return  # nothing to remove from a file that is not there
 
         def edit(doc: Document) -> None:
-            if fresh and version_first:
-                doc.set(("_config_version",), CONFIG_VERSION)
             for one in edits:
                 one(doc)
             if stamp and "_config_version" not in doc.data:  # main stamps every file it saves

@@ -596,7 +596,7 @@ def _sections(text: str) -> dict[str, str]:
     parts = re.split(r"^(=== .* ===)$", text, flags=re.M)
     out = {"head": parts[0]}
     for title, body in zip(parts[1::2], parts[2::2], strict=True):
-        out[title] = body
+        out[title] = body.strip("\n")  # the blank line before a set-aside section is not the file's
     return out
 
 

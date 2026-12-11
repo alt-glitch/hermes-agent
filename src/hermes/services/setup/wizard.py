@@ -309,6 +309,7 @@ def model_section(ctx: Ctx, files: Files) -> Flow[None]:
     ctx.header("Inference Provider")
     ctx.info("Choose how to connect to your main chat model.", f"   Guide: {DOCS}/integrations/providers", None)
     yield from _model.choose(ctx, files)
+    files.apply(Stamp())  # main's setup_model_provider saves at its end, whatever was chosen
 
 
 # -- terminal backend --------------------------------------------------------------------------------------
