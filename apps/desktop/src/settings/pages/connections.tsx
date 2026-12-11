@@ -263,28 +263,30 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
       ]
   return (
     <div className="s-stack">
-      {portal ? (
-        <div className="s-section-head">
-          <h3>{t.t('settings.gateway.modeTitle')}</h3>
+      <section className="s-section">
+        {portal ? (
+          <div className="s-section-head">
+            <h3>{t.t('settings.gateway.modeTitle')}</h3>
+          </div>
+        ) : (
+          <span className="s-block-title">{t.t('settings.gateway.modeTitle')}</span>
+        )}
+        <div className="s-mode-cards">
+          {cards.map(card => (
+            <ModeCard
+              description={card.description}
+              icon={card.icon}
+              key={card.kind}
+              kind={card.kind}
+              more={card.kind !== 'cloud'}
+              onPick={() => setPicked(card.kind)}
+              pressed={mode === card.kind}
+              shell={shell}
+              title={card.title}
+            />
+          ))}
         </div>
-      ) : (
-        <span className="s-block-title">{t.t('settings.gateway.modeTitle')}</span>
-      )}
-      <div className="s-mode-cards">
-        {cards.map(card => (
-          <ModeCard
-            description={card.description}
-            icon={card.icon}
-            key={card.kind}
-            kind={card.kind}
-            more={card.kind !== 'cloud'}
-            onPick={() => setPicked(card.kind)}
-            pressed={mode === card.kind}
-            shell={shell}
-            title={card.title}
-          />
-        ))}
-      </div>
+      </section>
       <div className="s-toolbar s-mode-save">
         <Button onClick={() => save(false)} tone={portal ? 'ghost' : 'default'}>
           {t.t('settings.gateway.saveForRestart')}
