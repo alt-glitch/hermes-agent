@@ -13,7 +13,7 @@ install:
     cd apps/desktop/node_modules/electron && node install.js
 
 # Type-check, lint, check formatting and run the property and integration tests.
-check: typecheck lint fmt-check types boundaries
+check: typecheck lint fmt-check types boundaries slop
     just desktop test
     just tui test
 
@@ -29,6 +29,11 @@ lint:
 # Python package boundaries: no import past another package's __all__, none up ARCHITECTURE.md's layers.
 boundaries:
     .venv/bin/python scripts/lint/boundaries.py
+
+# The operator's slop kinds per package (imports in functions, module paths in strings, swallowing excepts,
+# unowned threads, environment reads above the kernel, module state, ruff, sleeps in tests): none may grow.
+slop:
+    .venv/bin/python scripts/lint/slop.py --check
 
 # Casts, untyped records and the other counts of the type rules (notes/plans/types-ts.md): none may grow.
 types:
