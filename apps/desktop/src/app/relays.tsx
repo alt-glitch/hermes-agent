@@ -18,7 +18,8 @@ export const QuickEntryRelay = () => {
         const current = route.get()
         const named =
           submission.target !== 'current' && submission.target !== 'new' ? submission.target : null
-        const session = named ?? (submission.target === 'current' && current.kind === 'session' ? current.session : null)
+        const session =
+          named ?? (submission.target === 'current' && current.kind === 'session' ? current.session : null)
         const ack = (ok: boolean, message?: string): void =>
           bridge.send('quickEntry.ack', {
             correlationId: submission.correlationId,
@@ -27,7 +28,9 @@ export const QuickEntryRelay = () => {
           })
         void (async () => {
           const live =
-            session === null ? await conversations.start(null) : await conversations.open(null, session as SessionId)
+            session === null
+              ? await conversations.start(null)
+              : await conversations.open(null, session as SessionId)
           navigate({ kind: 'session', session: live.id, owner: null })
           const receipt = await live.send({
             text: submission.text,
