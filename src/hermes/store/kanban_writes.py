@@ -1432,7 +1432,222 @@ def adopt_import(path: Path, slug: str, attachments: Path, now: EpochSeconds, st
         conn.close()
 
 
+# --- a swarm: parallel workers -> verifier -> synthesizer, in one transaction (`kanban swarm`) ------------
+
+BLACKBOARD: Final = "[swarm:blackboard] "
+
+
+@dataclass(frozen=True, slots=True)
+class SwarmWorker:
+    """One parallel worker card: its profile, title (also its brief) and the skills it loads."""
+
+    profile: str
+    title: str
+    skills: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Swarm:
+    root: TaskId
+    workers: tuple[TaskId, ...]
+    verifier: TaskId
+    synthesizer: TaskId
+
+
+def _plain(
+    title: str, body: str, assignee: str | None, created_by: str, tenant: str | None, priority: int
+) -> dict[str, object]:
+    """The columns of a plain new task (scratch workspace, no pins), as `create` writes them."""
+    return {
+        "title": title.strip(),
+        "body": body,
+        "assignee": _profile(assignee),
+        "priority": priority,
+        "created_by": created_by,
+        "workspace_kind": "scratch",
+        "workspace_path": None,
+        "branch_name": None,
+        "tenant": tenant,
+        "idempotency_key": None,
+        "max_runtime_seconds": None,
+        "skills": None,
+        "max_retries": None,
+        "model_override": None,
+        "provider_override": None,
+        "goal_mode": 0,
+        "goal_max_turns": None,
+        "session_id": None,
+        "completion_contract": "local-only",
+    }
+
+
+def _blackboard(tx: Transaction, root: TaskId) -> dict[str, object]:
+    """The root's structured comments merged by key, newest winning."""
+    merged: dict[str, object] = {}
+    rows = tx.conn.execute(
+        "SELECT body FROM task_comments WHERE task_id = ? ORDER BY created_at, id", (root,)
+    ).fetchall()
+    for (body,) in rows:
+        text = str(body or "")
+        if text.startswith(BLACKBOARD):
+            found = payload_of(text[len(BLACKBOARD) :])
+            if isinstance(found.get("key"), str) and found["key"]:
+                merged[str(found["key"])] = found.get("value")
+    return merged
+
+
+def _known_swarm(tx: Transaction, root: TaskId) -> Swarm | None:
+    """The topology an existing root recorded (an idempotent repeat returns it rather than a second graph)."""
+    topology = _blackboard(tx, root).get("topology")
+    if not isinstance(topology, dict):
+        return None
+    workers = (
+        [str(w) for w in topology.get("worker_ids") or [] if w] if isinstance(topology.get("worker_ids"), list) else []
+    )
+    verifier, synthesizer = topology.get("verifier_id"), topology.get("synthesizer_id")
+    if not (workers and verifier and synthesizer):
+        return None
+    return Swarm(root, tuple(TaskId(w) for w in workers), TaskId(str(verifier)), TaskId(str(synthesizer)))
+
+
+def _required(value: str | None, name: str) -> str:
+    if not (value or "").strip():
+        raise KanbanRefused(f"{name} is required")
+    return (value or "").strip()
+
+
+def create_swarm(
+    db: Database,
+    now: EpochSeconds,
+    *,
+    goal: str,
+    workers: Sequence[SwarmWorker],
+    verifier: str,
+    synthesizer: str,
+    created_by: str,
+    tenant: str | None = None,
+    priority: int = 0,
+    idempotency_key: str | None = None,
+    ids: Callable[[], TaskId] = new_task_id,
+) -> Swarm:
+    """A swarm as one graph written in one transaction, so a dispatcher never sees half of it: a planning root
+    (completed at once: it stays the shared blackboard and audit anchor), the parallel workers under it (ready),
+    a verifier waiting on every worker and a synthesizer waiting on the verifier. The topology is recorded on
+    the root as a blackboard comment; a repeat with the same `idempotency_key` returns the recorded graph."""
+    goal = _required(goal, "goal")
+    verifier, synthesizer = _required(verifier, "verifier_assignee"), _required(synthesizer, "synthesizer_assignee")
+    if not workers:
+        raise KanbanRefused("at least one worker is required")
+    for number, spec in enumerate(workers, start=1):
+        _required(spec.profile, f"workers[{number}].profile")
+        _required(spec.title, f"workers[{number}].title")
+
+    def change(tx: Transaction) -> Swarm:
+        root_columns = _plain(
+            f"Swarm: {goal.splitlines()[0][:80]}",
+            "Kanban Swarm v1 planning/root card. This card is completed immediately so parallel workers can start"
+            f" while it remains the shared blackboard and audit anchor.\n\nGoal:\n{goal}",
+            created_by,
+            created_by,
+            tenant,
+            priority,
+        )
+        found = None
+        if idempotency_key:
+            found = tx.conn.execute(
+                "SELECT id FROM tasks WHERE idempotency_key = ? AND status != 'archived' ORDER BY created_at DESC"
+                " LIMIT 1",
+                (idempotency_key,),
+            ).fetchone()
+        root = (
+            TaskId(str(found[0]))
+            if found
+            else _insert(tx, {**root_columns, "idempotency_key": idempotency_key}, (), Start.BLOCKED, ids)
+        )
+        known = _known_swarm(tx, root)
+        if known is not None:
+            return known
+        context = (
+            f"\n\n## Swarm protocol\n- Swarm root / shared blackboard: `{root}`.\n- Read sibling/parent handoffs"
+            " from Kanban context before working.\n- Put machine-readable facts in completion metadata.\n- Put"
+            f" cross-worker notes on the root task using structured comments.\n- Goal: {goal}\n"
+        )
+        made = [
+            _insert(
+                tx,
+                {
+                    **_plain(w.title, w.title + context, w.profile, created_by, tenant, priority),
+                    "skills": json.dumps(list(w.skills)) if w.skills else None,
+                },
+                (root,),
+                Start.LAND,
+                ids,
+            )
+            for w in workers
+        ]
+        gate = (
+            "Review every worker handoff and blackboard update. Gate the swarm: complete only with metadata"
+            ' {"gate": "pass"} when evidence is sufficient; otherwise block with exact missing work.'
+        )
+        check = _insert(
+            tx,
+            {
+                **_plain("Verify swarm outputs", gate + context, verifier, created_by, tenant, priority),
+                "skills": json.dumps(["requesting-code-review"]),
+            },
+            tuple(made),
+            Start.LAND,
+            ids,
+        )
+        brief = (
+            "Synthesize the verified worker outputs into the final deliverable. Do not start until the verifier has"
+            " passed the gate."
+        )
+        final = _insert(
+            tx,
+            {
+                **_plain("Synthesize swarm outputs", brief + context, synthesizer, created_by, tenant, priority),
+                "skills": json.dumps(["humanizer"]),
+            },
+            (check,),
+            Start.LAND,
+            ids,
+        )
+        swarm = Swarm(root, tuple(made), check, final)
+        topology = {"root_id": root, "worker_ids": list(made), "verifier_id": check, "synthesizer_id": final}
+        body = BLACKBOARD + json.dumps(
+            {"key": "topology", "value": {**topology, "goal": goal}}, ensure_ascii=False, sort_keys=True
+        )
+        tx.conn.execute(
+            "INSERT INTO task_comments (task_id, author, body, created_at) VALUES (?, ?, ?, ?)",
+            (root, created_by.strip(), body.strip(), tx.now),
+        )
+        tx.event(root, "commented", {"author": created_by, "len": len(body)})
+        if tx.status(root) == S.BLOCKED:
+            _open_swarm(tx, swarm, goal)
+        return swarm
+
+    return write(db, now, change)
+
+
+def _open_swarm(tx: Transaction, swarm: Swarm, goal: str) -> None:
+    """Complete the planning root and start the workers, in the order they were made."""
+    summary = "Swarm topology planned; root remains the shared blackboard."
+    tx.move(
+        swarm.root,
+        Move.APPROVE,
+        sets=", completed_at = ?, claim_lock = NULL, claim_expires = NULL, worker_pid = NULL",
+        args=(tx.now,),
+    )
+    metadata: dict[str, object] = {"kind": "kanban_swarm_v1", "goal": goal, "worker_count": len(swarm.workers)}
+    run = synthesize_run(tx, swarm.root, "completed", summary, metadata)
+    tx.event(swarm.root, "completed", {"result_len": 0, "summary": summary[:400] or None}, run)
+    for worker in swarm.workers:
+        settle(tx, worker)
+
+
 __all__ = [
+    "BLACKBOARD",
     "BLOCK_KINDS",
     "COUNTED",
     "DELIVERY_MODES",
@@ -1451,11 +1666,14 @@ __all__ = [
     "Priority",
     "Repaired",
     "ReviewRefused",
+    "Swarm",
+    "SwarmWorker",
     "Title",
     "Verdict",
     "add_attachment",
     "adopt_import",
     "check_board_file",
+    "create_swarm",
     "note_cleanup_deferred",
     "prune_events",
     "quarantine",

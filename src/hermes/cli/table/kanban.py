@@ -123,6 +123,7 @@ NODES = (
         A('--json', action='store_true', help='Emit JSON output'),
     )),
     C(('kanban', 'swarm'),
+      handler='hermes.services.kanban.swarm:swarm_command',
       help='Create a Kanban Swarm v1 graph (parallel workers → verifier → synthesizer)',
       arguments=(
         A('goal', help='Swarm goal / final outcome'),

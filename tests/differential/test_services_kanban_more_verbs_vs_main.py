@@ -164,8 +164,16 @@ def _base(
     return homes, ids
 
 
+def _titled(home: Path, text: str) -> str:
+    """Task ids inside text (a comment body, a path) replaced by their task's title: each side mints its own ids."""
+    conn = sqlite3.connect(f"file:{home / 'kanban.db'}?mode=ro", uri=True)
+    titles = {r[0]: r[1] for r in conn.execute("SELECT id, title FROM tasks")}
+    conn.close()
+    return ID.sub(lambda m: f"<{titles.get(m[0], m[0])}>", text.replace(str(home), "HOME"))
+
+
 def _same_boards(homes: dict[str, Path]) -> None:
-    boards = {side: json.dumps(_board(home), sort_keys=True).replace(str(home), "HOME") for side, home in homes.items()}
+    boards = {side: _titled(home, json.dumps(_board(home), sort_keys=True)) for side, home in homes.items()}
     assert boards["main"] == boards["new"]
     assert _extra(homes["main"]) == _extra(homes["new"])
     assert _directories(homes["main"]) == _directories(homes["new"])
@@ -532,3 +540,79 @@ def test_export_import(tmp_path: Path) -> None:
         assert boards["main"] == boards["new"], slug
     for name in ("default.tar.gz", "lean.tar.gz", "copy.tar.gz"):
         assert _archive(homes["main"] / "out" / name) == _archive(homes["new"] / "out" / name), name
+
+
+def test_swarm(tmp_path: Path) -> None:
+    homes, ids = _base(tmp_path, [("A", ["create", "existing", "--idempotency-key", "plain"])])
+    k = ["kanban", "swarm"]
+    steps = [
+        [
+            *k,
+            "ship the thing",
+            "--worker",
+            "Res:research it:web,notes",
+            "--worker",
+            "w2:build it",
+            "--verifier",
+            "Rev",
+            "--synthesizer",
+            "syn",
+            "--tenant",
+            "acme",
+            "--priority",
+            "3",
+            "--idempotency-key",
+            "s1",
+        ],
+        [
+            *k,
+            "ship the thing",
+            "--worker",
+            "res:again",
+            "--verifier",
+            "rev",
+            "--synthesizer",
+            "syn",
+            "--idempotency-key",
+            "s1",
+            "--json",
+        ],
+        [
+            *k,
+            "second\nline two",
+            "--worker",
+            "a:one",
+            "--worker",
+            "b:two",
+            "--worker",
+            "c:three",
+            "--verifier",
+            "v",
+            "--synthesizer",
+            "s",
+            "--created-by",
+            "Boss",
+            "--json",
+        ],
+        [
+            *k,
+            "under existing",
+            "--worker",
+            "a:one",
+            "--verifier",
+            "v",
+            "--synthesizer",
+            "s",
+            "--idempotency-key",
+            "plain",
+        ],
+        [*k, "no workers", "--verifier", "v", "--synthesizer", "s"],
+        [*k, "bad worker", "--worker", "justone", "--verifier", "v", "--synthesizer", "s"],
+        [*k, "  ", "--worker", "a:b", "--verifier", "v", "--synthesizer", "s"],
+        [*k, "blank verifier", "--worker", "a:b", "--verifier", " ", "--synthesizer", "s"],
+        [*k, "blank title", "--worker", "a: ", "--verifier", "v", "--synthesizer", "s"],
+        ["kanban", "list"],
+    ]
+    differences = _compare(homes, steps, set(ids.values()))
+    assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:8000]
+    _same_boards(homes)
