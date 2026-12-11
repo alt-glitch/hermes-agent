@@ -318,6 +318,22 @@ class Caller:
         self._backoff_level = 0
         self._probed_at: float | None = None
         self._pools: dict[str, Pool] = {}
+        self._start()
+
+    def _start(self) -> None:
+        """Load the primary's pool as the conversation starts, as `main` loads it while it resolves the route
+        (8d59881a62, `load_pool` in `_resolve_from_pool`): each environment key gets its row and a login its
+        mirror row before the first request, so the bench, the rotation strategy and `hermes auth list` all
+        see every key the conversation may use, and a key gone from the environment loses its row. Not for a
+        key given on the command line (`main`'s explicit path) or an endpoint known only by its URL."""
+        route, credential = self.primary, self.primary.credential
+        if self.store is None or credential is None or route.provider in ("", "custom") \
+                or route.provider != credential.provider or route.quirks.transport is not None:
+            return
+        try:
+            self._load(route.provider)
+        except (OSError, ValueError):  # a lock timeout, a read-only home, a file that does not decode
+            return  # `main` resolves without its pool then (`except Exception: pool = None`)
 
     @property
     def on_fallback(self) -> bool:

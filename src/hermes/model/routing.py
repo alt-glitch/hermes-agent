@@ -136,7 +136,7 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
                  api_key=Secret(request.api_key or (found.secret.reveal() if found else _env_key(row, endpoint, environ)
                                                     if auth is None or _own_endpoint(row, endpoint) else "")),
                  credential=None if request.api_key else found, reasoning=reasoning,
-                 quirks=quirks, purpose=purpose, task=request.task, headers=headers,
+                 quirks=quirks, purpose=purpose, task=request.task or "", headers=headers,
                  timeouts=Timeouts(read=units.seconds(1800.0 if local else 120.0)),
                  client_version=request.client_version,
                  local_runtime=request.local_runtime)

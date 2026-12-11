@@ -58,7 +58,7 @@ class Route:
     reasoning: Reasoning | None        # after the provider's default for an unset setting
     quirks: Provider                   # the provider row for this model
     purpose: Purpose = Purpose.MAIN
-    task: str | None = None            # the side task (`auxiliary.<task>`), when purpose is auxiliary
+    task: str = ""                     # the side task (`auxiliary.<task>`) when purpose is auxiliary, else ""
     headers: tuple[tuple[str, str], ...] = ()
     timeouts: Timeouts = Timeouts()
     stream_usage: bool = True          # False once the endpoint refused `stream_options`

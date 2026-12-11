@@ -146,10 +146,10 @@ def _post(post: Post, url: str, body: Mapping[str, object], client: Client, envi
 
 
 def _verdict(reply: TokenReply, overrides: Mapping[tuple[int, str | None], str] = MappingProxyType({})
-             ) -> dict[str, Any]:
+             ) -> dict[str, object]:
     """The body of an answer the service gave, or the `Refused` its status and `error` mean."""
     body = reply_json(reply)
-    payload: dict[str, Any] = body if isinstance(body, dict) else {}
+    payload: dict[str, object] = body if isinstance(body, dict) else {}
     if reply.status in (200, 201):
         return payload
     error = str(payload.get("error") or "")
@@ -168,7 +168,7 @@ def mint_body(environ: Mapping[str, str]) -> dict[str, object]:
 
 
 def mint(post: Post, portal: str, client: Client, environ: Mapping[str, str],
-         timeout: Seconds = MINT_TIMEOUT) -> dict[str, Any]:
+         timeout: Seconds = MINT_TIMEOUT) -> dict[str, object]:
     """`POST /api/anonymous/create` -> `{user_id, org_id, token, idle_ttl_days}`; the token is shown once."""
     reply = _post(post, f"{portal.rstrip('/')}/api/anonymous/create", mint_body(environ), client, environ, timeout)
     payload = _verdict(reply)
@@ -179,7 +179,7 @@ def mint(post: Post, portal: str, client: Client, environ: Mapping[str, str],
 
 
 def exchange(post: Post, portal: str, anon_token: str, client: Client, environ: Mapping[str, str], *,
-             purpose: str = "inference", timeout: Seconds = MINT_TIMEOUT) -> dict[str, Any]:
+             purpose: str = "inference", timeout: Seconds = MINT_TIMEOUT) -> dict[str, object]:
     """`POST /api/anonymous/token {token, client, purpose}` -> `{access_token, expires_in, inference_base_url}`."""
     body = {"token": anon_token, "client": client.info(), "purpose": purpose}
     payload = _verdict(_post(post, f"{portal.rstrip('/')}/api/anonymous/token", body, client, environ, timeout),
@@ -189,14 +189,14 @@ def exchange(post: Post, portal: str, anon_token: str, client: Client, environ: 
     return payload
 
 
-def apply_exchange(state: dict[str, Any], exchanged: Mapping[str, Any], environ: Mapping[str, str],
+def apply_exchange(state: dict[str, object], exchanged: Mapping[str, object], environ: Mapping[str, str],
                    now: EpochSeconds) -> None:
     """A fresh exchange written into a guest's state: its token, expiry and route (the welcome host, never the
     paid one), as `main`'s `apply_exchange_to_state` writes them; a connectors-only token goes beside it."""
     token = str(exchanged["access_token"])
     claims = jwt_claims(token)
     deadline = nous.jwt_deadline(token, nous.iso(now))
-    ttl = int(exchanged.get("expires_in") or 900)
+    ttl = nous._ttl(exchanged.get("expires_in")) or 900
     expires_at = deadline if deadline is not None else nous.later(now, ttl)
     scopes = nous.scopes(claims.get("scope")) | nous.scopes(claims.get("scp"))
     if scopes and nous.INVOKE not in scopes:
@@ -218,7 +218,7 @@ def apply_exchange(state: dict[str, Any], exchanged: Mapping[str, Any], environ:
 
 
 def claim(store: AuthStore, places: Places, post: Post, client: Client, *, now: EpochSeconds,
-          welcome_claim: bool = True, timeout: Seconds = MINT_TIMEOUT) -> dict[str, Any]:
+          welcome_claim: bool = True, timeout: Seconds = MINT_TIMEOUT) -> dict[str, object]:
     """This profile's Nous identity, minting a guest only when neither the profile nor the shared store holds
     one (`main`'s `_reconcile_and_provision`). A shared identity that is not the profile's is adopted (a guest
     never replaces the profile's account). Raises `Refused`."""
@@ -237,7 +237,7 @@ def claim(store: AuthStore, places: Places, post: Post, client: Client, *, now: 
         return profile
     portal = nous.portal_of({}, environ)
     minted = mint(post, portal, client, environ, timeout)
-    state: dict[str, Any] = {
+    state: dict[str, object] = {
         "auth_method": METHOD, "account_tier": TIER, "anon_token": minted["token"], "client_id": CLIENT_ID,
         "portal_base_url": portal.rstrip("/"), "user_id": minted.get("user_id"), "org_id": minted.get("org_id"),
         "idle_ttl_days": minted.get("idle_ttl_days"), CLAIM_FLAG: welcome_claim,
@@ -292,7 +292,7 @@ def signed_in_account(state: Mapping[str, object] | None, now: EpochSeconds) -> 
 class Upgraded:
     """The account the free tier (or nothing) became: its login state, and the email its token names."""
 
-    state: dict[str, Any]
+    state: dict[str, object]
     email: str
 
 
@@ -316,7 +316,7 @@ def upgrade(console: Console, post: Post, *, timeout: Seconds, open_browser: boo
     token = poll_device(console, post, dataclasses.replace(poll, interval=seconds(max(1, interval))))
     now = console.now()
     ttl = nous._ttl(token.get("expires_in", 0))
-    state: dict[str, Any] = {
+    state: dict[str, object] = {
         "portal_base_url": portal, "client_id": nous.CLIENT_ID,
         "inference_base_url": nous.inference_url(nous._base(token.get("inference_base_url")), env) or nous.INFERENCE,
         "scope": token.get("scope") or scope, "token_type": token.get("token_type", "Bearer"),
