@@ -3,7 +3,7 @@ launch names (a new one, a stored one, or one that is missing)."""
 
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -35,6 +35,7 @@ class Conversation:
         self._clock = clock
         self._started = clock()
         self.session: Session | None = None
+        self.record_cwd = True   # False after `/new`: `main` stamps no directory on that row (e504e030e3)
 
     @property
     def missing(self) -> str | None:
@@ -87,17 +88,25 @@ class Conversation:
         """The session this launch names, opened (the home's layout made first); a new one takes
         *session_id* when given (the REPL shows it before the session opens). *ask* is who answers
         the questions its tools put to the user (None: nobody can)."""
-        from hermes.agent import Session
+        from hermes.agent import Session, local_chat
         from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
         from hermes.core.home import initialize
 
         initialize(self.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
+        options = self.launch.options.session()
         if self.target.target is Target.FOUND and self.target.session_id:
-            self.session = Session.resume(self.home, self.target.session_id, environ=self.environ,
-                                          options=self.launch.options.session(), ask=ask)
+            self.session = Session.resume(self.home, self.target.session_id, environ=self.environ, options=options,
+                                          ask=ask)
         else:
-            self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(),
-                                        options=self.launch.options.session(), session_id=session_id, ask=ask)
+            from hermes.cli.repl.launch import new_session_id
+            from hermes.core.ids import session_id as parse_session_id
+
+            session_id = parse_session_id(session_id) if session_id else new_session_id()
+            # `main` files a REPL chat under `local` (created by `cli`) and a `chat -q` under `oneshot`.
+            local = local_chat(options, session_id, filed_as="local" if options.source == "cli" else None)
+            local = replace(local, record_cwd=self.record_cwd)
+            self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(), options=local,
+                                        session_id=session_id, ask=ask)
         return self.session
 
     def resumed_line(self) -> Styled | None:
@@ -109,8 +118,9 @@ class Conversation:
         key = "cli.resume.counts_one" if users == 1 else "cli.resume.counts_other"
         counts = self.strings(key, count=users, total=len(rows))
         label = self.strings("cli.resume.resumed_session")
-        plain = f"{label} {self.session.id} {counts}"
-        return Styled(plain, self.view.resumed_line(label, self.session.id, "", counts))
+        title = self.view.session_title(self.home, self.session.id, fresh=True) or ""
+        plain = f"{label} {self.session.id}" + (f' "{title}"' if title else "") + f" {counts}"
+        return Styled(plain, self.view.resumed_line(label, self.session.id, title, counts))
 
 
 def _config(home: Home, environ: Mapping[str, str], launch: Launch) -> Mapping[str, Any]:

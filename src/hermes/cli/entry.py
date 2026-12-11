@@ -15,7 +15,6 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping
-    from types import SimpleNamespace
 
     from hermes.cli.spec import CommandSpec
     from hermes.core.home import Home
@@ -75,7 +74,14 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
         return 1
     if handler is None:
         return _not_built(what)
-    return _call(handler, invocation, home, environ, namespace)
+    ignored = user_config_ignored(namespace, environ)
+    if not ignored:
+        from hermes.services.config_upgrade import on_start
+
+        on_start(home, environ)
+    shape = spec.shape if handler == spec.handler else None   # a root flag's handler (`-z`) takes the namespace
+    args = shape.parse(namespace) if shape is not None else namespace
+    return _call(handler, invocation, home, environ, args, config_ignored=ignored)
 
 
 def _plugin_command(invocation: Invocation, home: Home, environ: Mapping[str, str]) -> int | None:
@@ -242,13 +248,23 @@ def _not_built(what: str) -> int:
 
 
 def _call(handler: str, invocation: Invocation, home: Home, environ: Mapping[str, str],
-          namespace: argparse.Namespace | SimpleNamespace) -> int:
+          args: object, *, config_ignored: bool = False) -> int:
     import importlib
 
     from hermes.cli.context import Context, NotBuilt
 
     module_name, _, function = handler.partition(":")
     try:
-        return getattr(importlib.import_module(module_name), function)(Context(invocation, home, environ, namespace))
+        context = Context(invocation, home, environ, args, config_ignored)
+        return getattr(importlib.import_module(module_name), function)(context)
     except NotBuilt as missing:
         return _not_built(missing.what)
+    except Exception as error:
+        from hermes.store import SchemaMismatch  # only on the failure path
+
+        if not isinstance(error, SchemaMismatch):
+            raise
+        # A database this version cannot open (written by a newer Hermes, or not one of ours): the
+        # message says which file and what to do; nothing in it was changed.
+        sys.stderr.write(f"Error: {error}\n")
+        return 1

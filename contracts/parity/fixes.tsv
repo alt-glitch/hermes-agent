@@ -1,0 +1,3607 @@
+surface	cluster	fix_commits	bugclass	tested_by
+acp	acp_adapter/server	78		
+acp	acp_adapter/gateway_server	56		
+acp	acp_adapter/session	26		
+acp	acp_adapter/entry	20		
+acp	acp_adapter/tools	15		
+acp	acp_adapter/gateway_commands	13		
+acp	ACP-4	10	ACP-4	
+acp	acp_adapter/events	9		
+acp	acp_adapter/edit_approval	8		
+acp	ACP-1	7	ACP-1	
+acp	ACP-2	7	ACP-2	
+acp	acp_adapter/catalog	6		
+acp	acp_adapter/commands	5		
+acp	acp_adapter/permissions	5		
+acp	acp_adapter/model_catalog	3		
+acp	acp_adapter/gateway_session_meta	2		
+acp	acp_adapter/auth	1		
+acp	acp_adapter/content	1		
+acp	acp_adapter/elicitation	1		
+acp	acp_adapter/gateway_media	1		
+acp	acp_adapter/gateway_reply	1		
+browser-backends	tools/browser_tool	130		
+browser-backends	tools/browser_use_cli	53		
+browser-backends	tools/browser_vault_tool	42		
+browser-backends	TS13	28	TS13	tests/property/test_tools_browser_props.py tests/property/test_tools_code.py tests/property/test_tools_computer_use_props.py tests/property/test_tools_exec_teardown.py
+browser-backends	tools/browser_cdp_tool	25		
+browser-backends	tools/browser_camofox	21		
+browser-backends	tools/browser_launcher	20		
+browser-backends	tools/browser_tool_lifecycle	10		
+browser-backends	tools/browser_lightpanda	9		
+browser-backends	tools/browser_tool_session	9		
+browser-backends	browser/launcher	7		
+browser-backends	tools/browser_tool_install	7		
+browser-backends	tools/browser_session_sandbox	6		
+browser-backends	plugins/browser/browser_use/provider	5		
+browser-backends	tools/browser_real_profile_logins	5		
+browser-backends	TS18	4	TS18	tests/property/test_tools_browser_props.py tests/property/test_tools_url_address.py
+browser-backends	agent/browser_registry	4		
+browser-backends	browser/session_lifecycle	4		
+browser-backends	tools/browser_session	4		
+browser-backends	tools/browser_tool_cdp	4		
+browser-backends	agent/browser_provider	3		
+browser-backends	tools/browser_extension_router	3		
+browser-backends	tools/browser_harness_dirs	3		
+browser-backends	tools/browser_session_cloud	3		
+browser-backends	tools/browser_url_policy	3		
+browser-backends	tools/browser_vault_context	3		
+browser-backends	agent/browser_page_backend	2		
+browser-backends	browser/session	2		
+browser-backends	browser/session_real_profile	2		
+browser-backends	plugins/browser/browserbase/provider	2		
+browser-backends	tools/browser_tool_cloud	2		
+browser-backends	tools/browser_tool_real_profile	2		
+browser-backends	tools/browser_use_shot	2		
+browser-backends	tools/browser_vault_preview	2		
+browser-backends	PP-06	1	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+browser-backends	TS03	1	TS03	tests/property/test_tools_approval_gate.py tests/property/test_tools_approval_gate.py::test_one_outcome_and_only_a_deny_is_a_denial
+browser-backends	TS12	1	TS12	tests/property/test_tools_browser_props.py tests/property/test_tools_exec_child_env.py tests/property/test_tools_mcp_child_env.py tests/property/test_tools_tts_child_env.py
+browser-backends	browser/__init__	1		
+browser-backends	browser/supervisor	1		
+browser-backends	plugins/browser/_common	1		
+browser-backends	plugins/browser/firecrawl/provider	1		
+browser-backends	tools/browser_launcher_holders	1		
+browser-backends	tools/browser_providers/browser_use	1		
+browser-backends	tools/browser_session_lifecycle	1		
+browser-backends	tools/browser_session_real_profile	1		
+browser-backends	tools/browser_supervisor_capture	1		
+browser-backends	tools/browser_tool_lightpanda_fallback	1		
+browser-backends	tools/browser_tool_snapshot	1		
+cli	hermes_cli/main	670		
+cli	hermes_cli/update_cmd	216		
+cli	hermes_cli/plugins_cmd	86		
+cli	READ-SURFACE-DIVERGENCE	64	READ-SURFACE-DIVERGENCE	tests/property/test_cli_status.py tests/property/test_model_inventory.py tests/property/test_model_inventory_profile.py tests/property/test_model_read_surfaces.py
+cli	hermes_cli/sessions_cmd	61		
+cli	hermes_cli/main_desktop	53		
+cli	hermes_cli/main_dashboard	38		
+cli	PP-04	22	PP-04	tests/property/test_cli_argv.py tests/property/test_cli_argv.py::test_profile_placement_never_changes_the_profile tests/property/test_cli_argv.py::test_every_spelling_gate_decides_alike tests/property/test_cli_argv.py::test_profile_after_double_dash_or_mcp_args_is_not_hermes tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+cli	hermes_cli/profile_cmd	22		
+cli	hermes_cli/main_tui_launch	18		
+cli	hermes_cli/gateway_plugin_commands	14		
+cli	hermes_cli/main_install_repair	14		
+cli	hermes_cli/main_platform_setup	14		
+cli	hermes_cli/subcommands/gateway	14		
+cli	hermes_cli/subcommands/peer	13		
+cli	hermes_cli/send_cmd	12		
+cli	hermes_cli/onepassword_secrets_cli	11		
+cli	hermes_cli/secrets_cli	10		
+cli	hermes_cli/gateway_chat_commands	9		
+cli	hermes_cli/main_agent_cmds	8		
+cli	hermes_cli/main_provider_setup	8		
+cli	hermes_cli/write_approval_commands	7		
+cli	hermes_cli/gateway_cli_commands	6		
+cli	PM-04	5	PM-04	tests/property/test_services_update_user_work.py
+cli	PM-14	5	PM-14	
+cli	hermes_cli/gateway_runtime_cli	5		
+cli	hermes_cli/gateway_setting_commands	5		
+cli	hermes_cli/main_desktop_apparmor	5		
+cli	hermes_cli/main_web_build	5		
+cli	hermes_cli/subcommands/computer_use_screen	5		
+cli	hermes_cli/subcommands/cron	5		
+cli	hermes_cli/subcommands/webhook	5		
+cli	PM-01	4	PM-01	tests/property/test_pm_lease.py
+cli	PM-02	4	PM-02	tests/property/test_pm_crash.py
+cli	hermes_cli/fallback_cmd	4		
+cli	hermes_cli/slack_cli	4		
+cli	hermes_cli/subcommands/backup	4		
+cli	hermes_cli/subcommands/config	4		
+cli	hermes_cli/subcommands/usage	4		
+cli	C10	3	C10	
+cli	hermes_cli/blueprint_cmd	3		
+cli	hermes_cli/main_container	3		
+cli	hermes_cli/moa_cmd	3		
+cli	hermes_cli/portal_cli	3		
+cli	hermes_cli/subcommands/approvals	3		
+cli	hermes_cli/subcommands/computer_use	3		
+cli	hermes_cli/subcommands/debug	3		
+cli	hermes_cli/subcommands/import_cmd	3		
+cli	hermes_cli/subcommands/sessions	3		
+cli	hermes_cli/worktree_cmd	3		
+cli	ENV-ROUNDTRIP	2	ENV-ROUNDTRIP	tests/property/test_core_config_env.py tests/property/test_services_setup_secrets.py
+cli	PM-05	2	PM-05	tests/property/test_pm_ledger.py tests/property/test_pm_ledger.py::test_an_owed_entry_outlives_the_update_and_every_timeout
+cli	PM-13	2	PM-13	tests/property/test_pm_extras.py
+cli	PP-06	2	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+cli	SECRET-ROUTING	2	SECRET-ROUTING	tests/property/test_core_config_store.py tests/property/test_core_types.py tests/property/test_services_setup_secrets.py
+cli	UNS-5	2	UNS-5	
+cli	hermes_cli/clipboard_cmd	2		
+cli	hermes_cli/connectors_cmd	2		
+cli	hermes_cli/proxy_cli	2		
+cli	hermes_cli/skin_cmd	2		
+cli	hermes_cli/subcommands/mcp	2		
+cli	hermes_cli/subcommands/update	2		
+cli	C03	1	C03	
+cli	C06	1	C06	
+cli	C11	1	C11	
+cli	C12	1	C12	tests/property/test_cli_profile_identity.py tests/property/test_cli_sessions_export.py
+cli	C13	1	C13	
+cli	C16	1	C16	
+cli	CFG-LOST-UPDATE	1	CFG-LOST-UPDATE	tests/property/test_core_config_store.py tests/property/test_core_config_yaml.py::test_a_save_applies_only_its_own_changes
+cli	CFG-MIGRATION	1	CFG-MIGRATION	tests/property/test_core_config_migrations.py
+cli	CRON-1	1	CRON-1	tests/property/test_core_clock.py tests/property/test_cron_schedule.py tests/property/test_cron_schedule.py::test_cron_next_is_the_first_wall_time_resolved_once_after_the_instant tests/property/test_cron_schedule.py::test_a_daily_job_fires_once_per_local_date_at_its_wall_time
+cli	HON-2	1	HON-2	
+cli	PID-1	1	PID-1	
+cli	PM-06	1	PM-06	
+cli	PM-09	1	PM-09	tests/property/test_pm_version.py
+cli	PM-12	1	PM-12	tests/property/test_pm_abi.py
+cli	PP-01	1	PP-01	tests/property/test_core_home.py
+cli	PP-05	1	PP-05	tests/property/test_cli_profiles.py tests/property/test_core_home.py
+cli	PP-09	1	PP-09	tests/property/test_core_paths.py
+cli	PP-12	1	PP-12	
+cli	PP-14	1	PP-14	tests/property/test_core_paths.py
+cli	PROVIDER-ALIAS	1	PROVIDER-ALIAS	tests/property/test_core_endpoint.py tests/property/test_model_fallback.py
+cli	TS17	1	TS17	tests/property/test_tools_skill_manage.py
+cli	UNS-3	1	UNS-3	tests/property/test_core_text.py
+cli	UNS-4	1	UNS-4	tests/property/test_core_scalars.py
+cli	hermes_cli/cron_recipe_cmd	1		
+cli	hermes_cli/main_resume_args	1		
+cli	hermes_cli/subcommands/dashboard	1		
+cli	hermes_cli/subcommands/gui	1		
+cli	hermes_cli/subcommands/hooks	1		
+cli	hermes_cli/subcommands/login	1		
+cli	hermes_cli/subcommands/logs	1		
+cli	hermes_cli/subcommands/memory	1		
+cli	hermes_cli/subcommands/migrate	1		
+cli	hermes_cli/subcommands/pairing	1		
+cli	hermes_cli/subcommands/plugins	1		
+cli	hermes_cli/subcommands/profile	1		
+cli	hermes_cli/subcommands/skills	1		
+cli	hermes_cli/subcommands/tools	1		
+cli	hermes_cli/subcommands/vault	1		
+cli	hermes_cli/suggestions_cmd	1		
+cli-flags	hermes_cli/main	681		
+cli-flags	hermes_cli/main_desktop	53		
+cli-flags	hermes_cli/main_dashboard	38		
+cli-flags	PP-04	23	PP-04	tests/property/test_cli_argv.py tests/property/test_cli_argv.py::test_profile_placement_never_changes_the_profile tests/property/test_cli_argv.py::test_every_spelling_gate_decides_alike tests/property/test_cli_argv.py::test_profile_after_double_dash_or_mcp_args_is_not_hermes tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+cli-flags	hermes_cli/main_tui_launch	19		
+cli-flags	hermes_cli/subcommands/gateway	15		
+cli-flags	hermes_cli/main_install_repair	14		
+cli-flags	hermes_cli/main_platform_setup	14		
+cli-flags	hermes_cli/subcommands/sessions	14		
+cli-flags	hermes_cli/subcommands/peer	13		
+cli-flags	hermes_cli/main_agent_cmds	9		
+cli-flags	hermes_cli/main_provider_setup	8		
+cli-flags	hermes_cli/subcommands/profile	7		
+cli-flags	hermes_cli/subcommands/plugins	6		
+cli-flags	PM-14	5	PM-14	
+cli-flags	hermes_cli/main_desktop_apparmor	5		
+cli-flags	hermes_cli/main_web_build	5		
+cli-flags	hermes_cli/subcommands/computer_use_screen	5		
+cli-flags	hermes_cli/subcommands/cron	5		
+cli-flags	hermes_cli/subcommands/webhook	5		
+cli-flags	hermes_cli/subcommands/backup	4		
+cli-flags	hermes_cli/subcommands/config	4		
+cli-flags	hermes_cli/subcommands/usage	4		
+cli-flags	hermes_cli/main_container	3		
+cli-flags	hermes_cli/subcommands/approvals	3		
+cli-flags	hermes_cli/subcommands/computer_use	3		
+cli-flags	hermes_cli/subcommands/debug	3		
+cli-flags	hermes_cli/subcommands/import_cmd	3		
+cli-flags	C10	2	C10	
+cli-flags	PM-02	2	PM-02	tests/property/test_pm_crash.py
+cli-flags	PM-13	2	PM-13	tests/property/test_pm_extras.py
+cli-flags	SECRET-ROUTING	2	SECRET-ROUTING	tests/property/test_core_config_store.py tests/property/test_core_types.py tests/property/test_services_setup_secrets.py
+cli-flags	hermes_cli/subcommands/mcp	2		
+cli-flags	hermes_cli/subcommands/migrate	2		
+cli-flags	hermes_cli/subcommands/update	2		
+cli-flags	C11	1	C11	
+cli-flags	C13	1	C13	
+cli-flags	C16	1	C16	
+cli-flags	CFG-LOST-UPDATE	1	CFG-LOST-UPDATE	tests/property/test_core_config_store.py tests/property/test_core_config_yaml.py::test_a_save_applies_only_its_own_changes
+cli-flags	CFG-MIGRATION	1	CFG-MIGRATION	tests/property/test_core_config_migrations.py
+cli-flags	CRON-1	1	CRON-1	tests/property/test_core_clock.py tests/property/test_cron_schedule.py tests/property/test_cron_schedule.py::test_cron_next_is_the_first_wall_time_resolved_once_after_the_instant tests/property/test_cron_schedule.py::test_a_daily_job_fires_once_per_local_date_at_its_wall_time
+cli-flags	ENV-ROUNDTRIP	1	ENV-ROUNDTRIP	tests/property/test_core_config_env.py tests/property/test_services_setup_secrets.py
+cli-flags	PID-1	1	PID-1	
+cli-flags	PM-05	1	PM-05	tests/property/test_pm_ledger.py tests/property/test_pm_ledger.py::test_an_owed_entry_outlives_the_update_and_every_timeout
+cli-flags	PM-12	1	PM-12	tests/property/test_pm_abi.py
+cli-flags	PP-01	1	PP-01	tests/property/test_core_home.py
+cli-flags	PP-06	1	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+cli-flags	PP-09	1	PP-09	tests/property/test_core_paths.py
+cli-flags	PP-12	1	PP-12	
+cli-flags	PP-14	1	PP-14	tests/property/test_core_paths.py
+cli-flags	TS17	1	TS17	tests/property/test_tools_skill_manage.py
+cli-flags	UNS-3	1	UNS-3	tests/property/test_core_text.py
+cli-flags	UNS-4	1	UNS-4	tests/property/test_core_scalars.py
+cli-flags	UNS-5	1	UNS-5	
+cli-flags	hermes_cli/main_resume_args	1		
+cli-flags	hermes_cli/subcommands/connectors	1		
+cli-flags	hermes_cli/subcommands/dashboard	1		
+cli-flags	hermes_cli/subcommands/gui	1		
+cli-flags	hermes_cli/subcommands/hooks	1		
+cli-flags	hermes_cli/subcommands/login	1		
+cli-flags	hermes_cli/subcommands/logs	1		
+cli-flags	hermes_cli/subcommands/memory	1		
+cli-flags	hermes_cli/subcommands/pairing	1		
+cli-flags	hermes_cli/subcommands/skills	1		
+cli-flags	hermes_cli/subcommands/tools	1		
+cli-flags	hermes_cli/subcommands/vault	1		
+config	hermes_cli/config	429		
+config	hermes_cli/config_defaults	156		
+config	cli-config.yaml	134		
+config	gateway/config	124		
+config	CFG-MIGRATION	39	CFG-MIGRATION	tests/property/test_core_config_migrations.py
+config	gateway/config_loader	33		
+config	hermes_cli/config_backend	14		
+config	CFG-SCALAR-COERCION	11	CFG-SCALAR-COERCION	tests/property/test_core_config_schema.py tests/property/test_core_config_yaml.py
+config	CFG-BLANK-READ-CLOBBER	10	CFG-BLANK-READ-CLOBBER	tests/property/test_core_config_store.py
+config	hermes_cli/config_effective	10		
+config	hermes_cli/config_route_guard	10		
+config	hermes_cli/config_secret_refs	9		
+config	SECRET-ROUTING	8	SECRET-ROUTING	tests/property/test_core_config_store.py tests/property/test_core_types.py tests/property/test_services_setup_secrets.py
+config	hermes_cli/config_providers	8		
+config	ENV-ROUNDTRIP	7	ENV-ROUNDTRIP	tests/property/test_core_config_env.py tests/property/test_services_setup_secrets.py
+config	gateway/config_env	7		
+config	CFG-LOST-UPDATE	6	CFG-LOST-UPDATE	tests/property/test_core_config_store.py tests/property/test_core_config_yaml.py::test_a_save_applies_only_its_own_changes
+config	hermes_cli/config_backups	6		
+config	hermes_cli/config_runtime_keys	6		
+config	CFG-NOOP-SAVE	5	CFG-NOOP-SAVE	tests/property/test_core_config_yaml.py tests/property/test_model_auth_bytes.py
+config	PROFILE-SCOPE-ENV	5	PROFILE-SCOPE-ENV	
+config	ROUTE-SWITCH-STALE	5	ROUTE-SWITCH-STALE	tests/property/test_model_fallback.py tests/property/test_services_setup_route_switch.py
+config	hermes_cli/config_credential_values	5		
+config	hermes_cli/config_migrations_browser	5		
+config	hermes_cli/config_read_errors	3		
+config	PP-03	2	PP-03	tests/property/test_cli_profiles.py tests/property/test_core_profiles.py tests/property/test_core_profiles.py::test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back
+config	hermes_cli/config_env_routing	2		
+config	hermes_cli/config_home	2		
+config	hermes_cli/config_provider_env	2		
+config	hermes_cli/config_version_stamp	2		
+config	AC3	1	AC3	tests/property/test_agent_cache_prefix.py tests/property/test_agent_cache_prefix.py::test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes tests/property/test_agent_image_replay.py tests/property/test_agent_review.py tests/property/test_agent_review.py::test_fork_extends_the_parents_next_request
+config	C10	1	C10	
+config	CRED-ENDPOINT-BINDING	1	CRED-ENDPOINT-BINDING	tests/property/test_model_credential_binding.py
+config	GD-10	1	GD-10	tests/property/test_gateway_session.py
+config	GD-16	1	GD-16	tests/property/test_gateway_session.py
+config	KB-6	1	KB-6	tests/property/test_core_scalars.py
+config	PM-03	1	PM-03	tests/property/test_pm_crash.py tests/property/test_pm_crash.py::test_gc_keeps_a_superseded_generation_while_a_process_runs_from_it
+config	PP-06	1	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+config	PROVIDER-ALIAS	1	PROVIDER-ALIAS	tests/property/test_core_endpoint.py tests/property/test_model_fallback.py
+config	TS04	1	TS04	tests/property/test_agent_checkpoints.py tests/property/test_core_fs.py tests/property/test_core_tools_memory.py tests/property/test_cron_tool_store.py tests/property/test_cron_tool_store.py::test_ts04_writes_keep_foreign_entries_and_refuse_an_unreadable_file tests/property/test_tools_approval_gate.py
+config	TS16	1	TS16	tests/property/test_plugins_lifecycle.py tests/property/test_plugins_manifest.py
+config	hermes_cli/config_check_diagnostics	1		
+config	hermes_cli/config_defaults_env	1		
+config	hermes_cli/config_model_section	1		
+config	hermes_cli/config_root	1		
+config	hermes_cli/config_show	1		
+config	hermes_cli/config_worker_save	1		
+cron	cron/scheduler	371		
+cron	cron/jobs	135		
+cron	cron/scheduler_delivery	69		
+cron	tools/cronjob_tools	53		
+cron	cron/lifecycle_guard	45		
+cron	CRON-14	27	CRON-14	
+cron	cron/scheduler_preflight	27		
+cron	cron/executions	23		
+cron	cron/scheduler_script	22		
+cron	gateway/session_cron	18		
+cron	CRON-12	15	CRON-12	tests/property/test_tools_approval_detect.py tests/property/test_tools_approval_detect.py::test_cron12_gateway_lifecycle_stays_flagged tests/property/test_tools_approval_detect.py::test_cron12_prose_about_the_gateway_is_never_refused
+cron	cron/AGENTS	15		
+cron	cron/scheduler_failure_copy	14		
+cron	CRON-8	13	CRON-8	tests/property/test_cron_occurrence.py tests/property/test_cron_occurrence.py::test_a_reclaimed_holder_never_starts
+cron	CRON-4	12	CRON-4	tests/property/test_cron_tool_store.py tests/property/test_cron_tool_store.py::test_cron4_one_malformed_record_never_blocks_the_others
+cron	CRON-5	11	CRON-5	tests/property/test_cron_occurrence.py tests/property/test_cron_occurrence.py::test_two_processes_planning_one_occurrence_run_it_once
+cron	cron/scheduler_authority	11		
+cron	cron/scheduler_provider	11		
+cron	CRON-11	10	CRON-11	tests/property/test_cron_deliver.py tests/property/test_cron_deliver.py::test_a_report_with_a_marker_line_is_delivered
+cron	CRON-3	10	CRON-3	tests/property/test_core_scalars.py tests/property/test_cron_schedule.py tests/property/test_cron_schedule.py::test_an_interval_is_a_fixed_lattice_strictly_after tests/property/test_cron_schedule.py::test_an_accepted_schedule_always_has_a_next_run_and_round_trips tests/property/test_cron_tool_time.py tests/property/test_cron_tool_time.py::test_cron3_an_accepted_schedule_runs_strictly_after_its_base
+cron	cron/bot_chat_delivery	10		
+cron	CRON-10	9	CRON-10	tests/property/test_cron_occurrence.py tests/property/test_cron_tool_state.py tests/property/test_cron_tool_state.py::test_cron9_cron10_pause_is_authoritative_and_only_runs_spend_slots
+cron	CRON-6	9	CRON-6	tests/property/test_cron_occurrence.py
+cron	CRON-13	8	CRON-13	tests/property/test_cron_tool_scan.py tests/property/test_cron_tool_scan.py::test_cron13_a_directive_is_refused_however_spelled
+cron	CRON-15	8	CRON-15	tests/property/test_core_clock.py
+cron	CRON-7	8	CRON-7	
+cron	CRON-9	8	CRON-9	tests/property/test_cron_occurrence.py tests/property/test_cron_tool_state.py tests/property/test_cron_tool_state.py::test_cron9_cron10_pause_is_authoritative_and_only_runs_spend_slots
+cron	cron/delivery_outcome	8		
+cron	cron/scheduler_prompt	7		
+cron	CRON-1	6	CRON-1	tests/property/test_core_clock.py tests/property/test_cron_schedule.py tests/property/test_cron_schedule.py::test_cron_next_is_the_first_wall_time_resolved_once_after_the_instant tests/property/test_cron_schedule.py::test_a_daily_job_fires_once_per_local_date_at_its_wall_time
+cron	cron/bot_chat_legacy	6		
+cron	cron/cancellation	6		
+cron	CRON-2	5	CRON-2	tests/property/test_core_clock.py tests/property/test_cron_schedule.py tests/property/test_cron_schedule.py::test_an_offset_less_timestamp_means_one_instant_on_every_path tests/property/test_cron_tool_time.py tests/property/test_cron_tool_time.py::test_cron2_an_offset_less_timestamp_is_one_instant tests/property/test_cron_tool_time.py::test_cron2_a_hand_written_next_run_is_read_in_the_profile_zone
+cron	cron/__init__	5		
+cron	cron/inbox	5		
+cron	cron/incidents	5		
+cron	cron/plugin_api	5		
+cron	cron/store_health	5		
+cron	gateway/cron_store_notices	5		
+cron	cron/job_definition	4		
+cron	cron/jobs_model_pin	4		
+cron	cron/scheduler_delivery_room	4		
+cron	cron/job_args	3		
+cron	cron/scheduler_ownership	3		
+cron	cron/blueprint_catalog	2		
+cron	cron/constants	2		
+cron	cron/dispatch_hold	2		
+cron	cron/env_settings	2		
+cron	cron/monitor	2		
+cron	cron/occurrences	2		
+cron	cron/quota_hold	2		
+cron	cron/scheduler_delivery_unloaded	2		
+cron	cron/scheduler_tick	2		
+cron	cron/scheduler_worker_env	2		
+cron	cron/unreachable_retry	2		
+cron	gateway/cron_fire	2		
+cron	gateway/session_cron_commands	2		
+cron	C16	1	C16	
+cron	C18	1	C18	tests/property/test_core_fs.py
+cron	PID-1	1	PID-1	
+cron	PM-12	1	PM-12	tests/property/test_pm_abi.py
+cron	PP-11	1	PP-11	tests/property/test_core_paths.py
+cron	PP-13	1	PP-13	tests/property/test_cli_profile_clone.py tests/property/test_core_fs.py tests/property/test_services_backup_restore.py
+cron	TIME-1	1	TIME-1	
+cron	TS09	1	TS09	tests/property/test_tools_toolsets_algebra.py
+cron	URL-IDENTITY	1	URL-IDENTITY	tests/property/test_core_endpoint.py
+cron	cron/execution_identity	1		
+cron	cron/notepad	1		
+cron	cron/recipe_catalog	1		
+cron	cron/scheduler_delivery_standalone	1		
+cron	cron/scheduler_gateway_gate	1		
+cron	cron/scheduler_thread	1		
+cron	cron/scheduler_turn_verdict	1		
+cron	cron/scheduler_worktree_maintenance	1		
+cron	gateway/platforms/api_server_cron_jobs	1		
+desktop	apps/desktop/src/app/chat	1072		
+desktop	apps/desktop/src/app/session	608		
+desktop	apps/desktop/electron/main	520		
+desktop	apps/desktop/src/plugins/hermes-bots	470		
+desktop	apps/desktop/src/components/assistant-ui	352		
+desktop	apps/desktop/src/app/settings	283		
+desktop	apps/desktop/src/app/contrib	253		
+desktop	apps/shared/src/gateway-contract.generated	128		
+desktop	apps/desktop/src/app/capabilities	114		
+desktop	apps/desktop/src/app/gateway	106		
+desktop	apps/desktop/DESIGN	104		
+desktop	apps/desktop/src/app/shell	104		
+desktop	apps/desktop/src/app/redesign	91		
+desktop	apps/desktop/src/components/pane-shell	78		
+desktop	apps/desktop/src/app/right-sidebar	71		
+desktop	apps/desktop/package	66		
+desktop	apps/desktop/src/app/agent-settings	61		
+desktop	apps/desktop/src/api/canonical-protocol	57		
+desktop	apps/desktop/src/lib/chat-messages	54		
+desktop	apps/desktop/src/components/ui	45		
+desktop	apps/desktop/src/store/gateway	44		
+desktop	apps/desktop/src/api/client	43		
+desktop	hermes_cli/main_desktop	43		
+desktop	apps/desktop/electron/connection-config	41		
+desktop	apps/desktop/src/styles	38		
+desktop	apps/desktop/src/components/chat	35		
+desktop	apps/desktop/electron/local-gateway	34		
+desktop	apps/desktop/electron/connection-registry	33		
+desktop	apps/desktop/src/app/hooks	30		
+desktop	apps/desktop/electron/remote-lifecycle	28		
+desktop	apps/desktop/src/app/command-palette	27		
+desktop	apps/desktop/src/app/artifacts	26		
+desktop	apps/desktop/src/plugins/kanban	26		
+desktop	apps/desktop/src/sdk/index	26		
+desktop	apps/desktop/electron/desktop-plugin-install	25		
+desktop	apps/desktop/src/api/sessions	25		
+desktop	apps/desktop/src/components/onboarding	25		
+desktop	apps/desktop/src/store/session-states	25		
+desktop	apps/desktop/src/app/messaging	24		
+desktop	apps/desktop/src/app/discovery	23		
+desktop	apps/desktop/src/app/cron	22		
+desktop	apps/desktop/src/store/portal-projects-sync	21		
+desktop	apps/desktop/src/app/hud	20		
+desktop	apps/desktop/src/app/updates-overlay	20		
+desktop	apps/desktop/src/lib/keybinds	20		
+desktop	apps/desktop/src/lib/markdown-preprocess	20		
+desktop	apps/desktop/electron/mac-applications-guard	19		
+desktop	apps/desktop/scripts/stage-native-deps	19		
+desktop	apps/desktop/src/i18n/ar	19		
+desktop	apps/desktop/src/store/connections	19		
+desktop	apps/desktop/src/store/updates	19		
+desktop	apps/desktop/BUILDING	18		
+desktop	apps/desktop/src/app/context-menu	16		
+desktop	apps/desktop/src/store/projects	16		
+desktop	apps/shared/src/json-rpc-gateway	16		
+desktop	apps/desktop/electron/ssh-connection	15		
+desktop	apps/desktop/src/api/config	15		
+desktop	apps/desktop/src/hermes	15		
+desktop	apps/desktop/src/store/profile	15		
+desktop	apps/desktop/src/themes/backend-sync	15		
+desktop	apps/desktop/electron/bootstrap-runner	14		
+desktop	apps/desktop/electron/hardening	14		
+desktop	apps/desktop/electron/windows-remote-lifecycle	14		
+desktop	apps/desktop/src/app/desktop-controller	14		
+desktop	apps/desktop/src/i18n/en	14		
+desktop	apps/desktop/src/store/preview	14		
+desktop	apps/desktop/src/store/session	14		
+desktop	apps/desktop/ENGINEERING	13		
+desktop	apps/desktop/electron-builder.config	13		
+desktop	apps/desktop/public/notification-worker	13		
+desktop	apps/desktop/src/store/onboarding	13		
+desktop	apps/desktop/src/components/onboarding-chat	12		
+desktop	apps/desktop/src/lib/browser-ambient-cue	12		
+desktop	apps/desktop/electron/local-gateway-python	11		
+desktop	apps/desktop/src/api/system	11		
+desktop	apps/desktop/src/lib/browser-connection	11		
+desktop	apps/desktop/src/types/hermes	11		
+desktop	apps/desktop/electron/api-transport	10		
+desktop	apps/desktop/electron/appimage-payload	10		
+desktop	apps/desktop/electron/backend-env	10		
+desktop	apps/desktop/electron/backend-probes	10		
+desktop	apps/desktop/electron/desktop-plugins-root	10		
+desktop	apps/desktop/electron/desktop-profile	10		
+desktop	apps/desktop/electron/git-review-ops	10		
+desktop	apps/desktop/electron/remote-liveness	10		
+desktop	apps/desktop/src/app/overlays	10		
+desktop	apps/desktop/src/app/profiles	10		
+desktop	apps/desktop/src/components/boot-failure-overlay	10		
+desktop	apps/desktop/src/global.d	10		
+desktop	apps/desktop/src/lib/browser-client-logs	10		
+desktop	T1	9	T1	
+desktop	T19	9	T19	
+desktop	T4	9	T4	
+desktop	T7	9	T7	
+desktop	apps/desktop/electron/backend-health	9		
+desktop	apps/desktop/electron/entry	9		
+desktop	apps/desktop/electron/git-repo-programs	9		
+desktop	apps/desktop/electron/git-worktree-ops	9		
+desktop	apps/desktop/electron/profile-session-routing	9		
+desktop	apps/desktop/scripts/perf/lib	9		
+desktop	apps/desktop/src/app/agents	9		
+desktop	apps/desktop/src/app/command-center	9		
+desktop	apps/desktop/src/app/skills	9		
+desktop	apps/desktop/src/app/starmap	9		
+desktop	apps/desktop/src/components/model-visibility-dialog	9		
+desktop	apps/desktop/src/contrib/runtime-loader	9		
+desktop	apps/desktop/src/lib/browser-desktop-bridge	9		
+desktop	apps/desktop/src/store/composer-status	9		
+desktop	apps/desktop/src/themes/context	9		
+desktop	T12	8	T12	tests/property/test_cli_repl_prompt_lifecycle.py tests/property/test_rpc_prompts.py
+desktop	T18	8	T18	tests/property/test_core_fs.py
+desktop	T21	8	T21	
+desktop	apps/desktop/electron/backend-start-failure	8		
+desktop	apps/desktop/electron/update-marker-gate	8		
+desktop	apps/desktop/electron/updater-process	8		
+desktop	apps/desktop/scripts/after-pack	8		
+desktop	apps/desktop/src/i18n/ar_assistant	8		
+desktop	apps/desktop/src/lib/desktop-slash-commands	8		
+desktop	apps/desktop/src/lib/local-preview	8		
+desktop	apps/desktop/src/lib/mcp-dashboard-oauth	8		
+desktop	apps/desktop/src/store/onboarding-run	8		
+desktop	T3	7	T3	tests/property/test_rpc_reconnect_points.py
+desktop	apps/desktop/electron/backend-ready	7		
+desktop	apps/desktop/electron/bundle-skew	7		
+desktop	apps/desktop/electron/cloud-gateway-machines	7		
+desktop	apps/desktop/electron/connection-apply	7		
+desktop	apps/desktop/electron/handoff-result	7		
+desktop	apps/desktop/electron/linux-sandbox-relaunch	7		
+desktop	apps/desktop/electron/managed-ssh-update	7		
+desktop	apps/desktop/electron/media-protocol	7		
+desktop	apps/desktop/electron/terminal-ipc	7		
+desktop	apps/desktop/electron/updater/checkout-source	7		
+desktop	apps/desktop/electron/wsl-path-bridge	7		
+desktop	apps/desktop/src/api/webapp-access	7		
+desktop	apps/desktop/src/app/routines	7		
+desktop	apps/desktop/src/lib/inflight-turn-journal	7		
+desktop	apps/desktop/src/lib/media	7		
+desktop	apps/desktop/src/store/portal-project-delta	7		
+desktop	apps/desktop/src/store/portal-projects-carried	7		
+desktop	apps/desktop/src/store/session-delta-patch	7		
+desktop	apps/shared/src/json-rpc-channel	7		
+desktop	T10	6	T10	tests/property/test_rpc_turn_claim.py
+desktop	T11	6	T11	
+desktop	T13	6	T13	
+desktop	T17	6	T17	tests/property/test_rpc_contract.py
+desktop	T2	6	T2	tests/property/test_rpc_live_state.py
+desktop	T8	6	T8	tests/property/test_rpc_reconnect_points.py
+desktop	apps/desktop/electron/app-relaunch	6		
+desktop	apps/desktop/electron/backend-child	6		
+desktop	apps/desktop/electron/backend-claim	6		
+desktop	apps/desktop/electron/desktop-uninstall	6		
+desktop	apps/desktop/electron/host-backend-attach	6		
+desktop	apps/desktop/electron/preload	6		
+desktop	apps/desktop/electron/updater/checkout	6		
+desktop	apps/desktop/scripts/notarize	6		
+desktop	apps/desktop/src/api/messaging	6		
+desktop	apps/desktop/src/app/inbox	6		
+desktop	apps/desktop/src/app/master-detail	6		
+desktop	apps/desktop/src/app/update-error-report	6		
+desktop	apps/desktop/src/components/find-bar	6		
+desktop	apps/desktop/src/components/notifications	6		
+desktop	apps/desktop/src/components/pet	6		
+desktop	apps/desktop/src/i18n/context	6		
+desktop	apps/desktop/src/i18n/de	6		
+desktop	apps/desktop/src/i18n/redesign	6		
+desktop	apps/desktop/src/lib/browser-uploads	6		
+desktop	apps/desktop/src/lib/connection-scoped	6		
+desktop	apps/desktop/src/lib/find-in-page-scope	6		
+desktop	apps/desktop/src/lib/ui-preferences	6		
+desktop	apps/desktop/src/lib/voice-client-direct	6		
+desktop	apps/desktop/src/store/agent-plugins	6		
+desktop	apps/desktop/src/store/backend-update-wait	6		
+desktop	apps/desktop/src/store/composer-queue	6		
+desktop	apps/desktop/src/store/pending-submissions	6		
+desktop	apps/desktop/src/store/session-pin-sync	6		
+desktop	T14	5	T14	
+desktop	T5	5	T5	tests/property/test_rpc_event_order.py
+desktop	T6	5	T6	
+desktop	apps/desktop/electron/backend-resolution	5		
+desktop	apps/desktop/electron/connection-registry-remove	5		
+desktop	apps/desktop/electron/desktop-installation	5		
+desktop	apps/desktop/electron/fs-ipc	5		
+desktop	apps/desktop/electron/gateway-connections-store	5		
+desktop	apps/desktop/electron/gateway-file-download	5		
+desktop	apps/desktop/electron/github-api-auth	5		
+desktop	apps/desktop/electron/link-title-window	5		
+desktop	apps/desktop/electron/linux-gpu-fallback	5		
+desktop	apps/desktop/electron/notification-ipc	5		
+desktop	apps/desktop/electron/updater/appimage-client	5		
+desktop	apps/desktop/electron/window-below	5		
+desktop	apps/desktop/scripts/assert-dist-built	5		
+desktop	apps/desktop/scripts/audit-bundle-arch	5		
+desktop	apps/desktop/scripts/batch-sign-binaries	5		
+desktop	apps/desktop/src/app/open-session	5		
+desktop	apps/desktop/src/app/routes	5		
+desktop	apps/desktop/src/components/error-boundary	5		
+desktop	apps/desktop/src/lib/plugin-catalog	5		
+desktop	apps/desktop/src/store/gateway-persistence	5		
+desktop	apps/desktop/src/store/gateway-switch	5		
+desktop	apps/desktop/src/store/mcp-health	5		
+desktop	apps/desktop/src/store/session-focus	5		
+desktop	apps/desktop/vite.config	5		
+desktop	hermes_cli/desktop_update_verify	5		
+desktop	hermes_cli/main_desktop_apparmor	5		
+desktop	PP-09	4	PP-09	tests/property/test_core_paths.py
+desktop	apps/desktop/AGENTS	4		
+desktop	apps/desktop/README	4		
+desktop	apps/desktop/docs/canonical-groups	4		
+desktop	apps/desktop/electron/app-installer-file	4		
+desktop	apps/desktop/electron/backend-command	4		
+desktop	apps/desktop/electron/backend-discovery	4		
+desktop	apps/desktop/electron/default-plugins-preflight	4		
+desktop	apps/desktop/electron/desktop-remote-route	4		
+desktop	apps/desktop/electron/external-terminal	4		
+desktop	apps/desktop/electron/find-in-page	4		
+desktop	apps/desktop/electron/fixtures/source-backend	4		
+desktop	apps/desktop/electron/git-repo-scan	4		
+desktop	apps/desktop/electron/guest-onboarding	4		
+desktop	apps/desktop/electron/renderer-log	4		
+desktop	apps/desktop/electron/ui-preferences	4		
+desktop	apps/desktop/electron/update-marker	4		
+desktop	apps/desktop/electron/zoom	4		
+desktop	apps/desktop/playwright.config	4		
+desktop	apps/desktop/scripts/before-pack	4		
+desktop	apps/desktop/scripts/build-command-screenshot-monitor	4		
+desktop	apps/desktop/src/api/plugins	4		
+desktop	apps/desktop/src/components/desktop-install-overlay	4		
+desktop	apps/desktop/src/components/update-status	4		
+desktop	apps/desktop/src/i18n/ar_boot	4		
+desktop	apps/desktop/src/i18n/ar_chat	4		
+desktop	apps/desktop/src/lib/browser-plugin-ws	4		
+desktop	apps/desktop/src/lib/browser-session-merge	4		
+desktop	apps/desktop/src/lib/browser-transport	4		
+desktop	apps/desktop/src/lib/desktop-slash-registry	4		
+desktop	apps/desktop/src/lib/external-link	4		
+desktop	apps/desktop/src/lib/mcp-oauth-host	4		
+desktop	apps/desktop/src/lib/model-status-label	4		
+desktop	apps/desktop/src/lib/speech-text	4		
+desktop	apps/desktop/src/lib/with-timeout	4		
+desktop	apps/desktop/src/store/clarify	4		
+desktop	apps/desktop/src/store/display-toggles	4		
+desktop	apps/desktop/src/store/gateway-socket-entry	4		
+desktop	apps/desktop/src/store/portal-projects	4		
+desktop	apps/desktop/src/store/portal-projects-import	4		
+desktop	apps/desktop/src/store/portal-projects-local	4		
+desktop	apps/desktop/src/store/prompts	4		
+desktop	apps/desktop/src/store/session-unread	4		
+desktop	apps/desktop/src/store/suggestion-providers	4		
+desktop	apps/desktop/vitest.config	4		
+desktop	hermes_cli/desktop_build_lock	4		
+desktop	hermes_cli/desktop_plugin_halves	4		
+desktop	apps/desktop/assets/appx/Square150x150Logo-dark	3		
+desktop	apps/desktop/assets/icon	3		
+desktop	apps/desktop/electron/api-expected-404	3		
+desktop	apps/desktop/electron/app-icon	3		
+desktop	apps/desktop/electron/atomic-text-write	3		
+desktop	apps/desktop/electron/backend-connection-state	3		
+desktop	apps/desktop/electron/backend-exit-recovery	3		
+desktop	apps/desktop/electron/backend-release-gate	3		
+desktop	apps/desktop/electron/bootstrap-platform	3		
+desktop	apps/desktop/electron/cloud-agent-auth	3		
+desktop	apps/desktop/electron/cloud-auth-errors	3		
+desktop	apps/desktop/electron/dashboard-token	3		
+desktop	apps/desktop/electron/deep-link-protocol	3		
+desktop	apps/desktop/electron/external-open	3		
+desktop	apps/desktop/electron/gateway-download-transport	3		
+desktop	apps/desktop/electron/get-windows.d	3		
+desktop	apps/desktop/electron/git-binary-candidates	3		
+desktop	apps/desktop/electron/hud-hyprland	3		
+desktop	apps/desktop/electron/link-metadata	3		
+desktop	apps/desktop/electron/linux-nvidia-egl-fallback	3		
+desktop	apps/desktop/electron/local-filesystem-path	3		
+desktop	apps/desktop/electron/minimize-to-tray	3		
+desktop	apps/desktop/electron/native-token-store	3		
+desktop	apps/desktop/electron/profile-migration	3		
+desktop	apps/desktop/electron/remote-ws-headers	3		
+desktop	apps/desktop/electron/shell-path	3		
+desktop	apps/desktop/electron/source-migration-guard	3		
+desktop	apps/desktop/electron/ssh-gateway-attach	3		
+desktop	apps/desktop/electron/updater/prestage-controller	3		
+desktop	apps/desktop/electron/user-device/authority	3		
+desktop	apps/desktop/electron/user-device/ipc	3		
+desktop	apps/desktop/electron/vscode-marketplace	3		
+desktop	apps/desktop/scripts/assert-root-install	3		
+desktop	apps/desktop/scripts/before-build	3		
+desktop	apps/desktop/scripts/build-hud-modifier-monitor	3		
+desktop	apps/desktop/scripts/notarize-dmg	3		
+desktop	apps/desktop/scripts/perf/scenarios	3		
+desktop	apps/desktop/scripts/prepare-packaging-tools	3		
+desktop	apps/desktop/scripts/set-exe-identity	3		
+desktop	apps/desktop/src/api/mcp	3		
+desktop	apps/desktop/src/api/models	3		
+desktop	apps/desktop/src/app/backend-update-wait-panel	3		
+desktop	apps/desktop/src/components/model-picker	3		
+desktop	apps/desktop/src/components/prompt-overlays	3		
+desktop	apps/desktop/src/components/version-details	3		
+desktop	apps/desktop/src/contrib/plugin	3		
+desktop	apps/desktop/src/i18n/ar_chrome	3		
+desktop	apps/desktop/src/i18n/ar_command_center	3		
+desktop	apps/desktop/src/i18n/ja	3		
+desktop	apps/desktop/src/lib/browser-notifications	3		
+desktop	apps/desktop/src/lib/browser-terminal	3		
+desktop	apps/desktop/src/lib/browser-viewport	3		
+desktop	apps/desktop/src/lib/browser-window	3		
+desktop	apps/desktop/src/lib/chat-runtime	3		
+desktop	apps/desktop/src/lib/desktop-fs	3		
+desktop	apps/desktop/src/lib/gateway-rpc	3		
+desktop	apps/desktop/src/lib/preview-act	3		
+desktop	apps/desktop/src/lib/runtime-readiness	3		
+desktop	apps/desktop/src/lib/session-signatures	3		
+desktop	apps/desktop/src/lib/stale-transcript-guard	3		
+desktop	apps/desktop/src/lib/storage	3		
+desktop	apps/desktop/src/lib/voice-playback	3		
+desktop	apps/desktop/src/plugins/radio	3		
+desktop	apps/desktop/src/store/cloud-machine-sleep	3		
+desktop	apps/desktop/src/store/coding-status	3		
+desktop	apps/desktop/src/store/composer-draft-stash	3		
+desktop	apps/desktop/src/store/keybinds	3		
+desktop	apps/desktop/src/store/layout	3		
+desktop	apps/desktop/src/store/live-sync	3		
+desktop	apps/desktop/src/store/notifications	3		
+desktop	apps/desktop/src/store/owner-queue-reconcile	3		
+desktop	apps/desktop/src/store/pet	3		
+desktop	apps/desktop/src/store/provider-wait	3		
+desktop	apps/desktop/src/store/session-dot-state	3		
+desktop	apps/desktop/src/store/sidebar-archive	3		
+desktop	apps/desktop/src/store/statusbar-prefs	3		
+desktop	apps/desktop/src/store/subagents	3		
+desktop	apps/desktop/src/store/system-actions	3		
+desktop	apps/desktop/src/store/transcript-tail	3		
+desktop	hermes_cli/desktop_plugin_install	3		
+desktop	hermes_cli/desktop_release_holders	3		
+desktop	SPK-2	2	SPK-2	tests/property/test_tools_tts_spoken.py
+desktop	T20	2	T20	
+desktop	T9	2	T9	tests/property/test_rpc_turn_claim.py
+desktop	apps/desktop/assets/appx/Square150x150Logo	2		
+desktop	apps/desktop/assets/icon.icon/icon	2		
+desktop	apps/desktop/docs/canonical-gateway-protocol	2		
+desktop	apps/desktop/electron/active-ssh-route	2		
+desktop	apps/desktop/electron/app-entry-navigation	2		
+desktop	apps/desktop/electron/appinstaller-checker	2		
+desktop	apps/desktop/electron/backend-api-url	2		
+desktop	apps/desktop/electron/backend-ownership	2		
+desktop	apps/desktop/electron/backend-recycle	2		
+desktop	apps/desktop/electron/bootstrap-repair-guard	2		
+desktop	apps/desktop/electron/chat-onboarding-window	2		
+desktop	apps/desktop/electron/cli-provision	2		
+desktop	apps/desktop/electron/close-stop-kill	2		
+desktop	apps/desktop/electron/cloud-machines-types	2		
+desktop	apps/desktop/electron/command-screenshot	2		
+desktop	apps/desktop/electron/connection-caches	2		
+desktop	apps/desktop/electron/connection-config-apply	2		
+desktop	apps/desktop/electron/crash-forensics	2		
+desktop	apps/desktop/electron/desktop-log-line	2		
+desktop	apps/desktop/electron/embed-host	2		
+desktop	apps/desktop/electron/embed-referer	2		
+desktop	apps/desktop/electron/entitlements.mac	2		
+desktop	apps/desktop/electron/entitlements.mac.inherit	2		
+desktop	apps/desktop/electron/event-dedupe	2		
+desktop	apps/desktop/electron/find-git-bash	2		
+desktop	apps/desktop/electron/fixtures/nvidia-recovery	2		
+desktop	apps/desktop/electron/gateway-file-download-transport	2		
+desktop	apps/desktop/electron/gateway-service	2		
+desktop	apps/desktop/electron/gateway-stop-before-update	2		
+desktop	apps/desktop/electron/gateway-version	2		
+desktop	apps/desktop/electron/gitlock	2		
+desktop	apps/desktop/electron/hermes-process	2		
+desktop	apps/desktop/electron/hud-geometry	2		
+desktop	apps/desktop/electron/hud-windowing	2		
+desktop	apps/desktop/electron/image-context-menu	2		
+desktop	apps/desktop/electron/install-stamp	2		
+desktop	apps/desktop/electron/keep-awake-controller	2		
+desktop	apps/desktop/electron/link-title-curl	2		
+desktop	apps/desktop/electron/link-title-guard	2		
+desktop	apps/desktop/electron/link-title-wall	2		
+desktop	apps/desktop/electron/linux-crash-diagnostics	2		
+desktop	apps/desktop/electron/local-runtime-version	2		
+desktop	apps/desktop/electron/local-skin	2		
+desktop	apps/desktop/electron/mac-clt-git	2		
+desktop	apps/desktop/electron/media-range	2		
+desktop	apps/desktop/electron/native-auth-decisions	2		
+desktop	apps/desktop/electron/no-console-git	2		
+desktop	apps/desktop/electron/notification-registry	2		
+desktop	apps/desktop/electron/oauth-partition	2		
+desktop	apps/desktop/electron/plugin-profile-routes	2		
+desktop	apps/desktop/electron/primary-backend-startup	2		
+desktop	apps/desktop/electron/relaunch-target	2		
+desktop	apps/desktop/electron/remote-update-marker-programs	2		
+desktop	apps/desktop/electron/session-windows	2		
+desktop	apps/desktop/electron/source-backend	2		
+desktop	apps/desktop/electron/ssh-bootstrap-coordinator	2		
+desktop	apps/desktop/electron/update-marker-judge	2		
+desktop	apps/desktop/electron/updater/app-installer	2		
+desktop	apps/desktop/electron/updater/relaunch-waiter	2		
+desktop	apps/desktop/electron/watch-storm-breaker	2		
+desktop	apps/desktop/electron/window-focus-policy	2		
+desktop	apps/desktop/electron/window-growth	2		
+desktop	apps/desktop/electron/window-state	2		
+desktop	apps/desktop/electron/windows-remote-inventory	2		
+desktop	apps/desktop/electron/windows-runtime-command	2		
+desktop	apps/desktop/electron/windows-system-ca	2		
+desktop	apps/desktop/index	2		
+desktop	apps/desktop/scripts/build	2		
+desktop	apps/desktop/scripts/bundle-electron-main	2		
+desktop	apps/desktop/scripts/ensure-rolldown-binding	2		
+desktop	apps/desktop/scripts/fs-open-limit	2		
+desktop	apps/desktop/scripts/macos-sysroot	2		
+desktop	apps/desktop/scripts/run-electron-builder	2		
+desktop	apps/desktop/scripts/stage-msix-update	2		
+desktop	apps/desktop/scripts/update-relaunch-waiter	2		
+desktop	apps/desktop/scripts/write-build-stamp	2		
+desktop	apps/desktop/src/api/file-download	2		
+desktop	apps/desktop/src/api/local-models	2		
+desktop	apps/desktop/src/api/profiles	2		
+desktop	apps/desktop/src/app/library	2		
+desktop	apps/desktop/src/app/page-search-shell	2		
+desktop	apps/desktop/src/app/quick-entry	2		
+desktop	apps/desktop/src/components/boot-failure-reauth	2		
+desktop	apps/desktop/src/components/chat-identity-chip	2		
+desktop	apps/desktop/src/components/confirm-host	2		
+desktop	apps/desktop/src/components/desktop-onboarding-overlay	2		
+desktop	apps/desktop/src/components/gateway-connecting-overlay	2		
+desktop	apps/desktop/src/components/provider-status-chip	2		
+desktop	apps/desktop/src/components/send-diagnostics-dialog	2		
+desktop	apps/desktop/src/components/shared-metrics	2		
+desktop	apps/desktop/src/hooks/use-media-image	2		
+desktop	apps/desktop/src/hooks/use-media-playback-src	2		
+desktop	apps/desktop/src/i18n/ar_update_channel	2		
+desktop	apps/desktop/src/i18n/en_backup_transfer	2		
+desktop	apps/desktop/src/i18n/plugin-i18n	2		
+desktop	apps/desktop/src/i18n/ru	2		
+desktop	apps/desktop/src/i18n/zh-hant	2		
+desktop	apps/desktop/src/lib/agent-transfer	2		
+desktop	apps/desktop/src/lib/boot-failure	2		
+desktop	apps/desktop/src/lib/browser-cloud-open	2		
+desktop	apps/desktop/src/lib/browser-files	2		
+desktop	apps/desktop/src/lib/browser-preview-watch	2		
+desktop	apps/desktop/src/lib/browser-profile	2		
+desktop	apps/desktop/src/lib/browser-saved-connections	2		
+desktop	apps/desktop/src/lib/browser-settings	2		
+desktop	apps/desktop/src/lib/embedded-images	2		
+desktop	apps/desktop/src/lib/error-surface	2		
+desktop	apps/desktop/src/lib/execution-authority.frames	2		
+desktop	apps/desktop/src/lib/generated-images	2		
+desktop	apps/desktop/src/lib/github-pr-links	2		
+desktop	apps/desktop/src/lib/incremental-external-store-runtime	2		
+desktop	apps/desktop/src/lib/mcp-servers	2		
+desktop	apps/desktop/src/lib/model-options	2		
+desktop	apps/desktop/src/lib/persist-store	2		
+desktop	apps/desktop/src/lib/pixel-icon-registry	2		
+desktop	apps/desktop/src/lib/query-client	2		
+desktop	apps/desktop/src/lib/remote-fs-rename	2		
+desktop	apps/desktop/src/lib/selection-copy-colors	2		
+desktop	apps/desktop/src/lib/session-branch-tree	2		
+desktop	apps/desktop/src/plugins/accent	2		
+desktop	apps/desktop/src/store/agent-plugin-restart	2		
+desktop	apps/desktop/src/store/connection-registry-state	2		
+desktop	apps/desktop/src/store/desktop-connection-metrics	2		
+desktop	apps/desktop/src/store/desktop-metrics	2		
+desktop	apps/desktop/src/store/gateway-project-looks	2		
+desktop	apps/desktop/src/store/ia-sticking	2		
+desktop	apps/desktop/src/store/local-runtime-jobs	2		
+desktop	apps/desktop/src/store/local-setup-offer	2		
+desktop	apps/desktop/src/store/native-notifications	2		
+desktop	apps/desktop/src/store/presence	2		
+desktop	apps/desktop/src/store/profile-share	2		
+desktop	apps/desktop/src/store/project-tree-delta	2		
+desktop	apps/desktop/src/store/session-control	2		
+desktop	apps/desktop/src/store/session-worktrees	2		
+desktop	apps/desktop/src/store/settings-scope	2		
+desktop	apps/desktop/src/store/shared-metrics	2		
+desktop	apps/desktop/src/store/sidebar-messaging	2		
+desktop	apps/desktop/src/store/tips	2		
+desktop	apps/desktop/src/store/translucency	2		
+desktop	apps/desktop/src/store/voice-prefs	2		
+desktop	apps/desktop/src/store/wake-word	2		
+desktop	apps/shared/src/color	2		
+desktop	apps/shared/src/gateway-contract.openrpc	2		
+desktop	apps/shared/src/gateway-events	2		
+desktop	apps/shared/src/session-http-mutations	2		
+desktop	apps/shared/src/slash-exec-verdicts	2		
+desktop	AC9	1	AC9	tests/property/test_agent_steer.py
+desktop	CRON-10	1	CRON-10	tests/property/test_cron_occurrence.py tests/property/test_cron_tool_state.py tests/property/test_cron_tool_state.py::test_cron9_cron10_pause_is_authoritative_and_only_runs_spend_slots
+desktop	PM-09	1	PM-09	tests/property/test_pm_version.py
+desktop	PM-15	1	PM-15	tests/property/test_pm_libc_probe.py
+desktop	PP-05	1	PP-05	tests/property/test_cli_profiles.py tests/property/test_core_home.py
+desktop	PP-10	1	PP-10	
+desktop	PP-13	1	PP-13	tests/property/test_cli_profile_clone.py tests/property/test_core_fs.py tests/property/test_services_backup_restore.py
+desktop	PP-14	1	PP-14	tests/property/test_core_paths.py
+desktop	TS11	1	TS11	tests/property/test_core_redact.py tests/property/test_tools_browser_props.py tests/property/test_tools_code.py tests/property/test_tools_exec_redaction.py tests/property/test_tools_web_redact_cut.py
+desktop	UNS-4	1	UNS-4	tests/property/test_core_scalars.py
+desktop	apps/desktop/	1		
+desktop	apps/desktop/assets/icon-dark	1		
+desktop	apps/desktop/assets/icon-mac	1		
+desktop	apps/desktop/assets/icon.icon/Assets	1		
+desktop	apps/desktop/assets/msix-manifest	1		
+desktop	apps/desktop/assets/nous-dmg-2b	1		
+desktop	apps/desktop/electron/active-runtime-state	1		
+desktop	apps/desktop/electron/app-updater	1		
+desktop	apps/desktop/electron/app-version	1		
+desktop	apps/desktop/electron/application-menu-startup	1		
+desktop	apps/desktop/electron/backend-descriptor-cache	1		
+desktop	apps/desktop/electron/backend-dial-claim	1		
+desktop	apps/desktop/electron/backend-stale-exit-recovery	1		
+desktop	apps/desktop/electron/bootstrap-failure-copy	1		
+desktop	apps/desktop/electron/bundle-process-handoff	1		
+desktop	apps/desktop/electron/bundle-swap	1		
+desktop	apps/desktop/electron/challenge-window	1		
+desktop	apps/desktop/electron/clipboard-image	1		
+desktop	apps/desktop/electron/cloud-boot-cascade	1		
+desktop	apps/desktop/electron/cloud-machine-api	1		
+desktop	apps/desktop/electron/cloud-machines-ipc	1		
+desktop	apps/desktop/electron/cloud-session-recovery	1		
+desktop	apps/desktop/electron/composer-image-name	1		
+desktop	apps/desktop/electron/composer-paste	1		
+desktop	apps/desktop/electron/connection-target	1		
+desktop	apps/desktop/electron/connection-window-state	1		
+desktop	apps/desktop/electron/dashboard-web-dist	1		
+desktop	apps/desktop/electron/data-paths.d	1		
+desktop	apps/desktop/electron/desktop-shared-metrics	1		
+desktop	apps/desktop/electron/desktop-ssh-budgets	1		
+desktop	apps/desktop/electron/dock-launch-order	1		
+desktop	apps/desktop/electron/favicon	1		
+desktop	apps/desktop/electron/feature-flags	1		
+desktop	apps/desktop/electron/find-in-page-native-fixture/package	1		
+desktop	apps/desktop/electron/first-run-setup-gate	1		
+desktop	apps/desktop/electron/fixtures/system-ca	1		
+desktop	apps/desktop/electron/fixtures/windows-system-ca	1		
+desktop	apps/desktop/electron/fs-probes	1		
+desktop	apps/desktop/electron/fs-read-dir	1		
+desktop	apps/desktop/electron/gateway-service-types	1		
+desktop	apps/desktop/electron/git-worktrees	1		
+desktop	apps/desktop/electron/global-remote-session-route	1		
+desktop	apps/desktop/electron/host-published-token	1		
+desktop	apps/desktop/electron/hub-iframe-policy	1		
+desktop	apps/desktop/electron/hud-close	1		
+desktop	apps/desktop/electron/hud-cursor	1		
+desktop	apps/desktop/electron/hud-drag	1		
+desktop	apps/desktop/electron/hud-ipc	1		
+desktop	apps/desktop/electron/hud-modifier-monitor	1		
+desktop	apps/desktop/electron/hud-snap-shortcut	1		
+desktop	apps/desktop/electron/hud-url	1		
+desktop	apps/desktop/electron/launch-profile	1		
+desktop	apps/desktop/electron/link-title-url	1		
+desktop	apps/desktop/electron/linux-launcher-ready	1		
+desktop	apps/desktop/electron/linux-nvidia-egl-recovery	1		
+desktop	apps/desktop/electron/local-profile-liveness	1		
+desktop	apps/desktop/electron/local-read-path	1		
+desktop	apps/desktop/electron/log-rotation	1		
+desktop	apps/desktop/electron/main-process-lag-watchdog	1		
+desktop	apps/desktop/electron/main-window-lifecycle	1		
+desktop	apps/desktop/electron/main-window-reveal	1		
+desktop	apps/desktop/electron/mcp-oauth-callback-ipc	1		
+desktop	apps/desktop/electron/native/hud-modifier-gesture	1		
+desktop	apps/desktop/electron/native/hud-modifier-x11.test	1		
+desktop	apps/desktop/electron/notification-actions	1		
+desktop	apps/desktop/electron/notification-linux	1		
+desktop	apps/desktop/electron/oauth-login-window	1		
+desktop	apps/desktop/electron/packaged-working-directory	1		
+desktop	apps/desktop/electron/payload-backend	1		
+desktop	apps/desktop/electron/pet-overlay	1		
+desktop	apps/desktop/electron/plugin-ws-url	1		
+desktop	apps/desktop/electron/pool-eviction	1		
+desktop	apps/desktop/electron/pool-retirement-live-fixture/serve	1		
+desktop	apps/desktop/electron/pool-spawn-coordinator	1		
+desktop	apps/desktop/electron/portal-cookies	1		
+desktop	apps/desktop/electron/portal-session	1		
+desktop	apps/desktop/electron/prepared-submissions	1		
+desktop	apps/desktop/electron/presence	1		
+desktop	apps/desktop/electron/preview-guest-throttle	1		
+desktop	apps/desktop/electron/preview-signins	1		
+desktop	apps/desktop/electron/primary-remote-startup	1		
+desktop	apps/desktop/electron/product-identity	1		
+desktop	apps/desktop/electron/quit-guard	1		
+desktop	apps/desktop/electron/renderer-accessibility	1		
+desktop	apps/desktop/electron/renderer-bundle	1		
+desktop	apps/desktop/electron/renderer-heap-flags	1		
+desktop	apps/desktop/electron/renderer-load-error-page	1		
+desktop	apps/desktop/electron/save-text-file	1		
+desktop	apps/desktop/electron/semver.d	1		
+desktop	apps/desktop/electron/spawn-helper-perms	1		
+desktop	apps/desktop/electron/spellcheck-dictionary-ipc	1		
+desktop	apps/desktop/electron/ssh-shared-profile-backend	1		
+desktop	apps/desktop/electron/stream-throttle	1		
+desktop	apps/desktop/electron/translucency	1		
+desktop	apps/desktop/electron/tray-host	1		
+desktop	apps/desktop/electron/update-hold-wiring	1		
+desktop	apps/desktop/electron/updater/app-installer-client	1		
+desktop	apps/desktop/electron/updater/appimage	1		
+desktop	apps/desktop/electron/updater/channel-native	1		
+desktop	apps/desktop/electron/updater/channel-strategy	1		
+desktop	apps/desktop/electron/updater/checkout-check	1		
+desktop	apps/desktop/electron/updater/index	1		
+desktop	apps/desktop/electron/updater/mac-client	1		
+desktop	apps/desktop/electron/updater/marker-helper.test-helpers	1		
+desktop	apps/desktop/electron/updater/msix-stage	1		
+desktop	apps/desktop/electron/updater/relaunch	1		
+desktop	apps/desktop/electron/updater/system-proxy-env	1		
+desktop	apps/desktop/electron/user-device/descriptor	1		
+desktop	apps/desktop/electron/user-device/executor	1		
+desktop	apps/desktop/electron/window-chrome	1		
+desktop	apps/desktop/electron/window-menu	1		
+desktop	apps/desktop/electron/window-renderer-lifecycle	1		
+desktop	apps/desktop/electron/windows-sandbox-fallback	1		
+desktop	apps/desktop/electron/wsl-clipboard-image	1		
+desktop	apps/desktop/eslint.config	1		
+desktop	apps/desktop/package-lock	1		
+desktop	apps/desktop/product-identity	1		
+desktop	apps/desktop/public/fireworks-white	1		
+desktop	apps/desktop/scripts/after-extract	1		
+desktop	apps/desktop/scripts/check-appinstaller-update	1		
+desktop	apps/desktop/scripts/connector-rehearsal	1		
+desktop	apps/desktop/scripts/diag-scroll-reset	1		
+desktop	apps/desktop/scripts/gen-msix-manifest	1		
+desktop	apps/desktop/scripts/mac-sign-cache	1		
+desktop	apps/desktop/scripts/payload-sign-cache	1		
+desktop	apps/desktop/scripts/perf/README	1		
+desktop	apps/desktop/scripts/probe-prepared-native	1		
+desktop	apps/desktop/scripts/repro-73287	1		
+desktop	apps/desktop/scripts/run-short-session-hang-repro	1		
+desktop	apps/desktop/scripts/run-ui-shard	1		
+desktop	apps/desktop/scripts/sign-nested-chromium	1		
+desktop	apps/desktop/scripts/utils	1		
+desktop	apps/desktop/scripts/verify-side-by-side-macos	1		
+desktop	apps/desktop/scripts/windows-bundle-tools	1		
+desktop	apps/desktop/src/AGENTS	1		
+desktop	apps/desktop/src/api/cron	1		
+desktop	apps/desktop/src/api/toolsets	1		
+desktop	apps/desktop/src/api/wisdom	1		
+desktop	apps/desktop/src/app/desktop-controller-utils	1		
+desktop	apps/desktop/src/app/floating-hud	1		
+desktop	apps/desktop/src/app/layout-constants	1		
+desktop	apps/desktop/src/app/model-picker-overlay	1		
+desktop	apps/desktop/src/app/pet-generate	1		
+desktop	apps/desktop/src/app/types	1		
+desktop	apps/desktop/src/app/webhooks	1		
+desktop	apps/desktop/src/components/free-tier	1		
+desktop	apps/desktop/src/components/haptics-provider	1		
+desktop	apps/desktop/src/components/remote-setup	1		
+desktop	apps/desktop/src/components/tips	1		
+desktop	apps/desktop/src/contrib/events	1		
+desktop	apps/desktop/src/contrib/plugin-preview	1		
+desktop	apps/desktop/src/debug/perf-live	1		
+desktop	apps/desktop/src/fonts/Oswald-OFL	1		
+desktop	apps/desktop/src/i18n/ar_common	1		
+desktop	apps/desktop/src/i18n/ar_first_run	1		
+desktop	apps/desktop/src/i18n/ar_memory_layers	1		
+desktop	apps/desktop/src/i18n/backend-packs	1		
+desktop	apps/desktop/src/i18n/de_local_models	1		
+desktop	apps/desktop/src/i18n/en_approval	1		
+desktop	apps/desktop/src/i18n/en_gateway_host	1		
+desktop	apps/desktop/src/i18n/overlay-gaps	1		
+desktop	apps/desktop/src/i18n/types	1		
+desktop	apps/desktop/src/i18n/zh	1		
+desktop	apps/desktop/src/i18n/zh-hant_chat	1		
+desktop	apps/desktop/src/lib/browser-ambient-cue-store	1		
+desktop	apps/desktop/src/lib/browser-desktop-plugins	1		
+desktop	apps/desktop/src/lib/browser-image-copy	1		
+desktop	apps/desktop/src/lib/browser-profile-prefs	1		
+desktop	apps/desktop/src/lib/browser-relay	1		
+desktop	apps/desktop/src/lib/browser-served-profiles	1		
+desktop	apps/desktop/src/lib/browser-zoom	1		
+desktop	apps/desktop/src/lib/clipboard	1		
+desktop	apps/desktop/src/lib/cloud-gateway-route	1		
+desktop	apps/desktop/src/lib/cloud-signin-refusal	1		
+desktop	apps/desktop/src/lib/composer-input-sanitize	1		
+desktop	apps/desktop/src/lib/desktop-git	1		
+desktop	apps/desktop/src/lib/execution-authority	1		
+desktop	apps/desktop/src/lib/gateway-events	1		
+desktop	apps/desktop/src/lib/gateway-health-pill	1		
+desktop	apps/desktop/src/lib/image-resize	1		
+desktop	apps/desktop/src/lib/ime	1		
+desktop	apps/desktop/src/lib/local-gateway-ensure-failure	1		
+desktop	apps/desktop/src/lib/markdown-blocks	1		
+desktop	apps/desktop/src/lib/markdown-code	1		
+desktop	apps/desktop/src/lib/markdown-html-depth	1		
+desktop	apps/desktop/src/lib/mcp-directory	1		
+desktop	apps/desktop/src/lib/mcp-enabled-cases	1		
+desktop	apps/desktop/src/lib/mcp-probe-cache	1		
+desktop	apps/desktop/src/lib/mcp-tool-filter	1		
+desktop	apps/desktop/src/lib/onboarding-recommendations	1		
+desktop	apps/desktop/src/lib/preview-annotate	1		
+desktop	apps/desktop/src/lib/preview-signins	1		
+desktop	apps/desktop/src/lib/quick-entry-submission	1		
+desktop	apps/desktop/src/lib/reasoning-effort	1		
+desktop	apps/desktop/src/lib/reasoning-step	1		
+desktop	apps/desktop/src/lib/renderer-loop-pause	1		
+desktop	apps/desktop/src/lib/session-owner-stamp	1		
+desktop	apps/desktop/src/lib/sibling-ws-url	1		
+desktop	apps/desktop/src/lib/statusbar	1		
+desktop	apps/desktop/src/lib/time	1		
+desktop	apps/desktop/src/lib/tips	1		
+desktop	apps/desktop/src/lib/todos	1		
+desktop	apps/desktop/src/lib/tool-result-summary	1		
+desktop	apps/desktop/src/lib/tour	1		
+desktop	apps/desktop/src/lib/transcript-directives	1		
+desktop	apps/desktop/src/lib/turn-done-notification-body	1		
+desktop	apps/desktop/src/lib/update-notes	1		
+desktop	apps/desktop/src/lib/version-status	1		
+desktop	apps/desktop/src/lib/voice-audible-speech	1		
+desktop	apps/desktop/src/lib/voice-live	1		
+desktop	apps/desktop/src/lib/voice-stop-word	1		
+desktop	apps/desktop/src/lib/wake-client-capture	1		
+desktop	apps/desktop/src/main	1		
+desktop	apps/desktop/src/plugins/README	1		
+desktop	apps/desktop/src/plugins/example	1		
+desktop	apps/desktop/src/sdk/bridge	1		
+desktop	apps/desktop/src/sdk/runtime	1		
+desktop	apps/desktop/src/sdk/settings	1		
+desktop	apps/desktop/src/store/agent-notices	1		
+desktop	apps/desktop/src/store/approval-mode	1		
+desktop	apps/desktop/src/store/artifacts	1		
+desktop	apps/desktop/src/store/compaction	1		
+desktop	apps/desktop/src/store/composer	1		
+desktop	apps/desktop/src/store/composer-draft-retry	1		
+desktop	apps/desktop/src/store/composer-outbox	1		
+desktop	apps/desktop/src/store/composer-popout	1		
+desktop	apps/desktop/src/store/composer-suggestions	1		
+desktop	apps/desktop/src/store/config-issues-warning	1		
+desktop	apps/desktop/src/store/connection-wire	1		
+desktop	apps/desktop/src/store/connector-flow	1		
+desktop	apps/desktop/src/store/delta-refresh-watermarks	1		
+desktop	apps/desktop/src/store/desktop-metrics-frames	1		
+desktop	apps/desktop/src/store/file-actions	1		
+desktop	apps/desktop/src/store/gateway-registry-state	1		
+desktop	apps/desktop/src/store/gateway-request-scope	1		
+desktop	apps/desktop/src/store/gateway-shared-route	1		
+desktop	apps/desktop/src/store/goals	1		
+desktop	apps/desktop/src/store/hub-actions	1		
+desktop	apps/desktop/src/store/ia-first-result	1		
+desktop	apps/desktop/src/store/ia-flow-metrics	1		
+desktop	apps/desktop/src/store/item-index	1		
+desktop	apps/desktop/src/store/live-work-roster	1		
+desktop	apps/desktop/src/store/model-presets	1		
+desktop	apps/desktop/src/store/model-visibility	1		
+desktop	apps/desktop/src/store/pane-focus	1		
+desktop	apps/desktop/src/store/pet-generate	1		
+desktop	apps/desktop/src/store/portal-agent-avatar	1		
+desktop	apps/desktop/src/store/portal-project-folder-match	1		
+desktop	apps/desktop/src/store/presence-view	1		
+desktop	apps/desktop/src/store/reactions	1		
+desktop	apps/desktop/src/store/review	1		
+desktop	apps/desktop/src/store/route-tiles	1		
+desktop	apps/desktop/src/store/runtime-gone	1		
+desktop	apps/desktop/src/store/session-gone-latch	1		
+desktop	apps/desktop/src/store/session-list-density	1		
+desktop	apps/desktop/src/store/starmap	1		
+desktop	apps/desktop/src/store/startup-profile-restore	1		
+desktop	apps/desktop/src/store/thread-scroll	1		
+desktop	apps/desktop/src/store/titlebar-app-actions	1		
+desktop	apps/desktop/src/store/todos	1		
+desktop	apps/desktop/src/store/tool-output-expansion	1		
+desktop	apps/desktop/src/store/tool-view	1		
+desktop	apps/desktop/src/store/transcript-tail-cache	1		
+desktop	apps/desktop/src/store/updates-backend-check	1		
+desktop	apps/desktop/src/store/user-device	1		
+desktop	apps/desktop/src/store/visitor-access	1		
+desktop	apps/desktop/src/store/voice-live	1		
+desktop	apps/desktop/src/store/window-machine-redial	1		
+desktop	apps/desktop/src/store/windows	1		
+desktop	apps/desktop/src/store/zoom	1		
+desktop	apps/desktop/src/themes/font-stacks	1		
+desktop	apps/desktop/src/themes/presets	1		
+desktop	apps/desktop/src/themes/skin	1		
+desktop	apps/desktop/src/vite-env.d	1		
+desktop	apps/desktop/tsconfig	1		
+desktop	apps/desktop/tsconfig.e2e	1		
+desktop	apps/desktop/tsconfig.electron	1		
+desktop	apps/desktop/update-feed.d	1		
+desktop	apps/desktop/vitest.setup	1		
+desktop	apps/shared/package	1		
+desktop	apps/shared/src/catalog-browse	1		
+desktop	apps/shared/src/file-url	1		
+desktop	apps/shared/src/fuzzy	1		
+desktop	apps/shared/src/gateway-canonical	1		
+desktop	apps/shared/src/gateway-types	1		
+desktop	apps/shared/src/node/control-socket.vectors	1		
+desktop	apps/shared/src/node/gateway-client	1		
+desktop	apps/shared/src/translucency	1		
+desktop	apps/shared/src/usage-tick	1		
+desktop	apps/shared/tsconfig	1		
+desktop	hermes_cli/desktop_build_reuse	1		
+desktop	hermes_cli/desktop_console	1		
+env	PROFILE-SCOPE-ENV	123	PROFILE-SCOPE-ENV	
+env	gateway/config_env	11		
+env	hermes_cli/config_env_routing	7		
+env	gateway/platform_env	3		
+env	hermes_cli/config_defaults_env	2		
+env	hermes_cli/config_provider_env	2		
+env	ENV-ROUNDTRIP	1	ENV-ROUNDTRIP	tests/property/test_core_config_env.py tests/property/test_services_setup_secrets.py
+env	PP-06	1	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+env	SECRET-ROUTING	1	SECRET-ROUTING	tests/property/test_core_config_store.py tests/property/test_core_types.py tests/property/test_services_setup_secrets.py
+env	hermes_cli/config_env_refs	1		
+env	hermes_cli/dotenv_parser	1		
+gateway-api	gateway/platforms/api_server	276		
+gateway-api	gateway/platforms/api_server_runs	32		
+gateway-api	gateway/platforms/api_server_openai_routes	31		
+gateway-api	gateway/platforms/api_server_authority_runs	13		
+gateway-api	gateway/platforms/api_server_response_admissions	10		
+gateway-api	gateway/platforms/api_server_bot_chat	9		
+gateway-api	gateway/platforms/api_server_response_store	5		
+gateway-api	gateway/platforms/api_server_fire_startup	4		
+gateway-api	gateway/platforms/api_server_profile_prefix	3		
+gateway-api	gateway/platforms/api_server_room_grants	3		
+gateway-api	C16	2	C16	
+gateway-api	gateway/platforms/api_server_room_dispatch	2		
+gateway-api	C15	1	C15	
+gateway-api	CRON-5	1	CRON-5	tests/property/test_cron_occurrence.py tests/property/test_cron_occurrence.py::test_two_processes_planning_one_occurrence_run_it_once
+gateway-api	PID-1	1	PID-1	
+gateway-api	gateway/platforms/api_server_run_idempotency	1		
+gateway-api	gateway/platforms/api_server_turn_boundary	1		
+installers	Dockerfile	74		
+installers	docker/stage2-hook	43		
+installers	setup-hermes	23		
+installers	nix/lib	20		
+installers	apps/bootstrap-installer/src-tauri/src/update	19		
+installers	nix/checks	18		
+installers	apps/desktop/electron-builder.config	16		
+installers	apps/bootstrap-installer/src-tauri/src/bootstrap	15		
+installers	nix/desktop	13		
+installers	apps/bootstrap-installer/package	12		
+installers	nix/nixosModules	11		
+installers	nix/tui	11		
+installers	nix/devShell	9		
+installers	PM-15	6	PM-15	tests/property/test_pm_libc_probe.py
+installers	apps/bootstrap-installer/src-tauri/src/marker	6		
+installers	nix/pnpm-deps-hash	6		
+installers	apps/bootstrap-installer/src-tauri/src/paths	5		
+installers	docker/entrypoint	5		
+installers	nix/web	5		
+installers	scripts/termux/build_wheels	5		
+installers	apps/bootstrap-installer/src-tauri/src/install_script	4		
+installers	apps/bootstrap-installer/src-tauri/src/powershell	4		
+installers	docker/main-wrapper	4		
+installers	flake	4		
+installers	nix/hermes-agent	4		
+installers	nix/python	4		
+installers	scripts/termux/build_builder_image	4		
+installers	scripts/termux/runtime_libs	4		
+installers	apps/bootstrap-installer/src-tauri/Cargo	3		
+installers	docker-compose	3		
+installers	docker/s6-rc	3		
+installers	nix/packages	3		
+installers	scripts/termux/build_deb	3		
+installers	scripts/termux/validate_installed	3		
+installers	PM-01	2	PM-01	tests/property/test_pm_lease.py
+installers	apps/bootstrap-installer/src-tauri/Info	2		
+installers	apps/bootstrap-installer/src-tauri/icons/128x128	2		
+installers	apps/bootstrap-installer/src/lib/launch	2		
+installers	apps/bootstrap-installer/src/store	2		
+installers	docker-compose.macos	2		
+installers	docker/SOUL	2		
+installers	docker/sandbox-desktop	2		
+installers	nix/npm-pinned	2		
+installers	scripts/termux/build_config	2		
+installers	scripts/termux/build_environment	2		
+installers	scripts/termux/check_apt	2		
+installers	scripts/termux/deb_version	2		
+installers	scripts/termux/stage_apt_repo	2		
+installers	scripts/termux/stage_runtime_libs	2		
+installers	scripts/termux/termux_build	2		
+installers	PM-03	1	PM-03	tests/property/test_pm_crash.py tests/property/test_pm_crash.py::test_gc_keeps_a_superseded_generation_while_a_process_runs_from_it
+installers	apps/bootstrap-installer/	1		
+installers	apps/bootstrap-installer/public/nous-girl	1		
+installers	apps/bootstrap-installer/src-tauri/icons/icon	1		
+installers	apps/bootstrap-installer/src/app	1		
+installers	apps/bootstrap-installer/src/components/wing	1		
+installers	apps/bootstrap-installer/src/lib/format	1		
+installers	apps/bootstrap-installer/src/routes/success	1		
+installers	apps/bootstrap-installer/src/styles	1		
+installers	apps/bootstrap-installer/tsconfig	1		
+installers	docker/cont-init	1		
+installers	docker/entrypoint-dispatch	1		
+installers	docker/profile-hermes-path	1		
+installers	docker/sandbox-desktop-smoke	1		
+installers	nix/icons	1		
+installers	nix/pm-packages	1		
+installers	scripts/termux/assembly_permissions	1		
+installers	scripts/termux/probe_python_linkage	1		
+installers	scripts/termux/termux-builder	1		
+optional-skills	optional-skills/migration/openclaw-migration/scripts	15		
+optional-skills	optional-skills/creative/comfyui/scripts	12		
+optional-skills	optional-skills/finance/excel-author/SKILL	6		
+optional-skills	optional-skills/security/unbroker/scripts	6		
+optional-skills	optional-skills/security/unbroker/references	5		
+optional-skills	optional-skills/devops/hermes-s6-container-supervision/SKILL	4		
+optional-skills	optional-skills/productivity/initiate-setup/SKILL	4		
+optional-skills	optional-skills/security/1password/SKILL	4		
+optional-skills	optional-skills/autonomous-ai-agents/honcho/SKILL	3		
+optional-skills	optional-skills/blockchain/evm/scripts	3		
+optional-skills	optional-skills/creative/kanban-video-orchestrator/scripts	3		
+optional-skills	optional-skills/productivity/first-task/SKILL	3		
+optional-skills	optional-skills/security/unbroker/SKILL	3		
+optional-skills	tools/skills_sync_optional	3		
+optional-skills	PP-07	2	PP-07	tests/property/test_core_paths.py
+optional-skills	optional-skills/creative/unreal-mcp/references	2		
+optional-skills	optional-skills/mlops/pinecone/SKILL	2		
+optional-skills	optional-skills/mlops/research/dspy	2		
+optional-skills	optional-skills/productivity/initiate-setup/MAPPING	2		
+optional-skills	optional-skills/research/gitnexus-explorer/SKILL	2		
+optional-skills	optional-skills/security/godmode/SKILL	2		
+optional-skills	optional-skills/security/unbroker/README	2		
+optional-skills	PP-06	1	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+optional-skills	TIME-1	1	TIME-1	
+optional-skills	TS10	1	TS10	tests/property/test_cli_skills.py tests/property/test_cli_slash_handlers.py tests/property/test_cli_slash_handlers.py::test_skill_commands_never_shadow_a_builtin tests/property/test_tools_skill_manage.py
+optional-skills	optional-skills/DESCRIPTION	1		
+optional-skills	optional-skills/autonomous-ai-agents/blackbox/SKILL	1		
+optional-skills	optional-skills/blockchain/evm/SKILL	1		
+optional-skills	optional-skills/blockchain/hyperliquid/SKILL	1		
+optional-skills	optional-skills/blockchain/hyperliquid/scripts	1		
+optional-skills	optional-skills/creative/ai-presenter-video/SKILL	1		
+optional-skills	optional-skills/creative/ai-presenter-video/scripts	1		
+optional-skills	optional-skills/creative/audiocraft-audio-generation/SKILL	1		
+optional-skills	optional-skills/creative/auteur/LICENSE	1		
+optional-skills	optional-skills/creative/auteur/SKILL	1		
+optional-skills	optional-skills/creative/blender-mcp/SKILL	1		
+optional-skills	optional-skills/creative/comfyui/SKILL	1		
+optional-skills	optional-skills/creative/concept-diagrams/SKILL	1		
+optional-skills	optional-skills/creative/draw-your-font/SKILL	1		
+optional-skills	optional-skills/creative/dream-loop/SKILL	1		
+optional-skills	optional-skills/creative/impeccable/SKILL	1		
+optional-skills	optional-skills/creative/kanban-video-orchestrator/assets	1		
+optional-skills	optional-skills/creative/kanban-video-orchestrator/references	1		
+optional-skills	optional-skills/creative/meme-generation/scripts	1		
+optional-skills	optional-skills/creative/pretext/SKILL	1		
+optional-skills	optional-skills/creative/pretext/templates	1		
+optional-skills	optional-skills/creative/simple-english/SKILL	1		
+optional-skills	optional-skills/creative/system-atlas/SKILL	1		
+optional-skills	optional-skills/creative/tldraw-offline/SKILL	1		
+optional-skills	optional-skills/creative/touchdesigner-mcp/scripts	1		
+optional-skills	optional-skills/creative/unreal-mcp/SKILL	1		
+optional-skills	optional-skills/devops/watchers/scripts	1		
+optional-skills	optional-skills/email/agentmail/SKILL	1		
+optional-skills	optional-skills/gaming/minecraft-modpack-server/SKILL	1		
+optional-skills	optional-skills/mlops/accelerate/SKILL	1		
+optional-skills	optional-skills/mlops/evaluation/evaluating-llms-harness	1		
+optional-skills	optional-skills/mlops/guidance/SKILL	1		
+optional-skills	optional-skills/productivity/initiate-setup/scripts	1		
+optional-skills	optional-skills/productivity/live-dashboard/SKILL	1		
+optional-skills	optional-skills/productivity/property-listings/SKILL	1		
+optional-skills	optional-skills/research/darwinian-evolver/scripts	1		
+optional-skills	optional-skills/research/parallel-cli/SKILL	1		
+optional-skills	optional-skills/research/rss-feeds/SKILL	1		
+optional-skills	optional-skills/research/searxng-search/SKILL	1		
+optional-skills	optional-skills/security/oss-forensics/SKILL	1		
+optional-skills	optional-skills/software-development/ast-grep/SKILL	1		
+optional-skills	optional-skills/software-development/ast-grep/references	1		
+optional-skills	optional-skills/software-development/ast-grep/scripts	1		
+optional-skills	optional-skills/software-development/grill-me/SKILL	1		
+optional-skills	optional-skills/web-development/har-derived-api-client/SKILL	1		
+platforms	gateway/platforms/base	380		
+platforms	plugins/platforms/telegram/adapter	338		
+platforms	plugins/platforms/discord/adapter	168		
+platforms	plugins/platforms/slack/adapter	165		
+platforms	gateway/platforms/telegram	119		
+platforms	gateway/platforms/discord	90		
+platforms	plugins/platforms/matrix/adapter	79		
+platforms	gateway/platforms/webhook	77		
+platforms	GD-11	67	GD-11	tests/property/test_gateway_session.py
+platforms	plugins/platforms/buzz/adapter	59		
+platforms	plugins/platforms/photon/adapter	58		
+platforms	plugins/platforms/feishu/adapter	56		
+platforms	gateway/relay/adapter	54		
+platforms	plugins/platforms/whatsapp/adapter	50		
+platforms	gateway/platforms/matrix	49		
+platforms	gateway/platforms/weixin	45		
+platforms	plugins/platforms/a2a/adapter	38		
+platforms	gateway/platforms/feishu	36		
+platforms	gateway/platforms/slack	35		
+platforms	gateway/platforms/signal	32		
+platforms	plugins/platforms/email/adapter	32		
+platforms	plugins/platforms/teams/adapter	31		
+platforms	gateway/platforms/qqbot/adapter	30		
+platforms	gateway/platforms/_shared	29		
+platforms	gateway/platform_registry	28		
+platforms	gateway/platforms/whatsapp	23		
+platforms	plugins/platforms/simplex/adapter	23		
+platforms	plugins/platforms/telegram/telegram_markdown	21		
+platforms	plugins/platforms/google_chat/adapter	20		
+platforms	gateway/platforms/whatsapp_cloud	19		
+platforms	plugins/platforms/mattermost/adapter	18		
+platforms	gateway/platforms/bluebubbles	17		
+platforms	gateway/platforms/email	17		
+platforms	gateway/relay/__init__	17		
+platforms	plugins/platforms/photon/sidecar	17		
+platforms	plugins/platforms/telegram/telegram_network	17		
+platforms	gateway/platforms/base_log_safety	16		
+platforms	gateway/platforms/event	15		
+platforms	gateway/platforms/whatsapp_common	15		
+platforms	gateway/platforms/yuanbao	15		
+platforms	gateway/relay/ws_transport	15		
+platforms	gateway/platforms/msgraph_webhook	14		
+platforms	plugins/platforms/line/adapter	14		
+platforms	plugins/platforms/photon/auth	14		
+platforms	gateway/platforms/webhook_ingress	13		
+platforms	gateway/platforms/dingtalk	12		
+platforms	gateway/platforms/wecom	12		
+platforms	plugins/platforms/dingtalk/adapter	12		
+platforms	GD-02	11	GD-02	tests/property/test_gateway_telegram_format.py tests/property/test_platform_discord_render.py tests/property/test_platform_google_chat_format.py tests/property/test_platform_matrix_format.py tests/property/test_platform_mattermost_render.py tests/property/test_platform_signal_format.py tests/property/test_platform_slack_format.py tests/property/test_platform_whatsapp_format.py
+platforms	plugins/platforms/bluebubbles/adapter	10		
+platforms	GD-14	8	GD-14	tests/property/test_gateway_access.py tests/property/test_platform_email_sender.py
+platforms	gateway/platforms/base_exec_approval	8		
+platforms	plugins/platforms/raft/adapter	8		
+platforms	plugins/platforms/slack/block_kit	8		
+platforms	plugins/platforms/wecom/adapter	8		
+platforms	GD-01	7	GD-01	tests/property/test_core_text.py tests/property/test_gateway_egress.py::test_every_part_fits_in_the_platforms_own_unit tests/property/test_gateway_telegram_format.py tests/property/test_platform_discord_render.py tests/property/test_platform_irc_lines.py tests/property/test_platform_matrix_format.py tests/property/test_platform_mattermost_render.py tests/property/test_platform_signal_format.py tests/property/test_platform_slack_format.py tests/property/test_platform_whatsapp_format.py
+platforms	GD-12	7	GD-12	tests/property/test_gateway_wait.py tests/property/test_platform_discord_wait.py tests/property/test_platform_google_chat_wait.py tests/property/test_platform_matrix_wait.py tests/property/test_platform_mattermost_wait.py tests/property/test_platform_signal_wait.py tests/property/test_platform_slack_wait.py
+platforms	GD-15	7	GD-15	tests/property/test_platform_simplex_redelivery.py
+platforms	plugins/platforms/google_chat/oauth	7		
+platforms	plugins/platforms/sms/adapter	7		
+platforms	plugins/platforms/telegram/standalone	7		
+platforms	plugins/platforms/telegram/telegram_entities	7		
+platforms	GD-04	6	GD-04	tests/property/test_gateway_session.py tests/property/test_gateway_session.py::test_redelivery_while_running_answers_once tests/property/test_platform_bluebubbles_redelivery.py tests/property/test_platform_buzz_events.py tests/property/test_platform_discord_redelivery.py tests/property/test_platform_google_chat_keys.py tests/property/test_platform_line_inbound.py tests/property/test_platform_matrix_redelivery.py tests/property/test_platform_mattermost_redelivery.py tests/property/test_platform_msgraph_webhook_redelivery.py tests/property/test_platform_photon_redelivery.py tests/property/test_platform_raft_wake.py tests/property/test_platform_signal_inbound.py tests/property/test_platform_simplex_redelivery.py tests/property/test_platform_slack_redelivery.py tests/property/test_platform_teams_redelivery.py tests/property/test_platform_webhook_redelivery.py tests/property/test_platform_whatsapp_cloud_redelivery.py tests/property/test_platform_whatsapp_redelivery.py
+platforms	gateway/platforms/webhook_delivery	6		
+platforms	plugins/platforms/a2a/protocol	6		
+platforms	plugins/platforms/a2a/security	6		
+platforms	plugins/platforms/feishu/feishu_comment	6		
+platforms	plugins/platforms/photon/README	6		
+platforms	plugins/platforms/signal/adapter	6		
+platforms	plugins/platforms/telegram/telegram_media_flood	6		
+platforms	plugins/platforms/telegram/telegram_topic_routing	6		
+platforms	plugins/platforms/telegram/update_admission	6		
+platforms	GD-07	5	GD-07	tests/property/test_gateway_egress.py tests/property/test_platform_line_inbound.py
+platforms	gateway/platforms/web	5		
+platforms	plugins/platforms/a2a/README	5		
+platforms	plugins/platforms/photon/cli	5		
+platforms	plugins/platforms/qqbot/adapter	5		
+platforms	plugins/platforms/telegram/telegram_flood_window	5		
+platforms	CRON-14	4	CRON-14	
+platforms	GD-08	4	GD-08	tests/property/test_gateway_session.py
+platforms	GD-16	4	GD-16	tests/property/test_gateway_session.py
+platforms	gateway/platforms/mattermost	4		
+platforms	gateway/platforms/qqbot	4		
+platforms	gateway/platforms/qqbot/onboard	4		
+platforms	gateway/relay/adapter_discord_interaction	4		
+platforms	gateway/relay/link	4		
+platforms	plugins/platforms/a2a/__init__	4		
+platforms	plugins/platforms/homeassistant/adapter	4		
+platforms	plugins/platforms/telegram/rich_markdown	4		
+platforms	plugins/platforms/telegram/rich_parts	4		
+platforms	plugins/platforms/telegram/telegram_album	4		
+platforms	plugins/platforms/telegram/telegram_clarify_multi	4		
+platforms	plugins/platforms/telegram/telegram_context	4		
+platforms	plugins/platforms/telegram/telegram_latex	4		
+platforms	GD-13	3	GD-13	tests/property/test_gateway_token_lock.py
+platforms	PP-03	3	PP-03	tests/property/test_cli_profiles.py tests/property/test_core_profiles.py tests/property/test_core_profiles.py::test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back
+platforms	PP-06	3	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+platforms	gateway/platforms/docker_media_paths	3		
+platforms	gateway/platforms/homeassistant	3		
+platforms	gateway/platforms/session_model	3		
+platforms	gateway/platforms/telegram_network	3		
+platforms	gateway/relay/adapter_inbound_media	3		
+platforms	gateway/relay/media	3		
+platforms	plugins/platforms/a2a/tools	3		
+platforms	plugins/platforms/discord/adapter_media	3		
+platforms	plugins/platforms/discord/onboarding	3		
+platforms	plugins/platforms/discord/recovery	3		
+platforms	plugins/platforms/feishu/adapter_choice_cards	3		
+platforms	plugins/platforms/irc/adapter	3		
+platforms	plugins/platforms/telegram/telegram_batching	3		
+platforms	plugins/platforms/telegram/telegram_vault_code	3		
+platforms	plugins/platforms/whatsapp/bridge_ownership	3		
+platforms	plugins/platforms/whatsapp_cloud/adapter	3		
+platforms	GD-06	2	GD-06	tests/property/test_gateway_egress.py tests/property/test_gateway_session.py
+platforms	GD-10	2	GD-10	tests/property/test_gateway_session.py
+platforms	TS18	2	TS18	tests/property/test_tools_browser_props.py tests/property/test_tools_url_address.py
+platforms	gateway/platforms/ADDING_A_PLATFORM	2		
+platforms	gateway/platforms/_http_client_limits	2		
+platforms	gateway/platforms/qqbot/__init__	2		
+platforms	gateway/platforms/shared_ingress	2		
+platforms	gateway/platforms/webhook_mcp_events	2		
+platforms	gateway/platforms/wecom_callback	2		
+platforms	plugins/platforms/a2a/card_signature	2		
+platforms	plugins/platforms/discord/adapter_authorization	2		
+platforms	plugins/platforms/matrix/catch_up	2		
+platforms	plugins/platforms/ntfy/adapter	2		
+platforms	plugins/platforms/photon/plugin	2		
+platforms	plugins/platforms/signal/signal_format	2		
+platforms	plugins/platforms/telegram/rich_code_regions	2		
+platforms	plugins/platforms/telegram/telegram_audio_meta	2		
+platforms	plugins/platforms/telegram/telegram_media_fetch	2		
+platforms	plugins/platforms/telegram/telegram_picker_labels	2		
+platforms	plugins/platforms/telegram/telegram_pool	2		
+platforms	plugins/platforms/telegram/telegram_resolved_prompt	2		
+platforms	plugins/platforms/telegram/telegram_status_indicator	2		
+platforms	plugins/platforms/telegram/telegram_text_photo_pairing	2		
+platforms	plugins/platforms/wecom/media	2		
+platforms	CFG-BLANK-READ-CLOBBER	1	CFG-BLANK-READ-CLOBBER	tests/property/test_core_config_store.py
+platforms	CFG-NOOP-SAVE	1	CFG-NOOP-SAVE	tests/property/test_core_config_yaml.py tests/property/test_model_auth_bytes.py
+platforms	GD-03	1	GD-03	tests/property/test_gateway_keys.py tests/property/test_platform_a2a_context.py tests/property/test_platform_google_chat_keys.py tests/property/test_platform_matrix_redelivery.py tests/property/test_platform_signal_inbound.py tests/property/test_platform_slack_redelivery.py tests/property/test_platform_teams_keys.py tests/property/test_platform_whatsapp_keys.py
+platforms	GD-05	1	GD-05	tests/property/test_platform_webhook_redelivery.py
+platforms	PM-14	1	PM-14	
+platforms	PP-07	1	PP-07	tests/property/test_core_paths.py
+platforms	PP-10	1	PP-10	
+platforms	PP-12	1	PP-12	
+platforms	SPK-2	1	SPK-2	tests/property/test_tools_tts_spoken.py
+platforms	UNS-2	1	UNS-2	
+platforms	UNS-3	1	UNS-3	tests/property/test_core_text.py
+platforms	UNS-5	1	UNS-5	
+platforms	gateway/platforms/__init__	1		
+platforms	gateway/platforms/access_policy_mixin	1		
+platforms	gateway/platforms/base_auto_tts	1		
+platforms	gateway/platforms/base_image_sniff	1		
+platforms	gateway/platforms/base_post_delivery	1		
+platforms	gateway/platforms/base_session_command	1		
+platforms	gateway/platforms/feishu_comment_rules	1		
+platforms	gateway/platforms/ntfy	1		
+platforms	gateway/platforms/send_targets	1		
+platforms	gateway/platforms/sms	1		
+platforms	gateway/platforms/tcp_site	1		
+platforms	gateway/platforms/webhook_filters	1		
+platforms	gateway/platforms/yuanbao_media	1		
+platforms	gateway/relay/descriptor	1		
+platforms	gateway/relay/egress	1		
+platforms	gateway/relay/inbound_admission	1		
+platforms	plugins/platforms/a2a/DESIGN	1		
+platforms	plugins/platforms/a2a/plugin	1		
+platforms	plugins/platforms/discord/adapter_exec_approval_view	1		
+platforms	plugins/platforms/discord/adapter_thread_titles	1		
+platforms	plugins/platforms/discord/adapter_vault_code	1		
+platforms	plugins/platforms/discord/voice_mixer	1		
+platforms	plugins/platforms/feishu/adapter_synthetic_events	1		
+platforms	plugins/platforms/feishu/feishu_comment_rules	1		
+platforms	plugins/platforms/line/plugin	1		
+platforms	plugins/platforms/matrix/adapter_catch_up	1		
+platforms	plugins/platforms/matrix/voice_mention	1		
+platforms	plugins/platforms/photon/sidecar_paths	1		
+platforms	plugins/platforms/qqbot/plugin	1		
+platforms	plugins/platforms/qqbot/register	1		
+platforms	plugins/platforms/signal/__init__	1		
+platforms	plugins/platforms/slack/adapter_socket_lifecycle	1		
+platforms	plugins/platforms/slack/adapter_vault_code	1		
+platforms	plugins/platforms/telegram/adapter_hint	1		
+platforms	plugins/platforms/telegram/inline_picker	1		
+platforms	plugins/platforms/telegram/telegram_chunking	1		
+platforms	plugins/platforms/telegram/telegram_dice	1		
+platforms	plugins/platforms/telegram/telegram_group_observe	1		
+platforms	plugins/platforms/telegram/telegram_held_inbound	1		
+platforms	plugins/platforms/telegram/telegram_ids	1		
+platforms	plugins/platforms/telegram/telegram_ingress	1		
+platforms	plugins/platforms/telegram/telegram_intake	1		
+platforms	plugins/platforms/telegram/telegram_live_gates	1		
+platforms	plugins/platforms/telegram/telegram_media_retry	1		
+platforms	plugins/platforms/telegram/telegram_outbound	1		
+platforms	plugins/platforms/telegram/telegram_topic_transfer	1		
+platforms	plugins/platforms/telegram/telegram_typing_gate	1		
+platforms	plugins/platforms/wecom/callback_adapter	1		
+platforms	plugins/platforms/weixin/adapter	1		
+plugin-hooks	hermes_cli/plugins	120		
+plugin-hooks	agent/shell_hooks	32		
+plugin-hooks	hermes_cli/plugins_dispatch	17		
+plugin-hooks	PP-06	8	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+plugin-hooks	agent/outbound_webhooks	7		
+plugin-hooks	TS16	5	TS16	tests/property/test_plugins_lifecycle.py tests/property/test_plugins_manifest.py
+plugin-hooks	agent/provider_route_hooks	5		
+plugin-hooks	hermes_cli/hooks	5		
+plugin-hooks	agent/auxiliary_hooks	4		
+plugin-hooks	TS09	2	TS09	tests/property/test_tools_toolsets_algebra.py
+plugin-hooks	AC3	1	AC3	tests/property/test_agent_cache_prefix.py tests/property/test_agent_cache_prefix.py::test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes tests/property/test_agent_image_replay.py tests/property/test_agent_review.py tests/property/test_agent_review.py::test_fork_extends_the_parents_next_request
+plugin-hooks	PP-02	1	PP-02	tests/property/test_core_home.py tests/property/test_core_home.py::test_a_retargeted_link_is_keyed_by_its_new_target
+plugin-hooks	PP-13	1	PP-13	tests/property/test_cli_profile_clone.py tests/property/test_core_fs.py tests/property/test_services_backup_restore.py
+plugin-hooks	T15	1	T15	
+plugin-hooks	agent/api_request_hooks	1		
+plugin-hooks	agent/plugin_stream_hooks	1		
+plugins	hermes_cli/plugins	118		
+plugins	plugins/memory/openviking/__init__	76		
+plugins	hermes_cli/plugins_cmd	71		
+plugins	hermes_cli/plugin_host	50		
+plugins	plugins/memory/hindsight/__init__	44		
+plugins	plugins/memory/honcho/__init__	41		
+plugins	plugins/kanban/dashboard/dist	36		
+plugins	plugins/kanban/dashboard/plugin_api	35		
+plugins	hermes_cli/plugin_catalog	31		
+plugins	plugins/memory/honcho/client	27		
+plugins	plugins/memory/__init__	26		
+plugins	plugins/memory/honcho/session	25		
+plugins	hermes_cli/plugins_cmd_catalog	24		
+plugins	hermes_cli/plugins_cmd_install	24		
+plugins	plugins/memory/honcho/cli	23		
+plugins	hermes_cli/plugin_dev	20		
+plugins	hermes_cli/plugin_validate	20		
+plugins	hermes_cli/plugin_validate_desktop	19		
+plugins	hermes_cli/plugins_dispatch	18		
+plugins	plugins/config_backends/remote/backend	18		
+plugins	hermes_cli/plugins_activation	17		
+plugins	hermes_cli/plugins_loader	17		
+plugins	plugins/disk-cleanup/disk_cleanup	17		
+plugins	plugin-catalog/hermes-project-stewardship	14		
+plugins	plugin-catalog/hermes-resetwatch	14		
+plugins	plugins/dashboard_auth/nous/__init__	13		
+plugins	plugins/memory/mem0/__init__	13		
+plugins	plugins/web/firecrawl/provider	13		
+plugins	plugin-catalog/web-search-plus	12		
+plugins	plugins/image_gen/openai-codex/__init__	12		
+plugins	plugins/memory/honcho/README	12		
+plugins	hermes_cli/plugin_isolation	11		
+plugins	plugin-catalog/digital-marketing-pro	11		
+plugins	plugins/video_gen/fal/__init__	11		
+plugins	hermes_cli/plugin_host_profiles	10		
+plugins	plugins/dashboard_auth/basic/__init__	10		
+plugins	plugins/image_gen/krea/__init__	10		
+plugins	HON-2	9	HON-2	
+plugins	hermes_cli/plugins_cmd_inspect	9		
+plugins	plugin-catalog/agora	9		
+plugins	plugins/cron_providers/chronos/__init__	9		
+plugins	plugins/dashboard_auth/_shared	9		
+plugins	plugins/memory/openviking/README	9		
+plugins	plugins/observability/langfuse/__init__	9		
+plugins	plugins/observability/nemo_relay/__init__	9		
+plugins	hermes_cli/plugin_host_child	8		
+plugins	plugin-catalog/valun	8		
+plugins	TS16	7	TS16	tests/property/test_plugins_lifecycle.py tests/property/test_plugins_manifest.py
+plugins	hermes_cli/plugin_capabilities	7		
+plugins	hermes_cli/plugin_oauth	7		
+plugins	plugin-catalog/README	7		
+plugins	plugin-catalog/earnfi	7		
+plugins	plugin-catalog/hermes-field-notes	7		
+plugins	plugin-catalog/pushary	7		
+plugins	plugins/memory/holographic/__init__	7		
+plugins	hermes_cli/plugin_session	6		
+plugins	hermes_cli/plugins_admission	6		
+plugins	hermes_cli/plugins_discovery	6		
+plugins	hermes_cli/plugins_manifest	6		
+plugins	plugin-catalog/ando-platform	6		
+plugins	plugin-catalog/antigravity-subscription-directsdk	6		
+plugins	plugin-catalog/hermes-tailscale	6		
+plugins	plugin-catalog/hermes-teamops	6		
+plugins	plugin-catalog/injection-shield	6		
+plugins	plugin-catalog/nexus	6		
+plugins	plugin-catalog/telegram-client	6		
+plugins	plugins/dashboard_auth/self_hosted/__init__	6		
+plugins	plugins/image_gen/openrouter/__init__	6		
+plugins	plugins/memory/holographic/store	6		
+plugins	hermes_cli/plugin_events	5		
+plugins	hermes_cli/plugin_host_wire	5		
+plugins	hermes_cli/plugin_validate_core_override	5		
+plugins	hermes_cli/plugin_validate_private_imports	5		
+plugins	hermes_cli/plugins_auto_update	5		
+plugins	hermes_cli/plugins_cadence	5		
+plugins	hermes_cli/plugins_updates	5		
+plugins	plugin-catalog/claude-subscription-directsdk	5		
+plugins	plugin-catalog/contract-hunter	5		
+plugins	plugin-catalog/hermes-ledgerline	5		
+plugins	plugin-catalog/hermes-muse	5		
+plugins	plugin-catalog/hermes-studio	5		
+plugins	plugin-catalog/hermes-unlimited	5		
+plugins	plugin-catalog/jp-egov-law	5		
+plugins	plugin-catalog/mrscraper	5		
+plugins	plugin-catalog/pixel-hq	5		
+plugins	plugin-catalog/proofops	5		
+plugins	plugin-catalog/rails	5		
+plugins	plugin-catalog/tabella	5		
+plugins	plugin-catalog/wazoo	5		
+plugins	plugins/AGENTS	5		
+plugins	plugins/context_engine/__init__	5		
+plugins	plugins/disk-cleanup/README	5		
+plugins	plugins/google_meet/meet_bot	5		
+plugins	plugins/hermes-achievements/dashboard/plugin_api	5		
+plugins	plugins/image_gen/xai/__init__	5		
+plugins	plugins/memory/hindsight/README	5		
+plugins	plugins/memory/supermemory/__init__	5		
+plugins	plugins/observability/nemo_relay/README	5		
+plugins	plugins/web/keyless_mcp	5		
+plugins	plugins/web/perplexity/provider	5		
+plugins	hermes_cli/plugin_compat	4		
+plugins	hermes_cli/plugin_identity	4		
+plugins	hermes_cli/plugin_packs	4		
+plugins	hermes_cli/plugins_session_env	4		
+plugins	plugin-catalog/agenda-guardian	4		
+plugins	plugin-catalog/answer-summary	4		
+plugins	plugin-catalog/ciphervault	4		
+plugins	plugin-catalog/hermes-bim-studio	4		
+plugins	plugin-catalog/hermes-honcho-plugin	4		
+plugins	plugin-catalog/hermes-lang-el	4		
+plugins	plugin-catalog/hermes-mini	4		
+plugins	plugin-catalog/hermes-nous-prices	4		
+plugins	plugin-catalog/hermes-rss	4		
+plugins	plugin-catalog/hermes-trove	4		
+plugins	plugin-catalog/jp-corporate	4		
+plugins	plugin-catalog/rea-video-hermes	4		
+plugins	plugin-catalog/switchbot-control	4		
+plugins	plugin-catalog/talaria-webui	4		
+plugins	plugin-catalog/wearos	4		
+plugins	plugin-catalog/yandex_mail	4		
+plugins	plugins/google_meet/cli	4		
+plugins	plugins/hermes-achievements/dashboard/dist	4		
+plugins	plugins/image_gen/openai/__init__	4		
+plugins	plugins/memory/byterover/__init__	4		
+plugins	plugins/memory/mem0/_setup	4		
+plugins	plugins/memory/supermemory/README	4		
+plugins	plugins/plugin_loader	4		
+plugins	plugins/teams_pipeline/meetings	4		
+plugins	plugins/teams_pipeline/pipeline	4		
+plugins	plugins/video_gen/xai/__init__	4		
+plugins	plugins/web/_common	4		
+plugins	plugins/web/ddgs/provider	4		
+plugins	KB-4	3	KB-4	tests/property/test_services_kanban_dispatch.py
+plugins	hermes_cli/plugin_messages	3		
+plugins	hermes_cli/plugins_activation_live	3		
+plugins	hermes_cli/plugins_cmd_git	3		
+plugins	hermes_cli/plugins_cmd_toggle	3		
+plugins	hermes_cli/plugins_context	3		
+plugins	hermes_cli/plugins_idle_tasks	3		
+plugins	hermes_cli/plugins_install_scan	3		
+plugins	hermes_cli/plugins_transaction	3		
+plugins	plugin-catalog/airlock	3		
+plugins	plugin-catalog/api-architect	3		
+plugins	plugin-catalog/browserpaw	3		
+plugins	plugin-catalog/bubblewrap	3		
+plugins	plugin-catalog/event-read	3		
+plugins	plugin-catalog/finder	3		
+plugins	plugin-catalog/freebusy	3		
+plugins	plugin-catalog/gaming-mode	3		
+plugins	plugin-catalog/ghostrun	3		
+plugins	plugin-catalog/headway	3		
+plugins	plugin-catalog/hermes-asgard	3		
+plugins	plugin-catalog/hermes-context-overview	3		
+plugins	plugin-catalog/hermes-dreaming	3		
+plugins	plugin-catalog/hermes-kemet	3		
+plugins	plugin-catalog/hermes-manas-aegis	3		
+plugins	plugin-catalog/hermes-pantheon	3		
+plugins	plugin-catalog/hermes-receipts	3		
+plugins	plugin-catalog/hermes-roam	3		
+plugins	plugin-catalog/hermes-ssh	3		
+plugins	plugin-catalog/hermes-terminal	3		
+plugins	plugin-catalog/hermes-tingle	3		
+plugins	plugin-catalog/hermes-ui	3		
+plugins	plugin-catalog/hermes-watchdog	3		
+plugins	plugin-catalog/household-tiers	3		
+plugins	plugin-catalog/index-search	3		
+plugins	plugin-catalog/jp-edinet	3		
+plugins	plugin-catalog/jp-estat	3		
+plugins	plugin-catalog/jp-kokkai	3		
+plugins	plugin-catalog/kin	3		
+plugins	plugin-catalog/limbic	3		
+plugins	plugin-catalog/long-conversations	3		
+plugins	plugin-catalog/meridian	3		
+plugins	plugin-catalog/order-cards	3		
+plugins	plugin-catalog/physis	3		
+plugins	plugin-catalog/pinpoint	3		
+plugins	plugin-catalog/polytropos	3		
+plugins	plugin-catalog/send-cards	3		
+plugins	plugin-catalog/sentry	3		
+plugins	plugin-catalog/spotify-desktop	3		
+plugins	plugin-catalog/stoa	3		
+plugins	plugin-catalog/svault	3		
+plugins	plugin-catalog/traceverse-hermes-otel	3		
+plugins	plugin-catalog/video-xray	3		
+plugins	plugin-catalog/vk-platform	3		
+plugins	plugin-catalog/warden	3		
+plugins	plugin-catalog/webrouter	3		
+plugins	plugins/config_backends/remote/credentials	3		
+plugins	plugins/cron_providers/chronos/settings	3		
+plugins	plugins/cron_providers/chronos/verify	3		
+plugins	plugins/disk-cleanup/__init__	3		
+plugins	plugins/google_meet/audio_bridge	3		
+plugins	plugins/memory/retaindb/__init__	3		
+plugins	plugins/teams_pipeline/runtime	3		
+plugins	KB-1	2	KB-1	tests/property/test_services_kanban_dispatch.py
+plugins	PM-14	2	PM-14	
+plugins	PP-03	2	PP-03	tests/property/test_cli_profiles.py tests/property/test_core_profiles.py tests/property/test_core_profiles.py::test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back
+plugins	TS09	2	TS09	tests/property/test_tools_toolsets_algebra.py
+plugins	hermes_cli/plugin_cards	2		
+plugins	hermes_cli/plugin_command_dispatch	2		
+plugins	hermes_cli/plugin_index	2		
+plugins	hermes_cli/plugin_python_deps	2		
+plugins	hermes_cli/plugins_aux_tasks	2		
+plugins	hermes_cli/plugins_capability_ctx	2		
+plugins	hermes_cli/plugins_content	2		
+plugins	hermes_cli/plugins_ledger	2		
+plugins	hermes_cli/plugins_settings/cli	2		
+plugins	plugin-catalog/adapt	2		
+plugins	plugin-catalog/aether	2		
+plugins	plugin-catalog/afterimage	2		
+plugins	plugin-catalog/agent-reel	2		
+plugins	plugin-catalog/agentline	2		
+plugins	plugin-catalog/agents-hub	2		
+plugins	plugin-catalog/agssh	2		
+plugins	plugin-catalog/asset-curator	2		
+plugins	plugin-catalog/author-feed	2		
+plugins	plugin-catalog/bae	2		
+plugins	plugin-catalog/boardloop	2		
+plugins	plugin-catalog/bridge-adapter	2		
+plugins	plugin-catalog/browser-viewer	2		
+plugins	plugin-catalog/butler	2		
+plugins	plugin-catalog/butler-assistant	2		
+plugins	plugin-catalog/chalk	2		
+plugins	plugin-catalog/chat-tree	2		
+plugins	plugin-catalog/chronos	2		
+plugins	plugin-catalog/clinepass	2		
+plugins	plugin-catalog/commandcode-oauth	2		
+plugins	plugin-catalog/commonly-hermes-plugin	2		
+plugins	plugin-catalog/context-audit	2		
+plugins	plugin-catalog/corpus	2		
+plugins	plugin-catalog/crash-lab	2		
+plugins	plugin-catalog/creator-studio	2		
+plugins	plugin-catalog/data-wrangler	2		
+plugins	plugin-catalog/deepseek-web-tools	2		
+plugins	plugin-catalog/docket	2		
+plugins	plugin-catalog/exaone-provider	2		
+plugins	plugin-catalog/excel_line	2		
+plugins	plugin-catalog/fintan	2		
+plugins	plugin-catalog/forgebox	2		
+plugins	plugin-catalog/galaxymem	2		
+plugins	plugin-catalog/game-editor	2		
+plugins	plugin-catalog/gameforge	2		
+plugins	plugin-catalog/gbrain-retrieval-reflex	2		
+plugins	plugin-catalog/genui	2		
+plugins	plugin-catalog/git-review	2		
+plugins	plugin-catalog/git-tasks	2		
+plugins	plugin-catalog/glide	2		
+plugins	plugin-catalog/godot-studio	2		
+plugins	plugin-catalog/herd	2		
+plugins	plugin-catalog/hermes-attention	2		
+plugins	plugin-catalog/hermes-eye-memory	2		
+plugins	plugin-catalog/hermes-gemini-live	2		
+plugins	plugin-catalog/hermes-guild	2		
+plugins	plugin-catalog/hermes-handle-it	2		
+plugins	plugin-catalog/hermes-helm	2		
+plugins	plugin-catalog/hermes-hostd	2		
+plugins	plugin-catalog/hermes-lang-it-full	2		
+plugins	plugin-catalog/hermes-line	2		
+plugins	plugin-catalog/hermes-live-voice	2		
+plugins	plugin-catalog/hermes-osint-map	2		
+plugins	plugin-catalog/hermes-peer	2		
+plugins	plugin-catalog/hermes-pii	2		
+plugins	plugin-catalog/hermes-plugin-zalo	2		
+plugins	plugin-catalog/hermes-pubky	2		
+plugins	plugin-catalog/hermes-quest	2		
+plugins	plugin-catalog/hermes-reliability	2		
+plugins	plugin-catalog/hermes-session-reset-policy	2		
+plugins	plugin-catalog/hermes-slash-router	2		
+plugins	plugin-catalog/hermes-telemetry	2		
+plugins	plugin-catalog/hermesvault	2		
+plugins	plugin-catalog/holographic	2		
+plugins	plugin-catalog/htmi	2		
+plugins	plugin-catalog/incognito-private-mode	2		
+plugins	plugin-catalog/injection-guard	2		
+plugins	plugin-catalog/inline-platform	2		
+plugins	plugin-catalog/ja-writing-guard	2		
+plugins	plugin-catalog/jp-address	2		
+plugins	plugin-catalog/jp-charts	2		
+plugins	plugin-catalog/jp-subsidies	2		
+plugins	plugin-catalog/kaggle-competitions	2		
+plugins	plugin-catalog/kanban-live-gantt	2		
+plugins	plugin-catalog/kanban-stream	2		
+plugins	plugin-catalog/kfchow-llm-value-router	2		
+plugins	plugin-catalog/kiro-acp	2		
+plugins	plugin-catalog/klieg	2		
+plugins	plugin-catalog/klipper-print-watch	2		
+plugins	plugin-catalog/lemma	2		
+plugins	plugin-catalog/magi	2		
+plugins	plugin-catalog/mechacut	2		
+plugins	plugin-catalog/memory-tidy	2		
+plugins	plugin-catalog/memtomem	2		
+plugins	plugin-catalog/mindgraph	2		
+plugins	plugin-catalog/model-router	2		
+plugins	plugin-catalog/monid	2		
+plugins	plugin-catalog/mosaic	2		
+plugins	plugin-catalog/ms-decision-provider	2		
+plugins	plugin-catalog/multimodel-delegation	2		
+plugins	plugin-catalog/nextcloud-talk-platform	2		
+plugins	plugin-catalog/no-cap	2		
+plugins	plugin-catalog/numogram	2		
+plugins	plugin-catalog/openalgo-charts	2		
+plugins	plugin-catalog/openinvest	2		
+plugins	plugin-catalog/openrecall-memory	2		
+plugins	plugin-catalog/orbit-desktop	2		
+plugins	plugin-catalog/palate	2		
+plugins	plugin-catalog/parallel-search	2		
+plugins	plugin-catalog/patchreview	2		
+plugins	plugin-catalog/plugin-scout	2		
+plugins	plugin-catalog/preflight	2		
+plugins	plugin-catalog/privacy-gateway	2		
+plugins	plugin-catalog/proactive-agent	2		
+plugins	plugin-catalog/proactive-continuity	2		
+plugins	plugin-catalog/proactive-hermes	2		
+plugins	plugin-catalog/projects-hub	2		
+plugins	plugin-catalog/prompt-optimizer	2		
+plugins	plugin-catalog/proof-run	2		
+plugins	plugin-catalog/prove-it	2		
+plugins	plugin-catalog/ram-first-context	2		
+plugins	plugin-catalog/rea	2		
+plugins	plugin-catalog/remarkable	2		
+plugins	plugin-catalog/research-notes	2		
+plugins	plugin-catalog/rich-paste	2		
+plugins	plugin-catalog/rollstack	2		
+plugins	plugin-catalog/ruse	2		
+plugins	plugin-catalog/scope-recall	2		
+plugins	plugin-catalog/screenpipe	2		
+plugins	plugin-catalog/seedguard	2		
+plugins	plugin-catalog/senler-io-user	2		
+plugins	plugin-catalog/session-lens	2		
+plugins	plugin-catalog/sessioncrew	2		
+plugins	plugin-catalog/shadow-army	2		
+plugins	plugin-catalog/sidecar	2		
+plugins	plugin-catalog/signal-dog	2		
+plugins	plugin-catalog/signaldesk	2		
+plugins	plugin-catalog/sourcebook	2		
+plugins	plugin-catalog/strategic-arena	2		
+plugins	plugin-catalog/syrinx	2		
+plugins	plugin-catalog/tabro	2		
+plugins	plugin-catalog/taskwatch	2		
+plugins	plugin-catalog/tavily	2		
+plugins	plugin-catalog/thumbs-fix	2		
+plugins	plugin-catalog/time-machine	2		
+plugins	plugin-catalog/treg	2		
+plugins	plugin-catalog/undo-effects	2		
+plugins	plugin-catalog/vet402	2		
+plugins	plugin-catalog/visor	2		
+plugins	plugin-catalog/wake-me-when	2		
+plugins	plugin-catalog/webtwizz	2		
+plugins	plugin-catalog/wow-addon-forge	2		
+plugins	plugin-catalog/yandex-disk	2		
+plugins	plugin-catalog/z0live	2		
+plugins	plugin-catalog/zkagent-attest	2		
+plugins	plugins/context_engine/extractive/plugin	2		
+plugins	plugins/image_gen/_common	2		
+plugins	plugins/image_gen/deepinfra/__init__	2		
+plugins	plugins/image_gen/meta-ai/__init__	2		
+plugins	plugins/memory/config_schema	2		
+plugins	plugins/memory/hindsight/embedded_runtime	2		
+plugins	plugins/memory/honcho/oauth	2		
+plugins	plugins/memory/honcho/session_peers	2		
+plugins	plugins/memory/mem0/README	2		
+plugins	plugins/observability/langfuse/README	2		
+plugins	plugins/video_gen/openrouter/__init__	2		
+plugins	plugins/web/parallel/provider	2		
+plugins	plugins/web/tavily/provider	2		
+plugins	AC3	1	AC3	tests/property/test_agent_cache_prefix.py tests/property/test_agent_cache_prefix.py::test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes tests/property/test_agent_image_replay.py tests/property/test_agent_review.py tests/property/test_agent_review.py::test_fork_extends_the_parents_next_request
+plugins	C15	1	C15	
+plugins	C16	1	C16	
+plugins	CFG-MIGRATION	1	CFG-MIGRATION	tests/property/test_core_config_migrations.py
+plugins	KB-3	1	KB-3	
+plugins	MEM-2	1	MEM-2	
+plugins	PM-04	1	PM-04	tests/property/test_services_update_user_work.py
+plugins	PM-06	1	PM-06	
+plugins	PM-10	1	PM-10	tests/property/test_pm_extras.py
+plugins	PP-02	1	PP-02	tests/property/test_core_home.py tests/property/test_core_home.py::test_a_retargeted_link_is_keyed_by_its_new_target
+plugins	PP-06	1	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+plugins	PP-07	1	PP-07	tests/property/test_core_paths.py
+plugins	PP-13	1	PP-13	tests/property/test_cli_profile_clone.py tests/property/test_core_fs.py tests/property/test_services_backup_restore.py
+plugins	T15	1	T15	
+plugins	UNS-1	1	UNS-1	
+plugins	UNS-5	1	UNS-5	
+plugins	hermes_cli/plugin_catalog_presence	1		
+plugins	hermes_cli/plugin_choices	1		
+plugins	hermes_cli/plugin_context	1		
+plugins	hermes_cli/plugin_install_phase	1		
+plugins	hermes_cli/plugin_isolation_audit	1		
+plugins	hermes_cli/plugins_cmd_listing	1		
+plugins	hermes_cli/plugins_cmd_remove	1		
+plugins	hermes_cli/plugins_cmd_update	1		
+plugins	hermes_cli/plugins_cmd_update_all	1		
+plugins	hermes_cli/plugins_injection	1		
+plugins	hermes_cli/plugins_provenance	1		
+plugins	hermes_cli/plugins_registrars	1		
+plugins	hermes_cli/plugins_state	1		
+plugins	plugin-catalog/0xarchive	1		
+plugins	plugin-catalog/3ds-platform	1		
+plugins	plugin-catalog/account-pool	1		
+plugins	plugin-catalog/ace	1		
+plugins	plugin-catalog/adeptory	1		
+plugins	plugin-catalog/adkit	1		
+plugins	plugin-catalog/adplug	1		
+plugins	plugin-catalog/advanced-delegation	1		
+plugins	plugin-catalog/aegis-gate	1		
+plugins	plugin-catalog/aegis-spend-guard	1		
+plugins	plugin-catalog/agenda	1		
+plugins	plugin-catalog/agent-checkpoint	1		
+plugins	plugin-catalog/agent-pool	1		
+plugins	plugin-catalog/agentiker-code-intel	1		
+plugins	plugin-catalog/agentiker-scout	1		
+plugins	plugin-catalog/airlock-sandbox	1		
+plugins	plugin-catalog/alchemy-task	1		
+plugins	plugin-catalog/aletheia	1		
+plugins	plugin-catalog/alibaba-token-plan-media	1		
+plugins	plugin-catalog/alibaba-token-plan-provider	1		
+plugins	plugin-catalog/ample	1		
+plugins	plugin-catalog/anaella	1		
+plugins	plugin-catalog/android-emulator	1		
+plugins	plugin-catalog/android-pilot	1		
+plugins	plugin-catalog/annotary	1		
+plugins	plugin-catalog/antemuse	1		
+plugins	plugin-catalog/antigravity-acp-provider	1		
+plugins	plugin-catalog/antigravity-oauth	1		
+plugins	plugin-catalog/anvilads	1		
+plugins	plugin-catalog/anysearch	1		
+plugins	plugin-catalog/apa	1		
+plugins	plugin-catalog/aphrodite	1		
+plugins	plugin-catalog/api-indonesia	1		
+plugins	plugin-catalog/apify	1		
+plugins	plugin-catalog/apparent	1		
+plugins	plugin-catalog/argos	1		
+plugins	plugin-catalog/argus	1		
+plugins	plugin-catalog/art98	1		
+plugins	plugin-catalog/artifacts	1		
+plugins	plugin-catalog/artil	1		
+plugins	plugin-catalog/atlas-sidecar-chrome	1		
+plugins	plugin-catalog/atlas-sidecar-libreoffice	1		
+plugins	plugin-catalog/axiom	1		
+plugins	plugin-catalog/backstop	1		
+plugins	plugin-catalog/ball	1		
+plugins	plugin-catalog/baro	1		
+plugins	plugin-catalog/barrier-shield	1		
+plugins	plugin-catalog/baton	1		
+plugins	plugin-catalog/bharatcode-provider	1		
+plugins	plugin-catalog/blast-radius	1		
+plugins	plugin-catalog/blastradius	1		
+plugins	plugin-catalog/blender	1		
+plugins	plugin-catalog/blindoracle	1		
+plugins	plugin-catalog/blinkenbar	1		
+plugins	plugin-catalog/board-insights	1		
+plugins	plugin-catalog/borealwork	1		
+plugins	plugin-catalog/borrowed-hands	1		
+plugins	plugin-catalog/bot-activity	1		
+plugins	plugin-catalog/bot-chat-agent	1		
+plugins	plugin-catalog/bot-forge	1		
+plugins	plugin-catalog/brownout	1		
+plugins	plugin-catalog/browser-toggle	1		
+plugins	plugin-catalog/browserclaw	1		
+plugins	plugin-catalog/budget-leash	1		
+plugins	plugin-catalog/bumblebee-guard	1		
+plugins	plugin-catalog/bundlebees	1		
+plugins	plugin-catalog/bunny_space-platform	1		
+plugins	plugin-catalog/by2kb	1		
+plugins	plugin-catalog/byparr-mcp	1		
+plugins	plugin-catalog/byparr-tools	1		
+plugins	plugin-catalog/byterover	1		
+plugins	plugin-catalog/calling-mom	1		
+plugins	plugin-catalog/callit	1		
+plugins	plugin-catalog/cartridge	1		
+plugins	plugin-catalog/case-trail	1		
+plugins	plugin-catalog/cdp-manager	1		
+plugins	plugin-catalog/ceo-pack	1		
+plugins	plugin-catalog/cheatsheet	1		
+plugins	plugin-catalog/cite-or-abstain	1		
+plugins	plugin-catalog/claim-market-router	1		
+plugins	plugin-catalog/claim-receipts	1		
+plugins	plugin-catalog/clash-of-clans	1		
+plugins	plugin-catalog/claw-messenger	1		
+plugins	plugin-catalog/clotho	1		
+plugins	plugin-catalog/comemo	1		
+plugins	plugin-catalog/comfy-recipe	1		
+plugins	plugin-catalog/completion-proof	1		
+plugins	plugin-catalog/composer-modes	1		
+plugins	plugin-catalog/conductor	1		
+plugins	plugin-catalog/confidential-mode	1		
+plugins	plugin-catalog/consolecast	1		
+plugins	plugin-catalog/construct	1		
+plugins	plugin-catalog/content-engine	1		
+plugins	plugin-catalog/contract-necromancer	1		
+plugins	plugin-catalog/coreweave	1		
+plugins	plugin-catalog/cortiq-hermes-router	1		
+plugins	plugin-catalog/coursebook	1		
+plugins	plugin-catalog/covision	1		
+plugins	plugin-catalog/crew	1		
+plugins	plugin-catalog/ctx_handover	1		
+plugins	plugin-catalog/cube-memory	1		
+plugins	plugin-catalog/culprit	1		
+plugins	plugin-catalog/cursor-provider	1		
+plugins	plugin-catalog/custodian	1		
+plugins	plugin-catalog/cut-sprite-sheet	1		
+plugins	plugin-catalog/cutroom	1		
+plugins	plugin-catalog/dafeiyu-companion	1		
+plugins	plugin-catalog/daily-edition	1		
+plugins	plugin-catalog/dashboard-button	1		
+plugins	plugin-catalog/data-saver	1		
+plugins	plugin-catalog/day-panel	1		
+plugins	plugin-catalog/debug-desk	1		
+plugins	plugin-catalog/deepgram-voice	1		
+plugins	plugin-catalog/deepinfra-sandbox	1		
+plugins	plugin-catalog/deepseek-search-fetch	1		
+plugins	plugin-catalog/deja-fix	1		
+plugins	plugin-catalog/delegation-scout	1		
+plugins	plugin-catalog/delivery-gate	1		
+plugins	plugin-catalog/desktop-inbox	1		
+plugins	plugin-catalog/diff-review	1		
+plugins	plugin-catalog/dike	1		
+plugins	plugin-catalog/disciplined-vibe-coding	1		
+plugins	plugin-catalog/doc-markdown	1		
+plugins	plugin-catalog/doctorpack	1		
+plugins	plugin-catalog/doorman	1		
+plugins	plugin-catalog/dosbox-full-auto	1		
+plugins	plugin-catalog/drag-to-pin-session	1		
+plugins	plugin-catalog/dress-rehearsal	1		
+plugins	plugin-catalog/dsh-pet	1		
+plugins	plugin-catalog/echarts-in-chat	1		
+plugins	plugin-catalog/effortless-hermes	1		
+plugins	plugin-catalog/elcaro	1		
+plugins	plugin-catalog/emporia	1		
+plugins	plugin-catalog/emporium	1		
+plugins	plugin-catalog/entropicmem	1		
+plugins	plugin-catalog/esp32-debug	1		
+plugins	plugin-catalog/eventmem	1		
+plugins	plugin-catalog/everos	1		
+plugins	plugin-catalog/evm-token-inspector	1		
+plugins	plugin-catalog/exam-desk	1		
+plugins	plugin-catalog/exchangerebel	1		
+plugins	plugin-catalog/factkit	1		
+plugins	plugin-catalog/factledger	1		
+plugins	plugin-catalog/feishu-card2	1		
+plugins	plugin-catalog/field-from-above	1		
+plugins	plugin-catalog/filebox	1		
+plugins	plugin-catalog/fitbit-mcp	1		
+plugins	plugin-catalog/fixmyscan	1		
+plugins	plugin-catalog/fledge	1		
+plugins	plugin-catalog/flota	1		
+plugins	plugin-catalog/flowcanvas	1		
+plugins	plugin-catalog/flower-shop	1		
+plugins	plugin-catalog/fortytwo-provider	1		
+plugins	plugin-catalog/frihet	1		
+plugins	plugin-catalog/fusion	1		
+plugins	plugin-catalog/gadget	1		
+plugins	plugin-catalog/game-lab	1		
+plugins	plugin-catalog/gemini-live-bridge	1		
+plugins	plugin-catalog/ghostbox	1		
+plugins	plugin-catalog/git-hook	1		
+plugins	plugin-catalog/githermes	1		
+plugins	plugin-catalog/github-copilot	1		
+plugins	plugin-catalog/glassbox	1		
+plugins	plugin-catalog/gleif	1		
+plugins	plugin-catalog/gmi-nexus	1		
+plugins	plugin-catalog/gnani	1		
+plugins	plugin-catalog/gods-eye-view	1		
+plugins	plugin-catalog/googlehome	1		
+plugins	plugin-catalog/greentick	1		
+plugins	plugin-catalog/greyridge-token-safety	1		
+plugins	plugin-catalog/grounded-recall	1		
+plugins	plugin-catalog/gws-workspace	1		
+plugins	plugin-catalog/gwscli-workspace	1		
+plugins	plugin-catalog/ha-sidebar-navigator	1		
+plugins	plugin-catalog/habit	1		
+plugins	plugin-catalog/habits	1		
+plugins	plugin-catalog/harness2	1		
+plugins	plugin-catalog/heats	1		
+plugins	plugin-catalog/hermes-a2a-ui	1		
+plugins	plugin-catalog/hermes-activity	1		
+plugins	plugin-catalog/hermes-agent-mixer	1		
+plugins	plugin-catalog/hermes-agent-radio	1		
+plugins	plugin-catalog/hermes-android	1		
+plugins	plugin-catalog/hermes-ark	1		
+plugins	plugin-catalog/hermes-artifacts	1		
+plugins	plugin-catalog/hermes-audio-api	1		
+plugins	plugin-catalog/hermes-beads	1		
+plugins	plugin-catalog/hermes-bots-console	1		
+plugins	plugin-catalog/hermes-chan	1		
+plugins	plugin-catalog/hermes-chronos	1		
+plugins	plugin-catalog/hermes-committee	1		
+plugins	plugin-catalog/hermes-composer-spellcheck-plugin	1		
+plugins	plugin-catalog/hermes-continuity-capture	1		
+plugins	plugin-catalog/hermes-crux	1		
+plugins	plugin-catalog/hermes-custodian	1		
+plugins	plugin-catalog/hermes-desktop-camera	1		
+plugins	plugin-catalog/hermes-detox	1		
+plugins	plugin-catalog/hermes-entity54	1		
+plugins	plugin-catalog/hermes-fal-video	1		
+plugins	plugin-catalog/hermes-fleet-connector	1		
+plugins	plugin-catalog/hermes-gauge	1		
+plugins	plugin-catalog/hermes-gaze	1		
+plugins	plugin-catalog/hermes-gazette	1		
+plugins	plugin-catalog/hermes-gensyn-delphi	1		
+plugins	plugin-catalog/hermes-gensyn-ree	1		
+plugins	plugin-catalog/hermes-genui	1		
+plugins	plugin-catalog/hermes-guard	1		
+plugins	plugin-catalog/hermes-guide	1		
+plugins	plugin-catalog/hermes-habitica	1		
+plugins	plugin-catalog/hermes-hyperframes	1		
+plugins	plugin-catalog/hermes-insight	1		
+plugins	plugin-catalog/hermes-ios	1		
+plugins	plugin-catalog/hermes-issue-orchestrator	1		
+plugins	plugin-catalog/hermes-janus	1		
+plugins	plugin-catalog/hermes-jev-routing	1		
+plugins	plugin-catalog/hermes-kame-api-rotation	1		
+plugins	plugin-catalog/hermes-lang-pt-br	1		
+plugins	plugin-catalog/hermes-lang-vi	1		
+plugins	plugin-catalog/hermes-linear	1		
+plugins	plugin-catalog/hermes-local-voice	1		
+plugins	plugin-catalog/hermes-make-plain	1		
+plugins	plugin-catalog/hermes-mobile	1		
+plugins	plugin-catalog/hermes-mpp	1		
+plugins	plugin-catalog/hermes-multiplayer	1		
+plugins	plugin-catalog/hermes-muse-code	1		
+plugins	plugin-catalog/hermes-music-studio	1		
+plugins	plugin-catalog/hermes-newswire	1		
+plugins	plugin-catalog/hermes-notify	1		
+plugins	plugin-catalog/hermes-office	1		
+plugins	plugin-catalog/hermes-openready	1		
+plugins	plugin-catalog/hermes-output-enhancement	1		
+plugins	plugin-catalog/hermes-pages	1		
+plugins	plugin-catalog/hermes-parallel	1		
+plugins	plugin-catalog/hermes-pentest	1		
+plugins	plugin-catalog/hermes-phone	1		
+plugins	plugin-catalog/hermes-phone-use	1		
+plugins	plugin-catalog/hermes-pi	1		
+plugins	plugin-catalog/hermes-pi-lane	1		
+plugins	plugin-catalog/hermes-proton	1		
+plugins	plugin-catalog/hermes-psfn-avatar	1		
+plugins	plugin-catalog/hermes-pulse	1		
+plugins	plugin-catalog/hermes-quota-live	1		
+plugins	plugin-catalog/hermes-r0b0t-vibecad	1		
+plugins	plugin-catalog/hermes-rich-ui	1		
+plugins	plugin-catalog/hermes-ride	1		
+plugins	plugin-catalog/hermes-security	1		
+plugins	plugin-catalog/hermes-shaperotator	1		
+plugins	plugin-catalog/hermes-share	1		
+plugins	plugin-catalog/hermes-sonic-ui	1		
+plugins	plugin-catalog/hermes-stage	1		
+plugins	plugin-catalog/hermes-subscription-meter	1		
+plugins	plugin-catalog/hermes-switchyard	1		
+plugins	plugin-catalog/hermes-sysadmin	1		
+plugins	plugin-catalog/hermes-talk	1		
+plugins	plugin-catalog/hermes-telemetry-dashboard	1		
+plugins	plugin-catalog/hermes-teleoperator	1		
+plugins	plugin-catalog/hermes-templates	1		
+plugins	plugin-catalog/hermes-toolsmith	1		
+plugins	plugin-catalog/hermes-ui-cards	1		
+plugins	plugin-catalog/hermes-verify	1		
+plugins	plugin-catalog/hermes-video-editor	1		
+plugins	plugin-catalog/hermes-visual-memory	1		
+plugins	plugin-catalog/hermes-vnc	1		
+plugins	plugin-catalog/hermes-voice-gateway	1		
+plugins	plugin-catalog/hermes-vpn	1		
+plugins	plugin-catalog/hermes-warden	1		
+plugins	plugin-catalog/hermes-web-crawl4ai	1		
+plugins	plugin-catalog/hermes-whatsapp-voice	1		
+plugins	plugin-catalog/hermes-windows-services	1		
+plugins	plugin-catalog/hermes-workflows	1		
+plugins	plugin-catalog/hermes-wrm-pro	1		
+plugins	plugin-catalog/hermes-xmpp-plugin	1		
+plugins	plugin-catalog/hermes-zh	1		
+plugins	plugin-catalog/hermes64	1		
+plugins	plugin-catalog/hey-pcb	1		
+plugins	plugin-catalog/hindsight	1		
+plugins	plugin-catalog/hive-intelligence	1		
+plugins	plugin-catalog/home-dashboard	1		
+plugins	plugin-catalog/homelab-watch	1		
+plugins	plugin-catalog/household-fleet	1		
+plugins	plugin-catalog/hunk-consent-guard	1		
+plugins	plugin-catalog/hyatlas	1		
+plugins	plugin-catalog/hydradb	1		
+plugins	plugin-catalog/hype	1		
+plugins	plugin-catalog/index-network	1		
+plugins	plugin-catalog/innerscape	1		
+plugins	plugin-catalog/intelligent-tool-break	1		
+plugins	plugin-catalog/inventory-reminder	1		
+plugins	plugin-catalog/iowap	1		
+plugins	plugin-catalog/jev-judge	1		
+plugins	plugin-catalog/jev-skill-router	1		
+plugins	plugin-catalog/jg-provider-usage	1		
+plugins	plugin-catalog/jp-chatwork	1		
+plugins	plugin-catalog/jp-reinfolib	1		
+plugins	plugin-catalog/kairos	1		
+plugins	plugin-catalog/keychain	1		
+plugins	plugin-catalog/kinocut	1		
+plugins	plugin-catalog/lahja	1		
+plugins	plugin-catalog/lavish-status	1		
+plugins	plugin-catalog/laya-oneshot	1		
+plugins	plugin-catalog/lenz	1		
+plugins	plugin-catalog/levea-video-editor	1		
+plugins	plugin-catalog/ligis	1		
+plugins	plugin-catalog/lithermes	1		
+plugins	plugin-catalog/live-artifacts	1		
+plugins	plugin-catalog/live-time	1		
+plugins	plugin-catalog/live-translate	1		
+plugins	plugin-catalog/live2d-rigger	1		
+plugins	plugin-catalog/living-spaces	1		
+plugins	plugin-catalog/load-lock	1		
+plugins	plugin-catalog/local-fleet	1		
+plugins	plugin-catalog/local-hands	1		
+plugins	plugin-catalog/local-mcp	1		
+plugins	plugin-catalog/local-scout	1		
+plugins	plugin-catalog/local-system-one-hermes	1		
+plugins	plugin-catalog/longevity-coach	1		
+plugins	plugin-catalog/look	1		
+plugins	plugin-catalog/luminary	1		
+plugins	plugin-catalog/made-shelf	1		
+plugins	plugin-catalog/manyhands	1		
+plugins	plugin-catalog/max-platform	1		
+plugins	plugin-catalog/mcp-plugin-creator	1		
+plugins	plugin-catalog/mediarag	1		
+plugins	plugin-catalog/meeting-copilot-live	1		
+plugins	plugin-catalog/mem-os	1		
+plugins	plugin-catalog/memleaf	1		
+plugins	plugin-catalog/memory-ferry	1		
+plugins	plugin-catalog/memory-rewind	1		
+plugins	plugin-catalog/memory-shield	1		
+plugins	plugin-catalog/meshtastic-gateway	1		
+plugins	plugin-catalog/meshy	1		
+plugins	plugin-catalog/minicpm-ocr	1		
+plugins	plugin-catalog/minimax-search	1		
+plugins	plugin-catalog/mnemos	1		
+plugins	plugin-catalog/model-drift-watch	1		
+plugins	plugin-catalog/model-fallback-heuristic	1		
+plugins	plugin-catalog/model-forge-desktop	1		
+plugins	plugin-catalog/model-kombat	1		
+plugins	plugin-catalog/model-leaderboard	1		
+plugins	plugin-catalog/model-picker	1		
+plugins	plugin-catalog/money-magnet	1		
+plugins	plugin-catalog/morph	1		
+plugins	plugin-catalog/nachos	1		
+plugins	plugin-catalog/nerdit	1		
+plugins	plugin-catalog/nerve	1		
+plugins	plugin-catalog/netplane	1		
+plugins	plugin-catalog/nightshift	1		
+plugins	plugin-catalog/nvidia-compass	1		
+plugins	plugin-catalog/nyx	1		
+plugins	plugin-catalog/nyx-wiki-recall	1		
+plugins	plugin-catalog/offense	1		
+plugins	plugin-catalog/oh-my-pi-terminal-backend	1		
+plugins	plugin-catalog/ollama-cloud-usage	1		
+plugins	plugin-catalog/omnisight	1		
+plugins	plugin-catalog/onair	1		
+plugins	plugin-catalog/onomeo	1		
+plugins	plugin-catalog/openai-compatible	1		
+plugins	plugin-catalog/openclawcash-agentwallet	1		
+plugins	plugin-catalog/opencode-shepherd	1		
+plugins	plugin-catalog/openrouter-balance	1		
+plugins	plugin-catalog/openrouter-picker	1		
+plugins	plugin-catalog/openviking	1		
+plugins	plugin-catalog/orcaslicer	1		
+plugins	plugin-catalog/orphic-eyes	1		
+plugins	plugin-catalog/oura-mcp	1		
+plugins	plugin-catalog/ownmachine	1		
+plugins	plugin-catalog/pagecast-director	1		
+plugins	plugin-catalog/panoptes	1		
+plugins	plugin-catalog/pantheon	1		
+plugins	plugin-catalog/parrotnotes	1		
+plugins	plugin-catalog/pass-secrets	1		
+plugins	plugin-catalog/patchsmith	1		
+plugins	plugin-catalog/pdf-surgeon	1		
+plugins	plugin-catalog/penny	1		
+plugins	plugin-catalog/penthera	1		
+plugins	plugin-catalog/perf-lab	1		
+plugins	plugin-catalog/personal-assistant	1		
+plugins	plugin-catalog/pethost	1		
+plugins	plugin-catalog/photo-to-part	1		
+plugins	plugin-catalog/pilot	1		
+plugins	plugin-catalog/pixel-worlds	1		
+plugins	plugin-catalog/plan-usage	1		
+plugins	plugin-catalog/plugin-llm-example	1		
+plugins	plugin-catalog/plunko	1		
+plugins	plugin-catalog/plur1bus	1		
+plugins	plugin-catalog/postkitty	1		
+plugins	plugin-catalog/precleared	1		
+plugins	plugin-catalog/print-job-watch	1		
+plugins	plugin-catalog/print-tools	1		
+plugins	plugin-catalog/printsi	1		
+plugins	plugin-catalog/printwatch	1		
+plugins	plugin-catalog/prism	1		
+plugins	plugin-catalog/promoat	1		
+plugins	plugin-catalog/prompt-enhancer	1		
+plugins	plugin-catalog/prompt-queue	1		
+plugins	plugin-catalog/proofread-draft	1		
+plugins	plugin-catalog/provider-endpoint-healer	1		
+plugins	plugin-catalog/proving-ground	1		
+plugins	plugin-catalog/prsn-id	1		
+plugins	plugin-catalog/pstack	1		
+plugins	plugin-catalog/psychopomp	1		
+plugins	plugin-catalog/pure-language	1		
+plugins	plugin-catalog/qdrant	1		
+plugins	plugin-catalog/quotum	1		
+plugins	plugin-catalog/radar	1		
+plugins	plugin-catalog/radio-dm-gateway	1		
+plugins	plugin-catalog/rainbowomma	1		
+plugins	plugin-catalog/ratcatcher	1		
+plugins	plugin-catalog/rea-captcha	1		
+plugins	plugin-catalog/reading	1		
+plugins	plugin-catalog/recall	1		
+plugins	plugin-catalog/receipt-printer	1		
+plugins	plugin-catalog/recloc	1		
+plugins	plugin-catalog/redline	1		
+plugins	plugin-catalog/refusal	1		
+plugins	plugin-catalog/rehearse	1		
+plugins	plugin-catalog/rekindra	1		
+plugins	plugin-catalog/relay-telegram	1		
+plugins	plugin-catalog/remedigenius	1		
+plugins	plugin-catalog/reminders-kanban	1		
+plugins	plugin-catalog/restoreproof	1		
+plugins	plugin-catalog/rh-preflight	1		
+plugins	plugin-catalog/rhythm-reaper	1		
+plugins	plugin-catalog/rom-studio	1		
+plugins	plugin-catalog/rookery	1		
+plugins	plugin-catalog/rss-reader	1		
+plugins	plugin-catalog/rule-injector	1		
+plugins	plugin-catalog/runbox	1		
+plugins	plugin-catalog/rung	1		
+plugins	plugin-catalog/s2docs	1		
+plugins	plugin-catalog/sabbath	1		
+plugins	plugin-catalog/safe-swap	1		
+plugins	plugin-catalog/sapiens-sinteticos	1		
+plugins	plugin-catalog/say-do-gate	1		
+plugins	plugin-catalog/saywhat	1		
+plugins	plugin-catalog/scar	1		
+plugins	plugin-catalog/scenemux	1		
+plugins	plugin-catalog/screenscene	1		
+plugins	plugin-catalog/screentime	1		
+plugins	plugin-catalog/sealed	1		
+plugins	plugin-catalog/seatbelt	1		
+plugins	plugin-catalog/secret-drop	1		
+plugins	plugin-catalog/secret-guard	1		
+plugins	plugin-catalog/secret-handoff	1		
+plugins	plugin-catalog/secret-remediation	1		
+plugins	plugin-catalog/secure-env-ingress	1		
+plugins	plugin-catalog/selenite	1		
+plugins	plugin-catalog/seltz	1		
+plugins	plugin-catalog/sentinel-governance	1		
+plugins	plugin-catalog/session-flow	1		
+plugins	plugin-catalog/session-ref	1		
+plugins	plugin-catalog/session-relay	1		
+plugins	plugin-catalog/sgme	1		
+plugins	plugin-catalog/shadow-trial	1		
+plugins	plugin-catalog/shapeless	1		
+plugins	plugin-catalog/shared-vault	1		
+plugins	plugin-catalog/shelly-direct	1		
+plugins	plugin-catalog/shotlane	1		
+plugins	plugin-catalog/show-your-work	1		
+plugins	plugin-catalog/sightline	1		
+plugins	plugin-catalog/signal-atlas	1		
+plugins	plugin-catalog/signet-drive	1		
+plugins	plugin-catalog/skill-lineage	1		
+plugins	plugin-catalog/skill-retrieval	1		
+plugins	plugin-catalog/skill-workshop	1		
+plugins	plugin-catalog/skmemory	1		
+plugins	plugin-catalog/smart-dictation	1		
+plugins	plugin-catalog/smolmachines	1		
+plugins	plugin-catalog/snooze	1		
+plugins	plugin-catalog/sochen	1		
+plugins	plugin-catalog/sol-pi	1		
+plugins	plugin-catalog/soloknuckle	1		
+plugins	plugin-catalog/speckle	1		
+plugins	plugin-catalog/spoonmaster	1		
+plugins	plugin-catalog/sql-dryrun	1		
+plugins	plugin-catalog/ss33	1		
+plugins	plugin-catalog/stack	1		
+plugins	plugin-catalog/stageglass	1		
+plugins	plugin-catalog/stagehands	1		
+plugins	plugin-catalog/standing-orders	1		
+plugins	plugin-catalog/stav	1		
+plugins	plugin-catalog/steward	1		
+plugins	plugin-catalog/storage-utility	1		
+plugins	plugin-catalog/styx	1		
+plugins	plugin-catalog/sugar	1		
+plugins	plugin-catalog/sunshine-moonlight	1		
+plugins	plugin-catalog/superlist	1		
+plugins	plugin-catalog/surplus-intelligence-seller	1		
+plugins	plugin-catalog/swarm-for-hire.yaml/swarm-for-hire	1		
+plugins	plugin-catalog/swarm-studio	1		
+plugins	plugin-catalog/talos	1		
+plugins	plugin-catalog/tam	1		
+plugins	plugin-catalog/tamahermes	1		
+plugins	plugin-catalog/tameru	1		
+plugins	plugin-catalog/taskreel	1		
+plugins	plugin-catalog/tavily-plugin	1		
+plugins	plugin-catalog/tekyous	1		
+plugins	plugin-catalog/telos	1		
+plugins	plugin-catalog/tenure	1		
+plugins	plugin-catalog/terraform-drift	1		
+plugins	plugin-catalog/test-drive	1		
+plugins	plugin-catalog/tether	1		
+plugins	plugin-catalog/the-millionaire-matrix	1		
+plugins	plugin-catalog/theta-edge-node	1		
+plugins	plugin-catalog/tibber	1		
+plugins	plugin-catalog/tickover	1		
+plugins	plugin-catalog/tidal	1		
+plugins	plugin-catalog/timeline-replay	1		
+plugins	plugin-catalog/tironian	1		
+plugins	plugin-catalog/tone-forge	1		
+plugins	plugin-catalog/toolaria	1		
+plugins	plugin-catalog/toolrecall-light	1		
+plugins	plugin-catalog/transducer	1		
+plugins	plugin-catalog/treg-jobs	1		
+plugins	plugin-catalog/tripo	1		
+plugins	plugin-catalog/twzrd-intel	1		
+plugins	plugin-catalog/ultimate-dashboard	1		
+plugins	plugin-catalog/unbrowse	1		
+plugins	plugin-catalog/universal-plugin-port	1		
+plugins	plugin-catalog/url-date-slash-restore	1		
+plugins	plugin-catalog/us-census	1		
+plugins	plugin-catalog/usage-flame	1		
+plugins	plugin-catalog/vault-view	1		
+plugins	plugin-catalog/verand	1		
+plugins	plugin-catalog/vibe-relay	1		
+plugins	plugin-catalog/visual-gate	1		
+plugins	plugin-catalog/vitam	1		
+plugins	plugin-catalog/vornik-companion	1		
+plugins	plugin-catalog/walkie-talkie	1		
+plugins	plugin-catalog/waterloo-jane-street-qr	1		
+plugins	plugin-catalog/weather-cards	1		
+plugins	plugin-catalog/webgraft	1		
+plugins	plugin-catalog/webly	1		
+plugins	plugin-catalog/webmint	1		
+plugins	plugin-catalog/werracle-evm-guard	1		
+plugins	plugin-catalog/whatsapp-agent-platform	1		
+plugins	plugin-catalog/whoop-mcp	1		
+plugins	plugin-catalog/wigoo	1		
+plugins	plugin-catalog/wings	1		
+plugins	plugin-catalog/withhuman	1		
+plugins	plugin-catalog/word-miner	1		
+plugins	plugin-catalog/workout-tracker	1		
+plugins	plugin-catalog/workroom	1		
+plugins	plugin-catalog/wp-manager	1		
+plugins	plugin-catalog/write-gate	1		
+plugins	plugin-catalog/wyoming-voice-bridge	1		
+plugins	plugin-catalog/xray	1		
+plugins	plugin-catalog/xscapes	1		
+plugins	plugin-catalog/yandex	1		
+plugins	plugin-catalog/yuanbao	1		
+plugins	plugin-catalog/zambo-receipts	1		
+plugins	plugin-catalog/zerofactory	1		
+plugins	plugins/__init__	1		
+plugins	plugins/config_backends/remote/client	1		
+plugins	plugins/config_backends/remote/values	1		
+plugins	plugins/config_backends/remote/vendor	1		
+plugins	plugins/cron_providers/__init__	1		
+plugins	plugins/dashboard_auth/drain/__init__	1		
+plugins	plugins/dashboard_auth/session_token/__init__	1		
+plugins	plugins/disk-cleanup/plugin	1		
+plugins	plugins/example-dashboard/dashboard/manifest	1		
+plugins	plugins/google_meet/_jsonfile	1		
+plugins	plugins/google_meet/node/__init__	1		
+plugins	plugins/google_meet/node/protocol	1		
+plugins	plugins/google_meet/node/registry	1		
+plugins	plugins/google_meet/node/server	1		
+plugins	plugins/google_meet/process_manager	1		
+plugins	plugins/hermes-achievements/README	1		
+plugins	plugins/image_gen/fal/__init__	1		
+plugins	plugins/image_gen/meta-ai/plugin	1		
+plugins	plugins/memory/byterover/plugin	1		
+plugins	plugins/memory/hindsight/embedded	1		
+plugins	plugins/memory/holographic/holographic	1		
+plugins	plugins/memory/holographic/retrieval	1		
+plugins	plugins/memory/honcho/config_schema	1		
+plugins	plugins/memory/honcho/oauth_flow	1		
+plugins	plugins/memory/honcho/recall_sync	1		
+plugins	plugins/memory/honcho/session_auth	1		
+plugins	plugins/memory/honcho/session_context	1		
+plugins	plugins/memory/mem0/_backend	1		
+plugins	plugins/nvapi-redaction/README	1		
+plugins	plugins/security-guidance/plugin	1		
+plugins	plugins/teams_pipeline/cli	1		
+plugins	plugins/web/brave_free/provider	1		
+plugins	plugins/web/ddgs/_search_worker	1		
+plugins	plugins/web/exa/provider	1		
+plugins	plugins/web/firecrawl/plugin	1		
+plugins	plugins/web/keenable/provider	1		
+plugins	plugins/web/openai_native/plugin	1		
+plugins	plugins/web/searxng/provider	1		
+plugins	plugins/web/xai/provider	1		
+pm	pm/cli	45		
+pm	pm/workspace	34		
+pm	pm/environments	33		
+pm	pm/environment	32		
+pm	pm/packages	31		
+pm	pm/install	24		
+pm	pm/lock	24		
+pm	pm/filesystem	16		
+pm	PM-13	14	PM-13	tests/property/test_pm_extras.py
+pm	pm/downloader	14		
+pm	pm/extras	13		
+pm	pm/plugins_state	13		
+pm	pm/plugin_declarations	10		
+pm	PM-07	9	PM-07	tests/property/test_pm_crash.py tests/property/test_pm_lock.py
+pm	PM-08	9	PM-08	tests/property/test_pm_lock.py
+pm	pm/client	9		
+pm	pm/plugin_eviction	9		
+pm	PM-06	8	PM-06	
+pm	pm/publication	8		
+pm	PM-03	7	PM-03	tests/property/test_pm_crash.py tests/property/test_pm_crash.py::test_gc_keeps_a_superseded_generation_while_a_process_runs_from_it
+pm	pm/store	7		
+pm	PM-12	6	PM-12	tests/property/test_pm_abi.py
+pm	pm/_uv	6		
+pm	pm/uv_cache_prune	6		
+pm	PM-11	5	PM-11	tests/property/test_core_fs.py tests/property/test_pm_state_files.py
+pm	pm/AGENTS	5		
+pm	pm/build_operations	5		
+pm	pm/ensure	5		
+pm	pm/index_config	5		
+pm	pm/nix_admission	5		
+pm	PM-10	4	PM-10	tests/property/test_pm_extras.py
+pm	PM-15	4	PM-15	tests/property/test_pm_libc_probe.py
+pm	pm/build_env	4		
+pm	pm/recovery	4		
+pm	pm/shell	4		
+pm	pm/__init__	3		
+pm	pm/elf	3		
+pm	pm/environments_adopt	3		
+pm	pm/install_states	3		
+pm	pm/network	3		
+pm	pm/package	3		
+pm	PM-01	2	PM-01	tests/property/test_pm_lease.py
+pm	PM-02	2	PM-02	tests/property/test_pm_crash.py
+pm	pm/_marker_eval	2		
+pm	pm/artifact_mirror	2		
+pm	pm/build_compilers	2		
+pm	pm/receipt	2		
+pm	pm/runtime	2		
+pm	pm/user_facing	2		
+pm	PM-09	1	PM-09	tests/property/test_pm_version.py
+pm	TS12	1	TS12	tests/property/test_tools_browser_props.py tests/property/test_tools_exec_child_env.py tests/property/test_tools_mcp_child_env.py tests/property/test_tools_tts_child_env.py
+pm	pm/artifact-mirror	1		
+pm	pm/defaults	1		
+pm	pm/generation_retirement	1		
+pm	pm/launch	1		
+pm	pm/libatomic	1		
+pm	pm/native_build	1		
+pm	pm/operations	1		
+pm	pm/pnpm_release_age	1		
+pm	pm/progress	1		
+pm	pm/pyproject	1		
+pm	pm/security_packages	1		
+providers	hermes_cli/models	220		
+providers	hermes_cli/model_switch	182		
+providers	agent/anthropic_adapter	179		
+providers	hermes_cli/runtime_provider	148		
+providers	agent/bedrock_adapter	66		
+providers	agent/codex_responses_adapter	65		
+providers	hermes_cli/runtime_provider_custom	41		
+providers	hermes_cli/model_setup_flows	40		
+providers	providers/__init__	40		
+providers	agent/gemini_native_adapter	37		
+providers	hermes_cli/model_switch_providers	33		
+providers	hermes_cli/providers	33		
+providers	hermes_cli/models_catalog_static	22		
+providers	hermes_cli/model_normalize	19		
+providers	plugins/model-providers/custom/__init__	14		
+providers	providers/base	13		
+providers	hermes_cli/model_catalog	11		
+providers	hermes_cli/model_setup_flows_custom	11		
+providers	hermes_cli/models_validate	11		
+providers	hermes_cli/runtime_provider_backends	10		
+providers	plugins/model-providers/opencode-zen/__init__	10		
+providers	plugins/model-providers/solstice/__init__	9		
+providers	providers/plugin_reload	9		
+providers	CRED-ENDPOINT-BINDING	8	CRED-ENDPOINT-BINDING	tests/property/test_model_credential_binding.py
+providers	PROVIDER-ALIAS	7	PROVIDER-ALIAS	tests/property/test_core_endpoint.py tests/property/test_model_fallback.py
+providers	hermes_cli/models_pricing	7		
+providers	plugins/model-providers/nous/__init__	7		
+providers	agent/azure_identity_adapter	6		
+providers	agent/vertex_adapter	6		
+providers	agent/provider_route_hooks	5		
+providers	plugins/model-providers/commandcode/__init__	5		
+providers	plugins/model-providers/openrouter/__init__	5		
+providers	agent/gemini_cloudcode_adapter	4		
+providers	hermes_cli/model_picker_usage	4		
+providers	plugins/model-providers/deepseek/__init__	4		
+providers	plugins/model-providers/solstice/transport	4		
+providers	AC6	3	AC6	tests/property/test_model_anthropic_wire.py
+providers	CTX-LENGTH	3	CTX-LENGTH	tests/property/test_model_context_window.py
+providers	agent/provider_media	3		
+providers	hermes_cli/model_cost_guard	3		
+providers	hermes_cli/models_local	3		
+providers	plugins/model-providers/alibaba-coding-plan/__init__	3		
+providers	plugins/model-providers/deepinfra/__init__	3		
+providers	plugins/model-providers/kimi-coding/__init__	3		
+providers	plugins/model-providers/minimax/__init__	3		
+providers	plugins/model-providers/upstage/__init__	3		
+providers	plugins/model-providers/xiaomi/__init__	3		
+providers	plugins/model-providers/zai/__init__	3		
+providers	AC3	2	AC3	tests/property/test_agent_cache_prefix.py tests/property/test_agent_cache_prefix.py::test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes tests/property/test_agent_image_replay.py tests/property/test_agent_review.py tests/property/test_agent_review.py::test_fork_extends_the_parents_next_request
+providers	URL-IDENTITY	2	URL-IDENTITY	tests/property/test_core_endpoint.py
+providers	agent/provider_error_resets	2		
+providers	hermes_cli/model_retirement	2		
+providers	hermes_cli/model_search	2		
+providers	hermes_cli/models_reasoning_caps	2		
+providers	hermes_cli/runtime_provider_missing_key	2		
+providers	plugins/model-providers/actual/__init__	2		
+providers	plugins/model-providers/alibaba/__init__	2		
+providers	plugins/model-providers/copilot/__init__	2		
+providers	plugins/model-providers/fireworks/__init__	2		
+providers	plugins/model-providers/gemini/__init__	2		
+providers	plugins/model-providers/gemini/interactions	2		
+providers	plugins/model-providers/gmi/__init__	2		
+providers	plugins/model-providers/lmstudio/__init__	2		
+providers	plugins/model-providers/nebius-token-factory/__init__	2		
+providers	plugins/model-providers/nvidia/__init__	2		
+providers	plugins/model-providers/opencode-free/__init__	2		
+providers	AC1	1	AC1	tests/property/test_agent_turn_pairing.py tests/property/test_model_anthropic_wire.py tests/property/test_model_responses_wire.py
+providers	CFG-MIGRATION	1	CFG-MIGRATION	tests/property/test_core_config_migrations.py
+providers	PP-03	1	PP-03	tests/property/test_cli_profiles.py tests/property/test_core_profiles.py tests/property/test_core_profiles.py::test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back
+providers	ROUTE-SWITCH-STALE	1	ROUTE-SWITCH-STALE	tests/property/test_model_fallback.py tests/property/test_services_setup_route_switch.py
+providers	UNS-4	1	UNS-4	tests/property/test_core_scalars.py
+providers	UNS-5	1	UNS-5	
+providers	agent/provider_registry	1		
+providers	hermes_cli/model_assignment	1		
+providers	hermes_cli/model_selection_guards	1		
+providers	hermes_cli/model_setup_flows_azure	1		
+providers	hermes_cli/model_setup_flows_common	1		
+providers	hermes_cli/model_switch_alias_route	1		
+providers	hermes_cli/models_detect	1		
+providers	hermes_cli/models_process_fingerprint	1		
+providers	plugins/model-providers/alibaba-token-plan/__init__	1		
+providers	plugins/model-providers/anthropic/__init__	1		
+providers	plugins/model-providers/bedrock/__init__	1		
+providers	plugins/model-providers/copilot-acp/__init__	1		
+providers	plugins/model-providers/gemini/client	1		
+providers	plugins/model-providers/google/native_adapter	1		
+providers	plugins/model-providers/meta-ai/__init__	1		
+providers	plugins/model-providers/router/__init__	1		
+providers	plugins/model-providers/xai/__init__	1		
+signin	hermes_cli/auth	208		
+signin	agent/credential_pool	168		
+signin	READ-SURFACE-DIVERGENCE	67	READ-SURFACE-DIVERGENCE	tests/property/test_cli_status.py tests/property/test_model_inventory.py tests/property/test_model_inventory_profile.py tests/property/test_model_read_surfaces.py
+signin	OAUTH-SINGLE-USE-REFRESH	66	OAUTH-SINGLE-USE-REFRESH	tests/property/test_model_credentials_profile_refresh.py tests/property/test_model_credentials_refresh.py
+signin	hermes_cli/anon_auth	27		
+signin	hermes_cli/auth_nous	25		
+signin	agent/credential_auth_recovery	13		
+signin	hermes_cli/auth_xai	10		
+signin	agent/credential_pool_plugin	9		
+signin	hermes_cli/auth_device_flow	9		
+signin	hermes_cli/auth_oauth_grants	9		
+signin	POOL-STATE-MERGE	8	POOL-STATE-MERGE	tests/property/test_model_credentials_pool.py
+signin	agent/credential_pool_model_cooldowns	7		
+signin	agent/credential_pool_selection	7		
+signin	hermes_cli/auth_declared_providers	7		
+signin	hermes_cli/auth_zai_kimi	7		
+signin	hermes_cli/anon_challenge	5		
+signin	hermes_cli/auth_oauth_pkce_plugin	5		
+signin	agent/credential_sources	4		
+signin	hermes_cli/auth_plugin_providers	4		
+signin	hermes_cli/auth_qwen	4		
+signin	agent/credential_pool_admin	3		
+signin	hermes_cli/nous_auth_keepalive	3		
+signin	CRED-ENDPOINT-BINDING	2	CRED-ENDPOINT-BINDING	tests/property/test_model_credential_binding.py
+signin	PP-03	2	PP-03	tests/property/test_cli_profiles.py tests/property/test_core_profiles.py tests/property/test_core_profiles.py::test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back
+signin	PROVIDER-ALIAS	2	PROVIDER-ALIAS	tests/property/test_core_endpoint.py tests/property/test_model_fallback.py
+signin	UNS-1	2	UNS-1	
+signin	agent/credential_persistence	2		
+signin	hermes_cli/anon_sign_in	2		
+signin	hermes_cli/auth_external_process	2		
+signin	hermes_cli/auth_store_paths	2		
+signin	CFG-BLANK-READ-CLOBBER	1	CFG-BLANK-READ-CLOBBER	tests/property/test_core_config_store.py
+signin	CFG-LOST-UPDATE	1	CFG-LOST-UPDATE	tests/property/test_core_config_store.py tests/property/test_core_config_yaml.py::test_a_save_applies_only_its_own_changes
+signin	CFG-MIGRATION	1	CFG-MIGRATION	tests/property/test_core_config_migrations.py
+signin	PP-02	1	PP-02	tests/property/test_core_home.py tests/property/test_core_home.py::test_a_retargeted_link_is_keyed_by_its_new_target
+signin	PP-12	1	PP-12	
+signin	ROUTE-SWITCH-STALE	1	ROUTE-SWITCH-STALE	tests/property/test_model_fallback.py tests/property/test_services_setup_route_switch.py
+signin	UNS-2	1	UNS-2	
+signin	UNS-3	1	UNS-3	tests/property/test_core_text.py
+signin	agent/credential_pool_bound_refresh	1		
+signin	agent/credential_pool_errors	1		
+signin	agent/credential_source	1		
+signin	hermes_cli/auth_minimax	1		
+signin	hermes_cli/auth_openrouter	1		
+signin	hermes_cli/oauth_callback_page	1		
+skills	tools/skills_guard	91		
+skills	tools/skills_hub	70		
+skills	agent/skill_commands	59		
+skills	tools/skill_manager_tool	51		
+skills	tools/skills_tool	37		
+skills	agent/skill_utils	36		
+skills	skills/productivity/google-workspace/scripts	23		
+skills	tools/skills_sync	22		
+skills	skills/autonomous-ai-agents/hermes-agent/references	20		
+skills	tools/skill_usage	19		
+skills	tools/skill_ledger	18		
+skills	skills/autonomous-ai-agents/hermes-agent/SKILL	16		
+skills	agent/skill_preprocessing	14		
+skills	tools/skill_manager_batch	11		
+skills	tools/skills_hub_clawhub	10		
+skills	tools/skills_hub_github	10		
+skills	tools/skills_hub_install	10		
+skills	skills/productivity/google-workspace/SKILL	7		
+skills	agent/skill_bundles	6		
+skills	skills/autonomous-ai-agents/computer-use/SKILL	6		
+skills	tools/skills_guard_credentials	6		
+skills	TS10	5	TS10	tests/property/test_cli_skills.py tests/property/test_cli_slash_handlers.py tests/property/test_cli_slash_handlers.py::test_skill_commands_never_shadow_a_builtin tests/property/test_tools_skill_manage.py
+skills	TS17	4	TS17	tests/property/test_tools_skill_manage.py
+skills	skills/creative/comfyui/scripts	4		
+skills	skills/creative/p5js/scripts	4		
+skills	skills/productivity/docx/scripts	4		
+skills	skills/productivity/powerpoint/scripts	4		
+skills	tools/skill_linter	4		
+skills	tools/skill_lock	4		
+skills	MEM-2	3	MEM-2	
+skills	TS04	3	TS04	tests/property/test_agent_checkpoints.py tests/property/test_core_fs.py tests/property/test_core_tools_memory.py tests/property/test_cron_tool_store.py tests/property/test_cron_tool_store.py::test_ts04_writes_keep_foreign_entries_and_refuse_an_unreadable_file tests/property/test_tools_approval_gate.py
+skills	skills/autonomous-ai-agents/claude-code/SKILL	3		
+skills	skills/creative/p5js/references	3		
+skills	skills/github/github-auth/SKILL	3		
+skills	skills/social-media/xurl/SKILL	3		
+skills	tools/skill_manager_guards	3		
+skills	tools/skill_manager_scan	3		
+skills	tools/skills_hub_official	3		
+skills	tools/skills_hub_search	3		
+skills	tools/skills_sync_bundled_ops	3		
+skills	tools/skills_sync_client	3		
+skills	tools/skills_tool_dedup	3		
+skills	skills/creative/baoyu-comic/PORT_NOTES	2		
+skills	skills/creative/comfyui/SKILL	2		
+skills	skills/email/himalaya/SKILL	2		
+skills	skills/hermes-themes/SKILL	2		
+skills	skills/media/youtube-content/scripts	2		
+skills	skills/mlops/training/axolotl	2		
+skills	skills/productivity/microsoft-office/SKILL	2		
+skills	skills/productivity/teams-meeting-pipeline/SKILL	2		
+skills	skills/research/llm-wiki/SKILL	2		
+skills	tools/skillevaluator_scan	2		
+skills	AC11	1	AC11	tests/property/test_agent_cache_prefix.py::test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes tests/property/test_agent_compaction.py tests/property/test_agent_compaction_pictures.py
+skills	ENV-ROUNDTRIP	1	ENV-ROUNDTRIP	tests/property/test_core_config_env.py tests/property/test_services_setup_secrets.py
+skills	PP-03	1	PP-03	tests/property/test_cli_profiles.py tests/property/test_core_profiles.py tests/property/test_core_profiles.py::test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back
+skills	PP-06	1	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+skills	PP-11	1	PP-11	tests/property/test_core_paths.py
+skills	PP-12	1	PP-12	
+skills	UNS-1	1	UNS-1	
+skills	UNS-4	1	UNS-4	tests/property/test_core_scalars.py
+skills	agent/skills_index_delta	1		
+skills	skills/apple/apple-notes/SKILL	1		
+skills	skills/creative/ascii-art/SKILL	1		
+skills	skills/creative/baoyu-article-illustrator/PORT_NOTES	1		
+skills	skills/creative/baoyu-comic/SKILL	1		
+skills	skills/creative/manim-video/SKILL	1		
+skills	skills/creative/p5js/SKILL	1		
+skills	skills/creative/touchdesigner-mcp/SKILL	1		
+skills	skills/devops/kanban-worker/SKILL	1		
+skills	skills/devops/sdlc-review/SKILL	1		
+skills	skills/dogfood/hermes-agent-setup/SKILL	1		
+skills	skills/leisure/find-nearby/scripts	1		
+skills	skills/media/youtube-content/SKILL	1		
+skills	skills/mlops/accelerate/SKILL	1		
+skills	skills/mlops/axolotl/references	1		
+skills	skills/mlops/evaluation/evaluating-llms-harness	1		
+skills	skills/mlops/inference/llama-cpp	1		
+skills	skills/mlops/models/segment-anything	1		
+skills	skills/mlops/training/pytorch-fsdp	1		
+skills	skills/productivity/airtable/SKILL	1		
+skills	skills/productivity/docx/SKILL	1		
+skills	skills/productivity/microsoft-office/references	1		
+skills	skills/productivity/microsoft-office/scripts	1		
+skills	skills/productivity/notion/SKILL	1		
+skills	skills/productivity/ocr-and-documents/SKILL	1		
+skills	skills/productivity/pdf/references	1		
+skills	skills/productivity/pdf/scripts	1		
+skills	skills/red-teaming/godmode/SKILL	1		
+skills	skills/research/arxiv/SKILL	1		
+skills	skills/research/blocked-page-recovery/SKILL	1		
+skills	skills/research/competitor-news-monitor/SKILL	1		
+skills	skills/research/grounded-citations/SKILL	1		
+skills	skills/research/grounded-citations/scripts	1		
+skills	skills/research/research-paper-writing/templates	1		
+skills	skills/software-development/dogfood/SKILL	1		
+skills	skills/software-development/grill-me/SKILL	1		
+skills	skills/software-development/hermes-agent-skill-authoring/SKILL	1		
+skills	tools/skill_provenance	1		
+skills	tools/skills_hub_models	1		
+skills	tools/skills_hub_skillssh	1		
+skills	tools/skills_hub_sources	1		
+skills	tools/skills_tool_setup	1		
+slash	gateway/slash_commands	196		
+slash	hermes_cli/cli_commands_mixin	91		
+slash	hermes_cli/commands	79		
+slash	gateway/slash_commands_session	65		
+slash	agent/skill_commands	62		
+slash	gateway/slash_commands_model	34		
+slash	tui_gateway/slash_worker	23		
+slash	gateway/slash_commands_status	20		
+slash	tui_gateway/methods_slash	15		
+slash	gateway/slash_access	12		
+slash	gateway/slash_commands_goals	10		
+slash	hermes_cli/commands_platforms	8		
+slash	hermes_cli/commands_completion	6		
+slash	hermes_cli/cli_commands_session_tools	4		
+slash	MEM-2	3	MEM-2	
+slash	CFG-BLANK-READ-CLOBBER	2	CFG-BLANK-READ-CLOBBER	tests/property/test_core_config_store.py
+slash	CFG-LOST-UPDATE	2	CFG-LOST-UPDATE	tests/property/test_core_config_store.py tests/property/test_core_config_yaml.py::test_a_save_applies_only_its_own_changes
+slash	GD-16	2	GD-16	tests/property/test_gateway_session.py
+slash	T20	2	T20	
+slash	TS10	2	TS10	tests/property/test_cli_skills.py tests/property/test_cli_slash_handlers.py tests/property/test_cli_slash_handlers.py::test_skill_commands_never_shadow_a_builtin tests/property/test_tools_skill_manage.py
+slash	gateway/slash_commands_login	2		
+slash	C13	1	C13	
+slash	GD-03	1	GD-03	tests/property/test_gateway_keys.py tests/property/test_platform_a2a_context.py tests/property/test_platform_google_chat_keys.py tests/property/test_platform_matrix_redelivery.py tests/property/test_platform_signal_inbound.py tests/property/test_platform_slack_redelivery.py tests/property/test_platform_teams_keys.py tests/property/test_platform_whatsapp_keys.py
+slash	GD-05	1	GD-05	tests/property/test_platform_webhook_redelivery.py
+slash	GD-06	1	GD-06	tests/property/test_gateway_egress.py tests/property/test_gateway_session.py
+slash	GD-08	1	GD-08	tests/property/test_gateway_session.py
+slash	GD-09	1	GD-09	tests/property/test_gateway_session.py tests/property/test_gateway_session.py::test_a_turn_stopped_before_it_began_shows_nothing
+slash	GD-14	1	GD-14	tests/property/test_gateway_access.py tests/property/test_platform_email_sender.py
+slash	I18N-1	1	I18N-1	
+slash	PP-11	1	PP-11	tests/property/test_core_paths.py
+slash	ROUTE-SWITCH-STALE	1	ROUTE-SWITCH-STALE	tests/property/test_model_fallback.py tests/property/test_services_setup_route_switch.py
+slash	T9	1	T9	tests/property/test_rpc_turn_claim.py
+slash	TS11	1	TS11	tests/property/test_core_redact.py tests/property/test_tools_browser_props.py tests/property/test_tools_code.py tests/property/test_tools_exec_redaction.py tests/property/test_tools_web_redact_cut.py
+slash	TS12	1	TS12	tests/property/test_tools_browser_props.py tests/property/test_tools_exec_child_env.py tests/property/test_tools_mcp_child_env.py tests/property/test_tools_tts_child_env.py
+slash	hermes_cli/cli_commands_worktree	1		
+speech	tools/tts_tool	72		
+speech	gateway/run_voice	22		
+speech	gateway/run_inbound_transcription	16		
+speech	tools/tts_streaming	13		
+speech	tools/tts_command_provider	8		
+speech	tools/tts_tool_lifecycle	7		
+speech	SPK-1	6	SPK-1	tests/property/test_tools_tts_endpoint.py
+speech	SPK-2	5	SPK-2	tests/property/test_tools_tts_spoken.py
+speech	agent/transcription_registry	4		
+speech	agent/tts_provider	3		
+speech	gateway/streaming_tts_consumer	3		
+speech	speech/transcription/cloud	3		
+speech	tools/tts_tool_openai	3		
+speech	agent/transcription_provider	2		
+speech	gateway/platforms/base_auto_tts	2		
+speech	tools/tts_tool_speaker	2		
+speech	tools/tts_voices_tool	2		
+speech	GD-03	1	GD-03	tests/property/test_gateway_keys.py tests/property/test_platform_a2a_context.py tests/property/test_platform_google_chat_keys.py tests/property/test_platform_matrix_redelivery.py tests/property/test_platform_signal_inbound.py tests/property/test_platform_slack_redelivery.py tests/property/test_platform_teams_keys.py tests/property/test_platform_whatsapp_keys.py
+speech	GD-14	1	GD-14	tests/property/test_gateway_access.py tests/property/test_platform_email_sender.py
+speech	PP-06	1	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+speech	PP-11	1	PP-11	tests/property/test_core_paths.py
+speech	UNS-4	1	UNS-4	tests/property/test_core_scalars.py
+speech	speech/synthesis/providers	1		
+speech	speech/transcription/transcriber	1		
+speech	speech/voice/live	1		
+speech	tools/tts_text_normalize	1		
+speech	tools/tts_tool_delivery	1		
+terminal	cli	738		
+terminal	tui_gateway/server	441		
+terminal	tui_gateway/methods_session	96		
+terminal	hermes_cli/cli_commands_mixin	83		
+terminal	ui-tui/packages/hermes-ink/src/ink	80		
+terminal	tui_gateway/methods_tools	70		
+terminal	ui-tui/src/app/createGatewayEventHandler	65		
+terminal	ui-tui/src/app/slash/commands	60		
+terminal	tui_gateway/methods_prompt	50		
+terminal	hermes_cli/cli_agent_setup_mixin	47		
+terminal	tui_gateway/prompt_turn	44		
+terminal	tui_gateway/methods_profiles	39		
+terminal	hermes_cli/cli_chat_turn_mixin	38		
+terminal	tui_gateway/change_watcher	37		
+terminal	tui_gateway/compute_host	35		
+terminal	tui_gateway/entry	33		
+terminal	tui_gateway/hosted_room_driver	33		
+terminal	tui_gateway/ws	32		
+terminal	tui_gateway/session_notifications	31		
+terminal	tui_gateway/contracts/canonical_sessions	28		
+terminal	hermes_cli/cli_info_mixin	27		
+terminal	tui_gateway/agent_callbacks	27		
+terminal	hermes_cli/cli_model_switch_mixin	26		
+terminal	tui_gateway/hosted_room_service	26		
+terminal	tui_gateway/launch_profile_policy	26		
+terminal	tui_gateway/methods_bot_relay	26		
+terminal	ui-tui/src/app/useMainApp	26		
+terminal	tui_gateway/contracts/tools_mcp_plugins	24		
+terminal	tui_gateway/methods_onboarding	24		
+terminal	tui_gateway/methods_config	22		
+terminal	tui_gateway/session_lifecycle	22		
+terminal	ui-tui/src/components/appChrome	22		
+terminal	ui-tui/src/components/textInput	21		
+terminal	tui_gateway/methods_config_set	20		
+terminal	ui-tui/src/app/useInputHandlers	20		
+terminal	ui-tui/src/components/appLayout	20		
+terminal	hermes_cli/cli_init_mixin	19		
+terminal	tui_gateway/session_workdir	19		
+terminal	ui-tui/src/app/turnController	19		
+terminal	tui_gateway/contracts/profiles_vault_complete_foreign_subagents	17		
+terminal	ui-tui/src/gatewayClient	17		
+terminal	hermes_cli/cli_session_mixin	16		
+terminal	tui_gateway/contracts/canonical	16		
+terminal	tui_gateway/methods_complete	16		
+terminal	tui_gateway/contracts/events	15		
+terminal	tui_gateway/methods_display	15		
+terminal	ui-tui/package	15		
+terminal	ui-tui/scripts/gateway_bootstrap	15		
+terminal	ui-tui/src/app/interfaces	15		
+terminal	tui_gateway/session_compression	14		
+terminal	ui-tui/src/components/markdown	14		
+terminal	hermes_cli/cli_loops_mixin	13		
+terminal	tui_gateway/agent_factory	13		
+terminal	ui-tui/src/app/submissionCore	13		
+terminal	hermes_cli/cli_snapshot	12		
+terminal	tui_gateway/contracts/sessions	12		
+terminal	ui-tui/src/app/createSlashHandler	12		
+terminal	ui-tui/src/app/useSessionLifecycle	12		
+terminal	hermes_cli/cli_subagent_monitor	11		
+terminal	hermes_cli/cli_tui_mixin	11		
+terminal	tui_gateway/contracts/server_requests	11		
+terminal	tui_gateway/slash_worker	11		
+terminal	ui-tui/src/app	11		
+terminal	ui-tui/src/app/slash/canonicalSessionControls	11		
+terminal	ui-tui/src/app/useSubmission	11		
+terminal	tui_gateway/AGENTS	10		
+terminal	tui_gateway/methods_voice	10		
+terminal	tui_gateway/project_tree	10		
+terminal	tui_gateway/transport	10		
+terminal	tui_gateway/ws_legacy_fallback	10		
+terminal	ui-tui/src/canonicalGateway	10		
+terminal	hermes_cli/cli_stream_mixin	9		
+terminal	tui_gateway/methods_projects	9		
+terminal	tui_gateway/model_switch	9		
+terminal	tui_gateway/owner_forward	9		
+terminal	tui_gateway/prompt_attachments	9		
+terminal	tui_gateway/session_history	9		
+terminal	T15	8	T15	
+terminal	T23	8	T23	tests/property/test_cli_paste_order.py
+terminal	hermes_cli/cli_modern_layout	8		
+terminal	tui_gateway/hosted_room_peer_http	8		
+terminal	tui_gateway/session_reaper	8		
+terminal	ui-tui/package-lock	8		
+terminal	ui-tui/src/components/modelPicker	8		
+terminal	SPK-3	7	SPK-3	
+terminal	hermes_cli/cli_config_load	7		
+terminal	hermes_cli/cli_render	7		
+terminal	hermes_cli/cli_shutdown	7		
+terminal	hermes_cli/cli_single_query	7		
+terminal	tui_gateway/compute_host_bridge	7		
+terminal	tui_gateway/contracts/canonical_projections	7		
+terminal	tui_gateway/host_supervisor	7		
+terminal	tui_gateway/mcp_oauth_sessions	7		
+terminal	tui_gateway/server_requests	7		
+terminal	tui_gateway/session_auto_continue	7		
+terminal	ui-tui/src/components/agentsOverlay	7		
+terminal	ui-tui/src/components/thinking	7		
+terminal	T16	6	T16	
+terminal	T9	6	T9	tests/property/test_rpc_turn_claim.py
+terminal	hermes_cli/cli_backtrack	6		
+terminal	hermes_cli/cli_output	6		
+terminal	tui_gateway/contracts/groups_bot_relay	6		
+terminal	tui_gateway/contracts/tools_commands	6		
+terminal	tui_gateway/methods_connectors	6		
+terminal	tui_gateway/methods_vault	6		
+terminal	tui_gateway/user_messages	6		
+terminal	ui-tui/README	6		
+terminal	ui-tui/packages/hermes-ink/index.d	6		
+terminal	ui-tui/scripts/clipboard_image	6		
+terminal	ui-tui/src/app/slash/canonicalSessionCommands	6		
+terminal	ui-tui/src/app/useComposerState	6		
+terminal	ui-tui/src/components/messageLine	6		
+terminal	ui-tui/src/entry	6		
+terminal	T14	5	T14	
+terminal	T17	5	T17	tests/property/test_rpc_contract.py
+terminal	T20	5	T20	
+terminal	hermes_cli/cli_modal_mixin	5		
+terminal	hermes_cli/cli_terminal_mixin	5		
+terminal	hermes_cli/cli_tui_runtime_mixin	5		
+terminal	tui_gateway/command_discovery	5		
+terminal	tui_gateway/contracts/config_free_tier_control	5		
+terminal	tui_gateway/contracts/liveness	5		
+terminal	tui_gateway/methods_browser_control	5		
+terminal	tui_gateway/methods_session_interrupt	5		
+terminal	tui_gateway/methods_slash	5		
+terminal	tui_gateway/tool_progress	5		
+terminal	ui-tui/src/hooks/useQueue	5		
+terminal	hermes_cli/cli_chat_error_copy	4		
+terminal	hermes_cli/cli_enter_burst	4		
+terminal	hermes_cli/cli_status_bar_mixin	4		
+terminal	tui_gateway/connection_capabilities	4		
+terminal	tui_gateway/contracts/canonical_stored_reads	4		
+terminal	tui_gateway/contracts/common	4		
+terminal	tui_gateway/event_replay	4		
+terminal	tui_gateway/methods_complete_helpers	4		
+terminal	tui_gateway/methods_display_watch	4		
+terminal	tui_gateway/methods_session_control	4		
+terminal	tui_gateway/session_registry	4		
+terminal	ui-tui/src/components/activeSessionSwitcher	4		
+terminal	ui-tui/src/components/appOverlays	4		
+terminal	ui-tui/src/components/branding	4		
+terminal	ui-tui/src/components/prompts	4		
+terminal	ui-tui/src/lib/text	4		
+terminal	AC14	3	AC14	tests/property/test_agent_delegation_delivery.py tests/property/test_agent_delegation_groups.py tests/property/test_agent_questions.py
+terminal	AC9	3	AC9	tests/property/test_agent_steer.py
+terminal	PP-06	3	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+terminal	T2	3	T2	tests/property/test_rpc_live_state.py
+terminal	T5	3	T5	tests/property/test_rpc_event_order.py
+terminal	UNS-4	3	UNS-4	tests/property/test_core_scalars.py
+terminal	hermes_cli/cli_abandoned_turn	3		
+terminal	hermes_cli/cli_backtrack_browse	3		
+terminal	hermes_cli/cli_billing_mixin	3		
+terminal	hermes_cli/cli_browser_gateway	3		
+terminal	hermes_cli/cli_inline_images	3		
+terminal	hermes_cli/cli_process_notifications	3		
+terminal	tui_gateway/change_notice_log	3		
+terminal	tui_gateway/checkpoints	3		
+terminal	tui_gateway/contracts/connectors_operation	3		
+terminal	tui_gateway/contracts/prompt_voice	3		
+terminal	tui_gateway/entry_ws	3		
+terminal	tui_gateway/git_probe	3		
+terminal	tui_gateway/methods_groups_forward	3		
+terminal	tui_gateway/methods_images	3		
+terminal	tui_gateway/methods_subagents	3		
+terminal	tui_gateway/methods_tools_plugin_servers	3		
+terminal	tui_gateway/profile_roster_cache	3		
+terminal	ui-tui/src/app/agentRoster	3		
+terminal	ui-tui/src/app/backtrackStore	3		
+terminal	ui-tui/src/app/inputSelectionStore	3		
+terminal	ui-tui/src/app/overlayStore	3		
+terminal	ui-tui/src/app/slash/canonicalRewindPicker	3		
+terminal	ui-tui/src/app/userMessages	3		
+terminal	ui-tui/src/components/connectorsOverlay	3		
+terminal	ui-tui/src/hooks/useCompletion	3		
+terminal	ui-tui/src/hooks/useVirtualHistory	3		
+terminal	ui-tui/src/lib/clipboard	3		
+terminal	C05	2	C05	
+terminal	C17	2	C17	tests/property/test_services_kanban_dispatch.py
+terminal	CFG-BLANK-READ-CLOBBER	2	CFG-BLANK-READ-CLOBBER	tests/property/test_core_config_store.py
+terminal	PP-04	2	PP-04	tests/property/test_cli_argv.py tests/property/test_cli_argv.py::test_profile_placement_never_changes_the_profile tests/property/test_cli_argv.py::test_every_spelling_gate_decides_alike tests/property/test_cli_argv.py::test_profile_after_double_dash_or_mcp_args_is_not_hermes tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+terminal	PP-05	2	PP-05	tests/property/test_cli_profiles.py tests/property/test_core_home.py
+terminal	T12	2	T12	tests/property/test_cli_repl_prompt_lifecycle.py tests/property/test_rpc_prompts.py
+terminal	hermes_cli/cli_commands_session_tools	2		
+terminal	hermes_cli/cli_footer_split	2		
+terminal	hermes_cli/cli_info_lines	2		
+terminal	hermes_cli/cli_voice_mixin	2		
+terminal	tui_gateway/contracts/projects_pets	2		
+terminal	tui_gateway/desktop_heartbeat_driver	2		
+terminal	tui_gateway/display_bounds	2		
+terminal	tui_gateway/hosted_room_peer_transport	2		
+terminal	tui_gateway/hosted_room_server_rpc	2		
+terminal	tui_gateway/mcp_rpc_helpers	2		
+terminal	tui_gateway/methods_browser	2		
+terminal	tui_gateway/methods_free_tier	2		
+terminal	tui_gateway/methods_groups	2		
+terminal	tui_gateway/methods_plugin_catalog	2		
+terminal	tui_gateway/methods_shared_metrics	2		
+terminal	tui_gateway/notification_park	2		
+terminal	tui_gateway/project_tree_paging	2		
+terminal	tui_gateway/session_cache_expiry	2		
+terminal	tui_gateway/session_transports	2		
+terminal	tui_gateway/user_device_sidecar	2		
+terminal	ui-tui/packages/hermes-ink/src/entry-exports	2		
+terminal	ui-tui/packages/hermes-ink/src/utils	2		
+terminal	ui-tui/src/app/backgroundSessionNotices	2		
+terminal	ui-tui/src/app/clarifyTranscript	2		
+terminal	ui-tui/src/app/scroll	2		
+terminal	ui-tui/src/app/useConfigSync	2		
+terminal	ui-tui/src/components/agentControls	2		
+terminal	ui-tui/src/components/agentsPanel	2		
+terminal	ui-tui/src/components/sessionPicker	2		
+terminal	ui-tui/src/lib/externalLink	2		
+terminal	ui-tui/src/lib/liveProgress	2		
+terminal	ui-tui/src/lib/memoryMonitor	2		
+terminal	ui-tui/src/lib/terminalParity	2		
+terminal	AC15	1	AC15	tests/property/test_model_anthropic_wire.py tests/property/test_model_eventstream.py tests/property/test_model_responses_wire.py tests/property/test_model_stream_accumulator.py
+terminal	AC7	1	AC7	
+terminal	C09	1	C09	
+terminal	C11	1	C11	
+terminal	C12	1	C12	tests/property/test_cli_profile_identity.py tests/property/test_cli_sessions_export.py
+terminal	C15	1	C15	
+terminal	C16	1	C16	
+terminal	CFG-MIGRATION	1	CFG-MIGRATION	tests/property/test_core_config_migrations.py
+terminal	CFG-NOOP-SAVE	1	CFG-NOOP-SAVE	tests/property/test_core_config_yaml.py tests/property/test_model_auth_bytes.py
+terminal	GD-16	1	GD-16	tests/property/test_gateway_session.py
+terminal	PM-12	1	PM-12	tests/property/test_pm_abi.py
+terminal	PP-02	1	PP-02	tests/property/test_core_home.py tests/property/test_core_home.py::test_a_retargeted_link_is_keyed_by_its_new_target
+terminal	PP-03	1	PP-03	tests/property/test_cli_profiles.py tests/property/test_core_profiles.py tests/property/test_core_profiles.py::test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back
+terminal	PP-12	1	PP-12	
+terminal	PP-13	1	PP-13	tests/property/test_cli_profile_clone.py tests/property/test_core_fs.py tests/property/test_services_backup_restore.py
+terminal	PP-14	1	PP-14	tests/property/test_core_paths.py
+terminal	SPK-1	1	SPK-1	tests/property/test_tools_tts_endpoint.py
+terminal	SPK-2	1	SPK-2	tests/property/test_tools_tts_spoken.py
+terminal	T1	1	T1	
+terminal	T6	1	T6	
+terminal	TIME-1	1	TIME-1	
+terminal	TS03	1	TS03	tests/property/test_tools_approval_gate.py tests/property/test_tools_approval_gate.py::test_one_outcome_and_only_a_deny_is_a_denial
+terminal	TS08	1	TS08	tests/property/test_agent_cache_prefix.py tests/property/test_tools_mcp_surface_pin.py
+terminal	TS09	1	TS09	tests/property/test_tools_toolsets_algebra.py
+terminal	TS11	1	TS11	tests/property/test_core_redact.py tests/property/test_tools_browser_props.py tests/property/test_tools_code.py tests/property/test_tools_exec_redaction.py tests/property/test_tools_web_redact_cut.py
+terminal	TS12	1	TS12	tests/property/test_tools_browser_props.py tests/property/test_tools_exec_child_env.py tests/property/test_tools_mcp_child_env.py tests/property/test_tools_tts_child_env.py
+terminal	UNS-3	1	UNS-3	tests/property/test_core_text.py
+terminal	hermes_cli/cli_auto_maintenance	1		
+terminal	hermes_cli/cli_commands_worktree	1		
+terminal	hermes_cli/cli_cron_lines	1		
+terminal	hermes_cli/cli_panel	1		
+terminal	hermes_cli/cli_session_dock	1		
+terminal	hermes_cli/cli_session_switch	1		
+terminal	hermes_cli/cli_undo_hint	1		
+terminal	tui_gateway/_stdin_recovery	1		
+terminal	tui_gateway/billing_view	1		
+terminal	tui_gateway/contracts/canonical_hello	1		
+terminal	tui_gateway/contracts/i18n	1		
+terminal	tui_gateway/contracts/machine	1		
+terminal	tui_gateway/event_publisher	1		
+terminal	tui_gateway/free_tier_task_done	1		
+terminal	tui_gateway/hosted_room_peer_deadline	1		
+terminal	tui_gateway/hosted_room_router_call	1		
+terminal	tui_gateway/launch_terminal_policy	1		
+terminal	tui_gateway/loop_noise	1		
+terminal	tui_gateway/methods_i18n	1		
+terminal	tui_gateway/rpc_dispatch	1		
+terminal	tui_gateway/synthetic_turn	1		
+terminal	tui_gateway/turn_marker	1		
+terminal	ui-tui/	1		
+terminal	ui-tui/CANONICAL_GATEWAY	1		
+terminal	ui-tui/bun	1		
+terminal	ui-tui/node_modules	1		
+terminal	ui-tui/packages/hermes-ink/index	1		
+terminal	ui-tui/packages/hermes-ink/package	1		
+terminal	ui-tui/packages/hermes-ink/src/native-ts	1		
+terminal	ui-tui/scripts/billing-fixtures	1		
+terminal	ui-tui/scripts/native_canonical_probe	1		
+terminal	ui-tui/scripts/visual/run	1		
+terminal	ui-tui/src/app/interactionMode	1		
+terminal	ui-tui/src/app/liveSessions	1		
+terminal	ui-tui/src/app/queueSlash	1		
+terminal	ui-tui/src/app/rewindFocusStore	1		
+terminal	ui-tui/src/app/sessionResumeView	1		
+terminal	ui-tui/src/app/slash/fuzzyScore	1		
+terminal	ui-tui/src/app/slashOffer	1		
+terminal	ui-tui/src/app/startupLatency	1		
+terminal	ui-tui/src/app/steerOrQueue	1		
+terminal	ui-tui/src/app/useApprovalAnswers	1		
+terminal	ui-tui/src/app/useLongRunToolCharms	1		
+terminal	ui-tui/src/app/usePet	1		
+terminal	ui-tui/src/components/inlineImage	1		
+terminal	ui-tui/src/components/journey	1		
+terminal	ui-tui/src/components/overlayControls	1		
+terminal	ui-tui/src/components/rewindBrowse	1		
+terminal	ui-tui/src/components/streamingMarkdown	1		
+terminal	ui-tui/src/components/subscriptionOverlay	1		
+terminal	ui-tui/src/config/env	1		
+terminal	ui-tui/src/domain/messages	1		
+terminal	ui-tui/src/domain/slash	1		
+terminal	ui-tui/src/domain/viewport	1		
+terminal	ui-tui/src/gatewayTypes	1		
+terminal	ui-tui/src/hooks/useInputHistory	1		
+terminal	ui-tui/src/i18n/en/slashCmd	1		
+terminal	ui-tui/src/lib/color	1		
+terminal	ui-tui/src/lib/inputMetrics	1		
+terminal	ui-tui/src/lib/model-search-text	1		
+terminal	ui-tui/src/lib/reasoning	1		
+terminal	ui-tui/src/lib/sessionLabel	1		
+terminal	ui-tui/src/lib/starmapPalette	1		
+terminal	ui-tui/src/lib/viewportStore	1		
+terminal	ui-tui/src/lib/virtualHeights	1		
+terminal	ui-tui/src/lib/widgetGrid	1		
+terminal	ui-tui/src/sdk/apps/dialogTest	1		
+terminal	ui-tui/src/sdk/apps/weather	1		
+terminal	ui-tui/src/theme	1		
+terminal	ui-tui/src/types/hermes-ink.d	1		
+terminal	ui-tui/tsconfig	1		
+terminal-backends	tools/environments/local	158		
+terminal-backends	tools/environments/base	87		
+terminal-backends	tools/environments/docker	53		
+terminal-backends	tools/environments/daytona	26		
+terminal-backends	tools/environments/local_env_policy	23		
+terminal-backends	tools/environments/ssh	21		
+terminal-backends	tools/environments/file_sync	17		
+terminal-backends	terminal_backends/local	13		
+terminal-backends	tools/environments/modal	12		
+terminal-backends	tools/environments/base_session_env	11		
+terminal-backends	tools/environments/sandbox_conformance	9		
+terminal-backends	terminal_backends/file_sync	8		
+terminal-backends	terminal_backends/environment	7		
+terminal-backends	terminal_backends/sudo	7		
+terminal-backends	TS12	6	TS12	tests/property/test_tools_browser_props.py tests/property/test_tools_exec_child_env.py tests/property/test_tools_mcp_child_env.py tests/property/test_tools_tts_child_env.py
+terminal-backends	tools/environments/base_output	6		
+terminal-backends	terminal_backends/device	5		
+terminal-backends	tools/terminal_tool_backends	5		
+terminal-backends	PP-14	4	PP-14	tests/property/test_core_paths.py
+terminal-backends	TS13	4	TS13	tests/property/test_tools_browser_props.py tests/property/test_tools_code.py tests/property/test_tools_computer_use_props.py tests/property/test_tools_exec_teardown.py
+terminal-backends	terminal_backends/credential_files	4		
+terminal-backends	terminal_backends/docker	4		
+terminal-backends	terminal_backends/local_env_policy	4		
+terminal-backends	terminal_backends/vercel_sandbox	4		
+terminal-backends	tools/environments/docker_egress	4		
+terminal-backends	tools/environments/streams	4		
+terminal-backends	PROC-2	3	PROC-2	
+terminal-backends	terminal_backends/backends	3		
+terminal-backends	terminal_backends/process_registry	3		
+terminal-backends	terminal_backends/remote_common	3		
+terminal-backends	terminal_backends/workspace_paths	3		
+terminal-backends	tools/environments/base_processes	3		
+terminal-backends	tools/environments/vercel_sandbox	3		
+terminal-backends	PP-09	2	PP-09	tests/property/test_core_paths.py
+terminal-backends	PP-11	2	PP-11	tests/property/test_core_paths.py
+terminal-backends	TS14	2	TS14	tests/property/test_tools_exec_completion.py
+terminal-backends	terminal_backends/ssh	2		
+terminal-backends	tools/environments/docker_ownership	2		
+terminal-backends	tools/environments/fd_wait	2		
+terminal-backends	tools/environments/local_gitbash_probe	2		
+terminal-backends	tools/environments/local_pythonpath	2		
+terminal-backends	tools/environments/managed_modal	2		
+terminal-backends	PP-06	1	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+terminal-backends	PP-07	1	PP-07	tests/property/test_core_paths.py
+terminal-backends	PP-10	1	PP-10	
+terminal-backends	SECRET-ROUTING	1	SECRET-ROUTING	tests/property/test_core_config_store.py tests/property/test_core_types.py tests/property/test_services_setup_secrets.py
+terminal-backends	T20	1	T20	
+terminal-backends	TS11	1	TS11	tests/property/test_core_redact.py tests/property/test_tools_browser_props.py tests/property/test_tools_code.py tests/property/test_tools_exec_redaction.py tests/property/test_tools_web_redact_cut.py
+terminal-backends	terminal_backends/__init__	1		
+terminal-backends	terminal_backends/config	1		
+terminal-backends	terminal_backends/conformance	1		
+terminal-backends	terminal_backends/docker_ownership	1		
+terminal-backends	terminal_backends/environment_output	1		
+terminal-backends	terminal_backends/lifecycle	1		
+terminal-backends	terminal_backends/terminal_scope	1		
+terminal-backends	tools/environments/modal_utils	1		
+terminal-backends	tools/environments/persistent_shell	1		
+terminal-backends	tools/environments/sandbox_scope	1		
+terminal-backends	tools/environments/singularity	1		
+terminal-backends	tools/environments/sudo_password_note	1		
+terminal-backends	tools/environments/teardown_scope	1		
+tools	tools/approval	168		
+tools	tools/mcp_tool	168		
+tools	tools/process_registry	153		
+tools	tools/terminal_tool	141		
+tools	tools/delegate_tool	137		
+tools	tools/approval_detection	128		
+tools	agent/tool_executor	99		
+tools	tools/file_operations	98		
+tools	tools/send_message_tool	97		
+tools	tools/file_tools	90		
+tools	tools/code_execution_tool	78		
+tools	tools/kanban_tools	71		
+tools	tools/transcription_tools	67		
+tools	tools/computer_use/cua_backend	64		
+tools	model_tools	59		
+tools	tools/async_delegation	58		
+tools	tools/checkpoint_manager	57		
+tools	tools/mcp_oauth	56		
+tools	tools/voice_mode	56		
+tools	tools/session_search_tool	55		
+tools	tools/lazy_deps	52		
+tools	tools/bot_mode_dm	50		
+tools	tools/vision_tools	49		
+tools	tools/memory_tool	47		
+tools	tools/file_operations_search	38		
+tools	tools/registry	36		
+tools	agent/tool_guardrails	34		
+tools	PP-07	33	PP-07	tests/property/test_core_paths.py
+tools	tools/url_safety	33		
+tools	tools/web_tools	32		
+tools	tools/bot_live_delivery	31		
+tools	tools/computer_use/tool	29		
+tools	tools/credential_files	28		
+tools	tools/plugin_guard	27		
+tools	tools/mcp_tool_config	26		
+tools	tools/mcp_tool_discovery	26		
+tools	tools/bot_relay	24		
+tools	tools/image_generation_tool	24		
+tools	tools/tool_result_storage	23		
+tools	tools/mcp_tool_handlers	22		
+tools	tools/send_message_senders	21		
+tools	tools/bot_desktop/runtime	20		
+tools	tools/delegate_tool_child_run	20		
+tools	tools/mcp/auth/coordinator	20		
+tools	tools/threat_patterns	20		
+tools	tools/wake_word	19		
+tools	agent/tool_dispatch_helpers	18		
+tools	tools/code_kernel	18		
+tools	tools/fuzzy_match	18		
+tools	tools/terminal_tool_guards	18		
+tools	tools/tool_backend_helpers	18		
+tools	TS15	17	TS15	tests/property/test_tools_mcp_lifecycle.py
+tools	tools/tirith_security	17		
+tools	PP-12	16	PP-12	
+tools	tools/mcp_tool_registration	16		
+tools	TS04	14	TS04	tests/property/test_agent_checkpoints.py tests/property/test_core_fs.py tests/property/test_core_tools_memory.py tests/property/test_cron_tool_store.py tests/property/test_cron_tool_store.py::test_ts04_writes_keep_foreign_entries_and_refuse_an_unreadable_file tests/property/test_tools_approval_gate.py
+tools	tools/approval_smart	14		
+tools	tools/bot_mode_probe	14		
+tools	tools/managed_tool_gateway	14		
+tools	tools/mcp_tool_agent	14		
+tools	tools/memory_tool_store	14		
+tools	tools/clarify_gateway	13		
+tools	tools/delegate_tool_dispatch	13		
+tools	AC14	12	AC14	tests/property/test_agent_delegation_delivery.py tests/property/test_agent_delegation_groups.py tests/property/test_agent_questions.py
+tools	tools/AGENTS	12		
+tools	tools/approval_applescript	12		
+tools	tools/bot_desktop/browser	12		
+tools	tools/bot_desktop/launcher	12		
+tools	tools/code_execution_env	12		
+tools	tools/mcp_tool_errors	12		
+tools	tools/patch_parser	12		
+tools	tools/terminal_scope	12		
+tools	tools/todo_tool	12		
+tools	TS01	11	TS01	tests/property/test_tools_approval_detect.py tests/property/test_tools_approval_detect.py::test_ts01_the_verdict_is_the_shells tests/property/test_tools_approval_detect.py::test_ts01_data_is_never_refused
+tools	tools/cronjob_job_args	11		
+tools	tools/delegate_tool_auto_resume	11		
+tools	tools/delegate_tool_config	11		
+tools	tools/env_passthrough	11		
+tools	tools/file_operations_lint	11		
+tools	tools/mcp_oauth_provider	11		
+tools	tools/subagent_worktree	11		
+tools	tools/terminal_tool_sudo_askpass	11		
+tools	tools/tool_search	11		
+tools	tools/image_source	10		
+tools	tools/mcp_dashboard_oauth	10		
+tools	tools/project_tools	10		
+tools	tools/read_extract	10		
+tools	tools/self_repo_guard	10		
+tools	tools/web_tools_extract	10		
+tools	PROC-2	9	PROC-2	
+tools	tools/connectors/mcp	9		
+tools	tools/mcp_tool_events	9		
+tools	tools/mcp_tool_lifecycle	9		
+tools	tools/mcp_tool_server_run	9		
+tools	tools/terminal_tool_lifecycle	9		
+tools	tools/transcription_cloud	9		
+tools	MEM-1	8	MEM-1	
+tools	TS08	8	TS08	tests/property/test_agent_cache_prefix.py tests/property/test_tools_mcp_surface_pin.py
+tools	TS14	8	TS14	tests/property/test_tools_exec_completion.py
+tools	tools/approval_home_fold	8		
+tools	tools/bot_desktop/lease	8		
+tools	tools/clarify_tool	8		
+tools	tools/connectors/mcp_launch	8		
+tools	tools/connectors/mcp_oauth	8		
+tools	tools/mcp_oauth_manager	8		
+tools	tools/mcp_tool_common	8		
+tools	tools/mcp_tool_schema	8		
+tools	tools/mcp_tool_transport	8		
+tools	tools/process_registry_notifications	8		
+tools	tools/schema_sanitizer	8		
+tools	PP-11	7	PP-11	tests/property/test_core_paths.py
+tools	TS02	7	TS02	tests/property/test_tools_approval_detect.py tests/property/test_tools_approval_detect.py::test_ts02_detection_is_linear
+tools	TS03	7	TS03	tests/property/test_tools_approval_gate.py tests/property/test_tools_approval_gate.py::test_one_outcome_and_only_a_deny_is_a_denial
+tools	TS05	7	TS05	tests/property/test_tools_skill_manage.py
+tools	TS07	7	TS07	tests/property/test_tools_mcp_schema_keys.py
+tools	tools/approval_fetch_exec	7		
+tools	tools/calls	7		
+tools	tools/code_execution_rpc	7		
+tools	tools/computer_use/doctor	7		
+tools	tools/connectors/managed	7		
+tools	tools/delegate_tool_progress	7		
+tools	tools/delegate_tool_routes	7		
+tools	tools/terminal_tool_sudo	7		
+tools	tools/tool_search_validation	7		
+tools	tools/transcription_local	7		
+tools	tools/approval_gateway_wait	6		
+tools	tools/approval_windows_hardline	6		
+tools	tools/bot_failure_reasons	6		
+tools	tools/code_kernel_remote	6		
+tools	tools/connectors/catalog	6		
+tools	tools/delegate_tool_results	6		
+tools	tools/shell_heredoc	6		
+tools	tools/web_result_cache	6		
+tools	tools/write_approval	6		
+tools	tools/xai_http	6		
+tools	PP-06	5	PP-06	tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+tools	TS06	5	TS06	
+tools	TS17	5	TS17	tests/property/test_tools_skill_manage.py
+tools	tools/approval_context	5		
+tools	tools/approval_floors	5		
+tools	tools/approval_prompt	5		
+tools	tools/async_delegation_recovery_hints	5		
+tools	tools/binary_extensions	5		
+tools	tools/bot_desktop/install	5		
+tools	tools/computer_use/backend	5		
+tools	tools/computer_use/cua_backend_device	5		
+tools	tools/computer_use/schema	5		
+tools	tools/computer_use/vision_routing	5		
+tools	tools/connectors/gateway/client	5		
+tools	tools/deferral	5		
+tools	tools/delegate_tool_resumable	5		
+tools	tools/delegate_tool_toolsets	5		
+tools	tools/discord_tool	5		
+tools	tools/fal_common	5		
+tools	tools/file_tools_paths	5		
+tools	tools/homeassistant_tool	5		
+tools	tools/mcp_liveness	5		
+tools	tools/setup_beat_tool	5		
+tools	tools/terminal_tool_backends	5		
+tools	tools/user_device/dispatch	5		
+tools	tools/voice_client_config	5		
+tools	PP-09	4	PP-09	tests/property/test_core_paths.py
+tools	PP-14	4	PP-14	tests/property/test_core_paths.py
+tools	TS11	4	TS11	tests/property/test_core_redact.py tests/property/test_tools_browser_props.py tests/property/test_tools_code.py tests/property/test_tools_exec_redaction.py tests/property/test_tools_web_redact_cut.py
+tools	TS13	4	TS13	tests/property/test_tools_browser_props.py tests/property/test_tools_code.py tests/property/test_tools_computer_use_props.py tests/property/test_tools_exec_teardown.py
+tools	agent/tool_call_batches	4		
+tools	tools/approval_wrappers	4		
+tools	tools/computer_use/browser_route	4		
+tools	tools/computer_use/cua_backend_daemon	4		
+tools	tools/cronjob_prompt_scan	4		
+tools	tools/daemon_pool	4		
+tools	tools/delegate_tool_registry	4		
+tools	tools/env_probe	4		
+tools	tools/escape_drift_autocorrect	4		
+tools	tools/file_state	4		
+tools	tools/interrupt	4		
+tools	tools/mcp/auth/storage	4		
+tools	tools/mcp/connection	4		
+tools	tools/mcp/errors	4		
+tools	tools/mcp/handlers	4		
+tools	tools/mcp/oauth_provider	4		
+tools	tools/mcp_elicitation_form	4		
+tools	tools/mcp_oauth_device	4		
+tools	tools/mcp_stdio_watchdog	4		
+tools	tools/mcp_tool_content	4		
+tools	tools/mcp_tool_health	4		
+tools	tools/rl_training_tool	4		
+tools	tools/terminal_tool_result	4		
+tools	AC3	3	AC3	tests/property/test_agent_cache_prefix.py tests/property/test_agent_cache_prefix.py::test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes tests/property/test_agent_image_replay.py tests/property/test_agent_review.py tests/property/test_agent_review.py::test_fork_extends_the_parents_next_request
+tools	CRON-12	3	CRON-12	tests/property/test_tools_approval_detect.py tests/property/test_tools_approval_detect.py::test_cron12_gateway_lifecycle_stays_flagged tests/property/test_tools_approval_detect.py::test_cron12_prose_about_the_gateway_is_never_refused
+tools	TS18	3	TS18	tests/property/test_tools_browser_props.py tests/property/test_tools_url_address.py
+tools	tools/approval_yolo	3		
+tools	tools/arg_coercion	3		
+tools	tools/arg_validation	3		
+tools	tools/bot_delivery_status	3		
+tools	tools/bot_desktop/rfb_filter	3		
+tools	tools/bot_mode_dm_coordination	3		
+tools	tools/file_operations_common	3		
+tools	tools/mcp/client	3		
+tools	tools/mcp/reconcile	3		
+tools	tools/mcp_tool_sampling	3		
+tools	tools/osv_check	3		
+tools	tools/path_security	3		
+tools	tools/plugin_guard_context	3		
+tools	tools/process_registry_results	3		
+tools	tools/setup_choose_tool	3		
+tools	tools/terminal_tool_background	3		
+tools	tools/thread_context	3		
+tools	tools/transcription_command	3		
+tools	tools/video_generation_tool	3		
+tools	tools/website_policy	3		
+tools	tools/working_diff	3		
+tools	CRED-ENDPOINT-BINDING	2	CRED-ENDPOINT-BINDING	tests/property/test_model_credential_binding.py
+tools	CRON-14	2	CRON-14	
+tools	GD-07	2	GD-07	tests/property/test_gateway_egress.py tests/property/test_platform_line_inbound.py
+tools	KB-4	2	KB-4	tests/property/test_services_kanban_dispatch.py
+tools	PID-1	2	PID-1	
+tools	PM-14	2	PM-14	
+tools	PP-10	2	PP-10	
+tools	SPK-1	2	SPK-1	tests/property/test_tools_tts_endpoint.py
+tools	TS12	2	TS12	tests/property/test_tools_browser_props.py tests/property/test_tools_exec_child_env.py tests/property/test_tools_mcp_child_env.py tests/property/test_tools_tts_child_env.py
+tools	UNS-1	2	UNS-1	
+tools	UNS-4	2	UNS-4	tests/property/test_core_scalars.py
+tools	URL-IDENTITY	2	URL-IDENTITY	tests/property/test_core_endpoint.py
+tools	tools/ansi_strip	2		
+tools	tools/approval_ansi_c	2		
+tools	tools/approval_git_options	2		
+tools	tools/approval_parser_budget	2		
+tools	tools/blueprints	2		
+tools	tools/bot_desktop/idle_watch	2		
+tools	tools/bot_desktop/sandbox_host	2		
+tools	tools/budget_config	2		
+tools	tools/checkpoint_manager_profile_rename	2		
+tools	tools/code_execution_lifecycle	2		
+tools	tools/computer_use/cua_backend_capture	2		
+tools	tools/computer_use/permissions	2		
+tools	tools/connectors/gateway/config	2		
+tools	tools/connectors/tool	2		
+tools	tools/delegation_live_log	2		
+tools	tools/delegation_redaction	2		
+tools	tools/drive_preview_tool	2		
+tools	tools/feishu_doc_tool	2		
+tools	tools/flux3_video_tool	2		
+tools	tools/mcp/__init__	2		
+tools	tools/mcp/config	2		
+tools	tools/mcp/discovery	2		
+tools	tools/mcp/oauth	2		
+tools	tools/mcp/oauth_device	2		
+tools	tools/mcp/structured_output	2		
+tools	tools/mcp_death_supervisor	2		
+tools	tools/mcp_tool_scope	2		
+tools	tools/microsoft_graph_client	2		
+tools	tools/mixture_of_agents_tool	2		
+tools	tools/neutts_synth	2		
+tools	tools/process_registry_access	2		
+tools	tools/process_registry_stdin	2		
+tools	tools/process_registry_wait_policy	2		
+tools	tools/read_preview_tool	2		
+tools	tools/read_window_tool	2		
+tools	tools/stt_lease	2		
+tools	tools/terminal_hints	2		
+tools	tools/terminal_tool_config	2		
+tools	tools/terminal_tool_macos_open	2		
+tools	tools/transcription_audio	2		
+tools	tools/transcription_common	2		
+tools	tools/web_tools_rescue	2		
+tools	tools/x_search_tool	2		
+tools	AC11	1	AC11	tests/property/test_agent_cache_prefix.py::test_a_compaction_is_the_only_rewrite_and_keeps_the_prompt_bytes tests/property/test_agent_compaction.py tests/property/test_agent_compaction_pictures.py
+tools	AC12	1	AC12	
+tools	AC13	1	AC13	tests/property/test_agent_budget_warning.py tests/property/test_agent_error_ladder.py
+tools	AC5	1	AC5	tests/property/test_agent_image_replay.py tests/property/test_agent_review.py tests/property/test_agent_review.py::test_fork_never_writes_into_the_parent
+tools	AC7	1	AC7	
+tools	AC8	1	AC8	tests/property/test_agent_questions.py tests/property/test_agent_turn_pairing.py
+tools	AC9	1	AC9	tests/property/test_agent_steer.py
+tools	C01	1	C01	tests/property/test_tools_session_search_query.py
+tools	C15	1	C15	
+tools	C16	1	C16	
+tools	C17	1	C17	tests/property/test_services_kanban_dispatch.py
+tools	CFG-SCALAR-COERCION	1	CFG-SCALAR-COERCION	tests/property/test_core_config_schema.py tests/property/test_core_config_yaml.py
+tools	CRON-13	1	CRON-13	tests/property/test_cron_tool_scan.py tests/property/test_cron_tool_scan.py::test_cron13_a_directive_is_refused_however_spelled
+tools	CTX-LENGTH	1	CTX-LENGTH	tests/property/test_model_context_window.py
+tools	GD-01	1	GD-01	tests/property/test_core_text.py tests/property/test_gateway_egress.py::test_every_part_fits_in_the_platforms_own_unit tests/property/test_gateway_telegram_format.py tests/property/test_platform_discord_render.py tests/property/test_platform_irc_lines.py tests/property/test_platform_matrix_format.py tests/property/test_platform_mattermost_render.py tests/property/test_platform_signal_format.py tests/property/test_platform_slack_format.py tests/property/test_platform_whatsapp_format.py
+tools	KB-1	1	KB-1	tests/property/test_services_kanban_dispatch.py
+tools	KB-3	1	KB-3	
+tools	PM-06	1	PM-06	
+tools	PP-03	1	PP-03	tests/property/test_cli_profiles.py tests/property/test_core_profiles.py tests/property/test_core_profiles.py::test_a_delete_that_lands_while_mkdir_walks_never_brings_the_home_back
+tools	PP-04	1	PP-04	tests/property/test_cli_argv.py tests/property/test_cli_argv.py::test_profile_placement_never_changes_the_profile tests/property/test_cli_argv.py::test_every_spelling_gate_decides_alike tests/property/test_cli_argv.py::test_profile_after_double_dash_or_mcp_args_is_not_hermes tests/property/test_cli_config.py tests/property/test_cli_config.py::test_show_reads_only_the_target_profile tests/property/test_core_home.py
+tools	PP-13	1	PP-13	tests/property/test_cli_profile_clone.py tests/property/test_core_fs.py tests/property/test_services_backup_restore.py
+tools	REDACT-CORRUPTION	1	REDACT-CORRUPTION	tests/property/test_core_redact.py
+tools	REDACT-LEAK	1	REDACT-LEAK	tests/property/test_core_redact.py
+tools	T12	1	T12	tests/property/test_cli_repl_prompt_lifecycle.py tests/property/test_rpc_prompts.py
+tools	TIME-1	1	TIME-1	
+tools	TS09	1	TS09	tests/property/test_tools_toolsets_algebra.py
+tools	UNS-3	1	UNS-3	tests/property/test_core_text.py
+tools	UNS-5	1	UNS-5	
+tools	agent/tool_history_as_text	1		
+tools	agent/tool_result_classification	1		
+tools	tools/annotate_preview_tool	1		
+tools	tools/approval_hermes_store	1		
+tools	tools/approval_notify_lease	1		
+tools	tools/approval_provenance	1		
+tools	tools/approval_quoted_newlines	1		
+tools	tools/async_delegation_worker	1		
+tools	tools/bot_desktop/thumbnail	1		
+tools	tools/checkpoint_maintenance	1		
+tools	tools/checkpoint_profile_migration	1		
+tools	tools/checkpoint_takes	1		
+tools	tools/checkpoint_undo_hint	1		
+tools	tools/close_terminal_tool	1		
+tools	tools/connectors/__init__	1		
+tools	tools/connectors/account	1		
+tools	tools/connectors/data_use	1		
+tools	tools/connectors/dispatch	1		
+tools	tools/connectors/display	1		
+tools	tools/connectors/gateway/merge	1		
+tools	tools/connectors/operation	1		
+tools	tools/debug_helpers	1		
+tools	tools/delegate_tool_continue	1		
+tools	tools/delegate_tool_sessions	1		
+tools	tools/delegate_tool_tuning	1		
+tools	tools/delegation_output_schema	1		
+tools	tools/desktop_ui	1		
+tools	tools/file_operations_native	1		
+tools	tools/file_tools_read_tracking	1		
+tools	tools/honcho_tools	1		
+tools	tools/hook_output_spill	1		
+tools	tools/image_generation_managed	1		
+tools	tools/kanban_tools_schemas	1		
+tools	tools/mcp/auth/__init__	1		
+tools	tools/mcp/auth/device	1		
+tools	tools/mcp/auth/flows	1		
+tools	tools/mcp/content	1		
+tools	tools/mcp/events	1		
+tools	tools/mcp/oauth_manager	1		
+tools	tools/mcp/policy	1		
+tools	tools/mcp/server_run	1		
+tools	tools/mcp_tool_costs	1		
+tools	tools/open_preview_tool	1		
+tools	tools/openrouter_client	1		
+tools	tools/process_registry_awaiting	1		
+tools	tools/process_registry_env_log	1		
+tools	tools/process_registry_env_scope	1		
+tools	tools/process_registry_ownership	1		
+tools	tools/process_registry_systemd	1		
+tools	tools/react_to_message_tool	1		
+tools	tools/recipes	1		
+tools	tools/send_message_targets	1		
+tools	tools/setup_mcp_tool	1		
+tools	tools/spill_safety	1		
+tools	tools/tool_output_limits	1		
+tools	tools/toolsets	1		
+tools	tools/tour_presets	1		
+tools	tools/tour_tool	1		
+tools	tools/transcription_chunking	1		
+tools	tools/transcription_whisper_cpp	1		
+tools	tools/user_device/paths	1		
+tools	tools/user_device/routes	1		
+tools	tools/vision_tools_image_prep	1		
+tools	tools/wakewords/README	1		
+tools	tools/web_providers/searxng	1		
+tools	tools/web_tools_truncate	1		
+toolsets	toolsets	45		
+toolsets	toolset_distributions	6		
+toolsets	TS08	2	TS08	tests/property/test_agent_cache_prefix.py tests/property/test_tools_mcp_surface_pin.py
+toolsets	tools/toolsets	1		

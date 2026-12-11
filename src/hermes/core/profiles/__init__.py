@@ -1,0 +1,12 @@
+"""Making a profile from another: what a new profile starts with and what it must not inherit.
+
+- `channels`: which `.env` keys, config.yaml sections and home entries make a home a messaging
+  channel (bot tokens, allowlists, platform sections, a bot's runtime state), so a new profile can
+  take keys and config without them.
+- `clone`: `CloneRequest` in, a filled staging directory out (`prepare`, then `build` inside
+  `ProfileStore.create`); refusals are `CloneRefused` with a `Refusal` the caller words.
+
+Import the module you need (`from hermes.core.profiles import clone`).
+"""
+
+__all__ = ["channels", "clone"]

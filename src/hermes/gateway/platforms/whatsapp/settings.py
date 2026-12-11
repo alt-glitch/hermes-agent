@@ -48,7 +48,7 @@ class Setup:
     settle: Settle | None
 
 
-def ids(raw: Any) -> frozenset[str]:
+def ids(raw: object) -> frozenset[str]:
     """A list as users write it: a YAML list, a JSON list in a string, or CSV."""
     if raw is None:
         return frozenset()
@@ -59,7 +59,7 @@ def ids(raw: Any) -> frozenset[str]:
     return frozenset(text for part in parts if (text := str(part).strip()))
 
 
-def _flag(value: Any) -> bool:
+def _flag(value: object) -> bool:
     return value if isinstance(value, bool) else str(value or "").strip().lower() in _TRUE
 
 
@@ -102,7 +102,7 @@ def _patterns(settings: PlatformSettings) -> tuple[re.Pattern[str], ...]:
     return tuple(compiled)
 
 
-def web_version(value: Any) -> str:
+def web_version(value: object) -> str:
     """`whatsapp.web_version`, three dot-separated numbers within uint32, or "" (automatic)."""
     if value is None:
         return ""

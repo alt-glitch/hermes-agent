@@ -33,6 +33,7 @@ from hermes.core.proc import Lease, ProcessId, acquire
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.gateway.process.supervisor import PlatformState
 
 log = logging.getLogger("hermes.gateway.run")
 
@@ -117,7 +118,19 @@ def api_port(tree: Mapping[str, Any]) -> int:
 
 def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
     """Hold the profile's gateway lock, or the pid of the live gateway that holds it."""
+    from hermes.gateway.ondemand import legacy_holder
+
     path = home.path / "gateway.lock"
+    older = legacy_holder(home)   # a gateway `main` started on this home (its own lock, not ours)
+    if older is not None:
+        if not replace:
+            return older
+        send_signal_pid(older, signal.SIGTERM)
+        deadline = time.monotonic() + wait
+        while legacy_holder(home) is not None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if legacy_holder(home) is not None:
+            return older
     lease = acquire(path, timeout=10)
     if isinstance(lease, Lease):
         return lease
@@ -137,6 +150,11 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
     return holder.pid
 
 
+def send_signal_pid(pid: int, signum: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, signum)
+
+
 def identity(home: Home) -> dict[str, Any]:
     """`main`'s process record, the head of `gateway.pid` and `gateway_state.json`."""
     me = ProcessId.current()
@@ -144,18 +162,21 @@ def identity(home: Home) -> dict[str, Any]:
             "hermes_home": str(home.path), "pidns": me.pidns}
 
 
-def write_state(home: Home, state: str, platforms: Mapping[str, str], *, exit_reason: str | None = None,
+def write_state(home: Home, state: str, platforms: Mapping[str, PlatformState], *, exit_reason: str | None = None,
                 restart: bool = False, active: int = 0, served: list[str] | None = None,
-                parked: Mapping[str, str] | None = None, reason: str | None = None) -> None:
+                parked: Mapping[str, str] | None = None, reason: str | None = None,
+                cron: Mapping[str, str] | None = None) -> None:
     """`gateway_state.json` in `main`'s shape: `hermes gateway status`, the desktop and the rpc
     server's `gateway.status` read it. `served_profiles` names every profile this process serves
-    (empty when it serves its launch profile alone; `multiplex_standalone_reason` says why)."""
+    (empty when it serves its launch profile alone; `multiplex_standalone_reason` says why); `cron`
+    each served profile's scheduler state (`running`, `stopped`, `failed: <why>`)."""
     now = datetime.datetime.now(datetime.UTC).isoformat()
     write_json(home.path / "gateway_state.json", identity(home) | {
         "gateway_state": state, "exit_reason": exit_reason, "restart_requested": restart, "active_agents": active,
-        "platforms": {name: {"state": status, "updated_at": now} for name, status in platforms.items()},
+        "platforms": {name: {"state": entry.state.value, "error_message": entry.why, "updated_at": now}
+                      for name, entry in platforms.items()},
         "updated_at": now, "multiplex_standalone_reason": reason, "parked_profiles": dict(parked or {}),
-        "served_profiles": list(served or []),
+        "served_profiles": list(served or []), "cron": dict(cron or {}),
     })
 
 
@@ -192,7 +213,7 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
     def publish(host: Host) -> None:
         served = host.served()
         write_state(process.home, "running", host.platform_states(), reason=host.reason, parked=host.parked,
-                    served=served if len(served) > 1 else [])
+                    served=served if len(served) > 1 else [], cron=host.cron_states())
 
     def restart(profile: str, chat: Any) -> None:
         if process.stop.is_set():
@@ -228,9 +249,10 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
         if listener is not None:
             listener.close()
         await host.notify_stopping(restart=process.code == EXIT_RESTART, homes=process.requester is None)
+        down = {name: entry for name, entry in host.platform_states().items() if entry.down}
         await host.stop()
         log.info("Gateway stopped")
-        _final_state(process)
+        _final_state(process, down)
 
 
 async def _listen(host: Any) -> asyncio.Server | None:
@@ -251,23 +273,24 @@ async def _listen(host: Any) -> asyncio.Server | None:
     return server
 
 
-def _final_state(process: Process) -> None:
+def _final_state(process: Process, down: Mapping[str, PlatformState]) -> None:
     """What the state file says after the stop. An unasked-for SIGTERM leaves `running`, as `main`
     does, so a container's boot script starts the gateway again; a restart leaves its marker for
-    the next process's "restarted" notice."""
+    the next process's "restarted" notice. The platforms that stayed down stay listed with why, so
+    `hermes gateway status` still says so afterwards (`main` keeps its platform entries)."""
     home = process.home
     if process.code == EXIT_RESTART:
         marker: dict[str, Any] = {"requested_at": time.time(), "via_service": True, "detached": False}
         if process.requester is not None:
             marker["requester"] = process.requester
         write_json(home.path / ".restart_pending.json", marker)
-        write_state(home, "stopped", {}, exit_reason="Gateway restart requested", restart=True)
+        write_state(home, "stopped", down, exit_reason="Gateway restart requested", restart=True)
     elif process.code == EXIT_FAILED and process.reason == "signal":
         log.info("Gateway stopped by an unexpected signal — persisting gateway_state=running so container_boot "
                  "auto-starts on the next boot")
-        write_state(home, "running", {})
+        write_state(home, "running", down)
     else:
-        write_state(home, "stopped", {})
+        write_state(home, "stopped", down)
 
 
 def _signals(loop: asyncio.AbstractEventLoop, process: Process) -> None:

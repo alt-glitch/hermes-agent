@@ -1,0 +1,76 @@
+surface	id	label	where
+providers	actual	Actual Computer (api_key)	plugins/model-providers/actual
+providers	ai-gateway	Vercel AI Gateway (api_key)	plugins/model-providers/ai-gateway
+providers	alibaba	Qwen Cloud (api_key)	plugins/model-providers/alibaba
+providers	alibaba-cloud-cn	Alibaba Cloud DashScope (China) (api_key)	hermes_cli/auth.py
+providers	alibaba-cn	Alibaba Cloud DashScope (China) (api_key)	hermes_cli/auth.py
+providers	alibaba-coding-cn	Alibaba Cloud (Coding Plan, China) (api_key)	hermes_cli/auth.py
+providers	alibaba-coding-plan	Alibaba Cloud (Coding Plan) (api_key)	plugins/model-providers/alibaba-coding-plan
+providers	alibaba-coding-plan-cn	Alibaba Cloud (Coding Plan, China) (api_key)	hermes_cli/auth.py
+providers	alibaba-token-plan	Alibaba Cloud (Token Plan) (api_key)	hermes_cli/auth.py
+providers	alibaba-token-plan-cn	Alibaba Cloud (Token Plan, China) (api_key)	hermes_cli/auth.py
+providers	anthropic	Anthropic (api_key)	plugins/model-providers/anthropic
+providers	arcee	Arcee AI (api_key)	plugins/model-providers/arcee
+providers	azure-foundry	Azure Foundry (api_key)	plugins/model-providers/azure-foundry
+providers	bedrock	AWS Bedrock (aws_sdk)	plugins/model-providers/bedrock
+providers	commandcode	CommandCode (api_key)	plugins/model-providers/commandcode
+providers	commandcode-anthropic	CommandCode (Anthropic) (api_key)	hermes_cli/auth.py
+providers	commandcode-chat	CommandCode (api_key)	hermes_cli/auth.py
+providers	commandcode-claude	CommandCode (Anthropic) (api_key)	hermes_cli/auth.py
+providers	dashscope-cn	Alibaba Cloud DashScope (China) (api_key)	hermes_cli/auth.py
+providers	dashscope-coding-cn	Alibaba Cloud (Coding Plan, China) (api_key)	hermes_cli/auth.py
+providers	dashscope-token-plan	Alibaba Cloud (Token Plan) (api_key)	hermes_cli/auth.py
+providers	dashscope-token-plan-cn	Alibaba Cloud (Token Plan, China) (api_key)	hermes_cli/auth.py
+providers	deep-infra	DeepInfra (api_key)	hermes_cli/auth.py
+providers	deepinfra	DeepInfra (api_key)	plugins/model-providers/deepinfra
+providers	deepinfra-ai	DeepInfra (api_key)	hermes_cli/auth.py
+providers	deepseek	DeepSeek (api_key)	plugins/model-providers/deepseek
+providers	fireworks	Fireworks AI (api_key)	plugins/model-providers/fireworks
+providers	fireworks-ai	Fireworks AI (api_key)	hermes_cli/auth.py
+providers	fw	Fireworks AI (api_key)	hermes_cli/auth.py
+providers	gmi	GMI Cloud (api_key)	plugins/model-providers/gmi
+providers	huggingface	Hugging Face (api_key)	plugins/model-providers/huggingface
+providers	kilocode	Kilo Code (api_key)	plugins/model-providers/kilocode
+providers	kimi-coding	Kimi / Moonshot (api_key)	plugins/model-providers/kimi-coding
+providers	kimi-coding-cn	Kimi / Moonshot (China) (api_key)	hermes_cli/auth.py:193
+providers	lmstudio	LM Studio (api_key)	plugins/model-providers/lmstudio
+providers	meta	Meta Model API (api_key)	hermes_cli/auth.py
+providers	meta-ai	Meta Model API (api_key)	plugins/model-providers/meta-ai
+providers	minimax	MiniMax (api_key)	plugins/model-providers/minimax
+providers	minimax-cn	MiniMax (China) (api_key)	hermes_cli/auth.py:216
+providers	minimax-oauth	MiniMax (OAuth · minimax.io) (oauth_minimax)	hermes_cli/auth.py:200
+providers	model-api	Meta Model API (api_key)	hermes_cli/auth.py
+providers	msl	Meta Model API (api_key)	hermes_cli/auth.py
+providers	muse	Meta Model API (api_key)	hermes_cli/auth.py
+providers	muse-spark	Meta Model API (api_key)	hermes_cli/auth.py
+providers	nebius	Nebius Token Factory (api_key)	hermes_cli/auth.py
+providers	nebius-tf	Nebius Token Factory (api_key)	hermes_cli/auth.py
+providers	nebius-token-factory	Nebius Token Factory (api_key)	plugins/model-providers/nebius-token-factory
+providers	nebius-tokenfactory	Nebius Token Factory (api_key)	hermes_cli/auth.py
+providers	nous	Nous Portal (oauth_device_code)	plugins/model-providers/nous
+providers	novita	NovitaAI (api_key)	plugins/model-providers/novita
+providers	novita-ai	NovitaAI (api_key)	hermes_cli/auth.py
+providers	novitaai	NovitaAI (api_key)	hermes_cli/auth.py
+providers	nvidia	NVIDIA NIM (api_key)	plugins/model-providers/nvidia
+providers	ollama-cloud	Ollama Cloud (api_key)	plugins/model-providers/ollama-cloud
+providers	openai-api	OpenAI API (api_key)	hermes_cli/auth.py:183
+providers	openai-codex	OpenAI Codex (oauth_external)	plugins/model-providers/openai-codex
+providers	opencode-go	OpenCode Go (api_key)	hermes_cli/auth.py:227
+providers	opencode-zen	OpenCode Zen (api_key)	plugins/model-providers/opencode-zen
+providers	qwen-oauth	Qwen OAuth (oauth_external)	plugins/model-providers/qwen-oauth
+providers	ramp	Ramp Router (api_key)	hermes_cli/auth.py
+providers	ramp-router	Ramp Router (api_key)	hermes_cli/auth.py
+providers	router	Ramp Router (api_key)	plugins/model-providers/router
+providers	router.com	Ramp Router (api_key)	hermes_cli/auth.py
+providers	solar	Upstage Solar (api_key)	hermes_cli/auth.py
+providers	stepfun	StepFun Step Plan (api_key)	plugins/model-providers/stepfun
+providers	tencent-tokenhub	Tencent TokenHub (api_key)	plugins/model-providers/tencent-tokenhub
+providers	tencent-tokenplan	Tencent TokenPlan (api_key)	hermes_cli/auth.py:234
+providers	token-factory	Nebius Token Factory (api_key)	hermes_cli/auth.py
+providers	tokenfactory	Nebius Token Factory (api_key)	hermes_cli/auth.py
+providers	upstage	Upstage Solar (api_key)	plugins/model-providers/upstage
+providers	vertex	Google Vertex AI (vertex)	plugins/model-providers/vertex
+providers	xai	xAI (api_key)	plugins/model-providers/xai
+providers	xai-oauth	xAI Grok OAuth (SuperGrok / Premium+) (oauth_external)	hermes_cli/auth.py:185
+providers	xiaomi	Xiaomi MiMo (api_key)	plugins/model-providers/xiaomi
+providers	zai	Z.AI / GLM (api_key)	plugins/model-providers/zai

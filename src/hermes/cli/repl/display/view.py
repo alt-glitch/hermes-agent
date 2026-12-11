@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from hermes.cli.repl.host import Disposition, Stats
     from hermes.core.home import Home
     from hermes.core.i18n import Strings
+    from hermes.core.ids import SessionId
     from hermes.model import ToolCall
     from hermes.slash.reply import Reply
     from hermes.tools import ToolSurface
@@ -373,6 +374,10 @@ class View:
         lines.append(t("cli.session.exit_label_messages", count=stats.messages, user=stats.user,
                        tool_calls=stats.tool_calls))
         return "\n".join(lines)
+
+    def forget_title(self, session_id: SessionId) -> None:
+        """The stored title changed: the next repaint reads it again."""
+        self._titles.pop(session_id, None)
 
     def session_title(self, home: Home, session_id: str, *, fresh: bool = False) -> str | None:
         """The stored title, re-read at most every 1.5 s (the chrome asks on every frame) unless

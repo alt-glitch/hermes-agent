@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
     from hermes.cli.context import Context
+    from hermes.cli.table.skills import SkillsCheck
 
 ORPHANED_NOTE = ("— lock-file entries whose local directory is missing or replaced by a non-directory. For "
                  "missing directories, remove the stale entry with: hermes skills uninstall <name>\n")
@@ -34,11 +35,11 @@ class Checked:
     status: str  # invalid_install | orphaned | unavailable | up_to_date | update_available
 
 
-def check(ctx: Context) -> int:
+def check(ctx: Context[SkillsCheck]) -> int:
     from hermes.cli.box_table import console_width, table, wrap
 
     width = console_width(ctx.environ)
-    results = checked(ctx.home.path / "skills", optional_skills_dir(ctx.environ), getattr(ctx.args, "name", None))
+    results = checked(ctx.home.path / "skills", optional_skills_dir(ctx.environ), ctx.args.name)
     if not results:
         for line in wrap("No hub-installed skills to check.\n", width):
             print(line)

@@ -238,8 +238,12 @@ def test_forms_not_built_say_so_and_write_nothing(name: str, tmp_path: Path) -> 
     env = dict(CAPTURE, HOME=str(tmp_path / "u"), HERMES_HOME=str(tmp_path / "h"))
     try:
         before = snapshot(tmp_path)
-        _, err, code = run(["profile", "list"], env, new=True)
-        assert (code, "not in this build" in err) == (69, True)
+        new = run(["profile", "list"], env, new=True)
+        if new[2] != 69:  # built since (another lead's merge brought it): it must say what main says
+            restore(tmp_path, before)
+            assert new == run(["profile", "list"], env, new=False)
+            return
+        assert "not in this build" in new[1]
         assert snapshot(tmp_path) == before
     finally:
         for proc in procs:
@@ -264,6 +268,10 @@ def tree(case: Path) -> Tree:
     for path in sorted(case.rglob("*")):
         key = re.sub(STAMP, "<stamp>", str(path.relative_to(case)))
         if path.name in ("state.db-wal", "state.db-shm"):
+            continue
+        # The rewrite's bundled-skills sync serializes concurrent starts with an empty lock file beside its
+        # manifest (tools, bde94786d2); main has no lock there. Not part of any profile verb.
+        if path.name == ".bundled_manifest.lock" and path.parent.name == "skills":
             continue
         if path.is_symlink():
             found[key] = ("link", os.readlink(path))
@@ -787,20 +795,24 @@ def test_profile_delete_leaves_its_own_state_db_alone(tmp_path: Path) -> None:
     assert not (case / "h/profiles/work").exists() and "h/profiles/work" not in new_tree
 
 
-def test_profile_rename_with_a_state_db_of_another_version_is_not_built(tmp_path: Path) -> None:
+@pytest.mark.xfail(strict=True, reason="hermes.store (core): upgrading a state.db that holds only `schema_version` "
+                   "(30) raises KeyError 'sqlite_sequence' in _state_main._create_tables; reported in plans/core.md")
+def test_profile_rename_with_a_state_db_of_an_older_version_matches_original(tmp_path: Path) -> None:
+    """The store upgrades an older `state.db` on open (core, round 2), so rename runs as main's does."""
     import sqlite3
 
-    case = tmp_path / "case"
-    for part in ("h", "u", "w"):
-        (case / part).mkdir(parents=True)
-    home_with("work")(case)
-    conn = sqlite3.connect(case / "h/profiles/work/state.db")
-    conn.executescript("CREATE TABLE schema_version (version INTEGER); INSERT INTO schema_version VALUES (30);")
-    conn.close()
-    before = tree(case)
-    _, err, code = run_in(case, ["profile", "rename", "work", "job"], True)
-    assert (code, "not in this build" in err) == (69, True)
-    assert tree(case) == before
+    outs = []
+    for new in (True, False):
+        case = tmp_path / ("new" if new else "old") / "case"
+        for part in ("h", "u", "w"):
+            (case / part).mkdir(parents=True)
+        home_with("work")(case)
+        conn = sqlite3.connect(case / "h/profiles/work/state.db")
+        conn.executescript("CREATE TABLE schema_version (version INTEGER); INSERT INTO schema_version VALUES (30);")
+        conn.close()
+        out, err, code = run_in(case, ["profile", "rename", "work", "job"], new)
+        outs.append((out.replace(str(case), "$CASE"), err, code))
+    assert outs[0] == outs[1]
 
 
 # --- export and import: their cases go below this line -------------------------------------------------
