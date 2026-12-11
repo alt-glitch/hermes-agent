@@ -20,4 +20,4 @@ from hermes.tools.browser.session import connect, disconnect, live_endpoint
 __all__ = ["browser_cdp", "browser_dialog", "browser_exec", "browser_vault", "connect", "disconnect", "live_endpoint"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["handlers"]
+__all__ += ["handlers", "vault"]

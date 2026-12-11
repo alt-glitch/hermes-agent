@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
 from hermes.core import fs
@@ -28,6 +28,10 @@ KINDS = ("login", "payment", "address")
 IDENTIFIER_TYPES = ("email", "phone", "username")
 PAYMENT_FIELDS = {"card_number": "cc-number", "cardholder_name": "cc-name", "exp_month": "cc-exp-month",
                   "exp_year": "cc-exp-year", "cvc": "cc-csc", "billing_postal_code": "postal-code"}
+REQUIRED_FIELDS = {
+    "payment": ("card_number", "exp_month", "exp_year", "cvc"),
+    "address": ("address_line1", "city", "postal_code", "country"),
+}
 ADDRESS_FIELDS = {"address_line1": "address-line1", "address_line2": "address-line2", "city": "address-level2",
                   "state": "address-level1", "postal_code": "postal-code", "country": "country-name"}
 _DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -129,6 +133,18 @@ class Item:
                    bool((record.get("secret") or {}).get("otp_secret")))
 
 
+@dataclass(frozen=True, slots=True)
+class KeyLocation:
+    """Where a vault's key lives, never the key: `vault.key` (`file`), an OS keychain entry `vault.keyref`
+    names (`keychain`), or nowhere yet (`none`). `left` is a keychain account still named beside a file key."""
+
+    storage: Literal["file", "keychain", "none"]
+    path: Path
+    service: str = ""
+    account: str = ""
+    left: str = ""
+
+
 class VaultStore:
     def __init__(self, home: Path) -> None:
         self.base = Path(home) / "vault"
@@ -179,6 +195,25 @@ class VaultStore:
         with self._lock():
             return {str(r.get("id")): (Item.of(r), dict(r.get("secret") or {})) for r in self._read()}
 
+    def remove(self, item_id: str) -> bool:
+        """Drop the item with this id; False when there is none (nothing is written then)."""
+        with self._lock():
+            items = self._read()
+            remaining = [r for r in items if r.get("id") != item_id]
+            if len(remaining) == len(items):
+                return False
+            fernet = self._fernet(create=False)
+            fs.write_secret(self.path, fernet.encrypt(json.dumps({"version": 1, "items": remaining}).encode()))
+        return True
+
+    def key_location(self) -> KeyLocation:
+        ref = _keyref(self.base / "vault.keyref")
+        if self.key_path.exists():
+            return KeyLocation("file", self.key_path, left=ref.get("account", "") if ref else "")
+        if ref:
+            return KeyLocation("keychain", self.key_path, ref.get("service", ""), ref.get("account", ""))
+        return KeyLocation("none", self.key_path)
+
     def add(self, kind: str, label: str, secret: dict[str, Any], origin: str | None) -> Item:
         record = {"id": f"vault_{uuid.uuid4().hex[:12]}", "kind": kind, **_validated(kind, label, secret, origin),
                   "created_at": datetime.now(UTC).isoformat()}
@@ -187,6 +222,17 @@ class VaultStore:
             fernet = self._fernet(create=True)
             fs.write_secret(self.path, fernet.encrypt(json.dumps({"version": 1, "items": [*items, record]}).encode()))
         return Item.of(record)
+
+
+def _keyref(path: Path) -> dict[str, str] | None:
+    """`vault.keyref`: the keychain coordinates `main` writes beside a vault whose key is in the OS keychain."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("account"), str):
+        return None
+    return {k: v for k, v in data.items() if isinstance(v, str)}
 
 
 def _validated(kind: str, label: str, secret: dict[str, Any], origin: str | None) -> dict[str, Any]:
@@ -208,6 +254,10 @@ def _validated(kind: str, label: str, secret: dict[str, Any], origin: str | None
         fields.update(origin=normalize_origin(origin), identifier_type=id_type, identifier=identifier)
         return {**fields, "secret": {"password": payload["password"], **({"otp_secret": otp} if otp else {})}}
     allowed = PAYMENT_FIELDS if kind == "payment" else ADDRESS_FIELDS
+    kept = {k: str(v) for k, v in payload.items() if k in allowed and str(v or "").strip()}
+    missing = [f for f in REQUIRED_FIELDS[kind] if f not in kept]
+    if missing:
+        raise VaultError(f"{kind} items require {', '.join(missing)}")
     if origin:
         fields["origin"] = normalize_origin(origin)
-    return {**fields, "secret": {k: str(v) for k, v in payload.items() if k in allowed and str(v or "").strip()}}
+    return {**fields, "secret": kept}
