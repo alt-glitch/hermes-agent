@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.config.store import ConfigStore
+from hermes.core.config.yaml import Document
 from hermes.services.memory.providers import ProviderPlugin
 from hermes.services.memory.settings import MemorySettings
 
@@ -75,12 +76,20 @@ def setup(
     say(f"\n  Memory provider plugins installed: {', '.join(p.name for p in plugins)}.")
     say(NOT_LOADED)
     say("  To stop naming one in config: hermes memory off\n")
-    return 1
+    return 0  # nothing failed and nothing changed, as main's picker closed without a choice
 
 
 def off(store: ConfigStore, say: Say) -> int:
-    """`memory.provider: ''`, spliced into the file under its lock (every other byte kept)."""
-    store.set(("memory", "provider"), "")
+    """No external provider: `memory.provider` goes (its default, '', is what `main`'s save leaves: it
+    drops a value equal to its default), under the file's lock, every other byte kept."""
+
+    def edit(doc: Document) -> None:
+        if doc.get(("memory", "provider")) is not None:
+            doc.delete(("memory", "provider"))
+            if doc.get(("memory",)) == {}:
+                doc.delete(("memory",))
+
+    store.update(edit)
     say("\n  ✓ Memory provider: built-in only")
     say("  Saved to config.yaml\n")
     return 0

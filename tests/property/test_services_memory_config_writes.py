@@ -51,5 +51,5 @@ def test_memory_off_loses_no_concurrent_setting(keys: list[str]) -> None:
         root = Path(folder)
         (root / "config.yaml").write_text("_config_version: 57\nmemory:\n  provider: honcho\nextra: {}\n")
         tree = race(root, keys)
-    assert tree["memory"]["provider"] == ""
+    assert "provider" not in (tree.get("memory") or {})
     assert tree["extra"] == {k: f"value-{k}" for k in keys}

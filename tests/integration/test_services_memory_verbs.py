@@ -41,7 +41,8 @@ def test_off_changes_only_the_provider(tmp_path: Path) -> None:
     root = home(tmp_path)
     done = hermes(tmp_path, "off")
     assert (done.returncode, done.stdout) == (0, "\n  ✓ Memory provider: built-in only\n  Saved to config.yaml\n\n")
-    assert (root / "config.yaml").read_text() == CONFIG.replace("provider: honcho", "provider: ''")
+    # main's save drops a value equal to its default (''), so the provider line goes
+    assert (root / "config.yaml").read_text() == CONFIG.replace("  provider: honcho   # chosen in 2026\n", "")
     assert "Provider:  (none — built-in only)" in hermes(tmp_path).stdout  # the bare group is `status`
 
 
@@ -78,5 +79,5 @@ def test_setup_reports_and_changes_nothing(tmp_path: Path) -> None:
     found = hermes(tmp_path, "setup", "honcho")
     assert found.returncode == 1
     assert "Memory provider 'honcho' is installed, but this build cannot set it up." in found.stdout
-    assert hermes(tmp_path, "setup").returncode == 1
+    assert hermes(tmp_path, "setup").returncode == 0  # nothing failed, nothing changed (main's closed picker)
     assert (root / "config.yaml").read_text() == CONFIG
