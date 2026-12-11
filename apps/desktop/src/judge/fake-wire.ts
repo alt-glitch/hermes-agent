@@ -627,7 +627,13 @@ export class FakeBackend {
           ]
           this.emit(session, {
             kind: 'message.committed',
-            message: { id: message, role: 'assistant', parts, created_at: this.clock() / 1000 },
+            message: {
+              id: message,
+              role: 'assistant',
+              parts,
+              created_at: this.clock() / 1000,
+              display_kind: null,
+            },
             turn: push.turn as TurnId,
           })
         }
