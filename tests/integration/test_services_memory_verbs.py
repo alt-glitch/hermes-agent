@@ -80,3 +80,12 @@ def test_setup_reports_and_changes_nothing(tmp_path: Path) -> None:
     assert "Memory provider 'honcho' is installed, but this build cannot set it up." in found.stdout
     assert hermes(tmp_path, "setup").returncode == 0  # nothing failed, nothing changed (main's closed picker)
     assert (root / "config.yaml").read_text() == CONFIG
+
+
+def test_off_leaves_a_file_that_names_no_provider_alone(tmp_path: Path) -> None:
+    """`main`'s save writes the default '' only at a path the file already has."""
+    root = home(tmp_path)
+    text = "model:\n  default: some/model\n"
+    (root / "config.yaml").write_text(text)
+    assert hermes(tmp_path, "off").returncode == 0
+    assert (root / "config.yaml").read_text() == text

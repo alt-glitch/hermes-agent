@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.config.store import ConfigStore
-from hermes.core.config.yaml import Document
+from hermes.core.config.yaml import MISSING, Document
 from hermes.services.memory.providers import ProviderPlugin
 from hermes.services.memory.settings import MemorySettings
 
@@ -85,7 +85,7 @@ def off(store: ConfigStore, say: Say) -> int:
     ('') only at a path the file already has."""
 
     def edit(doc: Document) -> None:
-        if doc.get(("memory", "provider")) is not None:
+        if doc.get(("memory", "provider")) is not MISSING:
             doc.set(("memory", "provider"), "")
 
     store.update(edit)
