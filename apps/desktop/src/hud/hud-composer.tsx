@@ -22,12 +22,10 @@ import { MenuSurface } from '../menus/menu'
 import { EffortMenu, ModelMenu, useEffort } from '../menus/model-menu'
 import { effortShort, modelParts, providerName } from '../model/labels'
 import { Codicon } from '../ui/icon'
-import type { HudNotices } from './notices'
 
 export interface HudComposerProps extends ComposerProps {
   /** The chat the bar sends into is already in the server (follow-up wording). */
   readonly inConversation: boolean
-  readonly notices: HudNotices
   /** Back to the default size and place (`hud.reset`). */
   readonly onReset: () => void
   /** Leave HUD mode (`hud.close`). */
@@ -66,13 +64,14 @@ const usePlaceholder = (inConversation: boolean): string => {
 }
 
 /** Voice is not wired in this renderer yet: every voice entry point says so, as main does without speech-to-text. */
-const useVoiceUnavailable = (notices: HudNotices): (() => void) => {
-  const { t } = useServices()
+const useVoiceUnavailable = (): (() => void) => {
+  const { t, toasts } = useServices()
   return () =>
-    notices.show({
-      key: 'voice-unavailable',
+    void toasts.show({
+      id: 'voice-unavailable',
+      kind: 'warning',
       title: t.t('notifications.voice.unavailable'),
-      body: t.t('notifications.voice.configureSpeechToText'),
+      message: t.t('notifications.voice.configureSpeechToText'),
     })
 }
 
@@ -128,7 +127,6 @@ export const HudComposer = ({
   live,
   card,
   inConversation,
-  notices,
   onReset,
   onExit,
 }: HudComposerProps) => {
@@ -138,7 +136,7 @@ export const HudComposer = ({
   const effort = useEffort()
   const attachments = useAttachments(null)
   const placeholder = usePlaceholder(inConversation)
-  const voiceUnavailable = useVoiceUnavailable(notices)
+  const voiceUnavailable = useVoiceUnavailable()
   const box = useRef<HTMLDivElement>(null)
   const [typed, setTyped] = useState('')
   // The HUD is summoned to type into: the box takes the keyboard as it opens.

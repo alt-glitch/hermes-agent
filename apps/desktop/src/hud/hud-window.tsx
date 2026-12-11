@@ -21,8 +21,8 @@ import { agentName } from '../shell/portal/chats-panel'
 import { prompts as openPrompts, shownStatus, thread } from '../transcript/view'
 import { bandDeadline, bandShown, bandStep, IDLE_BAND } from './band'
 import { HudComposer } from './hud-composer'
-import { createHudNotices, NoticeRegion, type HudNotices } from './notices'
 import { ResizeFrame, useBarDrag, useClickThrough } from './gestures'
+import { ToastStack } from '../notify/toast-stack'
 import './hud.css'
 
 type Role = Extract<WindowRole, { kind: 'hud' }>
@@ -159,7 +159,7 @@ const Stage = ({
   )
 }
 
-const HudFrame = ({ role, notices }: { readonly role: Role; readonly notices: HudNotices }) => {
+const HudFrame = ({ role }: { readonly role: Role }) => {
   const { bridge, clock } = useServices()
   const route = useHudRoute(role)
   const root = useRef<HTMLDivElement>(null)
@@ -182,7 +182,6 @@ const HudFrame = ({ role, notices }: { readonly role: Role; readonly notices: Hu
     <HudComposer
       {...props}
       inConversation={route.kind === 'session'}
-      notices={notices}
       onExit={() => bridge.send('hud.close')}
       onReset={() => void bridge.invoke('hud.reset').catch(() => undefined)}
     />
@@ -207,18 +206,35 @@ const HudFrame = ({ role, notices }: { readonly role: Role; readonly notices: Hu
 export const HudWindow = (): ReactNode => {
   const { bridge, t } = useServices()
   const role = bridge.boot.window
-  const [notices] = useState(createHudNotices)
   useEffect(() => {
     document.title = 'Hermes HUD'
   }, [])
   if (role.kind !== 'hud') return null
   return (
     <>
-      <HudFrame notices={notices} role={role} />
-      {t.shell === 'classic' && (
-        <section aria-label={t.t('notifications.region')} className="hud-notices hud-notices-top" />
+      <HudFrame role={role} />
+      {t.shell === 'classic' ? (
+        <>
+          <section
+            aria-label={t.t('notifications.region')}
+            className="classic-toasts hud-toasts"
+            data-where="top"
+          >
+            <ToastStack where="top" />
+          </section>
+          <section
+            aria-label={t.t('notifications.region')}
+            className="classic-toasts hud-toasts"
+            data-where="corner"
+          >
+            <ToastStack where="corner" />
+          </section>
+        </>
+      ) : (
+        <section aria-label={t.t('notifications.region')} className="portal-toasts hud-toasts">
+          <ToastStack where={null} />
+        </section>
       )}
-      <NoticeRegion className="hud-notices" notices={notices} />
     </>
   )
 }

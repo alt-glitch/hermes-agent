@@ -1,7 +1,7 @@
 /**
  * The portal stage's ⌄ "View" menu (main's `PortalViewMenu`): the right sidebar, HUD mode, and
- * Settings. Main lists the layout editor here too; this renderer has no layout editor yet, so it
- * is not offered.
+ * Settings. The right sidebar is not built yet, so its entry is drawn disabled; main lists the
+ * layout editor here too, which this renderer does not have, so it is not offered.
  */
 
 import { DropdownMenu } from 'radix-ui'
@@ -11,15 +11,7 @@ import { openHud } from '../hud/handoff'
 import { MenuSurface } from '../menus/menu'
 import { Codicon } from '../ui/icon'
 
-export const ViewMenu = ({
-  className,
-  rightOpen,
-  onToggleRight,
-}: {
-  readonly className: string
-  readonly rightOpen: boolean
-  readonly onToggleRight: () => void
-}) => {
+export const ViewMenu = ({ className }: { readonly className: string }) => {
   const services = useServices()
   const { t, navigate } = services
   return (
@@ -29,10 +21,9 @@ export const ViewMenu = ({
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="menu-panel" sideOffset={8}>
         <DropdownMenu.Label className="menu-heading">{t.t('keybinds.categories.view')}</DropdownMenu.Label>
-        <DropdownMenu.Item className="menu-item" onSelect={onToggleRight}>
+        <DropdownMenu.Item className="menu-item" disabled>
           <Codicon className="menu-icon" name="layout-sidebar-right" />
           <span className="menu-label">{t.t('titlebar.showRightSidebar').replace(/^Show\s+/i, '')}</span>
-          {rightOpen && <Codicon className="menu-check" name="check" />}
         </DropdownMenu.Item>
         <DropdownMenu.Separator className="menu-separator" />
         <DropdownMenu.Item className="menu-item" onSelect={() => openHud(services)}>

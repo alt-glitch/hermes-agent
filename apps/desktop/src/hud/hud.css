@@ -419,51 +419,7 @@
   cursor: nwse-resize;
 }
 
-/* Notices, at the bottom of the window. */
-.hud-notices {
-  position: fixed;
-  right: 12px;
-  bottom: 18px;
-  left: 12px;
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 8px;
-  padding: 4px;
-  pointer-events: none;
-}
-
-.hud-notices-top {
+/* Toasts sit over the HUD's own frame (the classic top stack under the bar, not a titlebar). */
+.classic-toasts.hud-toasts[data-where='top'] {
   top: 46px;
-  bottom: auto;
-  flex-direction: column;
-}
-
-.hud-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-stroke-tertiary);
-  border-radius: 8px;
-  background: var(--dt-card);
-  color: var(--ui-text-primary);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
-  pointer-events: auto;
-}
-
-.hud-notice-icon {
-  color: var(--ui-text-secondary);
-}
-
-.hud-notice-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.hud-notice-title {
-  font-weight: 600;
-}
-
-.hud-notice-body {
-  color: var(--ui-text-secondary);
 }
