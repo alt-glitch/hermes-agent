@@ -71,7 +71,7 @@ class SlashHost:
         turns = agent.get("max_turns") if isinstance(agent, Mapping) else None
         return Facts(
             model=route.model if route else conversation.model, provider=route.provider if route else "",
-            base_url=route.endpoint.url if route else "", api_key=route.api_key.value if route else "",
+            base_url=route.endpoint.url if route else "", api_key=route.api_key.reveal() if route else "",
             toolsets=self._toolsets(), started=time.time() - conversation.elapsed(),
             context_tokens=snap.context_tokens, context_length=snap.context_length, estimated=snap.estimated,
             prompt_tokens=repl._meter.prompt or 0,

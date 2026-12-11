@@ -23,7 +23,8 @@ _MARKED = re.compile(r">>>(.*?)<<<", re.DOTALL)
 _SNIPPET_BEFORE, _SNIPPET_AFTER = 100, 200
 _STRICT = Mode(force=True, urls=True)
 _PREVIEW_CHARS = 60
-COMPACTION_PREFIXES = ("[CONTEXT COMPACTION", "[CONTEXT SUMMARY]:")
+# A compaction carrier: the notice envelope (`hermes.agent.notices`), or `main`'s bracket forms.
+COMPACTION_PREFIXES = ('<hermes-notice kind="compaction" ', "[CONTEXT COMPACTION", "[CONTEXT SUMMARY]:")
 
 
 @dataclass(frozen=True, slots=True)

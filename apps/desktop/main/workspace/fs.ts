@@ -9,6 +9,7 @@ import { lstat, open, readdir, readFile, rename, stat, unlink, writeFile } from 
 import { basename, dirname, extname, join } from 'node:path'
 import type { DataUrlFile, DirEntry, FsError, FsErrorKind, FsResult, TextPreview } from '@hermes/desktop-ipc'
 import { entryPath, lexical, resolvePath } from './paths.ts'
+import { errnoCode, errorMessage } from '../errors.ts'
 
 const TEXT_MAX_BYTES = 512 * 1024
 
@@ -79,9 +80,9 @@ async function attempt<T>(work: () => Promise<T>): Promise<FsResult<T>> {
     return { ok: true, value: await work() }
   } catch (error) {
     if (error instanceof Refusal) return fail(error.kind, error.message)
-    const code = (error as { code?: unknown }).code
+    const code = errnoCode(error)
     if (code === 'ENOENT' || code === 'ENOTDIR') return fail('missing', 'That file or folder is gone.')
-    return fail('failed', error instanceof Error ? error.message : String(error))
+    return fail('failed', errorMessage(error))
   }
 }
 

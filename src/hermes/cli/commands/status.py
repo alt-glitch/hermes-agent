@@ -71,7 +71,7 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
     section: Any = config.get("model")
     section = dict(section) if isinstance(section, dict) else {"default": section}
     try:
-        request = RouteRequest.from_section(section, dict(config.get("agent") or {}))
+        request = RouteRequest.from_section(section, dict(config.get("agent") or {}), config=config.data)
         table = None if ignore_user_config else _plugin_table(home, seen)
         return TurnView(config, resolve(request, seen, auth=AuthStore.at(home.path).read(), table=table), None, seen)
     except RouteError as failure:

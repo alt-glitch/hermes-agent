@@ -1,0 +1,20 @@
+scenario: section-tts-esc
+what: setup tts, Esc at the first menu
+command: hermes setup tts
+answers:
+  idle: 3000
+  keys: esc
+  idle: 2000
+exit: 0
+
+=== terminal after exit ===
+┌─────────────────────────────────────────────────────────┐
+│     ☤ Hermes Setup — Text-to-Speech                     │
+└─────────────────────────────────────────────────────────┘
+
+
+◆ Text-to-Speech Provider (optional)
+  Current: Edge TTS
+
+
+  Setup cancelled. Remaining sections were not changed.

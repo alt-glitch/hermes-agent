@@ -13,6 +13,7 @@
 
 import { realpathSync, unwatchFile, watchFile } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
 import type { Doc, LockTiming } from '../shared-file.ts'
 import { isObject, LOCK_TIMING, readDoc, replaceDoc, revisionOf, stampOf, withLock } from '../shared-file.ts'
 import type { Decrypt, Notice } from './legacy.ts'
@@ -20,10 +21,14 @@ import { mergeRegistries, openSecrets, readLegacyRegistry, readLegacyTokens } fr
 import type { Registry } from './registry.ts'
 import { encodeRegistry, parseRegistry } from './registry.ts'
 import { TokenStore } from './tokens.ts'
+import { errorMessage } from '../errors.ts'
 
 export const CONNECTIONS_FILE = 'gateway-connections.json'
 export const TOKENS_FILE = 'gateway-connection-tokens.json'
 const WATCH_INTERVAL_MS = 1500
+const NOTICES: s.Schema<readonly Notice[]> = s.someOf(
+  s.looseObject({ connectionId: s.string(), field: s.string(), reason: s.string() }),
+)
 
 export interface StoreDeps {
   /** The machine root: the root Hermes home. */
@@ -68,7 +73,7 @@ export class ConnectionStore {
     try {
       return await this.#readFresh()
     } catch (error) {
-      this.#deps.log(`connections: ${(error as Error).message}; keeping the last known list`)
+      this.#deps.log(`connections: ${errorMessage(error)}; keeping the last known list`)
       return this.#cache?.registry ?? parseRegistry(null)
     }
   }
@@ -166,11 +171,12 @@ export class ConnectionStore {
   }
 
   #remember(registry: Registry, doc: Doc | null, notices?: readonly Notice[]): Registry {
-    const stored = Array.isArray(doc?.['importNotices']) ? (doc['importNotices'] as Notice[]) : []
+    const read = NOTICES.parse(doc?.['importNotices'])
+    const stored = read.ok ? read.value : []
     this.#cache = {
       registry,
       stamp: stampOf(this.file),
-      notices: notices ?? [...stored.filter(isObject), ...quarantineNotices(registry)],
+      notices: notices ?? [...stored, ...quarantineNotices(registry)],
     }
     return registry
   }

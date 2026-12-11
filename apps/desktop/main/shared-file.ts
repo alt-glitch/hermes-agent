@@ -15,8 +15,12 @@ import { randomBytes } from 'node:crypto'
 import { copyFileSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
+import type { JsonRecord } from '@hermes/desktop-ipc'
+import { errnoCode, errorMessage } from './errors.ts'
 
-export type Doc = Readonly<Record<string, unknown>>
+/** A shared file's top-level object (or one object inside it), before a decoder has read it. */
+export type Doc = JsonRecord
 
 export interface DocRead {
   /** The parsed object, or null when there is no file or it does not parse. */
@@ -38,8 +42,9 @@ export class StoreBusy extends Error {
   }
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isObject = (value: unknown): value is Doc => s.isRecord(value)
+
+const DOC = s.record(s.unknown)
 
 /** Reads a JSON object file; throws on any read error but a missing file. */
 export function readDoc(file: string): DocRead {
@@ -47,16 +52,12 @@ export function readDoc(file: string): DocRead {
   try {
     raw = readFileSync(file, 'utf8')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { doc: null, corrupt: false }
-    throw new Error(`${basename(file)} is unreadable: ${(error as Error).message}`, { cause: error })
+    if (errnoCode(error) === 'ENOENT') return { doc: null, corrupt: false }
+    throw new Error(`${basename(file)} is unreadable: ${errorMessage(error)}`, { cause: error })
   }
-  try {
-    const parsed: unknown = JSON.parse(raw.replace(/^﻿/, ''))
-    if (isObject(parsed)) return { doc: parsed, corrupt: false }
-  } catch {
-    // Falls through: unparseable is "no document", kept aside on the next write.
-  }
-  return { doc: null, corrupt: true }
+  // Unparseable is "no document", kept aside on the next write.
+  const parsed = s.parseJsonText(DOC, raw.replace(/^﻿/, ''))
+  return parsed.ok ? { doc: parsed.value, corrupt: false } : { doc: null, corrupt: true }
 }
 
 /** Reads a JSON object file for import only: anything but an object reads as null. */
@@ -91,7 +92,7 @@ export async function withLock<T>(
       await mkdir(lock)
       break
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      if (errnoCode(error) !== 'EEXIST') throw error
       breakIfStale(lock, timing.staleMs, now)
       if (now() > deadline) throw new StoreBusy(file)
       // oxlint-disable-next-line no-await-in-loop
@@ -110,7 +111,7 @@ export async function withLock<T>(
       await writeFile(owner, token, 'utf8')
     } catch (error) {
       // Broken as stale before we could sign it: it is someone else's now.
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new StoreBusy(file)
+      if (errnoCode(error) === 'ENOENT') throw new StoreBusy(file)
       throw error
     }
     return await body(stillOurs)

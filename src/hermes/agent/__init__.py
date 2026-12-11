@@ -3,6 +3,8 @@
 - `session`: `Session` (open or resume, `run_turn`, `steer`, `interrupt`), `SessionOptions`.
 - `events`: what a host hears while a turn runs (`Event`), and `TurnResult` / `EndReason`.
 - `questions`: questions to the user from inside a turn (`Ask`, `OpenQuestion`, opened / closed).
+- `notices`: the one envelope Hermes speaks to the model in mid-conversation (`Notice`, `render`,
+  `parse`, `neutralise`, `recognise`, `POLICY`).
 - `transcript`: `Transcript`, the one owner of the one-result-per-tool-call rule.
 - `compaction/`: when and how older rows are summarized in place (`CompactionPolicy`, `compact`).
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
@@ -52,6 +54,25 @@ from hermes.agent.events import (
     UsageReported,
 )
 from hermes.agent.memory import MemoryProvider
+from hermes.agent.notices import (
+    POLICY,
+    DisplayKind,
+    Intent,
+    Kind,
+    Notice,
+    NoticeRef,
+    Recognised,
+    Source,
+    Urgency,
+    coalesce,
+    find,
+    neutralise,
+    notice_ref,
+    parse,
+    recognise,
+    render,
+    user_typed,
+)
 from hermes.agent.oneshot import local_chat
 from hermes.agent.oneshot import run as run_oneshot
 from hermes.agent.prompt.personality import UnknownPersonality
@@ -79,6 +100,7 @@ from hermes.tools import (
 
 __all__ = [
     "CONTEXT_CATEGORIES",
+    "POLICY",
     "Approval",
     "ApprovalReply",
     "Ask",
@@ -100,6 +122,7 @@ __all__ = [
     "ContextBreakdown",
     "ContextCategory",
     "Decision",
+    "DisplayKind",
     "EndReason",
     "Event",
     "EventSink",
@@ -107,9 +130,13 @@ __all__ = [
     "ImageNote",
     "ImageNoted",
     "ImagesAttached",
+    "Intent",
+    "Kind",
     "MemoryProvider",
     "MessageStarted",
     "NoReply",
+    "Notice",
+    "NoticeRef",
     "OpenQuestion",
     "Outcome",
     "Phrase",
@@ -117,6 +144,7 @@ __all__ = [
     "QuestionClosed",
     "QuestionOpened",
     "ReasoningDelta",
+    "Recognised",
     "Reply",
     "Restored",
     "Retrying",
@@ -131,6 +159,7 @@ __all__ = [
     "SessionBusy",
     "SessionNotFound",
     "SessionOptions",
+    "Source",
     "SteersLanded",
     "TextDelta",
     "ToolFinished",
@@ -140,8 +169,17 @@ __all__ = [
     "TurnEnded",
     "TurnResult",
     "UnknownPersonality",
+    "Urgency",
     "UsageReported",
+    "coalesce",
+    "find",
     "local_chat",
+    "neutralise",
+    "notice_ref",
+    "parse",
     "personalities",
+    "recognise",
+    "render",
     "run_oneshot",
+    "user_typed",
 ]

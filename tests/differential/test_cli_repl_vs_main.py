@@ -47,6 +47,7 @@ from typing import Any
 
 import pytest
 from main_tree import hermes, launcher, requires_main
+from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal, Timeout
 
@@ -441,8 +442,9 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
                 for body in side.requests()[-1:] for m in body.get("messages", []) if m.get("role") == "tool"]
         side.frames.append("=== tool results in the last request\n" + clean("\n".join(rows)) + "\n")
     elif verb == "sent":
-        rows = [f"request {n}: {json.dumps(user_texts(body), ensure_ascii=False)}"
-                for n, body in enumerate(side.requests(), start=1)]
+        # `main`'s notices in the intended envelope (`contracts/intended/REASONS.md`, notices)
+        texts = [as_intended(user_texts(body)) if side.main else user_texts(body) for body in side.requests()]
+        rows = [f"request {n}: {json.dumps(sent, ensure_ascii=False)}" for n, sent in enumerate(texts, start=1)]
         side.frames.append("=== user messages the model received\n" + clean("\n".join(rows)) + "\n")
     else:
         raise ValueError(verb)

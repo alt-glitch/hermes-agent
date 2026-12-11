@@ -126,7 +126,7 @@ def test_a_target_that_does_not_install_puts_the_old_code_back(setup: tuple[Path
 
 
 def test_a_running_gateway_is_restarted_on_the_new_code(setup: tuple[Path, Path, Tree]) -> None:
-    """The call agreed with the gateway lead: the new launcher's `gateway restart`, with the home, once."""
+    """The call agreed with the gateway lead: the new launcher's `gateway restart --detach`, with the home, once."""
     work, home, tree = setup
     gateway = subprocess.Popen(["sleep", "30"])
     try:
@@ -135,7 +135,7 @@ def test_a_running_gateway_is_restarted_on_the_new_code(setup: tuple[Path, Path,
         code, out = _update(tree, home)
         assert code == 0, out
         calls = (tree.root / ".hermes" / "calls").read_text().splitlines()
-        assert calls.count(f"{home} gateway restart") == 1, calls
+        assert calls.count(f"{home} gateway restart --detach") == 1, calls
         assert "Gateway restarted on the new version" in out
     finally:
         gateway.kill()

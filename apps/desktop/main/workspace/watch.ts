@@ -198,7 +198,7 @@ export class Watches {
       try {
         watcher = watch(folder, (_event, filename) => {
           if (watcher === null || closed) return
-          if (name !== null && filename !== null && basename(String(filename)) !== name) return
+          if (name !== null && filename !== null && basename(filename) !== name) return
           const now = Date.now()
           if (now - windowStart >= 1000) {
             windowStart = now

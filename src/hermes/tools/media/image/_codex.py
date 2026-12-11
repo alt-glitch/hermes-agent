@@ -51,7 +51,7 @@ def credential(ctx: ToolContext) -> tuple[str, str] | None:
     except Exception as error:
         logger.debug("Could not resolve Codex credential: %s", error)
         return None
-    token = route.api_key.value.strip()
+    token = route.api_key.reveal().strip()
     expiry = jwt_expiry(token) if token else None
     if not token or (expiry is not None and expiry < time.time()):
         return None

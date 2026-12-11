@@ -91,8 +91,8 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
 
 
 def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
-    """Every provider of the model layer's table in its order, with its label and whether it has a
-    usable credential (`hermes.model.inventory`, read-only), then the user's named endpoints."""
+    """The providers `main`'s picker lists, in its order, with their labels and whether each has a
+    usable credential (`hermes.model.inventory(...).picker`, read-only), then the user's named endpoints."""
     from hermes.model import inventory
 
     raw = merged.get("model")
@@ -102,7 +102,7 @@ def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
     context = section.get("context_length") if isinstance(section.get("context_length"), int) else None
     entries: dict[str, ProviderEntry] = {}
     seen = inventory(home.path, merged, _config.environ(home))
-    for view in seen.providers:
+    for view in seen.picker:
         models = tuple(ModelEntry(id=model, name=model) for model in view.models)
         if current_model and current_provider == view.id and current_model not in view.models:
             models = (ModelEntry(id=current_model, name=current_model, context_length=context), *models)

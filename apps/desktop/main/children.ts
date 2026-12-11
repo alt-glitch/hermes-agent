@@ -45,9 +45,11 @@ export class SpawnRefused extends Error {
 }
 
 export interface Timers {
-  setTimeout(fn: () => void, ms: number): unknown
-  clearTimeout(handle: unknown): void
+  /** Runs `fn` after `ms`; the function it returns cancels that. */
+  setTimeout(fn: () => void, ms: number): () => void
 }
+
+const nothing = (): void => undefined
 
 export class ChildRegistry {
   readonly #spawner: Spawner
@@ -62,8 +64,10 @@ export class ChildRegistry {
     this.#spawner = spawner
     this.#graceMs = options.graceMs ?? 3000
     this.#timers = options.timers ?? {
-      setTimeout: (fn, ms) => setTimeout(fn, ms),
-      clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      setTimeout: (fn, ms) => {
+        const handle = setTimeout(fn, ms)
+        return () => clearTimeout(handle)
+      },
     }
   }
 
@@ -112,15 +116,15 @@ export class ChildRegistry {
   async #stop(child: Child): Promise<void> {
     if (!this.#children.has(child.id)) return
     child.process.kill('SIGTERM')
-    let timer: unknown
+    let cancel = nothing
     const escalate = new Promise<void>(resolve => {
-      timer = this.#timers.setTimeout(() => {
+      cancel = this.#timers.setTimeout(() => {
         if (this.#children.has(child.id)) child.process.kill('SIGKILL')
         resolve()
       }, this.#graceMs)
     })
     await Promise.race([child.process.exited, escalate])
-    this.#timers.clearTimeout(timer)
+    cancel()
     await child.process.exited
   }
 }

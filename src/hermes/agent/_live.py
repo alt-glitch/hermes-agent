@@ -11,12 +11,13 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from hermes.agent.notices import Kind, Notice, neutralise, render
 from hermes.model import Cancel
 
 # `main`'s words (`agent/conversation_loop.py:_apply_active_turn_redirect`,
 # `agent/agent_runtime_helpers_placeholders.py`, `agent/interrupt_control.py:redirect`).
-SCAFFOLD = "[This response was interrupted by a user correction.]"
-CONTEXT = "[Context from the interrupted assistant response]"
+SCAFFOLD = "This response was interrupted by a user correction."
+CONTEXT = "Context from the interrupted assistant response."
 VISIBLE = "Visible response before the interruption:"
 PLACEHOLDER = "[interrupt: no assistant output for this turn]"
 ADDITIONAL = "\n\n[Additional user correction]\n"
@@ -32,10 +33,11 @@ class Correction:
     partial: str                       # the reply's visible text before the cut
 
     def wire(self) -> str:
-        """What the model is sent in the user's row: the interruption's context, then the words."""
+        """What the model is sent in the user's row: the interruption's context as a notice, then
+        the words (escaped like any message the user sends)."""
         visible = _THINK.sub("", self.partial).strip()
         checkpoint = "\n\n".join([SCAFFOLD, *([VISIBLE, visible] if visible else [])])
-        return f"{CONTEXT}\n{checkpoint}\n\n{self.text}"
+        return f"{render(Notice(Kind.REDIRECT, f'{CONTEXT}\n{checkpoint}'))}\n\n{neutralise(self.text)}"
 
     @property
     def visible(self) -> str:

@@ -177,7 +177,7 @@ def configuration(r: Report, f: Facts) -> None:
 def credential_source(f: Facts) -> str:
     """Where a turn of the configured provider finds its credential, in main's words; `""` for none.
     A custom endpoint is a working setup without a key (a local server)."""
-    from hermes.model.resolve import NO_KEY
+    from hermes.model.routing import NO_KEY
 
     model = f.section("model")
     provider_raw = str(model.get("provider") or "").strip()
@@ -192,7 +192,7 @@ def credential_source(f: Facts) -> str:
     route = credential_route(f)
     if route is None or route.provider in ("", "custom"):
         return ""
-    key = route.api_key.value
+    key = route.api_key.reveal()
     if (key and key != NO_KEY) or (route.quirks.auth not in ("api_key", "none") and _signed_in(f, route.provider)):
         return f"for provider '{route.provider}'"
     return ""
@@ -410,7 +410,7 @@ def _auxiliary_routes(r: Report, f: Facts) -> None:
                    issue=f"auxiliary.{task}.provider '{provider}' cannot be resolved ({reason}). "
                          f"Fix the provider name/credentials in auxiliary.{task}.")
             continue
-        if not route.api_key.value and route.credential is None:
+        if not route.api_key.reveal() and route.credential is None:
             r.warn(f"auxiliary.{task}.provider '{provider}' resolved without credentials",
                    f"({route.provider} @ {route.endpoint.url})")
             continue
