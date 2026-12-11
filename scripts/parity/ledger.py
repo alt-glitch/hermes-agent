@@ -32,7 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from declared import Declared
-from results import Outcome, Results
+from results import Outcome, Results, exists
 from rows import Row, State, Surface, Verdict, read_tsv, write_tsv
 
 REPO = Path(__file__).resolve().parents[2]
@@ -150,8 +150,12 @@ def _from_tests(repo: Path, row: Row, owner: str, where: str, tests: tuple[str, 
     passed += [what for ok, what in homes if ok]
     if passed:
         return Verdict(row, State.PROVEN, owner, tuple(passed), where)
-    unproven = tuple(f"{t} {results.outcome(repo, t) if results else 'not run'}" for t in tests)
+    unproven = tuple(f"{t} {results.outcome(repo, t) if results else _static(repo, t)}" for t in tests)
     return Verdict(row, State.BUILT, owner, unproven, where)
+
+
+def _static(repo: Path, test_id: str) -> str:
+    return "not run" if exists(repo, test_id) else str(Outcome.MISSING)
 
 
 def _declared_verdict(repo: Path, surface: str, row: Row, extra: dict[str, str], declared: Declared,

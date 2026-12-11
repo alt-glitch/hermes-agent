@@ -90,6 +90,12 @@ class Results:
         return Outcome.PASSED
 
 
+def exists(repo: Path, test_id: str) -> bool:
+    """The test's file, and its function when named, are in the working tree."""
+    file, _, name = test_id.partition("::")
+    return (repo / file).is_file() and (not name or name.split("[")[0] in _functions(repo / file))
+
+
 def _reaches(test_id: str, nodeid: str) -> bool:
     if "::" not in test_id:
         return nodeid.startswith(test_id + "::")
