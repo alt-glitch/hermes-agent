@@ -1,7 +1,6 @@
 """The terminal on the ssh backend against a real sshd run by this user on a loopback port (no root).
 The `ssh` on PATH is a stand-in that adds only a private known_hosts file and an empty client config,
 so the test never writes under the user's real ~/.ssh."""
-from __future__ import annotations
 
 import json
 import os
@@ -16,9 +15,9 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.exec.process_manage import process_manage
+from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 SSHD = shutil.which("sshd") or ("/usr/sbin/sshd" if os.access("/usr/sbin/sshd", os.X_OK) else None)
 pytestmark = [pytest.mark.platforms("linux"),

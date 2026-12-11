@@ -7,7 +7,6 @@ What `main` sends on the same conversation is judged in `tests/differential/test
 here the routes `main`'s CLI cannot be pointed at a local stand-in for (a provider that refuses list-type
 tool content mid-session, a route that takes pictures in tool results whose model is not known to see).
 """
-from __future__ import annotations
 
 import base64
 import json

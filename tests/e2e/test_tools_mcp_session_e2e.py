@@ -1,7 +1,6 @@
 """A configured MCP server reaches a real conversation: `hermes -z` with `mcp_servers.probe` (a stdio server)
 offers the server's tools to the model and runs the model's call on the server, as `main` does from its
 startup discovery. Found by the agent lead: no session ever got the profile's MCP hub."""
-from __future__ import annotations
 
 import json
 import os

@@ -5,7 +5,6 @@ that backend's commands run *without* Hermes (`outside`), so a test can check wh
 a process, a file, a container. Local runs on this host; docker runs `hermes-conformance-sshd:1`
 (built here from `Dockerfile.sshd`); ssh reaches a container of the same image running sshd on a
 loopback port; the hosted sandboxes run on the replay of their recorded wire (`replay.py`)."""
-from __future__ import annotations
 
 import contextlib
 import os
@@ -23,7 +22,7 @@ from typing import Any
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.exec.backends import Backend
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 HERE = Path(__file__).parent
 _SESSION = ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")    # a desktop session's bus: rootless cgroups need it

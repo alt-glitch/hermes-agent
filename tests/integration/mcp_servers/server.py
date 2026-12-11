@@ -13,7 +13,6 @@ Behaviour is chosen by `--mode` (comma-separated):
 - `photo`: tool `photo` returns a text block and a whole 4x3 PNG (`image`'s PNG does not decode).
 - `count=FILE`: append one line per `tools/call` to FILE (to count executions).
 """
-from __future__ import annotations
 
 import argparse
 import base64

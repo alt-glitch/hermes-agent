@@ -1,8 +1,6 @@
 """Time (CRON-1 a real zone always, CRON-2 one naive rule, CRON-15 elapsed time): a wall-clock
 schedule keeps its wall time across DST, and an offset-less timestamp means one instant."""
 
-from __future__ import annotations
-
 import os
 import time
 from datetime import UTC, date, datetime, timedelta

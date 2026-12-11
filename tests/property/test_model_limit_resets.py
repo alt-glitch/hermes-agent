@@ -13,8 +13,6 @@ Counterexamples from `main`: `parse_retry_after_seconds("inf")`, `("1e400")` ret
 `parse_retry_after_seconds(10**400)` raises `OverflowError`; reproduced here as `@example`s.
 """
 
-from __future__ import annotations
-
 import math
 from email.utils import formatdate
 

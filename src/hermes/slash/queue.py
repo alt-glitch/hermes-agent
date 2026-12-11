@@ -4,8 +4,6 @@
 alone, `edit N ...`, `rm N`, `move A B`) manages the waiting prompts instead, and anything else is
 still a prompt (`/queue clear the logs`); `/queue add <prompt>` always queues."""
 
-from __future__ import annotations
-
 from collections.abc import Callable, MutableSequence
 from typing import cast
 

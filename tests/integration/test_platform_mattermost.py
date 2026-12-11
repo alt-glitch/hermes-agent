@@ -7,7 +7,6 @@ link as its bare URL; a post the WebSocket carries twice is answered once; a cha
 answer nests under the post; a 429 is waited out and the post still arrives once; a file comes in
 and goes out; a rejected token keeps Mattermost down and says why.
 """
-from __future__ import annotations
 
 import importlib.util
 import json

@@ -7,7 +7,6 @@ hold no credential name that was not granted, and keep the benign ones. Baseline
 (`main`, `env.py`/`env2.py`): `ANTHROPIC_AUTH_TOKEN`, which the Anthropic SDK reads from Hermes's own
 environment, passed main's name blocklist into terminal children; it is the first `@example`.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -22,7 +21,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.exec import child_environ
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 _SETTINGS = Path(__file__).resolve().parents[2] / "src" / "hermes" / "cli" / "data" / "env_settings.json"
 _KNOWN = (

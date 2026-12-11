@@ -2,7 +2,6 @@
 HTTP server; a cloud provider's session comes from a recording stand-in for the vendor's API (its CDP
 endpoint is a second real Chromium) and is released when the conversation ends; the URL floors refuse
 with `main`'s words; and nothing browser_exec started outlives the conversation (TS13)."""
-from __future__ import annotations
 
 import json
 import os
@@ -22,7 +21,7 @@ from tests.integration.standin_http import Reply, StandIn
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.tools.browser import browser_exec
-from hermes.tools.types import ConversationState, ImagePart, TextPart, ToolContext
+from hermes.tools.registry.types import ConversationState, ImagePart, TextPart, ToolContext
 
 RUNTIME = Path("/home/dev/workspaces/_refs/baseline-runtime")
 CHROME = RUNTIME / "chromium-1254" / "chrome-linux64" / "chrome"
@@ -262,7 +261,7 @@ def test_a_model_that_sees_gets_the_screenshot_sized_for_the_conversation(tmp_pa
     from PIL import Image
     from tests.integration.test_agent_tool_images import Pillow
 
-    from hermes.tools.types import ToolOutcome
+    from hermes.tools.registry.types import ToolOutcome
 
     ctx = replace(_ctx(tmp_path), pictures=True, packages=Pillow())
     try:

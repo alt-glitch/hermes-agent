@@ -19,7 +19,6 @@ Cases:
 - `skill`: both reviews due (the combined prompt); the fork's requests match up to `skill_manage`,
   whose handler this tree does not have yet (it is `rw/tools`' `manage.py`): the write itself is xfail.
 """
-from __future__ import annotations
 
 import json
 import os

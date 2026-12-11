@@ -5,8 +5,6 @@ listed subcommands or, for a command without any, its own option strings. Rows w
 entry (`login`) stay out, as they stay out of `hermes --help`.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

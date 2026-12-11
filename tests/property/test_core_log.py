@@ -3,8 +3,6 @@ once, to its own home's files or to the process home's when its home cannot hold
 home is never recreated; the formatter (redaction) runs on every line with the record's home
 bound; a line's session tag is the emitting thread's."""
 
-from __future__ import annotations
-
 import contextlib
 import logging
 import re

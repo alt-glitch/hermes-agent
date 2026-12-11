@@ -3,7 +3,6 @@
 untrusted set, lengths around the 32-character floor, every spelling of the delimiter inside the content,
 and a multimodal part list. Then one call through `run_tool`: a web result reaches the model wrapped, the same
 result read by an execute_code script does not."""
-from __future__ import annotations
 
 import json
 import os
@@ -13,7 +12,7 @@ import subprocess
 from tests.differential.main_tree import environment, requires_main, venv
 
 from hermes.tools import untrusted
-from hermes.tools.types import ImagePart, Status, TextPart, ToolOutcome
+from hermes.tools.registry.types import ImagePart, Status, TextPart, ToolOutcome
 
 NAMES = ("web_search", "web_extract", "browser_navigate", "browser_exec", "mcp__srv__tool", "mcp_x", "terminal",
          "read_file", "tool_call", "browser", "webextract", "")

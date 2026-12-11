@@ -5,7 +5,6 @@ Never for a one-shot, a delegated child, or a host that opts out (cron: `main`'s
 `skip_background_review`), nor with `auxiliary.background_review.enabled: false`. The counters run
 regardless, as in `main`.
 """
-from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Mapping, Sequence

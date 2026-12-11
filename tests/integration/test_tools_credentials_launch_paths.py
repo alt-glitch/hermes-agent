@@ -12,7 +12,6 @@ in-process (the SDK starts no program for them; a plugin provider's program is t
 `test_tools_exec_ssh.py`; hosted backends forward only `docker_forward_env`/`env_passthrough` names by the
 same policy. Broken variants (allowlist open, MCP allowlist open, docker/ssh forwarding every name) fail:
 `_refs/tmp/tools4/r3/cred-broken.log`."""
-from __future__ import annotations
 
 import json
 import os
@@ -23,9 +22,9 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.exec.process_manage import process_manage
+from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 pytestmark = pytest.mark.platforms("posix")
 
@@ -93,7 +92,7 @@ def test_terminal_foreground_and_background_and_the_process_tool(ctx: ToolContex
 
 
 def test_execute_code(ctx: ToolContext) -> None:
-    from hermes.tools.code.execute import execute_code
+    from hermes.tools.exec.code.handler import execute_code
 
     out = execute_code({"code": "import os\nprint(dict(os.environ))"}, ctx)
     assert "PATH" in out and not _leaks(out), out[:400]
@@ -101,7 +100,7 @@ def test_execute_code(ctx: ToolContext) -> None:
 
 
 def test_a_skills_inline_shell_snippet(ctx: ToolContext) -> None:
-    from hermes.tools.skills.tools import skill_view
+    from hermes.tools.knowledge.skills.tools import skill_view
 
     out = skill_view({"name": "probe"}, ctx)
     assert "PATH=" in out and not _leaks(out), out[:400]

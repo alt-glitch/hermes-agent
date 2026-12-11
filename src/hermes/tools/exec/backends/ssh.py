@@ -1,5 +1,4 @@
 """ssh: bash on a remote host over one multiplexed connection (ControlMaster), `main`'s options."""
-from __future__ import annotations
 
 import contextlib
 import hashlib
@@ -11,8 +10,8 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from hermes.core.units import ByteCount
-from hermes.tools.exec import _spawn
-from hermes.tools.exec.backends._base import (
+from hermes.tools.exec import spawn
+from hermes.tools.exec.backends.contract import (
     BackendDegraded,
     BackendError,
     Capabilities,
@@ -25,7 +24,7 @@ from hermes.tools.exec.backends._base import (
 )
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 CAPS = Capabilities(isolated=False, host_files=False, pty=False, stdin=False)
@@ -39,12 +38,12 @@ class Ssh:
         self._base, self._target, self._env = base, target, dict(env)
         self.home, self.scratch = "~", scratch_dir()
 
-    def _ssh(self, remote: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
-        return _spawn.run([*self._base, self._target, remote], cwd="/", env=self._env, timeout=timeout, stop=stop,
+    def _ssh(self, remote: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
+        return spawn.run([*self._base, self._target, remote], cwd="/", env=self._env, timeout=timeout, stop=stop,
                           stdin=stdin)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         started = time.monotonic()
         done = run_recorded(lambda wrapped, limit, halt, feed: self._ssh("bash -c " + shlex.quote(wrapped), limit + 10,
                                                                          halt, feed), self.scratch, script, timeout,
@@ -52,7 +51,7 @@ class Ssh:
         if done.returncode == 255 and not done.timed_out and not done.interrupted:
             raise BackendDegraded(f"SSH connection failed: {done.output.decode('utf-8', 'replace').strip()[-300:]}")
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
-            return _spawn.Finished(done.output, done.stderr, 124, timed_out=True)
+            return spawn.Finished(done.output, done.stderr, 124, timed_out=True)
         return done
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
@@ -66,7 +65,7 @@ class Ssh:
 
     def close(self) -> None:
         with contextlib.suppress(OSError):
-            _spawn.run([*self._base, "-O", "exit", self._target], cwd="/", env=self._env, timeout=10)
+            spawn.run([*self._base, "-O", "exit", self._target], cwd="/", env=self._env, timeout=10)
 
 
 def _control_dir(environ: Mapping[str, str]) -> str:
@@ -103,7 +102,7 @@ def create(policy: TerminalPolicy, setup: Setup) -> Ssh:
     env = {**setup.environ, **{n: setup.secrets[n] for n in policy.env_passthrough if n in setup.secrets}}
     backend = Ssh(base, target, env)
     try:
-        probe = _spawn.run([*base, target, 'printf %s "$HOME"'], cwd="/", env=env, timeout=15)
+        probe = spawn.run([*base, target, 'printf %s "$HOME"'], cwd="/", env=env, timeout=15)
     except OSError as exc:
         raise BackendDegraded(f"SSH connection failed: {exc}") from exc
     if probe.timed_out:

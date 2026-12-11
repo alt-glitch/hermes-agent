@@ -5,7 +5,6 @@ Each stand-in has exactly the surface `main`'s client code calls (recorded in `r
 from `main`'s `terminal_backends/*.py` and the pinned SDK sources) and runs every command for real
 in a container of `rigs.IMAGE` (`docker exec`), so output, timeouts, files and processes are real.
 Every call is appended to `Wire.calls` as `(name, details)` for the wire comparison."""
-from __future__ import annotations
 
 import json
 import subprocess

@@ -4,7 +4,6 @@
 also asks a managed local runtime, the Nous Portal catalog and a local Ollama server, which this does not.
 `tool_result_images` answers whether a route takes images inside a tool result (True, False or None).
 """
-from __future__ import annotations
 
 import functools
 import re

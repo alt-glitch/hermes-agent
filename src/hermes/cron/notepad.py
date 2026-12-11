@@ -3,7 +3,6 @@
 own terminal calls); each run's message carries it (`section`). Caps are `main`'s: a key of 128
 characters, a value of 16 KiB, 64 KiB per job; a write past them changes nothing.
 """
-from __future__ import annotations
 
 import contextlib
 import sqlite3

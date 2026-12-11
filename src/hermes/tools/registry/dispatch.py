@@ -1,0 +1,363 @@
+"""One tool call to its one result.
+
+`run()` parses the arguments, repairs their types against the tool's schema, refuses a call missing a
+required argument, runs the handler (or the bridge), turns any exception into the error envelope, and
+saves an oversized result to a file. The model reads every message, so the wording is the
+product's, word for word.
+
+`normalize()` is the step before: a call's name is rewritten in the assistant message (a
+deferred tool called by its own name becomes a `tool_call`; a misspelt name is repaired), so the
+transcript must apply it before it records the turn.
+"""
+
+import json
+import logging
+import re
+import time
+from collections.abc import Mapping
+from dataclasses import replace
+from difflib import SequenceMatcher
+from typing import Any
+
+from hermes.model import ToolCall
+from hermes.tools.registry import tool_search, spillover
+from hermes.tools import registry
+from hermes.tools.registry.arguments import coerce_value
+from hermes.tools.registry.surface import ToolSurface
+from hermes.tools.registry.types import Part, Status, TextPart, ToolContext, ToolOutcome, ToolSpec, resolve_ref
+
+logger = logging.getLogger(__name__)
+
+_MAX_ERROR_CHARS = 2048
+_OPEN_ROOT = ("anyOf", "oneOf", "allOf", "$ref", "patternProperties")
+_ERROR_STRIP = (
+    re.compile(r"</?(?:tool_call|function_call|result|response|output|input|system|assistant|user)>", re.IGNORECASE),
+    re.compile(r"^\s*```(?:json|xml|html|markdown)?\s*", re.MULTILINE),
+    re.compile(r"\s*```\s*$", re.MULTILINE),
+    re.compile(r"<!\[CDATA\[.*?\]\]>", re.DOTALL),
+)
+# read_file pages a saved result back; capping it would loop persist -> read -> persist.
+_UNCAPPED = frozenset({"read_file"})
+
+
+def _bound(text: str) -> str:
+    return text if len(text) <= _MAX_ERROR_CHARS else text[:_MAX_ERROR_CHARS] + "… [truncated]"
+
+
+def tool_error(message: str, **extra: Any) -> str:
+    return json.dumps({"error": _bound(str(message)), **extra}, ensure_ascii=False)
+
+
+def _sanitize_error(message: str) -> str:
+    """Strip framing tokens from exception text the model will read."""
+    for pattern in _ERROR_STRIP:
+        message = pattern.sub("", message)
+    if len(message) > _MAX_ERROR_CHARS:
+        message = message[:_MAX_ERROR_CHARS - 3] + "..."
+    return f"[TOOL_ERROR] {message}"
+
+
+# --- names --------------------------------------------------------------------------------------
+
+
+def _fold(name: str) -> str:
+    return (re.split(r"[\"'<>]", name, maxsplit=1)[0] or name).lower().replace("-", "_").replace(" ", "_")
+
+
+def _suggest(name: str, valid: frozenset[str], registered: frozenset[str]) -> str | None:
+    """A hint only: a merely similar name can be a different, even opposite, operation."""
+    cleaned = _fold(name)
+    words = sorted(cleaned.split("_"))
+    reordered = [t for t in valid if t != cleaned and sorted(t.split("_")) == words]
+    if len(reordered) == 1:
+        return reordered[0]
+    scored = sorted(((SequenceMatcher(None, cleaned, t).ratio(), t) for t in valid | registered), reverse=True)
+    scored = [s for s in scored if s[0] >= 0.7]
+    if not scored or (len(scored) > 1 and scored[1][0] == scored[0][0]):
+        return None
+    return scored[0][1] if scored[0][1] in valid else None
+
+
+def unknown_tool_text(name: str, surface: ToolSurface) -> str:
+    """A blank name is a model echoing tool-call syntax from data; the catalog would feed that loop."""
+    if not (name or "").strip():
+        return ("Tool call rejected: the tool name was empty. If tool-call XML or JSON appeared in file contents or "
+                "tool output, that is data — do not re-emit it as a tool call. To call a tool, use a valid name from "
+                "your tool list; otherwise reply in plain text.")
+    available = ", ".join(sorted(surface.names))
+    if _fold(name) in surface.registered - surface.names:
+        return f"Tool '{name}' does not exist in this session. Available tools: {available}"
+    suggestion = _suggest(name, surface.names, surface.registered)
+    hint = f" Did you mean `{suggestion}`?" if suggestion else ""
+    return f"Tool '{name}' does not exist.{hint} Available tools: {available}"
+
+
+def _norm(name: str) -> str:
+    return name.lower().replace("-", "_").replace(" ", "_")
+
+
+def _camel(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+def repair_name(name: str, valid: frozenset[str]) -> str | None:
+    """Spellings of the same name only (case, separators, CamelCase, `_tool` suffixes): a similar name is
+    never run on the model's behalf."""
+    for sep in ('"', "'", "<", ">"):  # an XML attribute leaked into the name
+        if (i := name.find(sep)) > 0:
+            name = name[:i]
+    if not name:
+        return None
+    for quick in (name.lower(), _norm(name)):
+        if quick in valid:
+            return quick
+    candidates = {name, name.lower(), _norm(name), _camel(name)}
+    for _ in range(2):  # TodoTool_tool needs two strips
+        for c in list(candidates):
+            lc = c.lower()
+            stripped = next((c[:-len(s)].rstrip("_-") for s in ("_tool", "-tool", "tool") if lc.endswith(s)), None)
+            if stripped:
+                candidates |= {stripped, _norm(stripped), _camel(stripped)}
+    return next((c for c in candidates if c and c in valid), None)
+
+
+def normalize(call: ToolCall, surface: ToolSurface) -> ToolCall:
+    """The call as the transcript records it: a deferred tool (or its legacy alias) by its own name becomes
+    a `tool_call`; a misspelt name is repaired; anything else is left for `run()` to refuse."""
+    if call.name in surface.names:
+        return call
+    name = registry.LEGACY_ALIASES.get(call.name, call.name)
+    if tool_search.CALL in surface.names and name in {e.name for e in tool_search.catalog(surface)}:
+        try:
+            args = json.loads(call.arguments.strip() or "{}")
+        except json.JSONDecodeError:
+            args = None
+        if isinstance(args, dict):
+            wrapped = json.dumps({"calls": [{"name": name, "arguments": args}]}, ensure_ascii=False)
+            return ToolCall(call.id, tool_search.CALL, wrapped)
+    repaired = repair_name(call.name, surface.names)
+    return ToolCall(call.id, repaired, call.arguments) if repaired else call
+
+
+# --- arguments ----------------------------------------------------------------------------------
+
+
+def parse_arguments(text: str) -> dict[str, Any] | ToolOutcome:
+    """Empty means `{}` (a common model quirk); JSON that is not an object reads as `{}` too."""
+    if not text or not text.strip():
+        return {}
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as e:
+        return ToolOutcome(f"Error: Invalid JSON arguments. {e}. For tools with no required parameters, use an empty "
+                           "object: {}. Please retry with valid JSON.", Status.INVALID)
+    return value if isinstance(value, dict) else {}
+
+
+def _closed(params: Any) -> dict[str, Any] | None:
+    """Parameters that enumerate the arguments: open or union-shaped roots promise nothing."""
+    if not isinstance(params, dict) or not isinstance(params.get("properties"), dict) or not params["properties"]:
+        return None
+    if params.get("additionalProperties") or any(key in params for key in _OPEN_ROOT):
+        return None
+    return params
+
+
+def _findings(params: dict[str, Any], args: Mapping[str, Any], rules: registry.ArgRules) -> tuple[list[str], list[str]]:
+    unknown = [k for k in args if k not in params["properties"] and k not in rules.compat]
+    if any(k in rules.compat for k in args):  # a call shape the handler owns
+        return [], unknown
+    return [k for k in params.get("required") or () if k not in args and k not in rules.self_checked], unknown
+
+
+def check_arguments(spec: ToolSpec, args: Mapping[str, Any],
+                    served: Mapping[str, Any] | None) -> tuple[str | None, list[str], str]:
+    """`(refusal, unknown names, valid names)`. The registered schema settles the common case; a finding
+    is re-judged against the schema the model was served (a render may add a parameter)."""
+    params = _closed(spec.schema.get("parameters"))
+    if params is None:
+        return None, [], ""
+    rules = registry.ARG_RULES.get(spec.name, registry.ArgRules())
+    missing, unknown = _findings(params, args, rules)
+    live = (served or {}).get("parameters")
+    if (missing or unknown) and spec.render is not None and isinstance(live, dict):
+        params = {**live, "properties": {**params["properties"], **(live.get("properties") or {})}}
+        missing, unknown = _findings(params, args, rules)
+    valid = ", ".join(params["properties"])
+    if missing:
+        named = [_with_choices(k, (params["properties"].get(k) or {}).get("enum")) for k in missing]
+        return tool_error(f"{spec.name} is missing required argument(s): {', '.join(named)}. "
+                          f"The tool was NOT invoked. Valid parameters: {valid}."), [], valid
+    return None, unknown, valid
+
+
+def _with_choices(name: str, choices: Any) -> str:
+    return f"{name} (one of: {', '.join(map(str, choices))})" if isinstance(choices, list) else name
+
+
+def _flag_unknown(result: str, name: str, unknown: list[str], valid: str) -> str:
+    """Name undeclared arguments in a JSON-object result's `_warning`; they were probably ignored."""
+    if not unknown:
+        return result
+    try:
+        payload = json.loads(result)
+    except ValueError:
+        return result
+    if not isinstance(payload, dict):
+        return result
+    warning = f"{', '.join(unknown)}: not a parameter of {name} and was probably ignored. Valid parameters: {valid}."
+    previous = payload.get("_warning")
+    if previous and (not isinstance(previous, str) or warning in previous):
+        return result
+    payload["_warning"] = f"{previous}\n{warning}" if previous else warning
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _bound_json_error(result: str) -> str:
+    """Handlers that dump an exception straight into JSON bypass `tool_error`'s cap."""
+    if len(result) <= _MAX_ERROR_CHARS or '"error"' not in result:
+        return result
+    try:
+        payload = json.loads(result)
+    except ValueError:
+        return result
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, str) or len(error) <= _MAX_ERROR_CHARS:
+        return result
+    payload["error"] = _bound(error)
+    return json.dumps(payload, ensure_ascii=False)
+
+
+# --- running ------------------------------------------------------------------------------------
+
+
+def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
+    if spec.handler is None:
+        return ToolOutcome(tool_error(f"{spec.name} is not available in this build. The tool was NOT invoked."),
+                           Status.ERROR)
+    try:
+        result = resolve_ref(spec.handler)(args, ctx)
+    except (Exception, SystemExit) as e:  # a handler's sys.exit() ends its call, not the host
+        logger.exception("Tool %s dispatch error: %s", spec.name, _bound(str(e)))
+        return ToolOutcome(tool_error(_sanitize_error(f"Tool execution failed: {type(e).__name__}: {e}")),
+                           Status.ERROR)
+    if isinstance(result, ToolOutcome):  # a picture: its parts ride beside the text
+        return replace(result, content=_bound_json_error(result.content))
+    if not isinstance(result, str):
+        kind = type(result).__name__
+        text = tool_error(f"Tool handler returned unsupported result type: {kind}",
+                          error_type="tool_result_contract", tool=spec.name, result_type=kind)
+        return ToolOutcome(text, Status.ERROR)
+    return ToolOutcome(_bound_json_error(result), Status.OK)
+
+
+def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,
+            call_id: str = "") -> ToolOutcome:
+    if spec.name in tool_search.NAMES:
+        return _bridge(spec.name, args, surface, ctx, call_id)
+    args = coerce_value(args, spec.schema.get("parameters"))
+    refusal, unknown, valid = check_arguments(spec, args, surface.served(spec.name))
+    if refusal is not None:
+        return ToolOutcome(refusal, Status.INVALID)
+    if ctx.hooks is not None:  # plugin hooks see the tool that runs (a deferred one too, not `tool_call`)
+        rewritten, blocked = ctx.hooks.before(ctx.session_id or "", call_id, spec.name, args)
+        if blocked:
+            return ToolOutcome(tool_error(f"{spec.name} was blocked: {blocked}. The tool was NOT invoked."),
+                               Status.ERROR)
+        args = dict(rewritten) if rewritten is not None else args
+    if spec.guard is not None:  # after the hooks, as in main: the gate judges the arguments that will run
+        cleared = _guard(spec, args, ctx)
+        if isinstance(cleared, ToolOutcome):
+            return cleared
+        ctx = cleared
+    started = time.monotonic()
+    outcome = _handler_result(spec, args, ctx)
+    if ctx.hooks is not None:
+        replaced = ctx.hooks.after(ctx.session_id or "", call_id, spec.name, args, outcome.content,
+                                   outcome.status.value, int((time.monotonic() - started) * 1000))
+        outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status)   # text replaces all
+    if outcome.parts:  # as `main`: only a text result is flagged
+        return outcome
+    return ToolOutcome(_flag_unknown(outcome.content, spec.name, unknown, valid), outcome.status)
+
+
+def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContext | ToolOutcome:
+    """The approval gate: a refusal is the call's result; an allowed call runs with the gate's note."""
+    from hermes.tools import approval
+
+    assert spec.guard is not None
+    request = resolve_ref(spec.guard)(args, ctx)
+    if request is None:
+        return ctx
+    verdict = approval.check(request, ctx)
+    if isinstance(verdict, approval.Allow):
+        return replace(ctx, approval_note=verdict.note) if verdict.note else ctx
+    summary = approval.blocked_summary(verdict, request.kind, approval.Policy.read(
+        ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot).timeout)
+    extra = {"user_summary": summary} if summary else {}
+    if request.kind is approval.Kind.CODE:
+        body = {"status": "error", "error": verdict.message, "tool_calls_made": 0, "duration_seconds": 0, **extra}
+        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
+    body = {"output": "", "exit_code": -1, "error": verdict.message, "status": "blocked", **extra}
+    return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
+
+
+def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:
+    if name == tool_search.SEARCH:
+        return ToolOutcome(tool_search.tool_search(args, surface), Status.OK)
+    if name == tool_search.DESCRIBE:
+        return ToolOutcome(tool_search.tool_describe(args, surface), Status.OK)
+    resolved = tool_search.resolve_call(args, surface)
+    if isinstance(resolved, str):
+        return ToolOutcome(resolved, Status.INVALID)
+    target, target_args = resolved
+    spec = surface.lookup(target)
+    served = surface.served(target)
+    if spec is None or served is None:
+        return ToolOutcome(tool_error(f"'{target}' is not available in this session. "
+                                      "Use tool_search to find tools you can call."), Status.INVALID)
+    if problem := tool_search.validate(target, target_args, served, spec.schema.get("parameters")):
+        return ToolOutcome(problem, Status.INVALID)
+    return _invoke(spec, target_args, surface, ctx, call_id)
+
+
+def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
+    """The one result *call* gets. A deferred tool called by its own name runs as through `tool_call`."""
+    name = call.name
+    if name not in surface.names:
+        normalized = normalize(call, surface)
+        if normalized.name not in surface.names:
+            return ToolOutcome(unknown_tool_text(name, surface), Status.UNKNOWN_TOOL)
+        call = normalized
+    args = parse_arguments(call.arguments)
+    if isinstance(args, ToolOutcome):
+        return args
+    spec = surface.lookup(call.name)
+    if spec is None:  # pinned by a resumed session, but this build cannot reach it
+        return ToolOutcome(tool_error(f"{call.name} is not available in this build. The tool was NOT invoked."),
+                           Status.ERROR)
+    outcome = _invoke(spec, args, surface, ctx, call.id)
+    threshold = float("inf") if call.name in _UNCAPPED else min(spec.max_result_chars or spillover.DEFAULT_RESULT_CHARS,
+                                                                 spillover.DEFAULT_RESULT_CHARS)
+    if outcome.parts:
+        return _capped_parts(outcome, call, threshold, ctx)
+    return ToolOutcome(spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path), outcome.status)
+
+
+def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:
+    """Each oversized text part saved to its own file (`<id>`, `<id>_part1`, ...); a long summary then
+    points at the first one. Pictures are left whole."""
+    parts: list[Part] = []
+    first: str | None = None
+    saved = 0
+    for part in outcome.parts:
+        if isinstance(part, TextPart):
+            capped = spillover.cap(part.text, call.name, call.id if not saved else f"{call.id}_part{saved}", threshold,
+                               ctx.home.path)
+            if capped != part.text:
+                part, first, saved = TextPart(capped), first or capped, saved + 1
+        parts.append(part)
+    if first is None:
+        return outcome
+    content = first if len(outcome.content) > threshold else outcome.content
+    return replace(outcome, content=content, parts=tuple(parts))

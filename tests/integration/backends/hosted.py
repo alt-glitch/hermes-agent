@@ -1,7 +1,6 @@
 """Rigs for the hosted sandboxes on their stand-ins (`standins.py`): the rewrite's own modal, daytona
 and vercel_sandbox backends run unchanged; only the vendor SDK module (or, for managed Modal, the
 gateway's HTTP origin) is the stand-in, and every command lands in a real container."""
-from __future__ import annotations
 
 import subprocess
 import sys

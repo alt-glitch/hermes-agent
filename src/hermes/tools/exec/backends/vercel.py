@@ -1,7 +1,6 @@
 """vercel_sandbox: a Vercel Sandbox through the SDK (the `vercel` extra), authenticated by
 `VERCEL_TOKEN` + `VERCEL_PROJECT_ID` + `VERCEL_TEAM_ID` (or `VERCEL_OIDC_TOKEN` for local trials). A
 persistent sandbox is snapshotted on close and its id kept in `vercel_sandbox_snapshots.json`."""
-from __future__ import annotations
 
 import contextlib
 import shlex
@@ -12,8 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.core.units import ByteCount
-from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import (
+from hermes.tools.exec import shell, spawn
+from hermes.tools.exec.backends.contract import (
     BackendError,
     Capabilities,
     FileJob,
@@ -27,7 +26,7 @@ from hermes.tools.exec.backends._base import (
 from hermes.tools.exec.policy import BACKENDS
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
@@ -43,17 +42,17 @@ class Vercel:
         self.home = home or workspace
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
-    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
+    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         def call() -> tuple[bytes, int]:
             command = wrapped
             if stdin is not None:           # the SDK's run_command takes no input: staged as an owner-only file
                 staged = f"{self.scratch}/stdin-{uuid.uuid4().hex[:12]}"
                 self._sandbox.write_files([{"path": staged, "content": stdin, "mode": 0o600}])
                 command = f"exec 0< {shlex.quote(staged)}; rm -f {shlex.quote(staged)}\n{wrapped}"
-            done = self._sandbox.run_command("bash", ["-c", _shell.both(command)], cwd=self._workspace)
+            done = self._sandbox.run_command("bash", ["-c", shell.both(command)], cwd=self._workspace)
             output = done.output() if callable(getattr(done, "output", None)) else done
             text = output.decode("utf-8", "replace") if isinstance(output, bytes) else str(output or "")
             return text.encode(), int(getattr(done, "exit_code", 1))

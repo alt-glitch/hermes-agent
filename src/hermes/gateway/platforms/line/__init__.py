@@ -13,10 +13,9 @@ and binds the webhook server: `POST <path>` (signed; each event handed on, then 
 <path>/health`, `GET /line/media/<token>/<name>` (files we send, for LINE to fetch). Out: the
 message's reply token while it is fresh (free, single use, about a minute), else a push; text with
 Markdown stripped (`[label](url)` as `label (url)`), 4,500 characters per bubble. A turn running past
-the threshold spends the reply token on a "Get answer" button and holds its answer (`_answers`).
+the threshold spends the reply token on a "Get answer" button and holds its answer (`answers`).
 Typing is LINE's loading animation, which exists in one-to-one chats only.
 """
-from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -31,11 +30,11 @@ from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.gateway._http import Request, Response, Stream, serve_on
+from hermes.gateway.listener.server import Request, Response, Stream, serve_on
 from hermes.gateway.adapter import Bound, Command, Fatal, Listener, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
-from hermes.gateway.platforms.line._answers import Answers, State
-from hermes.gateway.platforms.line._inbound import Gate, as_map, chat_of, plain, signed, translate
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.line.answers import Answers, State
+from hermes.gateway.platforms.line.inbound import Gate, as_map, chat_of, plain, signed, translate
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

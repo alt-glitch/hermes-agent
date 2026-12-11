@@ -8,14 +8,13 @@ inline code inside a heading, bold text or a link reached the user as `\\x00GC0\
 Generated text mixes the constructs the converter rewrites (headings, `**`, `***`, links, fences,
 inline code, invisible code points, runs of spaces) with arbitrary characters.
 """
-from __future__ import annotations
 
 import re
 
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.google_chat._format import render
+from hermes.gateway.platforms.google_chat.markup import render
 
 PIECES = st.sampled_from(["# ", "## ", "**", "***", "*", "_", "[", "](", ")", "`", "```", "```py\n", "\n", "  ",
                           "​", "️", "x", "ab", "<", "|", "http://e.io", " ", "", "\x00GC0\x00"])

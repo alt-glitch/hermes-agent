@@ -4,7 +4,6 @@ It keeps updates for `getUpdates` (long polling with `offset`, as Telegram does:
 the offset are dropped, the rest are returned again until acknowledged), records every call, and
 can be told to answer a method's next calls with an error (`refuse`).
 """
-from __future__ import annotations
 
 import json
 import threading

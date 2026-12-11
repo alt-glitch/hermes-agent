@@ -7,7 +7,6 @@ Direct: the `modal` extra through the provisioner, credentials from `MODAL_TOKEN
 kept in `modal_snapshots.json` (key `direct:<task>`). Managed: HTTP to the gateway (`MODAL_GATEWAY_URL`,
 else `<scheme>://modal-gateway.<domain>` from `TOOL_GATEWAY_SCHEME` / `TOOL_GATEWAY_DOMAIN`) with the
 bearer `TOOL_GATEWAY_USER_TOKEN`."""
-from __future__ import annotations
 
 import json
 import shlex
@@ -20,8 +19,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.core.units import ByteCount
-from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import (
+from hermes.tools.exec import shell, spawn
+from hermes.tools.exec.backends.contract import (
     BackendError,
     Capabilities,
     FileJob,
@@ -36,7 +35,7 @@ from hermes.tools.exec.backends._base import (
 from hermes.tools.exec.policy import BACKENDS, modal_route
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
@@ -52,9 +51,9 @@ class ModalDirect:
     def __init__(self, sandbox: Any, *, snapshots: Callable[[str], None] | None) -> None:
         self._sandbox, self._snapshots, self.scratch = sandbox, snapshots, scratch_dir()
 
-    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
+    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         def call() -> tuple[bytes, int]:
-            proc = self._sandbox.exec("bash", "-c", _shell.both(wrapped), timeout=int(timeout) + 10)
+            proc = self._sandbox.exec("bash", "-c", shell.both(wrapped), timeout=int(timeout) + 10)
             if stdin is not None:           # in drained pieces: the legacy server path holds 2 MB at most
                 for at in range(0, len(stdin), _STDIN_CHUNK):
                     proc.stdin.write(stdin[at:at + _STDIN_CHUNK])
@@ -67,7 +66,7 @@ class ModalDirect:
         return blocking(call, timeout + 15, stop)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
@@ -97,14 +96,14 @@ class ModalManaged:
         self.scratch = scratch_dir()
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         return run_recorded(lambda wrapped, limit, halt, feed: self._client(wrapped, cwd, limit, halt, feed),
                             self.scratch, script, timeout, stop, stdin)
 
     def _client(self, wrapped: str, cwd: str, timeout: float, stop: Callable[[], bool],
-                stdin: bytes | None) -> _spawn.Finished:
+                stdin: bytes | None) -> spawn.Finished:
         exec_id = str(uuid.uuid4())
-        body: dict[str, Any] = {"execId": exec_id, "command": "bash -c " + shlex.quote(_shell.both(wrapped)),
+        body: dict[str, Any] = {"execId": exec_id, "command": "bash -c " + shlex.quote(shell.both(wrapped)),
                                 "cwd": cwd, "timeoutMs": int(timeout * 1000)}
         if stdin is not None:
             body["stdinData"] = stdin.decode("utf-8", "replace")
@@ -114,12 +113,12 @@ class ModalManaged:
             if stop() or time.monotonic() >= until:
                 _request(self._origin, self._token, "POST", f"/v1/sandboxes/{self._sandbox}/execs/{exec_id}/cancel",
                          {}, 5, quiet=True)
-                return _spawn.Finished(b"", b"", 130 if stop() else 124, timed_out=not stop(), interrupted=stop())
+                return spawn.Finished(b"", b"", 130 if stop() else 124, timed_out=not stop(), interrupted=stop())
             time.sleep(0.25)
             state = _request(self._origin, self._token, "GET", f"/v1/sandboxes/{self._sandbox}/execs/{exec_id}",
                              None, 10)
         code = int(state.get("returncode", 1))
-        return _spawn.Finished(str(state.get("output") or "").encode(), b"", code, timed_out=code == 124)
+        return spawn.Finished(str(state.get("output") or "").encode(), b"", code, timed_out=code == 124)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)

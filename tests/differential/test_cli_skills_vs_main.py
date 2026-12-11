@@ -8,8 +8,6 @@ disabled lists. Both trees run the same argv at the same console width; stdout, 
 and the files each writes under `skills/` must be identical.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import random
@@ -127,7 +125,7 @@ EDITS = ["same", "same", "text", "added", "removed", "binary", "long-line", "gon
 
 def build_bundled(rng: random.Random, case: Path) -> None:
     """A stock bundle and the home's copies of it, some edited, with the manifest a sync writes."""
-    from hermes.tools.skills.sync import tree_hash
+    from hermes.tools.knowledge.skills.sync import tree_hash
 
     bundled, skills = case / "bundled", case / "h" / "skills"
     lines = []

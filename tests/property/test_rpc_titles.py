@@ -7,7 +7,6 @@ the newest write whose author was at least as strong as every author before it (
 lets any author write again). Broken variant (no authority check in `Catalog.auto_title`: the
 title model's late answer replaces the user's rename) fails at once: `_refs/tmp/rpc/broken-titles/`.
 """
-from __future__ import annotations
 
 import tempfile
 from pathlib import Path

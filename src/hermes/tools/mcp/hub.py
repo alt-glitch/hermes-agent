@@ -15,7 +15,6 @@ The process owner makes one `Hub` per profile home and hands it to every `Surfac
 - `shared(home, environ)` is the process's one hub for a profile home (closed at exit): what a session
   hands its surface and its tools. Plugin servers join through `refresh(config, extra=...)`.
 """
-from __future__ import annotations
 
 import atexit
 import json
@@ -30,16 +29,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.json import JsonMapping
-from hermes.tools.mcp import _calls, _schema
-from hermes.tools.mcp._connection import Connection, Discovered, Hooks, Transports
-from hermes.tools.mcp._elicit import Sampler, elicit
-from hermes.tools.mcp._lifecycle import Park, State
-from hermes.tools.mcp._rpc import METHOD_NOT_FOUND, RpcError
+from hermes.tools.mcp import calls, schema
+from hermes.tools.mcp.client.connection import Connection, Discovered, Hooks, Transports
+from hermes.tools.mcp.client.elicitation import Sampler, elicit
+from hermes.tools.mcp.client.lifecycle import Park, State
+from hermes.tools.mcp.client.jsonrpc import METHOD_NOT_FOUND, RpcError
 from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.tools.types import SurfaceContext, ToolContext, ToolOutcome, ToolSpec
+    from hermes.tools.registry.types import SurfaceContext, ToolContext, ToolOutcome, ToolSpec
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +90,7 @@ class Hub:
         self.settings = Settings()
         self._lock = threading.RLock()
         self._conns: dict[str, Connection] = {}
-        self._breakers: dict[str, _calls.Breaker] = {}
+        self._breakers: dict[str, calls.Breaker] = {}
         self._samplers: dict[str, Sampler] = {}
         self._warned: set[str] = set()
         self._specs: dict[str, tuple[int, tuple[ToolSpec, ...]]] = {}
@@ -167,12 +166,12 @@ class Hub:
     def _bearer(self, cfg: ServerConfig) -> str | None:
         if not cfg.oauth:
             return None
-        from hermes.tools.mcp._oauth import Tokens
+        from hermes.tools.mcp.client.oauth import Tokens
 
         return Tokens(self.home.path, cfg.name, cfg.url or "").bearer()
 
     def _refresh_token(self, cfg: ServerConfig) -> bool:
-        from hermes.tools.mcp._oauth import Tokens
+        from hermes.tools.mcp.client.oauth import Tokens
 
         return Tokens(self.home.path, cfg.name, cfg.url or "").refresh()
 
@@ -281,10 +280,10 @@ class Hub:
         return specs
 
     def _build(self, cfg: ServerConfig, discovered: Discovered) -> tuple[ToolSpec, ...]:
-        from hermes.tools.types import ToolSpec
+        from hermes.tools.registry.types import ToolSpec
 
-        native = [_schema.convert(cfg.name, t) for t in discovered.tools if cfg.tools.allows(str(t.get("name")))]
-        utility = _schema.utility_schemas(cfg.name, discovered.capabilities, resources=cfg.tools.resources,
+        native = [schema.convert(cfg.name, t) for t in discovered.tools if cfg.tools.allows(str(t.get("name")))]
+        utility = schema.utility_schemas(cfg.name, discovered.capabilities, resources=cfg.tools.resources,
                                           prompts=cfg.tools.prompts)
         counts: dict[str, int] = {}
         for item in native:
@@ -299,20 +298,20 @@ class Hub:
         kept += [(u, ops[u.tool]) for u in utility if u.schema["name"] not in counts]
         specs = []
         for item, op in kept:
-            target = _calls.Target(cfg.name, item.tool, op, item.keys, item.read_only)
+            target = calls.Target(cfg.name, item.tool, op, item.keys, item.read_only)
             specs.append(ToolSpec(item.schema["name"], f"mcp-{cfg.name}", item.schema, handler=partial(self._handle,
                                   target), parallel_safe=cfg.parallel,
                                   max_result_chars=self.settings.result_chars))
         return tuple(specs)
 
-    def _handle(self, target: _calls.Target, args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:
+    def _handle(self, target: calls.Target, args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:
         with self._lock:
             cfg = self.settings.servers.get(target.server)
             conn = self._conns.get(target.server)
-            breaker = self._breakers.setdefault(target.server, _calls.Breaker())
+            breaker = self._breakers.setdefault(target.server, calls.Breaker())
         if cfg is None:
-            return _calls.error(f"MCP server '{target.server}' is not connected")
-        return _calls.call(target, _calls.Route(cfg, conn, breaker, self.home.path), args, ctx)
+            return calls.error(f"MCP server '{target.server}' is not connected")
+        return calls.call(target, calls.Route(cfg, conn, breaker, self.home.path), args, ctx)
 
     # --- the schema cache -----------------------------------------------------------------------
 
@@ -338,7 +337,7 @@ class Hub:
                   "inputSchema": t.get("inputSchema") or {},
                   **({"annotations": {"readOnlyHint": True}} if (t.get("annotations") or {}).get("readOnlyHint") is True
                      else {})} for t in discovered.tools]
-        utility = [{"schema": dict(u.schema), "handler_key": u.tool} for u in _schema.utility_schemas(
+        utility = [{"schema": dict(u.schema), "handler_key": u.tool} for u in schema.utility_schemas(
             cfg.name, discovered.capabilities, resources=cfg.tools.resources, prompts=cfg.tools.prompts)]
         entry = {"fingerprint": cfg.fingerprint, "tools": tools, "utility_tools": utility,
                  "written_at": int(time.time() * 1000)}

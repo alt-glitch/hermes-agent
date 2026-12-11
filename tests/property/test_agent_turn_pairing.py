@@ -7,7 +7,6 @@ gives a valid request too (the one repair, at load).
 Drives the real `Transcript` (the only owner of pairing) through generated interleavings of
 replies, tool starts, real results (also late and duplicate ones), stops and store failures.
 """
-from __future__ import annotations
 
 import contextlib
 

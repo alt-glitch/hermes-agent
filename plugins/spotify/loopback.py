@@ -6,8 +6,6 @@ close. An `https://` redirect URI is served with a self-signed certificate for 1
 in the plugin's data folder), for Spotify dashboards that refuse the http form.
 """
 
-from __future__ import annotations
-
 import os
 import socket
 import ssl

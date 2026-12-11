@@ -1,14 +1,13 @@
 """A named profile reads the root's sign-ins where it has none of its own (compat's finding on real homes: a
 named profile picked a keyless search provider where `main` searched through the Nous gateway): the web
 tools' Nous gateway token, the xAI login behind x_search, and the image tool's gateway check."""
-from __future__ import annotations
 
 import json
 from pathlib import Path
 
 from hermes.tools.net import logins
-from hermes.tools.toolsets._platform import Facts
-from hermes.tools.web._settings import WebSettings
+from hermes.tools.toolsets.platforms import Facts
+from hermes.tools.web.settings import WebSettings
 
 
 def _write(home: Path, document: dict) -> None:

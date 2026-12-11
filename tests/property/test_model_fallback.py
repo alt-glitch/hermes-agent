@@ -2,7 +2,6 @@
 declared routes in order, each route once (an alias of a provider is that provider), unusable entries left
 out and named, and every entry resolves to its own route (nothing carried over from the main one).
 """
-from __future__ import annotations
 
 from typing import Any
 

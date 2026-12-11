@@ -1,7 +1,5 @@
 """The `setup` and `model` rows' handlers: argv to a `Request`, the run drawn on this terminal."""
 
-from __future__ import annotations
-
 import sys
 from typing import TYPE_CHECKING, Protocol
 

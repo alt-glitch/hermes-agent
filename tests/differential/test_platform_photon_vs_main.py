@@ -15,7 +15,6 @@ text, files and quoted message, in which conversation, and how a reply's text is
 
 Skipped unless `HERMES_BASELINE` is set (`tests/differential/baseline.py`).
 """
-from __future__ import annotations
 
 import base64
 import random
@@ -25,7 +24,7 @@ from baseline import requires_baseline, run_baseline
 
 from hermes.gateway import KeyPolicy, session_key
 from hermes.gateway.platforms.photon import render
-from hermes.gateway.platforms.photon._inbound import Gate, Memory, translate, wake_words
+from hermes.gateway.platforms.photon.inbound import Gate, Memory, translate, wake_words
 
 ALICE, BOB = "+15550001111", "+15550002222"
 DM, GROUP = f"any;-;{ALICE}", "any;+;chat98765"

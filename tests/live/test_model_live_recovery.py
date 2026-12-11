@@ -14,8 +14,6 @@ Key rules (COMMON.md): the key is read from its file into the environment of the
 it, never printed, logged or written; the test home is deleted afterwards.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import signal

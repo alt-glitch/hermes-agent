@@ -16,8 +16,6 @@ A route is (provider, base URL, wire, model id, credential by name). The report 
 each case; stdout prints counts and every distinct mismatch, named by field and shape, never by value.
 """
 
-from __future__ import annotations
-
 import argparse
 import collections
 import concurrent.futures

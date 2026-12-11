@@ -7,7 +7,6 @@ subsequence by name (extra calls, such as a payload's further write+drain pairs,
 allowed), and every concrete argument the
 recording names must match. Operations where the rewrite deliberately differs from `main` are listed
 in `DIFFERENT` with the reason, and asserted to behave as the rewrite intends instead."""
-from __future__ import annotations
 
 import json
 import threading
@@ -18,9 +17,9 @@ from typing import Any
 import pytest
 from tests.integration.backends import hosted, rigs, standins
 
-from hermes.tools.exec import _environment
+from hermes.tools.exec import environment
 from hermes.tools.exec.policy import policy
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.types import ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
 
@@ -69,7 +68,7 @@ class Driver:
         if persistent:
             self.rig.config = self.rig.config.replace("container_persistent: false", "container_persistent: true")
         self.ctx: ToolContext = self.rig.context()
-        self.env: _environment.Environment | None = None
+        self.env: environment.Environment | None = None
 
     def during(self, action: Callable[[], object]) -> list[tuple[str, dict[str, Any]]]:
         start = len(self.wire.calls)
@@ -77,7 +76,7 @@ class Driver:
         return self.wire.calls[start:]
 
     def create(self) -> None:
-        self.env = _environment.environment(self.ctx, policy(self.ctx.config, self.ctx.environ))
+        self.env = environment.environment(self.ctx, policy(self.ctx.config, self.ctx.environ))
 
     def run(self, script: str = "echo hi", stdin: bytes | None = None, stop: Callable[[], bool] = lambda: False,
             timeout: float = 30) -> object:

@@ -1,7 +1,6 @@
 """Dangerous-command detection properties: TS01 (the verdict is the shell's, whatever the
 spelling), TS02 (detection time is linear in the command) and CRON-12 (a gateway restart or stop
 stays flagged however the line spells it)."""
-from __future__ import annotations
 
 import base64
 import sys

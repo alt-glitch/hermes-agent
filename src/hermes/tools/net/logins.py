@@ -3,7 +3,6 @@
 the root's (`main`'s profile-then-root fallback; a profile made with `share_auth` has no `auth.json` of its
 own). Read only, offline, and light: no model layer import on the surface build's path.
 """
-from __future__ import annotations
 
 import json
 import os

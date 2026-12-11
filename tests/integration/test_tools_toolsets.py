@@ -1,7 +1,6 @@
 """Toolsets through a real profile home: the session selection a surface build makes (desktop and TUI
 fold-ins, gated toolsets, one-shot runs, xAI credentials) and `hermes tools enable|disable|list` writing
 and reading config.yaml. `main`'s side of the same inputs is `tests/differential/test_tools_toolsets_vs_main.py`."""
-from __future__ import annotations
 
 import json
 from pathlib import Path

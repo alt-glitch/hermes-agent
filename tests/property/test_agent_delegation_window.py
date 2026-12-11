@@ -14,7 +14,6 @@ Why a property over `watch` and not a `Session`: a real child shows a quiet stre
 frozen, which a scripted provider cannot do in bounded time; `test_agent_delegation_timeout.py`
 covers one frozen child end to end.
 """
-from __future__ import annotations
 
 import threading
 from collections.abc import Callable

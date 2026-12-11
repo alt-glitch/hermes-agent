@@ -14,8 +14,6 @@ The handlers run in-process (one `hermes` process per example would make these m
 integration and differential tests drive the real process.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import io

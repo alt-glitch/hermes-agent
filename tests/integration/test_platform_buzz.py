@@ -9,7 +9,6 @@ linked from the relay reaches the model and a file the model names is uploaded; 
 refuses is retried (as `main` retried it) when `websocket` is required, saying why, and a malformed
 key keeps Buzz down and says why.
 """
-from __future__ import annotations
 
 import json
 import sys
@@ -24,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from buzz_standin import ALICE, DMID, ME_KEY, TOWN, Relay, append, event
 from platform_world import World, log_says, user_texts
 
-from hermes.gateway.platforms.buzz._nostr import public_key
+from hermes.gateway.platforms.buzz.nostr import public_key
 
 pytestmark = pytest.mark.platforms("posix")
 ME = public_key(ME_KEY)

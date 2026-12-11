@@ -19,8 +19,6 @@ One process can serve many profiles (the gateway does): work done for a profile 
 `bind(home)`, and `current()` answers the bound home, else the process home.
 """
 
-from __future__ import annotations
-
 import contextlib
 import contextvars
 import enum

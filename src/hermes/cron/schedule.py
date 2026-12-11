@@ -16,7 +16,6 @@ the schedule, a zone and, for an interval, its phase (any one instant on its lat
 computes a run time. A timestamp without an offset is wall time in the job's zone (CRON-2), and every
 accepted recurring schedule has a next occurrence (CRON-3).
 """
-from __future__ import annotations
 
 import math
 import re
@@ -27,7 +26,7 @@ from typing import Any
 
 from hermes.core.clock import Instant, parse_instant, wall_instant
 from hermes.core.units import Seconds, seconds
-from hermes.cron._cronexpr import CronExpr, CronSyntaxError
+from hermes.cron.expression import CronExpr, CronSyntaxError
 
 MIN_MINUTES = 1
 MAX_MINUTES = 100 * 366 * 1440

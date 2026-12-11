@@ -11,7 +11,6 @@ environment or the profile's `.env`, and no file in the scratch directory holds 
 `HERMES_CONFORMANCE_BREAK=<property>` swaps in a deliberately broken variant of the backends for one
 property (see `backends/broken.py`); each property's tests must then fail. Evidence:
 `_refs/tmp/tools4/backends/broken/`."""
-from __future__ import annotations
 
 import hashlib
 import json
@@ -27,9 +26,9 @@ from tests.integration.backends import broken, hosted, rigs
 from tests.integration.backends.rigs import Rig, backend_of, processes, settle
 
 from hermes.tools.exec.backends import FileFetchError
-from hermes.tools.exec.process_manage import process_manage
+from hermes.tools.exec.processes_tool import process_manage
 from hermes.tools.exec.terminal import terminal
-from hermes.tools.types import ToolContext
+from hermes.tools.registry.types import ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
 
@@ -264,7 +263,7 @@ def test_no_credential_reaches_a_shell_or_a_file(rig: Rig) -> None:
         sid = run(rig, ctx, command="env; sleep 0.3", background=True)["session_id"]
         waited = proc(ctx, "wait", sid, timeout=30)
         log = proc(ctx, "log", sid)["output"]
-        from hermes.tools.code.execute import execute_code
+        from hermes.tools.exec.code.handler import execute_code
 
         code = execute_code({"code": "import os\nprint(dict(os.environ))"}, ctx)
         assert "PATH=" in fg and again.startswith("1") and "PATH=" in log and "PATH" in code, code[:300]

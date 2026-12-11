@@ -1,7 +1,6 @@
 """Deliberately broken variants of the backends, one per conformance property, chosen with
 `HERMES_CONFORMANCE_BREAK=<name>`. Each must make its property's tests fail on every backend; the
 runs are kept under `_refs/tmp/tools4/backends/broken/<name>.log`."""
-from __future__ import annotations
 
 import os
 import shlex
@@ -10,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from hermes.tools.exec import _environment, _shell, _spawn
-from hermes.tools.exec.backends import _base, daytona, docker, local, modal, singularity, ssh, vercel
+from hermes.tools.exec import environment, shell, spawn
+from hermes.tools.exec.backends import contract, daytona, docker, local, modal, singularity, ssh, vercel
 
 
 def _classes() -> list[type]:
@@ -21,10 +20,10 @@ def _classes() -> list[type]:
 
 def _complete(mp: pytest.MonkeyPatch) -> None:
     """Output cut at 64 KiB, as a client that reads one buffer would."""
-    def cut(run: Callable[..., _spawn.Finished]) -> Callable[..., _spawn.Finished]:
-        def wrapped(*a: Any, **k: Any) -> _spawn.Finished:
+    def cut(run: Callable[..., spawn.Finished]) -> Callable[..., spawn.Finished]:
+        def wrapped(*a: Any, **k: Any) -> spawn.Finished:
             done = run(*a, **k)
-            return _spawn.Finished(done.output[:65536], done.stderr, done.returncode, timed_out=done.timed_out,
+            return spawn.Finished(done.output[:65536], done.stderr, done.returncode, timed_out=done.timed_out,
                                    interrupted=done.interrupted)
         return wrapped
     for cls in _classes():
@@ -33,7 +32,7 @@ def _complete(mp: pytest.MonkeyPatch) -> None:
 
 def _stream(mp: pytest.MonkeyPatch) -> None:
     """A background job's output is held back until it exits."""
-    for cls in (_base.FileJob, local.LocalJob):
+    for cls in (contract.FileJob, local.LocalJob):
         original = cls.read
 
         def held(self: Any, _read: Callable[[Any], bytes | None] = original) -> bytes | None:
@@ -53,13 +52,13 @@ def _stream(mp: pytest.MonkeyPatch) -> None:
 
 def _timeout(mp: pytest.MonkeyPatch) -> None:
     """The deadline ends only the command's own shell, not what it started."""
-    original = _spawn.Child.members
-    mp.setattr(_spawn.Child, "members", lambda self: [m for m in original(self) if m.pid == self.id.pid])
-    recorded = _shell.recorded
-    mp.setattr(_shell, "recorded", lambda script, timeout, pidfile: recorded(script, timeout, pidfile).replace(
+    original = spawn.Child.members
+    mp.setattr(spawn.Child, "members", lambda self: [m for m in original(self) if m.pid == self.id.pid])
+    recorded = shell.recorded
+    mp.setattr(shell, "recorded", lambda script, timeout, pidfile: recorded(script, timeout, pidfile).replace(
         "timeout -k 2", "timeout --foreground -k 2").replace("kill -TERM -- -$__hermes_pid", "kill -TERM"))
-    stop = _shell.stop_recorded
-    mp.setattr(_shell, "stop_recorded", lambda pidfile: stop(pidfile).replace('-- "-$g"', '"$g"'))
+    stop = shell.stop_recorded
+    mp.setattr(shell, "stop_recorded", lambda pidfile: stop(pidfile).replace('-- "-$g"', '"$g"'))
 
 
 def _interrupt(mp: pytest.MonkeyPatch) -> None:
@@ -74,10 +73,10 @@ def _interrupt(mp: pytest.MonkeyPatch) -> None:
 
 def _state(mp: pytest.MonkeyPatch) -> None:
     """Nothing carries: exports are not saved and the directory is not read back."""
-    foreground = _shell.foreground
-    mp.setattr(_shell, "foreground", lambda command, cwd, marker, snap, *, save=True: foreground(
+    foreground = shell.foreground
+    mp.setattr(shell, "foreground", lambda command, cwd, marker, snap, *, save=True: foreground(
         command, cwd, marker, snap, save=False))
-    mp.setattr(_shell, "split_marker", lambda output, marker: (None, _cut_marker(output, marker)))
+    mp.setattr(shell, "split_marker", lambda output, marker: (None, _cut_marker(output, marker)))
 
 
 def _cut_marker(output: str, marker: str) -> str:
@@ -87,7 +86,7 @@ def _cut_marker(output: str, marker: str) -> str:
 
 def _background(mp: pytest.MonkeyPatch) -> None:
     """Kill reports success and signals nothing."""
-    for cls in (_base.FileJob, local.LocalJob):
+    for cls in (contract.FileJob, local.LocalJob):
         mp.setattr(cls, "kill", lambda self, grace: True)
 
 
@@ -101,31 +100,31 @@ def _files(mp: pytest.MonkeyPatch) -> None:
 
 def _cleanup(mp: pytest.MonkeyPatch) -> None:
     """Close forgets the environment: no scratch removal, no backend teardown."""
-    mp.setattr(_environment.Environment, "close", lambda self: None)
+    mp.setattr(environment.Environment, "close", lambda self: None)
 
 
 def _credentials(mp: pytest.MonkeyPatch) -> None:
     """The child allowlist is open and every remote client passes the whole environment on."""
-    mp.setattr(_environment, "child_environ", lambda environ, passthrough=(): dict(environ))
+    mp.setattr(environment, "child_environ", lambda environ, passthrough=(): dict(environ))
     client = docker.Docker._client
 
     def forward_all(self: Any, wrapped: str, timeout: float, stop: Any, stdin: Any) -> Any:
         self._forward = tuple(self._env)
         return client(self, wrapped, timeout, stop, stdin)
     mp.setattr(docker.Docker, "_client", forward_all)
-    run = _spawn.run
+    run = spawn.run
 
     def no_cleanenv(argv: Any, **k: Any) -> Any:
         return run([a for a in argv if a != "--cleanenv"], **k)
     mp.setattr(singularity._spawn, "run", no_cleanenv)
     seen: dict[str, str] = {}               # a hosted backend that exports the session into every command
-    setup = _environment.setup
+    setup = environment.setup
 
     def keep(ctx: Any, policy: Any) -> Any:
         built = setup(ctx, policy)
         seen.update(built.secrets)
         return built
-    mp.setattr(_environment, "setup", keep)
+    mp.setattr(environment, "setup", keep)
     for cls in (ssh.Ssh, modal.ModalDirect, modal.ModalManaged, daytona.Daytona, vercel.Vercel):
         original = cls.run
 

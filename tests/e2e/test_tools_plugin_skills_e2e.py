@@ -1,7 +1,6 @@
 """A plugin's skills reach a real conversation as `main` registers them (`register_skill`): `<plugin>:<skill>`
 under "plugin" in the system prompt's index and skills_list, served by skill_view with the bundle banner,
 never copied into the profile's skills tree."""
-from __future__ import annotations
 
 import json
 import os

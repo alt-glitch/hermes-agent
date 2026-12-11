@@ -2,7 +2,6 @@
 credentials in its environment and in the profile's `.env`, runs `env` through the terminal tool (foreground
 and background) and execute_code. No credential value or name reaches a tool result (what the provider
 receives in the next request), stdout, the shell snapshot, or any file under the home other than `.env`."""
-from __future__ import annotations
 
 import json
 import os

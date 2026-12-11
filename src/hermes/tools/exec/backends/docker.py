@@ -4,7 +4,6 @@ The container carries `main`'s labels (`hermes-agent=1`, `hermes-task-id`, `herm
 `hermes-egress`), so a later conversation (or a later Hermes) finds and reuses it. With
 `container_persistent` (the default) the task id is `default` and the container outlives the
 conversation; otherwise it belongs to the conversation and is removed when it closes."""
-from __future__ import annotations
 
 import os
 import re
@@ -15,8 +14,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.units import ByteCount
-from hermes.tools.exec import _spawn
-from hermes.tools.exec.backends._base import (
+from hermes.tools.exec import spawn
+from hermes.tools.exec.backends.contract import (
     BackendDegraded,
     BackendError,
     Capabilities,
@@ -30,7 +29,7 @@ from hermes.tools.exec.backends._base import (
 from hermes.tools.exec.policy import docker_binary, docker_host_access
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 _GONE = ("No such container", "is not running", "no such container")
@@ -47,17 +46,17 @@ class Docker:
         self.caps = Capabilities(isolated=isolated, host_files=False, pty=False, stdin=False)
         self.home, self.scratch = home, scratch_dir()
 
-    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
+    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         forwarded = [a for name in self._forward if name in self._env for a in ("-e", name)]
         argv = [self._docker, "exec", *(["-i"] if stdin is not None else []), *forwarded, self.container,
                 "bash", "-c", wrapped]
-        return _spawn.run(argv, cwd="/", env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
+        return spawn.run(argv, cwd="/", env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
 
-    def _exec(self, script: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
+    def _exec(self, script: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         started = time.monotonic()
         done = self._exec(script, timeout, stop, stdin)
         if done.returncode in (125, 126, 127, 1) and any(g.encode() in done.output for g in _GONE):
@@ -65,7 +64,7 @@ class Docker:
                 raise BackendDegraded(f"the Docker container {self.container[:12]} is gone")
             done = self._exec(script, timeout, stop, stdin)
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
-            return _spawn.Finished(done.output, done.stderr, 124, timed_out=True)
+            return spawn.Finished(done.output, done.stderr, 124, timed_out=True)
         return done
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
@@ -84,7 +83,7 @@ class Docker:
 
 def _call(argv: list[str], env: Mapping[str, str], timeout: float) -> tuple[int, str]:
     try:
-        done = _spawn.run(argv, cwd="/", env=env, timeout=timeout)
+        done = spawn.run(argv, cwd="/", env=env, timeout=timeout)
     except OSError as exc:
         return 127, str(exc)
     return done.returncode, done.output.decode("utf-8", "replace").strip()

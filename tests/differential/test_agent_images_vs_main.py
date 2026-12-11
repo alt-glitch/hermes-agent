@@ -13,7 +13,6 @@ the prompt slice's and dropped), and every stored `messages` row (role, content,
 - `text`: an unknown model, so each image is described by the `vision` side call first (the scripted
   provider answers every request without tools), and the turn's text carries the descriptions.
 """
-from __future__ import annotations
 
 import difflib
 import json

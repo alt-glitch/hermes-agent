@@ -8,8 +8,6 @@ spawns, the gateway before it starts a new turn (slash commands and replies to r
 a fired cron webhook (503). Work already running is never stopped.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.core.estop import Estop

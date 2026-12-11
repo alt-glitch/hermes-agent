@@ -16,7 +16,6 @@ environment lacks the `anthropic` package its Messages client needs, so the spli
 model layer's wire snapshot (`tests/integration/test_model_wire_snapshot.py`, `main`'s captured
 request) and here only through what the session passes (`Pinned.prefix`).
 """
-from __future__ import annotations
 
 import difflib
 import json

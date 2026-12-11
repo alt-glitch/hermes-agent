@@ -1,6 +1,5 @@
 """daytona: a Daytona sandbox named `hermes-<task>` through the SDK (the `daytona` extra). A
 persistent sandbox is stopped on close and started again by name next time; otherwise deleted."""
-from __future__ import annotations
 
 import math
 import shlex
@@ -9,8 +8,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.units import ByteCount
-from hermes.tools.exec import _shell, _spawn
-from hermes.tools.exec.backends._base import (
+from hermes.tools.exec import shell, spawn
+from hermes.tools.exec.backends.contract import (
     BackendError,
     Capabilities,
     FileJob,
@@ -23,7 +22,7 @@ from hermes.tools.exec.backends._base import (
 )
 
 if TYPE_CHECKING:
-    from hermes.tools.exec._environment import Setup
+    from hermes.tools.exec.environment import Setup
     from hermes.tools.exec.policy import TerminalPolicy
 
 CAPS = Capabilities(isolated=True, host_files=False, pty=False, stdin=False)
@@ -38,10 +37,10 @@ class Daytona:
         self._sandbox, self._persistent, self.home, self.scratch = sandbox, persistent, home, scratch_dir()
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
-            stdin: bytes | None = None) -> _spawn.Finished:
+            stdin: bytes | None = None) -> spawn.Finished:
         return run_recorded(self._client, self.scratch, script, timeout, stop, stdin)
 
-    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> _spawn.Finished:
+    def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         def call() -> tuple[bytes, int]:
             self._sandbox.refresh_data()
             if self._sandbox.state in self._stopped:
@@ -52,7 +51,7 @@ class Daytona:
                 self._sandbox.fs.upload_file(stdin, staged)
                 self._sandbox.fs.set_file_permissions(staged, mode="600")
                 command = f"exec 0< {shlex.quote(staged)}; rm -f {shlex.quote(staged)}\n{wrapped}"
-            done = self._sandbox.process.exec("bash -c " + shlex.quote(_shell.both(command)),
+            done = self._sandbox.process.exec("bash -c " + shlex.quote(shell.both(command)),
                                               timeout=int(timeout) + 10)
             return str(done.result or "").encode(), int(done.exit_code)
         return blocking(call, timeout + 15, stop)

@@ -6,8 +6,6 @@ signal: after a reboot or a long run the number may name another process. This b
 start-time half (`/proc/<pid>/stat` field 22) and does not signal a process it cannot verify.
 """
 
-from __future__ import annotations
-
 import os
 import signal
 import socket

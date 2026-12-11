@@ -7,8 +7,6 @@ signed with SHA-256 (PKCS #1 v1.5), both DER-encoded by hand and written as PEM.
 ever presented to the user's own browser on 127.0.0.1, which warns once because nobody vouches for it.
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import os

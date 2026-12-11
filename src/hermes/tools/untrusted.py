@@ -6,12 +6,11 @@ tells it to treat the content as data; every spelling of the delimiter inside th
 so the content cannot close the block early. A result with pictures has each text part wrapped. Results an
 execute_code script reads (`ToolContext.programmatic`) are code's data, not the model's, and stay as they are.
 """
-from __future__ import annotations
 
 import re
 from dataclasses import replace
 
-from hermes.tools.types import TextPart, ToolOutcome
+from hermes.tools.registry.types import TextPart, ToolOutcome
 
 NAMES = frozenset({"web_extract", "web_search"})
 PREFIXES = ("browser_", "mcp_")

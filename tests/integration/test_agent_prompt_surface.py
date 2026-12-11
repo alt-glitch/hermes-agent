@@ -4,7 +4,6 @@ the bundled skills synced, the clock at 2026-01-15 12:00 UTC, no provider named 
 its agent from a base URL), a Linux host that is not WSL, context files skipped, no toolchain line,
 every tool available (the snapshot's tool names), and a plain or a code directory as the working
 directory. Tier by tier, byte for byte; where `contracts/intended/` holds the surface, against that."""
-from __future__ import annotations
 
 import json
 import platform as host
@@ -19,7 +18,7 @@ from hermes.agent.prompt.types import Host, PromptInputs
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.skills.sync import ensure_bundled
+from hermes.tools.knowledge.skills.sync import ensure_bundled
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "contracts/fixtures/prompt_surface"

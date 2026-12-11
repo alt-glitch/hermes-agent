@@ -2,8 +2,8 @@
  * Where the `hermes` command can be, in the order the app tries the places. The first that
  * exists wins; none means Hermes is not installed and the first-run install is offered.
  *
- * An explicit `HERMES_DESKTOP_HERMES` comes first and is taken as given. The other places follow how `pm` lays an install out (`notes/plans/pm.md`, `src/pm/_commands.py`
- * `launcher`, `src/pm/_bundle.py`):
+ * An explicit `HERMES_DESKTOP_HERMES` comes first and is taken as given. The other places follow how `pm` lays an install out (`notes/plans/pm.md`, `src/pm/commands.py`
+ * `launcher`, `src/pm/environments/bundle.py`):
  * - a bundle the app ships: `<resources>/agent-payload/bin/hermes` (`hermes.cmd` on Windows);
  * - a checkout pm set up: its launcher `<checkout>/.hermes/bin/hermes` (`hermes.cmd`);
  * - an install `main` made and pm has not yet taken over: `<checkout>/venv/bin/hermes`

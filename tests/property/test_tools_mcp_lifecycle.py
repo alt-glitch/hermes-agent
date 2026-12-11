@@ -25,7 +25,6 @@ retries is probed after 300 s, doubling to 3600 s, and a reload does not wake it
 server can stay parked for up to an hour. `test_a_recovered_parked_server_is_live_at_the_next_wake`
 is that sequence as a fixed example.
 """
-from __future__ import annotations
 
 import itertools
 import json
@@ -40,11 +39,11 @@ from tests.integration.mcp_servers.inprocess import World
 
 from hermes.core.config.store import Config
 from hermes.core.home import Home
-from hermes.tools.mcp import _calls
-from hermes.tools.mcp._connection import Connection, Hooks
-from hermes.tools.mcp._lifecycle import TABLE, Park, State
+from hermes.tools.mcp import calls
+from hermes.tools.mcp.client.connection import Connection, Hooks
+from hermes.tools.mcp.client.lifecycle import TABLE, Park, State
 from hermes.tools.mcp.config import ServerConfig, Transport
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 CONFIG = ServerConfig(name="s", transport=Transport.STDIO, command="standin", timeout=0.5, connect_timeout=0.5)
 
@@ -66,12 +65,12 @@ class Lifecycle(RuleBasedStateMachine):
         self.home = Path(tempfile.mkdtemp(prefix="mcp-ts15-"))
         self.ctx = ToolContext(home=Home.at(self.home), cwd=self.home, environ={}, config=Config({}),
                                session_id="s", platform="cli", state=ConversationState())
-        self.breaker = _calls.Breaker()
+        self.breaker = calls.Breaker()
         self.nonces = itertools.count(1)
         self.parked_attempts: int | None = None
 
-    def _route(self) -> _calls.Route:
-        return _calls.Route(CONFIG, self.conn, self.breaker, self.home)
+    def _route(self) -> calls.Route:
+        return calls.Route(CONFIG, self.conn, self.breaker, self.home)
 
     @rule(mode=st.sampled_from(["up", "up", "transient", "auth", "permanent"]))
     def server_becomes(self, mode: str) -> None:
@@ -106,7 +105,7 @@ class Lifecycle(RuleBasedStateMachine):
         if self.conn.ensure(3.0):
             self.breaker.reset()             # earlier refused calls may have opened it; this asks of the connection
             nonce = next(self.nonces)
-            text = _calls.call(_calls.Target("s", "read", read_only=True), self._route(), {"nonce": nonce}, self.ctx)
+            text = calls.call(calls.Target("s", "read", read_only=True), self._route(), {"nonce": nonce}, self.ctx)
             assert self.world.executions[nonce] == 1, text
         self.world.die_after_listing = False
 
@@ -121,8 +120,8 @@ class Lifecycle(RuleBasedStateMachine):
     def call(self, drop: bool, read_only: bool) -> None:
         nonce = next(self.nonces)
         self.world.drop_next_call = drop
-        target = _calls.Target("s", "read" if read_only else "write", read_only=read_only)
-        text = _calls.call(target, self._route(), {"nonce": nonce}, self.ctx)
+        target = calls.Target("s", "read" if read_only else "write", read_only=read_only)
+        text = calls.call(target, self._route(), {"nonce": nonce}, self.ctx)
         self.world.drop_next_call = False
         ran = self.world.executions[nonce]
         assert ran <= 1, (nonce, ran, text)

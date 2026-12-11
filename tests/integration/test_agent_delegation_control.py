@@ -2,7 +2,6 @@
 the model driving each action as in `main`'s runs (`deleg/bg/control`, `deleg/bg/one`): the result
 JSON and the error texts are `main`'s, a steer reaches the child after its tool batch in the
 notice, and a continued child resumes its own conversation with the bare message."""
-from __future__ import annotations
 
 import json
 import threading

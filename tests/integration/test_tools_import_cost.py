@@ -2,11 +2,10 @@
 (skills, toolsets), must not load the model layer or the dispatcher.
 
 The cli lead measured bare `hermes` to first prompt 15 ms over its 250 ms budget because
-`import hermes.tools.skills` ran the package root, which imported `dispatch` and through it all of
+`import hermes.tools.knowledge.skills` ran the package root, which imported `dispatch` and through it all of
 `hermes.model` (57 ms). The root now resolves its names on first use. This checks the modules a
 fresh interpreter holds after each import, which a loaded machine cannot move, rather than timing it.
 """
-from __future__ import annotations
 
 import json
 import subprocess
@@ -14,7 +13,7 @@ import sys
 
 import pytest
 
-HEAVY = ("hermes.model", "hermes.tools.dispatch", "hermes.tools.surface", "hermes.agent")
+HEAVY = ("hermes.model", "hermes.tools.registry.dispatch", "hermes.tools.registry.surface", "hermes.agent")
 
 
 def _loaded_after(statement: str) -> set[str]:
@@ -25,9 +24,9 @@ def _loaded_after(statement: str) -> set[str]:
 
 @pytest.mark.parametrize("statement", [
     "import hermes.tools",
-    "import hermes.tools.skills",
+    "import hermes.tools.knowledge.skills",
     "import hermes.tools.toolsets",
-    "import hermes.tools.types",
+    "import hermes.tools.registry.types",
     "from hermes.tools import ToolContext, Approval",
 ])
 def test_light_imports_leave_the_model_layer_alone(statement: str) -> None:

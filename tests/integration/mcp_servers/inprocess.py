@@ -11,7 +11,6 @@ A test also schedules the server against the client, so an interleaving is an in
 for as long as the test wants), and `die_after_listing` makes the next handshake answer its last
 request and die before the client can go live with it.
 """
-from __future__ import annotations
 
 import errno
 import threading
@@ -19,7 +18,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.tools.mcp._rpc import Closed, Deliver, Fail, HttpRefused
+from hermes.tools.mcp.client.jsonrpc import Closed, Deliver, Fail, HttpRefused
 
 
 def tool(name: str, read_only: bool = False) -> dict[str, Any]:

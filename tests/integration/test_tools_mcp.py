@@ -4,7 +4,6 @@ The servers are real processes (`mcp_servers/server.py`): stdio children, and th
 Streamable HTTP and legacy SSE on a local port. Nothing of ours is replaced: a test supplies only
 what a host supplies (the question channel, the sampling model).
 """
-from __future__ import annotations
 
 import json
 import os
@@ -23,11 +22,11 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools import dispatch
-from hermes.tools.ask import ClarifyReply, Question, Reply
+from hermes.tools.registry import dispatch
+from hermes.tools.questions.types import ClarifyReply, Question, Reply
 from hermes.tools.mcp import Hub
-from hermes.tools.surface import ToolSurface, build
-from hermes.tools.types import ConversationState, Status, SurfaceContext, ToolContext
+from hermes.tools.registry.surface import ToolSurface, build
+from hermes.tools.registry.types import ConversationState, Status, SurfaceContext, ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
 
@@ -351,7 +350,7 @@ def test_filters_disabled_servers_safe_mode_and_toolset_selection(profile: Any) 
 
 
 def test_untrusted_server_asks_before_each_tool(profile: Any) -> None:
-    from hermes.tools.ask import ApprovalReply
+    from hermes.tools.questions.types import ApprovalReply
 
     p = profile(stdio_entry("u", trust="untrusted"))
     surface = p.surface()

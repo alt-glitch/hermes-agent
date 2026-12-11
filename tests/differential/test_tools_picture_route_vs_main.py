@@ -1,8 +1,7 @@
-"""The one gate for pictures in tool results (`hermes.tools.vision.routing.pictures_in_results`) answers as
+"""The one gate for pictures in tool results (`hermes.tools.media.vision.routing.pictures_in_results`) answers as
 `main`'s `tools.vision_tools._native_tool_result_images` over a grid of routes and configs. The gate decides
 both what a tool returns (`ToolContext.pictures`) and two tool descriptions (browser_exec's vision header,
 vision_analyze's availability), which before this round always read False on the surface."""
-from __future__ import annotations
 
 import itertools
 import json
@@ -11,7 +10,7 @@ import subprocess
 
 from tests.differential.main_tree import environment, requires_main
 
-from hermes.tools.vision.routing import pictures_in_results
+from hermes.tools.media.vision.routing import pictures_in_results
 
 PROVIDERS = ("anthropic", "openrouter", "openai", "custom", "auto", "", "nous", "deepseek", "gemini", "xai")
 MODELS = ("anthropic/claude-sonnet-4.5", "claude-sonnet-4.5", "openai/gpt-5", "gpt-4o", "deepseek/deepseek-chat",
