@@ -74,7 +74,7 @@ function expectRestored(bytes: string): void {
 }
 
 /** Rows this tree's layer fails at this commit; each is fixed (and moved out of here) in `term/`. */
-const TODO = new Set(['O04', 'O05', 'O08', 'O09'])
+const TODO = new Set<string>([])
 
 const SIGNALS = [
   ['SIGTERM', 143],

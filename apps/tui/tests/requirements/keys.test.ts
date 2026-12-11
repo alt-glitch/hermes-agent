@@ -53,8 +53,8 @@ const ROWS: readonly Row[] = [
   { id: 'K09', what: 'modifyOtherKeys Ctrl chord is never typed', input: ['\x1b[27;5;108~'], draft: '' },
   {
     id: 'K10',
-    what: 'a split SGR mouse report is reassembled, never typed (f354323547, 01c010e233)',
-    input: ['\x1b[<0;10;5', 80, 'M', 'ok'],
+    what: 'a split SGR mouse report is reassembled, a truncated one dropped; never typed (f354323547, 01c010e233)',
+    input: ['\x1b[<0;10;5', 140, 'M', '\x1b[<35;4', 700, 'ok'],
     draft: 'ok',
   },
   {
@@ -110,7 +110,7 @@ const ROWS: readonly Row[] = [
 ]
 
 /** Rows this tree's layer fails at this commit; each is fixed (and moved out of here) in `term/`. */
-const TODO = new Set(['K04', 'K07', 'K10'])
+const TODO = new Set<string>([])
 
 describe.each(stacks())('keys in $name', (stack: Stack) => {
   for (const row of ROWS) {

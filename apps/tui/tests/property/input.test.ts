@@ -7,6 +7,12 @@
  * bracketed pastes (which may hold escapes and newlines) parses to the same events however it is
  * cut into chunks, and those events are the ones the stream encodes, in order. Pastes keep their
  * order relative to each other and to the keys around them.
+ *
+ * And what time decides (terminal requirements K04, K07, K10; main's afb20a1d67, c3ce41645c,
+ * f354323547): a sequence cut by one idle (a stalled loop, a slow read) still joins its rest; a
+ * sequence cut and idled twice is dropped, and none of its bytes is ever typed; a paste whose end
+ * marker never comes is delivered at the idle and the keys after it are keys again; a CSI-u or
+ * modifyOtherKeys Shift+letter types the capital.
  */
 
 import { describe, expect, test } from 'bun:test'
@@ -158,5 +164,85 @@ describe('input parser', () => {
     const parser = new InputParser()
     const events = [...parser.feed(encode('\x1b[200~one\ntwo\x1b[20')), ...parser.feed(encode('1~x'))]
     expect(events).toEqual([{ kind: 'paste', text: 'one\ntwo' }, key('char', { text: 'x' })])
+  })
+
+  test('one idle at any cut inside a sequence keeps it whole (K10)', () => {
+    fc.assert(
+      fc.property(stream, fc.array(fc.nat(), { maxLength: 12 }), (atoms, points) => {
+        for (const segment of segments(atoms)) {
+          const parser = new InputParser()
+          const events: InputEvent[] = []
+          for (const piece of cut(segment.bytes, points)) {
+            events.push(...parser.feed(piece))
+            if (parser.pending === 'sequence') events.push(...parser.idle())
+          }
+          events.push(...parser.idle())
+          expect(events).toEqual(segment.expected)
+        }
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  const sequences = fc.constantFrom<string>(
+    '\x1b[<0;10;5M',
+    '\x1b[<35;46;12M',
+    '\x1b[12;40R',
+    '\x1b]11;rgb:0000/0000/0000\x1b\\',
+    '\x1b[?62;22c',
+    '\x1b[1;5D',
+    '\x1b[27;5;108~',
+    '\x1b[114;2u',
+    '\x1bP>|xterm\x1b\\',
+    '\x1b[Mabc',
+  )
+
+  test('a sequence cut off and idled twice is dropped, never typed; the next key is typed (K10)', () => {
+    fc.assert(
+      fc.property(
+        sequences.chain(seq => fc.tuple(fc.constant(seq), fc.integer({ min: 3, max: seq.length - 1 }))),
+        ([seq, at]) => {
+          const parser = new InputParser()
+          const events = [...parser.feedText(seq.slice(0, at)), ...parser.idle(), ...parser.idle()]
+          expect(events).toEqual([])
+          expect(parser.feedText('x')).toEqual([key('char', { text: 'x' })])
+        },
+      ),
+      { numRuns: 300, examples: [[['\x1b[<0;10;5M', 9]]] },
+    )
+  })
+
+  test('a paste with no end marker is delivered at the idle, and keys follow (K04)', () => {
+    fc.assert(
+      fc.property(pasteBody, body => {
+        const parser = new InputParser()
+        const events = [...parser.feedText(`\x1b[200~${body}`), ...parser.idle(), ...parser.feedText('x')]
+        const pasted = body.replace(/\r\n?/g, '\n')
+        expect(events).toEqual([
+          ...(pasted === '' ? [] : [{ kind: 'paste' as const, text: pasted }]),
+          key('char', { text: 'x' }),
+        ])
+      }),
+      { examples: [['abc']] },
+    )
+  })
+
+  test('CSI-u and modifyOtherKeys Shift+letter type the capital; with Ctrl it stays a chord (K07)', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0x61, max: 0x7a }), code => {
+        const lower = String.fromCharCode(code)
+        const upper = lower.toUpperCase()
+        for (const bytes of [
+          `\x1b[${code};2u`,
+          `\x1b[27;2;${code}~`,
+          `\x1b[${code}:${upper.charCodeAt(0)};2u`,
+        ])
+          expect(new InputParser().feedText(bytes)).toEqual([key('char', { text: upper, shift: true })])
+        expect(new InputParser().feedText(`\x1b[${code};6u`)).toEqual([
+          key('char', { text: lower, shift: true, ctrl: true }),
+        ])
+      }),
+      { examples: [[0x72]] },
+    )
   })
 })

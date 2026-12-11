@@ -2,7 +2,8 @@
  * The program the requirement tests drive: the smallest one on `term/` and `text/` that shows what
  * the terminal-requirements table looks at (`notes/plans/terminal.md` section 3).
  *
- * Row 0 says it is ready, with its pid (a test signals it) and one coloured word (the colour rows).
+ * Row 0 says it is ready, with its pid (a test signals it) and one coloured word (the colour rows,
+ * drawn at the depth the environment gives, decided once at start).
  * Rows 1-3 draw hostile text as a transcript would: a raw OSC 8 link, an unterminated one, raw CSI
  * and OSC title sequences, each followed by a marker that must stay visible. Then what was
  * submitted; above the last row the draft's code points in hex (ASCII, so a terminal that draws a
@@ -14,6 +15,7 @@
  * so anything a terminal sends that is not typing must leave the draft as it was.
  */
 
+import { colorDepth } from '../../src/term/color'
 import type { InputEvent } from '../../src/term/input'
 import { Frame, paint } from '../../src/term/screen'
 import { Terminal } from '../../src/term/terminal'
@@ -27,6 +29,7 @@ const HOSTILE = [
   'csi: \x1b[2J\x1b[3J-INJECTED \x1b]0;PWNED\x07 \x9b31m AFTER-CSI',
 ]
 
+const depth = colorDepth(process.env)
 const term = new Terminal({ stdin: process.stdin, stdout: process.stdout })
 const sent: string[] = []
 let draft = ''
@@ -48,7 +51,7 @@ function draw(): void {
   const shown = `❯ ${draft.replace(/\n/g, '⏎')}`
   const end = frame.put(term.rows - 1, 0, [span(shown)])
   frame.cursor = { row: term.rows - 1, col: Math.min(end, term.cols - 1) }
-  term.write(paint(previous, frame))
+  term.write(paint(previous, frame, depth))
   previous = frame
 }
 

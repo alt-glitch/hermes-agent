@@ -227,6 +227,9 @@ const TMUX_CONF = [
   'set -g default-terminal tmux-256color',
   // tmux 3.5's default; 3.4's 500 ms would join a lone Esc and the next key into Alt+key.
   'set -s escape-time 10',
+  // Hand the pane extended keys (CSI u) as the outer terminal reports them; with tmux 3.4's
+  // default (off) a CSI-u Shift+letter from the outer terminal is dropped before the pane sees it.
+  'set -s extended-keys always',
 ].join('\n')
 
 class Tmux {

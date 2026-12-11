@@ -5,9 +5,13 @@
  * the previous frame row by row and writes only the changed runs: cursor move, style, text. A
  * resize or the first frame repaints everything. Wide characters take two cells; the second is a
  * continuation that is never written on its own.
+ *
+ * Colours are written at the depth the terminal has (`color.ts`), decided once by the caller. Every
+ * style change starts from SGR 0, so no attribute (bold, dim) outlives the cells it was on (O10).
  */
 
 import { sameStyle, type Line, type Style } from '../text/styled'
+import { colorParams, type ColorDepth } from './color'
 import { clusterWidth, graphemes } from '../text/width'
 
 interface Cell {
@@ -100,12 +104,7 @@ export class Frame {
 
 const ESC = '\x1b'
 
-function rgb(hex: string): string {
-  const n = Number.parseInt(hex.slice(1), 16)
-  return `${(n >> 16) & 255};${(n >> 8) & 255};${n & 255}`
-}
-
-export function sgr(style: Style): string {
+export function sgr(style: Style, depth: ColorDepth): string {
   const codes = ['0']
   if (style.bold) codes.push('1')
   if (style.dim) codes.push('2')
@@ -113,17 +112,32 @@ export function sgr(style: Style): string {
   if (style.underline) codes.push('4')
   if (style.inverse) codes.push('7')
   if (style.strike) codes.push('9')
-  if (style.fg) codes.push(`38;2;${rgb(style.fg)}`)
-  if (style.bg) codes.push(`48;2;${rgb(style.bg)}`)
+  const fg = style.fg ? colorParams(style.fg, 'fg', depth) : ''
+  const bg = style.bg ? colorParams(style.bg, 'bg', depth) : ''
+  if (fg !== '') codes.push(fg)
+  if (bg !== '') codes.push(bg)
   return `${ESC}[${codes.join(';')}m`
+}
+
+/** A hyperlink target as OSC 8 may carry it: one with a control character is no link at all. */
+function linkTarget(style: Style): string {
+  const url = style.link ?? ''
+  for (let i = 0; i < url.length; i++) {
+    const c = url.charCodeAt(i)
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return ''
+  }
+  return url
 }
 
 function cellsEqual(a: Cell | undefined, b: Cell | undefined): boolean {
   return a !== undefined && b !== undefined && a.ch === b.ch && a.w === b.w && sameStyle(a.style, b.style)
 }
 
-/** Bytes that turn `prev` (null: unknown screen) into `next`. */
-export function paint(prev: Frame | null, next: Frame): string {
+/**
+ * Bytes that turn `prev` (null: unknown screen) into `next`. `depth` defaults to 24-bit only for
+ * callers not yet handed the terminal's depth; the UI passes `colorDepth(env)`.
+ */
+export function paint(prev: Frame | null, next: Frame, depth: ColorDepth = 'truecolor'): string {
   const full = prev === null || prev.cols !== next.cols || prev.rows !== next.rows
   let out = `${ESC}[?25l${full ? `${ESC}[0m${ESC}[2J` : ''}`
   let style: Style | null = null
@@ -149,10 +163,10 @@ export function paint(prev: Frame | null, next: Frame): string {
       const cell = next.cells[y * next.cols + x]
       if (cell === undefined || cell.w === 0) continue
       if (style === null || !sameStyle(style, cell.style)) {
-        out += sgr(cell.style)
+        out += sgr(cell.style, depth)
         style = cell.style
       }
-      const target = cell.style.link ?? ''
+      const target = linkTarget(cell.style)
       if (target !== link) {
         out += `${ESC}]8;;${target}${ESC}\\`
         link = target
@@ -170,7 +184,7 @@ export function paint(prev: Frame | null, next: Frame): string {
  * One row of a frame as bytes with no cursor movement, trailing default blanks left out (inline
  * mode writes rows in the terminal's own flow). Ends with the style reset.
  */
-export function rowBytes(frame: Frame, y: number): string {
+export function rowBytes(frame: Frame, y: number, depth: ColorDepth = 'truecolor'): string {
   let end = frame.cols
   while (end > 0) {
     const cell = frame.cells[y * frame.cols + end - 1]
@@ -184,10 +198,10 @@ export function rowBytes(frame: Frame, y: number): string {
     const cell = frame.cells[y * frame.cols + x]
     if (cell === undefined || cell.w === 0) continue
     if (style === null || !sameStyle(style, cell.style)) {
-      out += sgr(cell.style)
+      out += sgr(cell.style, depth)
       style = cell.style
     }
-    const target = cell.style.link ?? ''
+    const target = linkTarget(cell.style)
     if (target !== link) {
       out += `${ESC}]8;;${target}${ESC}\\`
       link = target
