@@ -32,6 +32,8 @@ from hermes.agent.events import (
     TurnResult,
     UsageReported,
 )
+from hermes.agent.notices import POLICY, Kind, neutralise, render
+from hermes.agent.notices import Notice as Note
 from hermes.agent.questions import Asking
 from hermes.agent.transcript import Transcript
 from hermes.model import (
@@ -82,21 +84,24 @@ class Limits:
     max_backoff: float = 30.0
 
 
-# A steer reaches the model as its own user row right after the newest tool results, in this frame
-# (the system prompt tells the model to trust exactly this shape).
-STEER_OPEN = ("[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; "
-              "not tool output and not a new delivery when replayed from conversation history]")
-STEER_CLOSE = "[/OUT-OF-BAND USER MESSAGE]"
+# Everything the turn itself says to the model goes through `notices.render` (the envelope); the
+# sentences inside are `main`'s, tuned against real failures (see `notes/plans/notices.md`).
+STEER_LEAD = ("A direct message from the user, delivered once at this position; not tool output and not a new "
+              "delivery when replayed from conversation history.")
+# A session whose pinned prompt predates the envelope names this marker as the one to trust: its steers
+# keep it (the pinned prompt cannot change without breaking the cache).
+LEGACY_STEER_OPEN = ("[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; "
+                     "not tool output and not a new delivery when replayed from conversation history]")
+LEGACY_STEER_CLOSE = "[/OUT-OF-BAND USER MESSAGE]"
 
 # At the iteration cap the model is asked once more, with this as a user row, for a final answer.
-BUDGET_SUMMARY_REQUEST = (
+BUDGET_SUMMARY_REQUEST = render(Note(Kind.BUDGET_EXHAUSTED, (
     "You've reached the maximum number of tool-calling iterations allowed. Please provide a final response "
-    "summarizing what you've found and accomplished so far, without calling any more tools.")
+    "summarizing what you've found and accomplished so far, without calling any more tools.")))
 BUDGET_EMPTY_SUMMARY = "I reached the iteration limit and couldn't generate a summary."
 # Once per turn, on the tool result that crosses `agent.budget_warning_ratio` of the cap.
-BUDGET_WARNING = ("[SYSTEM NOTICE — iteration budget checkpoint] You have used {used} of {maximum} iterations. "
-                  "Checkpoint durable progress now, then continue the task; do not stop solely because of this "
-                  "warning.")
+BUDGET_WARNING = ("You have used {used} of {maximum} iterations. Checkpoint durable progress now, then continue the "
+                  "task; do not stop solely because of this warning.")
 CONTINUATION_NO_TEXT = (
     "⚠️ **No visible answer was produced.** The model hit its output-token limit on every continuation attempt — "
     "its reasoning consumed the entire budget each time.\n\nTo fix this:\n→ Lower reasoning effort: "
@@ -108,20 +113,19 @@ _THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
 # did) is kept and the model is asked to go on, with one of `main`'s nudges as a user row, up to
 # `CONTINUATIONS` times; the answer is the parts joined.
 CONTINUED_AFTER_DROP = (
-    "[System: The previous response was cut off by a network error mid-stream — a transport interruption, NOT a "
+    "The previous response was cut off by a network error mid-stream — a transport interruption, NOT a "
     "change in your capabilities. Your tools are still fully available; call them as normal and ignore any earlier "
     "claim that you lack tool access. Continue the task from where you left off. Do not restart or repeat prior "
-    "text.]")
+    "text.")
 CONTINUED_AFTER_CAP = (
-    "[System: Your previous response was truncated by the output length limit. Continue exactly where you left "
-    "off. Do not restart or repeat prior text. Finish the answer directly.]")
+    "Your previous response was truncated by the output length limit. Continue exactly where you left "
+    "off. Do not restart or repeat prior text. Finish the answer directly.")
 CONTINUED_AFTER_DROPPED_CALL = (
-    "[System: Your previous tool call ({tools}) was too large and the stream timed out before it could be "
+    "Your previous tool call ({tools}) was too large and the stream timed out before it could be "
     "delivered. Do NOT retry the same tool call with the same large content. Instead, break the content into "
     "multiple smaller tool calls (e.g. use multiple patch calls or write smaller files). Each tool call's arguments "
     "must be under ~8K tokens to avoid stream timeouts. The cut was a transport interruption, not a capability "
-    "change — your tools remain fully available.]")
-CONTINUATION_PREFIXES = (CONTINUED_AFTER_DROP, CONTINUED_AFTER_CAP, CONTINUED_AFTER_DROPPED_CALL.split("(")[0])
+    "change — your tools remain fully available.")
 CONTINUATIONS = 4
 _MIN_OVERLAP = 32                      # a repeated seam shorter than this is left alone (`main`'s floor)
 
@@ -231,12 +235,12 @@ class _State:
 
 
 def run_turn(turn: Turn, text: str | Sequence[Mapping[str, Any]], uid: str | None = None,
-             shown: str | None = None) -> TurnResult:
+             shown: str | None = None, display_kind: str | None = None) -> TurnResult:
     """*text* may be a part list (images), *shown* the user row's stored text when it differs."""
     state, phase = _State(start=len(turn.transcript.messages)), Phase.REQUEST
     if turn.verify_mutations:
         state.mutations = MutationLedger(turn.tools.cwd)
-    turn.transcript.append_user(text, uid=uid, shown=shown)
+    turn.transcript.append_user(text, uid=uid, shown=shown, display_kind=display_kind)
     result: TurnResult | None = None
     try:
         while result is None:
@@ -392,15 +396,23 @@ def _deliver_steers(turn: Turn) -> None:
         return
     uids = tuple(uid or uuid.uuid4().hex for _text, uid in taken)
     words = "\n".join(text for text, _uid in taken)
-    turn.transcript.append_user(f"{STEER_OPEN}\n{words}\n{STEER_CLOSE}", uid=uids[0], display_kind="steer")
+    turn.transcript.append_user(steer_row(words, turn.transcript.system), uid=uids[0], display_kind="steer")
     turn.emit(SteersLanded(uids))
+
+
+def steer_row(words: str, system: str) -> str:
+    """The row a steer reaches the model in: the envelope, or the old marker where the pinned prompt
+    still names it."""
+    if LEGACY_STEER_OPEN in system:
+        return f"{LEGACY_STEER_OPEN}\n{neutralise(words)}\n{LEGACY_STEER_CLOSE}"
+    return render(Note(Kind.STEER, f"{STEER_LEAD}\n{words}"))
 
 
 def _budget_summary(turn: Turn, limit: int) -> TurnResult:
     """The cap is reached: ask once more (same tools, so the cached prefix holds) for a final
     answer in words; an empty reply is asked again once. Its text is the turn's answer."""
     error = f"reached the limit of {limit} model calls"
-    turn.transcript.append_user(BUDGET_SUMMARY_REQUEST)
+    turn.transcript.append_user(BUDGET_SUMMARY_REQUEST, display_kind=POLICY[Kind.BUDGET_EXHAUSTED].display_kind)
     request = turn.chat(turn.transcript.wire(), turn.surface.tools)
     for _attempt in range(2):
         uid = uuid.uuid4().hex
@@ -456,7 +468,8 @@ def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outc
             nudge = CONTINUED_AFTER_DROPPED_CALL.format(tools=", ".join(reply.truncated[:3]))
         else:
             nudge = CONTINUED_AFTER_DROP if reply.partial else CONTINUED_AFTER_CAP
-        turn.transcript.append_user(nudge, display_kind="hidden")   # the agent's words, not the user's
+        turn.transcript.append_user(render(Note(Kind.CONTINUATION, nudge)),
+                                    display_kind=POLICY[Kind.CONTINUATION].display_kind)
         return Continue(Phase.REQUEST)
     text = joined(state.parts) or CONTINUATION_NO_TEXT
     if turn.transcript.messages[-1].get("role") == "user":
@@ -536,17 +549,18 @@ def _context(turn: Turn, call: ToolCall) -> ToolContext:
 
 
 def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> None:
-    """The result is stored as sent: the budget notice joins it before it is stored, never after."""
+    """The result is stored as sent: neutralised (outside text never passes for a notice), and the
+    budget notice joins it before it is stored, never after."""
     limit, ratio = turn.limits.max_iterations, turn.limits.budget_warning
     if outcome.parts:
         outcome = turn.pictures.tool_message(call.name, outcome) if turn.pictures else replace(outcome, parts=())
-    sent = outcome
+    sent = replace(outcome, content=neutralise(outcome.content))
     if ratio is not None and limit is not None and limit > 1 and not state.budget_warned \
             and not turn.cancel.is_set and state.api_calls >= min(ratio * limit, limit - 1):
         state.budget_warned = True
-        notice = BUDGET_WARNING.format(used=state.api_calls, maximum=limit)
-        sent = replace(outcome, content=f"{outcome.content}\n\n{notice}",
-                       parts=(*outcome.parts, {"type": "text", "text": notice}) if outcome.parts else ())
+        notice = render(Note(Kind.BUDGET, BUDGET_WARNING.format(used=state.api_calls, maximum=limit)))
+        sent = replace(sent, content=f"{sent.content}\n\n{notice}",
+                       parts=(*sent.parts, {"type": "text", "text": notice}) if sent.parts else ())
     if turn.transcript.add_result(call.id, sent):
         if state.mutations is not None:
             state.mutations.record(call.name, state.sent.get(call.id, call.arguments), outcome.status, outcome.content)

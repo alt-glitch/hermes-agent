@@ -79,7 +79,8 @@ _SUFFIXES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", "
 _HINT = re.compile(r"^\[Image attached(?P<local> at)?: (?P<ref>.+)\]$")
 _MARKER = re.compile(r"^\[screenshot(?: detail=(?P<detail>low|high|auto))?\]$")
 _QUOTE = re.compile(r"""[\s()\[\]{}<>"'`]""")
-_MEMORY = (re.compile(r"<\s*memory-context\s*>[\s\S]*?</\s*memory-context\s*>", re.I),
+_MEMORY = (re.compile(r'<hermes-notice kind="memory-recall"[^>\n]*>\n[\s\S]*?\n</hermes-notice>'),
+           re.compile(r"<\s*memory-context\s*>[\s\S]*?</\s*memory-context\s*>", re.I),
            re.compile(r"\[System note:\s*The following is recalled memory context,\s*NOT new user input\.\s*Treat as "
                       r"(?:informational background data|authoritative reference data[^\]]*)\.\]\s*", re.I),
            re.compile(r"</?\s*memory-context\s*>", re.I))

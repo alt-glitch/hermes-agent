@@ -37,6 +37,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent.notices import Kind, Notice, render
 from hermes.core import fs
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
@@ -64,10 +65,10 @@ _NOTE = re.compile(
     r"\[System note:\s*The following is recalled memory context,\s*NOT new user input\.\s*Treat as "
     r"(?:informational background data|authoritative reference data[^\]]*)\.\]\s*", re.IGNORECASE)
 _BULLET = re.compile(r"[-*+]\s+\S")
-FENCE_OPEN = ("<memory-context>\n[System note: The following is recalled memory context, NOT new user input. "
-              "Treat as authoritative reference data — this is the agent's persistent memory and should inform "
-              "all responses.]\n\n")
-FENCE_CLOSE = "\n</memory-context>"
+RECALL_NOTE = ("The following is recalled memory context, NOT new user input. Treat as authoritative reference "
+               "data — this is the agent's persistent memory and should inform all responses.")
+# The recall as a notice (`main` fenced it in `<memory-context>` with a bracket note: still stripped below).
+_RECALLED = re.compile(r'<hermes-notice kind="memory-recall"[^>\n]*>\n[\s\S]*?\n</hermes-notice>')
 _CORE_TOOLS_GUARD = frozenset({"memory"})
 # A secret masked anywhere in one hand-off is masked everywhere in it: a key found in a tool result
 # is also caught where the model repeated it bare.
@@ -146,18 +147,18 @@ def trivial(text: str) -> bool:
 
 def fenced(recalled: str) -> str:
     """Recalled context as the model is sent it: a provider's own fences stripped, a bullet a section
-    already stated dropped, then `main`'s fence and note."""
+    already stated dropped, then the `memory-recall` notice with `main`'s note."""
     if not recalled.strip():
         return ""
     clean = recalled
     for pattern in (_FENCED, _NOTE, _FENCE_TAG):
         clean = pattern.sub("", clean)
-    return FENCE_OPEN + _deduplicated(clean) + FENCE_CLOSE
+    return render(Notice(Kind.MEMORY, f"{RECALL_NOTE}\n\n{_deduplicated(clean)}"))
 
 
 def unfenced(text: str) -> str:
     """*text* without the recalled context fenced onto it: the words the user typed."""
-    return _FENCED.sub("", text).rstrip()
+    return _RECALLED.sub("", _FENCED.sub("", text)).rstrip()
 
 
 def _deduplicated(text: str) -> str:

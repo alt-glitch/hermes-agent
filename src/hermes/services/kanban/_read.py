@@ -95,6 +95,9 @@ def list_tasks(request: Request, say: Say) -> int:
         print(f"kanban: {error}", file=sys.stderr)
         return 1
     try:
+        from hermes.services.kanban.verbs import list_settle
+
+        list_settle(store)  # `main`: "cheap mini-dispatch so list reflects dependencies cleared since the last tick"
         tasks = store.tasks(
             status=args.status,
             assignee=assignee,

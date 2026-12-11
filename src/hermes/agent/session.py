@@ -21,13 +21,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_never
 
-from hermes.agent import _compacting, _images, _open, context_usage, failures
+from hermes.agent import _compacting, _delivery, _images, _open, context_usage, failures
 from hermes.agent._compacting import Compaction
 from hermes.agent._hooks import Fired
 from hermes.agent._live import Live
-from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, CONTINUATION_PREFIXES, STEER_OPEN, Turn, run_turn
+from hermes.agent._turn import Turn, run_turn
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
 from hermes.agent.context_usage import ContextBreakdown, Reading
 from hermes.agent.delegation import fork
@@ -45,6 +45,18 @@ from hermes.agent.events import (
     UsageReported,
 )
 from hermes.agent.memory import MemoryProvider, fence_reply, shown, unfenced, watching
+from hermes.agent.notices import (
+    Intent,
+    Kind,
+    Notice,
+    coalesce,
+    neutralise,
+    neutralise_parts,
+    notice_ref,
+    recognise,
+    render,
+    user_typed,
+)
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
@@ -60,6 +72,8 @@ from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, SessionRecord
 from hermes.store.delegations import DelegationLedger
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
+from hermes.tools.exec import Notice as ProcessEvent
+from hermes.tools.exec import completions as process_events
 
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
@@ -172,6 +186,7 @@ class Session:
         self._built: Delegations | None = None   # `_delegations`: built at the first delegation call or result
         self._building = threading.Lock()
         self._tools = replace(self._tools, delegate=lambda args, ctx: self._delegations.handle(args, ctx))
+        self._waiting: list[Notice] = []   # process events offered and not yet delivered
         self._snapshots = None if child else Snapshots.of(
             setup.home, setup.environ, CheckpointPolicy.from_config(setup.config, flag=setup.options.checkpoints))
         if self._snapshots is not None:
@@ -255,14 +270,27 @@ class Session:
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session
 
-    def run_turn(self, text: str, on_event: EventSink | None = None, *, uid: str | None = None,
-                 images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = ()) -> TurnResult:
+    def run_turn(self, text: str | Notice, on_event: EventSink | None = None, *, uid: str | None = None,
+                 images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = (),
+                 ahead: Sequence[Notice] = ()) -> TurnResult:
         """Send *text* and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *uid* is the user row's
         message uid (minted when None). *images* are local files the user attached: sent as
         pictures or described, as `main` does on this session's platform (`ImagesAttached`,
         `ImageNoted` say which). *parts* (delegation's): the message as content parts, sent as
-        given and stored as *text*."""
+        given and stored as *text*. A `Notice` (what `deliver` runs) is sent rendered, its row
+        labelled `POLICY[kind].display_kind`; any other text is escaped where it holds a look-alike.
+        *ahead*: notices that ride in front of the message (a cron run's), sent and stored with it."""
+        notice = text if isinstance(text, Notice) else None
+        display_kind = notice.spec.display_kind if notice is not None else None
+        typed = render(notice) if notice is not None else str(text)
+        # Where outside text enters the model's view: escaped (the user's own words as typed are
+        # what is stored and shown); a notice is Hermes' own and goes as rendered.
+        text = typed if notice is not None else neutralise(typed)
+        parts = parts if notice is not None else neutralise_parts(parts)
+        if ahead:
+            front = "".join(f"{render(n)}\n\n" for n in ahead)
+            typed, text = front + typed, front + text
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
         try:
@@ -295,10 +323,13 @@ class Session:
             start = len(self.transcript.messages)
             message = (self._images.message(text, images, emit, cancel) if images
                        else _images.UserMessage(tuple(parts), text) if parts else _images.UserMessage(text))
-            message = self._recalled(message, text)
+            message = self._recalled(message, typed)
             turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
                                  turn_images=_images.attached(message.content))
-            result = run_turn(turn, message.content, uid, message.shown)
+            stored = message.shown
+            if text != typed:
+                stored = typed if stored in (None, text) else stored.replace(text, typed)
+            result = run_turn(turn, message.content, uid, stored, display_kind)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
                 result = replace(result, text=explained)
@@ -319,10 +350,10 @@ class Session:
             self._lock.release()
         result = replace(result, unsent_steers=(*returned, *result_steers))
         if self._memory is not None and result.reason is EndReason.ANSWER:
-            self._memory.turn_answered(text, result.text)
+            self._memory.turn_answered(typed, result.text)
         result = replace(result, text=fence_reply(result.text))
         emit(TurnEnded(result))
-        self._hook_turn(text, result)
+        self._hook_turn(typed, result)
         return result
 
     def _recalled(self, message: _images.UserMessage, text: str) -> _images.UserMessage:
@@ -623,14 +654,35 @@ class Session:
         stored = self._setup.store.load(self.id)
         rows = stored.messages if stored is not None else []
         users = [i for i, m in enumerate(rows) if _typed_by_user({"role": m.role, "content": m.content})]
-        return [m.timestamp for m in rows[users[-1]:] if not str(m.content or "").startswith(
-            ("[CONTEXT COMPACTION", "[PRIOR CONTEXT"))] if users else None
+        return [m.timestamp for m in rows[users[-1]:]
+                if not _is_kind(str(m.content or ""), Kind.COMPACTION)] if users else None
 
-    def completions(self) -> list[str]:
-        """Claim the results of background delegations that finished (each exactly once, also against
-        another process on this profile) and return them as the user messages `main` sends: run each
-        as a turn of its own, oldest first. Between turns only."""
-        return self._delegations.completions()
+    def notices(self) -> list[Notice]:
+        """Between turns: the notifications waiting for this conversation, oldest first within each
+        source: background delegation results not yet in it, then background process events
+        (consecutive completions joined, as `main` batches them). Claims nothing: run each with
+        `deliver`."""
+        self._waiting += coalesce(_process_notice(event) for event in process_events(self._tools.state))
+        return [*self._delegations.notices(), *self._waiting]
+
+    def deliver(self, notice: Notice, on_event: EventSink | None = None) -> TurnResult | None:
+        """Run *notice* as a turn of its own: its row is the envelope, labelled for clients
+        (`POLICY[kind].display_kind`). A delegation result is delivered exactly once, also against
+        another process on this profile and across a crash: None when it is already in the
+        conversation or another live process is delivering it. Raises `SessionBusy` as `run_turn`."""
+        def run(held: Notice) -> TurnResult:
+            return self.run_turn(held, on_event)
+        if notice.kind is not Kind.DELEGATION:
+            if notice in self._waiting:   # a process event lives in this process only: handed over once
+                self._waiting.remove(notice)
+            return run(notice)
+        return _delivery.deliver(self._delegations.ledger, notice, _delivery.Claimant.here(), in_transcript=self._holds,
+                                  run=run)
+
+    def _holds(self, notice: Notice) -> bool:
+        stored = self._setup.store.load(self.id)
+        rows = stored.messages if stored is not None else []
+        return _delivery.stored(notice, ((m.role, str(m.content or "")) for m in rows))
 
     def side_question(self, question: str) -> str:
         """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte
@@ -729,12 +781,29 @@ class _Inbox:
             return left
 
 
+def _process_notice(event: ProcessEvent) -> Notice:
+    ref = notice_ref(event.session_id)
+    match event.kind:
+        case "completion":
+            return Notice(Kind.PROCESS, event.text, ref=ref)
+        case "watch_match":
+            return Notice(Kind.WATCH, event.text, ref=ref)
+        case "watch_disabled":
+            return Notice(Kind.WATCH, event.text, ref=ref, intent=Intent.INFORM)
+        case "heartbeat":
+            return Notice(Kind.HEARTBEAT, event.text, ref=ref)
+        case _:
+            assert_never(event.kind)
+
+
+def _is_kind(text: str, kind: Kind) -> bool:
+    return (hit := recognise(text)) is not None and hit.kind is kind
+
+
 def _typed_by_user(row: Mapping[str, object]) -> bool:
-    """A user row the user typed, not one the agent wrote in their role (a steer frame, the wrap-up
-    request at the iteration cap, a compaction summary)."""
-    content = str(row.get("content") or "")
-    return row.get("role") == "user" and content != BUDGET_SUMMARY_REQUEST and not content.startswith(
-        (STEER_OPEN, "[CONTEXT COMPACTION", "[PRIOR CONTEXT", *CONTINUATION_PREFIXES))
+    """A user row the user typed, not one the agent wrote in their role (a notice in either form: a
+    steer, the wrap-up request at the iteration cap, a continuation, a compaction summary)."""
+    return row.get("role") == "user" and user_typed(str(row.get("content") or ""))
 
 
 def _overlay(setup: _open.Setup, child: ChildSpec | None) -> str:

@@ -12,18 +12,26 @@
  *   `mine` wins. A missing value counts as an empty list or record.
  */
 
-type Shape = readonly unknown[] | Readonly<Record<string, unknown>>
+import { s } from '@hermes/desktop-ipc'
+import type { JsonRecord } from '@hermes/desktop-ipc'
+
+type Shape =
+  | { readonly kind: 'list'; readonly items: readonly unknown[] }
+  | { readonly kind: 'record'; readonly fields: JsonRecord }
 
 /** null for a missing value, undefined for one that is not a JSON list or record. */
 function shapeOf(raw: string | null): Shape | null | undefined {
   if (raw === null) return null
-  try {
-    const value: unknown = JSON.parse(raw)
-    return typeof value === 'object' && value !== null ? (value as Shape) : undefined
-  } catch {
-    return undefined
-  }
+  const parsed = s.parseJsonText(s.unknown, raw)
+  if (!parsed.ok) return undefined
+  const value = parsed.value
+  if (Array.isArray(value)) return { kind: 'list', items: value }
+  if (s.isRecord(value)) return { kind: 'record', fields: value }
+  return undefined
 }
+
+const itemsOf = (shape: Shape | null): readonly unknown[] => (shape?.kind === 'list' ? shape.items : [])
+const fieldsOf = (shape: Shape | null): JsonRecord => (shape?.kind === 'record' ? shape.fields : {})
 
 const id = (value: unknown): string => JSON.stringify(value)
 
@@ -64,31 +72,27 @@ function mergeLists(
   return merged
 }
 
-function mergeRecords(
-  base: Readonly<Record<string, unknown>>,
-  theirs: Readonly<Record<string, unknown>>,
-  mine: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
-  const merged: Record<string, unknown> = { ...theirs }
+function mergeRecords(base: JsonRecord, theirs: JsonRecord, mine: JsonRecord): JsonRecord {
+  const merged = new Map(Object.entries(theirs))
   for (const field of new Set([...Object.keys(base), ...Object.keys(mine)])) {
     if (id(base[field]) === id(mine[field])) continue
-    if (Object.hasOwn(mine, field)) merged[field] = mine[field]
-    else delete merged[field]
+    if (Object.hasOwn(mine, field)) merged.set(field, mine[field])
+    else merged.delete(field)
   }
-  return merged
+  return Object.fromEntries(merged)
 }
 
 export function rebase(base: string | null, theirs: string | null, mine: string | null): string | null {
   if (theirs === base) return mine
-  const sides = [shapeOf(base), shapeOf(theirs), shapeOf(mine)]
-  const shape = sides.find(side => side !== null)
-  if (shape === undefined || shape === null) return mine
-  const list = Array.isArray(shape)
-  if (sides.some(side => side === undefined || (side !== null && Array.isArray(side) !== list))) return mine
-  const [b, t, m] = sides.map(side => side ?? (list ? [] : {})) as Shape[]
-  const merged = list
-    ? mergeLists(b as unknown[], t as unknown[], m as unknown[])
-    : mergeRecords(b as Record<string, unknown>, t as Record<string, unknown>, m as Record<string, unknown>)
+  const [b, t, m] = [shapeOf(base), shapeOf(theirs), shapeOf(mine)]
+  if (b === undefined || t === undefined || m === undefined) return mine
+  const present = [b, t, m].filter(side => side !== null)
+  const kind = present[0]?.kind
+  if (kind === undefined || present.some(side => side.kind !== kind)) return mine
+  const merged =
+    kind === 'list'
+      ? mergeLists(itemsOf(b), itemsOf(t), itemsOf(m))
+      : mergeRecords(fieldsOf(b), fieldsOf(t), fieldsOf(m))
   const empty = Array.isArray(merged) ? merged.length === 0 : Object.keys(merged).length === 0
   return mine === null && empty ? null : JSON.stringify(merged)
 }

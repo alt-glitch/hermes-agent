@@ -3,6 +3,8 @@
 - `session`: `Session` (open or resume, `run_turn`, `steer`, `interrupt`), `SessionOptions`.
 - `events`: what a host hears while a turn runs (`Event`), and `TurnResult` / `EndReason`.
 - `questions`: questions to the user from inside a turn (`Ask`, `OpenQuestion`, opened / closed).
+- `notices`: the one envelope Hermes speaks to the model in mid-conversation (`Notice`, `render`,
+  `parse`, `neutralise`, `recognise`, `POLICY`).
 - `transcript`: `Transcript`, the one owner of the one-result-per-tool-call rule.
 - `compaction/`: when and how older rows are summarized in place (`CompactionPolicy`, `compact`).
 - `prompt/`: the system prompt as pure sections, pinned in a `PromptSnapshot`.
@@ -61,6 +63,25 @@ if TYPE_CHECKING:
         UsageReported,
     )
     from hermes.agent.memory import MemoryProvider
+    from hermes.agent.notices import (
+        POLICY,
+        DisplayKind,
+        Intent,
+        Kind,
+        Notice,
+        NoticeRef,
+        Recognised,
+        Source,
+        Urgency,
+        coalesce,
+        find,
+        neutralise,
+        notice_ref,
+        parse,
+        recognise,
+        render,
+        user_typed,
+    )
     from hermes.agent.oneshot import run as run_oneshot
     from hermes.agent.prompt.personality import UnknownPersonality
     from hermes.agent.prompt.personality import available as personalities
@@ -109,6 +130,7 @@ _LAZY: dict[str, tuple[str, str]] = {
     "ContextBreakdown": ("hermes.agent.context_usage", "ContextBreakdown"),
     "ContextCategory": ("hermes.agent.context_usage", "ContextCategory"),
     "Decision": ("hermes.tools", "Decision"),
+    "DisplayKind": ("hermes.agent.notices", "DisplayKind"),
     "EndReason": ("hermes.agent.events", "EndReason"),
     "Event": ("hermes.agent.events", "Event"),
     "EventSink": ("hermes.agent.events", "EventSink"),
@@ -116,17 +138,23 @@ _LAZY: dict[str, tuple[str, str]] = {
     "ImageNote": ("hermes.agent.events", "ImageNote"),
     "ImageNoted": ("hermes.agent.events", "ImageNoted"),
     "ImagesAttached": ("hermes.agent.events", "ImagesAttached"),
+    "Intent": ("hermes.agent.notices", "Intent"),
+    "Kind": ("hermes.agent.notices", "Kind"),
     "MemoryProvider": ("hermes.agent.memory", "MemoryProvider"),
     "MemoryUnavailable": ("hermes.agent.events", "MemoryUnavailable"),
     "MessageStarted": ("hermes.agent.events", "MessageStarted"),
     "NoReply": ("hermes.tools", "NoReply"),
+    "Notice": ("hermes.agent.notices", "Notice"),
+    "NoticeRef": ("hermes.agent.notices", "NoticeRef"),
     "OpenQuestion": ("hermes.agent.questions", "OpenQuestion"),
     "Outcome": ("hermes.tools", "Outcome"),
+    "POLICY": ("hermes.agent.notices", "POLICY"),
     "Phrase": ("hermes.agent.review", "Phrase"),
     "Question": ("hermes.tools", "Question"),
     "QuestionClosed": ("hermes.agent.questions", "QuestionClosed"),
     "QuestionOpened": ("hermes.agent.questions", "QuestionOpened"),
     "ReasoningDelta": ("hermes.model", "ReasoningDelta"),
+    "Recognised": ("hermes.agent.notices", "Recognised"),
     "Reply": ("hermes.tools", "Reply"),
     "Restored": ("hermes.agent.checkpoints", "Restored"),
     "Retrying": ("hermes.agent.events", "Retrying"),
@@ -141,6 +169,7 @@ _LAZY: dict[str, tuple[str, str]] = {
     "SessionBusy": ("hermes.agent.session", "SessionBusy"),
     "SessionNotFound": ("hermes.agent.session", "SessionNotFound"),
     "SessionOptions": ("hermes.agent.session", "SessionOptions"),
+    "Source": ("hermes.agent.notices", "Source"),
     "SteersLanded": ("hermes.agent.events", "SteersLanded"),
     "TextDelta": ("hermes.model", "TextDelta"),
     "ToolFinished": ("hermes.agent.events", "ToolFinished"),
@@ -150,9 +179,18 @@ _LAZY: dict[str, tuple[str, str]] = {
     "TurnEnded": ("hermes.agent.events", "TurnEnded"),
     "TurnResult": ("hermes.agent.events", "TurnResult"),
     "UnknownPersonality": ("hermes.agent.prompt.personality", "UnknownPersonality"),
+    "Urgency": ("hermes.agent.notices", "Urgency"),
     "UsageReported": ("hermes.agent.events", "UsageReported"),
+    "coalesce": ("hermes.agent.notices", "coalesce"),
+    "find": ("hermes.agent.notices", "find"),
+    "neutralise": ("hermes.agent.notices", "neutralise"),
+    "notice_ref": ("hermes.agent.notices", "notice_ref"),
+    "parse": ("hermes.agent.notices", "parse"),
     "personalities": ("hermes.agent.prompt.personality", "available"),
+    "recognise": ("hermes.agent.notices", "recognise"),
+    "render": ("hermes.agent.notices", "render"),
     "run_oneshot": ("hermes.agent.oneshot", "run"),
+    "user_typed": ("hermes.agent.notices", "user_typed"),
 }
 
 
@@ -171,6 +209,7 @@ def __dir__() -> list[str]:
 
 __all__ = [
     "CONTEXT_CATEGORIES",
+    "POLICY",
     "Approval",
     "ApprovalReply",
     "Ask",
@@ -192,6 +231,7 @@ __all__ = [
     "ContextBreakdown",
     "ContextCategory",
     "Decision",
+    "DisplayKind",
     "EndReason",
     "Event",
     "EventSink",
@@ -199,10 +239,14 @@ __all__ = [
     "ImageNote",
     "ImageNoted",
     "ImagesAttached",
+    "Intent",
+    "Kind",
     "MemoryProvider",
     "MemoryUnavailable",
     "MessageStarted",
     "NoReply",
+    "Notice",
+    "NoticeRef",
     "OpenQuestion",
     "Outcome",
     "Phrase",
@@ -210,6 +254,7 @@ __all__ = [
     "QuestionClosed",
     "QuestionOpened",
     "ReasoningDelta",
+    "Recognised",
     "Reply",
     "Restored",
     "Retrying",
@@ -224,6 +269,7 @@ __all__ = [
     "SessionBusy",
     "SessionNotFound",
     "SessionOptions",
+    "Source",
     "SteersLanded",
     "TextDelta",
     "ToolFinished",
@@ -233,7 +279,16 @@ __all__ = [
     "TurnEnded",
     "TurnResult",
     "UnknownPersonality",
+    "Urgency",
     "UsageReported",
+    "coalesce",
+    "find",
+    "neutralise",
+    "notice_ref",
+    "parse",
     "personalities",
+    "recognise",
+    "render",
     "run_oneshot",
+    "user_typed",
 ]

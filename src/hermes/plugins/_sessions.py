@@ -2,7 +2,7 @@
 
 Every read opens `state.db` read-only and answers None or empty when the database is missing, locked or of
 another schema, so a plugin's read can never stop a launch or a tool call (hermes-tern's rule). A
-conversation's lineage is the store's own (`sessions.lineage_root_id`, kept by its triggers).
+conversation's lineage is the store's own rule (`hermes.store.lineage`).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Any
 
+from hermes.store import lineage
 from hermes_plugin import SessionFacts
 
 
@@ -53,8 +54,8 @@ class StoredSessions:
                             client=row["created_source"] or "", started_at=float(row["started_at"] or 0.0))
 
     def lineage(self, session_id: str) -> tuple[str, ...]:
-        rows = self._read("SELECT id FROM sessions WHERE lineage_root_id = (SELECT COALESCE(lineage_root_id, id)"
-                          " FROM sessions WHERE id = ?) ORDER BY started_at, id", (session_id,))
+        rows = self._read(f"WITH RECURSIVE {lineage.CONVERSATION} SELECT s.id FROM conversation c"
+                          " JOIN sessions s ON s.id = c.id ORDER BY s.started_at, s.id", (session_id,))
         return tuple(r["id"] for r in rows) or ((session_id,) if session_id else ())
 
     def delegator(self, session_id: str) -> str:
@@ -79,8 +80,8 @@ class StoredSessions:
                     found = row["id"] if row else None
                 if found is None:
                     return None
-                tip = conn.execute("SELECT id FROM sessions WHERE lineage_root_id = (SELECT COALESCE(lineage_root_id,"
-                                   " id) FROM sessions WHERE id = ?) ORDER BY started_at DESC, id DESC",
+                tip = conn.execute(f"WITH RECURSIVE {lineage.CONVERSATION} SELECT s.id FROM conversation c"
+                                   " JOIN sessions s ON s.id = c.id ORDER BY s.started_at DESC, s.id DESC",
                                    (found,)).fetchone()
                 return tip["id"] if tip else found
         except sqlite3.Error:
@@ -91,8 +92,9 @@ class StoredSessions:
         if sources:
             where = f" AND source IN ({','.join('?' * len(sources))})"
             args = tuple(sources)
-        rows = self._read(f"SELECT id FROM sessions WHERE lineage_root_id = id{where}"
-                          " ORDER BY lineage_activity_at DESC, started_at DESC LIMIT 1", args)
+        rows = self._read(f"WITH RECURSIVE {lineage.WALK}, {lineage.ACTIVITY} SELECT id FROM sessions"
+                          f" JOIN lineage_activity ON root = id WHERE 1{where}"
+                          " ORDER BY at DESC, started_at DESC LIMIT 1", args)
         return self.resolve(rows[0]["id"]) if rows else None
 
 

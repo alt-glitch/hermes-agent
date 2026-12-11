@@ -95,23 +95,19 @@ def test_a_page_key_refuses_garbage(text: str) -> None:
         PageKey.parse(text)
 
 
-def test_page_walks_the_partial_index(db: Database) -> None:
+def test_a_conversation_ranks_by_its_newest_segment(db: Database) -> None:
+    """A compressed conversation is as fresh as the newest message of any of its rows, its root's
+    own stamps aside; nothing in the file keeps that answer, the listing derives it."""
+    _compressed_lineage(db)
+    _create(db, "other", 104.5, "unrelated")
     catalog = Catalog(db)
-    for i in range(40):
-        _create(db, f"s{i:02}", 1000.0 + i)
-    catalog.update("s03", pinned=True)
-    statements: list[str] = []
-    db.read(lambda conn: conn.set_trace_callback(statements.append))
-    _, key = catalog.page(limit=10, after=None, archived=False, sources=(), title=None)
-    catalog.page(limit=10, after=key, archived=False, sources=(), title=None)
-    db.read(lambda conn: conn.set_trace_callback(None))
-
-    first, later = (db.read(lambda conn, sql=sql: [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + sql)])
-                    for sql in statements if "lineage_activity_at" in sql)
-    for plan in (first, later):
-        assert "SCAN sessions" not in plan, plan  # a full scan of the table
-        assert any("USING INDEX idx_sessions_lineage_activity" in step for step in plan), plan
-    assert any(step.startswith("SEARCH sessions USING INDEX idx_sessions_lineage_activity") for step in later), later
+    rows, _ = catalog.page(limit=1, after=None, archived=False, sources=(), title=None)
+    assert [row.id for row in rows] == ["c1"]
+    SessionStore(db).append("other", MessageRecord("assistant", "later", 106.0), UsageDelta(1, 1, 1, 0, 0))
+    first, key = catalog.page(limit=1, after=None, archived=False, sources=(), title=None)
+    rest, _ = catalog.page(limit=1, after=key, archived=False, sources=(), title=None)
+    assert [row.id for row in first + rest] == ["other", "c1"]
+    assert rest[0].last_active_at == 105.0
 
 
 def test_a_compressed_conversation_is_one_entry_under_its_root(db: Database) -> None:

@@ -26,6 +26,7 @@ from typing import Any
 
 import pytest
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 from tests.differential.test_agent_compaction_vs_main import PREFIX_TOKENS, WORDS, comparable, normalized
 from tests.e2e import fake_provider
 
@@ -291,7 +292,7 @@ def test_a_memory_provider_changes_the_requests_as_in_main(tmp_path: Path, case:
     our_out, ours, our_hooks = converse("ours", tmp_path, case)
     assert our_out == their_out
     if CASES[case][3]:
-        assert [b["messages"][1:] for b in ours] == [b["messages"][1:] for b in theirs]
+        assert [b["messages"][1:] for b in ours] == as_intended([b["messages"][1:] for b in theirs])
         assert [b.get("tools") for b in ours] == [b.get("tools") for b in theirs]
         assert [_block_neighbourhood(b["messages"][0]["content"]) for b in ours] == \
             [_block_neighbourhood(b["messages"][0]["content"]) for b in theirs]

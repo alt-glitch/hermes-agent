@@ -10,6 +10,7 @@
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { s } from '@hermes/desktop-ipc'
 import { builderConfig, updateMechanism } from '../packaging/config.ts'
 import { channels } from '@hermes/desktop-ipc'
 import { feedBaseUrl } from '../packaging/feed.ts'
@@ -21,11 +22,12 @@ const standIn = args.includes('--stand-in-renderer')
 const builderArgs = args.filter(arg => arg !== '--stand-in-renderer')
 const env = process.env
 const identity = buildIdentity(env)
-const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-  version: string
-  devDependencies: Record<string, string>
-}
-const electronVersion = pkg.devDependencies['electron'] ?? ''
+const pkg = s.parseJsonText(
+  s.looseObject({ devDependencies: s.record(s.string()) }),
+  readFileSync(join(root, 'package.json'), 'utf8'),
+)
+if (!pkg.ok) throw new Error(`package.json: ${pkg.error}`)
+const electronVersion = pkg.value.devDependencies['electron'] ?? ''
 const commitBuild = /^[a-f0-9]{40}$/.test(env['HERMES_BUILD_COMMIT'] ?? '')
 const tagVersion = /-v(\d+\.\d+\.\d+.*)$/.exec(env['HERMES_PAYLOAD_TAG'] ?? '')?.[1] ?? null
 const version = env['HERMES_PAYLOAD_VERSION'] ?? tagVersion

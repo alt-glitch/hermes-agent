@@ -119,7 +119,7 @@ class PoolRow:
     request_count: int = 0
     version: int = 0
     secret_fingerprint: str = ""
-    raw: Mapping[str, Any] = field(default_factory=dict, repr=False, compare=False)
+    raw: Mapping[str, object] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def is_oauth(self) -> bool:
@@ -129,7 +129,7 @@ class PoolRow:
         return dataclasses.replace(self, secret=secret)
 
 
-def parse_row(provider: str, raw: Mapping[str, Any]) -> PoolRow | None:
+def parse_row(provider: str, raw: Mapping[str, object]) -> PoolRow | None:
     row_id = _text(raw.get("id"))
     if not row_id:
         return None
@@ -154,14 +154,14 @@ class AuthSnapshot:
     """The store at one moment, immutable. `corrupt`: the file exists but does not decode; readers
     see an empty store and every writer refuses (`CorruptFile`) rather than replace it."""
 
-    data: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    data: Mapping[str, object] = field(default_factory=dict, repr=False)
     pools: Mapping[str, tuple[PoolRow, ...]] = field(default_factory=dict, repr=False)
     corrupt: bool = False
     lent: Lent = NOTHING_LENT          # what a profile's view holds from the root's store
     lender: Path | None = None         # the root's home, for a named profile
 
     @classmethod
-    def parse(cls, document: Mapping[str, Any], *, corrupt: bool = False, lent: Lent = NOTHING_LENT,
+    def parse(cls, document: Mapping[str, object], *, corrupt: bool = False, lent: Lent = NOTHING_LENT,
               lender: Path | None = None) -> AuthSnapshot:
         frozen = _freeze(normalized(dict(document)))
         pool = frozen.get("credential_pool")
@@ -175,7 +175,7 @@ class AuthSnapshot:
         """The login (*row_id* None) or the pool row is the root's, read through the profile."""
         return provider in (self.lent.logins if row_id is None else self.lent.pools)
 
-    def provider_state(self, provider: str) -> Mapping[str, Any] | None:
+    def provider_state(self, provider: str) -> Mapping[str, object] | None:
         providers = self.data.get("providers")
         state = providers.get(provider) if isinstance(providers, Mapping) else None
         return state if isinstance(state, Mapping) else None
@@ -195,17 +195,33 @@ class AuthSnapshot:
 
 
 def normalized(document: dict[str, Any]) -> dict[str, Any]:
-    """The v1 shape of whatever decoded: a pre-v1 `systems` file becomes its `providers` block; a
-    document without one gains it. Other top-level keys stay as they are."""
+    """The v1 shape of whatever decoded, in `main`'s key order (`_load_auth_store`): a store with a
+    `providers` or `credential_pool` section keeps its order (a missing `providers` is appended); a
+    pre-v1 `systems` file becomes `version, providers, active_provider`; anything else starts as
+    `main`'s empty store `{"version": 1, "providers": {}}`. Unknown top-level keys are kept (after
+    those), where `main` would drop them. `version` is not added here: `_write` sets it in place, as
+    `main`'s save does, so a file without one gains it last."""
+    if isinstance(document.get("providers"), dict) or isinstance(document.get("credential_pool"), dict):
+        document.setdefault("providers", {})
+        return document
     systems = document.get("systems")
-    if not isinstance(document.get("providers"), dict) and isinstance(systems, dict):
-        document = {k: v for k, v in document.items() if k != "systems"}
-        document["providers"] = {"nous": systems["nous_portal"]} if "nous_portal" in systems else {}
-        document["active_provider"] = "nous" if document["providers"] else None
-    if not isinstance(document.get("providers"), dict):
-        document["providers"] = {}
-    document.setdefault("version", STORE_VERSION)
-    return document
+    rest = {k: v for k, v in document.items() if k not in ("version", "providers", "systems", "active_provider")}
+    if isinstance(systems, dict):
+        providers = {"nous": systems["nous_portal"]} if "nous_portal" in systems else {}
+        return {"version": STORE_VERSION, "providers": providers, "active_provider": "nous" if providers else None,
+                **rest}
+    return {"version": STORE_VERSION, "providers": {}, **rest}
+
+
+def render(document: Mapping[str, object]) -> str:
+    """The bytes `main`'s `atomic_json_write` gives: two-space indent, UTF-8 as is, no final newline;
+    a lone surrogate (a non-UTF-8 path that was decoded) falls back to ASCII escapes for the file."""
+    text = json.dumps(document, indent=2, ensure_ascii=False)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(document, indent=2, ensure_ascii=True)
+    return text
 
 
 class RowChange(Protocol):
@@ -224,7 +240,7 @@ def pool_rows(document: dict[str, Any], provider: str) -> list[Any]:
     return rows
 
 
-def tidy_pool(document: dict[str, Any], provider: str, before: Mapping[str, Any]) -> None:
+def tidy_pool(document: dict[str, Any], provider: str, before: Mapping[str, object]) -> None:
     """Undo the empty list (and section) `pool_rows` made when nothing was put in it, so reading a
     pool that has no rows never writes the file. *before*: `{"section": bool, "rows": bool}` as found."""
     pool = document.get("credential_pool")
@@ -235,7 +251,7 @@ def tidy_pool(document: dict[str, Any], provider: str, before: Mapping[str, Any]
         del document["credential_pool"]
 
 
-def pool_shape(document: Mapping[str, Any], provider: str) -> dict[str, bool]:
+def pool_shape(document: Mapping[str, object], provider: str) -> dict[str, bool]:
     pool = document.get("credential_pool")
     return {"section": isinstance(pool, dict), "rows": isinstance(pool, dict) and isinstance(pool.get(provider), list)}
 
@@ -349,7 +365,7 @@ class AuthStore:
     def _write(self, document: dict[str, Any], now: float | None) -> None:
         document["version"] = STORE_VERSION
         document["updated_at"] = iso_now(datetime.now(UTC).timestamp() if now is None else now)
-        write_secret(self.path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+        write_secret(self.path, render(document))
 
     def apply(self, provider: str, row_id: str, change: RowChange, *, now: float) -> PoolRow | None:
         """Apply *change* to the row the store holds now. None when the row is gone (removed by

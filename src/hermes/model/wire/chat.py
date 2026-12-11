@@ -88,7 +88,7 @@ def carriers(route: Route) -> frozenset[str]:
     for keys, providers, hosts in CARRIER_ROUTES:
         if route.provider in providers or any(_on_host(host, h) for h in hosts):
             return keys
-    from hermes.model.resolve import _is_local
+    from hermes.model.routing import _is_local
 
     return frozenset({RC, R}) if _is_local(route.endpoint) else frozenset({RC})
 
@@ -124,7 +124,7 @@ def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpReq
         if route.stream_usage and not _native_gemini(route):
             body["stream_options"] = {"include_usage": True}
     headers = [("Content-Type", "application/json"), ("Accept", "text/event-stream" if stream else "application/json"),
-               ("Authorization", f"Bearer {route.api_key.value}"), *route.headers]
+               ("Authorization", f"Bearer {route.api_key.reveal()}"), *route.headers]
     if quirks.session_header and request.session_id:
         headers.append((quirks.session_header, request.session_id))
     timeouts = route.timeouts if request.timeout is None else Timeouts(route.timeouts.connect, request.timeout,

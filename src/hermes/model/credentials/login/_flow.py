@@ -39,6 +39,24 @@ REMOTE_VARS = (
 CONSOLE_BROWSERS = frozenset({"w3m", "lynx", "links", "links2", "elinks", "www-browser", "browsh"})
 
 
+@dataclass(frozen=True, slots=True)
+class Prompt:
+    """What the user must do now, as data: open *url* (and type *user_code* there), let a browser land
+    on the local *callback*, or answer *question* (a pasted code; *secret*: masked). *expires_in*:
+    seconds the code stays good, when the provider says."""
+
+    url: str = ""
+    user_code: str = ""
+    callback: str = ""
+    question: str = ""
+    secret: bool = False
+    expires_in: float | None = None
+
+
+class Cancelled(Exception):
+    """The sign-in was cancelled by the one who started it (`Attempt.cancel`, Ctrl+C)."""
+
+
 class LoginFailed(Exception):
     """A sign-in that ended without credentials (`main`'s `AuthError`): the message, the provider,
     an error code, and whether the user must sign in again."""
@@ -52,6 +70,13 @@ class Unreachable(OSError):
     """The request did not get an answer (refused, no route, timed out, TLS failed)."""
 
 
+def _warn(line: str) -> None:
+    import sys
+
+    sys.stdout.flush()
+    sys.stderr.write(line + "\n")
+
+
 def _open_browser(url: str) -> bool:
     import webbrowser
 
@@ -63,6 +88,7 @@ class Console:
     """The user's terminal and clock as a flow sees them."""
 
     say: Callable[[str], None] = print
+    warn: Callable[[str], None] = _warn
     ask: Callable[[str], str] = input
     secret: Callable[[str], str] = input
     open_url: Callable[[str], bool] = _open_browser
@@ -70,6 +96,8 @@ class Console:
     monotonic: Callable[[], float] = time.monotonic
     now: Callable[[], float] = time.time
     environ: Mapping[str, str] = field(default_factory=dict)
+    show: Callable[[Prompt], None] = lambda prompt: None   # a client that draws its own screen listens here
+    stop: threading.Event | None = None                     # set: every wait ends with `Cancelled`
 
     @property
     def remote(self) -> bool:
@@ -143,7 +171,7 @@ def form(
 
 
 def json_body(
-    url: str, fields: Mapping[str, Any], timeout: float, *, headers: Mapping[str, str] | None = None
+    url: str, fields: Mapping[str, object], timeout: float, *, headers: Mapping[str, str] | None = None
 ) -> TokenRequest:
     sent = {"Content-Type": "application/json", "Accept": "application/json", **(headers or {})}
     return TokenRequest(url, tuple(sent.items()), json.dumps(fields).encode(), timeout)
@@ -257,8 +285,10 @@ def poll_device(console: Console, post: Post, poll: DevicePoll) -> dict[str, Any
 
 
 def device_instructions(
-    console: Console, url: str, user_code: str, *, open_browser: bool, dash: str = "--", swallow: bool = False
+    console: Console, url: str, user_code: str, *, open_browser: bool, dash: str = "--", swallow: bool = False,
+    expires_in: float | None = None,
 ) -> None:
+    console.show(Prompt(url=url, user_code=user_code, expires_in=expires_in))
     console.say("")
     console.say("To continue:")
     console.say(f"  1. Open: {url}")
@@ -326,11 +356,18 @@ class Loopback:
         self.server = Server((host, port), Handler)
         self.port = self.server.server_address[1]
 
-    def wait(self, seconds: float) -> dict[str, str | None] | None:
+    def wait(self, seconds: float, stop: threading.Event | None = None) -> dict[str, str | None] | None:
+        """The redirect's query, or None when *seconds* pass first; `Cancelled` when *stop* is set."""
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
         thread.start()
+        deadline = time.monotonic() + max(5.0, seconds)
         try:
-            return self.result if self.done.wait(max(5.0, seconds)) else None
+            while not self.done.wait(min(0.2, max(0.0, deadline - time.monotonic()))):
+                if stop is not None and stop.is_set():
+                    raise Cancelled()
+                if time.monotonic() >= deadline:
+                    return None
+            return self.result
         finally:
             self.server.shutdown()
             self.server.server_close()

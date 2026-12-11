@@ -11,7 +11,8 @@ from functools import cache
 from typing import Any
 
 from hermes.agent.compaction._policy import texts
-from hermes.agent.memory import FENCE_OPEN, unfenced
+from hermes.agent.memory import unfenced
+from hermes.agent.notices import user_typed
 from hermes.core.redact import Mode, Redactor
 
 Row = Mapping[str, Any]
@@ -32,9 +33,10 @@ def redact(text: str) -> str:
 def as_written(row: Row) -> Row:
     """*row* without the recalled memory fenced onto a user's message (`hermes.agent.memory`)."""
     content = row.get("content")
-    if row.get("role") != "user" or not isinstance(content, str) or FENCE_OPEN not in content:
+    if row.get("role") != "user" or not isinstance(content, str):
         return row
-    return {**row, "content": unfenced(content)}
+    clean = unfenced(content)
+    return row if clean == content.rstrip() else {**row, "content": clean}
 
 
 def text_of(row: Row) -> str:
@@ -52,9 +54,16 @@ def snapshot_section() -> re.Pattern[str]:
     return re.compile(rf"(?ms)^(?:{headings})\s*\n.*?(?=^## |\Z)")
 
 
+def mark(text: str, key: str) -> str:
+    """The frame string *key* as *text* holds it: the envelope's, else `main`'s bracket one (rows
+    stored before the envelope). The envelope's end contains the old end line, so it is looked for first."""
+    frame = texts()["frame"]
+    return frame[key] if frame[key] in text else frame["legacy"][key]
+
+
 def _has_prefix(text: str, paraphrased: bool) -> bool:
     frame = texts()["frame"]
-    if text.startswith((frame["prefix"], frame["legacy_prefix"], *frame["historical_prefixes"])):
+    if text.startswith((frame["prefix"], frame["sentence"], frame["legacy_prefix"], *frame["historical_prefixes"])):
         return True
     marker = frame["marker_prefix"]
     if not (paraphrased and text.startswith(marker)):
@@ -69,7 +78,7 @@ def is_carrier(row: Row) -> bool:
         return True
     text = text_of(row).lstrip()
     paraphrased = row.get("role") == "assistant" and not row.get("tool_calls")
-    delimiter = texts()["frame"]["delimiter"]
+    delimiter = mark(text, "delimiter")
     if delimiter in text:
         return _has_prefix(text.split(delimiter, 1)[1].lstrip(), paraphrased)
     return _has_prefix(text, paraphrased)
@@ -79,12 +88,13 @@ def prior_content(row: Row) -> dict[str, Any] | None:
     """A carrier without its summary: the kept row's own text, or None when it held only the summary."""
     if not is_carrier(row):
         return dict(row)
-    frame, text = texts()["frame"], text_of(row)
-    if frame["delimiter"] in text:
-        prior = text.split(frame["delimiter"], 1)[0].strip()
-        prior = prior[len(frame["prior_header"]):].lstrip() if prior.startswith(frame["prior_header"]) else prior
-    elif frame["end"] in text:
-        prior = text.split(frame["end"], 1)[1].lstrip()
+    text = text_of(row)
+    delimiter, header, end = mark(text, "delimiter"), mark(text, "prior_header"), mark(text, "end")
+    if delimiter in text:
+        prior = text.split(delimiter, 1)[0].strip()
+        prior = prior[len(header):].lstrip() if prior.startswith(header) else prior
+    elif end in text:
+        prior = text.split(end, 1)[1].lstrip()
     else:
         prior = ""
     if not prior:
@@ -98,13 +108,14 @@ def strip_prefix(text: str) -> str:
     """The summary a carrier holds: no prior content, prefix or end marker."""
     frame = texts()["frame"]
     text = text.strip()
-    if frame["delimiter"] in text:
-        text = text.split(frame["delimiter"], 1)[1].strip()
-    for prefix in (frame["prefix"], frame["legacy_prefix"], *frame["historical_prefixes"], frame["marker_prefix"]):
+    if (delimiter := mark(text, "delimiter")) in text:
+        text = text.split(delimiter, 1)[1].strip()
+    for prefix in (frame["prefix"], frame["sentence"], frame["legacy_prefix"], *frame["historical_prefixes"],
+                   frame["marker_prefix"]):
         if text.startswith(prefix):
             text = text[len(prefix):].lstrip()
             break
-    return text[:end].rstrip() if (end := text.find(frame["end"])) >= 0 else text
+    return text[:end].rstrip() if (end := text.find(mark(text, "end"))) >= 0 else text
 
 
 def summary_body(text: str) -> str:
@@ -129,7 +140,7 @@ def is_synthetic_user(row: Row) -> bool:
     if is_carrier(row):
         return True
     text, synthetic = text_of(row).strip(), texts()["synthetic"]
-    return text in synthetic["texts"] or text.startswith(tuple(synthetic["prefixes"]))
+    return text in synthetic["texts"] or text.startswith(tuple(synthetic["prefixes"])) or not user_typed(text)
 
 
 def is_real_user(row: Row) -> bool:
@@ -138,7 +149,7 @@ def is_real_user(row: Row) -> bool:
 
 def quoted_user(row: Row, text: str) -> bool:
     """A real user row whose words (*text*, as typed) are quoted back verbatim (notices and steers are not)."""
-    return is_real_user(row) and bool(text.strip()) and \
+    return is_real_user(row) and bool(text.strip()) and user_typed(text) and \
         not text.lstrip().startswith(tuple(texts()["synthetic"]["quoted_prefixes"]))
 
 

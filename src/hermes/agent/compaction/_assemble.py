@@ -15,12 +15,14 @@ from hermes.agent.compaction._rows import (
     calls_by_id,
     is_carrier,
     is_real_user,
+    mark,
     prior_content,
     text_of,
     visible_role,
 )
 from hermes.agent.compaction._skills import MARKER_PREFIX, marker, view_names, with_rule
 from hermes.agent.compaction._stubs import Archive, has_pointer, is_stub, refs, view_failed, with_pointer
+from hermes.agent.notices import Kind, recognise
 from hermes.core.ids import SessionId
 
 _KEEP_ROUNDS = 6                       # newest tool rounds the tail keeps whole
@@ -135,7 +137,8 @@ def _place(head: list[dict[str, Any]], tail: list[dict[str, Any]], start: int, s
     if forced and role == "user":
         row["content"] = f"{summary}\n\n{frame['end']}\n\n{old}"
     else:
-        row["content"] = f"{frame['prior_header']}\n{old}\n\n{frame['delimiter']}\n\n{summary}\n\n{frame['end']}"
+        inner = summary.removeprefix(f"{frame['open']}\n")   # one envelope around the kept row and the summary
+        row["content"] = f"{frame['prior_header']}\n{old}\n\n{frame['delimiter']}\n\n{inner}\n\n{frame['end']}"
     return _paired([*head, *tail], row)
 
 
@@ -181,7 +184,7 @@ def _in_flight(rows: Sequence[Row]) -> str | None:
 
 def _unframed(text: str) -> str:
     """A request as typed, without the frame an earlier restatement put ahead of it."""
-    marker = texts()["frame"]["in_progress"]
+    marker = mark(text, "in_progress")
     return text.rsplit(marker, 1)[1].removeprefix("\n") if marker in text else text
 
 
@@ -190,18 +193,18 @@ def _is_request(row: Row) -> bool:
 
 
 def _is_steer(text: str) -> bool:
-    return text.lstrip().startswith(texts()["frame"]["steer"])
+    return (hit := recognise(text)) is not None and hit.kind is Kind.STEER
 
 
 def _carried_request(row: Row) -> str | None:
     """The request a user-role summary row carries after its last end marker, without the restating
     frame; None when nothing follows the marker but a steer."""
-    frame = texts()["frame"]
     text = text_of(row)
-    if row.get("role") != "user" or frame["end"] not in text:
+    end = mark(text, "end")
+    if row.get("role") != "user" or end not in text:
         return None
-    after = text.rsplit(frame["end"], 1)[1]
-    if frame["in_progress"] in after:
+    after = text.rsplit(end, 1)[1]
+    if mark(after, "in_progress") in after:
         return _unframed(after)
     return after.removeprefix("\n\n") if after.strip() and not _is_steer(after) else None
 
@@ -214,7 +217,8 @@ def _restate(built: Assembled, task: str | None) -> Assembled:
     frame = texts()["frame"]
     rows, carrier = list(built.rows), built.rows[built.carrier]
     text = text_of(carrier)
-    if task is None or frame["end"] not in text or any(map(_is_request, rows[built.carrier + 1:])) \
+    end_mark = mark(text, "end")
+    if task is None or end_mark not in text or any(map(_is_request, rows[built.carrier + 1:])) \
             or _carried_request(carrier) is not None:
         return built
     last_visible = next((r for r in map(visible_role, reversed(rows)) if r is not None), None)
@@ -232,7 +236,7 @@ def _restate(built: Assembled, task: str | None) -> Assembled:
             last_visible = next((r for r in map(visible_role, reversed(kept)) if r is not None), None)
     restated = f"{frame['in_progress']}\n{task}"
     if last_visible == "user" and visible_role(carrier) == "user":
-        summary, end, steer = text.rpartition(frame["end"])
+        summary, end, steer = text.rpartition(end_mark)
         carrier["content"] = f"{summary}{end}\n\n{restated}{steer}"
     elif last_visible == "user":  # an assistant summary, a steer after it: the request goes ahead of the steer
         at = next(i for i in range(kept.index(carrier) + 1, len(kept)) if kept[i].get("role") == "user")

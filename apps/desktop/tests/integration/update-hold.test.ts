@@ -17,7 +17,7 @@ import {
   readMarker,
   systemProbe,
   UpdateGate,
-} from '../../main/update-hold.ts'
+} from '../../main/updates/hold.ts'
 
 const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
 mkdirSync(TMP, { recursive: true })

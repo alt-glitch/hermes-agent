@@ -48,7 +48,7 @@ def test_a_key_only_goes_where_it_was_entered_for(rows: list[str | None], env_ke
 
     found = credential_for(AuthStore.at(home), PROVIDER, endpoint, environ)
     if found is not None:
-        assert endpoint.origin in entered[found.secret.value], (found.source, target)
+        assert endpoint.origin in entered[found.secret.reveal()], (found.source, target)
 
     binding = Binding.of(catalog().providers[PROVIDER], environ)
     with Pool(AuthStore.at(home), PROVIDER, environ, binding=binding) as view:

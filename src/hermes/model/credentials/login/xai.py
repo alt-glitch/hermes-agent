@@ -85,7 +85,7 @@ def discover(post: Post, timeout: float) -> dict[str, str]:
     return {k: _valid(v, k) for k, v in found.items()}
 
 
-def tokens_block(payload: Mapping[str, Any], access: str, fallback_refresh: str) -> dict[str, Any]:
+def tokens_block(payload: Mapping[str, object], access: str, fallback_refresh: str) -> dict[str, Any]:
     return {
         "access_token": access,
         "refresh_token": str(payload.get("refresh_token") or fallback_refresh).strip(),
@@ -120,6 +120,7 @@ def sign_in(console: Console, post: Post, *, timeout: float, open_browser: bool,
         str(data["user_code"]),
         open_browser=open_browser and not console.remote and console.graphical,
         swallow=True,
+        expires_in=float(data.get("expires_in") or 0) or None,
     )
     console.say(f"Waiting for approval (polling every {max(1, interval)}s)...")
     payload = poll_device(
@@ -175,7 +176,7 @@ def skew_for(access_token: str) -> float:
 
 
 def refresh_requests(
-    spec: RefreshSpec, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: float, post: Post
+    spec: RefreshSpec, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: float, post: Post
 ) -> tuple[TokenRequest, ...]:
     known = home.get("discovery") if isinstance(home.get("discovery"), Mapping) else {}
     endpoint = str(known.get("token_endpoint") or "").strip() if isinstance(known, Mapping) else ""
