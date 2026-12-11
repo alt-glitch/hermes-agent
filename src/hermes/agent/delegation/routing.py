@@ -7,13 +7,12 @@ own route (its endpoint, its key); neither inherits the parent's route, `delegat
 only the model. A child pinned by any of the three never borrows the parent's fallback chain unless
 `delegation.fallback_providers` declares its own; an unpinned child inherits it.
 """
-from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.agent.delegation._texts import text
+from hermes.agent.delegation.texts import text
 from hermes.model import (
     AuthStore,
     Reasoning,

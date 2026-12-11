@@ -2,7 +2,6 @@
 `state.db`, the scripted provider over real HTTP): the session-context block it renders rides with
 every request after the pinned prompt and ahead of the personality (as `main`'s ephemeral system
 prompt does) and is never stored; the chat a new conversation belongs to lands in its `sessions` row."""
-from __future__ import annotations
 
 import json
 import sqlite3

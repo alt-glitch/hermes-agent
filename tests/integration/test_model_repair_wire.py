@@ -7,7 +7,6 @@ pointers per case). Two cases are differential: `contracts/intended/fixtures/pro
 holds what changed between `main`'s refused request and its resend, captured by driving `main`'s turn
 loop at the same stand-in (`_refs/tmp/model-wire/scripts/capture_repair.py`).
 """
-from __future__ import annotations
 
 import json
 import threading

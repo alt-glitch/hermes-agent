@@ -2,7 +2,6 @@
 parent's answer, then `main`'s fork prompt with the question (tools[] and body unchanged); a tool
 call is denied with `main`'s text; nothing is stored. Texts from `main`'s `agent/side_question.py`,
 verified by its run `deleg/fork/run1`."""
-from __future__ import annotations
 
 import json
 import sqlite3

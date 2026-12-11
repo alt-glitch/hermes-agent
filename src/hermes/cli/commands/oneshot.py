@@ -3,8 +3,6 @@
 A thin caller: the flags parsed once into the agent's options, then `hermes.agent`'s one-shot.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import TYPE_CHECKING
 

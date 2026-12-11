@@ -75,7 +75,7 @@ NODES = (
       arguments=SkillsList),
     C(('skills', 'check'),
       help='Check installed hub skills for updates',
-      handler='hermes.cli.commands.skills_check:check',
+      handler='hermes.cli.commands.skills.check:check',
       arguments=SkillsCheck),
     C(('skills', 'update'),
       help='Update installed hub skills',

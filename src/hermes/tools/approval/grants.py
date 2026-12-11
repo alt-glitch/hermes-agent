@@ -3,7 +3,6 @@
 One locked read-patch-write of that one key (`ConfigStore.update`): entries the user added or
 removed by hand since this process read the file stay as they are, and only the new keys are
 added. Main writes the list sorted; so does this, so a user's file reads the same."""
-from __future__ import annotations
 
 import logging
 from collections.abc import Iterable

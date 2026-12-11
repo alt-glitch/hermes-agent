@@ -4,8 +4,6 @@ registry, with their directory gone or an unsafe recorded path. Run through the 
 an invented optional-skills tree (`HERMES_OPTIONAL_SKILLS`); nothing is written.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import subprocess

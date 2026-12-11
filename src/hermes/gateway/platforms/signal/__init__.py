@@ -9,16 +9,15 @@ read: `SIGNAL_GROUP_ALLOWED_USERS` (group ids the bot answers in; unset = none, 
 the gateway's.
 
 In: `GET /api/v1/events?account=<number>`, server-sent events, one envelope per `data:` line
-(`_inbound` decides what is a message); signal-cli sends a keepalive comment about every 15 s, so a
+(`inbound` decides what is a message); signal-cli sends a keepalive comment about every 15 s, so a
 stream silent for two minutes is dropped and opened again. Signal has no acknowledgement: an
 envelope signal-cli streamed is not streamed again. Out: JSON-RPC 2.0 on `POST /api/v1/rpc`:
-`send` (text with style ranges, `_format`; files by local path, the daemon reads them),
+`send` (text with style ranges, `markup`; files by local path, the daemon reads them),
 `sendTyping`, `sendReaction`, `getAttachment`, `listContacts` (a DM to a phone number goes to the
 contact's service id when Signal knows one). A message is at most 8,000 UTF-16 units; sent messages
 cannot be edited here (as on `main`). signal-cli's rate limit (code -5, `RATE_LIMIT_FAILURE`,
 "Retry after N seconds") is a wait; an unregistered recipient or a group the bot left is gone.
 """
-from __future__ import annotations
 
 import asyncio
 import base64
@@ -35,9 +34,9 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.platforms._web import Lost, NotSent, Reply, Web, write
-from hermes.gateway.platforms.signal._format import plain, to_signal
-from hermes.gateway.platforms.signal._inbound import MAX_FILE, Memory, Policy, as_map, translate
+from hermes.gateway.platforms.http_client import Lost, NotSent, Reply, Web, write
+from hermes.gateway.platforms.signal.markup import plain, to_signal
+from hermes.gateway.platforms.signal.inbound import MAX_FILE, Memory, Policy, as_map, translate
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,

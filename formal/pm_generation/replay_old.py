@@ -32,7 +32,6 @@ Patched, and why (all true externals):
   * C, D: "git writes one file" is the target blob written in place by the replay (git's own
     write, file by file, is what the model's GitWritesFile step stands for).
 """
-from __future__ import annotations
 
 import importlib.util
 import io

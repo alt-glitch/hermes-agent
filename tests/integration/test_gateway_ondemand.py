@@ -8,7 +8,6 @@ no service it says how to run one; a gateway already up is left alone. After an 
 gateway is restarted on the new code in the background, including one `main` started (found by
 `main`'s own lock on `gateway.lock`), and a `hermes gateway run` never runs beside `main`'s.
 """
-from __future__ import annotations
 
 import json
 import os

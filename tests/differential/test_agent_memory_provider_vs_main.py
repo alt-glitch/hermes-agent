@@ -6,7 +6,6 @@ plugin in `main` (`$HERMES_HOME/plugins/testmem/`, `memory.provider: testmem`, `
 Compared: every request (the prompt with the provider's block, tools[] with its tool, the recall fenced
 onto the user's message), the printed reply, and the hooks the provider heard with their arguments.
 """
-from __future__ import annotations
 
 import contextlib
 import io

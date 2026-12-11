@@ -12,8 +12,6 @@ Not covered: rows a gateway, the TUI or the desktop make; `messages` rows (the R
 what the model received); compression continuations.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import shutil

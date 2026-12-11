@@ -6,8 +6,6 @@ so on one line with its own exit code while its help page still renders; the ent
 container mode replaces the process with the same argv run in the container.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import stat

@@ -5,7 +5,6 @@ reads its own columns (who ended it and why, its cost split, its flags), so thes
 return that row. A client may also reserve an empty row before its first turn (`reserve`): the agent fills
 the row's prompt and tools when that turn stores its first message (`sessions.insert_session`).
 """
-from __future__ import annotations
 
 import base64
 import binascii

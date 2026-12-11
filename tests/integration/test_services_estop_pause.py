@@ -2,8 +2,6 @@
 a profile sees its own sentinel and the root's; resume lifts both; any file there pauses (fail safe).
 """
 
-from __future__ import annotations
-
 import json
 import logging
 import subprocess

@@ -1,8 +1,6 @@
 """`hermes logs` as a process over a real log file: each filter keeps a record's continuation lines
 with it, and every refusal is `main`'s message (outputs captured from `main` on the same file)."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys

@@ -4,11 +4,11 @@ A thin translation over the wire's own verbs, in process: a prompt is a `turn.se
 session stream is followed and re-spoken as `session/update` notifications. JSON-RPC is spoken
 with the standard library.
 
-`_serve` (one editor connection), `_peer` (JSON-RPC both ways over a byte stream), `_agent` (the
-ACP verbs), `_turn` (one prompt: events to updates, cancel), `_ask` (approvals and clarifying
-questions as permission cards and forms), `_session` (list rows, pickers, provenance, history
-replay), `_tools` (tool-call kinds, titles and cards), `_content` (prompt blocks to text).
+`connection` (one editor connection), `jsonrpc` (JSON-RPC both ways over a byte stream), `verbs` (the
+ACP verbs), `turn` (one prompt: events to updates, cancel), `questions` (approvals and clarifying
+questions as permission cards and forms), `sessions` (list rows, pickers, provenance, history
+replay), `tool_calls` (tool-call kinds, titles and cards), `prompts` (prompt blocks to text).
 """
-from hermes.rpc.acp._serve import serve
+from hermes.rpc.acp.connection import serve
 
 __all__ = ["serve"]

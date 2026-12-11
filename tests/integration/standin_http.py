@@ -6,7 +6,6 @@ Vendors are told apart by the first path segment: a client pointed at the stand-
 recorded request still names the host it was meant for. `rebase(origins)` is that mapping, for
 `hermes.tools.web.Endpoints` and for the rewrite `main`'s side applies in the differential tests.
 """
-from __future__ import annotations
 
 import json
 import threading

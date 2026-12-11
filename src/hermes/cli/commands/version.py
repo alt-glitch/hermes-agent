@@ -2,8 +2,6 @@
 versions, then one update-status line. Every fact comes from the install stamp
 (`hermes.cli.install`): no git process runs while the stamp is current."""
 
-from __future__ import annotations
-
 import os
 import re
 import sys

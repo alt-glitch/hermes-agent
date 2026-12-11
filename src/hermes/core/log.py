@@ -13,8 +13,6 @@
 - `log_files()` names the files and their rotation; `FORMAT` is the line `hermes logs` parses.
 """
 
-from __future__ import annotations
-
 import atexit
 import contextlib
 import io

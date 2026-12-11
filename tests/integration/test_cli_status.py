@@ -2,8 +2,6 @@
 record (the process that published it, by pid and start time), and asking changes nothing in the
 home while the gateway runs or after it stops."""
 
-from __future__ import annotations
-
 import os
 import signal
 import subprocess

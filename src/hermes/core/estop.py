@@ -7,8 +7,6 @@ from the root.
 cannot be checked counts as paused too (fail safe: `touch ~/.hermes/ESTOP` stops new work).
 """
 
-from __future__ import annotations
-
 import contextlib
 import datetime
 import json

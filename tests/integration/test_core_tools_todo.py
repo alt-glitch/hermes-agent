@@ -1,6 +1,5 @@
 """The `todo_list` tool through a real `ToolContext`: one list per conversation, revisions that
 move only on a change, refused writes that leave the list alone, and the post-compaction row."""
-from __future__ import annotations
 
 import json
 import os
@@ -9,8 +8,8 @@ from typing import Any
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.tools.todo.handler import INJECTION_HEADER, board, todo_list
-from hermes.tools.types import ConversationState, ToolContext
+from hermes.tools.knowledge.todo.handler import INJECTION_HEADER, board, todo_list
+from hermes.tools.registry.types import ConversationState, ToolContext
 
 
 def _ctx(home: Path) -> ToolContext:

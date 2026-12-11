@@ -16,7 +16,6 @@ canonical id is the `From:` mailbox, which the sender writes, so two things must
 Broken variants shown to fail (evidence in `_refs/tmp/platforms/broken/email-gd14.txt`): folding
 with `str.lower`, and trusting any `Authentication-Results` header that passes.
 """
-from __future__ import annotations
 
 import email
 from email.utils import getaddresses
@@ -24,7 +23,7 @@ from email.utils import getaddresses
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from hermes.gateway.platforms.email import _sender
+from hermes.gateway.platforms.email import sender as _sender
 
 KELVIN = "\N{KELVIN SIGN}"
 _ATOM = st.text(alphabet="abcxyzKk.-_+0123456789" + KELVIN, min_size=1, max_size=8)

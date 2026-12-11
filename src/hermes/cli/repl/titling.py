@@ -7,8 +7,6 @@ does (polled at most every 1.5 s on a repaint); a title this process stores call
 conversation's id, so the chrome shows it on its next repaint instead of after the poll interval.
 """
 
-from __future__ import annotations
-
 import logging
 import threading
 from collections.abc import Callable

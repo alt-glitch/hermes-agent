@@ -29,7 +29,7 @@ def main(ctx: Context) -> int:
 
 
 def list_toolsets(ctx: Context[ToolsList]) -> int:
-    from hermes.cli.commands._config_read import load
+    from hermes.cli.commands.config.read import load
     from hermes.tools.toolsets import Facts, list_text, platform_error
 
     p = load(ctx)
@@ -57,7 +57,7 @@ def _change(ctx: Context[ToolsEnable] | Context[ToolsDisable], *, enable: bool) 
     """`hermes tools enable|disable NAME... [--platform P]`: one locked write of the keys `main` writes
     (`hermes.tools.toolsets.change`); names it refuses are said first, then what it did. Exit 0 as `main`
     (`tools_disable_enable_command` returns None), also after refusing an unknown platform."""
-    from hermes.cli.commands._config_read import load
+    from hermes.cli.commands.config.read import load
     from hermes.core.config.store import ConfigStore
     from hermes.tools.toolsets import Facts, change, platform_error
 

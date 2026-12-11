@@ -25,7 +25,6 @@ The `@example` is the reproduced counterexample on `main` (formal/oauth_refresh/
 on the real old code"): A's chat path POSTs rt-0, the endpoint rotates, A dies before saving; B then
 refreshed with the rt-0 still on disk and got `refresh_token_reused`.
 """
-from __future__ import annotations
 
 import base64
 import json

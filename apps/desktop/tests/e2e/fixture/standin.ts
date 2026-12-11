@@ -31,7 +31,7 @@ if (args[0] === 'serve') {
     fetch(request, srv) {
       last = Date.now()
       const url = new URL(request.url)
-      // rpc's handshake (src/hermes/rpc/_ws.py): subprotocols `hermes.wire.v1` and
+      // rpc's handshake (src/hermes/rpc/transport/websocket.py): subprotocols `hermes.wire.v1` and
       // `hermes.token.<token>`, any path; the server picks `hermes.wire.v1`.
       const offered = new Set(
         (request.headers.get('sec-websocket-protocol') ?? '').split(',').map(p => p.trim()),

@@ -12,8 +12,6 @@ proxy), so a status that needs GitHub is unknown on both sides. Skipped when the
 is absent.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

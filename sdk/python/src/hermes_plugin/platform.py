@@ -20,7 +20,6 @@ Rules an adapter keeps:
 Where things are: `ChatRef` names a place a message lives (platform, chat, thread). `Sender` names who wrote
 it. `ReplyTarget` is where every write caused by one inbound goes, fixed at admission (GD-15).
 """
-from __future__ import annotations
 
 import enum
 import math
@@ -29,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from hermes_plugin._context import Plugin
+    from hermes_plugin._internal.context import Plugin
 
 
 def _utf16_len(text: str) -> int:

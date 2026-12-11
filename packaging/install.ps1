@@ -90,7 +90,7 @@ function Get-Target {
     }
 }
 
-# The data root above a profile home, and pm's tool store (src/pm/_layout.py).
+# The data root above a profile home, and pm's tool store (src/pm/layout.py).
 function Get-DataRoot {
     $parent = [IO.Path]::GetDirectoryName($HermesHome)
     if ([IO.Path]::GetFileName($parent) -eq 'profiles') { return [IO.Path]::GetDirectoryName($parent) }

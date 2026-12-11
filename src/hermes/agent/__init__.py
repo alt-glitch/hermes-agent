@@ -11,8 +11,8 @@
 - `oneshot`: `run_oneshot`, the `hermes -z` driver; `local_chat`, the identity of a chat at this terminal.
 - `checkpoints/`: filesystem snapshots for `/rollback` (`Session.checkpoints`, `.rollback`) and
   `hermes checkpoints` (its `status`, `prune`, `clear`); the session-facing types are re-exported.
-- `_turn`: the turn loop as an explicit state machine. `_open`: what opening reads and pins.
-  `_compacting`: compaction wired to a session (automatic before a request, `Session.compact`).
+- `turn`: the turn loop as an explicit state machine. `setup`: what opening reads and pins.
+  `compacting`: compaction wired to a session (automatic before a request, `Session.compact`).
 
 The question and reply types are `hermes.tools`' (tools ask; they sit below the agent), re-exported.
 """
@@ -182,4 +182,23 @@ __all__ = [
     "render",
     "run_oneshot",
     "user_typed",
+]
+
+# The submodules other packages may import (scripts/lint/boundaries.py checks it).
+__all__ += [
+    "checkpoints",
+    "compaction",
+    "context_usage",
+    "delegation",
+    "events",
+    "failures",
+    "memory",
+    "notices",
+    "oneshot",
+    "prompt",
+    "questions",
+    "review",
+    "session",
+    "titles",
+    "transcript",
 ]

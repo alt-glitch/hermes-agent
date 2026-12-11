@@ -3,7 +3,6 @@ reads (and which source wins), whether the terminal is offered, the refusal the 
 through local stand-ins, the requests and command lines they send. Managed Modal talks to a local
 HTTP stand-in of the tool gateway that runs each command with bash; the `apptainer` on PATH is a
 stand-in script that records its arguments and runs `exec`'s command with bash."""
-from __future__ import annotations
 
 import json
 import os
@@ -21,7 +20,7 @@ from hermes.core.home import Home
 from hermes.tools.exec import isolated, policy, unavailable
 from hermes.tools.exec.terminal import terminal
 from hermes.tools.specs.terminal import terminal_available
-from hermes.tools.types import ConversationState, NoProvisioner, SurfaceContext, ToolContext
+from hermes.tools.registry.types import ConversationState, NoProvisioner, SurfaceContext, ToolContext
 
 pytestmark = pytest.mark.platforms("linux")
 

@@ -3,8 +3,6 @@ changes `memory.provider` and no other byte of config.yaml; `reset` erases only 
 `setup` names provider plugins this build cannot load and changes nothing.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from pathlib import Path

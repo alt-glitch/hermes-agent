@@ -3,8 +3,6 @@
 `names(value, environ, homes)`: every environment variable and every `auth.json` (and Nous shared
 store) path whose value equals *value*. Only names leave the probe."""
 
-from __future__ import annotations
-
 import json
 import os
 from pathlib import Path

@@ -2,8 +2,6 @@
 a local stand-in for a provider's models endpoint, the summary and exit code those answers make,
 and a home and user directory left exactly as they were."""
 
-from __future__ import annotations
-
 import http.server
 import os
 import re

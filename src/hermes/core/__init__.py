@@ -30,3 +30,27 @@ reads no environment and starts no thread.
 Import the module you need (`from hermes.core import home`); this package imports nothing.
 The table of each module's public API is `src/hermes/core/README.md`.
 """
+
+__all__ = [
+    "clock",
+    "config",
+    "endpoint",
+    "environ",
+    "estop",
+    "fs",
+    "home",
+    "i18n",
+    "ids",
+    "json",
+    "layout",
+    "log",
+    "paths",
+    "platform",
+    "proc",
+    "redact",
+    "scalars",
+    "scope",
+    "secret",
+    "text",
+    "units",
+]

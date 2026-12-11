@@ -1,5 +1,5 @@
 /**
- * A model of one session on the server, written from `src/hermes/rpc/_live.py` and `_streams.py`:
+ * A model of one session on the server, written from `src/hermes/rpc/live/sessions.py` and `_streams.py`:
  * the frames it emits for a generated conversation, its live state after each frame (what a
  * `reset` would carry), its stored log (what `sessions.messages` would answer), and the thread a
  * client that saw every frame should draw. Nothing here calls the transcript store.
@@ -161,7 +161,7 @@ const usage = {
 }
 
 /**
- * The live state after `event`: `hermes.rpc._streams.project`, written again, with one change:
+ * The live state after `event`: `hermes.rpc.live.streams.project`, written again, with one change:
  * `turn.started` stores the user's message, so it moves `last_message` ("the newest stored
  * message", as `LiveState` documents it). The server's `project` does not, which leaves a reset
  * taken before a turn's first reply is stored naming the previous message as the newest.

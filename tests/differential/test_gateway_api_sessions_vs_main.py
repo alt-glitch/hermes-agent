@@ -10,7 +10,6 @@ its parent" is still checked). `main`'s answers are kept under `CAPTURES` for re
 Skipped unless `HERMES_MAIN` names `main`'s checkout. Differences that are intended are folded out of both sides
 before the comparison (`fold`), each with the `contracts/intended/REASONS.md` row that explains it.
 """
-from __future__ import annotations
 
 import http.client
 import json

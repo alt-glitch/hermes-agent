@@ -3,8 +3,6 @@ spelling a user or a chat app sends (`/Name`, `name`, `set_home` for `set-home`)
 resolves to no command and answers what replaced it; a unique prefix expands the way completion
 does; and a command with no handler in this build says so instead of doing something else."""
 
-from __future__ import annotations
-
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace

@@ -1,7 +1,6 @@
 """Filesystem checkpoints on real git and real files: a `Session` whose scripted model writes with
 `write_file`, `patch` and `terminal` snapshots its directory, lists, diffs and rolls back; a
 restore keeps the user's hand edits; the store bounds itself; `hermes checkpoints` maintenance."""
-from __future__ import annotations
 
 import json
 import os

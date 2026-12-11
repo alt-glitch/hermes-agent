@@ -1,5 +1,4 @@
 """Typed rows of `state.db`. Built once where the data enters; the store writes them as they are."""
-from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field

@@ -13,7 +13,6 @@ Counterexample (desktop-ui plan, "Gaps found against the real wire"): a reset be
 and the first stored reply named the previous message, so the turn's prompt went missing; and after a
 restart `last_message` was null for a session with rows (the `@example`-style schedule below).
 """
-from __future__ import annotations
 
 import json
 import queue
@@ -29,9 +28,9 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
 from hermes.rpc import methods as m
-from hermes.rpc._app import newest_message
-from hermes.rpc._live import Ended, Host, Job, Live
-from hermes.rpc._streams import Streams
+from hermes.rpc.assembly import newest_message
+from hermes.rpc.live.sessions import Ended, Host, Job, Live
+from hermes.rpc.live.streams import Streams
 from hermes.rpc.handlers import sessions as session_handlers
 from hermes.rpc.server import Call, Connection
 from hermes.rpc.types import Epoch, Message, MessageId, RequestId, SessionId, TextPart, ToolCallId

@@ -4,7 +4,6 @@ then 400 "Invalid reply token"), `POST /v2/bot/message/push`, `POST /v2/bot/chat
 and the data host's `GET /v2/bot/message/<id>/content`. `deliver` posts signed webhook events to
 the adapter as LINE does (`X-Line-Signature`: base64 HMAC-SHA256 of the body with the channel secret).
 """
-from __future__ import annotations
 
 import base64
 import hashlib

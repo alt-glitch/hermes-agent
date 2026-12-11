@@ -6,7 +6,6 @@ asks for something this build cannot do yet (said on stderr before anything runs
 gateway is started: nothing a one-shot prints depends on one. `--usage-file` gets `main`'s JSON usage
 report, written whatever the outcome.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -37,7 +36,7 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
     try:
         session = Session.open(home, environ=environ, cwd=cwd, options=options, session_id=session_id)
     except RouteError as error:
-        message = str(error)  # names an unloaded previous-API plugin the provider comes from (`_open`)
+        message = str(error)  # names an unloaded previous-API plugin the provider comes from (`setup`)
         sys.stderr.write(f"hermes: {message}\n")
         _write_usage(options.usage_file, {"failed": True, "failure": message})
         return 1

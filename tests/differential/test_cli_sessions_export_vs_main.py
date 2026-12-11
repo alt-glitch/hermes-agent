@@ -16,8 +16,6 @@ and removed, then main runs with the same paths. stdout, stderr, exit code and t
 must be identical, and neither tree may change `state.db`.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import random

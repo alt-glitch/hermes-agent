@@ -3,8 +3,6 @@ conversation and refuses a title another one holds, `/resume` numbers the recent
 newest started first (not the current one, never a one-shot), resolves a number, an id or a title, and
 says how many messages it brings back; `/history` before the first message offers the same list."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any

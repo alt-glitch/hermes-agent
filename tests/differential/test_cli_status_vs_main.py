@@ -8,8 +8,6 @@ stdout and the exit code must be identical. A form this build does not have yet 
 case is skipped with its reason.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import shutil

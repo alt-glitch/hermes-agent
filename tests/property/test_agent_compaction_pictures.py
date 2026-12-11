@@ -12,7 +12,6 @@ results (a tool result carrying a picture), compacted through `compaction.compac
 small pictures and once with the same pictures 400 times larger; real files, the real archive, the
 summarizer a stand-in.
 """
-from __future__ import annotations
 
 import json
 import re

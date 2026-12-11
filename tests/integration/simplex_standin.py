@@ -9,7 +9,6 @@ answers with the sent items (`directSnd`/`groupSnd`), `/freceive <id>` writes th
 files folder and then emits `rcvFileComplete` with its path relative to that folder, `/accept <id>`
 is recorded.
 """
-from __future__ import annotations
 
 import itertools
 import json

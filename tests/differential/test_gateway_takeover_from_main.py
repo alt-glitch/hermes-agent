@@ -5,7 +5,6 @@
 
 Runs `main`'s real gateway (skipped unless `HERMES_BASELINE` is set).
 """
-from __future__ import annotations
 
 import contextlib
 import json

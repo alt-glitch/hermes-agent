@@ -13,7 +13,6 @@ Broken variant shown failing (`_refs/tmp/notices/broken/nt6-steer-on-stored-row.
 onto the newest tool result (`main`'s placement before 0f45509daf) instead of its own row: the stored row
 never had it, so the request after a resume differs from the one before.
 """
-from __future__ import annotations
 
 import itertools
 import json

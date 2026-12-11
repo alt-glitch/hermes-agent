@@ -6,8 +6,6 @@ printed here) -> the path's handler, imported only now. A path with no handler i
 build does not have yet: one line on stderr and exit `NOT_BUILT`; its help page still renders from the table.
 """
 
-from __future__ import annotations
-
 import os
 import sys
 
@@ -84,7 +82,7 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
 def _plugin_command(invocation: Invocation, home: Home, environ: Mapping[str, str]) -> int | None:
     """`hermes <word>` where *word* is no built-in command: an enabled plugin's `[[cli]]` command, else None
     (argparse then reports the unknown word as before)."""
-    from hermes.plugins._bind_cli import route
+    from hermes.plugins.bindings.cli import route
 
     assert invocation.command_word is not None
     words = list(invocation.rest)
