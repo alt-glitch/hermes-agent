@@ -1,28 +1,39 @@
 """One connection to one MCP server, driven by its own supervisor thread.
 
-The supervisor is the only code that opens a transport, so a connection makes at most one connect
-attempt at a time by construction. Every state change goes through `Lifecycle.fire`. Callers never
-connect; they `ensure()` (which wakes the supervisor and waits a bounded time) and then `request()`.
-A request in flight when the transport dies fails with `Closed(in_flight=True)` and is not re-sent
-here: `_calls` decides, from what the tool is known to do, whether a retry is safe.
+The supervisor is the only code that opens a session (`client.connect`), so a connection makes at most
+one connect attempt at a time by construction. Every state change goes through `Lifecycle.fire`.
+Callers never connect; they `ensure()` (which wakes the supervisor and waits a bounded time) and then
+`request()`. A request in flight when the transport dies fails with `Closed(in_flight=True)` and is not
+re-sent here: `_calls` decides, from what the tool is known to do, whether a retry is safe.
 """
-from __future__ import annotations
 
 import errno
 import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.model import Cancel
 from hermes.tools.mcp._lifecycle import Event, Lifecycle, Park, State
-from hermes.tools.mcp._rpc import Closed, HttpRefused, RpcError, Session, Transport
-from hermes.tools.mcp._transports import PROTOCOL, HttpOptions, LegacySse, Stdio, StreamableHttp
-from hermes.tools.mcp.config import ServerConfig, section
+from hermes.tools.mcp.client import (
+    Closed,
+    Discovered,
+    Live,
+    MissingCommand,
+    Opener,
+    Plan,
+    Refused,
+    RpcError,
+    connect,
+    falls_back_to_sse,
+    missing,
+)
+from hermes.tools.mcp.config import ServerConfig
 from hermes.tools.mcp.config import Transport as Kind
+from hermes.tools.mcp.runtime import Runtime
 
 if TYPE_CHECKING:
     from hermes.tools.types import ToolContext
@@ -30,61 +41,43 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_PAGES = 50
-_MIN_READ_TIMEOUT = 300.0
-_FALLBACK_TO_SSE = frozenset({400, 405, 406, 411})
+
+__all__ = ["Connection", "Discovered", "Hooks", "MissingCommand", "describe"]
 
 
-class MissingCommand(OSError):
-    """The stdio command is not on the child's PATH."""
+def _declined(_conn: "Connection", _params: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {"action": "decline"}
 
 
-@dataclass(frozen=True, slots=True)
-class Discovered:
-    """What one successful connect learned."""
-
-    tools: tuple[Mapping[str, Any], ...]
-    capabilities: Mapping[str, Any]
-    instructions: str = ""
-    server_info: Mapping[str, Any] = field(default_factory=dict)
+def _refused(_conn: "Connection", _params: Mapping[str, Any]) -> Mapping[str, Any]:
+    raise RpcError(-1, "Sampling is not available in this session")
 
 
 @dataclass(frozen=True, slots=True)
 class Hooks:
     """What a connection asks of its owner."""
 
-    server_request: Callable[[Connection, str, Mapping[str, Any]], Any]
-    changed: Callable[[Connection], None] = lambda _c: None          # the tool list changed
-    connected: Callable[[Connection], None] = lambda _c: None        # a session went live
-    bearer: Callable[[ServerConfig], str | None] = lambda _s: None
-    refresh: Callable[[ServerConfig], bool] = lambda _s: False      # a 401: try fresh credentials once
-
-
-def _version() -> str:
-    from importlib.metadata import PackageNotFoundError, version
-
-    try:
-        return version("hermes-agent")
-    except PackageNotFoundError:
-        return "0"
-
-
-Transports = Callable[[ServerConfig], Transport]
-"""Opens the transport for one connect attempt; None uses the configured one (stdio, HTTP, SSE)."""
+    elicit: Callable[["Connection", Mapping[str, Any]], Mapping[str, Any]] = _declined
+    sample: Callable[["Connection", Mapping[str, Any]], Mapping[str, Any]] = _refused
+    changed: Callable[["Connection"], None] = lambda _c: None        # the tool list changed
+    connected: Callable[["Connection"], None] = lambda _c: None      # a session went live
+    auth: Callable[[ServerConfig], Any] = lambda _s: None             # the OAuth provider of an attempt
 
 
 class Connection:
     def __init__(self, config: ServerConfig, *, environ: Mapping[str, str], cwd: str, stderr_log: Path | None,
-                 hooks: Hooks, sampling: bool = False, transports: Transports | None = None) -> None:
+                 hooks: Hooks, sampling: bool = False, transports: Opener | None = None,
+                 runtime: Runtime | None = None) -> None:
         self.config, self.environ, self.cwd, self.stderr_log = config, environ, cwd, stderr_log
         self.hooks, self.sampling, self._transports = hooks, sampling, transports
+        self._runtime, self._own_runtime = runtime or Runtime(f"mcp-{config.name}"), runtime is None
         self.life = Lifecycle()
         self.error = ""                      # why the last attempt failed, for status and refusals
         self.discovered: Discovered | None = None
         self.generation = 0                  # bumped whenever the tool list changes
         self.callers: list[ToolContext] = []
         self._cond = threading.Condition()
-        self._session: Session | None = None
-        self._transport: Transport | None = None
+        self._session: Live | None = None
         self._sse = config.transport is Kind.SSE
         self._woken = False
         self._in_flight = 0
@@ -148,8 +141,9 @@ class Connection:
             self._in_flight += 1
             if caller is not None:
                 self.callers.append(caller)
+        progress = None if caller is None else (lambda text: caller.progress(f"{self.name}: {text}"))
         try:
-            return session.request(method, params, timeout=timeout, cancel=cancel)
+            return session.request(method, params, timeout=timeout, cancel=cancel, progress=progress)
         finally:
             with self._cond:
                 self._in_flight -= 1
@@ -160,13 +154,14 @@ class Connection:
 
     def close(self) -> None:
         with self._cond:
-            if self.life.state is State.CLOSED:
-                return
-            self.life.fire(Event.CLOSE)
+            if self.life.state is not State.CLOSED:
+                self.life.fire(Event.CLOSE)
             session, self._session = self._session, None
             self._cond.notify_all()
         if session is not None:
             session.close()
+        if self._own_runtime:
+            self._runtime.close()
 
     def reconnect(self) -> None:
         """Drop the live session (a stale HTTP session, fresh credentials); the supervisor rebuilds it."""
@@ -267,7 +262,7 @@ class Connection:
             logger.info("MCP server '%s': keepalive failed (%s); reconnecting", self.name, exc)
             self.reconnect()
 
-    def _on_closed(self, session: Session, error: BaseException) -> None:
+    def _on_closed(self, session: Live, error: BaseException) -> None:
         with self._cond:
             if self._session is not session or self.life.state is not State.LIVE:
                 return
@@ -281,7 +276,7 @@ class Connection:
 
     def _attempt(self) -> None:
         try:
-            session, discovered = self._connect()
+            session = self._connect()
         except Exception as exc:
             self._failed(exc)
             return
@@ -289,7 +284,7 @@ class Connection:
             if self.life.state is not State.CONNECTING:  # closed while connecting
                 threading.Thread(target=session.close, daemon=True).start()
                 return
-            self._session, self.discovered = session, discovered
+            self._session, self.discovered = session, session.discovered
             self.life.fire(Event.CONNECTED)
             self.error, self.generation = "", self.generation + 1
             self._live_since = self._last_used = time.monotonic()
@@ -301,7 +296,7 @@ class Connection:
 
     def _failed(self, exc: BaseException) -> None:
         detail = describe(exc)
-        auth = isinstance(exc, HttpRefused) and exc.status in (401, 403)
+        auth = isinstance(exc, Refused) and exc.status in (401, 403)
         permanent = isinstance(exc, (MissingCommand, ValueError)) or (
             isinstance(exc, OSError) and getattr(exc, "errno", None) == errno.ENOENT)
         with self._cond:
@@ -317,86 +312,48 @@ class Connection:
 
     # --- one attempt ----------------------------------------------------------------------------
 
-    def _connect(self) -> tuple[Session, Discovered]:
+    def _connect(self) -> Live:
         cfg = self.config
         if cfg.unresolved:
             refs = ", ".join(f"${{{r}}}" for r in cfg.unresolved)
             raise ValueError(f"MCP server '{self.name}': {refs} in url/headers is not set in this profile's "
                              ".env or secret source")
         try:
-            return self._handshake(self._transport_for(cfg))
-        except HttpRefused as exc:
-            if exc.status in (401, 403) and cfg.oauth and self.hooks.refresh(cfg):
-                return self._handshake(self._transport_for(cfg))
-            if cfg.transport is Kind.HTTP and not self._sse and exc.status in _FALLBACK_TO_SSE \
-                    and not self.life.ever_live:
+            return self._handshake(self._plan(cfg))
+        except Refused as exc:
+            if cfg.transport is Kind.HTTP and not self._sse and falls_back_to_sse(exc) and not self.life.ever_live:
                 logger.info("MCP server '%s': Streamable HTTP refused (%s); trying the SSE transport", self.name, exc)
                 self._sse = True
-                return self._handshake(self._transport_for(cfg))
+                return self._handshake(self._plan(cfg))
             raise
 
-    def _transport_for(self, cfg: ServerConfig) -> Transport:
+    def _plan(self, cfg: ServerConfig) -> Plan:
+        elicit = (lambda params: self.hooks.elicit(self, params)) if cfg.elicitation else None
+        sample = (lambda params: self.hooks.sample(self, params)) if self.sampling and cfg.sampling.enabled else None
+        common: dict[str, Any] = {"elicit": elicit, "sample": sample, "stderr_log": self.stderr_log,
+                                  "changed": self._list_changed, "ended": self._on_closed}
+        if cfg.transport is not Kind.STDIO:
+            return Plan(cfg, sse=self._sse, auth=self.hooks.auth(cfg), **common)
+        from hermes.tools.mcp._env import stdio_env
+
+        env = stdio_env(self.environ, cfg.env)
+        cwd = cfg.cwd or self.cwd
         if self._transports is not None:
-            return self._transports(cfg)
-        if cfg.transport is Kind.STDIO:
-            from hermes.core.platform import Search, which
-            from hermes.tools.mcp._env import stdio_env
+            return Plan(cfg, env=env, cwd=cwd, **common)
+        from hermes.core.platform import Search, which
 
-            env = stdio_env(self.environ, cfg.env)
-            command = cfg.command or ""
-            cwd = cfg.cwd or self.cwd
-            resolved = which(command, Search.for_child(env), cwd=cwd)
-            if resolved is None:
-                raise MissingCommand(errno.ENOENT, f"missing executable '{command}' (not found on PATH)")
-            return Stdio([resolved, *cfg.args], cwd=cwd, env=env, stderr_log=self.stderr_log, label=self.name)
-        options = HttpOptions(url=cfg.url or "", headers=cfg.headers, connect_timeout=min(cfg.connect_timeout, 60.0),
-                              read_timeout=max(_MIN_READ_TIMEOUT, cfg.timeout), ssl_verify=cfg.ssl_verify,
-                              client_cert=cfg.client_cert, bearer=lambda: self.hooks.bearer(cfg))
-        return LegacySse(options) if self._sse else StreamableHttp(options)
+        command = cfg.command or ""
+        resolved = which(command, Search.for_child(env), cwd=cwd)
+        if resolved is None:
+            raise missing(command)
+        return Plan(cfg, argv=(resolved, *cfg.args), env=env, cwd=cwd, **common)
 
-    def _handshake(self, transport: Transport) -> tuple[Session, Discovered]:
-        holder: list[Session] = []
+    def _handshake(self, plan: Plan) -> Live:
+        wait = max(1.0, self.config.connect_timeout) * 2
+        return connect(plan, self._runtime, self._transports, wait=wait)
 
-        def closed(error: BaseException) -> None:
-            if holder:
-                self._on_closed(holder[0], error)
-
-        session = Session(transport, on_request=lambda m, p: self.hooks.server_request(self, m, p),
-                          on_notify=self._notified, on_closed=closed)
-        holder.append(session)
-        timeout = self.config.connect_timeout
-        try:
-            session.start()
-            capabilities: dict[str, Any] = {}
-            if self.config.elicitation:
-                capabilities["elicitation"] = {}
-            if self.sampling and self.config.sampling.enabled:
-                capabilities["sampling"] = {}
-            result = session.request("initialize", {
-                "protocolVersion": PROTOCOL, "capabilities": capabilities,
-                "clientInfo": {"name": "hermes-agent", "version": _version()}}, timeout=timeout) or {}
-            if isinstance(transport, StreamableHttp):
-                transport.protocol = str(result.get("protocolVersion") or PROTOCOL)
-            session.notify("notifications/initialized")
-            caps = section(result, "capabilities")
-            tools = self._list(session, "tools/list", "tools", timeout) if "tools" in caps or not caps else []
-        except BaseException:
-            session.close()
-            raise
-        return session, Discovered(tuple(tools), caps, str(result.get("instructions") or ""),
-                                   section(result, "serverInfo"))
-
-    def _list(self, session: Session, method: str, key: str, timeout: float) -> list[Mapping[str, Any]]:
-        items: list[Mapping[str, Any]] = []
-        cursor: str | None = None
-        for _ in range(MAX_PAGES):
-            page = session.request(method, {"cursor": cursor} if cursor else None, timeout=timeout) or {}
-            items += [t for t in page.get(key) or () if isinstance(t, Mapping) and t.get("name" if key != "resources"
-                                                                                            else "uri")]
-            cursor = page.get("nextCursor")
-            if not cursor:
-                break
-        return items
+    def _list_changed(self) -> None:
+        threading.Thread(target=self._relist, daemon=True, name=f"mcp-relist-{self.name}").start()
 
     def list_all(self, method: str, key: str, *, timeout: float, caller: ToolContext | None = None,
                  cancel: Cancel | None = None) -> list[Mapping[str, Any]]:
@@ -406,19 +363,11 @@ class Connection:
             page = self.request(method, {"cursor": cursor} if cursor else None, timeout=timeout, cancel=cancel,
                                 caller=caller) or {}
             items += [t for t in page.get(key) or () if isinstance(t, Mapping)]
-            cursor = page.get("nextCursor")
-            if not cursor:
+            following = page.get("nextCursor")
+            if not following or following == cursor:
                 break
+            cursor = following
         return items
-
-    def _notified(self, method: str, params: Mapping[str, Any]) -> None:
-        if method == "notifications/tools/list_changed":
-            threading.Thread(target=self._relist, daemon=True, name=f"mcp-relist-{self.name}").start()
-        elif method == "notifications/message":
-            logger.info("MCP server '%s' says: %.500s", self.name, params.get("data"))
-        elif method == "notifications/progress" and self.callers:
-            message = params.get("message") or f"{params.get('progress')}/{params.get('total') or '?'}"
-            self.callers[-1].progress(f"{self.name}: {message}")
 
     def _relist(self) -> None:
         try:
@@ -440,4 +389,4 @@ def describe(exc: BaseException) -> str:
     if isinstance(exc, MissingCommand):
         return str(exc.strerror)
     text = str(exc).strip() or type(exc).__name__
-    return text if isinstance(exc, (Closed, HttpRefused, RpcError, ValueError)) else f"{type(exc).__name__}: {text}"
+    return text if isinstance(exc, (Closed, Refused, RpcError, ValueError)) else f"{type(exc).__name__}: {text}"

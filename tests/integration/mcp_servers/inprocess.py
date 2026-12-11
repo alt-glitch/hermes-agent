@@ -2,19 +2,25 @@
 
 `World` is one server's behaviour, which a test changes between steps: up, or refusing connects
 the way a real failure looks to the client (a reset connection, a 401, a missing executable). Its
-`transport(config)` is what a `Connection` opens per attempt; it answers the protocol from a thread
-as a real server would, counts every `tools/call` execution by the call's `nonce` argument, and can
-die after running a call but before answering it (the in-flight death of TS15).
+`transport(plan, live)` is the opener a `Connection` uses per attempt: it yields the SDK's stream pair
+and answers the protocol from a task on the client's loop, as a real server would; it counts every
+`tools/call` execution by the call's `nonce` argument, and can die after running a call but before
+answering it (the in-flight death of TS15).
 """
-from __future__ import annotations
 
+import asyncio
+import contextlib
 import errno
 import threading
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
-from hermes.tools.mcp._rpc import Closed, Deliver, Fail, HttpRefused
+import anyio
+from mcp import types
+from mcp.shared.message import SessionMessage
+
+from hermes.tools.mcp.client import Closed, Refused
 
 
 def tool(name: str, read_only: bool = False) -> dict[str, Any]:
@@ -34,8 +40,35 @@ class World:
         self.drop_next_call = False
         self.lock = threading.Lock()
 
-    def transport(self, _config: Any) -> InProcess:
-        return InProcess(self)
+    def transport(self, _plan: Any, _live: Any = None) -> contextlib.AbstractAsyncContextManager[tuple[Any, Any]]:
+        return self._open()
+
+    @contextlib.asynccontextmanager
+    async def _open(self) -> AsyncIterator[tuple[Any, Any]]:
+        with self.lock:
+            self.attempts += 1
+            mode = self.mode
+        if mode == "transient":
+            raise Closed("connection refused")
+        if mode == "auth":
+            raise Refused(401, "unauthorized")
+        if mode == "permanent":
+            raise FileNotFoundError(errno.ENOENT, "missing executable 'standin' (not found on PATH)")
+        to_client, client_reads = anyio.create_memory_object_stream[SessionMessage | Exception](32)
+        client_writes, to_server = anyio.create_memory_object_stream[SessionMessage](32)
+        conn = InProcess(self, asyncio.get_running_loop(), to_client)
+        with self.lock:
+            self.alive.append(conn)
+            self.most_alive = max(self.most_alive, len(self.alive))
+        try:
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(conn.serve, to_server)
+                try:
+                    yield client_reads, client_writes
+                finally:
+                    tg.cancel_scope.cancel()
+        finally:
+            conn.close()
 
     def kill(self) -> None:
         with self.lock:
@@ -52,41 +85,9 @@ class World:
 
 
 class InProcess:
-    def __init__(self, world: World) -> None:
-        self.world = world
-        self.deliver: Deliver | None = None
-        self.fail: Fail | None = None
+    def __init__(self, world: World, loop: asyncio.AbstractEventLoop, out: Any) -> None:
+        self.world, self.loop, self.out = world, loop, out
         self.dead = False
-
-    def start(self, deliver: Deliver, fail: Fail) -> None:
-        w = self.world
-        with w.lock:
-            w.attempts += 1
-            mode = w.mode
-            if mode == "up":
-                w.alive.append(self)
-                w.most_alive = max(w.most_alive, len(w.alive))
-        if mode == "transient":
-            raise Closed("connection refused")
-        if mode == "auth":
-            raise HttpRefused(401, "unauthorized", sent=False)
-        if mode == "permanent":
-            raise FileNotFoundError(errno.ENOENT, "missing executable 'standin' (not found on PATH)")
-        self.deliver, self.fail = deliver, fail
-
-    def push(self, message: Mapping[str, Any]) -> None:
-        if not self.dead and self.deliver is not None:
-            self.deliver(message)
-
-    def die(self) -> None:
-        with self.world.lock:
-            if self.dead:
-                return
-            self.dead = True
-            if self in self.world.alive:
-                self.world.alive.remove(self)
-        if self.fail is not None:
-            self.fail(None, Closed("the server went away"))
 
     def close(self) -> None:
         with self.world.lock:
@@ -94,14 +95,32 @@ class InProcess:
             if self in self.world.alive:
                 self.world.alive.remove(self)
 
-    def send(self, message: Mapping[str, Any]) -> None:
-        if self.dead:
-            raise Closed("the server went away")
-        if "method" in message and "id" in message:
-            threading.Thread(target=self._answer, args=(dict(message),), daemon=True).start()
+    def die(self) -> None:
+        """The server goes away: its end of the stream closes (the client reads EOF)."""
+        self.close()
+        with contextlib.suppress(RuntimeError):
+            self.loop.call_soon_threadsafe(self.out.close)
 
-    def _answer(self, message: dict[str, Any]) -> None:
-        method, params = message["method"], message.get("params") or {}
+    def push(self, message: Mapping[str, Any]) -> None:
+        if not self.dead:
+            with contextlib.suppress(RuntimeError):
+                asyncio.run_coroutine_threadsafe(self._send(dict(message)), self.loop)
+
+    async def _send(self, message: dict[str, Any]) -> None:
+        with contextlib.suppress(anyio.BrokenResourceError, anyio.ClosedResourceError):
+            await self.out.send(SessionMessage(types.jsonrpc_message_adapter.validate_python(message)))
+
+    async def serve(self, inbox: Any) -> None:
+        async with anyio.create_task_group() as tg:
+            async for item in inbox:
+                data = item.message.model_dump(by_alias=True, mode="json", exclude_unset=True)
+                if "method" in data and "id" in data:
+                    tg.start_soon(self._answer, data)
+
+    async def _answer(self, message: dict[str, Any]) -> None:
+        method, params, rid = message["method"], message.get("params") or {}, message["id"]
+        if self.dead:
+            return
         if method == "initialize":
             result: Any = {"protocolVersion": params.get("protocolVersion"), "capabilities": {"tools": {}},
                            "serverInfo": {"name": "in-process", "version": "1"}}
@@ -117,6 +136,9 @@ class InProcess:
                 self.die()
                 return
             result = {"content": [{"type": "text", "text": f"ran {params.get('name')} {nonce}"}]}
-        else:
+        elif method == "ping":
             result = {}
-        self.push({"jsonrpc": "2.0", "id": message["id"], "result": result})
+        else:
+            await self._send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "Method not found"}})
+            return
+        await self._send({"jsonrpc": "2.0", "id": rid, "result": result})

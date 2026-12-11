@@ -17,8 +17,6 @@ retries is probed after 300 s, doubling to 3600 s, and a reload does not wake it
 server can stay parked for up to an hour. `test_a_recovered_parked_server_is_live_at_the_next_wake`
 is that sequence as a fixed example.
 """
-from __future__ import annotations
-
 import itertools
 import json
 import tempfile
@@ -43,7 +41,7 @@ CONFIG = ServerConfig(name="s", transport=Transport.STDIO, command="standin", ti
 
 def _connection(world: World) -> Connection:
     return Connection(CONFIG, environ={}, cwd="/", stderr_log=None, transports=world.transport,
-                      hooks=Hooks(server_request=lambda _c, _m, _p: {}))
+                      hooks=Hooks())
 
 
 class Lifecycle(RuleBasedStateMachine):

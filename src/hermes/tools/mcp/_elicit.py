@@ -8,8 +8,6 @@ run) declines. URL-mode elicitation is declined.
 Sampling goes to `ToolContext.sampler` (the auxiliary `mcp` model, wired by the agent), text only,
 within the server's `sampling.*` limits; without a sampler the request is refused.
 """
-from __future__ import annotations
-
 import json
 import math
 import re
@@ -22,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.text import strip_unicode_tags
 from hermes.tools.ask import Clarify, ClarifyQuestion, ClarifyReply, NoReply, Outcome
-from hermes.tools.mcp._rpc import RpcError
+from hermes.tools.mcp.client import RpcError
 from hermes.tools.mcp.config import Sampling
 
 if TYPE_CHECKING:

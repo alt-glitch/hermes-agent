@@ -6,8 +6,6 @@ credential it needs); a run nobody can answer (one-shot, cron, no channel) only 
 Nous-gateway connector accounts are not part of this build: their actions answer that connectors
 are not available, and `status` reports `hosted_available: false`.
 """
-from __future__ import annotations
-
 import json
 import re
 import time
@@ -568,11 +566,11 @@ def _settle(ctx: ToolContext, name: str, secrets: Mapping[str, str], *, wait: fl
 
 
 def _authorize(op: _Operation, target: _Target, ctx: ToolContext) -> None:
-    from hermes.tools.mcp import _oauth
+    from hermes.tools.mcp import oauth
 
     entry = commands.servers(ctx.home).get(target.name, {})
     try:
-        started = _oauth.authorize(ctx.home.path, target.name, str(entry.get("url") or ""), entry.get("oauth"))
+        started = oauth.authorize(ctx.home.path, target.name, str(entry.get("url") or ""), entry.get("oauth"))
     except Exception as exc:
         _fail(op, target, str(exc) or type(exc).__name__)
         return

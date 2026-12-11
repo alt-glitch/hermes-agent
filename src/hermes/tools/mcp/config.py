@@ -9,8 +9,6 @@ closed, naming the variable; an `env` entry that was one whole unset reference i
 Every server keeps its place even when disabled (status and `hermes mcp list` show it); servers
 the security screen refuses are listed apart in `rejected` and never start.
 """
-from __future__ import annotations
-
 import enum
 import fnmatch
 import hashlib
@@ -168,6 +166,7 @@ class ServerConfig:
     sampling: Sampling = Sampling()
     elicitation: bool = True
     elicitation_timeout: float = 300.0
+    protocol: str = "auto"                 # `legacy`/`handshake`: `initialize` only, never `server/discover`
     unresolved: tuple[str, ...] = ()       # `${VAR}` left in url/headers: the connect fails closed
     raw: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
@@ -175,7 +174,7 @@ class ServerConfig:
     def identity(self) -> str:
         """Digest of everything a live connection was built from."""
         keys = ("transport", "command", "args", "env", "cwd", "url", "headers", "ssl_verify", "client_cert", "oauth",
-                "connect_timeout", "keepalive", "unresolved")
+                "connect_timeout", "keepalive", "protocol", "unresolved")
         body = json.dumps({k: _plain(getattr(self, k)) for k in keys}, sort_keys=True, default=str)
         return hashlib.sha256(body.encode()).hexdigest()[:16]
 
@@ -352,6 +351,7 @@ def server(name: str, raw: Mapping[str, Any], ctx: Context, *, tool_timeout: flo
         sampling=Sampling.parse(rendered.get("sampling")),
         elicitation=boolish(elicitation.get("enabled"), True),
         elicitation_timeout=_number(elicitation.get("timeout"), 300.0, floor=1) or 300.0,
+        protocol=str(rendered.get("protocol") or "auto").strip().lower(),
         unresolved=unresolved, raw=MappingProxyType(dict(raw)))
 
 

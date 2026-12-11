@@ -13,8 +13,6 @@ The process owner makes one `Hub` per profile home and hands it to every `Surfac
 - `late(pick)` answers the specs that became live after a surface was built; the surface reaches
   them through tool_search / tool_call only, so a conversation's `tools[]` never changes (TS08).
 """
-from __future__ import annotations
-
 import json
 import logging
 import os
@@ -27,11 +25,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.tools.mcp import _calls, _schema
-from hermes.tools.mcp._connection import Connection, Discovered, Hooks, Transports
+from hermes.tools.mcp._connection import Connection, Discovered, Hooks
 from hermes.tools.mcp._elicit import Sampler, elicit
 from hermes.tools.mcp._lifecycle import Park, State
-from hermes.tools.mcp._rpc import METHOD_NOT_FOUND, RpcError
+from hermes.tools.mcp.client import Opener
 from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
+from hermes.tools.mcp.runtime import Runtime
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -80,9 +79,10 @@ def selection(ctx: SurfaceContext, settings: Settings) -> Pick:
 
 class Hub:
     def __init__(self, home: Home, environ: Mapping[str, str], *, cwd: str | None = None,
-                 transports: Transports | None = None) -> None:
+                 transports: Opener | None = None) -> None:
         self.home, self.environ = home, {**environ, "HERMES_HOME": str(home.path)}
         self._transports = transports
+        self._runtime = Runtime(f"mcp-{home.profile}")
         self.cwd = cwd or environ.get("TERMINAL_CWD") or os.getcwd()
         self.settings = Settings()
         self._lock = threading.RLock()
@@ -128,22 +128,20 @@ class Hub:
         return conn.state is State.PARKED
 
     def _connection(self, cfg: ServerConfig) -> Connection:
-        hooks = Hooks(server_request=self._server_request, changed=self._changed, connected=self._connected,
-                      bearer=self._bearer, refresh=self._refresh_token)
+        hooks = Hooks(elicit=self._elicit, sample=self._sample, changed=self._changed, connected=self._connected,
+                      auth=self._auth)
         return Connection(cfg, environ=self.environ, cwd=self.cwd, stderr_log=self.home.path / "logs" /
-                          "mcp-stderr.log", hooks=hooks, sampling=True, transports=self._transports)
+                          "mcp-stderr.log", hooks=hooks, sampling=True, transports=self._transports,
+                          runtime=self._runtime)
 
-    def _bearer(self, cfg: ServerConfig) -> str | None:
+    def _auth(self, cfg: ServerConfig) -> Any:
+        """The OAuth provider of one connect attempt: tokens from the files, refreshed under their lock,
+        never a browser."""
         if not cfg.oauth:
             return None
-        from hermes.tools.mcp._oauth import Tokens
+        from hermes.tools.mcp import oauth
 
-        return Tokens(self.home.path, cfg.name, cfg.url or "").bearer()
-
-    def _refresh_token(self, cfg: ServerConfig) -> bool:
-        from hermes.tools.mcp._oauth import Tokens
-
-        return Tokens(self.home.path, cfg.name, cfg.url or "").refresh()
+        return oauth.provider(oauth.Tokens(self.home.path, cfg.name, cfg.url or ""), cfg.oauth_options)
 
     def learn(self, values: Mapping[str, str]) -> None:
         """Credentials saved to `.env` while running: later connects may reference them."""
@@ -163,20 +161,21 @@ class Hub:
             conns, self._conns = list(self._conns.values()), {}
         for conn in conns:
             conn.close()
+        self._runtime.close()
 
     # --- what servers ask of us -----------------------------------------------------------------
 
-    def _server_request(self, conn: Connection, method: str, params: Mapping[str, Any]) -> Any:
+    def _elicit(self, conn: Connection, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        """`elicitation/create`, asked of the user of the call in flight."""
         caller = conn.callers[-1] if conn.callers else None
-        if method == "ping":
-            return {}
-        if method == "elicitation/create":
-            return elicit(conn.name, params, caller, conn.config.elicitation)
-        if method == "sampling/createMessage" and conn.config.sampling.enabled:
-            with self._lock:
-                sampler = self._samplers.setdefault(conn.name, Sampler(conn.name, conn.config.sampling))
-            return sampler.create(params, caller)
-        raise RpcError(METHOD_NOT_FOUND, f"Method not found: {method}")
+        return elicit(conn.name, params, caller, conn.config.elicitation)
+
+    def _sample(self, conn: Connection, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        """`sampling/createMessage`, through the auxiliary model of the call in flight."""
+        caller = conn.callers[-1] if conn.callers else None
+        with self._lock:
+            sampler = self._samplers.setdefault(conn.name, Sampler(conn.name, conn.config.sampling))
+        return sampler.create(params, caller)
 
     def _connected(self, conn: Connection) -> None:
         """A (re)connected server starts with a closed breaker."""
