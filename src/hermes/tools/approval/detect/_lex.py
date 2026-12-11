@@ -202,7 +202,12 @@ class _Parser:
 
     def subshell(self) -> None:
         self.line_start = True
-        self.parse_seq(")")
+        self.lim.sub_depth += 1
+        if self.lim.sub_depth > self.lim.max_sub_depth:  # nesting past the cap is not read: fail closed
+            self.lim.over, self.i = True, self.n
+        else:
+            self.parse_seq(")")
+        self.lim.sub_depth -= 1
 
     def operator(self) -> str | None:
         s, i = self.s, self.i
