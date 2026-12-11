@@ -21,12 +21,16 @@ from hermes.core.home import Home
 MOMENTS = st.lists(st.sampled_from(["tool_started", "tool_finished", "text", "after"]), max_size=5)
 
 
-def run(tmp: Path, rounds: int, moments: list[str]) -> tuple[list[dict], tuple[str, ...], dict[str, bool]]:
+def run(tmp: Path, rounds: int, moments: list[str], cut: bool = False,
+        ) -> tuple[list[dict], tuple[str, ...], dict[str, bool]]:
     home, work = tmp / "home", tmp / "work"
     home.mkdir(parents=True)
     work.mkdir()
     steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": f"printf r{n}"}}]} for n in range(rounds)]
-    server = fake_provider.serve([*steps, {"text": "finished now"}], tmp / "log.jsonl")
+    # *cut*: the answer first comes cut by the output cap, so the turn asks again after a continuation
+    # notice (a request whose tail is not a tool result).
+    final = [{"text": "finished", "finish": "length"}, {"text": " now"}] if cut else [{"text": "finished now"}]
+    server = fake_provider.serve([*steps, *final], tmp / "log.jsonl")
     accepted: dict[str, bool] = {}
     try:
         (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
@@ -55,10 +59,12 @@ def run(tmp: Path, rounds: int, moments: list[str]) -> tuple[list[dict], tuple[s
 
 
 @settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(rounds=st.integers(0, 3), moments=MOMENTS)
-@example(rounds=1, moments=["tool_started", "text", "after"])
-def test_each_steer_is_delivered_once_or_handed_back(tmp_path_factory, rounds: int, moments: list[str]) -> None:
-    rows, unsent, accepted = run(tmp_path_factory.mktemp("steer"), rounds, moments)
+@given(rounds=st.integers(0, 3), moments=MOMENTS, cut=st.booleans())
+@example(rounds=1, moments=["tool_started", "text", "after"], cut=False)
+@example(rounds=1, moments=["text"], cut=True)  # `main` a7800e13f5: pending at a request with no tool-result tail
+def test_each_steer_is_delivered_once_or_handed_back(tmp_path_factory, rounds: int, moments: list[str],
+                                                     cut: bool) -> None:
+    rows, unsent, accepted = run(tmp_path_factory.mktemp("steer"), rounds, moments, cut)
     for text, ok in accepted.items():
         carriers = [i for i, row in enumerate(rows) if row["role"] == "user" and f"\n{text}\n" in row["content"]]
         if not ok:
@@ -66,6 +72,6 @@ def test_each_steer_is_delivered_once_or_handed_back(tmp_path_factory, rounds: i
             continue
         assert len(carriers) + unsent.count(text) == 1, f"{text}: delivered {len(carriers)}, returned {unsent}"
         for i in carriers:
-            assert rows[i - 1]["role"] in ("tool", "user"), f"{text} not right after a tool run"
+            assert rows[i - 1]["role"] == "tool", f"{text} not right after a tool run"
             assert rows[i]["content"].startswith('<hermes-notice kind="steer"')
     assert json.dumps(rows)  # the transcript stayed JSON (a valid request was sent each time)

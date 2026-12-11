@@ -11,12 +11,16 @@ zero to three pictures a row, some files swept or changed since, any replay wind
   very dicts `wire()` hands out, so an in-place rebuild would write into the transcript and the store);
 - each rebuilt row is its stored row again (stored form of the request row == the stored row);
 - as the conversation grows, an earlier request's messages stay a prefix of the next one's unless the
-  replay frontier moved (at most once per `keep` new pictures, `main`'s batched frontier).
+  replay frontier moved (at most once per `keep` new pictures, `main`'s batched frontier);
+- every picture a request sends is bytes the profile kept (their digest names a `native-inputs`
+  directory): a file changed since keeps its text (`main` c1b4b62a49 replays only bytes whose digest
+  still matches).
 
 Broken variants shown to fail it: `_refs/tmp/agent2/img/broken/` (an in-place rebuild; a newest-`keep`
 window without batches).
 """
 
+import base64
 import copy
 import hashlib
 import io
@@ -79,6 +83,18 @@ def pictures_in(rows: list[dict[str, Any]]) -> int:
     return count
 
 
+def sent_pictures(request: tuple[Any, ...]) -> list[bytes]:
+    """The bytes of every picture a request sends (each `image_url` part's `data:` URL decoded)."""
+    out = []
+    for message in request:
+        content = message.get("content")
+        for part in content if isinstance(content, list) else ():
+            if part.get("type") == "image_url":
+                url = part["image_url"]["url"]
+                out.append(base64.b64decode(url.split(",", 1)[1]))
+    return out
+
+
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(conversation=CONVERSATION, keep=st.integers(1, 4))
 @example(conversation=ONE_KEPT, keep=3)
@@ -97,6 +113,9 @@ def test_replay_never_writes_into_the_rows_and_keeps_the_prefix(conversation: li
             assert transcript.wire() == request
             for sent, row in zip(request[1:], before, strict=True):
                 assert durable(sent["content"]) == durable(row["content"])
+            for raw in sent_pictures(request):
+                assert (root / hashlib.sha256(raw).hexdigest()).is_dir(), \
+                    "a picture went to the model as bytes the profile did not keep (changed since)"
             requests.append((request, frontier(pictures_in(rows[:end]), keep)))
         for (earlier, moved_from), (later, moved_to) in itertools.pairwise(requests):
             if moved_from == moved_to:
