@@ -31,6 +31,7 @@ from types import MappingProxyType
 from typing import Any, NewType, Protocol, TypeVar
 
 from hermes.core.fs import MISSING, Corrupt, CorruptFile, FileLock, read_json, write_secret
+from hermes.core.secret import Secret
 from hermes.core.units import Seconds, seconds
 from hermes.model.credentials.lending import NOTHING_LENT, Lent, has_rows, layered, lends_login, split
 
@@ -121,7 +122,7 @@ class PoolRow:
     source: str
     auth_type: str
     priority: int
-    secret: str = field(repr=False)
+    secret: Secret
     refresh_token: str = field(default="", repr=False)
     base_url: str = ""
     status: RowStatus | None = None
@@ -142,7 +143,7 @@ class PoolRow:
     def is_oauth(self) -> bool:
         return self.auth_type == "oauth"
 
-    def with_secret(self, secret: str) -> PoolRow:
+    def with_secret(self, secret: Secret) -> PoolRow:
         return dataclasses.replace(self, secret=secret)
 
 
@@ -156,7 +157,7 @@ def parse_row(provider: str, raw: Mapping[str, object]) -> PoolRow | None:
     return PoolRow(
         provider=provider, id=held, label=_text(raw.get("label")) or _text(raw.get("source")) or provider,
         source=_text(raw.get("source")) or "manual", auth_type=_text(raw.get("auth_type")) or "api_key",
-        priority=_int(raw.get("priority")), secret=_text(raw.get("access_token")),
+        priority=_int(raw.get("priority")), secret=Secret(_text(raw.get("access_token"))),
         refresh_token=_text(raw.get("refresh_token")), base_url=_text(raw.get("base_url")),
         status=RowStatus(status) if status in RowStatus.__members__.values() else None,
         status_at=epoch(raw.get("last_status_at")), error_code=code if isinstance(code, int) else None,

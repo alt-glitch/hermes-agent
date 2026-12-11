@@ -613,11 +613,11 @@ class Caller:
     def _use(self, row: PoolRow) -> None:
         old = self.route.credential
         assert old is not None
-        credential = Credential(CredentialKind.POOL, old.provider, Secret(row.secret), old.origin,
+        credential = Credential(CredentialKind.POOL, old.provider, row.secret, old.origin,
                                 f"pool:{row.id}", row.id, GrantRef(row.provider, row.id) if row.is_oauth else None)
-        self.route = dataclasses.replace(self.route, api_key=Secret(row.secret), credential=credential)
+        self.route = dataclasses.replace(self.route, api_key=row.secret, credential=credential)
         if self.route.provider == self.primary.provider and self.route.endpoint == self.primary.endpoint:
-            self.primary = dataclasses.replace(self.primary, api_key=Secret(row.secret), credential=credential)
+            self.primary = dataclasses.replace(self.primary, api_key=row.secret, credential=credential)
 
     def _refresh(self, attempt: _Attempt, found: Classified, row: PoolRow | None = None) -> bool:
         """Spend the grant's refresh token for a new access token (once per call per grant)."""

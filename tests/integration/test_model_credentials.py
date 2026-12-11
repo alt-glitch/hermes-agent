@@ -137,7 +137,7 @@ def test_environment_keys_seed_once_with_siblings_and_stay_removed(tmp_path: Pat
     assert not pool.seed(("OPENROUTER_API_KEY",), "https://openrouter.ai/api/v1")
     assert (tmp_path / "auth.json").read_bytes() == raw
     assert [r.source for r in pool.rows] == [f"env:OPENROUTER_API_KEY{s}" for s in ("", "_2", "_3")]
-    assert b"sk-a-0000001" not in raw and pool.rows[0].secret == "sk-a-0000001"
+    assert b"sk-a-0000001" not in raw and pool.rows[0].secret.reveal() == "sk-a-0000001"
     second = pool.rows[1]
     pool.mark(second.id, Failure(402))
     pool.remove(second.id)

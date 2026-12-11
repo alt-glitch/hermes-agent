@@ -137,7 +137,7 @@ def load(auth: Auth, provider: str) -> list[PoolRow]:
 
 
 def auth_type(row: PoolRow) -> str:
-    if row.provider == "anthropic" and row.secret.startswith("sk-ant-oat"):
+    if row.provider == "anthropic" and row.secret.reveal().startswith("sk-ant-oat"):
         return "oauth"
     return row.auth_type
 
@@ -169,7 +169,7 @@ def peek(rows: list[PoolRow], now: float) -> PoolRow | None:
         until = cooldown_until(row, sole=sole)
         if until is not None and now < until:
             continue
-        if auth_type(row) == "oauth" and not row.secret.strip():
+        if auth_type(row) == "oauth" and not row.secret.reveal().strip():
             continue
         return row
     return None

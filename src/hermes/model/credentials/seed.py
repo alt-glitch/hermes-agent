@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.fs import MISSING, Corrupt, read_json
+from hermes.core.secret import Secret
 from hermes.model.credentials.lending import SINGLE_USE
 from hermes.model.credentials.store import (
     AuthSnapshot,
@@ -442,9 +443,9 @@ def _with_secret(row: PoolRow, held: Mapping[str, str], sources: Sources) -> Poo
         # `main` reads an `env:` row's variable only for a provider it knows (a plugin's that is not
         # loaded, say): otherwise the row holds a fingerprint and nothing to send.
         known = row.provider == "openrouter" or auth_row(row.provider) is not None
-        return row.with_secret(sources.env(row.source[4:]) if known else "")
+        return row.with_secret(Secret(sources.env(row.source[4:]) if known else ""))
     if row.source in held:
-        return row.with_secret(held[row.source])
+        return row.with_secret(Secret(held[row.source]))
     return row
 
 

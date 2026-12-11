@@ -62,7 +62,7 @@ def _file_secret(snapshot: AuthSnapshot, row: PoolRow, places: Places | None) ->
     places = _lender_places(snapshot, row.provider, row.id, places)
     site = site_of(spec, row.raw, GrantRef(row.provider, row.id)) if spec and places and not row.secret else None
     data = (site.other.load(places) if site.other else read_file(site.locate(places))) if site and places else None
-    return row.with_secret(site.read(data)[0]) if site and data is not None else row
+    return row.with_secret(Secret(site.read(data)[0])) if site and data is not None else row
 
 
 def _from_row(snapshot: AuthSnapshot, row: PoolRow, endpoint: Endpoint, now: float,
@@ -74,7 +74,7 @@ def _from_row(snapshot: AuthSnapshot, row: PoolRow, endpoint: Endpoint, now: flo
     state = _grant_state(snapshot, grant, now, places) if grant else None
     if state in (GrantState.SIGN_IN_AGAIN, GrantState.ABSENT):
         return None
-    return Credential(CredentialKind.POOL, row.provider, Secret(row.secret), endpoint.origin, f"pool:{row.id}",
+    return Credential(CredentialKind.POOL, row.provider, row.secret, endpoint.origin, f"pool:{row.id}",
                       row.id, grant, refresh_due=state not in (None, GrantState.LIVE))
 
 

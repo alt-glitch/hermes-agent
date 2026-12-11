@@ -193,7 +193,7 @@ def test_anthropic_paste_back_code(stand_in: StandIn, tmp_path: Path) -> None:
     attempt.answer(f"the-code#{state}")
     done = until(attempt, State.DONE)
     assert done.signed_in.source == "manual:hermes_pkce"
-    assert [r.secret for r in store.read().rows("anthropic")] == ["sk-ant-oat01-a"]
+    assert [r.secret.reveal() for r in store.read().rows("anthropic")] == ["sk-ant-oat01-a"]
 
 
 def test_anthropic_paste_without_the_state_is_refused(stand_in: StandIn, tmp_path: Path) -> None:
@@ -363,7 +363,7 @@ def test_a_plugin_providers_sign_in_and_refresh_go_through_the_store(tmp_path: P
     )
     assert grant.access_token == "access-2" and calls == ["plugin-rt-1"]
     row = store.read().rows("example-plugin")[0]
-    assert (row.secret, row.refresh_token, row.source) == ("access-2", "plugin-rt-2", "manual:plugin")
+    assert (row.secret.reveal(), row.refresh_token, row.source) == ("access-2", "plugin-rt-2", "manual:plugin")
 
 
 def test_inventory_reads_an_unusable_nous_login_as_main_does(tmp_path: Path) -> None:

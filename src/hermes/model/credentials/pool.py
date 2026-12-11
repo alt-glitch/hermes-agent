@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.endpoint import Endpoint
+from hermes.core.secret import Secret
 from hermes.model._catalog import Provider
 from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowId, RowStatus, fingerprint, pool_rows
 
@@ -209,13 +210,13 @@ def hydrate(row: PoolRow, snapshot: AuthSnapshot, environ: Mapping[str, str]) ->
     if row.source.startswith("env:"):
         value = environ.get(row.source[4:], "").strip()
         if value and row.secret_fingerprint and fingerprint(value) != row.secret_fingerprint:
-            return dataclasses.replace(row, secret=value, status=None, status_at=None, reset_at=None)
-        return row.with_secret(value)
+            return dataclasses.replace(row, secret=Secret(value), status=None, status_at=None, reset_at=None)
+        return row.with_secret(Secret(value))
     if row.source == "device_code":
         state = snapshot.provider_state(row.provider) or {}
         tokens = state.get("tokens")
         token = tokens.get("access_token") if isinstance(tokens, Mapping) else state.get("access_token")
-        return row.with_secret(token.strip() if isinstance(token, str) else "")
+        return row.with_secret(Secret(token.strip() if isinstance(token, str) else ""))
     return row
 
 

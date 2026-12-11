@@ -138,7 +138,7 @@ def api_key_status(auth: pool.Auth, provider: str) -> dict[str, Any]:
     rows = pool.load(auth, provider)
     first = pool.peek(rows, time.time())
     ordered = ([first] if first else []) + [r for r in rows if r is not first]
-    return {"logged_in": any(fits(r.secret) for r in ordered)}
+    return {"logged_in": any(fits(r.secret.reveal()) for r in ordered)}
 
 
 # logout ---------------------------------------------------------------------------------------

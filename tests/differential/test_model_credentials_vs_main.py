@@ -118,7 +118,7 @@ def test_we_open_what_main_writes(tmp_path: Path) -> None:
     snapshot = AuthStore.at(home).read()
     rows = {r.id: r for r in snapshot.rows("openrouter")}
     assert rows[seen["exhausted"]].status is RowStatus.EXHAUSTED
-    assert rows["man001"].secret == "sk-or-manual-key-01"
+    assert rows["man001"].secret.reveal() == "sk-or-manual-key-01"
     assert {r.source for r in rows.values()} == {"env:OPENROUTER_API_KEY", "env:OPENROUTER_API_KEY_2", "manual"}
     found = credential_for(snapshot, "openrouter", OPENROUTER, ENV)
     assert found is not None and found.row_id != seen["exhausted"]

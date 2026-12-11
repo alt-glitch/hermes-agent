@@ -152,7 +152,7 @@ def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str
 
     rows = (row for pool in named.pools for row in (auth.rows(pool) if auth is not None else ())
             if row.status is not RowStatus.DEAD)
-    pooled = next((row.secret for row in rows if usable_secret(row.secret)), "")
+    pooled = next((row.secret.reveal() for row in rows if usable_secret(row.secret.reveal())), "")
     candidates = (request.api_key, pooled, named.api_key, environ.get(named.key_env, "") if named.key_env else "")
     key = next((c.strip() for c in candidates if usable_secret(c)), "") or (NO_KEY if named.declares_key else "")
     own = {name.lower() for name, _ in request.headers}

@@ -53,4 +53,4 @@ def test_a_key_only_goes_where_it_was_entered_for(rows: list[str | None], env_ke
     binding = Binding.of(catalog().providers[PROVIDER], environ)
     with Pool(AuthStore.at(home), PROVIDER, environ, binding=binding) as view:
         for row in view.rotation(endpoint):
-            assert endpoint.origin in entered[row.secret], (row.id, row.base_url, target)
+            assert endpoint.origin in entered[row.secret.reveal()], (row.id, row.base_url, target)

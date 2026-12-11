@@ -162,7 +162,7 @@ def _pool_login(auth: pool.Auth, provider: str) -> bool:
     first = pool.peek(pool.load(auth, provider), time.time())
     if first is None or not first.secret:
         return False
-    exp = jwt_expiry(first.secret)
+    exp = jwt_expiry(first.secret.reveal())
     return exp is None or exp > time.time()
 
 

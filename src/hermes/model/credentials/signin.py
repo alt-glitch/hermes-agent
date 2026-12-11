@@ -305,7 +305,7 @@ def _same_account(token: str, earlier: list[PoolRow]) -> str:
 
     mine = principal(token)
     for position, row in enumerate(earlier, start=1):
-        if mine is not None and principal(row.secret) == mine:
+        if mine is not None and principal(row.secret.reveal()) == mine:
             return (f"warning: this login is the same OpenAI account as openai-codex credential #{position} "
                     f'("{row.raw.get("label")}"). Both logins share one token family, so OpenAI will revoke the older '
                     "one and you gain no extra quota. Log into a different account instead, or keep just one "
@@ -504,7 +504,7 @@ def plugin_flow(function: Callable[[SignInUI], Mapping[str, object]]) -> Flow:
         token = str(fields.pop("access_token", "") or "")
         if not token:
             raise Unfinished(f"The {ctx.provider} sign-in returned no credential.")
-        if any(row.secret == token for row in before):
+        if any(row.secret.reveal() == token for row in before):
             raise Unfinished(f"That credential is already in this profile's {ctx.provider} pool "
                              f"(`hermes auth list {ctx.provider}`).")
         named = str(fields.pop("label", "") or "")
