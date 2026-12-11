@@ -43,8 +43,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Microsoft Teams: RS256 verification of Bot Framework tokens (main pinned the same two in its core).
+# Microsoft Teams: the Bot Framework SDK, as main drives it (main's [teams] pin; aiohttp is in the base), and PyJWT
+# for main's unsigned precheck of a webhook's token (main pinned PyJWT and cryptography in its core).
 teams = [
+  "microsoft-teams-apps==2.1.1",
   "PyJWT[crypto]==2.15.1",
   "cryptography==50.0.2",
 ]
