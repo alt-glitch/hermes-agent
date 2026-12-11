@@ -23,11 +23,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from hermes.agent import _compacting, _images, _open, context_usage, failures
+from hermes.agent import _compacting, _delivery, _images, _open, context_usage, failures
 from hermes.agent._compacting import Compaction
 from hermes.agent._hooks import Fired
 from hermes.agent._live import Live
-from hermes.agent._turn import BUDGET_SUMMARY_REQUEST, CONTINUATION_PREFIXES, STEER_OPEN, Turn, run_turn
+from hermes.agent._turn import Turn, run_turn
 from hermes.agent.checkpoints import (
     Checkpoint,
     CheckpointDiff,
@@ -56,6 +56,7 @@ from hermes.agent.events import (
     UsageReported,
 )
 from hermes.agent.memory import MemoryProvider, unfenced
+from hermes.agent.notices import Kind, Notice, coalesce, recognise, render, user_typed
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
@@ -253,14 +254,18 @@ class Session:
         transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
         return session
 
-    def run_turn(self, text: str, on_event: EventSink | None = None, *, uid: str | None = None,
+    def run_turn(self, text: str | Notice, on_event: EventSink | None = None, *, uid: str | None = None,
                  images: Sequence[Path] = (), parts: Sequence[Mapping[str, object]] = ()) -> TurnResult:
         """Send *text* and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *uid* is the user row's
         message uid (minted when None). *images* are local files the user attached: sent as
         pictures or described, as `main` does on this session's platform (`ImagesAttached`,
         `ImageNoted` say which). *parts* (delegation's): the message as content parts, sent as
-        given and stored as *text*."""
+        given and stored as *text*. A `Notice` (what `deliver` runs) is sent rendered, its row
+        labelled `POLICY[kind].display_kind`; any other text is escaped where it holds a look-alike."""
+        notice = text if isinstance(text, Notice) else None
+        display_kind = notice.spec.display_kind if notice is not None else None
+        text = render(notice) if notice is not None else str(text)
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
         try:
@@ -292,7 +297,7 @@ class Session:
             message = (self._images.message(text, images, emit, cancel) if images
                        else _images.UserMessage(tuple(parts), text) if parts else _images.UserMessage(text))
             message = self._recalled(message, text)
-            result = run_turn(turn, message.content, uid, message.shown)
+            result = run_turn(turn, message.content, uid, message.shown, display_kind, notice=notice is not None)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
                 result = replace(result, text=explained)
@@ -609,14 +614,30 @@ class Session:
         stored = self._setup.store.load(self.id)
         rows = stored.messages if stored is not None else []
         users = [i for i, m in enumerate(rows) if _typed_by_user({"role": m.role, "content": m.content})]
-        return [m.timestamp for m in rows[users[-1]:] if not str(m.content or "").startswith(
-            ("[CONTEXT COMPACTION", "[PRIOR CONTEXT"))] if users else None
+        return [m.timestamp for m in rows[users[-1]:]
+                if not _is_kind(str(m.content or ""), Kind.COMPACTION)] if users else None
 
-    def completions(self) -> list[str]:
-        """Claim the results of background delegations that finished (each exactly once, also against
-        another process on this profile) and return them as the user messages `main` sends: run each
-        as a turn of its own, oldest first. Between turns only."""
-        return self._delegations.completions()
+    def notices(self) -> list[Notice]:
+        """Between turns: the notifications waiting for this conversation (background delegation
+        results not yet in it), oldest first. Claims nothing: run each with `deliver`."""
+        return coalesce(self._delegations.notices())
+
+    def deliver(self, notice: Notice, on_event: EventSink | None = None) -> TurnResult | None:
+        """Run *notice* as a turn of its own: its row is the envelope, labelled for clients
+        (`POLICY[kind].display_kind`). A delegation result is delivered exactly once, also against
+        another process on this profile and across a crash: None when it is already in the
+        conversation or another live process is delivering it. Raises `SessionBusy` as `run_turn`."""
+        def run(held: Notice) -> TurnResult:
+            return self.run_turn(held, on_event)
+        if notice.kind is not Kind.DELEGATION:
+            return run(notice)
+        return _delivery.deliver(self._delegations.ledger, notice, _delivery.Claimant.here(), in_transcript=self._holds,
+                                  run=run)
+
+    def _holds(self, notice: Notice) -> bool:
+        stored = self._setup.store.load(self.id)
+        rows = stored.messages if stored is not None else []
+        return _delivery.stored(notice, ((m.role, str(m.content or "")) for m in rows))
 
     def side_question(self, question: str) -> str:
         """`/btw`: answer *question* from a fork of this conversation (its next request byte for byte
@@ -697,12 +718,14 @@ class _Inbox:
             return left
 
 
+def _is_kind(text: str, kind: Kind) -> bool:
+    return (hit := recognise(text)) is not None and hit.kind is kind
+
+
 def _typed_by_user(row: Mapping[str, object]) -> bool:
-    """A user row the user typed, not one the agent wrote in their role (a steer frame, the wrap-up
-    request at the iteration cap, a compaction summary)."""
-    content = str(row.get("content") or "")
-    return row.get("role") == "user" and content != BUDGET_SUMMARY_REQUEST and not content.startswith(
-        (STEER_OPEN, "[CONTEXT COMPACTION", "[PRIOR CONTEXT", *CONTINUATION_PREFIXES))
+    """A user row the user typed, not one the agent wrote in their role (a notice in either form: a
+    steer, the wrap-up request at the iteration cap, a continuation, a compaction summary)."""
+    return row.get("role") == "user" and user_typed(str(row.get("content") or ""))
 
 
 def _overlay(setup: _open.Setup, child: ChildSpec | None) -> str:

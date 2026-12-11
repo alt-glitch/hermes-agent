@@ -24,7 +24,7 @@ from tests.e2e import fake_provider
 from hermes.agent import Event, Session, SessionOptions, ToolStarted
 from hermes.core.home import Home
 
-NOTICE = "[SYSTEM NOTICE — iteration budget checkpoint]"
+NOTICE = '<hermes-notice kind="budget" intent="inform">\nYou have used '
 
 
 def converse(tmp: Path, cap: int, ratio: float, widths: list[int], interrupt_at: int | None) -> tuple[

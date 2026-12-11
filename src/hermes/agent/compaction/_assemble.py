@@ -21,6 +21,7 @@ from hermes.agent.compaction._rows import (
 )
 from hermes.agent.compaction._skills import MARKER_PREFIX, marker, view_names, with_rule
 from hermes.agent.compaction._stubs import Archive, has_pointer, is_stub, refs, view_failed, with_pointer
+from hermes.agent.notices import Kind, recognise
 
 _KEEP_ROUNDS = 6                       # newest tool rounds the tail keeps whole
 _DEMOTE_CHARS = 1_500
@@ -189,7 +190,7 @@ def _is_request(row: Row) -> bool:
 
 
 def _is_steer(text: str) -> bool:
-    return text.lstrip().startswith(texts()["frame"]["steer"])
+    return (hit := recognise(text)) is not None and hit.kind is Kind.STEER
 
 
 def _carried_request(row: Row) -> str | None:

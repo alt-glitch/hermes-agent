@@ -250,6 +250,13 @@ def recognise(text: str) -> Recognised | None:
     return None
 
 
+def user_typed(text: str) -> bool:
+    """*text* is a message the user typed: no notice, or a redirect's context ahead of their words
+    (a steer is the user's words too, but delivered by the harness mid-turn, never a turn's request)."""
+    hit = recognise(text)
+    return hit is None or hit.kind is Kind.REDIRECT
+
+
 # --- coalescing ---------------------------------------------------------------------------------
 
 BATCH = ("{n} background processes completed. Treat these results as one batch and give one "

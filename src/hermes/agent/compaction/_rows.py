@@ -11,6 +11,7 @@ from functools import cache
 from typing import Any
 
 from hermes.agent.compaction._policy import texts
+from hermes.agent.notices import user_typed
 from hermes.core.redact import Mode, Redactor
 
 Row = Mapping[str, Any]
@@ -120,7 +121,7 @@ def is_synthetic_user(row: Row) -> bool:
     if is_carrier(row):
         return True
     text, synthetic = text_of(row).strip(), texts()["synthetic"]
-    return text in synthetic["texts"] or text.startswith(tuple(synthetic["prefixes"]))
+    return text in synthetic["texts"] or text.startswith(tuple(synthetic["prefixes"])) or not user_typed(text)
 
 
 def is_real_user(row: Row) -> bool:
@@ -129,7 +130,7 @@ def is_real_user(row: Row) -> bool:
 
 def quoted_user(row: Row, text: str) -> bool:
     """A real user row whose words (*text*, as typed) are quoted back verbatim (notices and steers are not)."""
-    return is_real_user(row) and bool(text.strip()) and \
+    return is_real_user(row) and bool(text.strip()) and user_typed(text) and \
         not text.lstrip().startswith(tuple(texts()["synthetic"]["quoted_prefixes"]))
 
 

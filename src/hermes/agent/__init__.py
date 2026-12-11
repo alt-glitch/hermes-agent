@@ -63,10 +63,12 @@ from hermes.agent.notices import (
     Source,
     Urgency,
     coalesce,
+    find,
     neutralise,
     parse,
     recognise,
     render,
+    user_typed,
 )
 from hermes.agent.oneshot import run as run_oneshot
 from hermes.agent.prompt.personality import UnknownPersonality
@@ -164,10 +166,12 @@ __all__ = [
     "Urgency",
     "UsageReported",
     "coalesce",
+    "find",
     "neutralise",
     "parse",
     "personalities",
     "recognise",
     "render",
     "run_oneshot",
+    "user_typed",
 ]
