@@ -626,7 +626,10 @@ export interface SessionQuery {
   readonly text?: string;
   readonly roles?: readonly SearchRole[];
   readonly filters?: readonly Filter[];
-  /** Freshest first; newest started first; or best match first (with `text`). */
+  /**
+   * Freshest first (with `text`: the newest matching message first, then conversations only their title
+   * matched, freshest first); newest started first; or best match first (with `text`).
+   */
   readonly sort?: Sort;
   readonly limit?: number;
   readonly after?: Cursor | null;

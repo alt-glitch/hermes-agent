@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Final, Literal, NewType, assert_never
 
-from hermes.core.ids import MessageId, MessageUid
+from hermes.core.ids import MessageId, MessageUid, SessionId
 from hermes.core.units import EpochSeconds
 from hermes.store import lineage
 from hermes.store.catalog import HIDDEN_SOURCES, SessionRow, fts_query, rows_by_id, text_sql
@@ -167,7 +167,8 @@ class SessionQuery:
     roles: tuple[SearchRole, ...] = ("user", "assistant")
     filters: tuple[Filter, ...] = ()
     sort: Sort = "activity"
-    """Freshest first; newest started first; or best match first (with `text`)."""
+    """Freshest first (with `text`: the newest matching message first, then conversations only their title
+    matched, freshest first); newest started first; or best match first (with `text`)."""
     limit: int = 50
     after: Cursor | None = None
     rows: Literal["conversations", "segments"] = "conversations"
@@ -196,7 +197,9 @@ class MessageMatch:
     role: str
     at: EpochSeconds
     hits: int
-    """Messages of the conversation that matched."""
+    """Messages of the conversation that matched (with `exact` false: at least this many; a keystroke search
+    stops reading matches once its page is full)."""
+    exact: bool = True
     kind: Literal["message"] = "message"
 
 
@@ -344,12 +347,15 @@ _KEYS: Final = {
     "activity": ("COALESCE(c.at, 0.0)", "c.started_at"),
     "started": ("c.started_at", "0.0"),
     "relevance": ("COALESCE(-h.score, 0.0)", "COALESCE(c.at, 0.0)"),
+    # with text, "activity" is the newest matching message (its id), then title-only matches by activity
+    "matched": ("COALESCE(h.message, 0.0)", "CASE WHEN h.message IS NULL THEN COALESCE(c.at, 0.0) ELSE 1.0 END"),
 }
 
 
 def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False) -> tuple[str, list[object]]:
     root_sql, root_params, late_sql, late_params = _where(q)
-    first, second = _KEYS["activity" if q.sort == "relevance" and table is None else q.sort]
+    sort = "matched" if table is not None and q.sort == "activity" else q.sort
+    first, second = _KEYS["activity" if sort == "relevance" and table is None else sort]
     head = f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY}"
     params: list[object] = []
     if table is not None:
@@ -474,6 +480,19 @@ def _select(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool
     tables: tuple[str | None, ...] = (None,)
     if q.text:
         tables = ("messages_fts", "messages_fts_trigram") if len(q.text) >= 3 else ("messages_fts",)
+    if q.text and q.sort == "activity" and q.rows == "conversations" and not q.offset:
+        newest: list[_Hit] = []
+        more = matched = False
+        for table in tables:
+            assert table is not None
+            newest, more, matched = _scan(conn, q, table)
+            if newest or (q.after is not None and matched):
+                break
+        return newest, more, table
+    if not q.text and q.sort == "activity" and q.rows == "conversations" and not q.offset and q.after is None:
+        top = _freshest_first(conn, q)
+        if top is not None:
+            return top[0], top[1], None
     found: list[_Hit] = []
     table: str | None = None
     for table in tables:
@@ -482,6 +501,164 @@ def _select(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool
         if found or q.after is not None:
             break
     return found[:q.limit], len(found) > q.limit, table
+
+
+SCAN_CHUNK: Final = 512
+
+
+def _scan(conn: sqlite3.Connection, q: SessionQuery, table: str) -> tuple[list[_Hit], bool, bool]:
+    """A keystroke's page, newest match first, reading only as many matches as the page needs: the index's
+    rowids newest first in chunks, each new conversation filtered once, stopping at `limit + 1` admitted
+    conversations past the cursor. When the matches run out, conversations only their title matched follow,
+    freshest first. (page, more, whether any message matched at all)."""
+    match = _match_text(q.text, table)
+    after = _decode(q.after, q) if q.after is not None else None
+    roles = ", ".join("?" * len(q.roles))
+    newest: dict[str, int] = {}          # root -> its newest matching message, in the order first seen
+    counts: dict[str, int] = {}
+    roots: dict[str, str] = {}           # session -> its conversation's root
+    admitted: set[str] = set()
+    exhausted = False
+
+    def page() -> list[_Hit]:
+        rows = [_Hit(root, float(message), 1.0, MessageId(message), counts[root], exhausted)
+                for root, message in newest.items() if root in admitted]
+        return [hit for hit in rows if after is None or (hit.first, hit.second, hit.root) < after]
+
+    # One statement read in chunks: a prefix's doclist is expanded once, not once per chunk.
+    matches = conn.execute(f"SELECT rowid FROM {table} WHERE {table} MATCH ? ORDER BY rowid DESC", (match,))
+    while len(page()) <= q.limit:
+        rowids = [row[0] for row in matches.fetchmany(SCAN_CHUNK)]
+        if not rowids:
+            exhausted = True
+            break
+        fresh: list[str] = []
+        for message, session in conn.execute(
+                f"SELECT id, session_id FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND active = 1"
+                f" AND role IN ({roles}) ORDER BY id DESC", (json.dumps(rowids), *q.roles)):
+            root = roots.get(session)
+            if root is None:
+                root = roots[session] = str(lineage.root_of(conn, SessionId(session)) or session)
+            if root not in newest:
+                newest[root], counts[root] = message, 0
+                fresh.append(root)
+            counts[root] += 1
+        admitted |= _admit(conn, q, fresh).keys()
+    matches.close()
+    found = page()
+    if exhausted and len(found) <= q.limit:
+        found += _title_only(conn, q, set(newest), after)
+    return found[:q.limit], len(found) > q.limit, bool(newest)
+
+
+def _title_only(conn: sqlite3.Connection, q: SessionQuery, matched: set[str],
+                after: tuple[float, float, str] | None) -> list[_Hit]:
+    """Conversations whose title holds the text and no message matched, freshest first (after every message
+    match: their first key is 0): the list's own query with a `Title` filter."""
+    listing = replace(q, text="", filters=(*q.filters, Title(q.text)), after=None, limit=q.limit + 1 + len(matched))
+    rows = [(0.0, hit.first, hit.root) for hit in _select(conn, listing)[0] if hit.root not in matched]
+    return [_Hit(ident, first, at, None, 0) for first, at, ident in rows if after is None or (first, at, ident) < after]
+
+
+def _admit(conn: sqlite3.Connection, q: SessionQuery, roots: Sequence[str]) -> dict[str, float]:
+    return {root: at for root, (at, _) in _admit_rows(conn, q, roots).items()}
+
+
+def _admit_rows(conn: sqlite3.Connection, q: SessionQuery, roots: Sequence[str]) -> dict[str, tuple[float, object]]:
+    """Of *roots* (conversation roots), those *q*'s filters admit, with their activity. The lineage walk is made
+    for these conversations only (the whole-table walk is what a keystroke cannot afford on a large file)."""
+    if not roots:
+        return {}
+    root_sql, root_params, late_sql, late_params = _where(q)
+    sql = (f"WITH RECURSIVE {lineage.members_walk('SELECT value FROM json_each(?1)')},"
+           f" lineage_walk(id, root) AS (SELECT id, root FROM lineage_members), {lineage.CHAIN_ACTIVITY},"
+           f" c(id, at, started_at, title) AS (SELECT r.id, COALESCE(ca.at, {lineage.freshest('r')}), r.started_at,"
+           f" r.title FROM sessions r LEFT JOIN lineage_chain_activity ca ON ca.root = r.id"
+           f" WHERE r.id IN (SELECT value FROM json_each(?1)) AND {root_sql})"
+           f" SELECT c.id, COALESCE(c.at, 0.0), c.started_at FROM c WHERE {late_sql}")
+    return {str(ident): (_key(at), started) for ident, at, started in conn.execute(
+        sql, (json.dumps(list(roots)), *root_params, *late_params))}
+
+
+TOP_CHUNK: Final = 256
+TOP_GIVE_UP: Final = 4096
+TOP_FROM: Final = 2000
+"""Sessions below which the whole-table query is cheaper than reading the freshest first."""
+TIMESTAMP_INDEX: Final = "hermes_messages_timestamp"
+"""`messages(timestamp)`: lets the first page read the newest messages first instead of every conversation's
+activity (an index `main` ignores: `plans/core.md` "R4 item 4", made by `hermes.store.state_upgrade`)."""
+_EFFECTIVE: Final = ("SELECT id, COALESCE(last_activity_at, started_at) FROM sessions"
+                     " ORDER BY COALESCE(last_activity_at, started_at) DESC, started_at DESC LIMIT ? OFFSET ?")
+_NEWEST_MESSAGES: Final = (f"SELECT session_id, timestamp FROM messages INDEXED BY {TIMESTAMP_INDEX}"
+                           f" WHERE timestamp {lineage.IN_WINDOW} ORDER BY timestamp DESC LIMIT ? OFFSET ?")
+_UNSTAMPED: Final = (f"SELECT id FROM sessions WHERE last_activity_at IS NOT NULL"
+                     f" AND NOT (last_activity_at {lineage.IN_WINDOW})")
+
+
+def _freshest_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool] | None:
+    """The first page of a list by activity without computing every conversation's activity: sessions by their
+    activity stamp (`main`'s own index) and messages newest first (`TIMESTAMP_INDEX`) are read in chunks, each new
+    conversation admitted and its exact activity read once, until `limit + 1` admitted conversations are fresher
+    than anything not yet read. A conversation's activity is the freshest stamp or message of any of its rows, so
+    nothing unread can pass them. None when the file lacks the index, or the filters admit too few of the
+    freshest (then the whole-table query is the cheaper one)."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (TIMESTAMP_INDEX,)).fetchone() \
+            is None or conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] < TOP_FROM:
+        return None
+    roots: dict[str, str] = {}
+    known: dict[str, tuple[float, object]] = {}      # admitted root -> (activity, started_at as stored)
+    seen: set[str] = set()                          # roots already put to the filters
+    pending = [str(row[0]) for row in conn.execute(_UNSTAMPED)]  # their stamp sorts nowhere: always candidates
+    offset = 0
+    while True:
+        stamped = conn.execute(_EFFECTIVE, (TOP_CHUNK, offset)).fetchall()
+        recent = conn.execute(_NEWEST_MESSAGES, (TOP_CHUNK, offset)).fetchall()
+        offset += TOP_CHUNK
+        pending += [str(row[0]) for row in [*stamped, *recent]]
+        fresh: list[str] = []
+        for session in pending:
+            root = roots.get(session)
+            if root is None:
+                root = roots[session] = str(lineage.root_of(conn, SessionId(session)) or session)
+            if root not in seen:
+                seen.add(root)
+                fresh.append(root)
+        pending = []
+        known |= _admit_ranked(conn, q, fresh)
+        done = len(stamped) < TOP_CHUNK and len(recent) < TOP_CHUNK
+        bound = max([_bound(stamped[-1][1]) if len(stamped) == TOP_CHUNK else -1.0,
+                     _bound(recent[-1][1]) if len(recent) == TOP_CHUNK else -1.0])
+        ranked = sorted(known.items(), key=lambda item: (item[1][0], _sqlite_order(item[1][1]), item[0]),
+                        reverse=True)
+        final = ranked if done else [item for item in ranked if item[1][0] > bound]
+        if done or len(final) > q.limit:
+            page = final[:q.limit + 1]
+            return ([_Hit(root, at, _key(started), None, 0) for root, (at, started) in page[:q.limit]],
+                    len(page) > q.limit)
+        if offset >= TOP_GIVE_UP or len(known) * TOP_GIVE_UP < (q.limit + 1) * offset:
+            return None  # too few of the freshest pass the filters: they would not fill the page in time
+
+
+def _bound(cell: object) -> float:
+    """What a stamp read from a stream says about everything after it: a number bounds them; text (a damaged
+    cell, which SQLite sorts above every number) bounds nothing."""
+    return float(cell) if isinstance(cell, int | float) and not isinstance(cell, bool) else float("inf")
+
+
+def _admit_ranked(conn: sqlite3.Connection, q: SessionQuery, roots: Sequence[str]) -> dict[str, tuple[float, object]]:
+    return _admit_rows(conn, q, roots)
+
+
+def _sqlite_order(cell: object) -> tuple[int, float | str]:
+    """*cell* as SQLite orders a column of mixed types: NULL, then numbers, then text (a damaged file's
+    `started_at` can hold text, and `main`'s list orders it so)."""
+    match cell:
+        case None:
+            return 0, 0.0
+        case int() | float():
+            return 1, float(cell)
+        case _:
+            return 2, str(cell)
 
 
 def pinned_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[SessionRow], Cursor | None]:
@@ -519,6 +696,7 @@ class _Hit:
     second: float
     message: MessageId | None
     hits: int
+    exact: bool = True
 
 
 def _hit(row: Sequence[object]) -> _Hit:
@@ -544,7 +722,7 @@ def _match(conn: sqlite3.Connection, table: str | None, text: str, title: str | 
         if row is not None:
             snippet, ranges = _snippet(str(row[2] or ""), words, prefix=table == "messages_fts")
             uid = None if row[3] is None else MessageUid(str(row[3]))
-            return MessageMatch(snippet, ranges, uid, str(row[0]), EpochSeconds(float(row[1])), hit.hits)
+            return MessageMatch(snippet, ranges, uid, str(row[0]), EpochSeconds(float(row[1])), hit.hits, hit.exact)
     shown = title or ""
     return TitleMatch(shown, _spans(shown, words, prefix=False))
 
