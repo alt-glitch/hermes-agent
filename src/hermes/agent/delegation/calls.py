@@ -26,6 +26,7 @@ from hermes.agent.delegation.texts import text
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.agent.images import Mode, decide
 from hermes.agent.notices import Notice
+from hermes.core import units
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel
@@ -354,7 +355,7 @@ class Delegations:
     def notices(self) -> list[Notice]:
         """Every recorded result of this conversation not yet delivered, oldest first; claims nothing
         (`Session.deliver` holds, stores and settles each one: exactly once)."""
-        return [frames.notice(c.delegation_id, c.result, c.completed_at)
+        return [frames.notice(c.delegation_id, c.result, units.epoch_seconds(c.completed_at))
                 for c in self.ledger.offer(self.family.parent_id)]
 
     def recover(self) -> list[str]:

@@ -5,6 +5,7 @@ the driver dies with the conversation (TS13)."""
 
 import json
 import os
+import select
 import shutil
 import subprocess
 import time
@@ -31,11 +32,14 @@ pytestmark = [pytest.mark.platforms("linux"),
 @pytest.fixture
 def display(tmp_path: Path) -> Iterator[str]:
     number = 90 + os.getpid() % 9
-    server = subprocess.Popen(["Xvfb", f":{number}", "-screen", "0", "800x600x24", "-nolisten", "tcp"],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    deadline = time.monotonic() + 10
-    while not Path(f"/tmp/.X11-unix/X{number}").exists() and time.monotonic() < deadline:
-        time.sleep(0.05)
+    ready, told = os.pipe()  # Xvfb writes the display's number to `told` once it accepts clients
+    server = subprocess.Popen(["Xvfb", f":{number}", "-displayfd", str(told), "-screen", "0", "800x600x24",
+                               "-nolisten", "tcp"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                              pass_fds=(told,))
+    os.close(told)
+    with os.fdopen(ready) as reader:
+        assert reader.readline().strip() == str(number), "Xvfb did not start"
     yield f":{number}"
     server.terminate()
     server.wait(5)
@@ -61,6 +65,32 @@ def _call(ctx: ToolContext, **args: Any) -> dict[str, Any]:
     return json.loads(computer_use(args, ctx))
 
 
+def _ends_within(pid: int, seconds: float) -> bool:
+    """The process *pid* ends within *seconds*: its pidfd turns readable when it exits."""
+    try:
+        fd = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return True
+    try:
+        return bool(select.select([fd], [], [], seconds)[0])
+    finally:
+        os.close(fd)
+
+
+def _client(display: str) -> subprocess.Popen[bytes]:
+    """xmessage on *display*, once its window is mapped (the capture must find it)."""
+    client = subprocess.Popen(["xmessage", "-geometry", "+100+100", "-buttons", "okay:0", "Hello from Hermes"],
+                              env={"DISPLAY": display, "PATH": os.environ["PATH"]})
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        tree = subprocess.run(["xwininfo", "-root", "-tree", "-display", display], capture_output=True, text=True)
+        if '"xmessage"' in tree.stdout and "IsViewable" in subprocess.run(
+                ["xwininfo", "-name", "xmessage", "-display", display], capture_output=True, text=True).stdout:
+            return client
+        time.sleep(0.05)
+    return client
+
+
 def _drivers(marker: str) -> list[int]:
     out = []
     for pid in filter(str.isdigit, os.listdir("/proc")):
@@ -75,9 +105,7 @@ def _drivers(marker: str) -> list[int]:
 
 
 def test_capture_click_and_teardown(tmp_path: Path, display: str) -> None:
-    client = subprocess.Popen(["xmessage", "-geometry", "+100+100", "-buttons", "okay:0", "Hello from Hermes"],
-                              env={"DISPLAY": display, "PATH": os.environ["PATH"]})
-    time.sleep(1.0)
+    client = _client(display)
     ctx = _ctx(tmp_path, display)
     try:
         shot = _call(ctx, action="capture", mode="som")
@@ -97,9 +125,7 @@ def test_capture_click_and_teardown(tmp_path: Path, display: str) -> None:
     finally:
         client.kill()
         ctx.state.close()
-    deadline = time.monotonic() + 5
-    while _drivers(str(tmp_path)) and time.monotonic() < deadline:
-        time.sleep(0.1)
+    assert all(_ends_within(pid, 5) for pid in _drivers(str(tmp_path)))
     assert _drivers(str(tmp_path)) == []
 
 
@@ -144,9 +170,7 @@ def test_a_capture_hands_a_model_that_sees_the_picture(tmp_path: Path, display: 
 
     from hermes.tools.registry.types import ToolOutcome
 
-    client = subprocess.Popen(["xmessage", "-geometry", "+100+100", "-buttons", "okay:0", "Hello from Hermes"],
-                              env={"DISPLAY": display, "PATH": os.environ["PATH"]})
-    time.sleep(1.0)
+    client = _client(display)
     ctx = replace(_ctx(tmp_path, display), pictures=True)
     try:
         shot = computer_use({"action": "capture", "mode": "som"}, ctx)

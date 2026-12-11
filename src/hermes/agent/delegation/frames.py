@@ -8,6 +8,8 @@ from typing import Any
 
 from hermes.agent.delegation.texts import text
 from hermes.agent.notices import Kind, Notice, notice_ref
+from hermes.core import units
+from hermes.core.units import EpochSeconds, Seconds
 from hermes.store.delegations import Running
 
 _DONE = ("completed", "success")
@@ -17,7 +19,7 @@ _NON_RETRYABLE = frozenset({"auth", "auth_permanent", "billing", "model_not_foun
 _TAIL_LINES = 12
 
 
-def _age(seconds: float) -> str:
+def _age(seconds: Seconds) -> str:
     s = int(max(0, seconds))
     if s < 60:
         return f"{s}s"
@@ -28,14 +30,14 @@ def _age(seconds: float) -> str:
     return f"{h}h{m}m" if m else f"{h}h"
 
 
-def _preamble(event: Mapping[str, Any], n_unit: int, completed_at: float) -> list[str]:
+def _preamble(event: Mapping[str, Any], n_unit: int, completed_at: EpochSeconds) -> list[str]:
     group = event.get("group")
     unit = f"group '{group}' ({n_unit} subagent(s))" if group is not None else f"{n_unit} subagent(s)"
     lines = [text("frame", "batch_intro").format(unit=unit), ""]
     dispatched = event.get("dispatched_at")
     if isinstance(dispatched, int | float):
         stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(dispatched))
-        lines.append(f"Dispatched: {stamp} ({_age(completed_at - dispatched)} ago)")
+        lines.append(f"Dispatched: {stamp} ({_age(units.seconds(completed_at - dispatched))} ago)")
     if event.get("context"):
         lines.append(f"Context you provided: {event['context']}")
     role = f"Role: {event.get('role') or 'leaf'}" + (f"   Model: {event['model']}" if event.get("model") else "")
@@ -44,12 +46,15 @@ def _preamble(event: Mapping[str, Any], n_unit: int, completed_at: float) -> lis
     return lines
 
 
-def notice(delegation_id: str, event: Mapping[str, Any], completed_at: float) -> Notice:
+def notice(delegation_id: str, event: Mapping[str, Any], completed_at: EpochSeconds) -> Notice:
     ref = notice_ref(delegation_id)
     results = [r for r in event.get("results") or () if isinstance(r, dict)]
     goals = [str(g) for g in event.get("goals") or ()]
     n = len(goals) or len(results)
-    lines = _preamble(event, len(results) or len(goals), event.get("completed_at") or completed_at)
+    stamped = event.get("completed_at")
+    if isinstance(stamped, int | float) and not isinstance(stamped, bool) and 0 < stamped <= units.EPOCH_MAX_SECONDS:
+        completed_at = units.epoch_seconds(stamped)
+    lines = _preamble(event, len(results) or len(goals), completed_at)
     lines += _recovery(event)
     if event.get("error") and not results:
         lines += [text("frame", "error_head"), text("frame", "error").format(error=event["error"])]

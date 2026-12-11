@@ -8,6 +8,8 @@ with `main`'s message naming the fix.
 
 import base64
 import io
+import struct
+import zlib
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +47,17 @@ def _pil(packages: Provisioner) -> Any | None:
     return Image
 
 
+# What Pillow raises on bytes it cannot read: not an image, a cut or corrupt stream (its decoders raise
+# OS, value, syntax, end-of-file, struct and zlib errors), or a decompression bomb.
+_UNREADABLE: tuple[type[Exception], ...] = (OSError, ValueError, SyntaxError, EOFError, struct.error, zlib.error)
+
+
+def unreadable(packages: Provisioner) -> tuple[type[Exception], ...]:
+    """The exceptions that mean the bytes are not an image Pillow can read."""
+    image = _pil(packages)
+    return _UNREADABLE if image is None else (*_UNREADABLE, image.DecompressionBombError)
+
+
 def data_url(data: bytes, mime: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
@@ -64,7 +77,7 @@ def normalize(data: bytes, mime: str, packages: Provisioner) -> tuple[bytes, str
                 out = io.BytesIO()
                 converted.save(out, format="PNG")
             return out.getvalue(), "image/png"
-        except Exception:
+        except unreadable(packages):
             pass
     if mime == "image/heic":
         raise ImageError("This is a HEIC/HEIF image (common for iPhone photos), which vision models cannot read "
@@ -117,7 +130,7 @@ def longest_side(data: bytes, packages: Provisioner) -> int | None:
     try:
         with image.open(io.BytesIO(data)) as img:
             return max(img.width, img.height)
-    except Exception:
+    except unreadable(packages):
         return None
 
 
@@ -132,7 +145,7 @@ def decodes(data: bytes, packages: Provisioner) -> bool:
             for frame in range(getattr(img, "n_frames", 1)):
                 img.seek(frame)
                 img.load()
-    except Exception:
+    except unreadable(packages):
         return False
     return True
 
@@ -152,7 +165,7 @@ def shrink(data: bytes, mime: str, packages: Provisioner, budget: int = RESIZE_T
         return raw, None
     try:
         img = image.open(io.BytesIO(data))
-    except Exception:
+    except unreadable(packages):
         return raw, None
     png = mime == "image/png" and not jpeg
     fmt, out_mime = ("PNG", "image/png") if png else ("JPEG", "image/jpeg")

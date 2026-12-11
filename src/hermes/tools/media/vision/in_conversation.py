@@ -120,15 +120,19 @@ def analyze(args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:
     embeds, cap, image = _embeds(ctx), repeat_cap(ctx), key(source)
     if (spent := embeds.reserve(image, cap)) is not None:
         return _error(REFUSED.format(count=spent, cap=cap))
+    loaded = False
     try:
-        return _load(source, question, region, ctx)
+        outcome = _load(source, question, region, ctx)
+        loaded = True
+        return outcome
     except _Failed as failed:
-        embeds.release(image)
         return _error(str(failed))
-    except Exception as error:
+    except pixels.unreadable(ctx.packages) as error:
         logger.warning("Native vision fast path failed: %s", error)
-        embeds.release(image)
         return _error(f"Native vision failed: {error}")
+    finally:
+        if not loaded:
+            embeds.release(image)
 
 
 class _Failed(Exception):

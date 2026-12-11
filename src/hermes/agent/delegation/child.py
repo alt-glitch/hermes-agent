@@ -29,7 +29,7 @@ from hermes.agent.images import load
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
-from hermes.model import Catalog, Route
+from hermes.model import Catalog, Route, catalog
 from hermes.tools import Provisioner
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ class Family:
     packages: Provisioner
     hooks: Fired | None = None         # the parent's plugin `subagent.*` hooks
     memory: Memory | None = None       # the parent's memory provider: told each child's result
-    providers: Catalog | None = None   # the parent's provider table (its plugins' providers); None: the shipped one
+    providers: Catalog = field(default_factory=catalog)  # the parent's provider table (with its plugins' providers)
 
 
 def section(config: Config) -> Mapping[str, Any]:

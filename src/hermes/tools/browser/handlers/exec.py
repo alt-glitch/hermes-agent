@@ -24,6 +24,9 @@ from hermes.tools.browser.local import LaunchError
 from hermes.tools.browser.session import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserState, Kind
 from hermes.tools.browser.settings import BROWSER_USE, Settings
 from hermes.tools.browser.urls import CODE_URL, Gate
+from hermes.tools.media.vision import embed
+from hermes.tools.media.vision.pixels import unreadable
+from hermes.tools.media.vision.source import sniff
 from hermes.tools.net import UrlPolicy, WebsitePolicy
 from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
 
@@ -261,13 +264,10 @@ def _with_screenshot(ctx: ToolContext, result: dict[str, Any]) -> ToolOutcome | 
     shot = result.get("screenshot_path")
     if not ctx.pictures or not shot:
         return None
-    from hermes.tools.media.vision import embed
-    from hermes.tools.media.vision.source import sniff
-
     try:
         raw = Path(shot).read_bytes()
         url, _scale = embed(raw, sniff(raw) or "image/png", ctx)
-    except Exception as exc:  # a screenshot that cannot be attached leaves its path in the text
+    except unreadable(ctx.packages) as exc:  # a screenshot that cannot be attached leaves its path in the text
         logger.debug("Native screenshot attach failed (falling back to text): %s", exc)
         return None
     text = json.dumps(result, ensure_ascii=False)

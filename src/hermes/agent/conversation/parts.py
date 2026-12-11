@@ -230,10 +230,11 @@ class UserMessage:
         """Each notice this row holds, as (kind, ref)."""
         out: list[tuple[Kind, str | None]] = []
         for part in self.parts:
-            if isinstance(part, Notice):
-                out.append((part.kind, part.ref))
-            elif isinstance(part, Earlier) and part.kind is not None:
-                out.append((part.kind, part.ref))
+            match part:
+                case Notice(kind=kind, ref=ref) | Earlier(kind=Kind() as kind, ref=ref):
+                    out.append((kind, ref))
+                case _:
+                    pass
         return tuple(out)
 
     @property

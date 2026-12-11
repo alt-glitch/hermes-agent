@@ -84,7 +84,9 @@ def _joined(parts: tuple[Part, ...], *, escaped: bool, pictures: bool) -> str:
 
 
 def _hint(image: Image) -> str:
-    return f"[Image attached at: {image.named}]" if isinstance(image.source, Kept) else f"[Image attached: {image.named}]"
+    if isinstance(image.source, Kept):
+        return f"[Image attached at: {image.named}]"
+    return f"[Image attached: {image.named}]"
 
 
 def marker(image: Image) -> str:

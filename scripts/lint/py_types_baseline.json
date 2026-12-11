@@ -12,16 +12,16 @@
   "optional_bag": 0
  },
  "hermes.agent": {
-  "any": 259,
+  "any": 254,
   "any_map": 217,
-  "bare_id": 46,
+  "bare_id": 43,
   "bare_path": 16,
   "bare_size": 4,
-  "bare_time": 11,
+  "bare_time": 9,
   "brand_call": 0,
   "cast": 0,
-  "ignore": 3,
-  "optional_bag": 10
+  "ignore": 1,
+  "optional_bag": 9
  },
  "hermes.cli": {
   "any": 323,

@@ -198,7 +198,8 @@ class Session:
             self._delegations.recover()
         self._review = BackgroundReview(
             setup.config, active=not (setup.options.oneshot or child or not setup.options.background_review),
-            prior_turns=sum(1 for m in transcript.typed if m is not None and m.user_typed), window=compaction.policy.context_length,
+            prior_turns=sum(1 for m in transcript.typed if m is not None and m.user_typed),
+            window=compaction.policy.context_length,
             caller=lambda: _open.caller(setup, self._limits))
         self._memory = setup.memory
         self._notices = (MemoryUnavailable(setup.options.memory.name, setup.memory_notice),) \
@@ -668,8 +669,8 @@ class Session:
             if notice in self._waiting:   # a process event lives in this process only: handed over once
                 self._waiting.remove(notice)
             return run(notice)
-        return notice_delivery.deliver(self._delegations.ledger, notice, notice_delivery.Claimant.here(), in_transcript=self._holds,
-                                  run=run)
+        return notice_delivery.deliver(
+            self._delegations.ledger, notice, notice_delivery.Claimant.here(), in_transcript=self._holds, run=run)
 
     def _holds(self, notice: Notice) -> bool:
         stored = self._setup.store.load(self.id)
