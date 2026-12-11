@@ -1,0 +1,212 @@
+/**
+ * The whole screen as rows: transcript, the open prompt card or the queue, the activity line, the
+ * composer, the status line; an overlay (picker) over the transcript. A function of its arguments
+ * only: the live UI, the headless frame writer and the tests all call it.
+ */
+
+import type { Prompt } from '@hermes/wire'
+import type { Unit } from '../model/composer'
+import type { SessionState } from '../state/session'
+import type { Line, Span, Style } from '../text/styled'
+import { padEnd, textWidth, truncate } from '../text/width'
+import type { Density, LayoutOptions } from '../transcript/layout'
+import type { Viewport } from '../transcript/viewport'
+import { composer } from '../view/chrome'
+import type { Theme } from '../view/theme'
+
+export type StatusStyle = 'line' | 'header'
+
+export interface Look {
+  readonly theme: Theme
+  readonly density: Density
+  readonly toolLines: number
+  readonly status: StatusStyle
+}
+
+export interface Picker {
+  readonly title: string
+  readonly items: readonly { readonly label: string; readonly detail: string }[]
+  readonly index: number
+  readonly filter: string
+}
+
+export interface ScreenInput {
+  readonly cols: number
+  readonly rows: number
+  readonly now: number
+  readonly look: Look
+  readonly session: SessionState
+  readonly viewport: Viewport
+  readonly expanded: ReadonlySet<string>
+  readonly draft: { readonly units: readonly Unit[]; readonly cursor: number }
+  readonly completions: readonly { readonly name: string; readonly description: string }[]
+  readonly completion: number
+  readonly picker: Picker | null
+  readonly connection: string
+  readonly model: string
+  readonly cwd: string
+  readonly placeholder: string
+}
+
+export interface Screen {
+  readonly rows: Line[]
+  readonly cursor: { readonly row: number; readonly col: number } | null
+}
+
+const sp = (text: string, style: Style = {}): Span => ({ text, style })
+const SPIN = ['◐', '◓', '◑', '◒']
+
+function elapsed(seconds: number): string {
+  if (seconds < 60) return `${Math.floor(seconds)}s`
+  const m = Math.floor(seconds / 60)
+  return m < 60 ? `${m}m ${Math.floor(seconds % 60)}s` : `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+function short(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n)
+}
+
+/** What the agent is doing, in one line: thinking, a tool, writing; or how the last turn ended. */
+export function activity(input: ScreenInput): Line | null {
+  const t = input.look.theme
+  const turn = input.session.turn
+  if (turn.kind === 'idle') {
+    const f = turn.finished
+    if (f === null || input.now - f.at > 8) return null
+    const ok = f.error === null && f.outcome !== 'interrupted'
+    return [sp(ok ? '✓ ' : f.outcome === 'interrupted' ? '◼ ' : '✗ ', { fg: ok ? t.ok : t.warn }), sp(f.outcome === 'interrupted' ? 'stopped' : ok ? 'done' : 'failed', { fg: t.muted })]
+  }
+  const spin = SPIN[Math.floor(input.now * 4) % SPIN.length] ?? '◐'
+  const running = input.session.running()
+  const doing = turn.stopping
+    ? 'stopping'
+    : running.length > 0
+      ? `running ${running.map(r => r.name).slice(-2).join(', ')}${running.length > 2 ? ` +${running.length - 2}` : ''}`
+      : turn.phase === 'compressing'
+        ? 'compressing context'
+        : 'thinking'
+  return [
+    sp(`${spin} `, { fg: t.accent }),
+    sp(doing, { fg: t.text }),
+    sp(` · ${elapsed(input.now - turn.startedAt)}`, { fg: t.muted }),
+    sp('  esc to interrupt', { fg: t.muted, dim: true }),
+  ]
+}
+
+function promptCard(p: Prompt, t: Theme, width: number): Line[] {
+  const border: Style = { fg: t.warn }
+  const w = Math.max(20, width - 2)
+  const top = (title: string): Line => [sp(`╭─ ${title} `, border), sp('─'.repeat(Math.max(0, w - textWidth(title) - 4)) + '╮', border)]
+  const mid = (text: string, style: Style = {}): Line => [sp('│ ', border), sp(padEnd(truncate(text, w - 3), w - 3), style), sp('│', border)]
+  const bottom: Line = [sp('╰' + '─'.repeat(w - 1) + '╯', border)]
+  switch (p.kind) {
+    case 'approval':
+      return [top(p.title), ...p.detail.split('\n').slice(0, 6).map(l => mid(l, { fg: t.text })), mid(p.choices.map((c, i) => `${i + 1} ${c}`).join('   '), { fg: t.accent }), bottom]
+    case 'clarify':
+      return [top('question'), ...p.questions.flatMap(q => [mid(q.question, { fg: t.text, bold: true }), ...q.choices.map((c, i) => mid(`  ${i + 1}. ${c}`, { fg: t.muted }))]), bottom]
+    case 'secret':
+      return [top(`secret: ${p.name}`), mid(p.description, { fg: t.muted }), bottom]
+    default: {
+      const _exhaustive: never = p
+      return _exhaustive
+    }
+  }
+}
+
+function statusLine(input: ScreenInput): Line {
+  const t = input.look.theme
+  const s = input.session
+  const ctx = s.usage?.context_tokens ?? 0
+  const left = [
+    sp(input.connection === 'ready' ? '● ' : '○ ', { fg: input.connection === 'ready' ? t.ok : t.warn }),
+    sp(input.model, { fg: t.text }),
+    sp(`  ${short(ctx)} ctx`, { fg: t.muted }),
+    ...(s.queue.length > 0 ? [sp(`  ${s.queue.length} queued`, { fg: t.accent })] : []),
+    ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ new below', { fg: t.accent })] : []),
+  ]
+  const title = s.info?.title ?? ''
+  const right = title !== '' ? title : input.cwd
+  const used = left.reduce((n, x) => n + textWidth(x.text), 0)
+  const room = input.cols - used - 2
+  const label = truncate(right, Math.max(0, Math.min(40, room - 2)))
+  return [...left, sp(' '.repeat(Math.max(1, room - textWidth(label)))), sp(label, { fg: title !== '' ? t.accent : t.muted }), sp(' ')]
+}
+
+function pickerRows(p: Picker, t: Theme, cols: number, height: number): { rows: Line[]; x: number; y: number } {
+  const w = Math.min(cols - 4, 72)
+  const visible = Math.max(3, Math.min(p.items.length, height - 6))
+  const start = Math.max(0, Math.min(p.index - Math.floor(visible / 2), p.items.length - visible))
+  const b: Style = { fg: t.border }
+  const rows: Line[] = [
+    [sp('╭─ ', b), sp(p.title, { fg: t.accent, bold: true }), sp(' ' + '─'.repeat(Math.max(0, w - textWidth(p.title) - 5)) + '╮', b)],
+    [sp('│ ', b), sp('› ', { fg: t.accent }), sp(padEnd(truncate(p.filter, w - 6), w - 5), { fg: t.text }), sp('│', b)],
+  ]
+  for (let i = start; i < start + visible && i < p.items.length; i++) {
+    const it = p.items[i]
+    if (it === undefined) continue
+    const on = i === p.index
+    const label = truncate(it.label, Math.floor((w - 6) * 0.6))
+    const detail = truncate(it.detail, w - 6 - textWidth(label) - 2)
+    rows.push([sp('│ ', b), sp(on ? '▸ ' : '  ', { fg: t.accent }), sp(label, on ? { fg: t.text, bold: true } : { fg: t.text }), sp(padEnd('  ' + detail, w - 4 - textWidth(label)), { fg: t.muted }), sp('│', b)])
+  }
+  rows.push([sp('╰' + '─'.repeat(w - 2) + '╯', b)])
+  return { rows, x: Math.floor((cols - w) / 2), y: Math.max(1, Math.floor((height - rows.length) / 3)) }
+}
+
+/** Put `over` on top of `base` starting at column `x` (cells). */
+export function overlay(base: Line, x: number, over: Line): Line {
+  const out: Span[] = []
+  let col = 0
+  for (const s of base) {
+    if (col >= x) break
+    const w = textWidth(s.text)
+    if (col + w <= x) {
+      out.push(s)
+      col += w
+    } else {
+      out.push(sp(truncate(s.text, x - col), s.style))
+      col = x
+    }
+  }
+  if (col < x) out.push(sp(' '.repeat(x - col)))
+  return [...out, ...over]
+}
+
+export function layoutOptions(input: Pick<ScreenInput, 'cols' | 'look' | 'expanded'>): LayoutOptions {
+  return { width: input.cols - 1, theme: input.look.theme, density: input.look.density, toolLines: input.look.toolLines, expanded: input.expanded }
+}
+
+export function optionsKey(look: Look): string {
+  return `${look.theme.name}|${look.density}|${look.toolLines}`
+}
+
+export function screen(input: ScreenInput): Screen {
+  const t = input.look.theme
+  const width = input.cols - 1
+  const prompt = input.session.prompts[0]
+  const card = prompt === undefined ? [] : promptCard(prompt, t, width)
+  const queue: Line[] = input.session.queue.slice(0, 3).map((q, i) => [sp(i === 0 ? '  queued ' : '         ', { fg: t.muted }), sp(truncate(q.text.replace(/\s+/g, ' '), width - 10), { fg: t.muted })])
+  const act = activity(input)
+  const comp = composer(t, input.draft.units, input.draft.cursor, input.placeholder, width - 2)
+  const pop: Line[] = input.completions.slice(0, 8).map((c, i) => [
+    sp(i === input.completion ? '▸ ' : '  ', { fg: t.accent }),
+    sp(padEnd(c.name, 18), i === input.completion ? { fg: t.accent, bold: true } : { fg: t.text }),
+    sp(truncate(c.description, width - 22), { fg: t.muted }),
+  ])
+  const header: Line[] = input.look.status === 'header' ? [statusLine(input), [sp('─'.repeat(width), { fg: t.border })]] : []
+  const footer: Line[] = input.look.status === 'line' ? [statusLine(input)] : []
+  const below = [...card, ...queue, ...(act === null ? [] : [act]), ...pop, ...comp.lines, ...footer]
+  const height = Math.max(1, input.rows - below.length - header.length)
+  const win = input.viewport.window(height, layoutOptions(input), optionsKey(input.look))
+  const rows: Line[] = [...header, ...win.rows, ...below]
+  if (input.picker !== null) {
+    const p = pickerRows(input.picker, t, input.cols, input.rows)
+    p.rows.forEach((r, j) => {
+      const y = p.y + j
+      if (y < rows.length) rows[y] = overlay(rows[y] ?? [], p.x, r)
+    })
+  }
+  const composerTop = header.length + height + card.length + queue.length + (act === null ? 0 : 1) + pop.length
+  const cursor = input.picker === null && prompt === undefined ? { row: composerTop + comp.cursor.row, col: comp.cursor.col } : null
+  return { rows: rows.slice(0, input.rows), cursor }
+}
