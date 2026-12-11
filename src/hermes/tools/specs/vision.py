@@ -1,4 +1,4 @@
-"""vision_analyze."""
+"""vision_analyze, and its video sibling video_analyze (the `video` toolset)."""
 
 from typing import Any
 
@@ -16,8 +16,12 @@ def vision_available(ctx: SurfaceContext) -> bool:
     the provider table that would answer "can the main provider build a client" lives in the model
     layer, so a named main provider counts when its endpoint or `<PROVIDER>_API_KEY` is present. Nous
     Portal OAuth is not read."""
-    if availability.native_tool_images(ctx):
-        return True
+    return availability.native_tool_images(ctx) or aux_vision_available(ctx)
+
+
+def aux_vision_available(ctx: SurfaceContext) -> bool:
+    """The auxiliary `vision` route could resolve (video_analyze's whole gate: a video never rides back
+    natively)."""
     aux = availability.section(ctx, "auxiliary").get("vision")
     if isinstance(aux, dict) and str(aux.get("base_url") or "").strip():
         return True
@@ -37,4 +41,6 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
         ToolSpec("vision_analyze", "vision", s["vision_analyze"], handler="hermes.tools.media.vision:vision_analyze",
                  available=f"{_M}:vision_available",
                  parallel_safe=True),
+        ToolSpec("video_analyze", "video", s["video_analyze"], handler="hermes.tools.media.vision:video_analyze",
+                 available=f"{_M}:aux_vision_available", parallel_safe=True),
     )

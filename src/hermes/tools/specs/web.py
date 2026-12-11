@@ -1,4 +1,4 @@
-"""web_search, web_extract."""
+"""web_search, web_extract, and x_search (its own `x_search` toolset, on xAI's Responses API)."""
 
 from typing import Any
 
@@ -53,4 +53,6 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
         ToolSpec("web_extract", "web", s["web_extract"], handler="hermes.tools.web:web_extract",
                  available=f"{_M}:web_available", parallel_safe=True,
                  max_result_chars=100_000),
+        ToolSpec("x_search", "x_search", s["x_search"], handler="hermes.tools.web:x_search",
+                 available="hermes.tools.specs.xai_access:x_search_available", parallel_safe=True),
     )

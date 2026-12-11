@@ -1,4 +1,4 @@
-"""image_generate, text_to_speech."""
+"""image_generate, text_to_speech, and video generation (video_generate, xai_video_edit, xai_video_extend)."""
 
 import copy
 from typing import Any
@@ -7,6 +7,7 @@ from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, availability
 
 _M = "hermes.tools.specs.media"
+_V = "hermes.tools.specs.video_capabilities"   # video_generate's backend, availability and render
 
 
 # image_gen.provider -> credentials any one of which makes it callable
@@ -118,4 +119,10 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
         ToolSpec("text_to_speech", "tts", s["text_to_speech"], handler="hermes.tools.media.tts:text_to_speech",
                  available=f"{_M}:tts_available",
                  render=f"{_M}:render_text_to_speech"),
+        ToolSpec("video_generate", "video_gen", s["video_generate"], handler="hermes.tools.media.video:video_generate",
+                 available=f"{_V}:generation_available", render=f"{_V}:render_schema"),
+        ToolSpec("xai_video_edit", "video_gen", s["xai_video_edit"], handler="hermes.tools.media.video:xai_video_edit",
+                 available=f"{_V}:xai_tools_available"),
+        ToolSpec("xai_video_extend", "video_gen", s["xai_video_extend"],
+                 handler="hermes.tools.media.video:xai_video_extend", available=f"{_V}:xai_tools_available"),
     )
