@@ -179,6 +179,7 @@ export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Termi
       .start(cwd === null ? size : { cwd, ...size })
       .catch((error: unknown) => ({ ok: false, reason: reasonOf(error) }))
     if (!answer.ok) {
+      if (lifeOf(id) === null) return
       apply(id, { kind: 'failed', reason: answer.reason })
       screen.write(`\x1b[31m${answer.reason}\x1b[0m\r\n`)
       return
@@ -199,7 +200,11 @@ export const createTerminals = <S extends Screen>(deps: TerminalsDeps<S>): Termi
   return {
     state,
     create: async () => {
-      factory ??= deps.makeScreen()
+      // A failed load (a missing chunk) is tried again on the next tab.
+      factory ??= deps.makeScreen().catch((error: unknown) => {
+        factory = null
+        throw error
+      })
       const make = await factory
       const id = nextId++
       const screen = make()
