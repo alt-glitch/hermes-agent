@@ -8,7 +8,7 @@
 - `_match`: shared matchers over tokens, streams and programs.
 - `_floor`: the hardline rules; `_text`, `_windows`, `_tools`, `_ops`, `_exec`: the prompt rules.
 - `_table`: the rule rows in `main`'s order, keyed by `main`'s pattern descriptions.
-- `_scan`: `scan`, `sudo_reads_stdin`, `canonical_key`; `aliases.json`: legacy allowlist spellings.
+- `_scan`: `scan`, `commands`, `sudo_reads_stdin`, `canonical_key`; `aliases.json`: legacy allowlist spellings.
 """
 
 from hermes.tools.approval.detect._scan import (
@@ -17,8 +17,9 @@ from hermes.tools.approval.detect._scan import (
     Scan,
     canonical_key,
     canonical_keys,
+    commands,
     scan,
     sudo_reads_stdin,
 )
 
-__all__ = ["Context", "Finding", "Scan", "canonical_key", "canonical_keys", "scan", "sudo_reads_stdin"]
+__all__ = ["Context", "Finding", "Scan", "canonical_key", "canonical_keys", "commands", "scan", "sudo_reads_stdin"]

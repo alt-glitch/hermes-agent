@@ -71,7 +71,9 @@ _OSA_RISKY_RE = lazy(
     r"|\bdo\s+(?:shell\s+)?script\b|\b(?:run|load|store)\s+script\b|\bdo\s+javascript\b|\bexecute\b"
     r"|\bopen\s+for\s+access\b|\bset\s+eof\b|\breplacing\b|\bsaving\s+no\b|\bwithout\s+saving\b|«", re.IGNORECASE)
 _OSA_CARRIERS = frozenset({"xargs", "parallel", "ssh", "doas", "su", "watch", "script", "launchctl", "caffeinate",
-                           "arch", "sandbox-exec", "unbuffer", "find", "env", *SHELLS, "eval", "source", "."})
+                           "arch", "sandbox-exec", "unbuffer", "find", *SHELLS, "eval", "source", "."})
+_LAYOUT_RE = lazy(r'"(?:\\.|[^"\\])*"?|\|[^|]*\|?|\(\*|--[^\n]*|#[^\n]*|¬', re.DOTALL)
+_BLOCK_RE = lazy(r"\(\*|\*\)")
 _OSA_WORD_RE = lazy(r"(?<![\w.-])osa(?:script|compile)(?![\w-]|\.(?!exe\b)\w)", re.IGNORECASE)
 
 
@@ -168,19 +170,26 @@ def exec_findings(view: View) -> list[str]:
 
 
 def osascript(view: View) -> list[str]:
-    if not _OSA_WORD_RE.search(re.sub(r"[\"'\\]", "", view.text)):
-        return []
     found: set[str] = set()
     for ex in view.execs:
+        if ex.inert:
+            continue
         if ex.is_("osascript", "osacompile", "osascript.exe"):
-            carried = ex.depth > 0 or any(v in _OSA_CARRIERS for v in ex.via)
-            if carried or "$" in ex.argv[0].raw or "`" in ex.argv[0].raw:
+            raw = ex.argv[0].raw
+            if ex.depth > 0 or any(v in _OSA_CARRIERS for v in ex.via) or "$" in raw or "`" in raw:
                 found.add(OSA_OPAQUE)
-                continue
-            found.update(_classify(ex))
-        elif ex.dynamic and _OSA_WORD_RE.search(ex.cmd.text):
-            found.add(OSA_OPAQUE)
+            else:
+                found.update(_classify(ex))
+        elif (ex.dynamic or _runs_arguments(ex)) and _OSA_WORD_RE.search(
+                re.sub(r"[\"'\\]|\\\n", "", ex.cmd.text)):
+            found.add(OSA_OPAQUE)  # a program chosen at run time, or one that runs its arguments
     return sorted(found)
+
+
+def _runs_arguments(ex: Exec) -> bool:
+    if ex.is_("find"):
+        return any(v in ("-exec", "-execdir", "-ok", "-okdir") for v in ex.args)
+    return ex.name in _OSA_CARRIERS or family(ex) is not None
 
 
 def _classify(ex: Exec) -> set[str]:
@@ -216,9 +225,9 @@ def _classify(ex: Exec) -> set[str]:
         elif r.heredoc is not None:
             program.append(r.heredoc.body)
             opaque = opaque or (not r.heredoc.quoted and bool(re.search(r"(?<!\\)(?:\\\\)*[$`]", r.heredoc.body)))
-        elif r.op in ("<", "<>"):
+        elif r.op in ("<", "<>") or r.target.subs:
             opaque = True
-    if not program and not any(r.heredoc is not None or r.op == "<<<" for r in ex.cmd.redirs):
+    if ex.cmd.unterminated or not program and not any(r.heredoc is not None or r.op == "<<<" for r in ex.cmd.redirs):
         opaque = True
     text = "\n".join(program)
     out = {OSA_OPAQUE} if opaque else set()
@@ -228,7 +237,26 @@ def _classify(ex: Exec) -> set[str]:
 
 
 def _strip_layout(text: str) -> str:
-    return re.sub(r"¬\s*", " ", re.sub(r"\(\*.*?\*\)|--[^\n]*|#[^\n]*", " ", text, flags=re.DOTALL))
+    """AppleScript layout as blanks: `¬` continuations, nested `(* *)` and line comments; string
+    literals and `|identifiers|` are kept whole so a `--` inside them hides nothing."""
+    out: list[str] = []
+    i = 0
+    while (m := _LAYOUT_RE.search(text, i)) is not None:
+        out.append(text[i:m.start()])
+        tok, i = m.group(), m.end()
+        if tok[0] in "\"|":
+            out.append(tok)
+            continue
+        out.append(" ")
+        depth = int(tok == "(*")
+        while depth and (inner := _BLOCK_RE.search(text, i)) is not None:
+            depth += 1 if inner.group() == "(*" else -1
+            i = inner.end()
+        if depth:
+            break
+    else:
+        out.append(text[i:])
+    return "".join(out)
 
 
 def gateway_splice(view: View) -> bool:

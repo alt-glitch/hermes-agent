@@ -27,8 +27,8 @@ class Lazy:
     def fullmatch(self, s: str) -> re.Match[str] | None:
         return self.rx.fullmatch(s)
 
-    def search(self, s: str) -> re.Match[str] | None:
-        return self.rx.search(s)
+    def search(self, s: str, pos: int = 0) -> re.Match[str] | None:
+        return self.rx.search(s, pos)
 
     def findall(self, s: str) -> list[str]:
         return self.rx.findall(s)

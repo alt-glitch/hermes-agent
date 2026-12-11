@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from itertools import islice
 
 from hermes.tools.approval.detect import _paths as paths
-from hermes.tools.approval.detect._match import Hit, after, ends, has, in_execs, in_streams, is_sep, nxt, starts
+from hermes.tools.approval.detect._match import Hit, after, ends, first, has, in_execs, in_streams, is_sep, nxt, starts
 from hermes.tools.approval.detect._view import SEP_BG, SEP_LINE, Exec, Stream, View
 
 _GIT_VALUED = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix",
@@ -364,60 +366,62 @@ def perl_hermes(view: View) -> Hit | None:
     return _inplace(view, ("perl", "ruby"), _perl_i, _hermes_target)
 
 
-def _git_sub(st: Stream, i: int) -> int | None:
-    """The subcommand index after `git` and its global options."""
-    j = nxt(st, i)
-    while j is not None and st.toks[j].startswith("-"):
-        t = st.toks[j]
-        k = nxt(st, j)
-        if t in _GIT_VALUED or t.lower() in ("-c",):
-            j = nxt(st, k) if k is not None else None
-            continue
-        if "=" not in t and t not in _GIT_NO_VALUE and k is not None and not st.toks[k].startswith("-") and (
-                st.toks[k] not in _GATED) and nxt(st, k) is not None and st.toks[k + 1].startswith("-"):
-            j = nxt(st, k)
-            continue
-        j = k
-    return j
+def _git_tail(toks: list[str]) -> tuple[str, list[str]] | None:
+    """The subcommand after `git` (toks[0]) and its global options, and the words after it. As in
+    `main`, an unknown option may take one value when another option follows it."""
+    j, n = 1, len(toks)
+    while j < n and toks[j].startswith("-"):
+        t = toks[j]
+        if t in _GIT_VALUED:
+            j += 2
+        elif ("=" not in t and t not in _GIT_NO_VALUE and j + 2 < n and not toks[j + 1].startswith("-")
+              and toks[j + 1] not in _GATED and toks[j + 2].startswith("-")):
+            j += 2
+        else:
+            j += 1
+    return (toks[j].lower(), toks[j + 1:]) if j < n else None
 
 
-def _git(view: View, sub: str, test: object) -> Hit | None:
-    def check(st: Stream, i: int) -> bool:
-        if not ends(st.toks[i], "git"):
-            return False
-        j = _git_sub(st, i)
-        return j is not None and st.toks[j] == sub and callable(test) and bool(test(st, j))
+def _git(view: View, sub: str, test: Callable[[list[str]], bool]) -> Hit | None:
+    def check(toks: list[str]) -> bool:
+        tail = _git_tail(toks)
+        return tail is not None and tail[0] == sub and test(tail[1])
 
-    return in_streams(view, "git", check)
+    def text(st: Stream, i: int) -> bool:
+        return ends(st.toks[i], "git") and check([st.toks[i], *(st.toks[k] for k in islice(after(st, i), 256))])
+
+    return first(in_execs(view, ("git", "git.exe"), lambda ex: check([ex.name, *ex.args])),
+                 in_streams(view, "git", text))
+
+
+def _next_matches(args: list[str], rx: str, flags: int = 0) -> bool:
+    return bool(args) and re.match(rx, args[0], flags) is not None
 
 
 def git_reset(view: View) -> Hit | None:
-    return _git(view, "reset", lambda st, j: nxt(st, j) is not None and re.match(
-        r"--h(?:a(?:r(?:d)?)?)?(?![a-z0-9_])", st.toks[j + 1]) is not None)
+    return _git(view, "reset", lambda a: _next_matches(a, r"--h(?:a(?:r(?:d)?)?)?(?![a-z0-9_])"))
 
 
-def _push_args(st: Stream, j: int) -> list[str]:
-    out: list[str] = []
-    for k in after(st, j):
-        if st.toks[k] == "push" and k > 0 and ends(st.toks[k - 1], "git"):
-            break
-        out.append(st.toks[k])
-    return out
+def _push_args(args: list[str]) -> list[str]:
+    """A push's own words: they end where a later `git ... push` starts."""
+    for k in range(1, len(args)):
+        if args[k] == "push" and ends(args[k - 1], "git"):
+            return args[:k - 1]
+    return args
 
 
 def git_push_force(view: View) -> Hit | None:
-    return _git(view, "push", lambda st, j: any(re.match(r"--forc[a-z]*(?![a-z0-9_])", t, re.I)
-                                                for t in _push_args(st, j)))
+    return _git(view, "push", lambda a: any(re.match(r"--forc[a-z]*(?![a-z0-9_])", t, re.I) for t in _push_args(a)))
 
 
 def git_push_short(view: View) -> Hit | None:
-    return _git(view, "push", lambda st, j: any(re.match(r"-(?!-)[a-np-z]*f[a-z]*(?![a-z0-9_])", t, re.I)
-                                                for t in _push_args(st, j)))
+    return _git(view, "push", lambda a: any(re.match(r"-(?!-)[a-np-z]*f[a-z]*(?![a-z0-9_])", t, re.I)
+                                            for t in _push_args(a)))
 
 
 def git_push_refspec(view: View) -> Hit | None:
-    def test(st: Stream, j: int) -> bool:
-        args = _push_args(st, j)
+    def test(a: list[str]) -> bool:
+        args = _push_args(a)
         return any(t.startswith("+") and len(t) > 1 and (k == 0 or args[k - 1] not in ("-o", "--push-option"))
                    for k, t in enumerate(args))
 
@@ -425,19 +429,16 @@ def git_push_refspec(view: View) -> Hit | None:
 
 
 def git_clean(view: View) -> Hit | None:
-    return _git(view, "clean", lambda st, j: nxt(st, j) is not None and st.toks[j + 1].startswith("-") and (
-        "f" in st.toks[j + 1].lower()))
+    return _git(view, "clean", lambda a: bool(a) and a[0].startswith("-") and "f" in a[0].lower())
 
 
 def git_branch_d(view: View) -> Hit | None:
-    return _git(view, "branch", lambda st, j: nxt(st, j) is not None and re.match(
-        r"-D(?![A-Za-z0-9_])", st.toks[j + 1]) is not None)
+    return _git(view, "branch", lambda a: _next_matches(a, r"-D(?![A-Za-z0-9_])"))
 
 
-def _branch_flags(st: Stream, j: int, first_rx: str, then_rx: str) -> bool:
+def _branch_flags(args: list[str], first_rx: str, then_rx: str) -> bool:
     seen = False
-    for k in after(st, j):
-        t = st.toks[k]
+    for t in args:
         if seen and re.match(then_rx, t, re.I):
             return True
         seen = seen or re.match(first_rx, t, re.I) is not None
@@ -445,13 +446,13 @@ def _branch_flags(st: Stream, j: int, first_rx: str, then_rx: str) -> bool:
 
 
 def git_branch_long(view: View) -> Hit | None:
-    return _git(view, "branch", lambda st, j: _branch_flags(
-        st, j, r"(?:-d|--delete)(?![a-z0-9_])", r"(?:-f|--force)(?![a-z0-9_])"))
+    return _git(view, "branch", lambda a: _branch_flags(
+        a, r"(?:-d|--delete)(?![a-z0-9_])", r"(?:-f|--force)(?![a-z0-9_])"))
 
 
 def git_branch_force_first(view: View) -> Hit | None:
-    return _git(view, "branch", lambda st, j: _branch_flags(
-        st, j, r"(?:-f|--force)(?![a-z0-9_])", r"(?:-d|--delete)(?![a-z0-9_])"))
+    return _git(view, "branch", lambda a: _branch_flags(
+        a, r"(?:-f|--force)(?![a-z0-9_])", r"(?:-d|--delete)(?![a-z0-9_])"))
 
 
 def hermes_config_set(view: View) -> Hit | None:

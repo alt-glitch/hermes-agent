@@ -16,7 +16,7 @@ from hermes.tools.approval.detect._rx import lazy
 
 _BLANK = " \t\f\v"
 _STOP = " \t\r\f\v\n;&|()<>"
-_OPEN, _COMMA, _CLOSE, _SPLIT = "", "", "", ""
+_OPEN, _COMMA, _CLOSE, _SPLIT = "\ue001", "\ue002", "\ue003", "\ue004"  # private-use marks
 _HOME_VARS = frozenset({"HOME", "home"})
 _HERMES_VARS = frozenset({"HERMES_HOME", "hermes_home"})
 _RESERVED = frozenset({"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}",
@@ -590,6 +590,9 @@ class _Parser:
 
     def dollar(self, p: _Pieces, quoted: bool = False) -> None:
         s, i = self.s, self.i
+        while s.startswith("\\\n", i + 1):  # `$\<newline>(` is `$(`: bash drops the continuation first
+            i += 2
+            self.i = i
         nxt = s[i + 1:i + 2]
         if nxt == "'" and not quoted:
             j = i + 2
@@ -603,7 +606,7 @@ class _Parser:
             self.i += 2
             p.quoted = True
             self.read_double(p)
-        elif s.startswith("$((", i):
+        elif s.startswith("((", i + 1):
             self.arith_or_subst(p)
         elif nxt == "(":
             self.i += 2

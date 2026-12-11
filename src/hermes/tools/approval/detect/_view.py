@@ -19,6 +19,7 @@ from hermes.tools.approval.detect._launch import (
     LAUNCHERS,
     bash_payload,
     cmd_payload,
+    env_split,
     peel,
     powershell_payload,
     su_code,
@@ -100,6 +101,7 @@ class View:
     scripts: list[Script] = field(default_factory=list)
     unterminated: bool = False
     nesting_over: bool = False
+    env_strings: list[str] = field(default_factory=list)
     _by_name: dict[str, list[Exec]] | None = None
 
     def named(self, *names: str) -> list[Exec]:
@@ -134,26 +136,43 @@ def names_of(word: Word) -> tuple[frozenset[str], bool]:
     return frozenset(names), False
 
 
+# Programs whose quoted arguments are only printed, searched for or stored: prose, never code.
+_PROSE = frozenset({"echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", ":", "true", "false"})
+_PROSE_SUBCOMMANDS = {"git": frozenset({"commit", "tag", "notes", "log", "grep", "show", "shortlog"}),
+                      "gh": frozenset({"pr", "issue", "release"})}
+
+
+def prose(cmd: Cmd) -> bool:
+    """Whether the command's quoted words are data: `echo "rm -rf /"`, `git commit -m "..."`."""
+    if not cmd.words or cmd.words[0].dynamic:
+        return False
+    name = cmd.words[0].value.rsplit("/", 1)[-1].lower()
+    if name in _PROSE:
+        return True
+    subs = _PROSE_SUBCOMMANDS.get(name)
+    return subs is not None and any(w.value in subs for w in cmd.words[1:3])
+
+
 def stream(script: Script, tier: int, inert: bool, windows: bool = False) -> Stream:
     out = Stream([], [], [], tier, inert)
     for cmd in script.cmds:
         k = 0
+        data = prose(cmd)
         for w in cmd.assigns:
             _emit(out, w, windows)
         for r in cmd.redirs:
             while k < r.at and k < len(cmd.words):
-                _emit(out, cmd.words[k], windows)
+                if not (data and cmd.words[k].quoted):
+                    _emit(out, cmd.words[k], windows)
                 k += 1
             _push(out, [r.op], False)
             if r.heredoc is None:
                 _emit(out, r.target, windows)
         for w in cmd.words[k:]:
-            _emit(out, w, windows)
+            if not (data and w.quoted):
+                _emit(out, w, windows)
         if cmd.sep:
             _push(out, ["\x00" + {"|&": "|", ";;": ";", ";&": ";", ";;&": ";"}.get(cmd.sep, cmd.sep)], False)
-    for text in script.comments:
-        _push(out, [SEP_LINE], False)
-        _push(out, _split(text), False)
     return out
 
 
@@ -252,6 +271,14 @@ class _Walker:
             self.code(" ".join(values[values.index("stuff") + 1:]).replace("\\n", "\n"), cmd, depth, 1, inert)
             return None
         peeled = peel(key, LAUNCHERS[key], values)
+        if key == "env" and peeled.code is not None:
+            split = env_split(peeled.code)
+            self.view.env_strings.append(peeled.code)
+            if split is not None:  # `env -S 'a b' c` runs as `env a b c`
+                return [Word("env", "env"), *(Word(w, w, dynamic=d, quoted=True) for w, d in split),
+                        *argv[peeled.rest:]]
+            self.code(" ".join([peeled.code, *values[peeled.rest:]]), cmd, depth, 1, inert)
+            return None
         self.code(peeled.code, cmd, depth, 1, inert)
         if peeled.start is None:
             return None

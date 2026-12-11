@@ -14,17 +14,25 @@ from importlib import resources
 from hermes.tools.approval.detect._rx import lazy
 from hermes.tools.approval.detect import _exec as exe
 from hermes.tools.approval.detect import _floor as floor
+from hermes.tools.approval.detect._launch import env_split
 from hermes.tools.approval.detect._lex import Limits
 from hermes.tools.approval.detect._match import Hit, operands
 from hermes.tools.approval.detect._table import DANGEROUS, HARDLINE, Row
-from hermes.tools.approval.detect._view import View, build
+from hermes.tools.approval.detect._view import Exec, View, build
 
 PARSER_LIMIT = "command parser limit exceeded"
 SCAN_INCOMPLETE = "command too complex to scan fully; review before running"
 SUDO_STDIN = "sudo password guessing via stdin (sudo -S/--stdin)"
 _MAX_CHARS, _MAX_SEPARATOR_FREE, _MAX_SEGMENTS = 128_000, 4_096, 25_000
-_ANSI_RE = lazy(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+# Terminal escapes (7- and 8-bit), each alternative bounded by its own stop byte so the strip stays linear.
+_ANSI_RE = lazy(r"\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[PX^_][^\x1b]*\x1b\\"
+                r"|[\x20-\x2f]+[\x30-\x7e]|[\x30-\x7e])|\x9b[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]"
+                r"|\x9d[^\x07\x9c\x9d]*(?:\x07|\x9c)|[\x80-\x9f]")
 _CONTINUATION_RE = lazy(r"\\\r?\n")
+_EXPANSION_RE = lazy(r"\$\{[A-Za-z_]\w*\}")
+_ENV_EXPANSION_RE = lazy(r"(?:''|\"\")?\$\{[A-Za-z_]\w*\}(?:''|\"\")?")
+_ASSIGN_RE = lazy(r"[A-Za-z_]\w*=")
+_SUDO = ("sudo", "sudoedit")
 _DELETERS = ("rm", "rmdir", "rd", "del", "erase", "remove-item", "ri")
 
 
@@ -83,12 +91,53 @@ def scan(command: str, *, protected: tuple[str | tuple[str, str], ...] = (), con
     return Scan(tuple(_dedupe(hard) + _dedupe(soft)), not (incomplete or view.limits.capped or view.nesting_over))
 
 
+def commands(command: str, *, context: Context = Context()) -> tuple[str, ...]:
+    """Each simple command the line runs, launchers peeled one at a time, words joined by single spaces.
+
+    A command word only the running shell can resolve (`${X} sudo -n id`) may expand to nothing, so
+    the words after a run of such leading words are listed as a command too."""
+    view = _view(command, context)
+    out: dict[str, None] = {}
+    for ex in view.execs:
+        if ex.inert:
+            continue
+        words = ex.argv
+        while words:
+            out.setdefault(" ".join(w.value for w in words))
+            if not words[0].dynamic:
+                break
+            words = words[1:]
+    return tuple(out)
+
+
 def sudo_reads_stdin(command: str, *, context: Context = Context()) -> bool:
     """Whether some `sudo` the command runs reads its password from stdin (`-S` / `--stdin`)."""
     if _over_limits(command):
         return True
     view = _view(command, context)
-    return view.limits.over or any(_sudo_stdin(ex.args) for ex in view.named("sudo", "sudoedit"))
+    return view.limits.over or any(_sudo_stdin(ex.args) for ex in view.named("sudo", "sudoedit")) or any(
+        _hidden_sudo(ex) for ex in view.unknown()) or any(_env_sudo(text) for text in view.env_strings)
+
+
+def _hidden_sudo(ex: Exec) -> bool:
+    """`$X sudo -n id`: an unquoted expansion may split into sudo's flags, so fail closed."""
+    words = ex.argv
+    while words and words[0].dynamic and not words[0].quoted:
+        rest = _EXPANSION_RE.sub("", words[0].raw).rsplit("/", 1)[-1]
+        if rest:
+            return rest in _SUDO
+        words = words[1:]
+    return len(words) < len(ex.argv) and bool(words) and words[0].value.rsplit("/", 1)[-1] in _SUDO
+
+
+def _env_sudo(text: str) -> bool:
+    """`env -S 'sudo -n id ${X}'`: env expands `${X}` itself; with sudo as the program, fail closed."""
+    if "$" not in text:
+        return False
+    # An empty quote glued to an expansion adds nothing to the word env builds from it.
+    bare = _ENV_EXPANSION_RE.sub("", text)
+    words = [w for w, _ in env_split(bare) or () if not _ASSIGN_RE.match(w)]
+    return bool(words) and words[0].rsplit("/", 1)[-1] in _SUDO
 
 
 @cache

@@ -145,6 +145,7 @@ class Peeled:
     start: int | None
     code: str | None = None
     shell_mode: bool = False
+    rest: int = 0              # env -S: where the arguments after the split string start
 
 
 def peel(name: str, row: Launcher, values: list[str]) -> Peeled:
@@ -183,7 +184,7 @@ def _option(name: str, row: Launcher, v: str, values: list[str], i: int) -> int 
         if opt in row.queries:
             return Peeled(None)
         if opt in row.code:
-            return Peeled(None, _with_rest(name, val if eq else nxt, values, i + (1 if eq else 2)))
+            return Peeled(None, val if eq else nxt, rest=i + (1 if eq else 2))
         return i + (2 if opt in row.long_values and not eq else 1)
     if v in row.queries:
         return Peeled(None)
@@ -192,7 +193,7 @@ def _option(name: str, row: Launcher, v: str, values: list[str], i: int) -> int 
         if opt in row.queries:
             return Peeled(None)
         if opt in row.code:
-            return Peeled(None, _with_rest(name, v[k:] or nxt, values, i + (1 if v[k:] else 2)))
+            return Peeled(None, v[k:] or nxt, rest=i + (1 if v[k:] else 2))
         if ch in row.values:
             return i + (1 if v[k:] else 2)
         if ch in row.attached:
@@ -211,11 +212,52 @@ def _shell_flag(row: Launcher, v: str) -> bool:
     return False
 
 
-def _with_rest(name: str, code: str | None, values: list[str], rest: int) -> str | None:
-    """`env -S STRING args...` runs the split string followed by the remaining arguments."""
-    if name != "env" or code is None:
-        return code
-    return " ".join([code, *values[rest:]])
+_ENV_ESCAPES = {"f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "#": "#", "$": "$", '"': '"', "'": "'",
+                "\\": "\\", "_": " "}
+
+
+def env_split(text: str) -> list[tuple[str, bool]] | None:
+    """GNU `env -S` splitting: quotes, `\\_` as a blank, `\\c` ends it, `#` starts a comment, `${NAME}`
+    expands (a word holding one is dynamic). None when env would reject the string."""
+    words: list[tuple[str, bool]] = []
+    word: list[str] = []
+    quote, started, dynamic, i = "", False, False, 0
+    while i < len(text):
+        c = text[i]
+        i += 1
+        if c == "\\" and i < len(text) and not (quote == "'" and text[i] not in "'\\"):
+            e, i = text[i], i + 1
+            if e == "c" and not quote:
+                break
+            if e == "_" and not quote:
+                if started:
+                    words.append(("".join(word), dynamic))
+                word, started, dynamic = [], False, False
+                continue
+            if e not in _ENV_ESCAPES:
+                return None
+            word.append(_ENV_ESCAPES[e])
+        elif c in "'\"" and quote in ("", c):
+            quote = "" if quote else c
+        elif not quote and c in " \t\n\r\v\f":
+            if started:
+                words.append(("".join(word), dynamic))
+            word, started, dynamic = [], False, False
+            continue
+        elif not quote and c == "#" and not started:
+            break
+        elif c == "$" and quote != "'" and text.startswith("{", i) and "}" in text[i:]:
+            j = text.index("}", i)
+            word.append(text[i - 1:j + 1])
+            dynamic, i = True, j + 1
+        else:
+            word.append(c)
+        started = True
+    if quote:
+        return None
+    if started:
+        words.append(("".join(word), dynamic))
+    return words
 
 
 def _positionals(name: str, row: Launcher, values: list[str], i: int, shell_mode: bool) -> Peeled:

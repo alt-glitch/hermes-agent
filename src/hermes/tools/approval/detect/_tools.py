@@ -22,6 +22,7 @@ from hermes.tools.approval.detect._match import (
     pipe_after,
     starts,
 )
+from hermes.tools.approval.detect._lex import Script
 from hermes.tools.approval.detect._view import SEP_BG, SEP_LINE, SEP_PIPE, SHELLS, Exec, Stream, View
 
 _FETCH = ("curl", "wget")
@@ -188,25 +189,39 @@ def _download_targets(ex: Exec) -> list[str]:
     return [t.rsplit("/", 1)[-1] for t in out if t]
 
 
+# Options that only check a script's syntax (perl -c runs BEGIN blocks, so it is not one).
+_CHECK_ONLY = {"sh": r"-[vx]*n[nvx]*", "node": r"--check|-c", "ruby": r"-w?c|-cw", "php": r"-l"}
+
+
+def _checks_only(ex: Exec) -> bool:
+    fam = next((f for f in _CHECK_ONLY if ex.is_(f, *(SHELLS if f == "sh" else ()))), None)
+    flags = [v for v in ex.args if v.startswith("-")]
+    return fam is not None and bool(flags) and all(re.fullmatch(_CHECK_ONLY[fam], v) for v in flags)
+
+
 def _runs_target(ex: Exec, targets: dict[str, int], n: int) -> bool:
     def known(v: str) -> bool:
         return targets.get(v.replace("\\", "/").rsplit("/", 1)[-1], n) < n
 
+    def cat_of_target(s: Script) -> bool:
+        return bool(s.cmds) and len(s.cmds[0].words) > 1 and s.cmds[0].words[0].value == "cat" and known(
+            s.cmds[0].words[1].value)
+
     if "/" in ex.argv[0].value and known(ex.argv[0].value):
         return True
-    if ex.is_(*SHELLS, "source", ".", "python", "python3", "perl", "ruby", "node", "php", "pwsh", "powershell"):
+    runner = ex.is_(*SHELLS, "source", ".", "eval", "python", "python3", "perl", "ruby", "node", "php", "pwsh",
+                    "powershell")
+    if runner and not _checks_only(ex):
         rest = [v for v in ex.args if not v.startswith("-")]
-        if rest and known(rest[0]) and not all(re.fullmatch(r"-[vx]*n[nvx]*", v) for v in ex.args if
-                                               v.startswith("-")):
+        if (rest and known(rest[0])) or any(r.op == "<" and known(r.target.value) for r in ex.cmd.redirs):
             return True
-        if any(r.op == "<" and known(r.target.value) for r in ex.cmd.redirs):
+        if any(cat_of_target(p) for w in ex.argv[1:] for p in (*w.subs, *w.procs)):
             return True
     if ex.cmd.prev is not None and _is_sink(ex):
         prev = ex.cmd.prev
         if prev.words and prev.words[0].value == "cat" and any(known(w.value) for w in prev.words[1:]):
             return True
-    return any(known(s.cmds[0].words[1].value) for w in ex.argv for s in (*w.subs, *w.procs)
-               if s.cmds and len(s.cmds[0].words) > 1 and s.cmds[0].words[0].value == "cat")
+    return any(cat_of_target(s) for s in ex.argv[0].subs)
 
 
 def dev_tcp(view: View) -> Hit | None:
@@ -303,7 +318,7 @@ def heredoc_shell(view: View) -> Hit | None:
     def test(st: Stream, i: int) -> bool:
         t = st.toks[i]
         return any(ends(t, s) for s in _SINK_SHELLS[:5]) and nxt(st, i) is not None and st.toks[i + 1].startswith(
-            "<<") and not st.toks[i + 1].startswith("<<<")
+            "<<")
 
     return next((h for s in _SINK_SHELLS[:5] if (h := in_streams(view, s, test))), None)
 
