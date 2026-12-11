@@ -62,4 +62,5 @@ def captured(prompt: int, completion: int, records: Sequence[MessageRecord]) -> 
         return None
     last = records[-1]
     return {"prompt_tokens": prompt, "completion_tokens": max(0, completion), "base_count": len(records),
-            "base_last_role": last.role, "base_last_fp": fingerprint(last), "base_prefix_fp": _prefix(records, len(records))}
+            "base_last_role": last.role, "base_last_fp": fingerprint(last),
+            "base_prefix_fp": _prefix(records, len(records))}

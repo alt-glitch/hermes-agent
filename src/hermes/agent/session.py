@@ -22,13 +22,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
-from hermes.agent import compacting, context_usage, failures, notice_delivery
+from hermes.agent import compacting, context_usage, failures, notice_delivery, usage_anchor
 from hermes.agent import images as _images
 from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
 from hermes.agent.compacting import Compaction
 from hermes.agent.context_usage import ContextBreakdown, Reading
-from hermes.agent import usage_anchor
 from hermes.agent.conversation import rows as stored_rows
 from hermes.agent.conversation import wire
 from hermes.agent.conversation.parts import Message, PluginContext, Recalled, UserMessage
