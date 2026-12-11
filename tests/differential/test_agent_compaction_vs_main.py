@@ -35,6 +35,7 @@ from typing import cast
 
 import pytest
 from tests.differential import oneshot
+from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions
@@ -161,7 +162,7 @@ def test_compaction_sends_mains_requests(tmp_path: Path, turns: int, summary: st
     assert sum(1 for b in theirs if "tools" not in b) == summarizer_calls
     assert len(ours) == len(theirs)
     for n, (mine, main) in enumerate(zip(ours, theirs, strict=True), start=1):
-        assert mine == main, f"request {n} differs"
+        assert mine == as_intended(main), f"request {n} differs"
     if shape.get("rounds"):  # the case is about the summarizer's input: it must have been sampled
         assert any("chars elided — recover via session_search" in str(b["messages"]) for b in theirs
                    if "tools" not in b)
@@ -370,13 +371,13 @@ def test_a_stranded_skill_keeps_its_marker(tmp_path: Path) -> None:
     (mine,) = compressed_by_us(tmp_path, cases, 64_000, SUMMARY, trigger=6_000)
     lint = "[SKILL_PRUNED: content lost in compression; reload with skill_view(name='lint')]"
     assert lint not in json.dumps(main, ensure_ascii=False)
-    assert mine["requests"] == main["requests"]
+    assert mine["requests"] == as_intended(main["requests"])
     summary = mine["rows"][0]["content"]
     added = (f"\n\n## Pruned Skills\n{lint}", f"\n\n{texts()['skills']['rule']}")
     assert all(text in summary for text in added)
     for text in added:
         summary = summary.replace(text, "")
-    assert [{**mine["rows"][0], "content": summary}, *mine["rows"][1:]] == main["rows"]
+    assert [{**mine["rows"][0], "content": summary}, *mine["rows"][1:]] == as_intended(main["rows"])
 
 
 def picture(seed: int, size: int) -> dict:
@@ -430,5 +431,5 @@ def test_compressor_matches_main_on_rows(tmp_path: Path, rows, window: int, sign
     for mine, main in zip(ours, theirs, strict=True):
         assert len(mine["requests"]) == len(main["requests"]) == 1
         assert sign in json.dumps(main, ensure_ascii=False)
-        assert mine["requests"] == main["requests"]
-        assert mine["rows"] == main["rows"]
+        assert mine["requests"] == as_intended(main["requests"])
+        assert mine["rows"] == as_intended(main["rows"])

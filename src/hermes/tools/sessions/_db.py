@@ -45,6 +45,7 @@ SELECT t.id, t.source, COALESCE(t.title, r.title), r.started_at, t.message_count
        (SELECT m.content FROM messages m WHERE m.session_id = t.id AND m.role = 'user' AND m.content IS NOT NULL
           AND COALESCE(m.display_kind, '') <> 'hidden' AND m.content NOT LIKE '[CONTEXT SUMMARY]:%'
           AND m.content NOT LIKE '[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted%'
+          AND m.content NOT LIKE '<hermes-notice %'
         ORDER BY m.timestamp, m.id LIMIT 1)
 FROM ranked JOIN sessions r ON r.id = ranked.root JOIN sessions t ON t.id = ranked.id
 WHERE ranked.n = 1 AND r.archived = 0 AND r.hidden = 0 AND {_DELEGATE.format(a='r', key='_delegate_from')} IS NULL

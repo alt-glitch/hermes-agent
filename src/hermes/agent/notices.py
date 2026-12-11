@@ -27,6 +27,7 @@ class Kind(enum.StrEnum):
     DELEGATION = "delegation-complete"
     PROCESS = "process-complete"
     WATCH = "process-watch"
+    HEARTBEAT = "process-heartbeat"
     BUDGET = "budget"
     BUDGET_EXHAUSTED = "budget-exhausted"
     CONTINUATION = "continuation"
@@ -88,6 +89,8 @@ POLICY: Mapping[Kind, Spec] = MappingProxyType({
                        display_kind="process_complete", coalesce=True),
     Kind.WATCH: Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.ACT, wakes=True,
                      display_kind="process_complete"),
+    Kind.HEARTBEAT: Spec(Placement.OWN_ROW, Delivery.BETWEEN_TURNS, Intent.INFORM, wakes=True,
+                         display_kind="internal_notification"),
     Kind.BUDGET: Spec(Placement.TOOL_RESULT, Delivery.IN_TURN, Intent.INFORM),
     Kind.BUDGET_EXHAUSTED: Spec(Placement.OWN_ROW, Delivery.IN_TURN, Intent.ACT, display_kind="hidden"),
     Kind.CONTINUATION: Spec(Placement.OWN_ROW, Delivery.IN_TURN, Intent.ACT, display_kind="hidden"),
@@ -211,6 +214,7 @@ LEGACY: tuple[tuple[str, Kind], ...] = (
     ("[ASYNC DELEGATION", Kind.DELEGATION),
     ("[IMPORTANT: Watch patterns disabled", Kind.WATCH),
     ("[IMPORTANT: Background process ", Kind.PROCESS),
+    ("[Background process ", Kind.HEARTBEAT),
     ("[SYSTEM NOTICE — iteration budget checkpoint]", Kind.BUDGET),
     ("[SYSTEM NOTICE — run time budget", Kind.BUDGET),
     ("You've reached the maximum number of tool-calling iterations allowed.", Kind.BUDGET_EXHAUSTED),

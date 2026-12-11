@@ -56,7 +56,7 @@ from hermes.agent.events import (
     UsageReported,
 )
 from hermes.agent.memory import MemoryProvider, unfenced
-from hermes.agent.notices import Kind, Notice, coalesce, recognise, render, user_typed
+from hermes.agent.notices import Intent, Kind, Notice, coalesce, recognise, render, user_typed
 from hermes.agent.prompt import personality
 from hermes.agent.prompt.environment import toolchain_line
 from hermes.agent.prompt.facts import wants_toolchain
@@ -69,6 +69,8 @@ from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, SessionRecord
 from hermes.tools import NoProvisioner, Provisioner, ToolSurface, restore_todos
+from hermes.tools.exec import Notice as ProcessEvent
+from hermes.tools.exec import completions as process_events
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +179,7 @@ class Session:
             Family(setup.home, setup.environ, setup.config, setup.route, setup.options, cwd, session_id,
                    child.depth if child else 0, setup.packages, self._fired), setup.store.db, self._completion_ready)
         self._tools = replace(self._tools, delegate=self._delegations.handle)
+        self._waiting: list[Notice] = []   # process events offered and not yet delivered
         self._snapshots = None if child else Snapshots.of(
             setup.home, setup.environ, CheckpointPolicy.from_config(setup.config, flag=setup.options.checkpoints))
         if self._snapshots is not None:
@@ -618,9 +621,12 @@ class Session:
                 if not _is_kind(str(m.content or ""), Kind.COMPACTION)] if users else None
 
     def notices(self) -> list[Notice]:
-        """Between turns: the notifications waiting for this conversation (background delegation
-        results not yet in it), oldest first. Claims nothing: run each with `deliver`."""
-        return coalesce(self._delegations.notices())
+        """Between turns: the notifications waiting for this conversation, oldest first within each
+        source: background delegation results not yet in it, then background process events
+        (consecutive completions joined, as `main` batches them). Claims nothing: run each with
+        `deliver`."""
+        self._waiting += coalesce(_process_notice(event) for event in process_events(self._tools.state))
+        return [*self._delegations.notices(), *self._waiting]
 
     def deliver(self, notice: Notice, on_event: EventSink | None = None) -> TurnResult | None:
         """Run *notice* as a turn of its own: its row is the envelope, labelled for clients
@@ -630,6 +636,8 @@ class Session:
         def run(held: Notice) -> TurnResult:
             return self.run_turn(held, on_event)
         if notice.kind is not Kind.DELEGATION:
+            if notice in self._waiting:   # a process event lives in this process only: handed over once
+                self._waiting.remove(notice)
             return run(notice)
         return _delivery.deliver(self._delegations.ledger, notice, _delivery.Claimant.here(), in_transcript=self._holds,
                                   run=run)
@@ -716,6 +724,16 @@ class _Inbox:
             self._open = False
             left, self._pending = tuple(text for text, _uid in self._pending), []
             return left
+
+
+_PROCESS_KINDS = {"completion": Kind.PROCESS, "watch_match": Kind.WATCH, "watch_disabled": Kind.WATCH,
+                  "heartbeat": Kind.HEARTBEAT}
+
+
+def _process_notice(event: ProcessEvent) -> Notice:
+    kind = _PROCESS_KINDS.get(event.kind, Kind.PROCESS)
+    inform = event.kind == "watch_disabled"
+    return Notice(kind, event.text, ref=event.session_id, intent=Intent.INFORM if inform else None)
 
 
 def _is_kind(text: str, kind: Kind) -> bool:

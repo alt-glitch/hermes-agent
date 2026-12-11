@@ -44,9 +44,16 @@ def snapshot_section() -> re.Pattern[str]:
     return re.compile(rf"(?ms)^(?:{headings})\s*\n.*?(?=^## |\Z)")
 
 
+def mark(text: str, key: str) -> str:
+    """The frame string *key* as *text* holds it: the envelope's, else `main`'s bracket one (rows
+    stored before the envelope). The envelope's end contains the old end line, so it is looked for first."""
+    frame = texts()["frame"]
+    return frame[key] if frame[key] in text else frame["legacy"][key]
+
+
 def _has_prefix(text: str, paraphrased: bool) -> bool:
     frame = texts()["frame"]
-    if text.startswith((frame["prefix"], frame["legacy_prefix"], *frame["historical_prefixes"])):
+    if text.startswith((frame["prefix"], frame["sentence"], frame["legacy_prefix"], *frame["historical_prefixes"])):
         return True
     marker = frame["marker_prefix"]
     if not (paraphrased and text.startswith(marker)):
@@ -61,7 +68,7 @@ def is_carrier(row: Row) -> bool:
         return True
     text = text_of(row).lstrip()
     paraphrased = row.get("role") == "assistant" and not row.get("tool_calls")
-    delimiter = texts()["frame"]["delimiter"]
+    delimiter = mark(text, "delimiter")
     if delimiter in text:
         return _has_prefix(text.split(delimiter, 1)[1].lstrip(), paraphrased)
     return _has_prefix(text, paraphrased)
@@ -71,12 +78,13 @@ def prior_content(row: Row) -> dict[str, Any] | None:
     """A carrier without its summary: the kept row's own text, or None when it held only the summary."""
     if not is_carrier(row):
         return dict(row)
-    frame, text = texts()["frame"], text_of(row)
-    if frame["delimiter"] in text:
-        prior = text.split(frame["delimiter"], 1)[0].strip()
-        prior = prior[len(frame["prior_header"]):].lstrip() if prior.startswith(frame["prior_header"]) else prior
-    elif frame["end"] in text:
-        prior = text.split(frame["end"], 1)[1].lstrip()
+    text = text_of(row)
+    delimiter, header, end = mark(text, "delimiter"), mark(text, "prior_header"), mark(text, "end")
+    if delimiter in text:
+        prior = text.split(delimiter, 1)[0].strip()
+        prior = prior[len(header):].lstrip() if prior.startswith(header) else prior
+    elif end in text:
+        prior = text.split(end, 1)[1].lstrip()
     else:
         prior = ""
     if not prior:
@@ -90,13 +98,14 @@ def strip_prefix(text: str) -> str:
     """The summary a carrier holds: no prior content, prefix or end marker."""
     frame = texts()["frame"]
     text = text.strip()
-    if frame["delimiter"] in text:
-        text = text.split(frame["delimiter"], 1)[1].strip()
-    for prefix in (frame["prefix"], frame["legacy_prefix"], *frame["historical_prefixes"], frame["marker_prefix"]):
+    if (delimiter := mark(text, "delimiter")) in text:
+        text = text.split(delimiter, 1)[1].strip()
+    for prefix in (frame["prefix"], frame["sentence"], frame["legacy_prefix"], *frame["historical_prefixes"],
+                   frame["marker_prefix"]):
         if text.startswith(prefix):
             text = text[len(prefix):].lstrip()
             break
-    return text[:end].rstrip() if (end := text.find(frame["end"])) >= 0 else text
+    return text[:end].rstrip() if (end := text.find(mark(text, "end"))) >= 0 else text
 
 
 def summary_body(text: str) -> str:
