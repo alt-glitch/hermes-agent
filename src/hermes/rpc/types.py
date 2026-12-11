@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from typing import Literal, NewType
 
 from hermes.rpc.transport.codec import Json
+from hermes.store.queries import Cursor as Cursor  # the store's page position is the wire's
+from hermes.store.queries import Span
 
 SessionId = NewType("SessionId", str)
 """A conversation. Stable for its life: the server resolves it to the stored row that holds the
@@ -29,8 +31,6 @@ ToolCallId = NewType("ToolCallId", str)
 PromptId = NewType("PromptId", str)
 """A question the agent asked the user (approval, clarify, secret) and is waiting on."""
 AttachmentId = NewType("AttachmentId", str)
-Cursor = NewType("Cursor", str)
-"""An opaque page position returned by a list method; pass it back to get the next page."""
 Epoch = NewType("Epoch", str)
 """The identity of one server process. Event sequence numbers count within an epoch."""
 CronJobId = NewType("CronJobId", str)
@@ -473,6 +473,32 @@ class Command:
 
 
 type SearchRole = Literal["user", "assistant", "tool"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SearchMatch:
+    """Where a query's text matched in a conversation: one of its messages, or its title (`message` null)."""
+
+    snippet: str
+    """One line around the match (the title itself for a title match)."""
+    ranges: tuple[Span, ...]
+    """The matched characters of `snippet` as [start, end) offsets: draw these highlighted."""
+    message: MessageId | None = None
+    """The newest matching message: open the transcript there."""
+    role: SearchRole | None = None
+    at: float | None = None
+    hits: int = 0
+    """How many messages of the conversation matched."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConversationHit:
+    """One row of `sessions.query`: a conversation, why it matched, and whether a turn runs in it now."""
+
+    session: Session
+    match: SearchMatch | None = None
+    """Null when the query had no text."""
+    live: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -26,12 +26,15 @@ reads no environment and starts no thread.
 - `layout`: `HomePath` and every named path of a home.
 - `environ`: typed environment variables (`EnvVar[T]`, `read`).
 - `profiles`: a profile made from another (`clone`) without its messaging channels (`channels`).
+- `background`: a background process as a value (`Process`, its states, `Output`), declared for every surface;
+  the tools' registry produces it.
 
 Import the module you need (`from hermes.core import home`); this package imports nothing.
 The table of each module's public API is `src/hermes/core/README.md`.
 """
 
 __all__ = [
+    "background",
     "clock",
     "config",
     "endpoint",

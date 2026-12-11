@@ -13,7 +13,18 @@ from hermes.rpc import methods as m
 from hermes.rpc.handlers.records import message_of, session_of
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import encode
-from hermes.rpc.types import Cursor, Message, MessageId, SearchHit, SearchRole, Session, SessionId
+from hermes.rpc.types import (
+    ConversationHit,
+    Cursor,
+    Message,
+    MessageId,
+    SearchHit,
+    SearchMatch,
+    SearchRole,
+    Session,
+    SessionId,
+)
+from hermes.store.queries import Match, SessionQuery
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -24,6 +35,7 @@ MAX_PAGE = 500
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_LIST)(list_sessions)
+    handlers.add(m.SESSIONS_QUERY)(query)
     handlers.add(m.SESSIONS_SEARCH)(search)
     handlers.add(m.SESSIONS_GET)(get)
     handlers.add(m.SESSIONS_MESSAGES)(messages)
@@ -45,6 +57,35 @@ def list_sessions(call: Call[Services], params: m.ListSessions) -> m.SessionPage
                                            sources=params.sources, title=params.title)
     return m.SessionPage(sessions=tuple(session_of(row) for row in rows),
                          next=Cursor(key.to_text()) if key is not None else None)
+
+
+def query(call: Call[Services], params: SessionQuery) -> m.ConversationPage:
+    """`hermes.store.queries.query` on the profile's `state.db`, each row marked live when a turn runs in it."""
+    from hermes.store.queries import BadCursor
+    from hermes.store.queries import query as run
+
+    started = time.perf_counter()
+    try:
+        page = call.services.state.read(lambda conn: run(conn, params))
+    except BadCursor:
+        raise Fail("invalid_params", "the cursor was not issued for this query", path="$.after") from None
+    except ValueError as error:
+        raise Fail("invalid_params", str(error), path="$.limit") from None
+    took = (time.perf_counter() - started) * 1000
+    live = call.services.live
+    rows = tuple(ConversationHit(session=session_of(row.session), match=_match(row.match),
+                                 live=live.running(SessionId(row.session.id)) is not None
+                                 or live.running(SessionId(row.session.tip)) is not None)
+                 for row in page.rows)
+    return m.ConversationPage(rows=rows, next=page.next, used=page.used, took_ms=round(took, 3))
+
+
+def _match(found: Match | None) -> SearchMatch | None:
+    if found is None:
+        return None
+    role: SearchRole | None = found.role if found.role in ("user", "assistant", "tool") else None
+    return SearchMatch(snippet=found.snippet, ranges=found.ranges, role=role, at=found.at, hits=found.hits,
+                       message=None if found.message is None else MessageId(found.message))
 
 
 def search(call: Call[Services], params: m.SearchSessions) -> m.SearchResult:
