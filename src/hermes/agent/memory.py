@@ -163,11 +163,6 @@ def without_recall(text: str) -> str:
     return text
 
 
-def unfenced(text: str) -> str:
-    """*text* without the recalled context fenced onto it: the words the user typed."""
-    return _RECALLED.sub("", _FENCED.sub("", text)).rstrip()
-
-
 def _deduplicated(text: str) -> str:
     lines, seen, kept = text.split("\n"), set[str](), list[str]()
     for index, line in enumerate(lines):

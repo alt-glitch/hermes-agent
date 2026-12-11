@@ -6,7 +6,6 @@ the rows appended since, else the estimate. Rendering (labels, glyphs, the grid)
 """
 
 import json
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -19,7 +18,6 @@ from hermes.agent.prompt.types import PromptSnapshot
 CATEGORIES = ("system_prompt", "tool_definitions", "rules", "skills", "mcp", "subagent_definitions", "memory",
               "conversation")
 _ALWAYS = frozenset({"conversation"})
-_SKILLS = re.compile(r"<available_skills>.*?</available_skills>", re.DOTALL)
 _SUBAGENT_TOOLS = frozenset({"delegate_task"})
 _MEMORY_SECTIONS = ("memory", "user")
 
@@ -59,8 +57,11 @@ def breakdown(snapshot: PromptSnapshot, tools: Sequence[Mapping[str, Any]], rows
               uids: Sequence[str], readings: Sequence[Reading | None], window: int, model: str) -> ContextBreakdown:
     """*readings* in order of preference (`main`: the turn's first reply, then the last one)."""
     memory = tuple(s.text for s in snapshot.sections if s.tier == "volatile" and s.name in _MEMORY_SECTIONS)
+    # As `main`: the skills index counts as its own category where the stable tier holds it (this build's
+    # sits in the volatile tier, so it stays in the system prompt's count, as `main`'s cache-split prompt has it).
+    skills = next((s.text for s in snapshot.sections if s.tier == "stable" and s.name == "skills"), "")
     tokens = categories(snapshot.tier("stable"), snapshot.tier("context"), snapshot.tier("volatile"), memory, tools,
-                        rows)
+                        rows, skills)
     total = sum(tokens.values())
     used, source = next((found for r in readings if r is not None and (found := _occupancy(r, rows, uids))),
                         (total, "local_estimate"))
@@ -73,12 +74,10 @@ def breakdown(snapshot: PromptSnapshot, tools: Sequence[Mapping[str, Any]], rows
 
 
 def categories(stable: str, context: str, volatile: str, memory: Sequence[str], tools: Sequence[Mapping[str, Any]],
-               rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+               rows: Sequence[Mapping[str, Any]], skills: str = "") -> dict[str, int]:
     """Each category's tokens from the prompt's three tiers, its memory blocks, tools[] and the rows.
-    As `main`: the skills index is looked for in the stable tier, the memory blocks are taken out of
-    the volatile one, and the context tier is the "rules"."""
-    found = _SKILLS.search(stable)
-    skills = found.group(0) if found else ""
+    As `main`: the skills index (*skills*, the stable tier's) is taken out of the stable tier, the memory
+    blocks out of the volatile one, and the context tier is the "rules"."""
     system = _join(_strip(stable, skills), _strip(volatile, *memory))
     builtin, mcp, subagent = _split(tools)
     return {"system_prompt": rough(system), "tool_definitions": _json(builtin), "rules": rough(context),

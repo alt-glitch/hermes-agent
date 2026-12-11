@@ -10,6 +10,7 @@ tree's arithmetic on `main`'s own tiers, memory blocks and tools[].
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -86,6 +87,8 @@ def test_context_breakdown_estimates_as_main(tmp_path: Path, case: str) -> None:
     for category in ("conversation", "rules", "memory"):
         assert our_tokens.get(category) == main_tokens.get(category), category
     parts = theirs["parts"]
-    on_main = categories(parts["stable"], parts["context"], parts["volatile"], theirs["memory"], theirs["tools"], [])
+    listing = re.search(r"<available_skills>.*?</available_skills>", parts["stable"], re.DOTALL)  # main's own text
+    on_main = categories(parts["stable"], parts["context"], parts["volatile"], theirs["memory"], theirs["tools"], [],
+                         listing.group(0) if listing else "")
     for category in ("system_prompt", "tool_definitions", "skills", "mcp", "subagent_definitions"):
         assert on_main[category] == main_tokens.get(category, 0), category

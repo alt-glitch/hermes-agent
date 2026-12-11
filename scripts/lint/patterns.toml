@@ -7,9 +7,9 @@
 #                 entry is a reader still to move onto typed parts (plans/agent.md, "Patterns left").
 
 [module."src/hermes/agent/conversation/legacy.py"]
-count = 9
+count = 15
 boundary = "store"
-why = "main's bracket notices, this tree's envelope, image hint and [screenshot] lines, main's delegation frame, a recall fenced on (the notice, main's <memory-context>)"
+why = "main's bracket notices, this tree's envelope, image hint and [screenshot] lines, main's delegation frame, a recall fenced on (the notice, main's <memory-context>); a compaction's carrier (snapshot heading, archive list), its stubs (demotion line, archive pointer) and skill markers, in rows stored without parts"
 
 [module."src/hermes/agent/notices.py"]
 count = 3
@@ -24,7 +24,7 @@ why = "an @image: reference is quoted the way the desktop reads it back (charact
 [module."src/hermes/agent/memory.py"]
 count = 8
 boundary = "outside-text"
-why = "a provider's recall cleaned of its own fences and dedented bullets; a reply's or a side model's echoed recall; trivial greetings (main's rule); secrets a hand-off repeats. unfenced() is left only for compaction's as_written: own-text, to move with compaction"
+why = "a provider's recall cleaned of its own fences and dedented bullets; a reply's or a side model's echoed recall; trivial greetings (main's rule); secrets a hand-off repeats."
 
 [module."src/hermes/agent/titles.py"]
 count = 7
@@ -82,26 +82,16 @@ boundary = "outside-text"
 why = "dense-script characters (token estimate), main's stated-intent phrases in user words, a call id made safe"
 
 [module."src/hermes/agent/compaction/summary.py"]
-count = 13
+count = 14
 boundary = "model-output"
-why = "main's anchors (PRs, commits, paths, errors, URLs) taken from the conversation into a summary; the summarizer's think blocks"
+why = "main's anchors (PRs, commits, paths, errors, URLs) taken from the conversation into a summary; the summarizer's think blocks; the task-snapshot section of the model's summary"
 
 [module."src/hermes/agent/compaction/stubs.py"]
-count = 6
-boundary = "own-text"
-why = "TO MOVE: a shortened tool result's pointer and demotion line read back (a typed Stub part); exit_code/total_count read from tool JSON by pattern"
+count = 2
+boundary = "outside-text"
+why = "archive names a tool's output, a person's words or a summary being written mention (a stub's and a stored summary's own are their fields); a call id made safe for a file name"
 
 [module."src/hermes/agent/compaction/skills.py"]
 count = 5
 boundary = "own-text"
-why = "TO MOVE: skill markers and bundle lines read back from rows Hermes wrote"
-
-[module."src/hermes/agent/compaction/row_kinds.py"]
-count = 2
-boundary = "own-text"
-why = "TO MOVE: the summary carrier's sections read back (a typed Summary part)"
-
-[module."src/hermes/agent/context_usage.py"]
-count = 1
-boundary = "own-text"
-why = "TO MOVE: the skills block found in the pinned prompt's text (ask the prompt's sections)"
+why = "TO MOVE (the slash package's text): the /skill, bundle and auto-load turn's header, built by hermes.slash and reaching the agent as a person's row, read back; a typed part from the command line ends it (plans/cli.md). Skill markers are read only in text from outside (tool output, a person's words); a stub's and a summary's are their fields"
