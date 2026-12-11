@@ -8,7 +8,6 @@ file holds at that moment; nothing is written back from an earlier read.
 from __future__ import annotations
 
 import math
-import secrets
 import sys
 import time
 from argparse import Namespace
@@ -64,7 +63,9 @@ def open_auth(ctx: Context) -> Auth:
     profile = _config_read.load(ctx)
     ctx.home.mkdir()  # the store's lock lives beside it; `main` makes the home on every start
     user_home = ctx.environ.get("HOME") or str(Path.home())
-    sources = seed.Sources(profile.env, profile.config, ctx.home.path, Path(user_home))
+    from hermes.model.credentials.oauth import system_keychain
+
+    sources = seed.Sources(profile.env, profile.config, ctx.home.path, Path(user_home), system_keychain())
     return Auth(AuthStore.at(ctx.home.path), sources, ctx.home.path, ctx.home.root)
 
 
@@ -346,34 +347,13 @@ def reset_rows(auth: Auth, provider: str, row_ids: set[str] | None) -> list[str]
 
 def add_row(auth: Auth, provider: str, fields: Mapping[str, Any]) -> tuple[PoolRow, int]:
     """Append a row; returns it and the pool's size after the add."""
-    row_id = secrets.token_hex(3)
+    from hermes.model.credentials.signin import NotSaved
+    from hermes.model.credentials.signin import add_row as append
 
-    def change(document: dict[str, Any]) -> None:
-        rows = pool_rows(document, provider)
-        rows.sort(key=lambda r: r.get("priority", 0) if isinstance(r, dict) else 0)
-        priority = max((r.get("priority", 0) for r in rows if isinstance(r, dict)), default=-1) + 1
-        row = {"id": row_id, **{k: v for k, v in fields.items() if k != "id"}, "priority": priority}
-        row.setdefault("access_token", "")
-        for key in seed.STATUS_KEYS:
-            row.setdefault(key, None)
-        row.setdefault("request_count", 0)
-        rows.append(
-            seed.disk_row(
-                provider, seed.ordered({k: v for k, v in row.items() if v is not None or k in seed.STATUS_KEYS})
-            )
-        )
-
-    auth.store.transact(change)
-    # Counted as stored: in a profile, a row added beside the root's single-use rows is its pool's only one.
-    held = auth.store.read().rows(provider)
-    size = len(held)
-    added = next((r for r in held if r.id == row_id), None)
-    if added is None:
-        raise Exit(
-            f"The {provider} credential was not saved: {auth.store.path} does not contain it after the write, "
-            "so nothing was added. Check that the file is writable, then run the command again."
-        )
-    return added, size
+    try:
+        return append(auth.store, provider, fields)
+    except NotSaved as error:
+        raise Exit(str(error)) from error
 
 
 def unsuppress(auth: Auth, provider: str) -> None:

@@ -65,7 +65,8 @@ def route(home: Home) -> Any:
     environ = {**os.environ, **dotenv}
     config = ConfigStore(home.path).load(lookup=environ.get)
     try:
-        return resolve(RouteRequest.from_section(config.get("model"), dict(config.get("agent") or {})), environ)
+        return resolve(RouteRequest.from_section(config.get("model"), dict(config.get("agent") or {}), config=config.data),
+                       environ)
     except RouteError:
         return None
 
