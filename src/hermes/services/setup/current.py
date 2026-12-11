@@ -54,9 +54,11 @@ def _effort(value: object) -> str:
 
 
 def _float(value: object, default: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return default
     try:
-        return float(value) if value is not None and not isinstance(value, bool) else default  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+        return float(value)
+    except ValueError:
         return default
 
 
@@ -79,6 +81,6 @@ def read(store: ConfigStore, environ: Mapping[str, str]) -> Current:
         compression=_float(_section(tree, "compression").get("threshold"), 0.5),
         sharing=shared.get("enabled") is True and shared.get("send") is True,
         offered="offer_version" in shared,
-        env=store.env().raw(),
+        env=store.env().raw,
         environ=environ,
     )

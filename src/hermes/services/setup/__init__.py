@@ -1,37 +1,57 @@
-"""`hermes model` (and, as it lands, `hermes setup` and first-run onboarding) in the terminal.
+"""`hermes setup`, first-run onboarding and `hermes model`, as one typed description of the steps.
 
-- ``_menu``: the arrow-key single-choice menu every screen uses (curses; a numbered list without it).
-- ``_files``: the only writer: `config.yaml`, `.env`, `auth.json` through their stores.
-- ``_model``: `hermes model`: provider menu, the provider's key and base URL, model menu, effort.
-- ``picker.json``: `main`'s provider menu and each provider's key facts (data dumped from `main`).
-- ``config_tail.txt``: the commented tail `main` gives a config file it creates.
+A run is a sequence of `Step`s (what is asked, the lines said since the last one) ending in `Done`; a client
+answers each step with an `Answer`. The terminal draws them with `main`'s screens; the desktop and the RPC
+server call `start` and answer the same steps. Every write goes through `Files.apply` as typed changes.
+
+- `steps`: the vocabulary: `Ask` and `Answer` unions, `Step`, `Done`, `Line`, branded provider/model/env names.
+- `flow`: the engine (`Wizard`, a run as a generator; Left-arrow navigation across sections).
+- `wizard`: the flows of `hermes setup`: the first-run chooser and its branches, full, Blank Slate, quick,
+  portal, the sections by name, the summary and the shared-metrics offer.
+- `_model`: the `hermes model` flow (provider menu, key, base URL, model menu, effort).
+- `changes`: what an answer writes, as values; `_files`: the one writer of `config.yaml`, `.env`, `auth.json`.
+- `current`: the home read once per step into a frozen `Current`.
+- `first_run`: whether a home has a provider (`provider_configured`) and the chat entry's offer.
+- `terminal`: draws a step on a terminal and reads the answer; `_menu`: the curses menu.
+- `commands`: the `setup` and `model` rows' handlers.
+- `picker.json`, `config_tail.txt`: `main`'s provider menu and key facts, and the commented tail of a new
+  config file (data dumped from `main`).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
-    from hermes.core.home import Home
+    from hermes.services.setup.commands import Invocation
+    from hermes.services.setup.flow import Wizard
+    from hermes.services.setup.wizard import Request
 
 
-class Invocation(Protocol):
-    """What a command handler is given (the command line's context, read through its fields)."""
+def start(home: Path, environ: Mapping[str, str], request: Request | None = None, *,
+          interactive: bool = True, reset: bool = False) -> Wizard:
+    """One run of setup on *home* (`Request.SETUP` when not given); `wizard.now` is its first step."""
+    from hermes.services.setup import commands
+    from hermes.services.setup.wizard import Request
 
-    @property
-    def home(self) -> Home: ...
+    return commands.start(home, environ, request or Request.SETUP, interactive=interactive, reset=reset)
 
-    @property
-    def environ(self) -> Mapping[str, str]: ...
+
+def setup(ctx: Invocation) -> int:
+    """The `hermes setup` row's handler."""
+    from hermes.services.setup import commands
+
+    return commands.setup(ctx)
 
 
 def model(ctx: Invocation) -> int:
     """The `hermes model` row's handler."""
-    from hermes.services.setup._model import run
+    from hermes.services.setup import commands
 
-    return run(ctx.home.path, ctx.environ)
+    return commands.model(ctx)
 
 
-__all__ = ["Invocation", "model"]
+__all__ = ["model", "setup", "start"]

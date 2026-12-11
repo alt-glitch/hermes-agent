@@ -19,7 +19,7 @@ from pathlib import Path
 from hermes.services.setup import _model, current
 from hermes.services.setup._files import Files
 from hermes.services.setup.changes import ClearEnv, Reset, SetEnv, SetValue, Stamp
-from hermes.services.setup.flow import Cancelled, Ctx, Ending, Flow, Interrupted, ask, sections
+from hermes.services.setup.flow import Ctx, Ending, Flow, Interrupted, ask, sections
 from hermes.services.setup.steps import (
     Choice,
     Confirmed,
@@ -47,7 +47,6 @@ class Request(enum.Enum):
     SETUP = "setup"
     QUICK = "quick"
     RECONFIGURE = "reconfigure"
-    RESET = "reset"
     PORTAL = "portal"
     MODEL = "model"  # `hermes model`
     SECTION_MODEL = "section:model"
@@ -107,15 +106,19 @@ def prompt(question: str, default: str, key: str) -> Flow[str]:
 # -- the run ------------------------------------------------------------------------------------------
 
 
-def setup(ctx: Ctx, request: Request) -> Flow[Ending]:
-    """`hermes setup` with its flags, or one section."""
+def setup(ctx: Ctx, request: Request, *, interactive: bool = True, reset: bool = False) -> Flow[Ending]:
+    """`hermes setup` with its flags, or one section. Without a terminal (or `--non-interactive`) the
+    guidance only, after the backup and the reset as `main` orders them."""
     files = Files(ctx.home)
     backup = _pre_setup_backup(files)
-    if request is Request.RESET:
+    if reset:
         files.apply(Reset())
         ctx.success("Configuration reset to defaults.")
         if backup:
             ctx.info(f"Previous config backed up to: {backup}")
+    if not interactive:
+        guidance(ctx, "Running in a non-interactive environment (no TTY detected).")
+        return Ending(Outcome.REFUSED)
     if request is Request.PORTAL:
         yield from portal(ctx, files)
         return Ending()
@@ -326,7 +329,7 @@ def terminal_section(ctx: Ctx, files: Files) -> Flow[None]:
              "This affects tool execution, file access, and isolation.",
              f"   Guide: {DOCS}/user-guide/configuration#terminal-backend-configuration", None)
     present = current.read(files.store, ctx.environ).terminal
-    options = tuple(label for _key, label in _BACKENDS) + (f"Keep current ({present})",)
+    options = (*(label for _key, label in _BACKENDS), f"Keep current ({present})")
     pick = yield from choice(ctx, "Select terminal backend:", options, len(_BACKENDS), "terminal.backend")
     if pick == len(_BACKENDS):
         ctx.info(f"Keeping current backend: {present}")
@@ -361,7 +364,8 @@ def _docker(ctx: Ctx) -> Flow[list[SetValue]]:
         ctx.warning("Docker or Podman not found in PATH!")
         ctx.info("Install Docker: https://docs.docker.com/get-docker/ or Podman: https://podman.io/docs/installation")
     ctx.info(None, "Docker sandboxes can be protected with the egress credential firewall.",
-             "It routes sandbox traffic through iron-proxy so containers receive proxy tokens instead of real API keys.",
+             "It routes sandbox traffic through iron-proxy so containers receive proxy tokens "
+             "instead of real API keys.",
              "   Docker only for now; Modal, SSH, Daytona and plugin backends are not wired yet.")
     if (yield from yes_no("  Enable egress firewall for Docker sandboxes?", False, "terminal.egress")):
         ctx.success("Egress firewall enabled in config")
@@ -608,8 +612,10 @@ def _blank_walk(ctx: Ctx, files: Files) -> Flow[None]:
                  "will do it.")
     else:
         _no_bundled_skills(files)
-        ctx.info("No skills seeded (except the essential `hermes-agent`", "skill). A .no-bundled-skills marker keeps future",
-                 "`hermes update` runs from re-injecting them. Opt back in any", "time with `hermes skills opt-in --sync`.")
+        ctx.info("No skills seeded (except the essential `hermes-agent`",
+                 "skill). A .no-bundled-skills marker keeps future",
+                 "`hermes update` runs from re-injecting them. Opt back in any",
+                 "time with `hermes skills opt-in --sync`.")
     ctx.header("Tools", gap=True)
     ctx.info("Pick exactly which additional toolsets to turn on.",
              "(file and terminal are already on; leave the rest off if you want", " the most minimal agent.)")
@@ -771,13 +777,6 @@ def guidance(ctx: Ctx, reason: str | None) -> None:
              "Run 'hermes setup' in an interactive terminal to use the full wizard.", None)
 
 
-def refused(ctx: Ctx, reason: str | None) -> Flow[Ending]:
-    guidance(ctx, reason)
-    if False:  # pragma: no cover - a flow that asks nothing
-        yield from ask(Note(), "refused")
-    return Ending(Outcome.REFUSED)
-
-
 def model_only(ctx: Ctx) -> Flow[Ending]:
     """`hermes model`."""
     files = Files(ctx.home)
@@ -785,4 +784,4 @@ def model_only(ctx: Ctx) -> Flow[Ending]:
     return Ending()
 
 
-__all__ = ["Cancelled", "Request", "existing", "model_only", "refused", "setup"]
+__all__ = ["CANCELLED", "Request", "existing", "model_only", "setup"]

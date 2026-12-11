@@ -8,10 +8,10 @@ first write and, at the end of the run, the commented tail of `config_tail.txt` 
 
 from __future__ import annotations
 
-from importlib import resources
-from pathlib import Path
 import functools
 from collections.abc import Callable, Mapping
+from importlib import resources
+from pathlib import Path
 from typing import Any, assert_never
 
 from hermes.core.config import schema
@@ -24,10 +24,11 @@ from hermes.services.setup.changes import (
     DropValue,
     Reset,
     SecretInConfig,
-    Stamp,
     SetEnv,
+    SetKey,
     SetRoute,
     SetValue,
+    Stamp,
     Value,
 )
 
@@ -54,6 +55,8 @@ class Files:
                     stamp = routed = True
                 case SetEnv(name=name, value=value):
                     self.store.update_env(lambda env, n=name, v=value: env.set(n, v))
+                case SetKey(name=name, value=secret):
+                    self.store.update_env(lambda env, n=name, v=secret: env.set(n, v.reveal()))
                 case ClearEnv(name=name):
                     self.store.update_env(lambda env, n=name: env.delete(n))
                 case SetValue(path=path, value=value, always=always):

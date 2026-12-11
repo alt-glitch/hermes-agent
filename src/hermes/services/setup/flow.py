@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TypeVar, assert_never
+from typing import TypeVar
 
 from hermes.services.setup.steps import (
     MENUS,
@@ -229,6 +229,3 @@ def expect_skip(answer: Answer) -> bool:
         case _:
             return False
 
-
-def unreachable(value: object) -> None:  # pragma: no cover - a variant the caller forgot
-    assert_never(value)  # type: ignore[arg-type]

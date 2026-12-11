@@ -32,7 +32,7 @@ MAIN_HERMES = (
 REPO = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.skipif(
     not os.environ.get("HERMES_MAIN") or shutil.which("unshare") is None, reason="HERMES_MAIN not set"
-)
+)  # HERMES_MAIN: the records were captured from it; `capture.py` refreshes them
 
 Step = tuple[str, object]  # ("wait", text) | ("keys", [names]) | ("type", text) | ("idle", ms)
 
@@ -368,15 +368,42 @@ def render(scenario: Scenario, run: Run, home: Path) -> str:
 KNOWN: dict[str, str] = {}
 
 
+CONTRACTS = REPO / "contracts" / "setup"
+_INSTALL = (str(REFS / "hermes-baseline"), str(REPO))
+
+
+def _same_install(text: str) -> str:
+    """The install directory each side prints ("Install dir:") is where that side runs from."""
+    for where in _INSTALL:
+        text = text.replace(where, "<INSTALL>")
+    return text
+
+
+def _sections(text: str) -> dict[str, str]:
+    """A record split at its `=== ... ===` headings (the answers and exit code are the first part)."""
+    parts = re.split(r"^(=== .* ===)$", text, flags=re.M)
+    out = {"head": parts[0]}
+    for title, body in zip(parts[1::2], parts[2::2], strict=True):
+        out[title] = body
+    return out
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s.name)
 def test_same_as_main(scenario: Scenario, tmp_path: Path) -> None:
-    runs = {side: drive(side, tmp_path / side, scenario) for side in ("main", "new")}
-    texts = {side: render(scenario, run, tmp_path / side) for side, run in runs.items()}
+    """The rewrite's record of the scenario equals `main`'s captured one (`contracts/setup/`)."""
+    home = tmp_path / "new"
+    text = _same_install(render(scenario, drive("new", home, scenario), home))
+    out = os.environ.get("SETUP_RECORDS")
+    if out:  # keep the rewrite's record beside main's to read the difference
+        Path(out).mkdir(parents=True, exist_ok=True)
+        (Path(out) / f"{scenario.name}.txt").write_text(text)
     if scenario.name in KNOWN:
         pytest.xfail(KNOWN[scenario.name])
-    assert runs["new"].files == runs["main"].files
-    assert runs["new"].code == runs["main"].code
-    assert texts["new"] == texts["main"]
+    want = _same_install((CONTRACTS / f"{scenario.name}.txt").read_text())
+    got, expected = _sections(text), _sections(want)
+    for title in expected:
+        assert got.get(title) == expected[title], title
+    assert set(got) == set(expected)
 
 
 if __name__ == "__main__":  # pragma: no cover - a quick look at one scenario on one side

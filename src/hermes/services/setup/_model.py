@@ -19,16 +19,18 @@ from dataclasses import dataclass
 from importlib import resources
 from typing import Any
 
+from hermes.core.secret import Secret
 from hermes.services.setup import current
 from hermes.services.setup._files import Files
-from hermes.services.setup.changes import SetEnv, SetRoute, SetValue
+from hermes.services.setup.changes import SetEnv, SetKey, SetRoute, SetValue
 from hermes.services.setup.flow import Ctx, Flow, ask
 from hermes.services.setup.steps import (
     Choice,
     Confirmed,
+    Keyed,
+    Masked,
     Note,
     Picked,
-    Secret,
     SignedIn,
     SignIn,
     Text,
@@ -217,11 +219,8 @@ def _elsewhere(ctx: Ctx, files: Files, slug: str) -> Flow[bool | None]:
 
 def _sign_in_built(slug: str) -> bool:
     """Whether the model layer's sign-in (plan model.md R3.3) is in this build for *slug*."""
-    try:
-        from hermes.model.credentials import signin  # type: ignore[attr-defined]
-    except ImportError:
-        return False
-    return slug in signin.providers()
+    del slug  # every sign-in names its command until the model layer's flow is merged
+    return False
 
 
 def _after_sign_in(ctx: Ctx, files: Files, known: Facts) -> Flow[bool]:
@@ -278,7 +277,7 @@ def _key(ctx: Ctx, files: Files, known: Facts, existing: str) -> Flow[bool]:
         if not entered:
             ctx.say("Cancelled.")
             return True
-        files.apply(SetEnv(env_name(variable), entered))
+        files.apply(SetKey(env_name(variable), entered))
         ctx.say("API key saved.")
         ctx.say()
         return False
@@ -291,7 +290,7 @@ def _key(ctx: Ctx, files: Files, known: Facts, existing: str) -> Flow[bool]:
             ctx.say("  No change.")
             ctx.say()
             return False
-        files.apply(SetEnv(env_name(variable), entered))
+        files.apply(SetKey(env_name(variable), entered))
         ctx.say("  API key updated.")
         ctx.say()
         return False
@@ -360,6 +359,9 @@ def _text(label: str, key: str) -> Flow[str]:
     return answer.text if isinstance(answer, Typed) else ""
 
 
-def _secret(label: str, key: str) -> Flow[str]:
-    answer = yield from ask(Secret(label), key)
-    return answer.text.strip() if isinstance(answer, Typed) else ""
+def _secret(label: str, key: str) -> Flow[Secret | None]:
+    """A key typed without echo; None for nothing typed (Enter, Ctrl+C)."""
+    answer = yield from ask(Masked(label), key)
+    if isinstance(answer, Keyed) and answer.value.reveal().strip():
+        return Secret(answer.value.reveal().strip())
+    return None

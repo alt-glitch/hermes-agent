@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass, field
 from typing import NewType
 
+from hermes.core.secret import Secret
+
 ProviderId = NewType("ProviderId", str)
 ModelId = NewType("ModelId", str)
 EnvName = NewType("EnvName", str)
@@ -86,8 +88,9 @@ class Text:
 
 
 @dataclass(frozen=True, slots=True)
-class Secret:
-    """A secret typed without echo (an API key, a token); Enter alone gives the empty string."""
+class Masked:
+    """A secret typed without echo (an API key, a token), answered with `Keyed`; Enter alone gives an
+    empty secret."""
 
     label: str
 
@@ -124,7 +127,7 @@ class SignIn:
     command: str
 
 
-Ask = Choice | Text | Secret | YesNo | Checklist | Note | SignIn
+Ask = Choice | Text | Masked | YesNo | Checklist | Note | SignIn
 MENUS = (Choice, YesNo, Checklist)  # the asks `main` draws as full-screen menus (Left goes back from them)
 
 
@@ -139,6 +142,14 @@ class Picked:
 @dataclass(frozen=True, slots=True)
 class Typed:
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Keyed:
+    """The answer to `Masked`: the typed value is a `Secret` from the keystroke on; it is revealed only
+    where it is written into `.env`."""
+
+    value: Secret
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,7 +194,7 @@ class Skip:
     leaves the section elsewhere)."""
 
 
-Answer = Picked | Typed | Confirmed | Checked | Ack | SignedIn | SignInFailed | Back | Cancel | Skip
+Answer = Picked | Typed | Keyed | Confirmed | Checked | Ack | SignedIn | SignInFailed | Back | Cancel | Skip
 
 
 # -- where a run is ----------------------------------------------------------------------------------

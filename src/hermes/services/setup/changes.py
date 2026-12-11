@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from hermes.core.secret import Secret
 from hermes.services.setup.steps import EnvName, ModelId, ProviderId
 
 Scalar = str | int | float | bool
@@ -29,6 +30,14 @@ class SetRoute:
 class SetEnv:
     name: EnvName
     value: str
+
+
+@dataclass(frozen=True, slots=True)
+class SetKey:
+    """A credential into `.env`: the only change that carries a `Secret`, revealed by the writer alone."""
+
+    name: EnvName
+    value: Secret
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +73,7 @@ class Reset:
     """`--reset`: every setting back to its default; comments and settings already at their default stay."""
 
 
-Change = SetRoute | SetEnv | ClearEnv | SetValue | DropValue | Stamp | Reset
+Change = SetRoute | SetEnv | SetKey | ClearEnv | SetValue | DropValue | Stamp | Reset
 
 
 class SecretInConfig(ValueError):

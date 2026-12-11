@@ -14,11 +14,13 @@ import sys
 from collections.abc import Callable
 from typing import assert_never
 
-from hermes.services.setup._menu import BACK, Choice as Menu, Nav
+from hermes.core.secret import Secret
+from hermes.services.setup._menu import BACK, Nav
+from hermes.services.setup._menu import Choice as Menu
 from hermes.services.setup.flow import Wizard
 from hermes.services.setup.steps import (
-    Answer,
     Ack,
+    Answer,
     Back,
     Cancel,
     Checked,
@@ -26,10 +28,11 @@ from hermes.services.setup.steps import (
     Choice,
     Confirmed,
     Done,
+    Keyed,
     Line,
+    Masked,
     Note,
     Picked,
-    Secret,
     SignIn,
     SignInFailed,
     Skip,
@@ -86,7 +89,7 @@ def answer(step: Step) -> Answer:
             return outcome_nav(outcome) if isinstance(outcome, Nav) else Checked(outcome)
         case Text():
             return _line(ask.label)
-        case Secret():
+        case Masked():
             return _masked(ask.label)
         case Note():
             return Ack()
@@ -119,7 +122,7 @@ def _masked(label: str) -> Answer:
         import getpass
 
         try:
-            return Typed(getpass.getpass(label).strip())
+            return Keyed(Secret(getpass.getpass(label).strip()))
         except EOFError, KeyboardInterrupt:
             print()
             return Skip()
@@ -155,7 +158,7 @@ def _masked(label: str) -> Answer:
         termios.tcsetattr(fd, termios.TCSADRAIN, saved)
     sys.stdout.write("\r\n")
     sys.stdout.flush()
-    return Typed(_PASTE.sub("", "".join(typed)).strip())
+    return Keyed(Secret(_PASTE.sub("", "".join(typed)).strip()))
 
 
 def _drain_sequence(fd: int) -> None:
@@ -168,9 +171,6 @@ def _drain_sequence(fd: int) -> None:
 
 
 def _sign_in(ask: SignIn) -> Answer:
-    """The model layer's sign-in on this console (plan model.md R3.3), when this build has it."""
-    try:
-        from hermes.model.credentials import signin  # type: ignore[attr-defined]
-    except ImportError:
-        return SignInFailed(ask.provider, (f"Signing in to {ask.label} is not in this build of Hermes yet.",))
-    return signin.terminal_sign_in(ask.provider)  # pragma: no cover - lands with R3.3
+    """Signing in is the model layer's (plan model.md R3.3); until its flow lands in this build, the step
+    fails with words that name the command, and the flow goes back to its menu."""
+    return SignInFailed(ask.provider, (f"Signing in to {ask.label} is not in this build of Hermes yet.",))
