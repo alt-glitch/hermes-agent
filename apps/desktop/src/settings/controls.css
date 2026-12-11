@@ -2044,3 +2044,39 @@
   font-weight: 600;
   line-height: 20px;
 }
+
+/* Classic buttons (main's Button in the classic theme): a tinted fill, no rim. */
+:root[data-shell='classic'] .s-button {
+  height: 28px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 2.5px;
+  background: var(--ui-bg-quaternary);
+  font-weight: 500;
+  line-height: 16px;
+}
+
+:root[data-shell='classic'] .s-button[data-tone='primary'] {
+  background: var(--color-primary);
+}
+
+:root[data-shell='classic'] .s-button[data-tone='ghost'] {
+  background: transparent;
+}
+
+:root[data-shell='classic'] .s-backup-head {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-backup-signin-title {
+  font-weight: 500;
+}
+
+:root[data-shell='classic'] .s-backup-row .s-backup-help {
+  flex: 1;
+}
+
+:root[data-shell='classic'] .s-note.s-lead:has(+ .s-backup) {
+  margin: 0 0 16px;
+  padding-top: 8px;
+}
