@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.units import ByteCount
-from hermes.tools.exec import spawn
+from hermes.tools.exec import shell, spawn
 from hermes.tools.exec.backends.contract import (
     BackendDegraded,
     BackendError,
@@ -48,8 +48,10 @@ class Docker:
 
     def _client(self, wrapped: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         forwarded = [a for name in self._forward if name in self._env for a in ("-e", name)]
+        # stderr folded into stdout inside the container: `docker exec` relays the two apart, so read back on
+        # one pipe here their order is a race ("echo a; echo b >&2" came back "b\na"; main's does too)
         argv = [self._docker, "exec", *(["-i"] if stdin is not None else []), *forwarded, self.container,
-                "bash", "-c", wrapped]
+                "bash", "-c", shell.both(wrapped)]
         return spawn.run(argv, cwd="/", env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
 
     def _exec(self, script: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:

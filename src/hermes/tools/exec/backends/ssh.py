@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from hermes.core.units import ByteCount
-from hermes.tools.exec import spawn
+from hermes.tools.exec import shell, spawn
 from hermes.tools.exec.backends.contract import (
     BackendDegraded,
     BackendError,
@@ -45,9 +45,10 @@ class Ssh:
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
         started = time.monotonic()
-        done = run_recorded(lambda wrapped, limit, halt, feed: self._ssh("bash -c " + shlex.quote(wrapped), limit + 10,
-                                                                         halt, feed), self.scratch, script, timeout,
-                            stop, stdin)
+        # stderr folded into stdout on the host: ssh relays the two apart, so their order would be a race
+        done = run_recorded(lambda wrapped, limit, halt, feed: self._ssh(
+            "bash -c " + shlex.quote(shell.both(wrapped)), limit + 10, halt, feed), self.scratch, script, timeout,
+            stop, stdin)
         if done.returncode == 255 and not done.timed_out and not done.interrupted:
             raise BackendDegraded(f"SSH connection failed: {done.output.decode('utf-8', 'replace').strip()[-300:]}")
         if done.returncode == 124 and time.monotonic() - started >= timeout - 0.5:
