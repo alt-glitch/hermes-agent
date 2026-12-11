@@ -16,6 +16,8 @@ SPECS: tuple[PlatformSpec, ...] = (
     PlatformSpec(name="discord", label="Discord", factory="hermes.gateway.platforms.discord:create",
                  env_prefix="DISCORD", env=("DISCORD_BOT_TOKEN",), allowlist_silences_pairing=True,
                  display={"reasoning_style": "subtext"}),
+    PlatformSpec(name="mattermost", label="Mattermost", factory="hermes.gateway.platforms.mattermost:create",
+                 env_prefix="MATTERMOST", env=("MATTERMOST_TOKEN",), allowlist_silences_pairing=True, tier="medium"),
 )
 
 BY_NAME = {spec.name: spec for spec in SPECS}
