@@ -266,6 +266,9 @@ export class TerminalApp {
         case 'y':
           this.draft.redo()
           break
+        case 'p':
+          this.draft.toggleChip()
+          break
         case 'l':
           break
         default:

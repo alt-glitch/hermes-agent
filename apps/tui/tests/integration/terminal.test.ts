@@ -146,6 +146,18 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, /❯ follow-up text/)
   }, 60_000)
 
+  test('a long paste becomes one chip in the draft and is sent whole', async () => {
+    const { world, pty } = await start('paste', [{ text: 'got it' }])
+    await waitFor(pty, '● ')
+    const body = Array.from({ length: 12 }, (_, i) => `pasted line ${i}`).join('\n')
+    pty.write(`\x1b[200~${body}\x1b[201~`)
+    await waitFor(pty, /\[\[ .*12 lines/)
+    pty.write('\r')
+    await waitFor(pty, 'got it')
+    const sent = await Bun.file(join(world.root, 'requests.jsonl')).text()
+    expect(sent).toContain('pasted line 11')
+  }, 60_000)
+
   test('the line fallback never draws a frame', async () => {
     const world = await makeWorld('term-lines', [{ text: 'plain answer' }], '')
     worlds.push(world)
