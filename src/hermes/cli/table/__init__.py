@@ -7,6 +7,7 @@ command is chosen; the root help page and the argv scan need nothing beyond this
 from hermes.cli.spec import A, C, H, S, TopRow
 
 ROOT = C((),
+      handler='hermes.cli.commands.chat:main',
       config_free=True,
       flags={'version': 'hermes.cli.commands.version:main',
              'oneshot': 'hermes.cli.commands.oneshot:main'},

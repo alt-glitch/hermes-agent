@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from hermes.core.scalars import parse_bool
+from hermes.gateway._burst import Busy
 
 type ReplyMode = Literal["off", "first", "all"]
 _TYPED = frozenset({"enabled", "token", "api_key", "home_channel", "reply_to_mode", "extra",
@@ -128,6 +129,7 @@ class Streaming:
     edit_interval: float = 0.8
     buffer_threshold: int = 24
     cursor: str = " ▉"
+    transport: Literal["auto", "draft", "edit"] = "auto"   # auto: a draft where the chat shows one, else edits
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,7 +142,9 @@ class GatewaySettings:
     busy_mode: BusyMode = "interrupt"
     busy_ack: bool = True
     streaming: Streaming = field(default_factory=Streaming)
-    interim_messages: bool = True
+    write_sessions_json: bool = True
+    busy_window: Busy = field(default_factory=Busy)
+    stt: bool = True
 
     @classmethod
     def parse(cls, tree: Mapping[str, Any], secrets: Mapping[str, str]) -> GatewaySettings:
@@ -164,9 +168,18 @@ class GatewaySettings:
                 edit_interval=_number(streaming.get("edit_interval"), 0.8, 0.1, 60.0),
                 buffer_threshold=int(_number(streaming.get("buffer_threshold"), 24, 1, 10_000)),
                 cursor=str(streaming.get("cursor", " ▉")),
+                transport=_transport(streaming.get("transport")),
             ),
-            interim_messages=parse_bool(display.get("interim_assistant_messages"), default=True),
+            write_sessions_json=top("write_sessions_json", True),
+            stt=parse_bool(_mapping(tree.get("stt")).get("enabled", tree.get("stt_enabled")), default=True),
+            busy_window=Busy(_number(display.get("busy_text_debounce_seconds"), 0.35, 0.0, 10.0),
+                             _number(display.get("busy_text_hard_cap_seconds"), 1.0, 0.0, 30.0)),
         )
+
+
+def _transport(value: Any) -> Literal["auto", "draft", "edit"]:
+    text = (_text(value) or "auto").lower()
+    return text if text in ("draft", "edit") else "auto"  # type: ignore[return-value]
 
 
 def _number(value: Any, default: float, lo: float, hi: float) -> float:

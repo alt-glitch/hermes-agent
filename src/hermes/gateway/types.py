@@ -81,13 +81,15 @@ class MediaKind(enum.StrEnum):
 @dataclass(frozen=True, slots=True)
 class MediaRef:
     """A file attached to an inbound message, not yet downloaded. `ref` is whatever the adapter's
-    `fetch` needs (a Telegram file id, a URL)."""
+    `fetch` needs (a Telegram file id, a URL). `duration` in seconds, for voice, audio and video
+    when the platform says (the model is told it when speech-to-text is off)."""
 
     kind: MediaKind
     ref: str
     mime: str | None = None
     name: str | None = None
     size: int | None = None
+    duration: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +101,9 @@ class Inbound:
     sent and grows with each edit the platform reports. Only provider-supplied fields are part of
     the identity; `at` is the platform's timestamp, never the local arrival time (GD-05).
     `addressed` is True when the message is for the bot: a DM, a mention, a reply to the bot, or a
-    command; in a group an unaddressed message may be ignored by policy.
+    command; in a group an unaddressed message may be ignored by policy. `reply_to`/`reply_text`
+    name the message this one answers and the text the user quoted (the platform's partial quote
+    when there is one); `reply_own` marks that message as the bot's own.
     """
 
     chat: ChatRef
@@ -111,6 +115,7 @@ class Inbound:
     media: tuple[MediaRef, ...] = ()
     reply_to: str | None = None
     reply_text: str | None = None
+    reply_own: bool = False
     addressed: bool = True
 
     @property
@@ -128,10 +133,15 @@ class ReplyTarget:
 
 @dataclass(frozen=True, slots=True)
 class Button:
-    """An inline button; `data` comes back as the text of an `Inbound` when pressed."""
+    """An inline button; `data` comes back as the text of an `Inbound` when pressed (the adapter
+    acknowledges the press itself, where the platform asks for that)."""
 
     label: str
     data: str
+
+
+type Buttons = tuple[tuple[Button, ...], ...]
+"""Rows of buttons, top to bottom."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +163,7 @@ class Outbound:
     target: ReplyTarget
     text: str = ""
     key: str = ""
-    buttons: tuple[Button, ...] = ()
+    buttons: Buttons = ()
     file: OutFile | None = None
     silent: bool = False
 
@@ -232,6 +242,28 @@ class Length(enum.StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class Settle:
+    """How long a chat's rapid messages are held to become one turn, for a platform whose clients
+    split one long message into several (Telegram cuts a paste at 4096). The wait after the last
+    part grows with what arrived: `fast` up to `fast_len` characters in total, `short` up to
+    `short_len`, else `long`; `split` when the last part was `split_len` or longer (its
+    continuation is almost certain)."""
+
+    fast: float = 0.18
+    fast_len: int = 320
+    short: float = 0.24
+    short_len: int = 1024
+    long: float = 1.5
+    split: float = 2.0
+    split_len: int = 4000
+
+    def wait(self, total: int, last: int) -> float:
+        if last >= self.split_len:
+            return self.split
+        return self.fast if total <= self.fast_len else self.short if total <= self.short_len else self.long
+
+
+@dataclass(frozen=True, slots=True)
 class AdapterCaps:
     """What an adapter can do, declared as data (never probed with `getattr`).
 
@@ -240,6 +272,11 @@ class AdapterCaps:
     `typing_every` seconds). `resolves`: an UNKNOWN write can be settled by its key
     (`Adapter.resolve`); without it an unknown write is resent marked as a possible duplicate.
     `max_parts` caps how many messages one reply may open (the rest is cut with a notice).
+    `settle`: rapid messages are held and joined before they become a turn (None: each is sent at
+    once). `drafts`: a reply can stream as a draft the user sees typing (`Adapter.draft`) before
+    its final send. `command_prefix`: how users start a chat command here (`!` where `/` belongs to
+    the platform). `inline_text_files`: a small text document's content goes into the model's text
+    (`main`'s Telegram did; elsewhere the model is told where the file is).
     """
 
     max_len: int
@@ -254,6 +291,10 @@ class AdapterCaps:
     files: frozenset[MediaKind] = frozenset()
     resolves: bool = False
     max_parts: int = 20
+    settle: Settle | None = None
+    drafts: bool = False
+    command_prefix: str = "/"
+    inline_text_files: bool = False
 
     def __post_init__(self) -> None:
         if self.max_len < 16:

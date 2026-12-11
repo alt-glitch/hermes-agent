@@ -11,6 +11,32 @@ DEFAULT_IDENTITY = (
     "it. Depth is earned — give it when the user asks for detail, teaches, or the stakes demand it, not by default."
 )
 
+_SOUL_SCAFFOLD_HEAD = (
+    "# Hermes Agent Persona\n\n<!--\nThis file defines the agent's personality and tone.\n"
+    "The agent will embody whatever you write here.\nEdit this to customize how Hermes communicates with you.\n\n"
+)
+_SOUL_SCAFFOLD_TAIL = (
+    "This file is loaded fresh each message -- no restart needed.\n"
+    "Delete the contents (or this file) to use the default personality.\n-->"
+)
+# SOUL.md texts earlier installers and first runs wrote, which carry no choice of the user's: a home
+# holding one gets DEFAULT_IDENTITY in its place. Never add text a user might have written.
+SEEDED_SOULS = frozenset((
+    _SOUL_SCAFFOLD_HEAD + (
+        "Examples:\n"
+        '  - "You are a warm, playful assistant who uses kaomoji occasionally."\n'
+        '  - "You are a concise technical expert. No fluff, just facts."\n'
+        '  - "You speak like a friendly coworker who happens to know everything."\n\n'
+    ) + _SOUL_SCAFFOLD_TAIL,
+    _SOUL_SCAFFOLD_HEAD + _SOUL_SCAFFOLD_TAIL,
+    "You are Hermes Agent, an intelligent AI assistant created by Nous Research. You are helpful, knowledgeable, and "
+    "direct. You assist users with a wide range of tasks including answering questions, writing and editing code, "
+    "analyzing information, creative work, and executing actions via your tools. You communicate clearly, admit "
+    "uncertainty when appropriate, and prioritize being genuinely useful over being verbose unless otherwise directed "
+    "below. Be targeted and efficient in your exploration and investigations.",
+    DEFAULT_IDENTITY.replace("—", "--"),
+))
+
 _HELP_LEAD = (
     "For help with Hermes Agent itself — configuring, setting up, using, extending, or troubleshooting it — "
     "or to understand your own features, tools, or capabilities, the documentation at "

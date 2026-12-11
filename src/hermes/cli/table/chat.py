@@ -4,6 +4,7 @@ from hermes.cli.spec import SUPPRESS, A, C, H
 
 NODES = (
     C(('chat',),
+      handler='hermes.cli.commands.chat:main',
       config_free=True,
       help='Interactive chat with the agent',
       description='Start an interactive chat session with Hermes Agent',

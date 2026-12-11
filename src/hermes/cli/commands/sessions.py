@@ -80,6 +80,14 @@ def stats(ctx: Context) -> int:
     return 0
 
 
+def export(ctx: Context) -> int:
+    """`hermes sessions export`: a JSONL backup of one session, a selection, or every session."""
+    from hermes.cli.commands import _sessions_export
+
+    _sessions_export.refuse_unbuilt(ctx.args)
+    return _with_reader(ctx, "export", lambda reader: _sessions_export.run(ctx, reader))
+
+
 def _with_reader[T](ctx: Context, action: str, use: Callable[[SessionReader], T], empty: str = "No sessions found.",
                     ) -> T | int:
     """*use* applied to a read-only reader; the exit code when there is nothing to read (*empty* said)."""

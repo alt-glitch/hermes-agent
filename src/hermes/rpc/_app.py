@@ -38,7 +38,7 @@ class Services:
     state: Database
     catalog: Catalog
     live: Live
-    engine: _Engine | None             # None when a test's engine stands in for the agent
+    engine: _Engine
     attachments: Attachments
     version: str
     started: float = field(default_factory=time.time)
@@ -97,8 +97,7 @@ class App:
         live.close()
         live.join(timeout=10)
         self.dispatcher.shutdown()
-        if isinstance(live.engine, _Engine):
-            live.engine.close()
+        self.services.engine.close()
         self.services.state.close()
 
 
@@ -118,17 +117,17 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
     streams, catalog, modules = Streams(epoch, observer=observer), Catalog(state), Modules(home)
-    engine = engine or _Engine(home, catalog, modules, platform_of)
+    agent = _Engine(home, catalog, modules, platform_of)  # also answers `session.info` beside a stand-in
     attachments = Attachments(home)
 
     def describe(key: SessionId) -> Session | None:
         row = catalog.get(key)
         return session_of(row) if row is not None else None
 
-    live = Live(streams, Admissions(state), engine, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
+    live = Live(streams, Admissions(state), engine or agent, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
                 leases=SessionLeases(home.path), describe=describe)
     services = Services(home=home, epoch=epoch, streams=streams, state=state, catalog=catalog, live=live,
-                        engine=engine if isinstance(engine, _Engine) else None, attachments=attachments, version=_version())
+                        engine=agent, attachments=attachments, version=_version())
     live.recover()
     handlers: Handlers[Services] = table()
     _connection_verbs(handlers)
@@ -142,7 +141,7 @@ class _Engine:
     client that only lists sessions should not wait for before `hello`."""
 
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
-                 platform_of: Callable[[str], str | None] | None) -> None:
+                 platform_of: Callable[[str], str | None] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
         self._engine: Any = None
         self._lock = threading.Lock()

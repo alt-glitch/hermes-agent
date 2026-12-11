@@ -122,7 +122,7 @@ class Compaction:
         return Place(home, display, self.session_id, datetime.now().astimezone().strftime("%Y-%m-%d"))
 
     def _summarizer(self, cancel: Cancel) -> Summarize:
-        route = replace(self.setup.route, reasoning_effort=None, timeout=120.0)
+        route = replace(self.setup.route, reasoning=None, timeouts=replace(self.setup.route.timeouts, total=120.0))
         where = texts()["notices"]
 
         def summarize(messages: tuple[dict[str, Any], ...]) -> str:

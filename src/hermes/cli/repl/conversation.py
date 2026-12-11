@@ -1,0 +1,122 @@
+"""What every chat launch shares: the profile's config and strings, the view, and the session the
+launch names (a new one, a stored one, or one that is missing)."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from hermes.cli.i18n import Strings
+from hermes.cli.repl.launch import Launch, Resolved, Target, resolve
+from hermes.cli.repl.view import View
+
+if TYPE_CHECKING:
+    from hermes.agent import Session
+    from hermes.core.home import Home
+
+
+@dataclass(frozen=True, slots=True)
+class Styled:
+    plain: str
+    styled: str
+
+
+class Conversation:
+    def __init__(self, home: Home, environ: Mapping[str, str], launch: Launch, *, view: View | None = None,
+                 clock: Any = time.monotonic) -> None:
+        self.home = home
+        self.environ = environ
+        self.launch = launch
+        self.config = _config(home, environ, launch)
+        self.strings = Strings.for_profile(home.path, self.config, environ)
+        self.view = view or View.for_terminal(self.config, self.strings, environ, home.path)
+        self.target: Resolved = resolve(home.path, launch, Path.cwd())
+        self._clock = clock
+        self._started = clock()
+        self.session: Session | None = None
+
+    @property
+    def missing(self) -> str | None:
+        """What `--resume` named when no stored session matches."""
+        return self.target.asked if self.target.target is Target.MISSING else None
+
+    def refusal(self) -> str | None:
+        """Why `--continue` cannot start at all (printed on stderr, exit 1), or None."""
+        if self.target.target is Target.NO_MATCH:
+            return (f"No session found matching '{self.target.asked}'.\nUse 'hermes sessions list' to see available "
+                    "sessions, or pass --create-if-missing to start a new session with that title.")
+        if self.target.target is Target.NO_PREVIOUS:
+            return ("No previous CLI session to continue. Start a new one with `hermes`, or list sessions with "
+                    "`hermes sessions list`.")
+        return None
+
+    @property
+    def resumed(self) -> bool:
+        return self.target.target is Target.FOUND
+
+    @property
+    def profile_flag(self) -> str:
+        return "" if self.home.profile.is_default else f" -p {self.home.profile.name}"
+
+    def elapsed(self) -> float:
+        return self._clock() - self._started
+
+    @property
+    def model(self) -> str:
+        """The model the session will run (`--model`, else `model.default`), known before it opens."""
+        section = self.config.get("model")
+        configured = (section.get("default") or section.get("model")) if isinstance(section, Mapping) else section
+        return str(self.launch.options.model or configured or "")
+
+    def seed_skills(self) -> None:
+        """Copy the bundled skills into a home that has never had them, so the banner a first run
+        prints lists them; later runs leave the check to `Session.open`, behind the prompt."""
+        if (self.home.path / "skills" / ".bundled_manifest").exists():
+            return
+        from hermes.core.config.store import Config
+        from hermes.tools import sync_bundled_skills
+
+        sync_bundled_skills(self.home, config=Config(dict(self.config)), environ=self.environ)
+
+    def open(self, session_id: str | None = None) -> Session:
+        """The session this launch names, opened (the home's layout made first); a new one takes
+        *session_id* when given (the REPL shows it before the session opens)."""
+        from hermes.agent import Session
+        from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
+        from hermes.core.home import initialize
+
+        initialize(self.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
+        if self.target.target is Target.FOUND and self.target.session_id:
+            self.session = Session.resume(self.home, self.target.session_id, environ=self.environ,
+                                          options=self.launch.options.session())
+        else:
+            self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(),
+                                        options=self.launch.options.session(), session_id=session_id)
+        return self.session
+
+    def resumed_line(self) -> Styled | None:
+        """`↻ Resumed session ID "title" (N user messages, M total messages)`."""
+        if self.session is None or not self.resumed:
+            return None
+        rows = self.session.transcript.messages
+        users = sum(1 for row in rows if row.get("role") == "user")
+        key = "cli.resume.counts_one" if users == 1 else "cli.resume.counts_other"
+        counts = self.strings(key, count=users, total=len(rows))
+        label = self.strings("cli.resume.resumed_session")
+        plain = f"{label} {self.session.id} {counts}"
+        return Styled(plain, self.view.resumed_line(label, self.session.id, "", counts))
+
+
+def _config(home: Home, environ: Mapping[str, str], launch: Launch) -> Mapping[str, Any]:
+    from hermes.core.config.layers import effective
+    from hermes.core.config.store import ConfigStore, Unreadable
+
+    if launch.options.ignore_user_config:
+        return effective({}, lookup=environ.get)
+    try:
+        return ConfigStore(home.path).load(lookup=environ.get).data
+    except (Unreadable, OSError, ValueError):
+        return effective({}, lookup=environ.get)

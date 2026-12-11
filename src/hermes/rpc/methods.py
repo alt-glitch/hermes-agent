@@ -290,7 +290,7 @@ class Send:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Receipt:
     request: RequestId
-    status: Literal["started", "queued", "steered", "done"]
+    status: Literal["started", "queued", "steered", "redirected", "done"]
     """"done": a duplicate of a request whose turn already finished."""
     turn: TurnId | None = None
     duplicate: bool = False

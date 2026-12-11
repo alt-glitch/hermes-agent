@@ -15,6 +15,7 @@ from hermes.gateway.keys import KeyPolicy, session_key
 from hermes.gateway.types import (
     AdapterCaps,
     Button,
+    Buttons,
     ChatRef,
     ChatType,
     Identity,
@@ -28,11 +29,12 @@ from hermes.gateway.types import (
     ReplyTarget,
     Sender,
     SendResult,
+    Settle,
     Wait,
 )
 
 __all__ = [
-    "Adapter", "AdapterCaps", "Button", "ChatRef", "ChatType", "Command", "Fatal", "HomeChannel", "Identity",
+    "Adapter", "AdapterCaps", "Button", "Buttons", "ChatRef", "ChatType", "Command", "Fatal", "HomeChannel", "Identity",
     "Inbound", "KeyPolicy", "Length", "MediaKind", "MediaRef", "OutFile", "Outbound", "Outcome", "PlatformSettings",
-    "PlatformSpec", "ReplyTarget", "SendResult", "Sender", "Sink", "Wait", "session_key",
+    "PlatformSpec", "ReplyTarget", "SendResult", "Sender", "Settle", "Sink", "Wait", "session_key",
 ]

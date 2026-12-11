@@ -109,7 +109,7 @@ class AgentEngine:
     environ: Mapping[str, str] = field(default_factory=lambda: dict(os.environ))
     platform_of: Callable[[str], str | None] = lambda _source: None
     """The platform a session of this source runs as (a messaging host maps `telegram` to itself);
-    None: the surface the source names (`platform_of` below)."""
+    None: the surface this server gives the source (`surface_of`)."""
     _open: OrderedDict[SessionId, _Open] = field(default_factory=OrderedDict)
     _running: set[SessionId] = field(default_factory=set)
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
@@ -125,8 +125,15 @@ class AgentEngine:
             def stop() -> None:
                 opened.session.interrupt(job.cancel.reason or "interrupted")
 
-            with job.cancel.on_cancel(stop):
-                result = opened.session.run_turn(job.text, relay, uid=job.request)
+            # `Session.redirect` is asked of the agent lead (plans/agent.md, "Asked by gateway"); a
+            # session without it is interrupted and the message runs next, as before.
+            redirect = getattr(opened.session, "redirect", None)
+            job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
+            try:
+                with job.cancel.on_cancel(stop):
+                    result = opened.session.run_turn(job.text, relay, uid=job.request)
+            finally:
+                job.redirect.set(None)
             host.steers_returned(relay.pushed)
             opened.last, opened.create = self.catalog.last_message(opened.session.id), None
         finally:
@@ -217,7 +224,7 @@ class AgentEngine:
         return _Open(session, (session.route.model, session.route.provider), 0, create)
 
     def _platform(self, source: str) -> str:
-        return self.platform_of(source) or platform_of(source)
+        return self.platform_of(source) or surface_of(source)
 
     def _remember(self, key: SessionId, opened: _Open) -> _Open:
         with self._lock:
@@ -239,7 +246,7 @@ class AgentEngine:
             opened.session.close()
 
 
-def platform_of(source: str) -> str:
+def surface_of(source: str) -> str:
     """The surface a conversation's prompt is written for: the terminal UI and the desktop app have
     their own (`main` tells the model which one it is in); any other client gets the CLI's."""
     return source if source in ("tui", "desktop") else "cli"

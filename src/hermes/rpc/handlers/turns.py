@@ -55,8 +55,6 @@ def info(call: Call[Services], params: m.InfoParams) -> SessionInfo:
             raise Fail("not_found", f"no session {params.session}; pass `create` to describe a new one")
         if not SESSION_ID.fullmatch(params.session):
             raise Fail("invalid_params", "a new session id is 1-128 letters, digits and _ . : -", path="$.session")
-    if services.engine is None:
-        raise Fail("unsupported", "this server runs no agent")
     try:
         return services.engine.info(key, params.create)
     except SessionNotFound:

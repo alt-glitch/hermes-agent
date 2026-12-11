@@ -30,7 +30,7 @@ CASES = {
     "rename with a session store": ("h/profiles/work/state.db", "", ["profile", "rename", "work", "job"]),
     "rename with a gateway service": ("u/.config/systemd/user/hermes-gateway-work.service", "[Unit]\n",
                                       ["profile", "rename", "work", "job"]),
-    "create as a clone": ("h/SOUL.md", "soul\n", ["profile", "create", "job", "--clone"]),
+    "create as a clone of logins": ("h/auth.json", "{}", ["profile", "create", "job", "--clone-all"]),
     "describe --auto": ("h/SOUL.md", "soul\n", ["profile", "describe", "work", "--auto"]),
     "create on a named endpoint": ("h/config.yaml", "model: {default: m, provider: lab}\nproviders: {lab: {}}\n",
                                    ["profile", "create", "job"]),

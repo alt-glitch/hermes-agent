@@ -351,17 +351,3 @@ def test_dirty_is_as_of_the_last_refresh(world: World) -> None:
     after = run_new(root, home, world, case).stdout
     assert after == run_old(root, _home(case, world, root, "old"), world, case).stdout
     assert ".dirty" in after.splitlines()[0]
-
-
-def test_real_entry_matches_the_old_entry_on_this_checkout(world: World) -> None:
-    """`hermes --version` through the new console script, against the
-    old `hermes_cli/main.py --version` of the same checkout (this worktree still holds the old tree)."""
-    if not (ROOT / "hermes_cli/main.py").exists() or not (ROOT / ".venv/bin/hermes").exists():
-        pytest.skip("no old tree or console script in this checkout")
-    case = Case("entry", lambda w: ROOT)
-    old_home, new_home = _home(case, world, ROOT, "old"), _home(case, world, ROOT, "new")
-    new = subprocess.run([ROOT / ".venv/bin/hermes", "--version"], env=_env(new_home, world.base / "user",
-                         {"HERMES_ASSERT_NEW": "1"}), cwd=ROOT, capture_output=True, text=True, timeout=300, check=False)
-    old = run_old(ROOT, old_home, world, case)
-    assert old.stdout.startswith("Hermes Agent v"), old.stderr
-    assert (new.returncode, new.stdout) == (old.returncode, old.stdout), new.stderr

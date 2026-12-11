@@ -1,0 +1,294 @@
+"""A local stand-in for Google's side of a Google Chat app: OAuth, Cloud Pub/Sub and the Chat API.
+
+One HTTP server plays them as their public REST references and `main`'s adapter define them:
+
+- OAuth 2.0 (`POST /token`): the service-account JWT bearer grant, its RS256 assertion verified with
+  the stand-in's key and its `iss`/`aud`/`scope` checked (a key it does not know is `invalid_grant`,
+  as Google answers a deleted key), and the refresh-token grant of users' tokens.
+- Pub/Sub: `GET /v1/projects/<p>/subscriptions/<s>`, `POST ...:pull` (held up to a second for a
+  message; each message leased with a fresh ack id) and `POST ...:acknowledge`. A leased message not
+  acknowledged within `deadline` seconds is delivered again, as Pub/Sub does.
+- Chat: `POST /v1/spaces/<s>/messages` (a new thread unless `thread.name` is given with
+  `messageReplyOption`; `refuse` queues failures), `PATCH`/`DELETE /v1/spaces/<s>/messages/<m>`,
+  `GET /v1/media/<resource>?alt=media` (the bot's token), and
+  `POST /upload/v1/spaces/<s>/attachments:upload` (a user's token only, as Chat refuses service accounts).
+
+`chat_event` builds a native Chat MESSAGE event; `publish` queues it as Pub/Sub does.
+"""
+from __future__ import annotations
+
+import base64
+import itertools
+import json
+import threading
+import time
+import urllib.parse
+import uuid
+from collections import deque
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+SUBSCRIPTION = "projects/hermes-test/subscriptions/chat-events"
+SA_EMAIL = "hermes-chat-bot@hermes-test.iam.gserviceaccount.com"
+SCOPES = "https://www.googleapis.com/auth/chat.bot https://www.googleapis.com/auth/pubsub"
+BOT_TOKEN = "ya29.bot-token"
+
+
+@dataclass
+class Leased:
+    data: dict[str, Any]
+    message_id: str
+    attributes: dict[str, str]
+    published: str
+    ack_id: str = ""
+    until: float = 0.0
+
+
+@dataclass
+class Posted:
+    """A message as Chat holds it, with the token that wrote it."""
+
+    name: str
+    space: str
+    thread: str
+    body: dict[str, Any]
+    token: str
+    reply_option: str | None
+    edits: list[str] = field(default_factory=list)
+    deleted: bool = False
+
+
+class StandIn:
+    def __init__(self, *, deadline: float = 10.0) -> None:
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.deadline = deadline
+        self.lock = threading.Condition()
+        self.queue: deque[Leased] = deque()
+        self.leased: dict[str, Leased] = {}
+        self.acked: list[str] = []             # Pub/Sub message ids, in ack order
+        self.messages: list[Posted] = []
+        self.refusals: deque[tuple[int, dict[str, Any], str | None]] = deque()
+        self.creates = 0
+        self.subscription_status = 200
+        self.users: dict[str, str] = {}        # refresh token -> access token it refreshes to
+        self.media: dict[str, bytes] = {}
+        self.uploads: list[tuple[str, str, bytes]] = []   # (token, content type of the file part, data)
+        self.ids = itertools.count(1)
+        self.gate = threading.Event()          # cleared: token requests wait (a test is still writing the home)
+        self.gate.set()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+    def service_account(self, *, key: rsa.RSAPrivateKey | None = None) -> dict[str, Any]:
+        pem = (key or self.key).private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                              serialization.NoEncryption()).decode()
+        return {"type": "service_account", "project_id": "hermes-test", "private_key_id": "k1", "private_key": pem,
+                "client_email": SA_EMAIL, "client_id": "1", "token_uri": f"{self.url}/token"}
+
+    def publish(self, event: dict[str, Any], *, ce_type: str = "", message_id: str | None = None) -> str:
+        ident = message_id or str(next(self.ids) + 9000)
+        with self.lock:
+            self.queue.append(Leased(event, ident, {"ce-type": ce_type} if ce_type else {},
+                                     time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())))
+            self.lock.notify_all()
+        return ident
+
+    def refuse(self, status: int, message: str, *, retry_after: str | None = None) -> None:
+        with self.lock:
+            self.refusals.append((status, {"error": {"code": status, "message": message,
+                                                     "status": "RESOURCE_EXHAUSTED"}}, retry_after))
+
+    def posted(self) -> list[Posted]:
+        with self.lock:
+            return [m for m in self.messages if not m.deleted]
+
+    def wait(self, probe: Any, timeout: float = 30.0) -> Any:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if found := probe():
+                return found
+            time.sleep(0.05)
+        raise AssertionError("the stand-in never saw what the test waited for")
+
+    # --- the server ------------------------------------------------------------------------------
+
+    def _token(self, form: dict[str, str]) -> tuple[int, dict[str, Any]]:
+        self.gate.wait(30)
+        if form.get("grant_type") == "refresh_token":
+            token = self.users.get(form.get("refresh_token", ""))
+            if token is None:
+                return 400, {"error": "invalid_grant", "error_description": "Token has been expired or revoked."}
+            return 200, {"access_token": token, "expires_in": 3599, "token_type": "Bearer"}
+        try:
+            head, claims, signature = form["assertion"].split(".")
+            self.key.public_key().verify(_unb64(signature), f"{head}.{claims}".encode(), padding.PKCS1v15(),
+                                         hashes.SHA256())
+            body = json.loads(_unb64(claims))
+        except (KeyError, ValueError, InvalidSignature):
+            return 400, {"error": "invalid_grant", "error_description": "Invalid JWT Signature."}
+        if body.get("iss") != SA_EMAIL or body.get("aud") != f"{self.url}/token" or body.get("scope") != SCOPES:
+            return 400, {"error": "invalid_grant", "error_description": "Invalid JWT claims."}
+        return 200, {"access_token": BOT_TOKEN, "expires_in": 3599, "token_type": "Bearer"}
+
+    def _pull(self, limit: int) -> dict[str, Any]:
+        with self.lock:
+            end = time.monotonic() + 1.0
+            while True:
+                now = time.monotonic()
+                for ack, held in list(self.leased.items()):
+                    if held.until <= now:
+                        del self.leased[ack]
+                        self.queue.appendleft(held)
+                if self.queue or now >= end:
+                    break
+                self.lock.wait(min(0.1, end - now))
+            out = []
+            while self.queue and len(out) < limit:
+                held = self.queue.popleft()
+                held.ack_id, held.until = uuid.uuid4().hex, time.monotonic() + self.deadline
+                self.leased[held.ack_id] = held
+                data = base64.b64encode(json.dumps(held.data).encode()).decode()
+                out.append({"ackId": held.ack_id, "message": {"data": data, "attributes": held.attributes,
+                                                              "messageId": held.message_id,
+                                                              "publishTime": held.published}})
+        return {"receivedMessages": out} if out else {}
+
+    def _create(self, space: str, query: dict[str, str], body: dict[str, Any], token: str
+                ) -> tuple[int, dict[str, Any], str | None]:
+        with self.lock:
+            self.creates += 1
+            if self.refusals:
+                return self.refusals.popleft()
+            option = query.get("messageReplyOption")
+            wanted = (body.get("thread") or {}).get("name")
+            thread = wanted if wanted and option else f"{space}/threads/t{next(self.ids)}"
+            posted = Posted(f"{space}/messages/m{next(self.ids)}", space, thread, body, token, option)
+            self.messages.append(posted)
+        return 200, {"name": posted.name, "text": body.get("text", ""), "thread": {"name": thread}}, None
+
+    def _handler(self) -> type[BaseHTTPRequestHandler]:
+        standin = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+            def route(self) -> tuple[str, dict[str, str], bytes, str]:
+                parts = urllib.parse.urlsplit(self.path)
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                token = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
+                return urllib.parse.unquote(parts.path), dict(urllib.parse.parse_qsl(parts.query)), body, token
+
+            def do_GET(self) -> None:
+                path, _query, _body, token = self.route()
+                if path == f"/v1/{SUBSCRIPTION}":
+                    status = standin.subscription_status if token == BOT_TOKEN else 401
+                    self.answer(status, {"name": SUBSCRIPTION} if status == 200 else {"error": {"code": status}})
+                elif path.startswith("/v1/media/") and token == BOT_TOKEN and path[10:] in standin.media:
+                    self.answer_bytes(standin.media[path[10:]])
+                else:
+                    self.answer(404, {"error": {"code": 404, "message": "not found", "status": "NOT_FOUND"}})
+
+            def do_POST(self) -> None:
+                path, query, body, token = self.route()
+                if path == "/token":
+                    self.answer(*standin._token({k: v[0] for k, v in urllib.parse.parse_qs(body.decode()).items()}))
+                elif path == f"/v1/{SUBSCRIPTION}:pull" and token == BOT_TOKEN:
+                    self.answer(200, standin._pull(int(json.loads(body).get("maxMessages") or 1)))
+                elif path == f"/v1/{SUBSCRIPTION}:acknowledge" and token == BOT_TOKEN:
+                    with standin.lock:
+                        for ack in json.loads(body).get("ackIds") or ():
+                            if (held := standin.leased.pop(ack, None)) is not None:
+                                standin.acked.append(held.message_id)
+                    self.answer(200, {})
+                elif path.startswith("/upload/v1/spaces/") and path.endswith("/attachments:upload"):
+                    self.upload(path, body, token)
+                elif path.startswith("/v1/spaces/") and path.endswith("/messages"):
+                    self.answer(*standin._create(path[4:-9], query, json.loads(body), token))
+                else:
+                    self.answer(404 if token else 401, {"error": {"code": 404, "message": "no route"}})
+
+            def upload(self, path: str, body: bytes, token: str) -> None:
+                if token == BOT_TOKEN or token not in standin.users.values():
+                    self.answer(403, {"error": {"code": 403, "status": "PERMISSION_DENIED", "message":
+                                                "This method doesn't support app authentication with a service "
+                                                "account."}})
+                    return
+                kind = self.headers.get("Content-Type", "")
+                boundary = kind.split("boundary=", 1)[1].encode()
+                parts = [p for p in body.split(b"--" + boundary) if p.strip(b"-\r\n")]
+                head, _, data = parts[1].partition(b"\r\n\r\n")
+                with standin.lock:
+                    standin.uploads.append((token, head.decode().split(":", 1)[1].strip(), data.removesuffix(b"\r\n")))
+                self.answer(200, {"attachmentDataRef": {"resourceName": f"{path[11:-19]}/attachments/a1",
+                                                        "attachmentUploadToken": "upload-1"}})
+
+            def do_PATCH(self) -> None:
+                path, query, body, _token = self.route()
+                with standin.lock:
+                    found = next((m for m in standin.messages if f"/v1/{m.name}" == path and not m.deleted), None)
+                    if found is not None and query.get("updateMask") == "text":
+                        found.edits.append(json.loads(body).get("text", ""))
+                if found is None:
+                    self.answer(404, {"error": {"code": 404, "message": "not found", "status": "NOT_FOUND"}})
+                else:
+                    self.answer(200, {"name": found.name, "thread": {"name": found.thread}})
+
+            def do_DELETE(self) -> None:
+                path, _query, _body, _token = self.route()
+                with standin.lock:
+                    found = next((m for m in standin.messages if f"/v1/{m.name}" == path), None)
+                    if found is not None:
+                        found.deleted = True
+                self.answer(200 if found else 404, {})
+
+            def answer(self, status: int, payload: dict[str, Any], retry_after: str | None = None) -> None:
+                data = json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                if retry_after is not None:
+                    self.send_header("Retry-After", retry_after)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def answer_bytes(self, data: bytes) -> None:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        return Handler
+
+
+def chat_event(text: str, *, space: str = "spaces/DM1", space_type: str = "DIRECT_MESSAGE", thread: str | None = None,
+               name: str | None = None, email: str = "ada@example.com", user: str = "users/111",
+               sender_type: str = "HUMAN", **message: Any) -> dict[str, Any]:
+    """A native Chat MESSAGE event as Chat publishes it to an app's topic."""
+    space_name = space
+    msg: dict[str, Any] = {
+        "name": name or f"{space_name}/messages/u{time.time_ns()}",
+        "sender": {"name": user, "displayName": "Ada", "email": email, "type": sender_type},
+        "createTime": "2026-12-11T10:00:00.123456789Z", "text": text, "argumentText": text,
+        "thread": {"name": thread or f"{space_name}/threads/u{time.time_ns()}"}} | message
+    return {"type": "MESSAGE", "eventTime": "2026-12-11T10:00:00.2Z", "message": msg,
+            "space": {"name": space_name, "spaceType": space_type,
+                      "displayName": "Team" if space_type == "SPACE" else ""},
+            "user": msg["sender"]}
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))

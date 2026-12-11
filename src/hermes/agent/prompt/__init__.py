@@ -12,5 +12,10 @@
 - `_texts`: the fixed prose the model reads.
 - `types`: `PromptInputs`, `PromptSection`, `PromptSnapshot`.
 
-Import the module you need; this package imports nothing.
+Import the module you need. The root exports only what a home is seeded with: `DEFAULT_IDENTITY`
+(the SOUL.md a new home gets) and `SEEDED_SOULS` (earlier seeds that it replaces).
 """
+
+from hermes.agent.prompt._texts import DEFAULT_IDENTITY, SEEDED_SOULS
+
+__all__ = ["DEFAULT_IDENTITY", "SEEDED_SOULS"]

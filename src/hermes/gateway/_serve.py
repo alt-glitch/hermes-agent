@@ -25,7 +25,7 @@ import socket
 import sys
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -58,6 +58,8 @@ class Options:
     replace: bool = False
     verbosity: int = 0
     quiet: bool = False
+    force: bool = False     # a named profile's own gateway, beside the root's
+    ensure: bool = False    # started for a client of this profile: start whichever gateway serves it
 
 
 @dataclass(slots=True)
@@ -69,6 +71,7 @@ class Process:
     stop: asyncio.Event = field(default_factory=asyncio.Event)
     code: int = EXIT_OK
     reason: str = ""
+    requester: dict[str, Any] | None = None    # the chat that asked for `/restart`
 
 
 def profile_environ(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
@@ -82,16 +85,19 @@ def profile_environ(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
     return {**environ, **dotenv}
 
 
-def load_config(home: Home, environ: Mapping[str, str]) -> tuple[dict[str, Any], dict[str, Any]]:
+def load_config(home: Home, environ: Mapping[str, str], *, quiet: bool = False
+                ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The effective config and the user's own tree; a file that does not parse runs on the
-    defaults with a warning, as `main` does."""
+    defaults with a warning (on stderr unless *quiet*; always in the log), as `main` does."""
     from hermes.core.config.store import ConfigStore, Unreadable
 
     store = ConfigStore(home.path)
     try:
         config = store.load(lookup=environ.get)
     except Unreadable as error:
-        sys.stderr.write(f"⚠️  hermes config: {error}\n")
+        log.warning("%s: %s", home.path / "config.yaml", error)
+        if not quiet:
+            sys.stderr.write(f"⚠️  hermes config: {error}\n")
         from hermes.core.config import layers
 
         return dict(layers.effective({}, lookup=environ.get)), {}
@@ -140,14 +146,17 @@ def identity(home: Home) -> dict[str, Any]:
 
 
 def write_state(home: Home, state: str, platforms: Mapping[str, str], *, exit_reason: str | None = None,
-                restart: bool = False, active: int = 0) -> None:
+                restart: bool = False, active: int = 0, served: list[str] | None = None,
+                parked: Mapping[str, str] | None = None, reason: str | None = None) -> None:
     """`gateway_state.json` in `main`'s shape: `hermes gateway status`, the desktop and the rpc
-    server's `gateway.status` read it."""
+    server's `gateway.status` read it. `served_profiles` names every profile this process serves
+    (empty when it serves its launch profile alone; `multiplex_standalone_reason` says why)."""
     now = datetime.datetime.now(datetime.UTC).isoformat()
     write_json(home.path / "gateway_state.json", identity(home) | {
         "gateway_state": state, "exit_reason": exit_reason, "restart_requested": restart, "active_agents": active,
         "platforms": {name: {"state": status, "updated_at": now} for name, status in platforms.items()},
-        "updated_at": now,
+        "updated_at": now, "multiplex_standalone_reason": reason, "parked_profiles": dict(parked or {}),
+        "served_profiles": list(served or []),
     })
 
 
@@ -176,25 +185,37 @@ def notify(environ: Mapping[str, str], message: str) -> None:
         sock.sendto(message.encode(), target)
 
 
-async def serve(process: Process, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any],
-                port: int) -> None:
+async def serve(process: Process, environ: Mapping[str, str], port: int, *, multiplex: bool,
+                reason: str | None) -> None:
     """Run until stopped; `process.code` says how it ended."""
-    from hermes.gateway._assemble import start, stop
+    from hermes.gateway._host import Host
 
-    states: dict[str, str] = {}
+    def publish(host: Host) -> None:
+        served = host.served()
+        write_state(process.home, "running", host.platform_states(), reason=host.reason, parked=host.parked,
+                    served=served if len(served) > 1 else [])
 
-    def report(name: str, state: str) -> None:
-        states[name] = state
-        write_state(process.home, "running", states)
+    def restart(profile: str, chat: Any) -> None:
+        if process.stop.is_set():
+            return
+        log.info("Restart requested from %s chat %s", chat.platform, chat.chat_id)
+        process.requester = {"profile": profile, "platform": chat.platform, "chat_id": chat.chat_id,
+                             "chat_type": chat.chat_type.value, "thread_id": chat.thread_id}
+        process.code, process.reason = EXIT_RESTART, "restart"
+        process.stop.set()
 
-    running = await start(process.home, environ, tree, user, port=port, report=report)
+    host = Host(process.home, environ, multiplex=multiplex, port=port, publish=publish, reason=reason,
+                restart=restart)
+    await host.start()
+    listener = await _listen(host)
     _signals(asyncio.get_running_loop(), process)
-    if not running.runtime.platforms:
+    platforms = sum(len(runtime.platforms) for runtime in host.runtimes())
+    if not platforms:
         log.warning("No messaging platforms enabled.")
         log.info("Gateway will continue running for cron job execution.")
     else:
-        log.info("Gateway running with %d platform(s)", len(running.runtime.platforms))
-    write_state(process.home, "running", states)
+        log.info("Gateway running with %d platform(s)", platforms)
+    publish(host)
     notify(environ, "READY=1\nSTATUS=Hermes Gateway running")
     log.info("Press Ctrl+C to stop")
     watchdog = _watchdog(environ, process)
@@ -205,9 +226,30 @@ async def serve(process: Process, environ: Mapping[str, str], tree: Mapping[str,
         if watchdog is not None:
             watchdog.cancel()
         log.info("Stopping gateway...")
-        await stop(running)
+        if listener is not None:
+            listener.close()
+        await host.notify_stopping(restart=process.code == EXIT_RESTART, homes=process.requester is None)
+        await host.stop()
         log.info("Gateway stopped")
         _final_state(process)
+
+
+async def _listen(host: Any) -> asyncio.Server | None:
+    """The one OpenAI-compatible API listener, when a served profile has a usable key."""
+    settings = host.api_settings()
+    if settings is None:
+        return None
+    from hermes.gateway import _http
+
+    try:
+        server = await _http.serve(host.api, settings.host, settings.port)
+    except OSError as error:
+        log.error("[Api_Server] Port %s already in use (%s). Set platforms.api_server.port in config.yaml to a "
+                  "different value.", settings.port, error)
+        return None
+    bound = server.sockets[0].getsockname()[1]
+    log.info("[Api_Server] API server listening on http://%s:%s (model: %s)", settings.host, bound, settings.model)
+    return server
 
 
 def _final_state(process: Process) -> None:
@@ -216,8 +258,10 @@ def _final_state(process: Process) -> None:
     the next process's "restarted" notice."""
     home = process.home
     if process.code == EXIT_RESTART:
-        write_json(home.path / ".restart_pending.json", {"requested_at": time.time(), "via_service": True,
-                                                         "detached": False})
+        marker: dict[str, Any] = {"requested_at": time.time(), "via_service": True, "detached": False}
+        if process.requester is not None:
+            marker["requester"] = process.requester
+        write_json(home.path / ".restart_pending.json", marker)
         write_state(home, "stopped", {}, exit_reason="Gateway restart requested", restart=True)
     elif process.code == EXIT_FAILED and process.reason == "signal":
         log.info("Gateway stopped by an unexpected signal — persisting gateway_state=running so container_boot "
@@ -279,10 +323,28 @@ def _watchdog(environ: Mapping[str, str], process: Process) -> asyncio.Task[None
 
 def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     """The whole process: claim, serve, exit code."""
+    from hermes.gateway import _fleet, _host
+
+    own = profile_environ(home, environ)
+    tree, _user = load_config(home, own, quiet=True)
+    reason: str | None = None
+    if not home.profile.is_default:   # a named profile: the root's gateway serves it (`_fleet`)
+        if _host.standalone(tree):
+            reason = _fleet.STANDALONE_REASON
+        elif options.force:
+            reason = _fleet.forced_reason(home.profile.name)
+        elif options.ensure:
+            return run(_fleet.root_home(home), environ, replace(options, ensure=False))
+        else:
+            host = _fleet.serving(home)
+            if host is not None and home.profile.name in host.served:
+                sys.stdout.write(_fleet.attach_text(home.profile.name, host))
+                return EXIT_RESTART if environ.get("INVOCATION_ID") else EXIT_OK
+            sys.stdout.write(_fleet.refusal(home, host, "run"))
+            return EXIT_CONFIG
     sys.stdout.write(BANNER + "\n")
     sys.stdout.flush()
-    environ = profile_environ(home, environ)
-    tree, user = load_config(home, environ)
+    tree, _user = load_config(home, own)
     try:
         port = api_port(tree)
     except ConfigError as error:
@@ -302,7 +364,7 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     with contextlib.suppress(OSError), (home.path / "gateway-starts.log").open("a") as starts:
         starts.write(f"{time.time()}\n")
     try:
-        asyncio.run(serve(process, environ, tree, user, port))
+        asyncio.run(serve(process, environ, port, multiplex=reason is None, reason=reason))
     except Exception:
         log.exception("the gateway failed")
         process.code = EXIT_FAILED
