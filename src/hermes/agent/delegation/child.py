@@ -32,8 +32,8 @@ from hermes.model import Catalog, Route
 from hermes.tools import Provisioner
 
 if TYPE_CHECKING:
-    from hermes.agent.plugin_hooks import Fired
     from hermes.agent.memory import Memory
+    from hermes.agent.plugin_hooks import Fired
     from hermes.agent.session import Session, SessionOptions
 
 # What a child may never call (main's DELEGATE_BLOCKED_TOOLS, by toolset). An orchestrator keeps

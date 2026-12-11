@@ -65,6 +65,8 @@ _LAZY: dict[str, tuple[str, str]] = {
 
 def __getattr__(name: str) -> object:
     target = _LAZY.get(name)
+    if target is None and name in __all__:
+        return importlib.import_module(f"{__name__}.{name}")  # a declared submodule
     if target is None:
         raise AttributeError(f"module 'hermes.agent.compaction' has no attribute {name!r}")
     value = getattr(importlib.import_module(target[0]), target[1])

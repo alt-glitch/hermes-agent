@@ -18,9 +18,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hermes.tools.specs import availability
+from hermes.tools.media.vision import pixels
+from hermes.tools.media.vision import source as _source
 from hermes.tools.registry.types import Status, ToolContext, ToolOutcome
-from hermes.tools.media.vision import pixels, source as _source
+from hermes.tools.specs import availability
 
 logger = logging.getLogger(__name__)
 

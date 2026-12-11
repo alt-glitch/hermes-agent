@@ -7,7 +7,7 @@
 - `in_conversation`: where the model sees pictures in a tool result, the image handed to it, sized for reuse.
 """
 
-from hermes.tools.media.vision.in_conversation import MAX_SIDE, embed, reserve
 from hermes.tools.media.vision.handler import analyze, side_model, vision_analyze
+from hermes.tools.media.vision.in_conversation import MAX_SIDE, embed, reserve
 
 __all__ = ["MAX_SIDE", "analyze", "embed", "reserve", "side_model", "vision_analyze"]
