@@ -156,3 +156,43 @@ cursor with the complete ordering key before limiting the query. Hermes can
 reuse its message-search ordering for title hits because a missing message
 already sorts by (0, activity, id). Keep the original query fingerprint.
 The search property now compares the entire sequence as well as membership.
+
+### Takeover and compatibility checks, 12 December 2026
+
+The eight drafts are backed up locally as binary patches and untracked
+archives with their parent IDs. The terminal drafts touch different methods
+of the same file. Their originals remain in place.
+
+The comparison used fresh exports of `beefe6c19f` and `ecf0591ea5`, the same
+Python 3.14 environment and separate test homes. The six cases were selected
+from the saved JUnit differences against `d29e819d56`.
+
+| Case | Parent | Trial | Finding |
+|---|---|---|---|
+| Multiline paste | Fail | Fail | The last screen differs by the generated title. Timing still needs investigation. |
+| Stored gateway chat, cron delivery, redaction cost | Pass | Pass | No reproduction in this paired run. |
+| Browser vault interchange | Pass | Fail | Both the trial and original require an expiry. Commit `85ac1bdbfe` checks complete items and rejection without writes. |
+| TUI with a model | Fail | Fail | The unimplemented-command assertion predates the launcher at `efe81fc634`. |
+
+Keep the trial separate while reviewing its other services. Its lint allowance
+increases are excluded. For profile recovery, `43f389f347` uses the bytes
+already parsed to avoid a second read racing an edit. Like Home Assistant's
+`homeassistant/helpers/storage.py`, inspection and persistence are separate
+decisions. See original `de2d6a1b93` for the reason to retain recovery copies.
+At the RPC boundary, `074d11cdaa` extends `312ffb8e7c` to the late server as
+well as the reconnecting client. Both use `Home.mkdir`.
+
+The offline `scripts/compat/homes.py` read and profiles run used three
+independent scratch copies per side, omitting six links pointing outside
+the copied homes. All 50 profile steps matched. Configuration path, show,
+profile list and five-session listing each matched on all 15 profiles.
+After `e0dc320fe5`, all 15 status invocations completed within the expected
+exit codes. Fourteen outputs still differed, including provider and Web
+rows. One memory status output differed. These runs include startup
+migrations. They do not prove downgrade or cross-profile isolation.
+
+On synthetic homes, the two Electron shells passed eight checks covering
+profile lifecycle, opening a search result outside the initial list, a tool
+turn and restart. Run `just desktop renderer-e2e 'a profile is created|resume after the app restarts|search finds a chat|send, stream reasoning'`.
+The 15 bounded models matched their expected verdicts with
+`WORKERS=4 bash formal/run.sh`, including the known OAuth crash counterexample.
