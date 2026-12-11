@@ -35,7 +35,6 @@ _CMDPOS_WRAPPERS = frozenset({"sudo", "env", "exec", "nohup", "setsid", "time", 
 _DYNAMIC_RE = lazy(r"[$`]")
 SEP_PIPE, SEP_LINE, SEP_BG = "\x00|", "\x00\n", "\x00&"
 _RUN_RE = lazy(r"[a-z0-9_]+")
-_WIN_PATH_RE = lazy(r"[A-Za-z]:\\|\\\\")
 MAX_NESTING = 8
 
 
@@ -127,6 +126,14 @@ def build(text: str, limits: Limits) -> View:
     return view
 
 
+def _plain_wrapper(name: str, skipped: list[str]) -> bool:
+    if name == "sudo":
+        return all(v.startswith("-") for v in skipped)
+    if name == "env":
+        return all("=" in v and not v.startswith("-") for v in skipped)
+    return name in _CMDPOS_WRAPPERS and not skipped
+
+
 def names_of(word: Word) -> tuple[frozenset[str], bool]:
     value = word.value
     if word.dynamic and _DYNAMIC_RE.search(value):
@@ -157,35 +164,31 @@ def prose(cmd: Cmd) -> bool:
     return subs is not None and any(w.value in subs for w in cmd.words[1:3])
 
 
-def stream(script: Script, tier: int, inert: bool, windows: bool = False) -> Stream:
+def stream(script: Script, tier: int, inert: bool) -> Stream:
     out = Stream([], [], [], tier, inert)
     for cmd in script.cmds:
         k = 0
         data = prose(cmd)
         for w in cmd.assigns:
-            _emit(out, w, windows)
+            _emit(out, w)
         for r in cmd.redirs:
             while k < r.at and k < len(cmd.words):
                 if not (data and cmd.words[k].quoted):
-                    _emit(out, cmd.words[k], windows)
+                    _emit(out, cmd.words[k])
                 k += 1
             _push(out, [r.op], False)
             if r.heredoc is None:
-                _emit(out, r.target, windows)
+                _emit(out, r.target)
         for w in cmd.words[k:]:
             if not (data and w.quoted):
-                _emit(out, w, windows)
+                _emit(out, w)
         if cmd.sep:
             _push(out, ["\x00" + {"|&": "|", ";;": ";", ";&": ";", ";;&": ";"}.get(cmd.sep, cmd.sep)], False)
     return out
 
 
-def _emit(out: Stream, w: Word, windows: bool) -> None:
-    if windows:
-        value = w.raw.replace('"', "").replace("'", "").replace("\\", "/") if "\\" in w.raw else w.value
-    else:
-        value = w.value
-    _push(out, _split(value), w.quoted)
+def _emit(out: Stream, w: Word) -> None:
+    _push(out, _split(w.value), w.quoted)
 
 
 def _push(out: Stream, toks: list[str], quoted: bool) -> None:
@@ -209,8 +212,6 @@ class _Walker:
     def script(self, script: Script, depth: int, tier: int, inert: bool) -> None:
         self.view.scripts.append(script)
         self.view.streams.append(stream(script, tier, inert))
-        if _WIN_PATH_RE.search(script.source):
-            self.view.streams.append(stream(script, tier, inert, windows=True))
         for cmd in script.cmds:
             self.view.cmds.append((cmd, tier if cmd.line_start else 1, inert))
             self.view.unterminated = self.view.unterminated or cmd.unterminated
@@ -246,9 +247,10 @@ class _Walker:
             if nxt is None:
                 return
             name = min(names)
+            skipped = [w.value for w in argv[1:len(argv) - len(nxt)]]
+            if not _plain_wrapper(name, skipped):
+                tier = 1  # `main` reads past `sudo -n`, `env A=1`, `nohup` on its first pass, nothing else
             argv, via = nxt, (*via, name)
-            if name not in _CMDPOS_WRAPPERS:
-                tier = 1
 
     def carried(self, cmd: Cmd, argv: list[Word], names: frozenset[str], depth: int,
                 inert: bool) -> list[Word] | None:
@@ -282,7 +284,7 @@ class _Walker:
                 words = [Word(w, w, dynamic=d, quoted=True) for w, d in split]
                 st = Stream([], [], [], 1, inert)
                 for w in words:
-                    _emit(st, w, False)
+                    _emit(st, w)
                 self.view.streams.append(st)
                 return [Word("env", "env"), *words, *argv[peeled.rest:]]
             self.code(" ".join([peeled.code, *values[peeled.rest:]]), cmd, depth, 1, inert)
@@ -337,7 +339,9 @@ class _Walker:
             for proc in argv[idx].procs:
                 self.code(self.output(proc), cmd, depth, 1, inert)
             return
-        self.code(self.stdin(cmd), cmd, depth, 1, inert)
+        # A heredoc or here-string is in the line `main` reads first, so its body ranks with the line.
+        here = any(r.op.startswith("<<") for r in cmd.redirs)
+        self.code(self.stdin(cmd), cmd, depth, 0 if here else 1, inert)
 
     def sourced(self, cmd: Cmd, argv: list[Word], depth: int, inert: bool) -> None:
         if len(argv) < 2:
