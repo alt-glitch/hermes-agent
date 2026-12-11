@@ -265,8 +265,9 @@ const ARCHIVE_DEFAULT_DAYS = 3
 
 /** `sessions.auto_archive` and `sessions.auto_archive_days`, read and written as one setting. */
 const useAutoArchive = () => {
-  const enabled = useConfigValue('sessions.auto_archive')
-  const days = useConfigValue('sessions.auto_archive_days')
+  const { backends } = useServices()
+  const enabled = useConfigValue('sessions.auto_archive', backends.home())
+  const days = useConfigValue('sessions.auto_archive_days', backends.home())
   const stored = typeof days.value === 'number' && days.value > 0 ? Math.round(days.value) : null
   return {
     enabled: enabled.value === true,
@@ -417,10 +418,13 @@ const DefaultDirectory = () => {
 }
 
 export const SessionsPage = ({ shell, page }: PageViewProps) => {
-  const { t } = useServices()
+  const { t, backends, settings } = useServices()
   const [archived, changed] = useArchived()
+  const home = backends.home()
   const [open, setOpen] = useState(false)
-  const ready = useConfigReady()
+  // Archiving is the window's own agent's setting (main reads the active profile, not a scope).
+  useEffect(() => settings.open(home), [settings, home])
+  const ready = useConfigReady(home)
   if (shell === 'portal')
     return (
       <div className="s-stack">

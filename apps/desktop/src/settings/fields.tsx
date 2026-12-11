@@ -79,10 +79,15 @@ const optionLabel = (t: Translator, option: OptionDef): string =>
     ? option.value.charAt(0).toUpperCase() + option.value.slice(1)
     : say(t, option.label)
 
-/** One config key of the scoped profile: what is shown, and how to change it. */
-export const useConfigValue = (key: string): { readonly value: Json | undefined; set(next: Json): void } => {
+/** One config key of the scoped profile (or of `owner`, for pages that are not scoped): what is
+ *  shown, and how to change it. */
+export const useConfigValue = (
+  key: string,
+  owner?: string,
+): { readonly value: Json | undefined; set(next: Json): void } => {
   const { settings } = useServices()
-  const profile = useStore(settings.scope)
+  const scope = useStore(settings.scope)
+  const profile = owner ?? scope
   const config = useStore(settings.config(profile).state, state => state.value)
   const fallback = useStore(settings.schema.state, state => state.value?.get(key)?.default)
   const pending = useStore(settings.pending, map => map.get(pendingKey(profile, key)))
@@ -164,9 +169,10 @@ export type RowDef = FieldDef | CustomRow
 
 /** Whether the scoped profile's config and the schema are read: until then no value is known,
  *  and a control drawn now would show a default the user may not have. */
-export const useConfigReady = (): boolean => {
+export const useConfigReady = (owner?: string): boolean => {
   const { settings } = useServices()
-  const profile = useStore(settings.scope)
+  const scope = useStore(settings.scope)
+  const profile = owner ?? scope
   const config = useStore(settings.config(profile).state, state => state.value !== null)
   const schema = useStore(settings.schema.state, state => state.value !== null)
   return config && schema

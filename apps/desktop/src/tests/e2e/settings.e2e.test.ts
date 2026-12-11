@@ -3,7 +3,9 @@
  * and find it changed after the app is started again. The portal test changes an agent setting
  * (Chat › Reasoning Blocks, `display.show_reasoning` in config.yaml through `config.set`); the
  * classic test changes a machine preference (Appearance › Redesigned interface, written by main
- * to `ui-preferences.json`), which switches the shell in place and on the next start.
+ * to `ui-preferences.json`), which switches the shell in place and on the next start. Chats &
+ * History's auto-archive (`sessions.auto_archive` and `sessions.auto_archive_days`) is changed in
+ * both shells: the portal's period select and the classic switch.
  */
 
 import { afterAll, beforeAll, expect, test } from 'bun:test'
@@ -44,6 +46,7 @@ test('portal: a chat setting changed in settings is saved to the agent and still
   const first = await world.launch()
   await run(first, 'portal-change', async () => {
     await first.waitFor('document.documentElement.dataset.shell === "portal"', 'the portal shell')
+    await first.waitFor(`!!document.querySelector('button[aria-label="Settings"]')`, 'the Settings button')
     await first.click('button[aria-label="Settings"]')
     await first.waitFor('document.querySelector("main h1")?.textContent === "Settings"', 'the settings home')
     await first.eval('location.hash = "#/settings?tab=config:chat"')
@@ -74,6 +77,10 @@ test('classic: switching to the redesigned interface in settings changes the she
   const first = await world.launch({ prefs: { [SHELL_KEY]: 'false' } })
   await run(first, 'classic-change', async () => {
     await first.waitFor('document.documentElement.dataset.shell === "classic"', 'the classic shell')
+    await first.waitFor(
+      `!!document.querySelector('button[aria-label="Open settings"]')`,
+      'the settings button',
+    )
     await first.click('button[aria-label="Open settings"]')
     await first.waitFor(
       'document.querySelector("aside")?.innerText.includes("Appearance")',
@@ -103,5 +110,74 @@ test('classic: switching to the redesigned interface in settings changes the she
     expect(
       await second.waitFor<string>('document.documentElement.dataset.shell', 'the shell after a restart'),
     ).toBe('portal')
+  })
+}, 180_000)
+
+const config = (): string => readFileSync(join(world.home, 'config.yaml'), 'utf8')
+
+/** Radix opens a select from the keyboard, and picks the focused option on Enter. */
+const choose = async (window: AppWindow, trigger: string, option: string): Promise<void> => {
+  await window.waitFor(`!!document.querySelector(${JSON.stringify(trigger)})`, `the select ${trigger}`)
+  await window.eval(`document.querySelector(${JSON.stringify(trigger)}).focus()`)
+  await window.press('Enter')
+  const item = `[...document.querySelectorAll('[role="option"]')].find(e => e.innerText.trim() === ${JSON.stringify(option)})`
+  await window.waitFor(`!!(${item})`, `the option ${option}`)
+  await window.eval(`(${item}).focus()`)
+  await window.press('Enter')
+}
+
+const PERIOD = '[role="combobox"][aria-label="Archive after"]'
+
+test('portal: the auto-archive period chosen in Chats & History is saved to the agent and kept after a restart', async () => {
+  const first = await world.launch()
+  await run(first, 'archive-change', async () => {
+    await first.waitFor('document.documentElement.dataset.shell === "portal"', 'the portal shell')
+    await first.eval('location.hash = "#/settings?tab=sessions"')
+    expect(
+      await first.waitFor<string>(`document.querySelector('${PERIOD}')?.innerText.trim()`, 'the period'),
+    ).toBe('Never')
+    await choose(first, PERIOD, 'After 7 days')
+    await until(
+      async () =>
+        (/auto_archive:\s*true/.test(config()) && /auto_archive_days:\s*7\b/.test(config())) || null,
+      15_000,
+      'sessions.auto_archive: true and auto_archive_days: 7 in config.yaml',
+    )
+  })
+
+  const second = await world.launch()
+  await run(second, 'archive-restart', async () => {
+    await second.eval('location.hash = "#/settings?tab=sessions"')
+    await second.waitFor(
+      `document.querySelector('${PERIOD}')?.innerText.trim() === "After 7 days"`,
+      'the period after a restart',
+    )
+  })
+}, 180_000)
+
+test('classic: turning auto-archive off in Chats & History is saved and kept after a restart', async () => {
+  const first = await world.launch({ prefs: { [SHELL_KEY]: 'false' } })
+  await run(first, 'archive-classic-change', async () => {
+    await first.waitFor('document.documentElement.dataset.shell === "classic"', 'the classic shell')
+    await first.eval('location.hash = "#/settings?tab=sessions"')
+    expect(await first.waitFor<string>(checked('Auto-archive stale chats'), 'the auto-archive switch')).toBe(
+      'true',
+    )
+    expect(
+      await first.waitFor<string>(
+        `document.querySelector('[aria-label="Archive after"]')?.value`,
+        'the days',
+      ),
+    ).toBe('7')
+    await first.click(SWITCH('Auto-archive stale chats'))
+    await until(async () => /auto_archive:\s*false/.test(config()) || null, 15_000, 'auto_archive: false')
+  })
+
+  const second = await world.launch({ prefs: { [SHELL_KEY]: 'false' } })
+  await run(second, 'archive-classic-restart', async () => {
+    await second.eval('location.hash = "#/settings?tab=sessions"')
+    expect(
+      await second.waitFor<string>(checked('Auto-archive stale chats'), 'the switch after a restart'),
+    ).toBe('false')
   })
 }, 180_000)
